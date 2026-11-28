@@ -170,6 +170,11 @@ export interface MapKept {
   preview?: Ring['preview'];
 }
 
+/** One kept Moment by its id (CONTRACT 11d): the map's own `kept` item, for a Moment held only by its id (a pinboard's piece). */
+export function readKept(id: string, signal?: AbortSignal): Promise<{ kept: MapKept }> {
+  return get<{ kept: MapKept }>(`/api/reinvented/kept/${encodeURIComponent(id)}`, {}, { signal });
+}
+
 export interface MapData {
   time: MapTime;
   rings: Ring[];
