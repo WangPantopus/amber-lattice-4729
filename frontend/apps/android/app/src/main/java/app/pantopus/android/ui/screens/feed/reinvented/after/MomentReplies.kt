@@ -313,13 +313,7 @@ private fun RepliesSheet(
         modifier = Modifier.sheetKeyboardRules().testTag("moments.viewer.replies.sheet"),
     ) {
         Column(
-            modifier =
-                Modifier
-                    .keepsSheetStill()
-                    .fillMaxWidth()
-                    .padding(horizontal = Spacing.s5)
-                    .padding(bottom = Spacing.s4)
-                    .navigationBarsPadding(),
+            modifier = Modifier.repliesBody(),
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
             Text("Replies", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
@@ -424,3 +418,7 @@ private fun ReplyRow(
         }
     }
 }
+
+/** The replies sheet's body: still under a drag (only its handle moves the sheet), off the edges and the gesture bar. */
+private fun Modifier.repliesBody(): Modifier =
+    keepsSheetStill().fillMaxWidth().padding(horizontal = Spacing.s5).padding(bottom = Spacing.s4).navigationBarsPadding()
