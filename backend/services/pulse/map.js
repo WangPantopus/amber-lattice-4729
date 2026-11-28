@@ -12,6 +12,7 @@ const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const feedService = require('../feedService');
 const store = require('../moments/momentStore');
+const momentMedia = require('../moments/momentMedia');
 const momentGuess = require('../moments/momentGuess');
 const { planPins } = require('../plans/planMap');
 const { timezoneFromCoordinates } = require('../../utils/timezone');
@@ -118,10 +119,43 @@ async function keptIn(userId, box, time, since) {
     .filter(({ row }) => since == null || Date.parse(store.shownAt(row)) >= since)
     .slice(0, MAX_MARKS);
   if (!entries.length) return [];
-  const moments = await store.serializeMoments(entries.map(({ row }) => row), userId, { keptPosts: true });
+  // Each kept Moment's small thumbnail (PHASE-6 L, CONTRACT 11c) is signed beside its own read: the map stays one round.
+  const thumbKeys = entries.map(({ row }) => store.meta(row).media?.thumb_key || null);
+  const [moments, thumbs] = await Promise.all([
+    store.serializeMoments(entries.map(({ row }) => row), userId, { keptPosts: true }),
+    keptThumbs(thumbKeys),
+  ]);
   return moments.map((moment, index) => ({
     id: moment.id, latitude: entries[index].point.latitude, longitude: entries[index].point.longitude, moment,
+    preview: keptPreview(moment, thumbKeys[index], thumbs),
   }));
+}
+
+/** The kept Moments' thumbnails, signed as a ring's are; a failure leaves every pin its face. */
+async function keptThumbs(keys) {
+  const wanted = keys.filter(Boolean);
+  if (!wanted.length) return new Map();
+  try {
+    return await momentMedia.signedLinks(undefined, wanted);
+  } catch (error) {
+    logger.warn('pulse.map.kept_preview_links_failed', { error: error.message });
+    return new Map();
+  }
+}
+
+/**
+ * A kept Moment's pin picture (CONTRACT 11c), the shape of a ring's `preview`. Nothing the reader may not see: the
+ * reader's own answer for this Moment decides, so where it carries no picture (or no words, for a text card) the pin is
+ * the face, as before.
+ */
+function keptPreview(moment, key, thumbs) {
+  if (!moment) return null;
+  if (moment.kind === 'text') {
+    return moment.text == null ? null : { moment_id: moment.id, kind: 'text', thumb_url: null, background: moment.background || 'teal' };
+  }
+  if (!moment.media_url) return null;
+  const link = key ? thumbs.get(key) || null : null;
+  return link ? { moment_id: moment.id, kind: moment.kind, thumb_url: link, background: null } : null;
 }
 
 /** A post on the map: its shown point, whether it is a Heads-up, and the post as the list carries it. */
@@ -163,7 +197,8 @@ async function mapFor(user, box, { time = 'live', filters = null } = {}) {
   const since = backSince(time, box);
   const [rings, posts, tickets, spots, heights, float, stamps, kept] = await Promise.all([
     forward ? [] : store.mapRings(userId, box),
-    forward ? [] : feedService.getMapFeed({ userId, surface: 'place', ...box, limit: MAX_MARKS }),
+    // Read at every time: tonight and the weekend keep its Heads-ups (CONTRACT 10a, safety notices always show).
+    feedService.getMapFeed({ userId, surface: 'place', ...box, limit: MAX_MARKS }),
     orEmpty(ticketsFor(user, box, time), 'map_tickets'),
     orEmpty(momentGuess.guessSpotsIn(userId, box), 'map_guess_spots'),
     store.heightsOn(user),
@@ -176,9 +211,12 @@ async function mapFor(user, box, { time = 'live', filters = null } = {}) {
   const shownRings = BACK.includes(time)
     ? rings.filter((ring) => ring.mine && (since == null || Date.parse(ring.newest_at) >= since))
     : rings;
+  // A Heads-up the live view shows is on the map at every time (CONTRACT 10a): tonight and the weekend hold only those,
+  // and the back views keep one posted before their window.
+  const headsUp = (post) => post.post_type === 'alert';
   const marks = postStudio.withStamps(posts, stamps)
     .filter((post) => post.latitude != null && post.longitude != null)
-    .filter((post) => since == null || Date.parse(post.created_at) >= since)
+    .filter((post) => (forward ? headsUp(post) : since == null || headsUp(post) || Date.parse(post.created_at) >= since))
     .map(markOf)
     // Heads-ups first (drawn on top), then newest first, as the map reads them.
     .sort((a, b) => Number(b.heads_up) - Number(a.heads_up));
@@ -237,4 +275,4 @@ async function stripFor(user, { latitude = null, longitude = null } = {}) {
   return { live_here: liveHere, plans_soon: plansSoon, people };
 }
 
-module.exports = { mapFor, stripFor, TIMES, BACK, FORWARD, backSince };
+module.exports = { mapFor, stripFor, TIMES, BACK, FORWARD, backSince, keptThumbs, keptPreview };

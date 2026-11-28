@@ -33,6 +33,10 @@
   position: absolute;
   inset: 0;
 }
+/* Behind everything on the board, whatever its place in the page (it comes last, for the keyboard's order). */
+.rp-map-layer {
+  z-index: 0;
+}
 .rp-leaflet {
   z-index: 0;
   background: #e6e9ec;
@@ -91,7 +95,114 @@
   height: 100%;
   object-fit: cover;
 }
+/* The pictures fill their circles, cropped: the flat map's own rule for images in its marker pane (`width: auto`, no
+   max-width) outranked `.rp-ring-face img` and drew them at their natural size (LEAD-8's look, 12:13). On the globe the
+   pins are plain elements, so the same rule sizes them there. */
+.rp-board .rp-ring .rp-ring-face {
+  position: relative;
+}
+/* Laid over the circle, not in its grid: a tall picture sized the grid's row (34 x 60 in a 34 x 34 circle) and showed its
+   top (LEAD-9's look, 12:5x); now it is cropped round its middle. */
+.rp-board .rp-ring .rp-ring-face img,
+.rp-board .rp-ring .rp-pin-face img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+/* A group (PHASE-6 L2): the count at the top right, over the kind's own mark. */
+.rp-pin-count {
+  position: absolute;
+  top: -4px;
+  right: -6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1.5px solid #fff;
+  border-radius: 9px;
+  background: #0f172a;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 15px;
+  text-align: center;
+  box-shadow: 0 1px 3px #0006;
+  pointer-events: none;
+}
+.rp-pin-group .rp-pin-kind {
+  display: none;
+}
+/* Picture first (PHASE-6 L): the author's face in a small circle at the pin's bottom left, with a thin ring so it reads on
+   any picture and on the dark map. */
+.rp-pin-face {
+  position: absolute;
+  left: -3px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  overflow: hidden;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  background: #0e6f73;
+  box-shadow: 0 1px 3px #0006;
+  color: #fff;
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+}
+.rp-pin-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* A post's picture pin keeps its kind's colour as the ring and a small mark at the top right (a Heads-up: red, "!"). */
+.rp-ring-post {
+  background: var(--rp-brand);
+}
+.rp-ring-post[data-kind='ask_local'] {
+  background: #1d6fd6;
+}
+.rp-ring-post[data-kind='event'] {
+  background: #b54708;
+}
+.rp-ring-post[data-kind='share'],
+.rp-ring-post[data-kind='recommendation'] {
+  background: #7a5af8;
+}
+.rp-ring-post[data-kind='lost_found'] {
+  background: #c4320a;
+}
+.rp-ring-post.rp-ring-heads-up {
+  background: var(--rp-live);
+  animation: rp-pulse 1.6s ease-out infinite;
+}
+.rp-pin-kind {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  background: inherit;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+}
 .rp-mark {
+  position: relative;
   display: block;
   width: 18px;
   height: 18px;
@@ -99,6 +210,13 @@
   border-radius: 50%;
   background: var(--rp-brand);
   box-shadow: 0 1px 4px #0005;
+}
+/* Every mark answers a 44 px area, as the rings do (LEAD-8's look, 12:13: 18 and 34 px before). */
+.rp-mark::before {
+  content: '';
+  position: absolute;
+  inset: calc((100% - 44px) / 2);
+  border-radius: 50%;
 }
 .rp-mark[data-kind='ask_local'] {
   background: #1d6fd6;
@@ -293,6 +411,14 @@
 .rp-top[data-phone] .rp-bell button {
   padding: 6px;
 }
+/* The bell (today's NotificationBell, drawn here) gets the same 44 px hit box as the other round buttons (LEAD-8's look,
+   10:08: only its 32 px drawing answered). */
+.rp-top[data-phone] .rp-bell button::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+}
 .rp-top[data-phone] .rp-scope {
   gap: 4px;
   padding: 0 6px;
@@ -338,6 +464,13 @@
   color: var(--rp-ink);
   font-size: 13px;
   font-weight: 600;
+  text-align: left;
+}
+.rp-lens-more > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* One small pill under the top line says which filters are on; nothing shows when none is. */
 .rp-filter-pill {
@@ -459,6 +592,32 @@
   border-radius: 18px;
   background: var(--rp-paper);
   box-shadow: 0 10px 34px #0003;
+}
+/* A short phone-shaped window (375 x 480, say): the rail lies along the top, right under the line, so the "+" riding on the
+   sheet never covers Listen or My place (round 3's note); its cards open under it, at its right edge. */
+@media (max-width: 699px) and (max-height: 620px) {
+  .rp-rail {
+    flex-direction: row;
+  }
+  .rp-rail-item {
+    position: static;
+  }
+  .rp-rail-card {
+    top: calc(100% + 8px);
+    right: 0;
+  }
+  /* The filters' pill stays left of the rail's row. */
+  .rp-filter-pill {
+    max-width: calc(100% - 200px);
+  }
+  /* The flat map's zoom buttons go to the left edge, under the filters' pill: under the rail's row Listen lay over the
+     zoom-in (LEAD-8's look, 10:3x), and at the right the "+" riding on the sheet covered the "−" under about 505 px high
+     (LEAD-8's look, 11:23). Nothing else sits at the left over the map. */
+  .rp-board .leaflet-top.leaflet-right {
+    top: 100px;
+    right: auto;
+    left: 4px;
+  }
 }
 .rp-rail-card-when {
   width: min(400px, calc(100vw - 72px));
@@ -719,6 +878,9 @@
   display: flex;
   gap: 4px;
   margin: 0 16px;
+  /* A mouse drags it sideways (TimeRow): no text selection on the way. */
+  user-select: none;
+  -webkit-user-select: none;
   padding: 4px;
   overflow-x: auto;
   scrollbar-width: none;
@@ -1118,6 +1280,22 @@
   color: var(--rp-muted);
   text-align: center;
   font-size: 12px;
+}
+.rp-end-more {
+  position: relative;
+  min-height: 32px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--rp-brand);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.rp-end-more::before {
+  content: '';
+  position: absolute;
+  inset: -6px -4px;
 }
 .rp-muted {
   color: var(--rp-muted);
