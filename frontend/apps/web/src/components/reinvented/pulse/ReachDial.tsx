@@ -23,9 +23,11 @@ interface Props {
   /** One of the person's circles inside Close circle (CONTRACT 8d), or null for all their connections. */
   circle?: string | null;
   onCircle?(c: { id: string; name: string } | null): void;
+  /** The dial's way out to the circles screen: the new Pulse keeps its place first, so Back finds it as it was. */
+  onLeave?(): void;
 }
 
-export default function ReachDial({ reach, miles, place, onReach, onMiles, onClose, circle = null, onCircle }: Props) {
+export default function ReachDial({ reach, miles, place, onReach, onMiles, onClose, circle = null, onCircle, onLeave }: Props) {
   const panel = useRef<HTMLDivElement>(null);
   // The person's circles (phase 3): Close circle can be one of them.
   const circles = useQuery({ queryKey: CIRCLES_KEY, queryFn: ({ signal }) => readCircles(signal), enabled: !!onCircle, staleTime: 60_000, retry: false });
@@ -99,7 +101,7 @@ export default function ReachDial({ reach, miles, place, onReach, onMiles, onClo
               ))}
             </div>
           )}
-          <Link href="/app/circles" className="rp-dial-circles-link">
+          <Link href="/app/circles" className="rp-dial-circles-link" onClick={() => onLeave?.()}>
             {mine.length ? 'Your circles' : 'Make a circle of 2 to 8 close people'}
             {news > 0 && <span className="rp-dial-new">{news} new</span>}
           </Link>

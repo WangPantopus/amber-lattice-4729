@@ -86,6 +86,10 @@ interface Back {
   rest: Rest;
   row: string | null;
   rowTop: number;
+  /** The reach, its circle and its miles, so Back from the circles screen finds Close circle as it was (round 13). */
+  reach?: Reach;
+  circle?: { id: string; name: string } | null;
+  miles?: number;
 }
 function readBack(): Back | null {
   try {
@@ -110,11 +114,12 @@ export default function ReinventedPulse() {
   const me = useMe();
   const account = me.data?.id ?? null;
   const home = useMyHomeCenter();
-  const [reach, setReach] = useState<Reach>('around');
-  // One of the person's circles inside Close circle (CONTRACT 8d); null is all their connections.
-  const [circle, setCircle] = useState<{ id: string; name: string } | null>(null);
-  // The sheet's rest (phone width) and the panel's fold (wide); the sheet opens at half, as the list opened at its middle.
+  // What Back to the new Pulse finds kept (saveBack): read once when it opens.
   const [back] = useState(readBack);
+  const [reach, setReach] = useState<Reach>(back?.reach === 'close' ? 'close' : 'around');
+  // One of the person's circles inside Close circle (CONTRACT 8d); null is all their connections.
+  const [circle, setCircle] = useState<{ id: string; name: string } | null>(back?.reach === 'close' ? back.circle ?? null : null);
+  // The sheet's rest (phone width) and the panel's fold (wide); the sheet opens at half, as the list opened at its middle.
   useEffect(() => {
     try {
       window.sessionStorage.removeItem(BACK_KEY);
@@ -165,7 +170,7 @@ export default function ReinventedPulse() {
   const [fly, setFly] = useState<FlyTarget | null>(null);
   const [scopeOpen, setScopeOpen] = useState(false);
   const closeDial = useCallback(() => setScopeOpen(false), []);
-  const [miles, setMiles] = useState(25);
+  const [miles, setMiles] = useState(typeof back?.miles === 'number' ? back.miles : 25);
   const [toast, setToast] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   // A Retake opened from its row, and one being added to (CONTRACT 8e).
@@ -507,7 +512,7 @@ export default function ReinventedPulse() {
   // Keep the place before opening another page: Back then finds the map, the sheet and the row as they were.
   const saveBack = useCallback(
     (hint?: string) => {
-      if (view !== 'pulse' || reach !== 'around') return;
+      if (view !== 'pulse' || (reach !== 'around' && reach !== 'close')) return;
       try {
         const list = scroller.current;
         let row: string | null = null,
@@ -523,13 +528,13 @@ export default function ReinventedPulse() {
             rowTop = el.getBoundingClientRect().top - box.top;
           }
         }
-        const kept: Back = { at: Date.now(), view: mapView.current?.() ?? null, rest, row, rowTop };
+        const kept: Back = { at: Date.now(), view: mapView.current?.() ?? null, rest, row, rowTop, reach, circle, miles };
         window.sessionStorage.setItem(BACK_KEY, JSON.stringify(kept));
       } catch {
         /* storage blocked: Back opens the new Pulse as new */
       }
     },
-    [view, reach, rest],
+    [view, reach, rest, circle, miles],
   );
   const openPost = useCallback(
     (id: string) => {
@@ -1001,6 +1006,7 @@ export default function ReinventedPulse() {
             }}
             onMiles={setMiles}
             onClose={closeDial}
+            onLeave={() => saveBack()}
           />
         )}
       </div>
