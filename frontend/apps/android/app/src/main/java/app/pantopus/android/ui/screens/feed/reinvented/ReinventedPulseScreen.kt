@@ -660,7 +660,8 @@ private fun BoxScope.ReinventedOverMap(
         full = full,
         line = line,
         headerEnd = { sheetEnd(settled) },
-        list = { modifier -> parts.list(modifier, settled != ReinventedHeight.List) },
+        // PHASE-6 C: the list one step smaller (its rows, today's cards, the strip); today's files untouched.
+        list = { modifier -> ReinventedOneStepDown { parts.list(modifier, settled != ReinventedHeight.List) } },
         half = half,
         lineDim = lineDim,
     )
