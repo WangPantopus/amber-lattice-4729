@@ -239,7 +239,7 @@ private fun EndLine(
                         Modifier
                     },
                 )
-                .padding(vertical = Spacing.s5, horizontal = Spacing.s4)
+                .padding(vertical = Spacing.s5, horizontal = Spacing.s3)
                 .testTag("reinventedPulse.end"),
     )
 }
@@ -251,7 +251,7 @@ private fun Heading(words: String) {
         fontSize = 17.sp,
         fontWeight = FontWeight.Bold,
         color = PantopusColors.appText,
-        modifier = Modifier.padding(horizontal = Spacing.s4).padding(top = Spacing.s2).semantics { heading() },
+        modifier = Modifier.padding(horizontal = Spacing.s3).padding(top = Spacing.s2).semantics { heading() },
     )
 }
 
@@ -261,7 +261,7 @@ private fun WhyLine(words: String) {
     Row(
         modifier =
             Modifier
-                .padding(horizontal = Spacing.s4)
+                .padding(horizontal = Spacing.s3)
                 .semantics(mergeDescendants = true) { contentDescription = "Why you're seeing this: $words" },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -301,7 +301,7 @@ private fun BandLine(row: ReinventedRow.Band) {
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Spacing.s4)
+                .padding(horizontal = Spacing.s3)
                 .padding(top = Spacing.s2)
                 .semantics { heading() }
                 .testTag("reinventedPulse.band.${row.band.band}"),
@@ -386,7 +386,7 @@ private fun KeptCard(
             fontSize = 12.5.sp,
             fontWeight = FontWeight.Bold,
             color = PantopusColors.primary600,
-            modifier = Modifier.padding(horizontal = Spacing.s4).padding(top = Spacing.s3),
+            modifier = Modifier.padding(horizontal = Spacing.s3).padding(top = Spacing.s3),
         )
         ReinventedMomentRow(moment, nowMs = 0L, kept = true, onShowOnMap = onShowOnMap, onOpen = onOpen)
     }
@@ -461,7 +461,7 @@ internal fun ReinventedMomentRow(
                 color = PantopusColors.appText,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = Spacing.s4),
+                modifier = Modifier.padding(horizontal = Spacing.s3),
             )
         }
     }
