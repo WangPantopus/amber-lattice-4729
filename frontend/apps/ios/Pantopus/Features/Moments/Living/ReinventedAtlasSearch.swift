@@ -156,6 +156,12 @@ final class ReinventedAtlasSearchModel {
 }
 
 /// At the top of My Atlas: the search field, and while a search shows, its results.
+/// Words typed in the new Pulse's lens (PHASE-6 A1) for the Atlas to search when it opens.
+@MainActor
+enum ReinventedAtlasSearchPending {
+    static var words: String?
+}
+
 struct ReinventedAtlasSearch: View {
     @State private var model = ReinventedAtlasSearchModel()
     @State private var text = ""
@@ -166,7 +172,7 @@ struct ReinventedAtlasSearch: View {
             field
             if let error = model.error {
                 Text(error)
-                    .font(.system(size: 14))
+                    .pulseFont(14)
                     .foregroundStyle(Theme.Color.appText)
                     .accessibilityIdentifier("reinventedAtlas.search.error")
             } else if let q = model.q {
@@ -182,13 +188,19 @@ struct ReinventedAtlasSearch: View {
             MomentsFieldGuide { guide = false }
                 .presentationDetents([.large])
         }
+        .onAppear {
+            guard let words = ReinventedAtlasSearchPending.words else { return }
+            ReinventedAtlasSearchPending.words = nil
+            text = words
+            model.search(words)
+        }
     }
 
     private var field: some View {
         HStack(spacing: Spacing.s2) {
             Icon(.search, size: 16, strokeWidth: 2.2, color: Theme.Color.appTextSecondary)
             TextField("Search your Atlas: mushroom, sunset", text: $text)
-                .font(.system(size: 15))
+                .pulseFont(15)
                 .foregroundStyle(Theme.Color.appText)
                 .submitLabel(.search)
                 .onSubmit { model.search(text) }
@@ -220,7 +232,7 @@ struct ReinventedAtlasSearch: View {
                 .frame(maxWidth: .infinity, minHeight: 60)
         } else if model.results.isEmpty {
             Text("Nothing found for \u{201C}\(q)\u{201D}. Try other words.")
-                .font(.system(size: 14))
+                .pulseFont(14)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .accessibilityIdentifier("reinventedAtlas.search.none")
         } else {
@@ -230,7 +242,7 @@ struct ReinventedAtlasSearch: View {
                 }
                 if model.hasMore {
                     Button(model.reading ? "Loading…" : "Show more") { model.more() }
-                        .font(.system(size: 14, weight: .semibold))
+                        .pulseFont(14, weight: .semibold)
                         .disabled(model.reading)
                         .accessibilityIdentifier("reinventedAtlas.search.more")
                 }
@@ -246,14 +258,14 @@ struct ReinventedAtlasSearch: View {
                 thumb(result)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(words(result))
-                        .font(.system(size: 15, weight: .semibold))
+                        .pulseFont(15, weight: .semibold)
                         .foregroundStyle(Theme.Color.appText)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                     Text([result.why, result.at.map { $0.formatted(.dateTime.month(.abbreviated).day()) }]
                         .compactMap { $0?.isEmpty == false ? $0 : nil }
                         .joined(separator: " · "))
-                        .font(.system(size: 13))
+                        .pulseFont(13)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .lineLimit(1)
                 }

@@ -54,6 +54,12 @@ final class ReinventedMapModel {
     var position: MapCameraPosition = .userLocation(fallback: .automatic)
     /// The card the deck shows, and the pin it lights.
     var focused: String?
+    /// The map is being moved (PHASE-6 A2: the rail fades meanwhile). Set once when a move starts and once at its end.
+    var moving = false
+    /// The filters on (CONTRACT 10a, without `when`: the time row is the map's When); nil sends today's request.
+    private(set) var filters: [String: String]?
+    /// Counts the map's rests, so the list can follow the area (PHASE-6 B) at once, before the map's own read.
+    private(set) var rests = 0
 
     @ObservationIgnored private var region: MKCoordinateRegion?
     @ObservationIgnored private var reading: Task<Void, Never>?
@@ -96,8 +102,39 @@ final class ReinventedMapModel {
         return false
     }
 
+    /// The area the map shows, last time it came to rest.
+    var shownRegion: MKCoordinateRegion? {
+        region
+    }
+
+    /// The pin of a Moment or a post of the list.
+    func pin(ofMoment id: String) -> Item? {
+        items.first { item in
+            switch item {
+            case let .ring(ring): ring.moments.contains { $0.id == id }
+            case let .kept(kept): kept.moment.id == id
+            default: false
+            }
+        }
+    }
+
+    func pin(ofPost id: String) -> Item? {
+        items.first { item in
+            if case let .mark(mark) = item { return mark.post.id == id }
+            return false
+        }
+    }
+
+    /// A row of the list tapped while it follows the map (PHASE-6 B): its pin lights and the map flies to it.
+    func light(_ pin: Item?) {
+        guard let pin else { return }
+        focused = pin.id
+        fly(to: pin.coordinate)
+    }
+
     func moved(to region: MKCoordinateRegion) {
         self.region = region
+        rests += 1
         reading?.cancel()
         reading = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(350))
@@ -122,9 +159,18 @@ final class ReinventedMapModel {
         reading = Task { [weak self] in await self?.read() }
     }
 
+    /// The filters changed: the map reads again with them.
+    func apply(filters: [String: String]?) {
+        guard filters != self.filters else { return }
+        self.filters = filters
+        reading?.cancel()
+        reading = Task { [weak self] in await self?.read() }
+    }
+
     func pick(time: String) {
         guard time != self.time else { return }
         self.time = time
+        ReinventedPulseFilterStore.shared.set(time: time) // kept with the filters, per person on this phone
         reading?.cancel()
         reading = Task { [weak self] in await self?.read() }
     }
@@ -147,7 +193,8 @@ final class ReinventedMapModel {
             west: box.west,
             north: box.north,
             east: box.east,
-            time: time
+            time: time,
+            filters: filters
         )
         guard let response = try? await api.requestDataResponse(endpoint, includingForbidden: true, includingNotFound: true),
               !Task.isCancelled else { return }
@@ -207,8 +254,14 @@ struct ReinventedPulseMap: View {
         .reinventedNight() // phase 4: the map turns dark when the sun is down over it
         .mapControls {}
         // The globe follows the zoom as it happens, not after the map stops.
-        .onMapCameraChange(frequency: .continuous) { context in globe.follow(context.region) }
-        .onMapCameraChange(frequency: .onEnd) { context in model.moved(to: context.region) }
+        .onMapCameraChange(frequency: .continuous) { context in
+            globe.follow(context.region)
+            if !model.moving { model.moving = true }
+        }
+        .onMapCameraChange(frequency: .onEnd) { context in
+            model.moving = false
+            model.moved(to: context.region)
+        }
         .accessibilityIdentifier("reinventedPulse.map")
     }
 }
@@ -275,7 +328,7 @@ struct ReinventedMapPin: View {
         HStack(spacing: 4) {
             Icon(.calendarCheck, size: 13, strokeWidth: 2.2, color: .white)
             Text(ticket.title)
-                .font(.system(size: 12, weight: .bold))
+                .pulseFont(12, weight: .bold)
                 .foregroundStyle(.white)
                 .lineLimit(1)
         }
@@ -299,7 +352,7 @@ struct ReinventedTimeRow: View {
                     let on = model.time == time.key
                     Button { model.pick(time: time.key) } label: {
                         Text(time.title)
-                            .font(.system(size: 13.5, weight: .semibold))
+                            .pulseFont(13.5, weight: .semibold)
                             .foregroundStyle(on ? Color.white : Theme.Color.appText)
                             .padding(.horizontal, Spacing.s3)
                             .frame(height: 32)
@@ -354,11 +407,11 @@ struct ReinventedPeekDeck: View {
                     .frame(width: 64, height: 72)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title(item))
-                        .font(.system(size: 15, weight: .bold))
+                        .pulseFont(15, weight: .bold)
                         .foregroundStyle(Theme.Color.appText)
                         .lineLimit(2)
                     Text(subtitle(item))
-                        .font(.system(size: 13))
+                        .pulseFont(13)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .lineLimit(1)
                 }

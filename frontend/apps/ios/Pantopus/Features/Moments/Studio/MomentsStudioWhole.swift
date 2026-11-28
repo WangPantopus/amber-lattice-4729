@@ -117,10 +117,13 @@ struct MomentsStudioWholeMap {
 }
 
 extension MomentsComposerModel {
-    /// The Studio's first screen shows this picture whole: a photo, not a before-and-after.
+    /// The Studio's first screen shows this picture whole: a photo or a video, not a before-and-after.
     var studioWholeOffered: Bool {
-        guard marking.studio != nil, studioPair == nil, case .photo = draft else { return false }
-        return true
+        guard marking.studio != nil, studioPair == nil else { return false }
+        switch draft {
+        case .photo, .video: return true
+        case .text, nil: return false
+        }
     }
 
     /// Where the picture sits on the canvas as shown now (the fingers' while they move it, Done's after); nil: whole as
@@ -129,10 +132,13 @@ extension MomentsComposerModel {
         marking.isOpen ? marking.editingPlacement : marking.placement
     }
 
-    /// The photo's own shape, width over height.
+    /// The photo's or the video's own shape, width over height (a video's once its size is read).
     var studioPictureAspect: CGFloat? {
-        guard case let .photo(image) = draft, image.size.height > 0 else { return nil }
-        return image.size.width / image.size.height
+        switch draft {
+        case let .photo(image): image.size.height > 0 ? image.size.width / image.size.height : nil
+        case .video: marking.video.flatMap { $0.size.height > 0 ? $0.size.width / $0.size.height : nil }
+        case .text, nil: nil
+        }
     }
 
     /// The picture fills the canvas (Fill): the rail offers Fit.
@@ -143,7 +149,9 @@ extension MomentsComposerModel {
 
     /// Moved, sized or turned on the canvas (not just filled): the rail offers Reset.
     var studioWholeMoved: Bool {
-        studioShownPlacement != nil && !studioWholeFilled
+        guard let placement = studioShownPlacement, !studioWholeFilled else { return false }
+        // On its canvas only because something lies off it (PHASE-6 F2), fitted whole: nothing to reset.
+        return studioPictureAspect.map { placement != .fit(aspect: $0) } ?? true
     }
 
     // MARK: - Fingers
@@ -186,6 +194,11 @@ extension MomentsComposerModel {
     func studioWholeReset() {
         guard studioWholeOffered, !isPosting, let aspect = studioPictureAspect, studioShownPlacement != nil,
               openWholeEditor() else { return }
+        // Something would lie off the picture (PHASE-6 F2): it stays on its canvas, fitted whole, the things put.
+        if studioThingsOffPicture(MomentsStudioWholeMap(aspect: aspect, toCanvas: false)) {
+            marking.editingPlacement = .fit(aspect: aspect)
+            return keepWhole()
+        }
         if marking.editingPlacement != nil { moveWholeThings(MomentsStudioWholeMap(aspect: aspect, toCanvas: false)) }
         marking.editingPlacement = nil
         keepWhole()
@@ -207,11 +220,25 @@ extension MomentsComposerModel {
         return marking.isOpen && marking.studio?.adjusting == true
     }
 
-    /// Done: the photo at its place, with its marks, as Resize's Done keeps it (drawn into the canvas once placed).
+    /// Done: the photo at its place, with its marks, as Resize's Done keeps it (drawn into the canvas once placed). A
+    /// video keeps its own file and only its place is kept, sent as `placement`; one with marks drawn on it is exported
+    /// again as Resize's Done exports it (onto the canvas when placed), and then goes up whole without `placement`.
     private func keepWhole() {
         defer { marking.studio?.adjusting = false }
-        guard case let .photo(image) = draft, !isPosting else { return marking.cancel() }
-        use(marked: marking.base ?? image, marking.editing, placement: marking.editingPlacement)
+        guard !isPosting else { return marking.cancel() }
+        switch draft {
+        case let .photo(image):
+            use(marked: marking.base ?? image, marking.editing, placement: marking.editingPlacement)
+        case let .video(url):
+            guard let video = marking.video else { return marking.cancel() }
+            if marking.editing.isEmpty, marking.marks.isEmpty {
+                marking.keep(marking.editing, base: nil, video: video, placement: marking.editingPlacement, backdrop: marking.backdrop)
+            } else {
+                use(marked: url, video: video, marking.editing, placement: marking.editingPlacement)
+            }
+        case .text, nil:
+            marking.cancel()
+        }
     }
 
     private func keepFilled(aspect: CGFloat) {
@@ -240,9 +267,18 @@ extension MomentsComposerModel {
         return true
     }
 
-    /// A whole video's place on the canvas: a video shows and posts as before for now.
+    /// A whole video's place on the canvas (CONTRACT 10c), while it keeps its own file (no marks drawn in): where it was
+    /// put, or, left whole, its fit, so readers always draw it on its canvas as its author saw it.
     var studioWholePlacement: MomentWholePlacementDTO? {
-        nil
+        guard case .video = draft, marking.marks.isEmpty, let aspect = studioPictureAspect else { return nil }
+        let placement = marking.placement ?? .fit(aspect: aspect)
+        // CONTRACT 10c takes a width of 0.25 to 32 (a very wide video's Fill is wider than four canvases).
+        return MomentWholePlacementDTO(
+            width: min(max(Double(placement.width), 0.25), 32),
+            x: Double(placement.center.x),
+            y: Double(placement.center.y),
+            turn: Double(placement.turn)
+        )
     }
 
     /// The two colours the picture sits on, once read from it.
@@ -271,12 +307,16 @@ struct MomentsStudioWholeFrames {
     let canvas: CGRect
     let layers: CGRect
 
-    init(model: MomentsComposerModel, screen: CGSize) {
-        let wide = screen.width / max(screen.height, 1) >= MomentPlacement.canvas
+    /// `room`: where the canvas may go (between the safe area's top and the bottom bar, PHASE-6 K); nil: the screen.
+    init(model: MomentsComposerModel, screen: CGSize, room: CGRect? = nil) {
+        let all = CGRect(origin: .zero, size: screen)
+        let fitted = room.map { $0.intersection(all) }
+        let space = fitted.flatMap { $0.isNull || $0.height < 1 ? nil : $0 } ?? all
+        let wide = space.width / max(space.height, 1) >= MomentPlacement.canvas
         let size = wide
-            ? CGSize(width: screen.height * MomentPlacement.canvas, height: screen.height)
-            : CGSize(width: screen.width, height: screen.width / MomentPlacement.canvas)
-        canvas = CGRect(x: (screen.width - size.width) / 2, y: (screen.height - size.height) / 2, width: size.width, height: size.height)
+            ? CGSize(width: space.height * MomentPlacement.canvas, height: space.height)
+            : CGSize(width: space.width, height: space.width / MomentPlacement.canvas)
+        canvas = CGRect(x: space.midX - size.width / 2, y: space.midY - size.height / 2, width: size.width, height: size.height)
         layers = Self.picture(in: canvas, model: model) ?? canvas
     }
 
@@ -302,15 +342,22 @@ struct MomentsStudioWholeFrames {
 /// canvas with the photo where it was put; its marks on it.
 struct MomentsStudioWholeCanvas: View {
     let model: MomentsComposerModel
+    @Environment(\.studioRoom) private var room
 
     var body: some View {
         GeometryReader { geo in
-            let frames = MomentsStudioWholeFrames(model: model, screen: geo.size)
+            let frames = MomentsStudioWholeFrames(model: model, screen: geo.size, room: room)
             let colors = model.marking.backdrop ?? .dark
             ZStack {
                 LinearGradient(colors: [Color(uiColor: colors.top), Color(uiColor: colors.bottom)], startPoint: .top, endPoint: .bottom)
                     .accessibilityHidden(true)
-                if case let .photo(image) = model.draft {
+                if case let .video(url) = model.draft {
+                    MomentsStudioWholeVideo(model: model, url: url)
+                        .frame(width: frames.layers.width, height: frames.layers.height)
+                        .clipped()
+                        .position(x: frames.layers.midX, y: frames.layers.midY)
+                        .task(id: url) { model.marking.sampleBackdrop(video: url) }
+                } else if case let .photo(image) = model.draft {
                     MomentsMarkedPhoto(
                         image: image,
                         marks: model.marking.isOpen ? model.marking.shown : model.marking.marks,
@@ -340,11 +387,12 @@ struct MomentsStudioWholeCanvas: View {
 /// Everything on the picture, over a whole photo: framed where the picture is drawn. Anything else is as before.
 struct MomentsStudioWholeFrame: ViewModifier {
     let model: MomentsComposerModel
+    @Environment(\.studioRoom) private var room
 
     func body(content: Content) -> some View {
         if model.studioWholeOffered {
             GeometryReader { geo in
-                let layers = MomentsStudioWholeFrames(model: model, screen: geo.size).layers
+                let layers = MomentsStudioWholeFrames(model: model, screen: geo.size, room: room).layers
                 content
                     .frame(width: layers.width, height: layers.height)
                     .position(x: layers.midX, y: layers.midY)
@@ -364,6 +412,27 @@ extension MomentsComposerModel {
         case let .photo(image): return studioPair == nil ? image.size : MomentBeforeAfterHalves.size(of: image.size)
         case .video: return marking.video?.size
         case .text, nil: return nil
+        }
+    }
+}
+
+/// The video on the first screen: on the canvas where it was put, or fitted whole as taken, with its marks; muted,
+/// looping, as the Studio plays it.
+struct MomentsStudioWholeVideo: View {
+    let model: MomentsComposerModel
+    let url: URL
+
+    var body: some View {
+        let marks = model.marking.isOpen ? model.marking.shown : model.marking.marks
+        if let placement = model.studioShownPlacement, let aspect = model.studioPictureAspect {
+            MomentsPlacedPicture(aspect: aspect, placement: placement, backdrop: model.marking.backdrop, marks: marks) {
+                MomentsStudioLoop(url: url).id(url)
+            }
+        } else {
+            MomentsStudioLoop(url: url)
+                .id(url)
+                .overlay { MomentMarksOverVideo(marks: marks, picture: model.marking.video?.size) }
+                .accessibilityLabel("The video you're posting, whole")
         }
     }
 }
