@@ -197,7 +197,8 @@ async function mapFor(user, box, { time = 'live', filters = null } = {}) {
   const since = backSince(time, box);
   const [rings, posts, tickets, spots, heights, float, stamps, kept] = await Promise.all([
     forward ? [] : store.mapRings(userId, box),
-    forward ? [] : feedService.getMapFeed({ userId, surface: 'place', ...box, limit: MAX_MARKS }),
+    // Read at every time: tonight and the weekend keep its Heads-ups (CONTRACT 10a, safety notices always show).
+    feedService.getMapFeed({ userId, surface: 'place', ...box, limit: MAX_MARKS }),
     orEmpty(ticketsFor(user, box, time), 'map_tickets'),
     orEmpty(momentGuess.guessSpotsIn(userId, box), 'map_guess_spots'),
     store.heightsOn(user),
@@ -210,9 +211,12 @@ async function mapFor(user, box, { time = 'live', filters = null } = {}) {
   const shownRings = BACK.includes(time)
     ? rings.filter((ring) => ring.mine && (since == null || Date.parse(ring.newest_at) >= since))
     : rings;
+  // A Heads-up the live view shows is on the map at every time (CONTRACT 10a): tonight and the weekend hold only those,
+  // and the back views keep one posted before their window.
+  const headsUp = (post) => post.post_type === 'alert';
   const marks = postStudio.withStamps(posts, stamps)
     .filter((post) => post.latitude != null && post.longitude != null)
-    .filter((post) => since == null || Date.parse(post.created_at) >= since)
+    .filter((post) => (forward ? headsUp(post) : since == null || headsUp(post) || Date.parse(post.created_at) >= since))
     .map(markOf)
     // Heads-ups first (drawn on top), then newest first, as the map reads them.
     .sort((a, b) => Number(b.heads_up) - Number(a.heads_up));

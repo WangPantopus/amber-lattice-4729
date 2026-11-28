@@ -81,8 +81,12 @@ router.get('/list', async (req, res) => {
       return res.status(400).json({ error: 'Send a map area with south < north and west < east.', code: 'LIST_INVALID' });
     }
     const parsed = pulseFilters.parse(req.query, { code: 'LIST_INVALID' });
-    // A chip sent beside other filters (CONTRACT 10a) narrows as that one kind would (`kinds=<chip>`), not dropped.
-    const filters = parsed && !parsed.kinds && asked.chip && asked.chip !== 'all' ? { ...parsed, kinds: [asked.chip] } : parsed;
+    // A chip sent beside other filters (CONTRACT 10a) narrows as that one kind would (`kinds=<chip>`), not dropped. A chip
+    // alone (not `all`) narrows the same way, so the Heads-ups in reach come with it (PHASE-5 B: safety notices always
+    // show); marked chip-only, its answer and cursor stay as before (no `filters` echo).
+    const narrowing = asked.chip && asked.chip !== 'all';
+    const filters = parsed && !parsed.kinds && narrowing ? { ...parsed, kinds: [asked.chip] }
+      : !parsed && narrowing ? pulseFilters.chipOnly(asked.chip) : parsed;
     res.json(await list.listFor(req.user.id, {
       ...asked, ...(filters ? { filters } : {}), ...(sides ? { box: { south, west, north, east } } : {}), ...(noPlace ? { noPlace } : {}),
     }));
