@@ -280,3 +280,14 @@
   max-height: 45%;
   overflow-y: auto;
 }
+/* PHASE-6 C: a dot is drawn 22 px across on a phone; in the Studio a clear 44 px circle round it answers as the dot does. */
+.st-studio .dt-dot::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
