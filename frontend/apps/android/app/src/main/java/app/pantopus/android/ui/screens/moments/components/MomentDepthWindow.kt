@@ -36,6 +36,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.pantopus.android.data.api.models.moments.MomentDto
+import app.pantopus.android.data.api.models.moments.beforeAfter
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.sqrt
@@ -145,6 +146,7 @@ private fun rememberTilt(
     DisposableEffect(key, lifecycle) {
         val sensors = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         val sensor = sensors?.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        val reader = if (sensors != null && sensor != null) sensors to sensor else null
         var start: Offset? = null
         var smooth = Offset.Zero
         val listener =
@@ -175,7 +177,7 @@ private fun rememberTilt(
                 when (event) {
                     Lifecycle.Event.ON_RESUME -> {
                         start = null
-                        if (sensor != null) sensors.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+                        reader?.let { (manager, wanted) -> manager.registerListener(listener, wanted, SensorManager.SENSOR_DELAY_GAME) }
                     }
                     Lifecycle.Event.ON_PAUSE -> sensors?.unregisterListener(listener)
                     else -> Unit
