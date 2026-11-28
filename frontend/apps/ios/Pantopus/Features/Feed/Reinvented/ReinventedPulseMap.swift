@@ -248,8 +248,8 @@ final class ReinventedMapModel {
         let made: [ReinventedPinGroup]
         if let region, mapSize.width > 0, mapSize.height > 0 {
             let apart = (
-                latitude: region.span.latitudeDelta * 56 / mapSize.height,
-                longitude: region.span.longitudeDelta * 56 / mapSize.width
+                latitude: region.span.latitudeDelta * 56 / Double(mapSize.height),
+                longitude: region.span.longitudeDelta * 56 / Double(mapSize.width)
             )
             made = ReinventedPinGroup.make(items, apart: apart, alone: focused)
         } else {
