@@ -25,12 +25,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.pantopus.android.data.api.models.moments.MomentDto
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -70,12 +74,14 @@ val LocalMomentDepth = staticCompositionLocalOf<MomentDepth?> { null }
 
 /**
  * The viewer's photo in a depth window: [content] (the photo and its layers) moves as the photo plane, and each layer
- * that marks itself with [momentDepth] moves by its own plane's difference on top.
+ * that marks itself with [momentDepth] moves by its own plane's difference on top. [clip]: what moves stays inside this box
+ * (a whole picture's frame, so its backdrop and the frame's box never move).
  */
 @Composable
 fun MomentDepthWindow(
     moment: MomentDto,
     on: Boolean,
+    clip: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -93,6 +99,7 @@ fun MomentDepthWindow(
             modifier =
                 Modifier
                     .fillMaxSize()
+                    .then(if (clip) Modifier.clipToBounds() else Modifier)
                     .graphicsLayer {
                         val t = tilt.value
                         val reach = MomentDepthPlane.Photo.atFull.toPx()
@@ -134,7 +141,8 @@ private fun rememberTilt(
     key: String,
 ): State<Offset> {
     val tilt = remember(key) { mutableStateOf(Offset.Zero) }
-    DisposableEffect(key) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(key, lifecycle) {
         val sensors = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         val sensor = sensors?.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         var start: Offset? = null
@@ -161,8 +169,23 @@ private fun rememberTilt(
                     accuracy: Int,
                 ) = Unit
             }
-        if (sensor != null) sensors.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
-        onDispose { sensors?.unregisterListener(listener) }
+        // Read only while the app is in front: stopped in the background, started again (from a new hold) on return.
+        val watch =
+            LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_RESUME -> {
+                        start = null
+                        if (sensor != null) sensors.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+                    }
+                    Lifecycle.Event.ON_PAUSE -> sensors?.unregisterListener(listener)
+                    else -> Unit
+                }
+            }
+        lifecycle.addObserver(watch)
+        onDispose {
+            lifecycle.removeObserver(watch)
+            sensors?.unregisterListener(listener)
+        }
     }
     return tilt
 }
@@ -177,7 +200,8 @@ private fun rememberFrameMeter(
     onSlow: () -> Unit,
 ) {
     val context = LocalContext.current
-    DisposableEffect(key) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(key, lifecycle) {
         @Suppress("DEPRECATION")
         val rate = (context.getSystemService(Context.WINDOW_SERVICE) as? android.view.WindowManager)?.defaultDisplay?.refreshRate ?: 60f
         val frameNs = (1_000_000_000L / rate.coerceAtLeast(1f)).toLong()
@@ -217,8 +241,30 @@ private fun rememberFrameMeter(
                     choreographer.postFrameCallback(this)
                 }
             }
-        choreographer.postFrameCallback(callback)
+        // Timed only while the app is in front; a return starts a fresh first report (never judged).
+        val watch =
+            LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_RESUME ->
+                        if (!running) {
+                            running = true
+                            last = 0L
+                            windowStart = 0L
+                            reports = 0
+                            gaps.clear()
+                            choreographer.postFrameCallback(callback)
+                        }
+                    Lifecycle.Event.ON_PAUSE -> {
+                        running = false
+                        choreographer.removeFrameCallback(callback)
+                    }
+                    else -> Unit
+                }
+            }
+        running = false
+        lifecycle.addObserver(watch)
         onDispose {
+            lifecycle.removeObserver(watch)
             running = false
             choreographer.removeFrameCallback(callback)
         }
