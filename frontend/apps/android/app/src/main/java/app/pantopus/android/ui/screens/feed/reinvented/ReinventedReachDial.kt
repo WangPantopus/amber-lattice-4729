@@ -53,6 +53,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.BuildConfig
 import app.pantopus.android.data.api.models.reinvented.ReinventedMagazineItemDto
+import app.pantopus.android.ui.screens.feed.reinvented.after.keepsSheetStill
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -91,6 +92,8 @@ internal fun ReinventedReachDial(
         Column(
             modifier =
                 Modifier
+                    // PHASE-6 G: the dial (and the circles' pages in it) moves only by its handle; its pages still scroll.
+                    .keepsSheetStill()
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = Spacing.s5)
