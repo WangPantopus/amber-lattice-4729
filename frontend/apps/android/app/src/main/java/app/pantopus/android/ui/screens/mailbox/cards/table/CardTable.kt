@@ -207,7 +207,8 @@ private fun CardTable(
     val openedPhoto = remember(card.id) { mutableStateOf<CardPhotoOpened?>(null) }
     TableRests(state, sharing, openedPhoto)
 
-    val art = rememberCardTableArt(letter = card.letter)
+    // A thank-you card lies on the cream linen envelope the welcome letter has (cards-next Wave 5).
+    val art = rememberCardTableArt(letter = card.letter || card.cream)
     val faceArt = rememberCardFaceArt()
     // A photo card (cards-next 4.2): its own photo is the front, nothing to read while it's covered.
     val picture = rememberCardPicture(card.design, wanted = card.pictureWanted, photo = card.frontPhotoShown)

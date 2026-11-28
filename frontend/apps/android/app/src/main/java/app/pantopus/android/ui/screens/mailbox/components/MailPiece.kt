@@ -401,9 +401,11 @@ private fun ChristmasEnvelope(
     card: MailPieceCard,
 ) {
     val shape = RoundedCornerShape(6.dp)
-    val ink = handwriting.copy(color = PantopusColors.cardEnvelopeInk)
+    // A thank-you card (cards-next Wave 5) comes in the cream linen envelope, in dark ink, with its own name on it.
+    val look = EnvelopeLook.of(card)
+    val ink = handwriting.copy(color = look.ink)
     // With the table, the row is the same size and layout on the real red paper, with the real stamp, postmark and seal.
-    val rowArt = if (LaunchFeatures.cardTable) rememberCardRowArt() else null
+    val rowArt = if (LaunchFeatures.cardTable && look.redPaper) rememberCardRowArt() else null
     Box(
         modifier =
             Modifier
@@ -411,7 +413,7 @@ private fun ChristmasEnvelope(
                 .height(150.dp)
                 .shadow(3.dp, shape)
                 .clip(shape)
-                .background(PantopusColors.cardEnvelope)
+                .background(look.paper)
                 .drawBehind {
                     if (rowArt != null) {
                         drawCardRowPaper(rowArt)
@@ -437,7 +439,7 @@ private fun ChristmasEnvelope(
         Row(modifier = Modifier.padding(top = 72.dp, end = 12.dp)) {
             Spacer(Modifier.weight(0.38f))
             Column(modifier = Modifier.weight(0.62f)) {
-                val address = ink.copy(color = PantopusColors.cardEnvelopeAddress)
+                val address = ink.copy(color = look.address)
                 piece.to?.let {
                     Text(it, style = address, fontSize = 16.sp, lineHeight = 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -452,15 +454,46 @@ private fun ChristmasEnvelope(
             ChristmasSeal(modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 8.dp))
         } else {
             Text(
-                "CHRISTMAS CARD",
+                look.label,
                 fontSize = 11.sp,
                 lineHeight = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.1.em,
-                color = PantopusColors.cardEnvelopeLabel,
+                color = look.labelColor,
                 modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 12.dp),
             )
         }
+    }
+}
+
+/** A card's envelope in a list: the red one, or a thank-you card's cream linen one with its name (cards-next Wave 5). */
+private data class EnvelopeLook(
+    val redPaper: Boolean,
+    val paper: androidx.compose.ui.graphics.Color,
+    val ink: androidx.compose.ui.graphics.Color,
+    val address: androidx.compose.ui.graphics.Color,
+    val label: String,
+    val labelColor: androidx.compose.ui.graphics.Color,
+) {
+    companion object {
+        fun of(card: MailPieceCard): EnvelopeLook =
+            card.name?.let {
+                EnvelopeLook(
+                    redPaper = false,
+                    paper = PantopusColors.cardNotePaper,
+                    ink = PantopusColors.cardCaptionInk,
+                    address = PantopusColors.cardCaptionInk,
+                    label = it.uppercase(),
+                    labelColor = PantopusColors.cardWax,
+                )
+            } ?: EnvelopeLook(
+                redPaper = true,
+                paper = PantopusColors.cardEnvelope,
+                ink = PantopusColors.cardEnvelopeInk,
+                address = PantopusColors.cardEnvelopeAddress,
+                label = "CHRISTMAS CARD",
+                labelColor = PantopusColors.cardEnvelopeLabel,
+            )
     }
 }
 

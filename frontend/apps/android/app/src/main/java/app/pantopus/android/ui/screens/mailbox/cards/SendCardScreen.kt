@@ -61,6 +61,7 @@ import app.pantopus.android.data.api.models.mailbox.HolidayCardDesign
 import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
 import app.pantopus.android.data.api.models.mailbox.SentHolidayCard
 import app.pantopus.android.data.api.models.mailbox.StampBalance
+import app.pantopus.android.data.api.models.mailbox.forSending
 import app.pantopus.android.sharein.ShareInCardPhotoNote
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardLinkBox
@@ -103,7 +104,8 @@ fun SendCardScreen(
     var pinnedHeight by remember { mutableIntStateOf(0) }
     // A card on a sent list, asked about before it's taken back.
     var listTakeBack by remember { mutableStateOf<SentHolidayCard?>(null) }
-    val season = cards
+    // With thank-you cards open, their shelves too (cards-next Wave 5).
+    val season = cards?.forSending()
     val page = SendCardPage.of(season, form)
     // Pick a card as shelves (the server's switch `card_shelves`, card shelves SPEC Part B), and the collection whose
     // page is open over them ("All collections"); the page closes with the step.

@@ -152,4 +152,6 @@ data class MailPieceCard(
     val openedAt: String? = null,
     /** A reply to this card (plan Part 3): who wrote back, on a cream slip across the opened card's row. */
     val replyFrom: String? = null,
+    /** A thank-you card's name (cards-next Wave 5): it says so in lists and stands on no mantel. */
+    val name: String? = null,
 )

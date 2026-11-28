@@ -135,6 +135,7 @@ object MailPieceMapper {
                 number = it.number,
                 year = it.year,
                 openedAt = row.openedAt ?: row.viewedAt,
+                name = it.name.takeIf { _ -> it.isThankYou },
             )
         } ?: row.cardReply?.let { replyCard(it, from) }
 
@@ -234,7 +235,8 @@ object MailPieceMapper {
         val card = row.card
         if (card != null) {
             val state = if (card.sealed) "Opens Christmas morning" else "Opened".takeIf { row.viewed }
-            return listOfNotNull(whenWords, "Christmas card", state).joinToString(" · ")
+            val name = card.name?.takeIf { card.isThankYou }?.replaceFirstChar { it.uppercase() } ?: "Christmas card"
+            return listOfNotNull(whenWords, name, state).joinToString(" · ")
         }
         return listOfNotNull(
             whenWords,
@@ -297,7 +299,9 @@ object MailPieceMapper {
             }
         val came = whenWords?.let { if (cameToday) ", came today at $it" else ", came $it" }.orEmpty()
         // "7:00 a.m." already ends the sentence.
-        return "Christmas card from $from$state$came".let { if (it.endsWith(".")) it else "$it." }
+        // A thank-you card says so (cards-next Wave 5).
+        val kind = card.name?.takeIf { card.isThankYou }?.replaceFirstChar { it.uppercase() } ?: "Christmas card"
+        return "$kind from $from$state$came".let { if (it.endsWith(".")) it else "$it." }
     }
 
     /** "$184.00" (a bill's dollars and cents); another currency keeps its code ("12.50 CAD"). */

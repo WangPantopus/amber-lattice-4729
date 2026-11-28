@@ -7,6 +7,7 @@ import app.pantopus.android.data.api.models.mailbox.CardSignature
 import app.pantopus.android.data.api.models.mailbox.MailDetail
 import app.pantopus.android.data.api.models.mailbox.v2.DrawerMail
 import app.pantopus.android.data.api.models.mailbox.v2.MailCardFront
+import app.pantopus.android.data.api.models.mailbox.v2.MailCardSendThankYou
 import app.pantopus.android.data.api.models.mailbox.v2.MailEnclosure
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardTimes
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardGreetingVoice
@@ -83,6 +84,12 @@ data class MailLetterCard(
     val mood: String? = null,
     /** A photo card's front (cards-next 4.2): [photo] is drawn in this frame as the front. */
     val front: MailCardFront? = null,
+    /** A thank-you card (cards-next Wave 5): what to call it, what's printed under its picture, its cream envelope. */
+    val name: String? = null,
+    val strip: String? = null,
+    val cream: Boolean = false,
+    /** "Send a thank-you card" to this Christmas card's sender (cards-next Wave 5, `send_thank_you`). */
+    val sendThankYou: MailCardSendThankYou? = null,
 )
 
 /**
@@ -214,6 +221,10 @@ data class MailLetter(
                 travel = card.travel?.let(CardTravel::of),
                 mood = card.mood,
                 front = card.front?.takeIf { !card.sealed },
+                name = card.name.takeIf { card.isThankYou },
+                strip = card.strip.takeIf { card.isThankYou },
+                cream = card.isThankYou && card.envelope == "cream",
+                sendThankYou = card.sendThankYou?.takeIf { it.to != null },
             )
         }
 

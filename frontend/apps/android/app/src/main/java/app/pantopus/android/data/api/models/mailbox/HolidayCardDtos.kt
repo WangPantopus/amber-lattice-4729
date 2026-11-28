@@ -63,6 +63,47 @@ data class HolidayCardsResponse(
     val improved: Boolean = false,
     /** "Make a photo card" (cards-next Wave 4.2, only while improved and a photo can be added); absent: no pill. */
     @Json(name = "photo_card") val photoCard: PhotoCardRules? = null,
+    /** Thank-you cards that can be sent now (cards-next Wave 5, only while improved); absent: nothing new. */
+    @Json(name = "thank_you") val thankYou: ThankYouRules? = null,
+)
+
+/** Thank-you cards can be sent now: only from a read that says `improved` (cards-next Wave 5). */
+val HolidayCardsResponse.thankYouNow: ThankYouRules? get() = thankYou?.takeIf { improved }
+
+/**
+ * What the send flow draws from (cards-next Wave 5): with thank-you cards open, their collections after every Christmas
+ * collection, or alone once [ThankYouRules.only]; open while either kind can be sent. Without them, this read as it is.
+ */
+fun HolidayCardsResponse.forSending(): HolidayCardsResponse {
+    val thanks = thankYouNow ?: return this
+    val ids = thanks.collections.map { it.id }
+    return copy(
+        open = true,
+        designs = designs + thanks.designs,
+        collections = if (thanks.only) thanks.collections else collections + thanks.collections,
+        opening = if (thanks.only) ids else opening + ids,
+    )
+}
+
+/** A thank-you design while thank-you cards are open (Wave 5): no travel switch, its own strip and envelope. */
+fun HolidayCardsResponse.isThankYouDesign(id: String?): Boolean = thankYouNow?.designs?.any { it.id == id } == true
+
+/**
+ * `thank_you` on `GET /api/mailbox/cards`: [only] once Christmas cards are closed (the entry reads [entry] and Pick a
+ * card shows these collections alone), what to call one, the strip a card sent now prints, its envelope, and the
+ * collections and designs open now. Every word and date comes from here, never the phone's clock.
+ */
+@JsonClass(generateAdapter = true)
+data class ThankYouRules(
+    val only: Boolean = false,
+    val entry: String = "Send a thank-you card",
+    val name: String = "thank-you card",
+    val plural: String = "thank-you cards",
+    val strip: String? = null,
+    val envelope: String? = null,
+    @Json(name = "closes_on") val closesOn: String? = null,
+    val collections: List<HolidayCardCollection> = emptyList(),
+    val designs: List<HolidayCardDesign> = emptyList(),
 )
 
 /** `photo_card`: the photo card's design id, its frames (the first the default), the caption's limit and the shapes. */
@@ -757,6 +798,8 @@ data class SentCardResponse(
 data class SentCard(
     val id: String,
     val kind: String? = null,
+    /** A thank-you card's name ("thank-you card"; cards-next Wave 5); null for a Christmas card. */
+    val name: String? = null,
     val subject: String? = null,
     @Json(name = "sent_at") val sentAt: String? = null,
     /** Their name when it was sent; by email the masked address, or the name of whoever claimed it. */

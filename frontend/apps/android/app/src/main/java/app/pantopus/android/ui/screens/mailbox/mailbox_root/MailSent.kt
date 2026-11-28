@@ -328,7 +328,7 @@ object MailSentWords {
         // A link's own name on its envelope (the card improvements, Wave 3.2) shows while it waits; without one, as before.
         val named = card.status == "claimed" || !card.toName.isNullOrBlank()
         if (card.byLink) return if (named) "To $to · by link" else "To whoever opens your link"
-        val kind = if (card.kind == "letter") "Letter" else "Christmas card"
+        val kind = if (card.kind == "letter") "Letter" else card.name?.replaceFirstChar { it.uppercase() } ?: "Christmas card"
         return if (card.byEmail && card.kind != "letter") "To $to · by email" else "To $to · $kind"
     }
 

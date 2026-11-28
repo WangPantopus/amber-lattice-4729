@@ -45,6 +45,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.pantopus.android.data.api.models.mailbox.HolidayCardStamps
 import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
 import app.pantopus.android.data.api.models.mailbox.SentHolidayCard
+import app.pantopus.android.data.api.models.mailbox.thankYouNow
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -211,7 +212,8 @@ private fun HolidayStampPromotion(
                 modifier = Modifier.testTag("mailBuyStampBooks"),
             )
             CardButton(
-                "Create a Christmas card",
+                // Once only thank-you cards are open, the entry says so (cards-next Wave 5).
+                cards.thankYouNow?.takeIf { it.only }?.entry ?: "Create a Christmas card",
                 onClick = onOpen,
                 kind = CardButtonKind.Paper,
                 modifier = Modifier.testTag("mailHolidayCardRow"),

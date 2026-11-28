@@ -130,6 +130,28 @@ data class MailCard(
      * Null while it's sealed and on every other card.
      */
     val front: MailCardFront? = null,
+    /** A thank-you card (cards-next Wave 5): `thank_you`, what to call it, its strip and its envelope (`cream`). */
+    val kind: String? = null,
+    val name: String? = null,
+    val strip: String? = null,
+    val envelope: String? = null,
+    /** "Send a thank-you card" on an opened Christmas card the reader got (Wave 5); absent otherwise. */
+    @Json(name = "send_thank_you") val sendThankYou: MailCardSendThankYou? = null,
+) {
+    val isThankYou: Boolean get() = kind == "thank_you"
+}
+
+/** `send_thank_you`: its label and the card's sender, who the thank-you card goes to. */
+@JsonClass(generateAdapter = true)
+data class MailCardSendThankYou(
+    val label: String = "Send a thank-you card",
+    val to: MailCardSendThankYouTo? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class MailCardSendThankYouTo(
+    @Json(name = "user_id") val userId: String,
+    val name: String = "",
 )
 
 /** `card.front`: `heirloom`, `midnight` or `arch`, and the sender's line under the photo (null: none). */

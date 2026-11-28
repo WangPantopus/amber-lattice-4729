@@ -611,7 +611,7 @@ private fun drawAddressSide(
         // A letter says so in its seal's red (plan Part 10).
         paints.text.color = (if (card.letter) PantopusColors.cardWax else PantopusColors.tableGold).toArgb()
         val baseline = height * (1f - 0.054f) - size * 0.2f
-        val label = if (card.letter) "A LETTER FOR YOU" else "CHRISTMAS CARD"
+        val label = if (card.letter) "A LETTER FOR YOU" else card.name?.uppercase() ?: "CHRISTMAS CARD"
         canvas.drawText(label, width * 0.068f - size * 0.1f, baseline, paints.text)
     }
     // The postmarks of the towns on its way here, over the names as stamped ink is; the first cancels the stamp.

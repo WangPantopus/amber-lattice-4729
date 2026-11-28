@@ -66,6 +66,8 @@ internal data class CardFaceWords(
     val frame: String? = null,
     /** A photo card whose photo is covered: these words where the photo goes, and no photo. */
     val veil: String? = null,
+    /** A thank-you card's line under its picture ("THANK YOU, 2026"; cards-next Wave 5); null: CHRISTMAS, year. */
+    val strip: String? = null,
 )
 
 /** The picture on a card, and how much of its edges to leave out (an older copy has its own border baked in). */
@@ -384,7 +386,7 @@ internal class CardFacePainter(
         val yearSize = u * 2.2f
         val yearInk = if (face.frame == PhotoFront.MIDNIGHT) PantopusColors.tableCream else PantopusColors.cardYearInk
         textStyle(Typeface.SERIF, yearSize, yearInk, spacing = 0.42f)
-        canvas.drawText("CHRISTMAS, ${face.year}", u * 4.2f - yearSize * 0.21f, boxBaseline(u * 114.2f, yearSize), text)
+        canvas.drawText(face.strip ?: "CHRISTMAS, ${face.year}", u * 4.2f - yearSize * 0.21f, boxBaseline(u * 114.2f, yearSize), text)
         if (face.frame != PhotoFront.ARCH) drawPostmark(canvas, u, face.postmarkDay, face.year, gold = face.frame == PhotoFront.MIDNIGHT)
     }
 

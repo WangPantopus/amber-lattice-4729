@@ -90,6 +90,10 @@ data class CardOnTable(
     val front: MailCardFront? = null,
     /** A photo card's own photo, drawn as its front ([front]); veiled while it's covered. */
     val frontPhoto: CardPrintPhoto? = null,
+    /** A thank-you card (cards-next Wave 5): its name ("thank-you card"), its strip, and its cream envelope. */
+    val name: String? = null,
+    val strip: String? = null,
+    val cream: Boolean = false,
 ) {
     /** Its front picture is read: a photo card's own photo once it can be shown, else the design's (cards-next 4.2). */
     val pictureWanted: Boolean get() = hasPicture && (front == null || frontPhotoShown != null)
@@ -106,7 +110,7 @@ data class CardOnTable(
     val travels: Boolean get() = !letter && !travel?.postmarks.isNullOrEmpty()
 
     /** What the table is called to a screen reader. */
-    val kind: String get() = if (letter) "Letter" else "Christmas card"
+    val kind: String get() = if (letter) "Letter" else name?.replaceFirstChar { it.uppercase() } ?: "Christmas card"
 
     /** Something lies on the table with it once it's turned over: its own photo (memories plan). */
     val hasMedia: Boolean get() = !sealed && !letter && (photo != null || voice != null)
@@ -130,6 +134,7 @@ data class CardOnTable(
             signature = signature,
             letterTitle = "Welcome to ${from.trim()}".takeIf { letter },
             frame = front?.frame,
+            strip = strip,
             veil = "Tap to view $fromFirst’s photo".takeIf { front != null && frontPhoto?.covered == true },
         )
 }
@@ -628,7 +633,7 @@ internal class CardTableState(
         var nextHint = ""
         when (step) {
             TableStep.Front -> {
-                nextWords = if (sealed) "$first sealed this card." else "A Christmas card from $first."
+                nextWords = if (sealed) "$first sealed this card." else "A ${card.name ?: "Christmas card"} from $first."
                 nextPrimary = "Turn it over"
                 nextHint = if (envelopeTurnedOnce) "or swipe it" else "or swipe it, the way you'd turn it in your hand"
             }

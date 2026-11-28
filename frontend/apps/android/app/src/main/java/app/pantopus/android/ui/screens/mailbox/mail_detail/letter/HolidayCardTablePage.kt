@@ -48,6 +48,7 @@ import kotlinx.coroutines.delay
  * A Christmas card's page with the table on (launch key `card_table`): the card opens full screen over the app, and its
  * ⋯ holds what the letter page's buttons do. Closing it goes back to the Mailbox.
  */
+@Suppress("LongMethod") // The table page wires every card action; its own pieces live in the helpers below.
 @Composable
 internal fun HolidayCardTablePage(
     letter: MailLetter,
@@ -80,7 +81,9 @@ internal fun HolidayCardTablePage(
     val sendCard = actions.onSendCard
     LaunchedEffect(person, sendCard != null) { if (person != null && sendCard != null) senderActions.checkSendBack(person) }
     val canSendBack by senderActions.canSendBack.collectAsStateWithLifecycle()
-    val sendBack = sendBackAction(person, letter.fromName, sendCard.takeIf { canSendBack && !card.sealed })
+    // From December 26, "Send a thank-you card" to its sender where the server offers it (cards-next Wave 5).
+    val sendBack =
+        thankYouAction(card, sendCard) ?: sendBackAction(person, letter.fromName, sendCard.takeIf { canSendBack && !card.sealed })
     val menu =
         buildList {
             sendBack?.let { add(CardTableMenuItem(it.title, "cardTableMenuSendBack", it.onClick)) }
@@ -312,6 +315,17 @@ private fun sendBackAction(
     return CardTableSendBack("Send ${name.substringBefore(' ')} a card", short = "Send a card") { sendCard(person, name) }
 }
 
+/** "Send a thank-you card" (`send_thank_you`): the send flow with the card's sender chosen; null where it isn't offered. */
+private fun thankYouAction(
+    card: MailLetterCard,
+    sendCard: ((userId: String, name: String) -> Unit)?,
+): CardTableSendBack? {
+    val offer = card.sendThankYou ?: return null
+    val to = offer.to ?: return null
+    if (sendCard == null) return null
+    return CardTableSendBack(offer.label, short = "Thank-you card") { sendCard(to.userId, to.name) }
+}
+
 /** The card as the table draws it, with the names on its envelope. */
 internal fun MailLetterCard.onTable(letter: MailLetter): CardOnTable =
     tableCard(id = letter.envelope.id, from = letter.fromName.trim().ifEmpty { "Someone" }, to = letter.toName)
@@ -347,4 +361,7 @@ internal fun MailLetterCard.tableCard(
         mood = mood,
         front = front,
         frontPhoto = photo.takeIf { front != null },
+        name = name,
+        strip = strip,
+        cream = cream,
     )
