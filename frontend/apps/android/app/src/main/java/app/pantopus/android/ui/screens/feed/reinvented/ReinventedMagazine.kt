@@ -64,11 +64,17 @@ internal fun MagazinePage(
     val magazine = ui.magazine
     PageTitle(magazine?.circle?.name ?: "This week's magazine", onBack = { onPage(DialPage.Circle(circleId)) })
     if (magazine == null) {
-        Text(
-            if (ui.magazineFailed) "The magazine didn't load." else "Laying out the week…",
-            fontSize = 14.sp,
-            color = PantopusColors.appTextSecondary,
-        )
+        if (ui.magazineFailed) {
+            // Never a dead end (PHASE-6 H): a read that failed is asked again with one tap.
+            TextButton(
+                onClick = { model.magazine(circleId, back.lastOrNull()) },
+                modifier = Modifier.testTag("reinventedPulse.magazine.retry"),
+            ) {
+                Text("The magazine didn't load. Try again")
+            }
+        } else {
+            Text("Laying out the week…", fontSize = 14.sp, color = PantopusColors.appTextSecondary)
+        }
         return
     }
     val week = magazine.week
