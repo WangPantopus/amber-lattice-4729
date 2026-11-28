@@ -77,6 +77,7 @@ import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.rememberCameraPositionState
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /** The zoom the map opens at: a town and what's around it. */
 private const val OPEN_ZOOM = 12.5f
@@ -170,7 +171,9 @@ private fun ReinventedMapPins(
     val scope = rememberCoroutineScope()
     val tap = { group: ReinventedPinGroup ->
         val zoom = camera.position.zoom
-        if (group.count == 1 || zoom >= GROUP_MAX_ZOOM) {
+        // Pins at one spot never part however close the map comes: their newest opens (after it, the next unseen leads).
+        val oneSpot = group.members.all { abs(it.latitude - group.lead.latitude) + abs(it.longitude - group.lead.longitude) < ONE_SPOT }
+        if (group.count == 1 || oneSpot || zoom >= GROUP_MAX_ZOOM) {
             onOpen(group.lead)
         } else {
             // A group opens up: the map comes closer around it.
@@ -214,6 +217,9 @@ private val GROUP_RADIUS = 48.dp
 /** Past this zoom a group no longer opens up: a tap opens its newest. */
 private const val GROUP_MAX_ZOOM = 19f
 private const val GROUP_ZOOM_STEP = 2f
+
+/** Points closer than this (in degrees, about 10 m) stand at one spot. */
+private const val ONE_SPOT = 0.0001
 private const val GROUP_ZOOM_MS = 450
 
 /**
