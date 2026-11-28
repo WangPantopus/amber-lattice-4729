@@ -93,21 +93,16 @@ data class ReinventedFilters(
         return kinds.size + state.size + others
     }
 
-    /** One kind alone and nothing else (the time aside): today's chip for it, which the list reads as before. */
-    fun chip(): String? = kinds.singleOrNull()?.takeIf { from == EVERYONE && state.isEmpty() && !fresh }
-
     /**
-     * CONTRACT 10a's fields for the list (with `when`) or the map (without); null while none is on. On the list a lone
-     * kind goes as its chip ([chip]) and only `when` (if any) as a filter.
+     * CONTRACT 10a's fields for the list (with `when`) or the map (without); null while none is on. A lone kind goes as
+     * `kinds` too, never as today's chip: a plain chip leaves the Heads-ups out, and they always show (PHASE-5 B); `kinds`
+     * lists what the chip lists (Eyes on near you included).
      */
     fun query(
         time: String,
         since: String?,
         list: Boolean,
     ): ReinventedFilterQuery? {
-        if (list && chip() != null) {
-            return time.takeIf { it in setOf("today", "tonight", "weekend") }?.let { ReinventedFilterQuery(whenTime = it) }
-        }
         val q =
             ReinventedFilterQuery(
                 kinds = kinds.takeIf { it.isNotEmpty() }?.joinToString(","),
@@ -233,6 +228,20 @@ class ReinventedFiltersViewModel
 
         fun clear(time: String) = set(ReinventedFilters(), time)
 
+        /**
+         * The Filters card's kinds, most used first by this person's own taps here (LEAD-8 10:13: PHASE-5 B's quick taps live
+         * at the top of the card); the brief's order until there is a count, and for ties.
+         */
+        fun kindsMostUsed(): List<String> {
+            val uses = person?.let(store::uses).orEmpty()
+            return REINVENTED_KINDS.sortedByDescending { uses[it] ?: 0 }
+        }
+
+        /** A kind was turned on in the card: counted for its order. */
+        fun usedKind(kind: String) {
+            person?.let { store.used(it, kind) }
+        }
+
         fun update(
             time: String,
             change: (ReinventedFilters) -> ReinventedFilters,
@@ -296,6 +305,7 @@ internal fun ReinventedFiltersButton(
 
 /** The sheet with What, When, From and State, and Clear and Done at its foot. */
 @Composable
+@Suppress("LongParameterList") // The choice, its callbacks, and the kinds in the person's order.
 internal fun ReinventedFiltersSheet(
     filters: ReinventedFilters,
     time: String,
@@ -304,6 +314,8 @@ internal fun ReinventedFiltersSheet(
     onTime: (String) -> Unit,
     onClear: () -> Unit,
     onDismiss: () -> Unit,
+    kinds: List<String> = REINVENTED_KINDS,
+    onUsed: (String) -> Unit = {},
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -329,9 +341,10 @@ internal fun ReinventedFiltersSheet(
                 modifier = Modifier.semantics { heading() },
             )
             Group("What") {
-                REINVENTED_KINDS.forEach { kind ->
+                kinds.forEach { kind ->
                     val on = kind in filters.kinds
                     Choice(reinventedChipTitle(kind), on, "reinventedPulse.filters.kind.$kind") {
+                        if (!on) onUsed(kind)
                         onFilters(filters.copy(kinds = if (on) filters.kinds - kind else filters.kinds + kind))
                     }
                 }

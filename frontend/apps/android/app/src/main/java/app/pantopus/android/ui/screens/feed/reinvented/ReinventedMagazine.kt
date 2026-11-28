@@ -17,6 +17,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,7 +47,8 @@ import java.util.Locale
 /**
  * A circle's weekly magazine (CONTRACT 8d), inside the reach dial: the week's pages as the server lays them out (cover,
  * one, two, grid), who posted how much, and "An earlier week" / "A later week" (up to 8 back). A tap opens the Moment
- * or post once the dial has closed. Opening it marks it read.
+ * or post once the dial has closed. Opening it marks it read. As the iPhone and the web: the weeks gone back are kept as
+ * a list, so "A later week" shows only after going back and "An earlier week" stops 8 weeks before the newest.
  */
 @Composable
 internal fun MagazinePage(
@@ -53,15 +58,23 @@ internal fun MagazinePage(
     onPage: (DialPage) -> Unit,
     onOpen: (ReinventedMagazineItemDto) -> Unit,
 ) {
-    LaunchedEffect(circleId) { model.magazine(circleId) }
+    // The days asked for going back, newest last; empty is the newest finished week.
+    var back by remember(circleId) { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(circleId, back) { model.magazine(circleId, back.lastOrNull()) }
     val magazine = ui.magazine
     PageTitle(magazine?.circle?.name ?: "This week's magazine", onBack = { onPage(DialPage.Circle(circleId)) })
     if (magazine == null) {
-        Text(
-            if (ui.magazineFailed) "The magazine didn't load." else "Laying out the week…",
-            fontSize = 14.sp,
-            color = PantopusColors.appTextSecondary,
-        )
+        if (ui.magazineFailed) {
+            // Never a dead end (PHASE-6 H): a read that failed is asked again with one tap.
+            TextButton(
+                onClick = { model.magazine(circleId, back.lastOrNull()) },
+                modifier = Modifier.testTag("reinventedPulse.magazine.retry"),
+            ) {
+                Text("The magazine didn't load. Try again")
+            }
+        } else {
+            Text("Laying out the week…", fontSize = 14.sp, color = PantopusColors.appTextSecondary)
+        }
         return
     }
     val week = magazine.week
@@ -81,20 +94,18 @@ internal fun MagazinePage(
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s3)) {
-        week?.from?.let { from ->
+        val earlier = week?.from?.let(::dayBefore)
+        if (earlier != null && back.size < WEEKS_BACK) {
             TextButton(
-                onClick = { model.magazine(circleId, dayBefore(from)) },
+                onClick = { back = back + earlier },
                 modifier = Modifier.testTag("reinventedPulse.magazine.earlier"),
             ) {
                 Text("An earlier week")
             }
         }
-        week?.to?.let { to ->
-            val later = dayAfter(to)
-            if (later != null && !LocalDate.parse(later).isAfter(LocalDate.now())) {
-                TextButton(onClick = { model.magazine(circleId, later) }, modifier = Modifier.testTag("reinventedPulse.magazine.later")) {
-                    Text("A later week")
-                }
+        if (back.isNotEmpty()) {
+            TextButton(onClick = { back = back.dropLast(1) }, modifier = Modifier.testTag("reinventedPulse.magazine.later")) {
+                Text("A later week")
             }
         }
     }
@@ -168,4 +179,5 @@ private fun weekWords(
 /** The day before the shown week's first day: the server answers the week that holds it. */
 private fun dayBefore(from: String): String? = runCatching { LocalDate.parse(from).minusDays(1).toString() }.getOrNull()
 
-private fun dayAfter(to: String): String? = runCatching { LocalDate.parse(to).plusDays(1).toString() }.getOrNull()
+/** How far back the server keeps a magazine (CONTRACT 8d): 8 weeks before the newest. */
+private const val WEEKS_BACK = 8

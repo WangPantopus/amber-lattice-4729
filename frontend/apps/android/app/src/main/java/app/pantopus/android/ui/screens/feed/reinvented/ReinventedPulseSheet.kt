@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -58,6 +59,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -132,6 +134,18 @@ internal fun rememberReinventedBelow(): Pair<Float?, Modifier> {
     val below = if (boxTop.isNaN() || window <= 0f) null else window - boxTop
     return below to Modifier.onGloballyPositioned { boxTop = it.positionInWindow().y }
 }
+
+/**
+ * PHASE-6 C: [content]'s words one step smaller than the person's own text size (times [ONE_STEP_DOWN]), so it still follows
+ * their setting; nothing else changes size. Used around the list, whose cards are today's files and stay untouched.
+ */
+@Composable
+internal fun ReinventedOneStepDown(content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * ONE_STEP_DOWN), content = content)
+}
+
+private const val ONE_STEP_DOWN = 0.9f
 
 /** The share of the window's height above the sheet's top at half. */
 private const val WINDOW_HALF = 0.5f

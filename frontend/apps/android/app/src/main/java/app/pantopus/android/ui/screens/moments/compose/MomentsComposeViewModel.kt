@@ -1147,6 +1147,13 @@ class MomentsComposeViewModel
             }
         }
 
+        /** "Pulse, reinvented"'s Studio: what to blur before posting (shares of the photo as it came), drawn in like every mark. */
+        fun setBlur(boxes: List<app.pantopus.android.ui.screens.moments.studio.blur.MomentBlurBox>) {
+            val current = _state.value
+            if (current.media !is MomentMediaFile.Photo || current.posting || current.marking != null) return
+            if (current.marks.blur != boxes) redrawStudio(current.marks.copy(blur = boxes))
+        }
+
         /** The Studio's marks changed outside the editor: drawn into the photo as the editor's Done draws them. */
         private fun redrawStudio(marks: MomentMarks) {
             val media = _state.value.media as? MomentMediaFile.Photo ?: return
@@ -1389,6 +1396,8 @@ class MomentsComposeViewModel
             return when (val result = TogetherCreate.create(body, current) ?: repository.create(body)) {
                 is NetworkResult.Success -> {
                     val moment = result.data
+                    // "Pulse, reinvented" (CONTRACT 7e): the Studio's sound goes up for this Moment; switch on, own name only.
+                    app.pantopus.android.data.moments.sound.MomentsStudioSounds.send(moment, current.madeUp, pulse.on.value)
                     val video = videos?.firstOrNull()
                     when {
                         media == null -> posting.posted(moment)

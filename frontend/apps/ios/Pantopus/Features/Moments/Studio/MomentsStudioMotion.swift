@@ -121,7 +121,10 @@ extension MomentsComposerModel {
     /// The moving-photo mark on the rail: on, the clip goes up; off, the still alone.
     func toggleStudioMotion() {
         guard studioMotionClip != nil else { return }
-        marking.studio?.keepsMotion = !studioKeepsMotion
+        // Read before the write: `studioKeepsMotion` reads `marking.studio`, which the write below holds open (a read
+        // inside it is an exclusivity fault: the app ended on this tap).
+        let keeps = studioKeepsMotion
+        marking.studio?.keepsMotion = !keeps
     }
 
     /// After Post (today's posting, beside the Studio's sound): the clip goes up once the Moment's photo is up. Nothing
