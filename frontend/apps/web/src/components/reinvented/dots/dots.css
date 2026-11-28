@@ -291,3 +291,7 @@
   border-radius: 50%;
   transform: translate(-50%, -50%);
 }
+/* The clear area yields to a Studio control under it (studio/padYields.ts); the drawing still wins (PHASE-6 K). */
+.st-studio .dt-dot[data-pad-yields]::before {
+  content: none;
+}

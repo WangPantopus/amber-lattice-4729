@@ -110,3 +110,7 @@
   height: max(100%, calc(44px * var(--sp-inv, 1)));
   transform: translate(-50%, -50%);
 }
+/* The clear area yields to a Studio control under it (studio/padYields.ts); the drawing still wins (PHASE-6 K). */
+.sp-layer[data-edit] .sp-stamp[data-pad-yields]::before {
+  content: none;
+}
