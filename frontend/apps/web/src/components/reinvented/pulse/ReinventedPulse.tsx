@@ -34,7 +34,7 @@ import ExploreView from './ExploreView';
 import AtlasView, { AtlasItem, dropFromAtlas } from './AtlasView';
 import AliveStrip from './AliveStrip';
 import KeptCard from './KeptCard';
-import { endedPiece, nextShown, pieceNow } from '../pinboard/pieceState';
+import { endedPiece, knownEnded, nextShown, pieceNow, readPieces } from '../pinboard/pieceState';
 import { useLinkedMoment, useLinkedSky } from './momentLinks';
 import { useHandBackToMoments } from '../handBack';
 import { readBeams, readSounds } from './mapLight';
@@ -181,11 +181,6 @@ export default function ReinventedPulse() {
   useEffect(() => {
     boardShown.current = boardOpen;
   }, [boardOpen]);
-  // The viewer's Moments now, for a step over a board's ended pieces that answers after the viewer has moved.
-  const viewingNow = useRef(viewing);
-  useEffect(() => {
-    viewingNow.current = viewing;
-  }, [viewing]);
   const [addingPiece, setAddingPiece] = useState<{ id: string; prompt: string } | null>(null);
   const [addingFrame, setAddingFrame] = useState<{ id: string; title: string; ghost: string | null } | null>(null);
   // Answering an Eyes-on Ask with a Live photo (CONTRACT 8f).
@@ -1447,12 +1442,17 @@ export default function ReinventedPulse() {
           onPiece={(piece, pieces) => {
             // An ended piece opens as kept (KeptCard), never the live viewer's "Moment ended" (LEAD-9, 13:45).
             const board = boardOpen;
+            // The other pieces are read meanwhile, so the viewer's row drops the ended ones and its steps never wait.
+            const rest = readPieces(pieces);
             void pieceNow(piece).then((k) => {
               if (boardShown.current !== board) return;
               boardBack.current = board;
               setBoardOpen(null);
-              if (endedPiece(k)) setKeptCard(k.moment);
-              else setViewing({ id: piece, ids: pieces });
+              if (endedPiece(k)) return setKeptCard(k.moment);
+              setViewing({ id: piece, ids: pieces.filter((x) => x === piece || !knownEnded(x)) });
+              void rest.then(() =>
+                setViewing((v) => (v && v.ids.every((x) => pieces.includes(x)) ? { ...v, ids: v.ids.filter((x) => x === v.id || !knownEnded(x)) } : v)),
+              );
             });
           }}
         />
@@ -1581,15 +1581,13 @@ export default function ReinventedPulse() {
               const from = viewing.id;
               const ids = viewing.ids;
               const dir = ids.indexOf(to) < ids.indexOf(from) ? -1 : 1;
-              void nextShown(ids, ids.indexOf(to), dir).then(({ id, ended }) => {
-                if (viewingNow.current?.id !== from) return;
-                if (id) setViewing({ id, ids: ids.filter((x) => !ended.has(x)) });
-                else if (dir > 0) {
-                  setViewing(null);
-                  if (boardBack.current) setBoardOpen(boardBack.current);
-                  boardBack.current = null;
-                } else setViewing({ id: from, ids: ids.filter((x) => !ended.has(x)) });
-              });
+              const { id, ended } = nextShown(ids, ids.indexOf(to), dir);
+              if (id) setViewing({ id, ids: ids.filter((x) => !ended.has(x)) });
+              else if (dir > 0) {
+                setViewing(null);
+                if (boardBack.current) setBoardOpen(boardBack.current);
+                boardBack.current = null;
+              } else setViewing({ id: from, ids: ids.filter((x) => !ended.has(x)) });
             }}
             onSeen={() => undefined}
             onWatchedPlace={() => undefined}

@@ -5,7 +5,7 @@
 // the picture says which step this is, jumps to any step, and lets a reader "Save the steps" (only the words: each
 // step's caption and voice tip) into their field guide. Today's screens and the apps in the stores see ordinary Moments.
 
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { del, get, post } from '@pantopus/api/client';
 import type { Moment } from '@pantopus/api/endpoints/moments';
@@ -82,11 +82,21 @@ function SaveSteps({ moment, deck }: { moment: Moment; deck: DeckInfo }) {
   );
 }
 
+// A jump by a step's dot opens the viewer again on that step, so the focus would fall to the page (round 12): the new step's
+// dot takes it back once that step is drawn.
+let focusStep: string | null = null;
+
 /** Over a step's picture in the viewer: "Step 2 of 4", a dot for each step, and Save the steps (not for the author). */
 export function DeckBar({ moment }: { moment: Moment }) {
   const deck = deckOf(moment);
   const go = useContext(DeckNav);
   const account = useMe().data?.id;
+  const dots = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (focusStep !== moment.id) return;
+    focusStep = null;
+    dots.current?.querySelector<HTMLButtonElement>('[aria-current="step"]')?.focus({ preventScroll: true });
+  }, [moment.id]);
   // Opened alone (a link, a notice): the viewer goes on through the deck's steps.
   const steps = deck?.steps.join(',') ?? '';
   useEffect(() => {
@@ -105,14 +115,18 @@ export function DeckBar({ moment }: { moment: Moment }) {
         Step {deck.index} of {deck.count}
       </span>
       {go && deck.steps.length > 1 && (
-        <span className="dk-dots" role="group" aria-label="Steps">
+        <span ref={dots} className="dk-dots" role="group" aria-label="Steps">
           {deck.steps.map((id, i) => (
             <button
               key={id}
               type="button"
               aria-label={`Step ${i + 1}`}
               aria-current={id === moment.id ? 'step' : undefined}
-              onClick={() => id !== moment.id && go(id, deck.steps)}
+              onClick={() => {
+                if (id === moment.id) return;
+                focusStep = id;
+                go(id, deck.steps);
+              }}
             />
           ))}
         </span>
