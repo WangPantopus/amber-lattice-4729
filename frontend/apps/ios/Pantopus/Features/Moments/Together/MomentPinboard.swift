@@ -132,13 +132,16 @@ final class PinboardPrompt {
     /// opens again when that viewer closes.
     @ObservationIgnored private var waiting: MomentsWatchSession?
     @ObservationIgnored private var returnTo: Open?
+    /// How the board looked before its piece played: it opens again in it, not in the viewer's dark that may linger on
+    /// the screen as the viewer leaves. Nil the rest of the time.
+    private(set) var returnScheme: ColorScheme?
 
     func isPiece(_ model: MomentsViewerModel) -> Bool {
         piece == ObjectIdentifier(model)
     }
 
-    /// A tap on a piece of the board `startId`, read and ready to play.
-    func play(_ session: MomentsWatchSession, from startId: String) {
+    /// A tap on a piece of the board `startId`, read and ready to play; `scheme` is how the board looks now.
+    func play(_ session: MomentsWatchSession, from startId: String, scheme: ColorScheme) {
         piece = ObjectIdentifier(session.model)
         if inViewer != nil {
             overBoard = session
@@ -146,12 +149,16 @@ final class PinboardPrompt {
         }
         waiting = session
         returnTo = Open(id: startId)
+        returnScheme = scheme
         fromList = nil
     }
 
-    /// The list's board has closed (`onDismiss`): a piece waiting for it plays now.
+    /// The list's board has closed (`onDismiss`): a piece waiting for it plays now. Closed for good, it forgets its look.
     func boardClosed() {
-        guard let session = waiting else { return }
+        guard let session = waiting else {
+            if returnTo == nil { returnScheme = nil }
+            return
+        }
         waiting = nil
         ReinventedViewerPresenter.shared.watching = session
     }
@@ -209,6 +216,7 @@ struct MomentPinboardListSheet: ViewModifier {
                     MomentPinboardView(id: open.id) { prompt.addPiece(to: $0) }
                         .presentationDetents([.large])
                         .presentationDragIndicator(.visible)
+                        .preferredColorScheme(prompt.returnScheme)
                 }
             )
             .onChange(of: viewer.closings) { _, _ in prompt.viewerClosed() }
@@ -350,7 +358,7 @@ struct MomentPinboardView: View {
                 if case let .signedIn(user) = AuthManager.shared.state { me = user.id }
                 let ring = MomentRingDTO(moment: moment, mine: moment.author.id == me)
                 let session = MomentsWatchSession(request: MomentsWatchRequest(rings: [ring], start: 0, newOnly: false)) { _ in }
-                prompt.play(session, from: startId)
+                prompt.play(session, from: startId, scheme: colorScheme)
             } catch {
                 let failure = error as? MomentsFailure
                 pieceNote = failure == .ended || failure == .notFound ? "This piece isn’t there any more."
