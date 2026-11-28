@@ -137,8 +137,11 @@ extension MomentsComposerModel {
 final class MomentsStudioRoom {
     var top: CGFloat = 0
     var barTop: CGFloat?
+    /// The open Duo held sideways: the left screen (`MomentsStudioDuo`); the bar is then in the right screen.
+    var besideFold: CGRect?
 
     var rect: CGRect? {
+        if let besideFold { return besideFold }
         guard let barTop, barTop > top + 120 else { return nil }
         return CGRect(x: 0, y: top, width: .greatestFiniteMagnitude, height: barTop - top)
     }
@@ -171,10 +174,11 @@ extension View {
     }
 
     /// The Studio's controls, filling the screen; while a stamp or an item is under a finger, faded to 30% and taking
-    /// no touches.
-    func studioFillsWhileFading(_ model: MomentsComposerModel) -> some View {
+    /// no touches. On the open Duo held sideways, in the right screen (`MomentsStudioDuo`).
+    func studioFillsWhileFading(_ model: MomentsComposerModel, room: MomentsStudioRoom) -> some View {
         let dragging = model.marking.studio?.dragging == true
-        return opacity(dragging ? 0.3 : 1)
+        return modifier(MomentsStudioBesideFold(room: room))
+            .opacity(dragging ? 0.3 : 1)
             .allowsHitTesting(!dragging)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
