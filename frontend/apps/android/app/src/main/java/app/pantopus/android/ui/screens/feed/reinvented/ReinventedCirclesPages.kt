@@ -267,7 +267,7 @@ private fun Members(
                 else -> "Invited"
             }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s3)) {
-            MomentFace(member.person, 32.dp)
+            MomentFace(member.person, ROW_FACE)
             Text(
                 member.person.name ?: member.person.firstName ?: "Someone",
                 fontSize = 15.sp,
@@ -325,7 +325,7 @@ private fun PeoplePicker(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
             ) {
-                MomentFace(person.author, 32.dp)
+                MomentFace(person.author, ROW_FACE)
                 Text(person.name, fontSize = 15.sp, color = PantopusColors.appText, modifier = Modifier.weight(1f))
                 Checkbox(checked = person.id in chosen, onCheckedChange = { onToggle(person.id) })
             }
@@ -447,3 +447,6 @@ internal fun PrimaryButton(
 }
 
 private const val NAME_MAX = 40
+
+/** PHASE-6 C: a face in a row is 28 dp (the row itself stays at least 44 dp to the finger). */
+private val ROW_FACE = 28.dp

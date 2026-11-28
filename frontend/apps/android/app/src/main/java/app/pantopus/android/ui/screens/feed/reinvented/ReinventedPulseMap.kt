@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.feed.reinvented
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Point
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -31,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,7 +41,9 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -48,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -60,7 +65,6 @@ import app.pantopus.android.ui.screens.feed.living.livingBox
 import app.pantopus.android.ui.screens.feed.living.livingMapStyle
 import app.pantopus.android.ui.screens.feed.living.rememberLivingLight
 import app.pantopus.android.ui.screens.feed.pulse.PulseIntent
-import app.pantopus.android.ui.screens.moments.components.MomentMapPin
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -72,6 +76,8 @@ import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.rememberCameraPositionState
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /** The zoom the map opens at: a town and what's around it. */
 private const val OPEN_ZOOM = 12.5f
@@ -139,7 +145,10 @@ internal fun ReinventedPulseMap(
 internal fun rememberReinventedCamera(): CameraPositionState =
     rememberCameraPositionState { position = CameraPosition.fromLatLngZoom(LatLng(39.5, -98.35), 3.5f) }
 
-/** The pins over the map, each standing on its point, moved with the camera without recomposing. */
+/**
+ * The pins over the map, each standing on its point, moved with the camera without recomposing. Pins that would overlap
+ * stand as one group (PHASE-6 L), worked out only when the map rests: nothing is rebuilt under a moving finger.
+ */
 @Composable
 private fun ReinventedMapPins(
     items: List<ReinventedMapItem>,
@@ -148,15 +157,39 @@ private fun ReinventedMapPins(
     light: LivingLight,
     onOpen: (ReinventedMapItem) -> Unit,
 ) {
+    val density = LocalDensity.current
+    val radius = with(density) { GROUP_RADIUS.toPx() }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    var groups by remember { mutableStateOf<List<ReinventedPinGroup>?>(null) }
+    LaunchedEffect(items, focused, camera.isMoving, size) {
+        if (camera.isMoving) return@LaunchedEffect
+        val projection = camera.projection ?: return@LaunchedEffect
+        groups = reinventedGroups(items, projection, Point(size.width / 2, size.height / 2), radius, focused)
+    }
+    // Before the first rest every pin stands alone, faces only beyond the nearest.
+    val shown = groups ?: items.mapIndexed { n, item -> ReinventedPinGroup(item, listOf(item), n < REINVENTED_PICTURE_PINS) }
+    val scope = rememberCoroutineScope()
+    val tap = { group: ReinventedPinGroup ->
+        val zoom = camera.position.zoom
+        // Pins at one spot never part however close the map comes: their newest opens (after it, the next unseen leads).
+        val oneSpot = group.members.all { abs(it.latitude - group.lead.latitude) + abs(it.longitude - group.lead.longitude) < ONE_SPOT }
+        if (group.count == 1 || oneSpot || zoom >= GROUP_MAX_ZOOM) {
+            onOpen(group.lead)
+        } else {
+            // A group opens up: the map comes closer around it.
+            val at = LatLng(group.lead.latitude, group.lead.longitude)
+            scope.launch { camera.animate(CameraUpdateFactory.newLatLngZoom(at, zoom + GROUP_ZOOM_STEP), GROUP_ZOOM_MS) }
+        }
+    }
     Layout(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().onSizeChanged { size = it },
         content = {
-            items.forEach { item ->
-                key(
-                    item.id,
-                ) {
-                    LivingPin(item, light, item.id == focused, Modifier.clickable(role = Role.Button) { onOpen(item) }) { tap ->
-                        ReinventedMapPin(item, focused = item.id == focused, modifier = tap)
+            shown.forEach { group ->
+                key(group.lead.id) {
+                    val lead = group.lead
+                    val onTap = Modifier.clickable(role = Role.Button) { tap(group) }
+                    LivingPin(lead, light, lead.id == focused, onTap) { tapped ->
+                        ReinventedMapPin(lead, lead.id == focused, tapped, picture = group.picture, count = group.count)
                     }
                 }
             }
@@ -168,7 +201,7 @@ private fun ReinventedMapPins(
             camera.position
             val projection = camera.projection ?: return@layout
             placeables.forEachIndexed { index, placeable ->
-                val item = items.getOrNull(index) ?: return@forEachIndexed
+                val item = shown.getOrNull(index)?.lead ?: return@forEachIndexed
                 val point = projection.toScreenLocation(LatLng(item.latitude, item.longitude))
                 if (point.x !in 0..constraints.maxWidth || point.y !in 0..constraints.maxHeight) return@forEachIndexed
                 // The pin's bottom middle stands on its point.
@@ -178,30 +211,64 @@ private fun ReinventedMapPins(
     }
 }
 
-/** One pin: a ring for a Moment, a mark on the ground for a post that stays, a ticket for a plan. */
+/** Pins closer than this on screen stand as one group. */
+private val GROUP_RADIUS = 48.dp
+
+/** Past this zoom a group no longer opens up: a tap opens its newest. */
+private const val GROUP_MAX_ZOOM = 19f
+private const val GROUP_ZOOM_STEP = 2f
+
+/** Points closer than this (in degrees, about 10 m) stand at one spot. */
+private const val ONE_SPOT = 0.0001
+private const val GROUP_ZOOM_MS = 450
+
+/**
+ * One pin (PHASE-6 L, picture first): a Moment's ring, a post that stays and a kept Moment wear their small picture with
+ * the author's face at the lower left ([picture] false: the face alone); a post keeps its kind's small mark; a group
+ * shows its [count]. A plan's ticket keeps its label; a Heads-up without a picture keeps its red pulsing mark.
+ */
 @Composable
 internal fun ReinventedMapPin(
     item: ReinventedMapItem,
     focused: Boolean,
     modifier: Modifier = Modifier,
+    picture: Boolean = true,
+    count: Int = 1,
 ) {
     val scale = if (focused) 1.18f else 1f
     Box(modifier = modifier.graphicsLayer(scaleX = scale, scaleY = scale).testTag("reinventedPulse.pin.${item.id}")) {
-        when (item) {
-            is ReinventedMapItem.Ring ->
-                MomentMapPin(
-                    author = item.ring.author,
+        val look = item.look()
+        when {
+            item is ReinventedMapItem.Ticket -> TicketPin(item.ticket.title.orEmpty())
+            item is ReinventedMapItem.Ring ->
+                ReinventedPicturePin(
+                    look = requireNotNull(look),
+                    picture = picture,
+                    count = count,
+                    mark = null,
                     seen = item.ring.moments.map { it.seen },
-                    preview = item.ring.preview,
                     live = item.ring.liveUntil != null,
                     modifier = Modifier.semantics { contentDescription = "${item.ring.author.firstName ?: "Someone"}'s Moment" },
                 )
-            is ReinventedMapItem.Mark -> MarkPin(PulseIntent.fromPostType(item.mark.post.postType), item.mark.headsUp)
-            is ReinventedMapItem.Kept -> MarkPin(null, headsUp = false, spoken = "A kept Moment")
-            is ReinventedMapItem.Ticket -> TicketPin(item.ticket.title.orEmpty())
+            item is ReinventedMapItem.Mark && item.mark.headsUp && look?.preview == null -> MarkPin(null, headsUp = true)
+            look != null ->
+                ReinventedPicturePin(
+                    look = look,
+                    picture = picture,
+                    count = count,
+                    mark = item.pinMark(),
+                    modifier = Modifier.semantics { contentDescription = item.spoken() },
+                )
         }
     }
 }
+
+private fun ReinventedMapItem.spoken(): String =
+    when {
+        this is ReinventedMapItem.Kept -> "A kept Moment"
+        headsUp -> "Heads-up"
+        else -> "A post that stays"
+    }
 
 /** A post that stays: a mark on the ground with its kind; a Heads-up red and pulsing. */
 @Composable

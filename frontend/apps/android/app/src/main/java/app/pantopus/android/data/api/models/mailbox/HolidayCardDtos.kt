@@ -61,8 +61,25 @@ data class HolidayCardsResponse(
      * experience only while this read says so. Absent while it's off, and from older servers: the flow as it was.
      */
     val improved: Boolean = false,
+    /**
+     * The welcome strip under the mantel (cards-next Wave 4.1, only while the improvements are on): a new account with an
+     * opened card that has sent nothing yet. Absent: no strip.
+     */
+    val welcome: CardWelcome? = null,
     /** "Make a photo card" (cards-next Wave 4.2, only while improved and a photo can be added); absent: no pill. */
     @Json(name = "photo_card") val photoCard: PhotoCardRules? = null,
+)
+
+/**
+ * `welcome` on `GET /api/mailbox/cards`: the newest opened card ([cardId]), its sender's first name, whether a reply can be
+ * written to it now, and the stamps they can send with ([stamps], null when unreadable).
+ */
+@JsonClass(generateAdapter = true)
+data class CardWelcome(
+    @Json(name = "card_id") val cardId: String,
+    @Json(name = "from_first_name") val fromFirstName: String = "Someone",
+    @Json(name = "can_write_back") val canWriteBack: Boolean = false,
+    val stamps: Int? = null,
 )
 
 /** `photo_card`: the photo card's design id, its frames (the first the default), the caption's limit and the shapes. */
@@ -864,4 +881,6 @@ data class HolidayCardPreviewLinkPage(
     @Json(name = "sent_on") val sentOn: String? = null,
     /** A card by link: any account opens it, so the page names no address. */
     @Json(name = "by_link") val byLink: Boolean = false,
+    /** The page opens and reads it without an account (sent only while the card improvements are on). */
+    @Json(name = "guest_open") val guestOpen: Boolean = false,
 )

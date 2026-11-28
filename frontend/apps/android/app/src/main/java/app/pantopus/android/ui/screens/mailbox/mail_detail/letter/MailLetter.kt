@@ -81,6 +81,8 @@ data class MailLetterCard(
     val travel: CardTravel? = null,
     /** The table it opens on, from the server (`reverence`, `santa`, `nostalgia`); null: decided by its number. */
     val mood: String? = null,
+    /** The reader joined for this card (`card.joined_for`, cards-next Wave 4.1): notices wait while it's open. */
+    val joinedFor: Boolean = false,
     /** A photo card's front (cards-next 4.2): [photo] is drawn in this frame as the front. */
     val front: MailCardFront? = null,
 )
@@ -213,6 +215,7 @@ data class MailLetter(
                 voice = card.voice?.takeIf { !card.sealed }?.let { CardGreetingVoice.received(detail.id, it) },
                 travel = card.travel?.let(CardTravel::of),
                 mood = card.mood,
+                joinedFor = card.joinedFor,
                 front = card.front?.takeIf { !card.sealed },
             )
         }

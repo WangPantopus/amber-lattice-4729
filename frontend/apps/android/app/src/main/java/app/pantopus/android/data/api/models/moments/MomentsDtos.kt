@@ -200,6 +200,8 @@ data class MomentDto(
     val seal: app.pantopus.android.data.api.models.reinvented.MomentSealStateDto? = null,
     /** "Pulse, reinvented" (CONTRACT 7e): its place sound or voice, for a reader whose switch is on; else null. */
     val sound: app.pantopus.android.data.moments.sound.MomentSoundDto? = null,
+    /** "Pulse, reinvented" (CONTRACT 10b): a photo's motion clip, for a reader whose switch is on; else null. */
+    val motion: MomentMotionDto? = null,
 )
 
 /**

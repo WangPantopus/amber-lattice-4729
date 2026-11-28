@@ -329,6 +329,7 @@ import app.pantopus.android.ui.screens.inbox.search.ChatSearchScreen
 import app.pantopus.android.ui.screens.listing_offers.ListingOffersScreen
 import app.pantopus.android.ui.screens.listing_offers.ListingOffersViewModel
 import app.pantopus.android.ui.screens.listings.MyListingsScreen
+import app.pantopus.android.ui.screens.mailbox.cards.CardJoinedForOnScreen
 import app.pantopus.android.ui.screens.mailbox.cards.ChristmasCardDoorsViewModel
 import app.pantopus.android.ui.screens.mailbox.cards.ChristmasMenuRow
 import app.pantopus.android.ui.screens.mailbox.cards.ChristmasToday
@@ -2849,8 +2850,12 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
         if (DeepLinkRouter.pending.value == null) navController.navigate(PlansRoutes.plan(id)) { launchSingleTop = true }
         firstPlan.opened()
     }
+    // A card the reader joined for on screen (cards-next Wave 4.1): the notices and guidance cards wait for a visit
+    // outside it.
+    val joinedForCard by CardJoinedForOnScreen.showing.collectAsStateWithLifecycle()
     val noticesMayShow =
-        topRoute in NOTICE_ROUTES &&
+        joinedForCard == 0 &&
+            topRoute in NOTICE_ROUTES &&
             !(topRoute == PantopusRoute.Place.path && placeArrivalOpen) &&
             !namePromptDeciding &&
             namePromptForm == null &&
@@ -2869,7 +2874,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     val briefingNoticeChecked by briefingNotice.checked.collectAsStateWithLifecycle()
     val guidance = LocalGuidance.current
     val guidanceNoticesBusy =
-        briefingNoticeShowing != null ||
+        joinedForCard > 0 ||
+            briefingNoticeShowing != null ||
             (topRoute in NOTICE_ROUTES && !briefingNoticeChecked) ||
             namePromptDeciding ||
             namePromptForm != null ||

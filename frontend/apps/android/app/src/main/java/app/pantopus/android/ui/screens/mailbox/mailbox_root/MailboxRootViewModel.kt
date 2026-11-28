@@ -210,6 +210,13 @@ class MailboxRootViewModel
          */
         val cards: StateFlow<HolidayCardsResponse?> = holidayCards.latest
 
+        /** The welcome strip was shut on this phone for this account (cards-next Wave 4.1). */
+        fun welcomeShut(): Boolean = holidayCards.welcomeShut()
+
+        fun shutWelcome() {
+            holidayCards.shutWelcome()
+        }
+
         private val _sent = MutableStateFlow<MailSentSummary?>(null)
 
         /** What the person has sent (`sent` on the drawers): whether Sent shows, and the cards that put the flag up. */

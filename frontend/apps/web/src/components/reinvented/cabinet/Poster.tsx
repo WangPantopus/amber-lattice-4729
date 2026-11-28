@@ -5,6 +5,7 @@
 // picture is made here, in the browser, and saved to the reader's own device only when they ask.
 
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Download, X } from 'lucide-react';
 import { get } from '@pantopus/api/client';
@@ -130,7 +131,13 @@ export default function PosterView({ account, name, onClose }: { account: string
   const [saving, setSaving] = useState(false);
   const [said, setSaid] = useState('');
   useEffect(() => {
-    box.current?.focus();
+    // Into the poster without scrolling what lies under it (the new Pulse's board has no scroll of its own to undo it:
+    // round 10's k1), and back to where the focus was when it closes.
+    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    box.current?.focus({ preventScroll: true });
+    return () => before?.focus({ preventScroll: true });
+  }, []);
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -152,7 +159,9 @@ export default function PosterView({ account, name, onClose }: { account: string
     setSaid('Saved to this device. Nothing was shared.');
   }
   const byMonth = new Map((p?.months || []).map((m) => [m.month, m.moment]));
-  return (
+  // Over the whole window: drawn inside the new Pulse's sheet (which moves by a transform) its `position: fixed` was the
+  // sheet's, so it ran past the window (round 10's k1).
+  return createPortal(
     <div className="ps-scrim" onClick={(e) => e.target === e.currentTarget && onClose()} data-covers-shell="">
       <div ref={box} className="ps-box" role="dialog" aria-modal="true" aria-label={`Your ${year} poster`} tabIndex={-1}>
         <header className="ps-head">
@@ -199,6 +208,7 @@ export default function PosterView({ account, name, onClose }: { account: string
           </>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
