@@ -593,6 +593,20 @@ const pinUpload = multer({
   limits: { fileSize: 2 * 1024 * 1024, files: 1, fields: 10, parts: 12, fieldSize: 4 * 1024, fieldNameSize: 40 },
 }).single('file');
 
+/**
+ * GET /kept/:id — one kept Moment by its id (CONTRACT 11d), live or ended, as the map's `kept` carries it: what a tap on
+ * a kept pin shows, never "Moment ended". 404 for anything this reader may not see.
+ */
+const keptMoment = require('../services/pulse/keptMoment');
+
+router.get('/kept/:id', async (req, res) => {
+  try {
+    res.json(await keptMoment.keptMomentFor(req.user.id, req.params.id));
+  } catch (error) {
+    sendError(res, error, 'kept');
+  }
+});
+
 /** GET /moments/:id/pins — the pins this reader may see on the picture. */
 router.get('/moments/:id/pins', async (req, res) => {
   try {
