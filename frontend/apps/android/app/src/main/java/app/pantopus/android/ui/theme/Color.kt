@@ -349,6 +349,10 @@ object PantopusColors {
     /** The card's paper when a design names none — `#F7F0E2`. */
     val cardPaper = Color(0xFFF7F0E2)
 
+    /** A photo card's Midnight Velvet stock — `#1C2233` — and Winter Arch's alabaster mat — `#F7F3EA` (cards-next 4.2). */
+    val cardFrontMidnight = Color(0xFF1C2233)
+    val cardFrontArch = Color(0xFFF7F3EA)
+
     /** The card's aged edges `rgb(110 80 30 / 13%)`, its paper grain `rgb(120 95 60 / 7%)`, its ruled lines `rgb(120 100 70 / 22%)`. */
     val cardEdgeShade = Color(0x216E501E)
     val cardGrain = Color(0x12785F3C)

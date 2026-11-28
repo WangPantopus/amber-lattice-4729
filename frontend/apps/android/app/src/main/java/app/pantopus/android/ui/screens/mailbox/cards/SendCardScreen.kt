@@ -64,6 +64,7 @@ import app.pantopus.android.data.api.models.mailbox.StampBalance
 import app.pantopus.android.sharein.ShareInCardPhotoNote
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardLinkBox
+import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoFront
 import app.pantopus.android.ui.screens.mailbox.cards.table.clothTint
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -165,7 +166,13 @@ fun SendCardScreen(
     val lookGround = lookGround(season, form)
     val density = LocalDensity.current
     // "Send this card to someone else" (plan Part 6): the same picture and signature, from Who it's for.
-    val sendAgain = { viewModel.startAnotherCard(samePicture = true) }
+    // From a photo card it opens the studio, empty (cards-next 4.2).
+    var studioOpen by rememberSaveable { mutableStateOf(false) }
+    val sendAgain = {
+        val photoCard = form.design == PhotoFront.DESIGN
+        viewModel.startAnotherCard(samePicture = true)
+        if (photoCard) studioOpen = true
+    }
     // Above the keyboard: the steps and what's pinned under them (step 1's button on with a list).
     Column(modifier = Modifier.fillMaxSize().background(PantopusColors.cardDesk).imePadding().testTag("sendCard")) {
         StepHeader(
@@ -184,6 +191,14 @@ fun SendCardScreen(
         }
         // A photo shared to Mail from another app waits for "Write on the back".
         ShareInCardPhotoNote()
+        // "Make a photo card" under the heading (cards-next 4.2), while `photo_card` is offered; the catalog is untouched.
+        val onPick = onSteps && form.step == SendCardStep.Pick
+        if (onPick && !collectionOpen && season?.photoCardDesign() != null) {
+            PhotoCardPill(
+                onClick = { studioOpen = true },
+                modifier = Modifier.padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s1, bottom = Spacing.s1),
+            )
+        }
         Box(modifier = Modifier.weight(1f)) {
             if (shelves && season != null) {
                 PickShelves(
@@ -401,6 +416,18 @@ fun SendCardScreen(
     }
     // "Where does it start?" (travelling card plan Part 2): asked once, for a travelling card from someone with no town.
     val askTown by viewModel.town.askTown.collectAsStateWithLifecycle()
+    val photoCard = season?.photoCard?.takeIf { season.improved }
+    if (studioOpen && photoCard != null) {
+        PhotoCardStudio(
+            rules = photoCard,
+            year = season.year,
+            onClose = { studioOpen = false },
+            onUse = { cropped, front ->
+                studioOpen = false
+                viewModel.drafts.usePhotoCard(cropped, front, photoCard.design)
+            },
+        )
+    }
     if (askTown != null) {
         CardTownSheet(
             onKept = {
@@ -535,7 +562,7 @@ private fun Steps(
         return
     }
     val to = form.to
-    val design = cards.designs.firstOrNull { it.id == form.design }
+    val design = cards.designOf(form.design)
     val keepingState by viewModel.signatureKeeper.state.collectAsStateWithLifecycle()
     val mediaWords = cards.mediaWords(stamps, form)
     when (form.step) {
@@ -591,7 +618,7 @@ private fun Steps(
                         stamps = stamps,
                         endRoom = endRoom,
                         // "Let it travel" (travelling card plan Part 2): only where the server offers it.
-                        travel = viewModel.town.isOn(form).takeIf { cards.travel?.on == true },
+                        travel = viewModel.town.isOn(form).takeIf { viewModel.town.offered(form) },
                         onTravel = viewModel.town::set,
                     )
                 }
@@ -1056,7 +1083,21 @@ internal fun TiltedThumb(
 }
 
 /** The season's picture with this [id], with its caption, paper and height; null for one it doesn't have. */
-internal fun HolidayCardsResponse.designOf(id: String?): HolidayCardDesign? = designs.firstOrNull { it.id == id }
+internal fun HolidayCardsResponse.designOf(id: String?): HolidayCardDesign? =
+    designs.firstOrNull { it.id == id } ?: photoCardDesign().takeIf { id != null && it?.id == id }
+
+/** The photo card's design while `photo_card` is offered (cards-next 4.2): its stock fields; it's in no collection. */
+internal fun HolidayCardsResponse.photoCardDesign(): HolidayCardDesign? =
+    photoCard?.takeIf { improved }?.let {
+        HolidayCardDesign(
+            id = it.design,
+            caption = "Merry Christmas",
+            paper = "#f7f0e2",
+            height = 1056,
+            table = "#1c2233",
+            mood = "nostalgia",
+        )
+    }
 
 /**
  * What Write on the back can do with a photo (memories plan step 4): only with the key on, when `GET /cards` says photos

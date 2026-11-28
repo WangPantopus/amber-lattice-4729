@@ -125,6 +125,18 @@ data class MailCard(
     val voice: CardVoice? = null,
     /** A travelling card (the server's switch `card_travel`); absent on every other card and while the switch is off. */
     val travel: MailCardTravel? = null,
+    /**
+     * A photo card's front (cards-next Wave 4.2): [photo] drawn in this frame as the card's front, with this caption.
+     * Null while it's sealed and on every other card.
+     */
+    val front: MailCardFront? = null,
+)
+
+/** `card.front`: `heirloom`, `midnight` or `arch`, and the sender's line under the photo (null: none). */
+@JsonClass(generateAdapter = true)
+data class MailCardFront(
+    val frame: String = "heirloom",
+    val caption: String? = null,
 )
 
 /**

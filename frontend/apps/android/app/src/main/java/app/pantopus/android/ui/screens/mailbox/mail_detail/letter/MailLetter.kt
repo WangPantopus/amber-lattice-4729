@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.mailbox.CardReplyFace
 import app.pantopus.android.data.api.models.mailbox.CardSignature
 import app.pantopus.android.data.api.models.mailbox.MailDetail
 import app.pantopus.android.data.api.models.mailbox.v2.DrawerMail
+import app.pantopus.android.data.api.models.mailbox.v2.MailCardFront
 import app.pantopus.android.data.api.models.mailbox.v2.MailEnclosure
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardTimes
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardGreetingVoice
@@ -80,6 +81,8 @@ data class MailLetterCard(
     val travel: CardTravel? = null,
     /** The table it opens on, from the server (`reverence`, `santa`, `nostalgia`); null: decided by its number. */
     val mood: String? = null,
+    /** A photo card's front (cards-next 4.2): [photo] is drawn in this frame as the front. */
+    val front: MailCardFront? = null,
 )
 
 /**
@@ -210,6 +213,7 @@ data class MailLetter(
                 voice = card.voice?.takeIf { !card.sealed }?.let { CardGreetingVoice.received(detail.id, it) },
                 travel = card.travel?.let(CardTravel::of),
                 mood = card.mood,
+                front = card.front?.takeIf { !card.sealed },
             )
         }
 

@@ -928,6 +928,7 @@ internal fun lookCard(
         photo = card?.photo?.let { CardPrintPhoto.own(it) },
         voice = card?.voice?.let { CardGreetingVoice.own(it) },
         mood = card?.mood ?: design.mood,
+        front = card?.front,
     )
 }
 

@@ -4,6 +4,7 @@ package app.pantopus.android.ui.screens.mailbox.cards
 
 import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
 import app.pantopus.android.data.api.net.NetworkError
+import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoFront
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,7 +28,10 @@ internal class SendCardTown(
     val askTown: StateFlow<TownThen?> = asked.asStateFlow()
 
     /** "Let it travel" is offered (the server's switch `card_travel`) and left on for this card. */
-    fun travels(form: SendCardForm): Boolean = cards.value?.travel?.on == true && isOn(form)
+    fun travels(form: SendCardForm): Boolean = offered(form) && isOn(form)
+
+    /** "Let it travel" is offered for this card: never for a photo card (cards-next 4.2). */
+    fun offered(form: SendCardForm): Boolean = cards.value?.travel?.on == true && form.design != PhotoFront.DESIGN
 
     /**
      * The switch as it shows: on to begin with (D5), unless the card improvements are on and `travel.default_on` says

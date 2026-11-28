@@ -1,0 +1,450 @@
+@file:Suppress("PackageNaming", "MagicNumber", "LongMethod", "CyclomaticComplexMethod")
+
+package app.pantopus.android.ui.screens.mailbox.cards
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import app.pantopus.android.data.api.models.mailbox.CardFrontBody
+import app.pantopus.android.data.api.models.mailbox.PhotoCardRules
+import app.pantopus.android.data.api.models.mailbox.PhotoCardShape
+import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoFront
+import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.PantopusIconImage
+import app.pantopus.android.ui.theme.Radii
+import app.pantopus.android.ui.theme.Spacing
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.math.max
+
+/** "Make a photo card" (cards-next Wave 4.2): one quiet cream-paper pill under the "Pick a card" heading. */
+@Composable
+internal fun PhotoCardPill(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(Radii.pill)
+    Row(
+        modifier =
+            modifier
+                .clip(shape)
+                .background(PantopusColors.cardNotePaper)
+                .border(1.dp, PantopusColors.cardListEdge, shape)
+                .clickable(role = Role.Button, onClick = onClick)
+                .heightIn(min = 44.dp)
+                .padding(horizontal = Spacing.s4)
+                .testTag("sendCardPhotoCardPill"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        PantopusIconImage(icon = PantopusIcon.Image, contentDescription = null, size = 18.dp, tint = PantopusColors.cardWax)
+        Text("Make a photo card", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.cardTextStrong)
+    }
+}
+
+private val FRAME_NAMES =
+    mapOf(PhotoFront.HEIRLOOM to "Heirloom Cream", PhotoFront.MIDNIGHT to "Midnight Velvet", PhotoFront.ARCH to "Winter Arch")
+
+/**
+ * The photo card's studio (cards-next Wave 4.2) on the dark cloth: the card front with the photo in its frame, pinch or
+ * drag to crop within the shape (taken from the photo, one tap to change), "Change photo", the three styles, the front
+ * caption, and "Use this photo card". The crop is made on the phone; the cropped photo goes through the card's own
+ * photo upload.
+ */
+@Composable
+internal fun PhotoCardStudio(
+    rules: PhotoCardRules,
+    year: Int,
+    onClose: () -> Unit,
+    onUse: (cropped: Uri, front: CardFrontBody) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var source by rememberSaveable { mutableStateOf<String?>(null) }
+    var bitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var shapeId by rememberSaveable { mutableStateOf<String?>(null) }
+    var frame by rememberSaveable { mutableStateOf(rules.defaultFrame) }
+    var caption by rememberSaveable { mutableStateOf("") }
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    var boxSize by remember { mutableStateOf(IntSize.Zero) }
+    var working by remember { mutableStateOf(false) }
+    val picker =
+        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            if (uri != null) {
+                source = uri.toString()
+            } else if (source == null) {
+                onClose()
+            }
+        }
+    LaunchedEffect(Unit) { if (source == null) picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    LaunchedEffect(source) {
+        val uri = source?.let(Uri::parse) ?: return@LaunchedEffect
+        bitmap = withContext(Dispatchers.IO) { readUpright(context, uri) }
+        bitmap?.let { shapeId = shapeFor(rules.shapes, it.width, it.height)?.id }
+        scale = 1f
+        offset = Offset.Zero
+    }
+    val shape = rules.shapes.firstOrNull { it.id == shapeId } ?: rules.shapes.firstOrNull() ?: PhotoCardShape("portrait", 4, 5)
+    val ratio = shape.w.toFloat() / shape.h
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .background(PantopusColors.cardFrontMidnight)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .testTag("photoCardStudio"),
+        ) {
+            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s1), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClose) {
+                    PantopusIconImage(
+                        icon = PantopusIcon.ChevronLeft,
+                        contentDescription = "Back",
+                        size = 24.dp,
+                        tint = PantopusColors.tableCream,
+                    )
+                }
+                Text(
+                    "Your photo card",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PantopusColors.tableCream,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
+                Text(
+                    "Change photo",
+                    fontSize = 15.sp,
+                    color = PantopusColors.tableCream,
+                    modifier =
+                        Modifier
+                            .clickable(
+                                role = Role.Button,
+                            ) { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                            .padding(Spacing.s3)
+                            .testTag("photoCardChangePhoto"),
+                )
+            }
+            // The card front: the frame's paper, the photo in its shape (pinch and drag to crop), the caption and year.
+            Column(
+                modifier =
+                    Modifier
+                        .padding(horizontal = Spacing.s8, vertical = Spacing.s4)
+                        .fillMaxWidth()
+                        .background(paperOf(frame))
+                        .padding(Spacing.s3),
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(ratio)
+                            .clip(
+                                if (frame == PhotoFront.ARCH) {
+                                    RoundedCornerShape(
+                                        topStartPercent = 50,
+                                        topEndPercent = 50,
+                                    )
+                                } else {
+                                    RoundedCornerShape(0.dp)
+                                },
+                            )
+                            .border(if (frame == PhotoFront.MIDNIGHT) 1.dp else 0.dp, PantopusColors.tableGold)
+                            .background(PantopusColors.cardPrintEmpty)
+                            .onSizeChanged { boxSize = it }
+                            .pointerInput(bitmap) {
+                                detectTransformGestures { _, pan, zoom, _ ->
+                                    scale = (scale * zoom).coerceIn(1f, 4f)
+                                    offset = clampOffset(offset + pan, scale, boxSize, bitmap)
+                                }
+                            }.testTag("photoCardCrop"),
+                ) {
+                    bitmap?.let { b ->
+                        val image = remember(b) { b.asImageBitmap() }
+                        // The photo at its covered size, moved and zoomed under the finger; the box crops it.
+                        Canvas(modifier = Modifier.fillMaxSize().semantics { contentDescription = "Your photo" }) {
+                            val cover = max(size.width / b.width, size.height / b.height) * scale
+                            val w = b.width * cover
+                            val h = b.height * cover
+                            drawImage(
+                                image,
+                                dstOffset =
+                                    IntOffset(
+                                        (size.width / 2f - w / 2f + offset.x).toInt(),
+                                        (size.height / 2f - h / 2f + offset.y).toInt(),
+                                    ),
+                                dstSize = IntSize(w.toInt(), h.toInt()),
+                            )
+                        }
+                    }
+                }
+                Text(
+                    caption.ifBlank { " " },
+                    fontFamily = if (frame == PhotoFront.HEIRLOOM) FontFamily.Cursive else FontFamily.Serif,
+                    fontSize = 16.sp,
+                    color = if (frame == PhotoFront.MIDNIGHT) PantopusColors.tableCream else PantopusColors.cardCaptionInk,
+                    modifier = Modifier.padding(top = Spacing.s2),
+                )
+                Text(
+                    "CHRISTMAS, $year",
+                    fontFamily = FontFamily.Serif,
+                    fontSize = 10.sp,
+                    letterSpacing = 3.sp,
+                    color = if (frame == PhotoFront.MIDNIGHT) PantopusColors.tableCream else PantopusColors.cardYearInk,
+                )
+            }
+            if (rules.shapes.size > 1) {
+                Row(modifier = Modifier.padding(horizontal = Spacing.s4), horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                    rules.shapes.forEach { option ->
+                        StudioChip(option.id.replaceFirstChar { it.uppercase() }, option.id == shape.id, "photoCardShape.${option.id}") {
+                            shapeId = option.id
+                            scale = 1f
+                            offset = Offset.Zero
+                        }
+                    }
+                }
+            }
+            StudioLabel("STYLE")
+            Row(modifier = Modifier.padding(horizontal = Spacing.s4), horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                rules.frames.forEach { option ->
+                    StudioChip(FRAME_NAMES[option] ?: option, option == frame, "photoCardFrame.$option") { frame = option }
+                }
+            }
+            StudioLabel("FRONT CAPTION (OPTIONAL)", count = "${caption.letterCount()} / ${rules.captionLimit}")
+            DeskField(
+                value = caption,
+                onValueChange = { caption = it.replace('\n', ' ').takeLetters(rules.captionLimit) },
+                placeholder = "Merry Christmas from the Riveras",
+                label = "Front caption",
+                tag = "photoCardCaption",
+                autoFocus = false,
+                modifier = Modifier.padding(horizontal = Spacing.s4),
+            )
+            CardButton(
+                "Use this photo card",
+                onClick = {
+                    val photo = bitmap ?: return@CardButton
+                    working = true
+                    scope.launch {
+                        val cropped = withContext(Dispatchers.IO) { cropToFile(context, photo, ratio, scale, offset, boxSize) }
+                        working = false
+                        val front = CardFrontBody(frame, caption.trim().replace(Regex("\\s+"), " ").takeIf { it.isNotEmpty() })
+                        if (cropped != null) onUse(Uri.fromFile(cropped), front)
+                    }
+                },
+                enabled = bitmap != null && !working,
+                busy = working,
+                modifier = Modifier.padding(Spacing.s4).testTag("photoCardUse"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun StudioLabel(
+    words: String,
+    count: String? = null,
+) {
+    Row(modifier = Modifier.fillMaxWidth().padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s4, bottom = Spacing.s2)) {
+        Text(words, fontSize = 12.sp, letterSpacing = 1.sp, color = PantopusColors.tableCreamSoft, modifier = Modifier.weight(1f))
+        if (count != null) Text(count, fontSize = 12.sp, color = PantopusColors.tableCreamSoft)
+    }
+}
+
+@Composable
+private fun StudioChip(
+    words: String,
+    chosen: Boolean,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(Radii.lg)
+    Box(
+        modifier =
+            Modifier
+                .widthIn(min = 64.dp)
+                .clip(shape)
+                .background(if (chosen) PantopusColors.tableCream else PantopusColors.tableGlass)
+                .border(1.dp, PantopusColors.tableGlassLine, shape)
+                .clickable(role = Role.RadioButton, onClick = onClick)
+                .semantics { selected = chosen }
+                .heightIn(min = 44.dp)
+                .padding(horizontal = Spacing.s3)
+                .testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            words,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (chosen) PantopusColors.cardFrontMidnight else PantopusColors.tableCream,
+        )
+    }
+}
+
+private fun paperOf(frame: String) =
+    when (frame) {
+        PhotoFront.MIDNIGHT -> PantopusColors.cardFrontMidnight
+        PhotoFront.ARCH -> PantopusColors.cardFrontArch
+        else -> PantopusColors.cardPaper
+    }
+
+/** The shape closest to the photo's own (portrait, square or landscape). */
+private fun shapeFor(
+    shapes: List<PhotoCardShape>,
+    width: Int,
+    height: Int,
+): PhotoCardShape? {
+    val ratio = width.toFloat() / height
+    return shapes.minByOrNull { kotlin.math.abs(it.w.toFloat() / it.h - ratio) }
+}
+
+/** The photo upright (its orientation applied), at most 2400 px on its long side. */
+private fun readUpright(
+    context: Context,
+    uri: Uri,
+): Bitmap? =
+    runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / sample > LONG_SIDE * 2) sample *= 2
+        val decoded =
+            context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+            } ?: return@runCatching null
+        val degrees =
+            context.contentResolver.openInputStream(uri)?.use {
+                androidx.exifinterface.media.ExifInterface(it).rotationDegrees
+            } ?: 0
+        if (degrees == 0) {
+            decoded
+        } else {
+            Bitmap.createBitmap(
+                decoded,
+                0,
+                0,
+                decoded.width,
+                decoded.height,
+                Matrix().apply {
+                    postRotate(degrees.toFloat())
+                },
+                true,
+            )
+        }
+    }.getOrNull()
+
+/** Keeps the photo covering the crop box while it's dragged. */
+private fun clampOffset(
+    wanted: Offset,
+    scale: Float,
+    box: IntSize,
+    bitmap: Bitmap?,
+): Offset {
+    if (bitmap == null || box.width == 0) return Offset.Zero
+    val cover = max(box.width.toFloat() / bitmap.width, box.height.toFloat() / bitmap.height)
+    val drawnW = bitmap.width * cover * scale
+    val drawnH = bitmap.height * cover * scale
+    val maxX = (drawnW - box.width) / 2f
+    val maxY = (drawnH - box.height) / 2f
+    return Offset(wanted.x.coerceIn(-maxX, maxX), wanted.y.coerceIn(-maxY, maxY))
+}
+
+/** The part of [photo] inside the crop box, as a JPEG in the app's cache, exactly the chosen shape. */
+private fun cropToFile(
+    context: Context,
+    photo: Bitmap,
+    ratio: Float,
+    scale: Float,
+    offset: Offset,
+    box: IntSize,
+): File? =
+    runCatching {
+        val boxW = box.width.toFloat().takeIf { it > 0 } ?: photo.width.toFloat()
+        val boxH = boxW / ratio
+        val cover = max(boxW / photo.width, boxH / photo.height) * scale
+        val cropW = boxW / cover
+        val cropH = cropW / ratio
+        val centerX = photo.width / 2f - offset.x / cover
+        val centerY = photo.height / 2f - offset.y / cover
+        val left = (centerX - cropW / 2f).coerceIn(0f, photo.width - cropW)
+        val top = (centerY - cropH / 2f).coerceIn(0f, photo.height - cropH)
+        val cropped = Bitmap.createBitmap(photo, left.toInt(), top.toInt(), cropW.toInt(), cropH.toInt())
+        val longSide = max(cropped.width, cropped.height)
+        val out =
+            if (longSide > LONG_SIDE) {
+                val k = LONG_SIDE.toFloat() / longSide
+                Bitmap.createScaledBitmap(cropped, (cropped.width * k).toInt(), (cropped.height * k).toInt(), true)
+            } else {
+                cropped
+            }
+        val file = File(context.cacheDir, "photo-card-${System.currentTimeMillis()}.jpg")
+        file.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) }
+        file
+    }.getOrNull()
+
+private const val LONG_SIDE = 2400
+private const val JPEG_QUALITY = 90
