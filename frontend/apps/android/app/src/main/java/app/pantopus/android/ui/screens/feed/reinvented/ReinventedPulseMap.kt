@@ -45,8 +45,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -220,38 +218,33 @@ private fun ReinventedMapPins(
 
 /**
  * A drag that starts on a pin moves the map with the finger (and a fling carries on), as anywhere else on the map; it
- * consumes the moves, so the pin's tap does not fire. The finger is followed in the window's coordinates: the pin itself
- * moves with the map under it.
+ * consumes the moves, so the pin's tap does not fire. Each step's movement is the finger's own on the screen (the pin
+ * moves with the map, so its own coordinates are not used): the speed comes from the steps added up.
  */
 @Composable
 private fun rememberPinDrag(camera: CameraPositionState): Modifier {
     val scope = rememberCoroutineScope()
-    val where = remember { arrayOfNulls<LayoutCoordinates>(1) }
     return remember(camera) {
-        Modifier
-            .onGloballyPositioned { where[0] = it }
-            .pointerInput(camera) {
-                var last: Offset? = null
-                val tracker = VelocityTracker()
-                detectDragGestures(
-                    onDragStart = { at ->
-                        last = where[0]?.localToRoot(at)
-                        tracker.resetTracking()
-                    },
-                    onDragEnd = {
-                        val speed = tracker.calculateVelocity()
-                        val by = CameraUpdateFactory.scrollBy(-speed.x * PIN_FLING_S, -speed.y * PIN_FLING_S)
-                        scope.launch { camera.animate(by, PIN_FLING_MS) }
-                    },
-                ) { change, _ ->
-                    change.consume()
-                    val now = where[0]?.localToRoot(change.position) ?: return@detectDragGestures
-                    val from = last ?: now
-                    last = now
-                    tracker.addPosition(change.uptimeMillis, now)
-                    camera.move(CameraUpdateFactory.scrollBy(from.x - now.x, from.y - now.y))
-                }
+        Modifier.pointerInput(camera) {
+            var travelled = Offset.Zero
+            val tracker = VelocityTracker()
+            detectDragGestures(
+                onDragStart = {
+                    travelled = Offset.Zero
+                    tracker.resetTracking()
+                },
+                onDragEnd = {
+                    val speed = tracker.calculateVelocity()
+                    val by = CameraUpdateFactory.scrollBy(-speed.x * PIN_FLING_S, -speed.y * PIN_FLING_S)
+                    scope.launch { camera.animate(by, PIN_FLING_MS) }
+                },
+            ) { change, amount ->
+                change.consume()
+                travelled += amount
+                tracker.addPosition(change.uptimeMillis, travelled)
+                camera.move(CameraUpdateFactory.scrollBy(-amount.x, -amount.y))
             }
+        }
     }
 }
 
