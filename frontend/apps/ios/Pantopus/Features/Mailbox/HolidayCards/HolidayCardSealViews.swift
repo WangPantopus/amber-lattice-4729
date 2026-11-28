@@ -334,8 +334,13 @@ struct HolidayCardSentView: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("sendCardSent")
             if card.byLink, card.canTakeBack {
-                CardTableLinkActions(cardId: card.id, link: viewModel.sentLink, fromName: viewModel.fromName)
-                    .padding(.top, Spacing.s4)
+                CardTableLinkActions(
+                    cardId: card.id,
+                    link: viewModel.sentLink,
+                    fromName: viewModel.fromName,
+                    thankYou: viewModel.cardThankYou
+                )
+                .padding(.top, Spacing.s4)
             }
             if let line = HolidayCardWords.takeBackLine(card) {
                 muted(line).padding(.top, Spacing.s3)

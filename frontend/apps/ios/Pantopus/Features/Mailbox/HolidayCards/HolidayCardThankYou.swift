@@ -105,3 +105,10 @@ enum HolidayCardThankYouIntent {
         return pending
     }
 }
+
+extension HolidayCardsResponse {
+    /// What a design prints under its picture when it is a thank-you design (Wave 5); nil for every other design.
+    func thankYouStrip(for designId: String) -> String? {
+        thankYou?.holds(designId) == true ? thankYou?.strip : nil
+    }
+}

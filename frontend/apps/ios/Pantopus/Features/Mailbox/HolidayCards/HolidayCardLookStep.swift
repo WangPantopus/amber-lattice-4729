@@ -343,7 +343,7 @@ struct HolidayCardLookStep: View {
                 .padding(.top, 26)
             Group {
                 if LaunchFeatures.cardTable {
-                    CardTableLinkPagePicture(page: page)
+                    CardTableLinkPagePicture(page: page, thankYou: card?.thankYou ?? viewModel.cardThankYou)
                 } else {
                     HolidayCardLinkPagePicture(page: page)
                 }

@@ -198,7 +198,7 @@ struct MailSentPieceView: View {
                 MailPieceView(model: envelope)
                 // While nobody has opened it, its link can still be copied.
                 if piece.byLink, piece.canTakeBack {
-                    CardTableLinkActions(cardId: piece.id, link: nil, fromName: envelope.from)
+                    CardTableLinkActions(cardId: piece.id, link: nil, fromName: envelope.from, thankYou: piece.card.thankYou)
                 }
             }
             if piece.isLetter {
