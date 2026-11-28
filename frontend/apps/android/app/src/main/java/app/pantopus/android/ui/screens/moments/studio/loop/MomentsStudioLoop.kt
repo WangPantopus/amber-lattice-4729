@@ -1,0 +1,578 @@
+package app.pantopus.android.ui.screens.moments.studio.loop
+
+import android.content.Context
+import androidx.annotation.OptIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import app.pantopus.android.data.api.models.moments.MomentLoopBody
+import app.pantopus.android.data.moments.MomentLoopMaker
+import app.pantopus.android.data.moments.MomentMedia
+import app.pantopus.android.data.moments.MomentMediaFile
+import app.pantopus.android.data.pulse.PulseReinventedFeature
+import app.pantopus.android.ui.screens.feed.reinvented.after.keepsSheetStill
+import app.pantopus.android.ui.screens.moments.compose.MomentsComposeUiState
+import app.pantopus.android.ui.screens.moments.compose.MomentsComposeViewModel
+import app.pantopus.android.ui.screens.moments.studio.RailTool
+import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.PantopusIconImage
+import app.pantopus.android.ui.theme.Spacing
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
+import javax.inject.Inject
+
+/*
+ * "Pulse, reinvented"'s Studio, Loop (phase 0 step 5, DESIGN row 7; CONTRACT 7j; iPhone's `MomentsStudioLoop.swift`): a
+ * short piece of a video that plays over and over, silently. On the phone the file itself becomes the loop
+ * ([MomentLoopMaker]): the part the person picks, with the sound taken out and, with Bounce, played back again after it.
+ * It takes the video's place on the sheet and posts as today's video Moment with `loop: { "bounce" }`, so the new viewers
+ * repeat it and today's play it once as a short, silent video. Only a video that goes out as one Moment, only while the
+ * switch is on; taking the loop off, or the Studio giving way to today's Post screen, puts the video back as it was.
+ */
+
+/** The loop made from the Studio's video, and the video it was made from (put back when the loop comes off). */
+data class StudioLoopMade(
+    val original: MomentMediaFile.Video,
+    val file: File,
+    val durationMs: Long,
+    val startMs: Long,
+    val lengthMs: Long,
+    val bounce: Boolean,
+)
+
+/** Where the view model's Post finds the loop ([sentLoop]). */
+internal object StudioLoop {
+    @Volatile internal var made: StudioLoopMade? = null
+
+    @Volatile internal var switchOn: Boolean = false
+
+    /** The video on the sheet is the loop's own file (the Studio's other tools, such as Trim, give way to it). */
+    fun on(state: MomentsComposeUiState): Boolean {
+        val loop = made ?: return false
+        return (state.media as? MomentMediaFile.Video)?.file == loop.file
+    }
+}
+
+/** CONTRACT 7j's `loop` on the create request: only the Studio's loop on its own file, with the switch on; else left out. */
+internal val MomentsComposeUiState.sentLoop: MomentLoopBody?
+    get() = StudioLoop.made?.takeIf { StudioLoop.switchOn && StudioLoop.on(this) }?.let { MomentLoopBody(bounce = it.bounce) }
+
+/** Making a loop, and the one made. */
+@HiltViewModel
+class StudioLoopViewModel
+    @Inject
+    constructor(
+        @ApplicationContext private val context: Context,
+        pulse: PulseReinventedFeature,
+    ) : ViewModel() {
+        /** The new direction is on for the person: Loop is offered only then. */
+        val on: StateFlow<Boolean> = pulse.on
+
+        private val _made = MutableStateFlow<StudioLoopMade?>(null)
+        val made: StateFlow<StudioLoopMade?> = _made.asStateFlow()
+
+        private val _making = MutableStateFlow(false)
+        val making: StateFlow<Boolean> = _making.asStateFlow()
+
+        private val _failed = MutableStateFlow(false)
+        val failed: StateFlow<Boolean> = _failed.asStateFlow()
+
+        private var job: Job? = null
+        private var following = false
+
+        init {
+            viewModelScope.launch { pulse.on.collect { StudioLoop.switchOn = it } }
+        }
+
+        /** The video a loop is made from: the original while a loop is on, else the video on the sheet. */
+        fun sourceOf(state: MomentsComposeUiState): MomentMediaFile.Video? {
+            val media = state.media as? MomentMediaFile.Video ?: return null
+            val loop = _made.value
+            return if (loop != null && media.file == loop.file) loop.original else media
+        }
+
+        /**
+         * Follows the sheet: once the video on it is neither the loop nor the video it was made from (it posted, the next
+         * one picked took the sheet, or a retake), the video kept to put back goes. The loop's file then belongs to today's
+         * Post (it uploads, or today's screens let it go as any video they had).
+         */
+        fun follow(state: StateFlow<MomentsComposeUiState>) {
+            if (following) return
+            following = true
+            viewModelScope.launch {
+                state.collect { now ->
+                    val loop = _made.value ?: return@collect
+                    val file = now.media?.file
+                    if (file != loop.file && file != loop.original.file) forget(deleteOriginal = true)
+                }
+            }
+        }
+
+        /** Makes the loop and puts it in the video's place, keeping the marks and the Studio's other tools. */
+        fun make(
+            compose: MomentsComposeViewModel,
+            startMs: Long,
+            lengthMs: Long,
+            bounce: Boolean,
+        ) {
+            val state = compose.state.value
+            if (state.posting || _making.value) return
+            val source = sourceOf(state) ?: return
+            job?.cancel()
+            _making.value = true
+            _failed.value = false
+            job =
+                viewModelScope.launch {
+                    val file =
+                        try {
+                            MomentLoopMaker.make(context, source.file, startMs, lengthMs, bounce)
+                        } catch (cancelled: CancellationException) {
+                            _making.value = false
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            timber.log.Timber.tag("Moments").w(failure, "couldn't make the loop")
+                            null
+                        }
+                    _making.value = false
+                    if (file == null) {
+                        _failed.value = true
+                        return@launch
+                    }
+                    // The person moved on while it was made (another video, a retake, Post): it isn't wanted.
+                    val now = compose.state.value
+                    if (now.posting || sourceOf(now)?.file != source.file) {
+                        withContext(Dispatchers.IO) { file.file.delete() }
+                        return@launch
+                    }
+                    val before = _made.value
+                    val next = StudioLoopMade(source, file.file, file.durationMs, startMs, lengthMs, bounce)
+                    set(next)
+                    // A file made here at about 720p H.264 uploads as it is when nothing is drawn on it.
+                    compose.useStudioVideo(MomentMediaFile.Video(file.file, file.durationMs, recordedHere = true))
+                    if ((compose.state.value.media as? MomentMediaFile.Video)?.file != file.file) {
+                        // The sheet didn't take it (a tool was open): as it was before.
+                        set(before)
+                        file.file.delete()
+                        _failed.value = true
+                        return@launch
+                    }
+                    before?.file?.takeIf { it != file.file }?.delete()
+                }
+        }
+
+        /** "Take the loop off": the video as it was, with its sound. */
+        fun takeOff(compose: MomentsComposeViewModel) {
+            val loop = _made.value ?: return
+            job?.cancel()
+            _making.value = false
+            _failed.value = false
+            val media = compose.state.value.media as? MomentMediaFile.Video
+            if (media?.file != loop.file) return forget(deleteOriginal = false)
+            compose.useStudioVideo(loop.original)
+            if ((compose.state.value.media as? MomentMediaFile.Video)?.file == loop.original.file) {
+                set(null)
+                loop.file.delete()
+            }
+        }
+
+        /** The Studio gives way to today's Post screen (the switch went off): the video goes back as it was. */
+        fun putBack(compose: MomentsComposeViewModel) {
+            if (_made.value != null) takeOff(compose)
+        }
+
+        private fun set(next: StudioLoopMade?) {
+            _made.value = next
+            StudioLoop.made = next
+        }
+
+        private fun forget(deleteOriginal: Boolean) {
+            val loop = _made.value ?: return
+            set(null)
+            if (deleteOriginal) viewModelScope.launch(Dispatchers.IO) { loop.original.file.delete() }
+        }
+
+        override fun onCleared() {
+            job?.cancel()
+            // Posted with the loop, or the composer closed: the video kept to put back isn't needed (today's composer
+            // lets go of the one on the sheet as it does any video).
+            _made.value?.let { loop -> runCatching { loop.original.file.delete() } }
+            if (StudioLoop.made === _made.value) StudioLoop.made = null
+            _made.value = null
+            super.onCleared()
+        }
+    }
+
+/**
+ * Loop on the Studio's rail, for a video ([media]) while the switch is on: "Loop", or "Loop on" with one made. It opens
+ * the Loop sheet. It also puts the video back as it was when the Studio gives way to today's Post screen.
+ */
+@Composable
+fun MomentsStudioLoopTool(
+    media: MomentMediaFile.Video,
+    enabled: Boolean,
+    compose: MomentsComposeViewModel = hiltViewModel(),
+    loop: StudioLoopViewModel = hiltViewModel(),
+) {
+    val on by loop.on.collectAsStateWithLifecycle()
+    val made by loop.made.collectAsStateWithLifecycle()
+    var open by rememberSaveable { mutableStateOf(false) }
+    val switchOn by rememberUpdatedState(on)
+    LaunchedEffect(Unit) { loop.follow(compose.state) }
+    LaunchedEffect(on) { if (!on) loop.putBack(compose) }
+    DisposableEffect(loop) {
+        onDispose { if (!switchOn) loop.putBack(compose) }
+    }
+    if (!on) return
+    val isOn = made?.file == media.file
+    RailTool(
+        label = if (isOn) "Loop on" else "Loop",
+        spoken = if (isOn) "Loop on: this part plays over and over. Opens it" else "Loop: a short part that plays over and over",
+        enabled = enabled,
+        tag = "loop",
+        onClick = { open = true },
+    ) {
+        PantopusIconImage(icon = PantopusIcon.ArrowsRepeat, contentDescription = null, size = 20.dp, strokeWidth = 2.2f, tint = Color.White)
+    }
+    if (open) StudioLoopSheet(compose, loop, onDone = { open = false })
+}
+
+/** The Studio's Loop sheet: where the part starts, how long it lasts, Bounce, making it, and the loop as made. */
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StudioLoopSheet(
+    compose: MomentsComposeViewModel,
+    loop: StudioLoopViewModel,
+    onDone: () -> Unit,
+) {
+    val state by compose.state.collectAsStateWithLifecycle()
+    val made by loop.made.collectAsStateWithLifecycle()
+    val making by loop.making.collectAsStateWithLifecycle()
+    val failed by loop.failed.collectAsStateWithLifecycle()
+    val source = loop.sourceOf(state)
+    val seconds = source?.durationMs ?: 0L
+    val fits = source != null && seconds >= MomentLoopMaker.SHORTEST_MS && MomentMedia.parts(seconds, state.limits).size == 1
+    val loopOn = made?.takeIf { it.file == (state.media as? MomentMediaFile.Video)?.file }
+    // Opening it again shows the loop that's on; the first time, the first three seconds (or all of a shorter video).
+    var start by remember(source?.file) { mutableFloatStateOf((loopOn?.startMs ?: 0L).toFloat()) }
+    var length by remember(source?.file) { mutableFloatStateOf((loopOn?.lengthMs ?: minOf(FIRST_MS, seconds)).toFloat()) }
+    var bounce by remember(source?.file) { mutableStateOf(loopOn?.bounce ?: false) }
+    val longest =
+        minOf(
+            (if (bounce) MomentLoopMaker.LONGEST_BOUNCE_MS else MomentLoopMaker.LONGEST_MS).toFloat(),
+            maxOf(seconds - start, MomentLoopMaker.SHORTEST_MS.toFloat()),
+        )
+    LaunchedEffect(bounce, start, longest) { if (length > longest) length = longest }
+    ModalBottomSheet(
+        onDismissRequest = onDone,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = PantopusColors.studioBar,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .keepsSheetStill()
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(start = Spacing.s4, end = Spacing.s4, bottom = Spacing.s5)
+                    .testTag("moments.studio.loop"),
+            verticalArrangement = Arrangement.spacedBy(Spacing.s3),
+        ) {
+            Text("Loop", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
+            Text(
+                "This part plays over and over, without sound. Anyone whose app doesn't loop yet sees it play once.",
+                color = PantopusColors.studioPillSecondary,
+                fontSize = 12.sp,
+            )
+            when {
+                source == null -> Unit
+                !fits ->
+                    Text(
+                        "A loop is one short video. Choose a video up to ${state.limits.spoken(state.limits.videoMs)} to loop it.",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                    )
+                else -> {
+                    loopOn?.let { LoopPreview(it.file) }
+                    LoopSlider(
+                        title = "Starts at",
+                        value = start,
+                        range = 0f..maxOf(seconds - MomentLoopMaker.SHORTEST_MS, 0L).toFloat().coerceAtLeast(STEP_MS),
+                        enabled = !making,
+                        tag = "moments.studio.loop.start",
+                    ) { start = it }
+                    LoopSlider(
+                        title = "Lasts",
+                        value = length.coerceIn(MomentLoopMaker.SHORTEST_MS.toFloat(), longest),
+                        range = MomentLoopMaker.SHORTEST_MS.toFloat()..maxOf(longest, MomentLoopMaker.SHORTEST_MS + STEP_MS),
+                        enabled = !making,
+                        tag = "moments.studio.loop.length",
+                    ) { length = it }
+                    BounceRow(bounce, enabled = !making) { bounce = it }
+                    LoopActions(
+                        making = making,
+                        loopOn = loopOn != null,
+                        onMake = { loop.make(compose, start.toLong(), minOf(length, longest).toLong(), bounce) },
+                        onOff = { loop.takeOff(compose) },
+                        onDone = onDone,
+                    )
+                }
+            }
+            if (failed) {
+                Text(
+                    "Couldn't make the loop from this video. Try another part.",
+                    color = PantopusColors.warmAmberBorder,
+                    fontSize = 12.sp,
+                    modifier = Modifier.testTag("moments.studio.loop.failed"),
+                )
+            }
+        }
+    }
+}
+
+/** The loop as made, playing over and over without sound, so the author sees it move (the Studio shows a video's still). */
+@OptIn(UnstableApi::class)
+@Composable
+private fun LoopPreview(file: File) {
+    val context = LocalContext.current
+    val player =
+        remember(file) {
+            ExoPlayer.Builder(context).build().apply {
+                volume = 0f
+                repeatMode = Player.REPEAT_MODE_ONE
+                setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(file)))
+                prepare()
+                playWhenReady = true
+            }
+        }
+    DisposableEffect(player) { onDispose { player.release() } }
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        AndroidView(
+            factory = { viewContext ->
+                PlayerView(viewContext).apply {
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                }
+            },
+            update = { view -> view.player = player },
+            modifier =
+                Modifier
+                    .width(PREVIEW_WIDTH.dp)
+                    .height(PREVIEW_HEIGHT.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.Black)
+                    .testTag("moments.studio.loop.preview")
+                    .semantics { contentDescription = "Your loop, playing over and over without sound" },
+        )
+    }
+}
+
+@Composable
+private fun LoopSlider(
+    title: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    enabled: Boolean,
+    tag: String,
+    onChange: (Float) -> Unit,
+) {
+    val shown = String.format(Locale.US, "%.1f s", value / MS_PER_SECOND)
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            Text(shown, color = PantopusColors.studioPillSecondary, fontSize = 14.sp)
+        }
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = { onChange((it / STEP_MS).toInt() * STEP_MS) },
+            valueRange = range,
+            enabled = enabled,
+            colors =
+                SliderDefaults.colors(
+                    thumbColor = Color.White,
+                    activeTrackColor = PantopusColors.primary500,
+                    inactiveTrackColor = PantopusColors.studioPillFill,
+                ),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .testTag(tag)
+                    .semantics {
+                        contentDescription = title
+                        stateDescription = String.format(Locale.US, "%.1f seconds", value / MS_PER_SECOND)
+                    },
+        )
+    }
+}
+
+@Composable
+private fun BounceRow(
+    bounce: Boolean,
+    enabled: Boolean,
+    onBounce: (Boolean) -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .clickable(enabled = enabled, role = Role.Switch) { onBounce(!bounce) }
+                .testTag("moments.studio.loop.bounce")
+                .clearAndSetSemantics {
+                    contentDescription = "Bounce: forward, then back. Up to three seconds each way."
+                    role = Role.Switch
+                    toggleableState = ToggleableState(bounce)
+                },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text("Bounce", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text("Forward, then back. Up to three seconds each way.", color = PantopusColors.studioPillSecondary, fontSize = 12.sp)
+        }
+        Switch(
+            checked = bounce,
+            onCheckedChange = null,
+            enabled = enabled,
+            colors =
+                SwitchDefaults.colors(
+                    checkedTrackColor = PantopusColors.primary600,
+                    uncheckedTrackColor = PantopusColors.studioPillFill,
+                    uncheckedBorderColor = PantopusColors.studioChipOutline,
+                    uncheckedThumbColor = Color.White,
+                ),
+        )
+    }
+}
+
+@Composable
+private fun LoopActions(
+    making: Boolean,
+    loopOn: Boolean,
+    onMake: () -> Unit,
+    onOff: () -> Unit,
+    onDone: () -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        LoopButton(
+            words =
+                when {
+                    making -> "Making the loop…"
+                    loopOn -> "Make it again"
+                    else -> "Make the loop"
+                },
+            filled = true,
+            enabled = !making,
+            tag = "moments.studio.loop.make",
+            onClick = onMake,
+        )
+        if (loopOn) LoopButton("Take the loop off", filled = false, enabled = !making, tag = "moments.studio.loop.off", onClick = onOff)
+        Box(modifier = Modifier.weight(1f))
+        if (loopOn) LoopButton("Done", filled = false, enabled = !making, tag = "moments.studio.loop.done", onClick = onDone)
+    }
+}
+
+@Composable
+private fun LoopButton(
+    words: String,
+    filled: Boolean,
+    enabled: Boolean,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Text(
+        text = words,
+        color = Color.White,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier =
+            Modifier
+                .heightIn(min = 44.dp)
+                .alpha(if (enabled) 1f else DIMMED)
+                .clip(RoundedCornerShape(22.dp))
+                .background(if (filled) PantopusColors.primary600 else PantopusColors.studioPillFill)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .testTag(tag)
+                .semantics { role = Role.Button },
+    )
+}
+
+private const val FIRST_MS = 3_000L
+private const val STEP_MS = 100f
+private const val MS_PER_SECOND = 1_000f
+private const val PREVIEW_WIDTH = 120
+private const val PREVIEW_HEIGHT = 200
+private const val DIMMED = 0.5f

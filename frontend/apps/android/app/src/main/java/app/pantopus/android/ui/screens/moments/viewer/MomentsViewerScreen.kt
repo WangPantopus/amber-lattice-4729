@@ -169,6 +169,7 @@ import app.pantopus.android.ui.screens.moments.components.MomentVerifiedCheck
 import app.pantopus.android.ui.screens.moments.components.MomentViewerSignals
 import app.pantopus.android.ui.screens.moments.components.MomentWholeFrame
 import app.pantopus.android.ui.screens.moments.components.StageKeyboardResize
+import app.pantopus.android.ui.screens.moments.components.StudioLoopPlayback
 import app.pantopus.android.ui.screens.moments.components.momentCardGradient
 import app.pantopus.android.ui.screens.moments.components.rememberMomentImage
 import app.pantopus.android.ui.screens.moments.studio.MomentsStudioEdit
@@ -372,7 +373,7 @@ fun MomentsViewerScreen(
                 player.clearMediaItems()
                 active = 1 - active
             } else {
-                player.setMediaItem(MediaItem.fromUri(current.mediaUrl))
+                player.setMediaItem(StudioLoopPlayback.item(current.mediaUrl, current, studio))
                 player.prepare()
             }
         } else {
@@ -390,7 +391,7 @@ fun MomentsViewerScreen(
             val free = players[1 - active]
             free.playWhenReady = false
             free.volume = 0f
-            free.setMediaItem(MediaItem.fromUri(link))
+            free.setMediaItem(StudioLoopPlayback.item(link, next, studio))
             free.prepare()
             standbyFor = next.id
         }
@@ -399,14 +400,20 @@ fun MomentsViewerScreen(
     // the standby one, which must stay quiet and paused (it would play the next part in the background and be over by
     // the time it is shown).
     LaunchedEffect(muted, active) { players[active].volume = if (muted) 0f else 1f }
+    // "Pulse, reinvented" (CONTRACT 7j): a loop plays muted, and the next Moment on the same player has its sound again.
+    LaunchedEffect(moment?.id, active, muted) {
+        if (studio) players[active].volume = if (muted || StudioLoopPlayback.loops(moment, studio)) 0f else 1f
+    }
+    LaunchedEffect(moment?.id, active) { players[active].repeatMode = StudioLoopPlayback.repeatMode(moment, studio) }
     LaunchedEffect(moment?.id, paused, active) { if (moment?.kind == "video") players[active].playWhenReady = !paused }
     LaunchedEffect(videoStarted) { if (videoStarted) moment?.let(viewModel::shown) }
+    LaunchedEffect(videoStarted) { if (videoStarted && StudioLoopPlayback.loops(moment, studio)) ready = true }
 
     // The clock: a photo shows for about 6 seconds, a text card a little longer when it's long, a video for its length.
     LaunchedEffect(momentKey, ready, paused, moment?.kind, active) {
         val current = moment ?: return@LaunchedEffect
         // The bar moves every frame the screen draws (it stepped 20 times a second before), read only where it's drawn.
-        if (current.kind == "video") {
+        if (current.kind == "video" && !StudioLoopPlayback.loops(current, studio)) {
             while (true) {
                 withFrameNanos { }
                 val duration = player.duration.takeIf { it > 0 } ?: current.durationMs ?: 0L
@@ -759,7 +766,7 @@ fun MomentsViewerScreen(
                 ViewerHeader(
                     state = state,
                     mine = mine,
-                    showsSound = moment?.kind == "video",
+                    showsSound = moment?.kind == "video" && !StudioLoopPlayback.loops(moment, studio),
                     muted = muted,
                     // Your own Moment has it too (founder 11-15): Save to Photos and Delete, as in Seen by.
                     showsMore = ring != null,
