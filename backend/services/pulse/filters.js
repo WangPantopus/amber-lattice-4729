@@ -60,8 +60,16 @@ function parse(query, { forMap = false, code = 'LIST_INVALID' } = {}) {
 }
 
 /** A short, stable form of the filters for the list's cursor: a next page with other filters is refused. */
+/**
+ * A chip sent alone (not `all`) as the filters it narrows like: that one kind, with the Heads-ups always (CONTRACT 10a).
+ * Chip-only: no `filters` echo and no cursor mark, so the answer and its pages are as a plain chip's were.
+ */
+function chipOnly(chip) {
+  return { kinds: [chip], when: null, from: null, state: null, since: null, chipOnly: true };
+}
+
 function signature(filters) {
-  if (!filters) return null;
+  if (!filters || filters.chipOnly) return null;
   return [filters.kinds?.join('+') || '', filters.when || '', filters.from || '', filters.state?.join('+') || '', filters.since || '']
     .join('|');
 }
@@ -151,7 +159,7 @@ function testsFor(filters, { chips, people = null, zone = null, now = Date.now()
 
 /** The answer's echo of what was applied (CONTRACT 10a), or nothing when no filter was sent. */
 function echo(filters) {
-  return filters ? { filters: { ...filters } } : {};
+  return filters && !filters.chipOnly ? { filters: { ...filters } } : {};
 }
 
-module.exports = { KINDS, WHENS, FROMS, STATES, FIELDS, parse, signature, testsFor, windowsAt, eventSpan, echo };
+module.exports = { KINDS, WHENS, FROMS, STATES, FIELDS, parse, signature, testsFor, windowsAt, eventSpan, echo, chipOnly };
