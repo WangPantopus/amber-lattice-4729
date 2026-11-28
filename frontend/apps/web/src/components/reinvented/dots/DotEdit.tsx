@@ -4,7 +4,7 @@
 // put dots on them, each holding a note, a rating, a link, or "a thing to name" (a reader's tap reads its field card,
 // §7d). Up to eight. A thing needs a photo and the author's Pantopus AI on; a link isn't offered under a made-up name.
 
-import { useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { get } from '@pantopus/api/client';
 import { RecordButton } from '../sound/SoundPanel';
@@ -212,10 +212,43 @@ export function DotEditPanel({
   onDone(): void;
 }) {
   const set = (patch: Partial<DotDraft>) => dot && onChange({ ...dot, ...patch });
-  // A dot in the top half of the picture: the panel sits at the bottom instead, so it never lies over the dot (round 11's s1:
-  // a new dot in the top quarter lay under its own panel and the first drag took the panel).
+  // Where the panel sits. Above the photo, or below it, wherever the whole panel fits in the room the photo leaves (round 12:
+  // at 375 the top panel hid the photo's top 52 px). Where it fits on neither side, on the side away from the picked dot:
+  // a dot in the top half puts the panel at the bottom, so it never lies over the dot (round 11's s1).
+  const box = useRef<HTMLDivElement>(null);
+  const topAt = useRef<number | null>(null);
+  const [side, setSide] = useState<'top' | 'low' | null>(null);
+  const away = dot && dot.y < 0.5 ? 'low' : 'top';
+  useLayoutEffect(() => {
+    const el = box.current;
+    const frame = el?.closest<HTMLElement>('.st-frame');
+    if (!el || !frame) return;
+    const place = () => {
+      const photo = frame.querySelector('.st-picture > img, .st-picture > video')?.getBoundingClientRect();
+      const art = frame.querySelector('.st-art')?.getBoundingClientRect();
+      if (!photo || !art || !photo.height) return setSide(null);
+      const f = frame.getBoundingClientRect();
+      if (!el.dataset.low) topAt.current = el.getBoundingClientRect().top - f.top;
+      const foot = parseFloat(getComputedStyle(frame).getPropertyValue('--st-foot-h')) || 0;
+      const h = el.scrollHeight;
+      const above = Math.max(photo.top, art.top) - f.top - (topAt.current ?? 72) - 8;
+      const below = f.bottom - foot - 12 - Math.min(photo.bottom, art.bottom) - 8;
+      setSide(above >= h ? 'top' : below >= h ? 'low' : null);
+    };
+    place();
+    // The frame's size, the panel's size, and the picture moved or sized by a finger (seen when it lets go).
+    const watch = new ResizeObserver(place);
+    watch.observe(frame);
+    watch.observe(el);
+    frame.addEventListener('pointerup', place);
+    return () => {
+      watch.disconnect();
+      frame.removeEventListener('pointerup', place);
+    };
+  }, [dot?.id, dot?.kind]);
+  const low = (side ?? away) === 'low';
   return (
-    <div className="st-toolpanel dt-panel" data-low={dot && dot.y < 0.5 ? true : undefined} role="group" aria-label="Illuminate">
+    <div ref={box} className="st-toolpanel dt-panel" data-low={low || undefined} role="group" aria-label="Illuminate">
       {!dot ? (
         <p className="st-hint">
           {count < MAX_DOTS ? 'Tap something in the photo to put a dot on it.' : `Up to ${MAX_DOTS} dots. Tap one to change it.`}
