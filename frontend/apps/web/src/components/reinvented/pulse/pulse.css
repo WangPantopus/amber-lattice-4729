@@ -456,6 +456,13 @@
   color: var(--rp-ink);
   font-size: 13px;
   font-weight: 600;
+  text-align: left;
+}
+.rp-lens-more > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* One small pill under the top line says which filters are on; nothing shows when none is. */
 .rp-filter-pill {
@@ -595,10 +602,13 @@
   .rp-filter-pill {
     max-width: calc(100% - 200px);
   }
-  /* The flat map's zoom buttons step under the rail's row (Listen lay over the zoom-in: LEAD-8's look, 10:3x). */
+  /* The flat map's zoom buttons go to the left edge, under the filters' pill: under the rail's row Listen lay over the
+     zoom-in (LEAD-8's look, 10:3x), and at the right the "+" riding on the sheet covered the "−" under about 505 px high
+     (LEAD-8's look, 11:23). Nothing else sits at the left over the map. */
   .rp-board .leaflet-top.leaflet-right {
-    top: 108px;
-    right: 8px;
+    top: 100px;
+    right: auto;
+    left: 4px;
   }
 }
 .rp-rail-card-when {
