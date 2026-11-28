@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.pantopus.android.data.api.models.moments.MomentDto
 import app.pantopus.android.data.api.models.moments.beforeAfter
 import kotlin.math.abs
+import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.sqrt
 
@@ -155,9 +156,10 @@ private fun rememberTilt(
                     val (x, y, z) = event.values
                     val length = sqrt(x * x + y * y + z * z)
                     if (length < MIN_GRAVITY) return
-                    // Degrees the phone leans left-right and toward-away, from the gravity it feels.
-                    val roll = Math.toDegrees(atan2(-x, z).toDouble()).toFloat()
-                    val pitch = Math.toDegrees(atan2(y, z).toDouble()).toFloat()
+                    // Degrees the phone leans sideways (its x axis against level) and toward-away (turned about its x
+                    // axis), from the gravity it feels: steady however it is held, upright or flat.
+                    val roll = Math.toDegrees(asin((-x / length).coerceIn(-1f, 1f).toDouble())).toFloat()
+                    val pitch = Math.toDegrees(atan2(z, y).toDouble()).toFloat()
                     val now = Offset(roll, pitch)
                     val held = start ?: now.also { start = it }
                     val lean = (now - held) / FULL_TILT_DEGREES
