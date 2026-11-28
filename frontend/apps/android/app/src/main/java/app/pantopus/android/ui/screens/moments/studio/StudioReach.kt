@@ -2,6 +2,7 @@ package app.pantopus.android.ui.screens.moments.studio
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateOf
@@ -82,9 +83,13 @@ internal fun Modifier.fadesWhileAnItemMoves(): Modifier =
             }
         }
 
-/** Marks [StudioItemDrag] while a finger that landed on this item has moved past the touch slop, until it lifts. */
+/**
+ * Marks [StudioItemDrag] while a finger that landed on this item has moved past the touch slop, until it lifts. The item's
+ * own box is kept out of the phone's edge back gesture, so an item left at the canvas's left or right edge is picked up by a
+ * touch on it, not taken as Back (PHASE-6 K4); the rest of each edge keeps Back.
+ */
 internal fun Modifier.studioItemDrag(): Modifier =
-    pointerInput(Unit) {
+    systemGestureExclusion().pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             try {
