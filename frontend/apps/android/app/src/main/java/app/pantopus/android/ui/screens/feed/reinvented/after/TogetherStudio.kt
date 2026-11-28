@@ -268,7 +268,7 @@ object TogetherCreate {
         state: MomentsComposeUiState,
     ): NetworkResult<MomentDto>? {
         val owner = TogetherStudio.owner ?: return null
-        val fields = TogetherStudio.fields(state)
+        val fields = TogetherStudio.fields(state) + app.pantopus.android.ui.screens.moments.deck.StudioDeck.fields(state)
         if (fields.isEmpty()) return null
         @Suppress("UNCHECKED_CAST")
         val base = owner.moshi.adapter(CreateMomentBody::class.java).toJsonValue(body) as? Map<String, Any?> ?: return null

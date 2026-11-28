@@ -238,6 +238,7 @@ internal fun MomentsStudioStep(
             picture = { if (pair != null) StudioBeforeAfterPicture(pair) else StudioPicture(state) },
         ) {
             TogetherStudioGhost(state)
+            app.pantopus.android.ui.screens.moments.deck.MomentsStudioDeckStage(state) // A step deck (phase 2, 7g)
             if (pair == null) StudioCutoutPress(state, onLift = onLiftCutout)
         }
         app.pantopus.android.ui.screens.moments.studio.blur.MomentsStudioBlurLayer(state) // Blur before posting (phase 2)

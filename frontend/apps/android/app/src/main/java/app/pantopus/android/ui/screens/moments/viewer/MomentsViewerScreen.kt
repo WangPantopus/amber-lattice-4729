@@ -167,6 +167,7 @@ import app.pantopus.android.ui.screens.moments.components.MomentStampsOverlay
 import app.pantopus.android.ui.screens.moments.components.MomentVerifiedCheck
 import app.pantopus.android.ui.screens.moments.components.MomentViewerSignals
 import app.pantopus.android.ui.screens.moments.components.MomentWholeFrame
+import app.pantopus.android.ui.screens.moments.deck.MomentDeckStrip
 import app.pantopus.android.ui.screens.moments.components.StageKeyboardResize
 import app.pantopus.android.ui.screens.moments.components.StudioLoopPlayback
 import app.pantopus.android.ui.screens.moments.components.momentCardGradient
@@ -827,6 +828,7 @@ fun MomentsViewerScreen(
                     if (studio) MomentKeepThis(shown, mine, Modifier.padding(start = 58.dp, top = 6.dp, end = 12.dp))
                     if (studio) MomentPlanOffer(shown, mine, onClose = { close() }, Modifier.padding(start = 58.dp, top = 6.dp))
                     if (studio) MomentRepliesChip(shown, mine, Modifier.padding(start = 58.dp, top = 6.dp), onClose = { close() })
+                    if (studio) MomentDeckStrip(shown, mine, viewModel, onMessage = { toast.show(it) }, Modifier.padding(top = 6.dp))
                 }
             }
             // How high it was made, down the right edge (`MomentsViewerHeights.kt`). It takes no touch, and gives way

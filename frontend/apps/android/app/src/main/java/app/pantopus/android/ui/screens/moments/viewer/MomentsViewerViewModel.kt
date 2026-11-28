@@ -509,6 +509,29 @@ class MomentsViewerViewModel
         /** "Pulse, reinvented": your Moment as its 15-minute edit saved it. */
         fun edited(moment: MomentDto) = replaceMoment(moment)
 
+        /** "Pulse, reinvented" (CONTRACT 7g): a step deck's bar opens the Moment [id] of the ring showing; false if it isn't in it. */
+        fun showInRing(id: String): Boolean {
+            val at = _state.value.ring?.moments?.indexOfFirst { it.id == id } ?: -1
+            if (at < 0) return false
+            _state.update { it.copy(momentIndex = at, viewers = null) }
+            load()
+            return true
+        }
+
+        /** "Pulse, reinvented" (CONTRACT 7g): the ring showing plays [moments] (a step with its deck's other steps), still on [showing]. */
+        fun joinRing(
+            moments: List<MomentBriefDto>,
+            showing: String,
+        ) {
+            val current = _state.value
+            val ring = current.ring ?: return
+            val at = moments.indexOfFirst { it.id == showing }
+            if (at < 0 || current.brief?.id != showing) return
+            val rings = current.rings.toMutableList().apply { set(current.ringIndex, ring.copy(moments = moments)) }
+            _state.update { it.copy(rings = rings, momentIndex = at) }
+            prefetchNext()
+        }
+
         private fun replaceMoment(moment: MomentDto) {
             loaded[moment.id] = moment to (loaded[moment.id]?.second ?: System.currentTimeMillis())
             _state.update { state -> if (state.moment?.id == moment.id) state.copy(load = ViewerLoad.Ready(moment)) else state }

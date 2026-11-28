@@ -475,6 +475,7 @@ private fun FieldGuideSheet(
                 Text("Nothing collected yet.", color = Color.White, fontSize = 14.sp)
             }
             guide.entries.forEach { entry -> GuideRow(entry, onLetGo = { viewModel.letGo(entry) }) }
+            app.pantopus.android.ui.screens.moments.deck.MomentsSavedDecks() // Saved steps (phase 2, 7g)
             guide.problem?.let {
                 Text(it, color = PantopusColors.studioPillSecondary, fontSize = 12.sp)
                 CardAction("Try again", tag = "moments.viewer.fieldGuide.retry") { viewModel.loadGuide() }
