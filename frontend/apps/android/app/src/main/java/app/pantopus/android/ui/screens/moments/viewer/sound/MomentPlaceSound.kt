@@ -92,13 +92,13 @@ fun MomentPlaceSound(moment: MomentDto?) {
         }
     }
     Box(modifier = Modifier.fillMaxSize()) {
-        PlaceSoundPill(cleaned = sound.cleaned, playing = playing, onPlay = { play() }, modifier = Modifier.align(Alignment.BottomStart))
+        PlaceSoundPill(cleaned = sound.cleaned, playing = playing, onPlay = { play() }, modifier = Modifier.align(Alignment.TopStart))
     }
 }
 
 /**
- * The pill that says the Moment has place sound and plays it again: bottom left, clear of the elevation scale on the right; a
- * 44 dp touch area around a 28 dp pill (PHASE-6 C).
+ * The pill that says the Moment has place sound and plays it again: top left under the header's chips, as the iPhone's, clear
+ * of the elevation scale on the right and of a dot's card below; a 44 dp touch area around a 28 dp pill (PHASE-6 C).
  */
 @Composable
 private fun PlaceSoundPill(
@@ -111,7 +111,7 @@ private fun PlaceSoundPill(
         contentAlignment = Alignment.CenterStart,
         modifier =
             modifier
-                .padding(start = 12.dp, bottom = 150.dp)
+                .padding(start = 12.dp, top = PILL_TOP)
                 .heightIn(min = 44.dp)
                 .clickable(role = Role.Button, onClick = onPlay)
                 .testTag("moments.viewer.placeSound")
@@ -141,3 +141,6 @@ private fun PlaceSoundPill(
         }
     }
 }
+
+/** Below the viewer's header and its row of chips (place, weather). */
+private val PILL_TOP = 108.dp
