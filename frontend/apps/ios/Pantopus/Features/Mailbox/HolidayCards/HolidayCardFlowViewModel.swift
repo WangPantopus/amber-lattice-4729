@@ -402,6 +402,11 @@ final class HolidayCardFlowViewModel {
     /// read, an email's by the sender's (all four for an address or a list
     /// of only addresses when the server words them; a link keeps its two).
     var arrivals: [HolidayCardArrival] {
+        // A thank-you card (Wave 5): the server's choices for one, nothing sealed.
+        thankYouArrivals(christmasArrivals)
+    }
+
+    private var christmasArrivals: [HolidayCardArrival] {
         guard let cards, let recipient else { return [] }
         if recipient.isLink { return cards.emailArrivals }
         if recipient.isEmail { return cards.emailAllArrivals ?? cards.emailArrivals }
@@ -445,6 +450,10 @@ final class HolidayCardFlowViewModel {
         if case .loaded = state { return }
         state = .loading
         await fetch()
+        // "Send a thank-you card" on a card's table (Wave 5): the thank-you shelf's first card, picked.
+        if HolidayCardThankYouIntent.take(), let spec = thankYouSpec {
+            designId = spec.collections.first?.pick ?? spec.designs.first?.id
+        }
         // Chosen on a card's table: straight to Pick a card while sending is open and today's card is free, or with
         // stamp books on, where a card uses a stamp instead (as web does).
         if let chosen = chosenAtStart, let cards, cards.open, HolidayCardWords.today(cards) == nil {

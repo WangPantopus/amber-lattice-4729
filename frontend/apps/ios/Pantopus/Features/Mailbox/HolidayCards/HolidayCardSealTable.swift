@@ -73,6 +73,7 @@ extension HolidayCardFlowViewModel {
             }
             // A photo card (cards-next 4.2): sealed with its photo as the front.
             content.photoFront = photoFrontSpec
+            content.thankYou = cardThankYou
             return content
         }
         var content = CardTableContent(
@@ -96,6 +97,7 @@ extension HolidayCardFlowViewModel {
             mood: design.mood
         )
         content.photoFront = photoFrontSpec
+        content.thankYou = cardThankYou
         return content
     }
 }
@@ -212,7 +214,7 @@ struct CardTableSendCover: ViewModifier {
                 model?.showToast("Link copied.")
             }
             let shareLink = CardTableMenuItem(title: "Share", identifier: "cardTableSendShareLink") { [weak model] in
-                model?.linkShareText = "A Christmas card for you from \(from): \(link)"
+                model?.linkShareText = "\(HolidayCardWords.kindWithArticle(viewModel.cardThankYou)) for you from \(from): \(link)"
             }
             return .sent(words: travelWords("Your card is ready.", viewModel), primary: "Done", buttons: [copy, shareLink] + again)
         }

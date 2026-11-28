@@ -87,6 +87,8 @@ struct CardTableFrontPage: View {
     let paper: String?
     let year: Int
     let mailedOn: String?
+    /// A thank-you card's line under its picture (Wave 5); nil: "CHRISTMAS, {year}".
+    var strip: String?
 
     @State private var picture: UIImage?
 
@@ -99,7 +101,8 @@ struct CardTableFrontPage: View {
             year: year,
             mailedOn: mailedOn,
             // Off the table the grain is lighter (multiply 25%), as on the back (plan 1.9).
-            grainOpacity: 0.25
+            grainOpacity: 0.25,
+            strip: strip
         )
         .equatable()
         .aspectRatio(CardTableShape.aspect, contentMode: .fit)

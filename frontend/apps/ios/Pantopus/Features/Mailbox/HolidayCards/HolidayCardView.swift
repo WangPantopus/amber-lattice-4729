@@ -148,7 +148,8 @@ struct HolidayCardView: View {
                 height: card.card.height,
                 year: card.card.year,
                 mailedOn: card.mailedOn,
-                photoFront: photoFront
+                photoFront: photoFront,
+                strip: card.card.thankYou?.strip
             )
             .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
             .shadow(color: MailPaper.cardShadow.opacity(0.28), radius: 15, x: 0, y: 14)

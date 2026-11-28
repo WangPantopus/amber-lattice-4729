@@ -264,7 +264,8 @@ struct CardTableShareScene: View {
                 caption: content.caption,
                 year: content.year,
                 mailedOn: content.mailedOn,
-                grainOpacity: 0.7
+                grainOpacity: 0.7,
+                strip: content.thankYou?.strip
             )
         }
     }

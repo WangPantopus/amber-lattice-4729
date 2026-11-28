@@ -116,7 +116,8 @@ struct CardTableShareSheet: View {
         .preferredColorScheme(.dark)
         .sheet(item: $request) { $0.makeView() }
         .task(id: key) { draw() }
-        .task { filmURL = await CardShareVideoSection.find(content) }
+        // A thank-you card has no share video (Wave 5).
+        .task { filmURL = content.thankYou == nil ? await CardShareVideoSection.find(content) : nil }
         .accessibilityIdentifier("cardShareSheet")
     }
 

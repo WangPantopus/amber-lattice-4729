@@ -854,7 +854,8 @@ struct HolidayCardWriteStep: View {
                 height: design.height,
                 year: cards.year,
                 photoFront: viewModel.photoFrontSpec,
-                photoPreview: viewModel.attachments.photo?.preview
+                photoPreview: viewModel.attachments.photo?.preview,
+                strip: viewModel.cardThankYou?.strip
             )
             .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
             .shadow(color: MailPaper.cardShadow.opacity(0.24), radius: 13, x: 0, y: 12)

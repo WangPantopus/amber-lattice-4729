@@ -17,7 +17,8 @@ enum MailSentWords {
         if piece.byLink {
             return piece.status == .claimed ? "To \(piece.toName) · by link" : "To whoever opens your link"
         }
-        return "To \(piece.toName) · \(piece.isLetter ? "Letter" : (piece.byEmail ? "by email" : "Christmas card"))"
+        let kind = piece.isLetter ? "Letter" : (piece.byEmail ? "by email" : HolidayCardWords.kindName(piece.card.thankYou))
+        return "To \(piece.toName) · \(kind)"
     }
 
     /// Where it is now, as its row and its page say it.
