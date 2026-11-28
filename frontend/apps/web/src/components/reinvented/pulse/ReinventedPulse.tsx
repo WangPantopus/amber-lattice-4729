@@ -34,6 +34,7 @@ import ExploreView from './ExploreView';
 import AtlasView, { AtlasItem, dropFromAtlas } from './AtlasView';
 import AliveStrip from './AliveStrip';
 import KeptCard from './KeptCard';
+import { endedPiece, nextShown, pieceNow } from '../pinboard/pieceState';
 import { useLinkedMoment, useLinkedSky } from './momentLinks';
 import { useHandBackToMoments } from '../handBack';
 import { readBeams, readSounds } from './mapLight';
@@ -175,6 +176,16 @@ export default function ReinventedPulse() {
   const [boardOpen, setBoardOpen] = useState<string | null>(null);
   // The board a piece was opened from: closing the viewer comes back to it.
   const boardBack = useRef<string | null>(null);
+  // The board on screen now, so a piece's slow read never opens it over a board already closed.
+  const boardShown = useRef<string | null>(null);
+  useEffect(() => {
+    boardShown.current = boardOpen;
+  }, [boardOpen]);
+  // The viewer's Moments now, for a step over a board's ended pieces that answers after the viewer has moved.
+  const viewingNow = useRef(viewing);
+  useEffect(() => {
+    viewingNow.current = viewing;
+  }, [viewing]);
   const [addingPiece, setAddingPiece] = useState<{ id: string; prompt: string } | null>(null);
   const [addingFrame, setAddingFrame] = useState<{ id: string; title: string; ghost: string | null } | null>(null);
   // Answering an Eyes-on Ask with a Live photo (CONTRACT 8f).
@@ -1434,9 +1445,15 @@ export default function ReinventedPulse() {
             setAddingPiece(start);
           }}
           onPiece={(piece, pieces) => {
-            boardBack.current = boardOpen;
-            setBoardOpen(null);
-            setViewing({ id: piece, ids: pieces });
+            // An ended piece opens as kept (KeptCard), never the live viewer's "Moment ended" (LEAD-9, 13:45).
+            const board = boardOpen;
+            void pieceNow(piece).then((k) => {
+              if (boardShown.current !== board) return;
+              boardBack.current = board;
+              setBoardOpen(null);
+              if (endedPiece(k)) setKeptCard(k.moment);
+              else setViewing({ id: piece, ids: pieces });
+            });
           }}
         />
       )}
@@ -1517,7 +1534,21 @@ export default function ReinventedPulse() {
         </div>
       )}
 
-      {keptCard && <KeptCard moment={keptCard} now={now} onClose={() => setKeptCard(null)} onPlace={flyTo} />}
+      {keptCard && (
+        <KeptCard
+          moment={keptCard}
+          now={now}
+          onClose={() => {
+            setKeptCard(null);
+            if (boardBack.current) setBoardOpen(boardBack.current);
+            boardBack.current = null;
+          }}
+          onPlace={(p) => {
+            setBoardOpen(null);
+            flyTo(p);
+          }}
+        />
+      )}
       {atlasItem && account && (
         <AtlasItem
           moment={atlasItem}
@@ -1544,7 +1575,22 @@ export default function ReinventedPulse() {
               if (boardBack.current) setBoardOpen(boardBack.current);
               boardBack.current = null;
             }}
-            onSelect={(id) => setViewing((v) => (v ? { ...v, id } : v))}
+            onSelect={(to) => {
+              if (!boardBack.current) return setViewing((v) => (v ? { ...v, id: to } : v));
+              // From a pinboard: step over pieces that have ended (they open as kept from the board), and drop them here.
+              const from = viewing.id;
+              const ids = viewing.ids;
+              const dir = ids.indexOf(to) < ids.indexOf(from) ? -1 : 1;
+              void nextShown(ids, ids.indexOf(to), dir).then(({ id, ended }) => {
+                if (viewingNow.current?.id !== from) return;
+                if (id) setViewing({ id, ids: ids.filter((x) => !ended.has(x)) });
+                else if (dir > 0) {
+                  setViewing(null);
+                  if (boardBack.current) setBoardOpen(boardBack.current);
+                  boardBack.current = null;
+                } else setViewing({ id: from, ids: ids.filter((x) => !ended.has(x)) });
+              });
+            }}
             onSeen={() => undefined}
             onWatchedPlace={() => undefined}
             onRemove={(id) => {
