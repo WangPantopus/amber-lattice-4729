@@ -219,11 +219,16 @@ function pinElement(pin: Pin, now: number, sky: Sky, pictured = false): { el: HT
     el.className = 'rp-ring rp-ring-kept';
     const inner = document.createElement('span');
     inner.className = 'rp-ring-face';
-    const src = m.kind === 'video' ? m.poster_url : m.kind === 'photo' ? m.media_url : null;
+    // A kept Moment from the map's answer draws its small preview (11c); My Atlas's own draw the Moment's picture.
+    const own = m.kind === 'video' ? m.poster_url : m.kind === 'photo' ? m.media_url : null;
+    const others = pin.type === 'kept' && !!pin.others;
+    const src = others ? (pictured && pin.preview ? pin.preview.thumb_url : null) : own;
     const face = { url: m.author?.avatar_url, initials: m.author?.initials || initialsOf(m.author?.name) };
     if (src) putPicture(el, inner, src, face);
+    // Someone's kept Moment with no picture for this reader (held back, beyond the 40) is the face alone (L4, L6).
+    else if (others && !(pictured && pin.type === 'kept' && pin.preview?.kind === 'text')) putFace(inner, face.url, face.initials);
     else {
-      inner.style.background = colors[m.background || 'teal'];
+      inner.style.background = colors[(others && pin.type === 'kept' ? pin.preview?.background : null) || m.background || 'teal'];
       const badge = document.createElement('span');
       badge.className = 'rp-pin-face';
       badge.setAttribute('aria-hidden', 'true');
@@ -315,7 +320,7 @@ function groupElement(members: Pin[], now: number, sky: Sky, pictured: boolean):
 }
 
 function pinTitle(pin: Pin): string {
-  if (pin.type === 'kept') return 'Your Moment';
+  if (pin.type === 'kept') return pin.others ? `${pin.moment.author?.name || 'Someone'}’s Moment` : 'Your Moment';
   if (pin.type === 'explore') return `${pin.moment.author.name}’s Moment`;
   if (pin.type === 'ring') return `${pin.ring.author.name}’s Moments`;
   if (pin.type === 'mark') return pin.mark.heads_up ? 'Heads-up' : pin.mark.post.title || 'Post';

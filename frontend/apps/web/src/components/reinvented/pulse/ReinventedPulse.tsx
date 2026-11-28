@@ -33,6 +33,7 @@ import { explorePins, keptPins, pinsOf, roundBox, type Pin } from './pins';
 import ExploreView from './ExploreView';
 import AtlasView, { AtlasItem, dropFromAtlas } from './AtlasView';
 import AliveStrip from './AliveStrip';
+import KeptCard from './KeptCard';
 import { useLinkedMoment, useLinkedSky } from './momentLinks';
 import { useHandBackToMoments } from '../handBack';
 import { readBeams, readSounds } from './mapLight';
@@ -158,6 +159,8 @@ export default function ReinventedPulse() {
   // Pulse, or My Atlas (the switch's third choice): the person's own kept Moments in the list's place and on the map.
   const [view, setView] = useState<'pulse' | 'atlas'>('pulse');
   const [atlasItem, setAtlasItem] = useState<ListMoment | null>(null);
+  // Someone's kept Moment that has ended, opened from its pin: shown as its list row (KeptCard), never the live viewer.
+  const [keptCard, setKeptCard] = useState<ListMoment | null>(null);
   const [fly, setFly] = useState<FlyTarget | null>(null);
   const [scopeOpen, setScopeOpen] = useState(false);
   const closeDial = useCallback(() => setScopeOpen(false), []);
@@ -719,7 +722,14 @@ export default function ReinventedPulse() {
   // ── The map's pins and the peek deck ──
   const openPin = useCallback(
     (pin: Pin) => {
-      if (pin.type === 'kept') setAtlasItem(pin.moment);
+      // Someone's kept Moment on the map opens in the viewer; the reader's own (My Atlas) in Atlas's own card.
+      if (pin.type === 'kept') {
+        if (pin.others) {
+          const m = pin.moment;
+          if (m.state === 'live' && Date.parse(m.expires_at) > Date.now()) setViewing({ id: m.id, ids: [m.id] });
+          else setKeptCard(m);
+        } else setAtlasItem(pin.moment);
+      }
       else if (pin.type === 'explore') openExplored(pin.moment.id);
       else if (pin.type === 'ring') {
         const ids = pin.ring.moments.map((m) => m.id);
@@ -1507,6 +1517,7 @@ export default function ReinventedPulse() {
         </div>
       )}
 
+      {keptCard && <KeptCard moment={keptCard} now={now} onClose={() => setKeptCard(null)} onPlace={flyTo} />}
       {atlasItem && account && (
         <AtlasItem
           moment={atlasItem}
