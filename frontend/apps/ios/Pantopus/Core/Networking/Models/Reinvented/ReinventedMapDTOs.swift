@@ -62,4 +62,27 @@ public struct ReinventedKeptDTO: Decodable, Sendable, Identifiable {
     public let latitude: Double
     public let longitude: Double
     public let moment: MomentDTO
+    /// Its small picture for the pin (PHASE-6 L), as a ring's `preview`; nil from a server without it.
+    public let preview: MomentRingPreviewDTO?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, latitude, longitude, moment, preview
+    }
+
+    public init(id: String, latitude: Double, longitude: Double, moment: MomentDTO, preview: MomentRingPreviewDTO? = nil) {
+        self.id = id
+        self.latitude = latitude
+        self.longitude = longitude
+        self.moment = moment
+        self.preview = preview
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        latitude = try c.decode(Double.self, forKey: .latitude)
+        longitude = try c.decode(Double.self, forKey: .longitude)
+        moment = try c.decode(MomentDTO.self, forKey: .moment)
+        preview = try? c.decodeIfPresent(MomentRingPreviewDTO.self, forKey: .preview)
+    }
 }

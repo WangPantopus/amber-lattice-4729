@@ -36,6 +36,8 @@ struct ReinventedPulseView: View {
     @State private var atlas = ReinventedAtlasModel()
     @State private var inAtlas = false
     @State private var atlasItem: MomentDTO?
+    /// Someone's kept Moment that has ended, opened from its row or its pin: shown as its row shows it, never the viewer.
+    @State private var keptItem: MomentDTO?
     /// "This Moment has ended." after a link to one that can't be played.
     @State private var linkNote: String?
     /// 700 pt wide or more (PHASE-6 E): the list floats as a panel at the left, folded away to a peek when asked.
@@ -76,6 +78,11 @@ struct ReinventedPulseView: View {
         .onChange(of: map.time) { _, _ in applyFilters() }
         .sheet(isPresented: $showsFilters) {
             ReinventedPulseFiltersSheet(map: map) { showsFilters = false }
+        }
+        .sheet(item: $keptItem) { moment in
+            ReinventedKeptItem(moment: moment) { keptItem = nil }
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
         }
         .sheet(item: $atlasItem) { moment in
             ReinventedAtlasItem(moment: moment, model: atlas) { atlasItem = nil }
@@ -190,6 +197,11 @@ struct ReinventedPulseView: View {
         if RetakePrompt.shared.opens(moment) { return }
         if ConvergencePrompt.shared.opens(moment) { return }
         if PinboardPrompt.shared.opens(moment) { return }
+        // Ended for everyone, it is here only because it was kept (LEAD-9 13:3x): the viewer would say "ended".
+        if let end = moment.expiresAtDate, end <= Date() {
+            keptItem = moment
+            return
+        }
         let ring = MomentRingDTO(moment: moment, mine: model.isMine(moment))
         watch(ring)
     }
