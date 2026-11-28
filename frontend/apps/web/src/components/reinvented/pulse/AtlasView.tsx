@@ -38,10 +38,18 @@ export function AtlasItem({ moment: m, account, onClose, onDeleted }: { moment: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const box = useRef<HTMLDivElement>(null);
+  // Into the card without scrolling the board, and back to the Atlas card it was opened from when it closes (round 10's
+  // v1: the focus went to the page).
+  useEffect(() => {
+    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    box.current?.focus({ preventScroll: true });
+    return () => {
+      if (before?.isConnected) before.focus({ preventScroll: true });
+    };
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && onClose();
     document.addEventListener('keydown', onKey);
-    box.current?.focus();
     return () => document.removeEventListener('keydown', onKey);
   }, [busy, onClose]);
   const remove = async () => {
