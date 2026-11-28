@@ -4,6 +4,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import Postmark from './Postmark';
 import { clampScale, clampTurn, stampLabel, type PlacedStamp, type SafeBox, type StampKind, type StampValues } from './stampTypes';
 import { keepOn } from '../studio/frame';
+import { usePadsYield } from '../studio/padYields';
 import './stamps.css';
 
 // The icons of board B5's tray, in one ink.
@@ -98,6 +99,8 @@ export default function StampLayer({
   const box = useRef<HTMLDivElement>(null),
     faces = useRef(new Map<StampKind, HTMLDivElement>());
   const [moving, setMoving] = useState(false);
+  // A stamp's clear 44 px area (stamps.css) yields to a Studio control under it (LEAD-9, 14:56).
+  usePadsYield(box, '.sp-stamp', stamps);
   const drag = useRef<
     | { mode: 'move'; kind: StampKind; from: { x: number; y: number }; start: PlacedStamp }
     | { mode: 'turn'; kind: StampKind; center: { x: number; y: number }; span: number; angle: number; start: PlacedStamp }

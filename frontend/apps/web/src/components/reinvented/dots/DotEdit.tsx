@@ -5,6 +5,7 @@
 // §7d). Up to eight. A thing needs a photo and the author's Pantopus AI on; a link isn't offered under a made-up name.
 
 import { useLayoutEffect, useRef, useState } from 'react';
+import { usePadsYield } from '../studio/padYields';
 import { useQuery } from '@tanstack/react-query';
 import { get } from '@pantopus/api/client';
 import { RecordButton } from '../sound/SoundPanel';
@@ -116,10 +117,14 @@ export function DotEditLayer({
   // The dot being dragged, and whether the press moved it (then its click picks nothing).
   const moving = useRef<{ id: string; x0: number; y0: number; on: boolean } | null>(null);
   const moved = useRef(false);
+  // A dot's clear 44 px circle (dots.css) yields to a Studio control under it (LEAD-9, 14:56).
+  const layer = useRef<HTMLDivElement>(null);
+  usePadsYield(layer, '.dt-dot', dots);
   if (!dots.length && !active) return null;
   const sel = dots.find((d) => d.id === selected);
   return (
     <div
+      ref={layer}
       className="dt-layer"
       data-edit={active || undefined}
       onClick={(e) => {
