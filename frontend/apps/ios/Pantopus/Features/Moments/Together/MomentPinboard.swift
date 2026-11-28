@@ -124,7 +124,8 @@ final class PinboardPrompt {
     var fromList: Open?
     var inViewer: Open?
     /// The viewer playing a piece of a board: it plays on although a board may be open under it, and shows no pinboard
-    /// chip (the board is where it came from).
+    /// chip (the board is where it came from). Kept until that viewer has gone: a chip drawn again on a viewer that is
+    /// leaving would bind the open board and close it as it went.
     private(set) var piece: ObjectIdentifier?
     /// A piece played from a board open over a viewer: it plays over that board.
     private(set) var overBoard: MomentsWatchSession?
@@ -153,10 +154,14 @@ final class PinboardPrompt {
         fromList = nil
     }
 
-    /// The list's board has closed (`onDismiss`): a piece waiting for it plays now. Closed for good, it forgets its look.
+    /// The list's board has closed (`onDismiss`): a piece waiting for it plays now. Closed for good, it forgets its look
+    /// and its piece.
     func boardClosed() {
         guard let session = waiting else {
-            if returnTo == nil { returnScheme = nil }
+            if returnTo == nil {
+                returnScheme = nil
+                piece = nil
+            }
             return
         }
         waiting = nil
@@ -164,9 +169,8 @@ final class PinboardPrompt {
     }
 
     /// The Pulse tab's viewer closed: back to the board its piece came from, once the viewer has gone (a sheet presented
-    /// while it leaves would keep its dark).
+    /// while it leaves would keep its dark). Its piece is forgotten when that board closes.
     func viewerClosed() {
-        piece = nil
         guard let board = returnTo else { return }
         returnTo = nil
         Task {
@@ -177,8 +181,11 @@ final class PinboardPrompt {
 
     /// The piece over a board open over a viewer closed: the board is there again.
     func closeOverBoard() {
-        guard overBoard != nil else { return }
         overBoard = nil
+    }
+
+    /// That piece's sheet has gone (`onDismiss`).
+    func overBoardGone() {
         piece = nil
     }
 
@@ -266,18 +273,22 @@ struct MomentPinboardView: View {
         .task(id: id) { await read() }
         .accessibilityIdentifier("together.pinboard")
         // Over a viewer the piece plays over the board (from the list it plays in the Pulse tab's viewer instead).
-        .sheet(item: Binding(get: { prompt.overBoard }, set: { if $0 == nil { prompt.closeOverBoard() } })) { session in
-            MomentsViewer(
-                session: session,
-                systemScheme: colorScheme,
-                stopsOnDisappear: true,
-                onHideAuthor: { _ in },
-                onShowAuthor: { _ in },
-                onClose: { prompt.closeOverBoard() }
-            )
-            .presentationDetents([.large])
-            .presentationBackground(.black)
-        }
+        .sheet(
+            item: Binding(get: { prompt.overBoard }, set: { if $0 == nil { prompt.closeOverBoard() } }),
+            onDismiss: { prompt.overBoardGone() },
+            content: { session in
+                MomentsViewer(
+                    session: session,
+                    systemScheme: colorScheme,
+                    stopsOnDisappear: true,
+                    onHideAuthor: { _ in },
+                    onShowAuthor: { _ in },
+                    onClose: { prompt.closeOverBoard() }
+                )
+                .presentationDetents([.large])
+                .presentationBackground(.black)
+            }
+        )
     }
 
     private var header: some View {
