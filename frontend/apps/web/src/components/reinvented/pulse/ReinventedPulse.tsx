@@ -719,7 +719,11 @@ export default function ReinventedPulse() {
   // ── The map's pins and the peek deck ──
   const openPin = useCallback(
     (pin: Pin) => {
-      if (pin.type === 'kept') setAtlasItem(pin.moment);
+      // Someone's kept Moment on the map opens in the viewer; the reader's own (My Atlas) in Atlas's own card.
+      if (pin.type === 'kept') {
+        if (pin.others) setViewing({ id: pin.moment.id, ids: [pin.moment.id] });
+        else setAtlasItem(pin.moment);
+      }
       else if (pin.type === 'explore') openExplored(pin.moment.id);
       else if (pin.type === 'ring') {
         const ids = pin.ring.moments.map((m) => m.id);

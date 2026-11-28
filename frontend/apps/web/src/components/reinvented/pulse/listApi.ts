@@ -158,11 +158,24 @@ export interface MapTicket {
   state?: string;
 }
 
+/**
+ * A Moment its author kept as a post that stays (CONTRACT 6b `kept`), at the point everyone sees, with its pin picture
+ * (11c `preview`: null where the reader may not see the picture).
+ */
+export interface MapKept {
+  id: string;
+  latitude: number;
+  longitude: number;
+  moment: ListMoment;
+  preview?: Ring['preview'];
+}
+
 export interface MapData {
   time: MapTime;
   rings: Ring[];
   marks: MapMark[];
   tickets: MapTicket[];
+  kept?: MapKept[];
   /** As on today's Moments map: heights are shown, and Moments float at them (phase 4's living map). */
   heights_on?: boolean;
   float_on?: boolean;
