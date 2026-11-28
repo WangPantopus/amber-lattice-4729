@@ -196,6 +196,8 @@ data class MomentDto(
     val backdrop: MomentBackdropDto? = null,
     /** "Pulse, reinvented" (CONTRACT 8i): the pinboard it starts or is a piece of, for a reader whose switch is on; else null. */
     val pinboard: app.pantopus.android.data.api.models.reinvented.MomentPinboardStateDto? = null,
+    /** "Pulse, reinvented" (CONTRACT 10b): a photo's motion clip, for a reader whose switch is on; else null. */
+    val motion: MomentMotionDto? = null,
 )
 
 /**
