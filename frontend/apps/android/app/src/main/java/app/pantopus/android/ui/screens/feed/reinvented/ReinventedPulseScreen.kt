@@ -257,7 +257,8 @@ private fun ReadsFiltered(
     // "No place" (PHASE-6 B, CONTRACT 11b) rides with the list's filters only.
     val listQuery = if (noPlace) (filtered ?: ReinventedFilterQuery()).copy(noPlace = true) else filtered
     val mapQuery = filters.query(time, filtersModel.since, list = false)
-    val chip = filters.chip() ?: ReinventedPulseViewModel.ALL
+    // The filters' kinds go as `kinds` (Heads-ups always show with them): the list's chip stays All.
+    val chip = ReinventedPulseViewModel.ALL
     LaunchedEffect(listQuery, chip) {
         viewModel.filter(listQuery, chip)
         followModel.filter(listQuery, chip)

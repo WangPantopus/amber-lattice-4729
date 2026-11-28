@@ -93,21 +93,16 @@ data class ReinventedFilters(
         return kinds.size + state.size + others
     }
 
-    /** One kind alone and nothing else (the time aside): today's chip for it, which the list reads as before. */
-    fun chip(): String? = kinds.singleOrNull()?.takeIf { from == EVERYONE && state.isEmpty() && !fresh }
-
     /**
-     * CONTRACT 10a's fields for the list (with `when`) or the map (without); null while none is on. On the list a lone
-     * kind goes as its chip ([chip]) and only `when` (if any) as a filter.
+     * CONTRACT 10a's fields for the list (with `when`) or the map (without); null while none is on. A lone kind goes as
+     * `kinds` too, never as today's chip: a plain chip leaves the Heads-ups out, and they always show (PHASE-5 B); `kinds`
+     * lists what the chip lists (Eyes on near you included).
      */
     fun query(
         time: String,
         since: String?,
         list: Boolean,
     ): ReinventedFilterQuery? {
-        if (list && chip() != null) {
-            return time.takeIf { it in setOf("today", "tonight", "weekend") }?.let { ReinventedFilterQuery(whenTime = it) }
-        }
         val q =
             ReinventedFilterQuery(
                 kinds = kinds.takeIf { it.isNotEmpty() }?.joinToString(","),
