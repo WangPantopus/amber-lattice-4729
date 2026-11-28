@@ -95,6 +95,70 @@
   height: 100%;
   object-fit: cover;
 }
+/* Picture first (PHASE-6 L): the author's face in a small circle at the pin's bottom left, with a thin ring so it reads on
+   any picture and on the dark map. */
+.rp-pin-face {
+  position: absolute;
+  left: -3px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  overflow: hidden;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  background: #0e6f73;
+  box-shadow: 0 1px 3px #0006;
+  color: #fff;
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+}
+.rp-pin-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* A post's picture pin keeps its kind's colour as the ring and a small mark at the top right (a Heads-up: red, "!"). */
+.rp-ring-post {
+  background: var(--rp-brand);
+}
+.rp-ring-post[data-kind='ask_local'] {
+  background: #1d6fd6;
+}
+.rp-ring-post[data-kind='event'] {
+  background: #b54708;
+}
+.rp-ring-post[data-kind='share'],
+.rp-ring-post[data-kind='recommendation'] {
+  background: #7a5af8;
+}
+.rp-ring-post[data-kind='lost_found'] {
+  background: #c4320a;
+}
+.rp-ring-post.rp-ring-heads-up {
+  background: var(--rp-live);
+  animation: rp-pulse 1.6s ease-out infinite;
+}
+.rp-pin-kind {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  background: inherit;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+}
 .rp-mark {
   display: block;
   width: 18px;

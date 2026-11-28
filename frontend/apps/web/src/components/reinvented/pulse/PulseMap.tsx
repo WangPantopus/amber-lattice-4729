@@ -14,6 +14,7 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { MAP_PUBLIC_TOKEN } from '@/components/map/constants';
 import { colors } from '@/components/moments/momentState';
+import type { Post } from '@pantopus/api';
 import { ticketWhen, type Box, type ListItem, type Point } from './listApi';
 import type { Pin } from './pins';
 import { liftOf, lightOf, nightOf, shadowOf, sunPosition, type Beam, type PlaceSound, type Sun } from './mapLight';
@@ -117,7 +118,72 @@ export function itemPoint(item: ListItem): Point | null {
 
 const TICKET_PATH = 'M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4z';
 
-function pinElement(pin: Pin, now: number, sky: Sky): { el: HTMLElement; size: [number, number] | null } {
+/** How many pins draw their picture at once: the ones nearest the map's middle; the rest stay faces (PHASE-6 L6). */
+export const PICTURED_PINS = 40;
+
+const initialsOf = (name: string | null | undefined) =>
+  (name || '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join('')
+    .toUpperCase();
+
+/** A face filling `into`: the author's picture, else their initials (also when the picture fails). */
+function putFace(into: HTMLElement, url: string | null | undefined, initials: string) {
+  into.textContent = '';
+  if (!url) {
+    into.textContent = initials;
+    return;
+  }
+  const img = document.createElement('img');
+  img.alt = '';
+  img.decoding = 'async';
+  img.src = url;
+  img.onerror = () => {
+    img.remove();
+    into.textContent = initials;
+  };
+  into.appendChild(img);
+}
+
+/**
+ * Picture first (PHASE-6 L): the pin's circle is the post's small picture, with its author's face in a small circle at the
+ * bottom left. A picture that fails to load falls back to the face alone, as the pin was before.
+ */
+function putPicture(el: HTMLElement, inner: HTMLElement, src: string, face: { url: string | null | undefined; initials: string }) {
+  const img = document.createElement('img');
+  img.alt = '';
+  img.decoding = 'async';
+  img.src = src;
+  const badge = document.createElement('span');
+  badge.className = 'rp-pin-face';
+  badge.setAttribute('aria-hidden', 'true');
+  putFace(badge, face.url, face.initials);
+  img.onerror = () => {
+    badge.remove();
+    el.classList.remove('rp-ring-pictured');
+    putFace(inner, face.url, face.initials);
+  };
+  inner.appendChild(img);
+  el.classList.add('rp-ring-pictured');
+  el.appendChild(badge);
+}
+
+/** A post's small picture the reader may see (its first image or a video's still), or null. */
+function postPicture(post: Post): string | null {
+  const types = post.media_types || [],
+    urls = post.media_urls || [],
+    thumbs = post.media_thumbnails || [];
+  for (let i = 0; i < urls.length; i++) {
+    if (thumbs[i]) return thumbs[i];
+    if (types[i] === 'image' || types[i] === 'live_photo') return urls[i] || null;
+  }
+  return null;
+}
+
+function pinElement(pin: Pin, now: number, sky: Sky, pictured = false): { el: HTMLElement; size: [number, number] | null } {
   if (pin.type === 'ring') {
     const r = pin.ring;
     const el = document.createElement('span');
@@ -125,16 +191,18 @@ function pinElement(pin: Pin, now: number, sky: Sky): { el: HTMLElement; size: [
     el.className = 'rp-ring' + (live ? ' rp-ring-live' : r.unseen_count > 0 ? '' : ' rp-ring-seen');
     const inner = document.createElement('span');
     inner.className = 'rp-ring-face';
-    if (r.author.avatar_url) {
-      const img = document.createElement('img');
-      img.alt = '';
-      img.src = r.author.avatar_url;
-      img.onerror = () => {
-        img.remove();
-        inner.textContent = r.author.initials || '';
-      };
-      inner.appendChild(img);
-    } else inner.textContent = r.author.initials || '';
+    // The server's preview is the ring's newest Moment that the reader may see; none, or a text card's colour.
+    const preview = pictured ? r.preview : null;
+    if (preview?.thumb_url) putPicture(el, inner, preview.thumb_url, { url: r.author.avatar_url, initials: r.author.initials || '' });
+    else if (preview?.kind === 'text') {
+      inner.style.background = colors[preview.background || 'teal'];
+      const badge = document.createElement('span');
+      badge.className = 'rp-pin-face';
+      badge.setAttribute('aria-hidden', 'true');
+      putFace(badge, r.author.avatar_url, r.author.initials || '');
+      el.classList.add('rp-ring-pictured');
+      el.appendChild(badge);
+    } else putFace(inner, r.author.avatar_url, r.author.initials || '');
     el.appendChild(inner);
     if (live) {
       const tag = document.createElement('span');
@@ -152,18 +220,45 @@ function pinElement(pin: Pin, now: number, sky: Sky): { el: HTMLElement; size: [
     const inner = document.createElement('span');
     inner.className = 'rp-ring-face';
     const src = m.kind === 'video' ? m.poster_url : m.kind === 'photo' ? m.media_url : null;
-    if (src) {
-      const img = document.createElement('img');
-      img.alt = '';
-      img.src = src;
-      inner.appendChild(img);
-    } else inner.style.background = colors[m.background || 'teal'];
+    const face = { url: m.author?.avatar_url, initials: m.author?.initials || initialsOf(m.author?.name) };
+    if (src) putPicture(el, inner, src, face);
+    else {
+      inner.style.background = colors[m.background || 'teal'];
+      const badge = document.createElement('span');
+      badge.className = 'rp-pin-face';
+      badge.setAttribute('aria-hidden', 'true');
+      putFace(badge, face.url, face.initials);
+      el.classList.add('rp-ring-pictured');
+      el.appendChild(badge);
+    }
     el.appendChild(inner);
     return { el, size: [44, 44] };
   }
   if (pin.type === 'mark') {
-    const el = document.createElement('span');
     const headsUp = pin.mark.heads_up;
+    const post = pin.mark.post;
+    const src = pictured ? postPicture(post) : null;
+    if (src) {
+      // A post with a picture the reader may see: the picture, its author's face, and the kind's own small mark (L5).
+      const el = document.createElement('span');
+      el.className = 'rp-ring rp-ring-post' + (headsUp ? ' rp-ring-heads-up' : '');
+      el.dataset.kind = String(post.post_type || 'general');
+      const inner = document.createElement('span');
+      inner.className = 'rp-ring-face';
+      const who = post.author;
+      putPicture(el, inner, src, {
+        url: who?.avatarUrl ?? post.creator?.profile_picture_url,
+        initials: initialsOf(who?.displayName || post.creator?.name),
+      });
+      el.appendChild(inner);
+      const kind = document.createElement('span');
+      kind.className = 'rp-pin-kind';
+      kind.setAttribute('aria-hidden', 'true');
+      kind.textContent = headsUp ? '!' : '';
+      el.appendChild(kind);
+      return { el, size: [44, 44] };
+    }
+    const el = document.createElement('span');
     el.className = 'rp-mark' + (headsUp ? ' rp-mark-heads-up' : '');
     el.dataset.kind = String(pin.mark.post.post_type || 'general');
     el.textContent = headsUp ? '!' : '';
@@ -348,8 +443,18 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
     const sky: Sky = { float, sun };
     // Ask the map: dim the rest only when something drawn is lit.
     const lighting = !!lit && pins.some((p) => lit.pins.has(p.key));
+    // Picture first (PHASE-6 L6): the 40 pins nearest the map's middle draw their pictures; the rest stay faces until the
+    // map rests nearer them (the pins are drawn again for each new area, never while the map moves).
+    const middle = map.center();
+    const far = (p: Pin) => (p.point.latitude - middle.latitude) ** 2 + ((p.point.longitude - middle.longitude) * Math.cos((middle.latitude * Math.PI) / 180)) ** 2;
+    const pictured = new Set(
+      [...pins]
+        .sort((a, b) => far(a) - far(b))
+        .slice(0, PICTURED_PINS)
+        .map((p) => p.key),
+    );
     for (const pin of pins) {
-      const { el, size } = pinElement(pin, now, sky);
+      const { el, size } = pinElement(pin, now, sky, pictured.has(pin.key));
       el.dataset.pin = pin.key;
       if (pin.key === latest.current.selected) el.classList.add('rp-pin-selected');
       const words = lit?.pins.get(pin.key);
