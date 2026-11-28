@@ -14,6 +14,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,9 +39,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -187,7 +193,8 @@ private fun ReinventedMapPins(
             shown.forEach { group ->
                 key(group.lead.id) {
                     val lead = group.lead
-                    val onTap = Modifier.clickable(role = Role.Button) { tap(group) }
+                    // A drag that starts on a pin moves the map and is no tap (PHASE-6 D: the map owns it); a tap opens.
+                    val onTap = rememberPinDrag(camera).clickable(role = Role.Button) { tap(group) }
                     LivingPin(lead, light, lead.id == focused, onTap) { tapped ->
                         ReinventedMapPin(lead, lead.id == focused, tapped, picture = group.picture, count = group.count)
                     }
@@ -210,6 +217,47 @@ private fun ReinventedMapPins(
         }
     }
 }
+
+/**
+ * A drag that starts on a pin moves the map with the finger (and a fling carries on), as anywhere else on the map; it
+ * consumes the moves, so the pin's tap does not fire. The finger is followed in the window's coordinates: the pin itself
+ * moves with the map under it.
+ */
+@Composable
+private fun rememberPinDrag(camera: CameraPositionState): Modifier {
+    val scope = rememberCoroutineScope()
+    val where = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    return remember(camera) {
+        Modifier
+            .onGloballyPositioned { where[0] = it }
+            .pointerInput(camera) {
+                var last: Offset? = null
+                val tracker = VelocityTracker()
+                detectDragGestures(
+                    onDragStart = { at ->
+                        last = where[0]?.localToRoot(at)
+                        tracker.resetTracking()
+                    },
+                    onDragEnd = {
+                        val speed = tracker.calculateVelocity()
+                        val by = CameraUpdateFactory.scrollBy(-speed.x * PIN_FLING_S, -speed.y * PIN_FLING_S)
+                        scope.launch { camera.animate(by, PIN_FLING_MS) }
+                    },
+                ) { change, _ ->
+                    change.consume()
+                    val now = where[0]?.localToRoot(change.position) ?: return@detectDragGestures
+                    val from = last ?: now
+                    last = now
+                    tracker.addPosition(change.uptimeMillis, now)
+                    camera.move(CameraUpdateFactory.scrollBy(from.x - now.x, from.y - now.y))
+                }
+            }
+    }
+}
+
+/** A fling from a pin carries the map on for this long at the finger's speed, slowing. */
+private const val PIN_FLING_S = 0.18f
+private const val PIN_FLING_MS = 360
 
 /** Pins closer than this on screen stand as one group. */
 private val GROUP_RADIUS = 48.dp
