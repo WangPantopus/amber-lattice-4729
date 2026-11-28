@@ -57,13 +57,16 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.data.api.models.mailbox.CardPhoto
 import app.pantopus.android.data.api.models.mailbox.HolidayCardDesign
 import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
 import app.pantopus.android.data.api.models.mailbox.SentHolidayCard
 import app.pantopus.android.data.api.models.mailbox.StampBalance
+import app.pantopus.android.data.api.models.mailbox.v2.MailCardFront
 import app.pantopus.android.sharein.ShareInCardPhotoNote
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardLinkBox
+import app.pantopus.android.ui.screens.mailbox.cards.table.CardPrintPhoto
 import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoFront
 import app.pantopus.android.ui.screens.mailbox.cards.table.clothTint
 import app.pantopus.android.ui.theme.PantopusColors
@@ -596,6 +599,8 @@ private fun Steps(
                                 onOpened = viewModel.signatureKeeper::opened,
                             ).takeIf { LaunchFeatures.cardTable && cards.signature?.saves == true },
                         photo = form.photo,
+                        front = form.sentFront?.let { MailCardFront(it.frame, it.caption) },
+                        frontPhoto = form.photo?.stored?.let { CardPrintPhoto.own(CardPhoto(it.fileId, it.width, it.height)) },
                         photos = photoCalls(cards, form, viewModel),
                         voice = form.voice,
                         voices = voiceCalls(cards, form, viewModel),
@@ -1087,17 +1092,7 @@ internal fun HolidayCardsResponse.designOf(id: String?): HolidayCardDesign? =
     designs.firstOrNull { it.id == id } ?: photoCardDesign().takeIf { id != null && it?.id == id }
 
 /** The photo card's design while `photo_card` is offered (cards-next 4.2): its stock fields; it's in no collection. */
-internal fun HolidayCardsResponse.photoCardDesign(): HolidayCardDesign? =
-    photoCard?.takeIf { improved }?.let {
-        HolidayCardDesign(
-            id = it.design,
-            caption = "Merry Christmas",
-            paper = "#f7f0e2",
-            height = 1056,
-            table = "#1c2233",
-            mood = "nostalgia",
-        )
-    }
+internal fun HolidayCardsResponse.photoCardDesign(): HolidayCardDesign? = photoCard?.takeIf { improved }?.stockDesign()
 
 /**
  * What Write on the back can do with a photo (memories plan step 4): only with the key on, when `GET /cards` says photos

@@ -340,8 +340,8 @@ internal fun MailLetterCard.tableCard(
         daysUntilOpen = daysUntilOpen,
         verse = verse,
         signature = signature,
-        // A photo card's own photo is its front (cards-next 4.2): not again inside the envelope, unless it's covered.
-        photo = photo.takeUnless { front != null && it?.covered == false },
+        // A photo card's own photo is its front (cards-next 4.2), uncovered there: never again inside the envelope.
+        photo = photo.takeIf { front == null },
         voice = voice,
         travel = travel,
         mood = mood,

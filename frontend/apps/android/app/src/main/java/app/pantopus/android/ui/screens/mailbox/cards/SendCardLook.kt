@@ -400,6 +400,9 @@ internal fun CardPictureSide(
         year = card.year,
         mailedOn = card.mailedOn,
         pictureHeight = card.pictureHeight,
+        front = card.front,
+        frontPhoto = card.photo.takeIf { card.front != null },
+        from = from.substringBefore(' '),
         modifier =
             modifier
                 .shadow(6.dp, shape)

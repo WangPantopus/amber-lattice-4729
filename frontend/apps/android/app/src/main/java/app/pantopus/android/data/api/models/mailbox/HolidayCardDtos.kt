@@ -73,7 +73,11 @@ data class PhotoCardRules(
     @Json(name = "default_frame") val defaultFrame: String = "heirloom",
     @Json(name = "caption_limit") val captionLimit: Int = 42,
     val shapes: List<PhotoCardShape> = emptyList(),
-)
+) {
+    /** The photo card's stock fields, as the server's design entry has them; it's in no collection. */
+    fun stockDesign(): HolidayCardDesign =
+        HolidayCardDesign(id = design, caption = "Merry Christmas", paper = "#f7f0e2", height = 1056, table = "#1c2233", mood = "nostalgia")
+}
 
 /** One shape a photo card's photo is cropped to: `portrait` 4:5, `square` 1:1, `landscape` 4:3. */
 @JsonClass(generateAdapter = true)

@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.LineHeightStyle
 import app.pantopus.android.R
 import app.pantopus.android.data.api.models.mailbox.CardSignature
+import app.pantopus.android.data.api.models.mailbox.v2.MailCardFront
 import app.pantopus.android.ui.screens.mailbox.cards.CardLeaves
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardArt
 import app.pantopus.android.ui.theme.PantopusColors
@@ -54,21 +55,30 @@ internal fun CardTableFront(
     year: Int,
     mailedOn: String?,
     modifier: Modifier = Modifier,
+    /** A photo card's frame and caption (cards-next 4.2), drawn with [frontPhoto] as the front; veiled while covered. */
+    front: MailCardFront? = null,
+    frontPhoto: CardPrintPhoto? = null,
+    /** Who it's from, first name, for a covered photo's "Tap to view Maya's photo". */
+    from: String = "",
 ) {
     val art = rememberCardFaceArt()
     val density = LocalDensity.current.density
     val painter = remember(art, density) { art?.let { CardFacePainter(it, density) } }
-    val picture = rememberCardPicture(design)
+    val shown = frontPhoto?.takeIf { front != null && !it.covered }
+    val picture = rememberCardPicture(design, wanted = front == null || shown != null, photo = shown)
     val words =
-        remember(design, caption, paper, year, mailedOn) {
+        remember(design, caption, paper, year, mailedOn, front, frontPhoto) {
             CardFaceWords(
                 number = cardNumber(null, design),
-                caption = caption.orEmpty(),
+                caption = front?.caption ?: caption.orEmpty(),
                 paper = cardPaperColor(paper),
                 year = year,
                 postmarkDay = cardPostmarkDay(mailedOn),
                 note = "",
                 from = "",
+                frame = front?.frame,
+                veil = "Tap to view ${from.ifBlank { "their" }}’s photo".takeIf { front != null && frontPhoto?.covered == true },
+                photoAspect = frontPhoto?.ratio,
             )
         }
     val loaded = (picture as? CardPictureState.Loaded)?.picture

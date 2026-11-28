@@ -210,7 +210,7 @@ private fun CardTable(
     val art = rememberCardTableArt(letter = card.letter)
     val faceArt = rememberCardFaceArt()
     // A photo card (cards-next 4.2): its own photo is the front, nothing to read while it's covered.
-    val picture = rememberCardPicture(card.design, wanted = card.pictureWanted, photo = card.frontPhotoShown)
+    val picture = rememberCardPicture(card.design, wanted = state.pictureWanted, photo = state.frontPhotoNow)
     // The envelope arrives with its art and the card's picture in hand, or after a moment without the picture.
     var pictureWaitOver by rememberSaveable(card.id) { mutableStateOf(card.sealed) }
     LaunchedEffect(card.id) {

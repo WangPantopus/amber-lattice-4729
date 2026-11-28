@@ -478,6 +478,8 @@ private fun ColumnScope.BothSides(
                 year = card.year,
                 mailedOn = card.mailedOn,
                 pictureHeight = card.pictureHeight,
+                front = card.front,
+                frontPhoto = card.photo.takeIf { card.front != null },
                 modifier = Modifier.shadow(6.dp, shape).clip(shape),
             )
         },

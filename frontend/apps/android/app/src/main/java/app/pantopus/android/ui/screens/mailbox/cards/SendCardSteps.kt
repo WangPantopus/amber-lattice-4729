@@ -104,9 +104,11 @@ import app.pantopus.android.data.api.models.mailbox.HolidayCardCollection
 import app.pantopus.android.data.api.models.mailbox.HolidayCardDesign
 import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
 import app.pantopus.android.data.api.models.mailbox.StampBalance
+import app.pantopus.android.data.api.models.mailbox.v2.MailCardFront
 import app.pantopus.android.sharein.ShareInCardPhoto
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardMood
+import app.pantopus.android.ui.screens.mailbox.cards.table.CardPrintPhoto
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardRack
 import app.pantopus.android.ui.screens.mailbox.cards.table.rememberSecondLeaf
 import app.pantopus.android.ui.screens.mailbox.components.MailKind
@@ -877,6 +879,9 @@ internal fun WriteStep(
     keeping: CardSignKeeping? = null,
     /** The card's own photo (memories plan step 4); "Add a photo" shows when [photos] can be added to this card. */
     photo: CardPhotoDraft? = null,
+    /** A photo card's frame and caption (cards-next 4.2): its front is [photo] in that frame. */
+    front: MailCardFront? = null,
+    frontPhoto: CardPrintPhoto? = null,
     photos: CardPhotoCalls? = null,
     /** The card's voice greeting (memories plan step 7); "Record a greeting" shows when [voices] can be added. */
     voice: CardVoiceDraft? = null,
@@ -914,6 +919,8 @@ internal fun WriteStep(
                     year = year,
                     pictureHeight = design.height,
                     modifier = Modifier.shadow(10.dp, shape).clip(shape),
+                    front = front,
+                    frontPhoto = frontPhoto,
                 )
             },
             back = {
