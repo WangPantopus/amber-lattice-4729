@@ -99,6 +99,9 @@ struct ReinventedPulseView: View {
         .onChange(of: ReinventedStudioPresenter.shared.closings) { _, _ in
             Task { await model.refresh() }
         }
+        // The viewer closed: what was watched is seen now, so the map reads again (its rings turn grey, and a group's
+        // picture moves on to its next unseen one: PHASE-6 L).
+        .onChange(of: ReinventedViewerPresenter.shared.closings) { _, _ in map.reread() }
         .modifier(MomentRetakeListSheet())
         .modifier(MomentConvergenceListSheet())
         .modifier(MomentPinboardListSheet())
