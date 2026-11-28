@@ -128,7 +128,9 @@ internal object MomentBlurFinder {
     /**
      * Lines in [picture] that read as a licence plate, a house number or a mail label. The text model is Play services':
      * when it isn't on the phone yet it is fetched only when [fetch] is true (the person opened Blur); else null, to be
-     * asked again then. A debug build on an emulator that can't fetch it gets a stand-in plate ([MomentStandIn]).
+     * asked again then. Making the recognizer already asks Play services for its model, so before Blur is opened it is made
+     * only once the model is known to be on the phone. A debug build on an emulator that can't fetch it gets a stand-in
+     * plate ([MomentStandIn]).
      */
     suspend fun lines(
         context: Context,
@@ -136,13 +138,14 @@ internal object MomentBlurFinder {
         fetch: Boolean,
     ): List<MomentBlurSpot>? =
         withContext(Dispatchers.Default) {
+            if (!fetch && !modelKept(context)) return@withContext null
             val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             val small = scaled(picture)
             try {
                 when (ready(context.applicationContext, recognizer, fetch)) {
                     null -> return@withContext null
                     false -> return@withContext standIn()
-                    true -> Unit
+                    true -> keepModel(context)
                 }
                 val read = recognizer.process(InputImage.fromBitmap(small, 0)).await()
                 val width = small.width.toFloat()
@@ -163,6 +166,17 @@ internal object MomentBlurFinder {
                 if (small !== picture) small.recycle()
             }
         }
+
+    /** Whether the text model was on the phone the last time (kept on the device: it stays installed once fetched). */
+    private fun modelKept(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(MODEL_KEPT, false)
+
+    private fun keepModel(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(MODEL_KEPT, true).apply()
+    }
+
+    private const val PREFS = "moments_studio_blur"
+    private const val MODEL_KEPT = "text_model_on_phone"
 
     /** What a line of text is, if it's something to blur (the iPhone's rules). */
     internal fun kind(words: String): MomentBlurKind? {
