@@ -212,8 +212,10 @@ export function DotEditPanel({
   onDone(): void;
 }) {
   const set = (patch: Partial<DotDraft>) => dot && onChange({ ...dot, ...patch });
+  // A dot in the top half of the picture: the panel sits at the bottom instead, so it never lies over the dot (round 11's s1:
+  // a new dot in the top quarter lay under its own panel and the first drag took the panel).
   return (
-    <div className="st-toolpanel dt-panel" role="group" aria-label="Illuminate">
+    <div className="st-toolpanel dt-panel" data-low={dot && dot.y < 0.5 ? true : undefined} role="group" aria-label="Illuminate">
       {!dot ? (
         <p className="st-hint">
           {count < MAX_DOTS ? 'Tap something in the photo to put a dot on it.' : `Up to ${MAX_DOTS} dots. Tap one to change it.`}

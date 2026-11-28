@@ -273,3 +273,10 @@
   font: inherit;
   font-size: 15px;
 }
+/* The dot's panel steps to the bottom of the picture, above the Studio's bar, while the picked dot is in its top half. */
+.st-toolpanel.dt-panel[data-low] {
+  top: auto;
+  bottom: calc(var(--st-foot-h, 0px) + 12px);
+  max-height: 45%;
+  overflow-y: auto;
+}
