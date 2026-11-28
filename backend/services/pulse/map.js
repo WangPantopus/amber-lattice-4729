@@ -12,6 +12,7 @@ const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const feedService = require('../feedService');
 const store = require('../moments/momentStore');
+const momentMedia = require('../moments/momentMedia');
 const momentGuess = require('../moments/momentGuess');
 const { planPins } = require('../plans/planMap');
 const { timezoneFromCoordinates } = require('../../utils/timezone');
@@ -118,10 +119,43 @@ async function keptIn(userId, box, time, since) {
     .filter(({ row }) => since == null || Date.parse(store.shownAt(row)) >= since)
     .slice(0, MAX_MARKS);
   if (!entries.length) return [];
-  const moments = await store.serializeMoments(entries.map(({ row }) => row), userId, { keptPosts: true });
+  // Each kept Moment's small thumbnail (PHASE-6 L, CONTRACT 11c) is signed beside its own read: the map stays one round.
+  const thumbKeys = entries.map(({ row }) => store.meta(row).media?.thumb_key || null);
+  const [moments, thumbs] = await Promise.all([
+    store.serializeMoments(entries.map(({ row }) => row), userId, { keptPosts: true }),
+    keptThumbs(thumbKeys),
+  ]);
   return moments.map((moment, index) => ({
     id: moment.id, latitude: entries[index].point.latitude, longitude: entries[index].point.longitude, moment,
+    preview: keptPreview(moment, thumbKeys[index], thumbs),
   }));
+}
+
+/** The kept Moments' thumbnails, signed as a ring's are; a failure leaves every pin its face. */
+async function keptThumbs(keys) {
+  const wanted = keys.filter(Boolean);
+  if (!wanted.length) return new Map();
+  try {
+    return await momentMedia.signedLinks(undefined, wanted);
+  } catch (error) {
+    logger.warn('pulse.map.kept_preview_links_failed', { error: error.message });
+    return new Map();
+  }
+}
+
+/**
+ * A kept Moment's pin picture (CONTRACT 11c), the shape of a ring's `preview`. Nothing the reader may not see: the
+ * reader's own answer for this Moment decides, so where it carries no picture (or no words, for a text card) the pin is
+ * the face, as before.
+ */
+function keptPreview(moment, key, thumbs) {
+  if (!moment) return null;
+  if (moment.kind === 'text') {
+    return moment.text == null ? null : { moment_id: moment.id, kind: 'text', thumb_url: null, background: moment.background || 'teal' };
+  }
+  if (!moment.media_url) return null;
+  const link = key ? thumbs.get(key) || null : null;
+  return link ? { moment_id: moment.id, kind: moment.kind, thumb_url: link, background: null } : null;
 }
 
 /** A post on the map: its shown point, whether it is a Heads-up, and the post as the list carries it. */

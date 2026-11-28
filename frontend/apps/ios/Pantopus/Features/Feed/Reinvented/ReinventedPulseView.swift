@@ -3,9 +3,10 @@
 //  Pantopus
 //
 //  "Pulse, reinvented" phase 1 (PHASE-1 §2 pieces 2 to 5; board B1): Pulse as it opens while `pulse_reinvented` is on.
-//  The top row (the side menu, the scope pill with the town's name, the chat button), the List | Map switch, the chips
-//  the place has, and the list resting over the map at three heights: the middle (the map across the top third, the
-//  list below: how it opens), List (full screen) and Map (full screen). A Moment that fades is borderless and full
+//  The top row (the side menu, the scope pill with the town's name, the chat button), the Map | Atlas switch, the chips
+//  the place has, and the list over the map. Phase 6 (PHASE-6 §2 A3): on a phone the list is a sheet with three rests
+//  (peek, half: how it opens, full), moved only by its header (`ReinventedPulseSheet`); the List button is gone, the
+//  sheet is the list. A Moment that fades is borderless and full
 //  width with its time left; a post that stays is today's Pulse card with a status line. Bands mark the distance; the
 //  list ends "Caught up around you. Keep exploring?". Built beside today's feed (`FeedView`), which shows whenever the
 //  switch is off.
@@ -15,8 +16,11 @@ import MapKit
 import SwiftUI
 
 struct ReinventedPulseView: View {
+    /// The sheet's rests on a phone (PHASE-6 A3). Side by side: half shows both, full the list alone, peek the map.
     enum Height {
-        case middle, list, map
+        case peek, half, full
+
+        static let phone: [Height] = [.peek, .half, .full]
     }
 
     let onOpenPost: (String) -> Void
@@ -24,37 +28,55 @@ struct ReinventedPulseView: View {
     @State private var model = ReinventedPulseModel()
     @State private var map = ReinventedMapModel()
     @State private var strip = ReinventedStripModel()
-    @State private var height: Height = .middle
-    @State private var dragged: CGFloat = 0
-    @State private var showsDial = false
+    @State private var height: Height = .half
+    @State private var showsFilters = false
+    @State private var lensOpen = false
+    private let filterStore = ReinventedPulseFilterStore.shared
     /// My Atlas (CONTRACT 6e, `ReinventedAtlas`): the switch's third choice, and the kept Moment opened from it.
     @State private var atlas = ReinventedAtlasModel()
     @State private var inAtlas = false
     @State private var atlasItem: MomentDTO?
     /// "This Moment has ended." after a link to one that can't be played.
     @State private var linkNote: String?
-    /// Regular width (an iPad, the iPhone Duo open) puts the list and the map side by side where they fit.
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    /// 700 pt wide or more (PHASE-6 E): the list floats as a panel at the left, folded away to a peek when asked.
+    @State private var folded = false
 
     var body: some View {
         // Read in layout, so the first pass already picks over the map or beside it.
         GeometryReader { geo in
-            let sideBySide = ReinventedPulseColumns.fits(width: geo.size.width, sizeClass: horizontalSizeClass)
+            let sideBySide = ReinventedPulseColumns.fits(width: geo.size.width)
             ZStack(alignment: .top) {
                 ReinventedPulseMap(model: map, onOpen: open)
                     .ignoresSafeArea()
-                    .padding(.leading, ReinventedPulseColumns.mapInset(height, sideBySide: sideBySide))
                 if sideBySide {
-                    besideMap
+                    panel(in: geo)
                 } else {
                     overMap(in: geo)
                 }
             }
+            // The list follows what the map shows (PHASE-6 B): when the map rests, the sheet moves, or Atlas closes.
+            .onChange(of: map.rests) { _, _ in follow(in: geo, sideBySide: sideBySide) }
+            .onChange(of: height) { _, _ in follow(in: geo, sideBySide: sideBySide) }
+            .onChange(of: inAtlas) { _, _ in follow(in: geo, sideBySide: sideBySide) }
+            .onChange(of: model.reach) { _, _ in follow(in: geo, sideBySide: sideBySide) }
+            .onChange(of: folded) { _, _ in follow(in: geo, sideBySide: sideBySide) }
         }
         // The tab keeps its pages to a reading column: where the map fits beside the list, Pulse takes the width.
-        .readableColumnWidens(from: ReinventedPulseColumns.widensFrom(sizeClass: horizontalSizeClass))
-        .task { await model.refresh() }
+        .readableColumnWidens(from: ReinventedPulseColumns.widensFrom)
+        .task {
+            // The kept filters and When first (PHASE-5 B: remembered per person on this phone), so the first reads carry them.
+            filterStore.read()
+            map.pick(time: filterStore.time)
+            map.apply(filters: filterStore.params(time: map.time, forList: false))
+            model.prime(filters: filterStore.params(time: map.time, forList: true))
+            await model.refresh()
+        }
         .task { await strip.read() }
+        .onChange(of: filterStore.filters) { _, _ in applyFilters() }
+        .onChange(of: map.time) { _, _ in applyFilters() }
+        .sheet(isPresented: $showsFilters) {
+            ReinventedPulseFiltersSheet(map: map) { showsFilters = false }
+        }
         .sheet(item: $atlasItem) { moment in
             ReinventedAtlasItem(moment: moment, model: atlas) { atlasItem = nil }
                 .presentationDetents([.large])
@@ -78,13 +100,20 @@ struct ReinventedPulseView: View {
 
     /// One camera (PHASE-1 §2.11): + opens the Studio. Its "+ Ask / Kind" comes with that piece.
     private var addButton: some View {
+        addButton(small: false)
+    }
+
+    /// `small`: in the sheet's header at full (PHASE-6 A4), still 44 pt to the finger.
+    private func addButton(small: Bool) -> some View {
         Button {
             ReinventedStudioPresenter.shared.composing = MomentsComposeRequest(model: MomentsComposerModel(), studio: true)
         } label: {
-            Icon(.plus, size: 26, strokeWidth: 2.6, color: .white)
-                .frame(width: 58, height: 58)
+            Icon(.plus, size: small ? 18 : 26, strokeWidth: 2.6, color: .white)
+                .frame(width: small ? 32 : 58, height: small ? 32 : 58)
                 .background(Circle().fill(Theme.Color.primarySolid))
-                .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
+                .shadow(color: .black.opacity(small ? 0 : 0.25), radius: 6, y: 3)
+                .frame(width: small ? 44 : 58, height: small ? 44 : 58)
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Add a Moment")
@@ -93,132 +122,22 @@ struct ReinventedPulseView: View {
 
     // MARK: - Top
 
-    /// `floating`: round material buttons over the map; plain on the list's own background.
-    private func topRow(floating: Bool) -> some View {
-        HStack(spacing: Spacing.s2) {
-            NavigationMenuButton(accessibilityIdentifier: "reinventedPulse.menu", floating: floating)
-            scopePill
-            MessagesButton(accessibilityIdentifier: "reinventedPulse.chat", floating: floating)
-        }
-        .padding(.horizontal, Spacing.s4)
+    /// Filters and When apply to Pulse's own list and map, not to My Atlas or Explore.
+    private var filtering: Bool {
+        !inAtlas && model.reach != "explore"
     }
 
-    /// The town's name (or Close circle, or Explore); it opens the reach dial.
-    private var scopePill: some View {
-        Button { showsDial = true } label: {
-            HStack(spacing: Spacing.s2) {
-                Icon(scopeIcon, size: 16, strokeWidth: 2.2, color: Theme.Color.primaryTint)
-                Text(scopeTitle)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appText)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Icon(.chevronDown, size: 16, color: Theme.Color.appText)
-            }
-            .padding(.horizontal, Spacing.s4)
-            .frame(height: 44)
-            .background(Capsule().fill(Theme.Color.appSurface))
-            .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Showing \(scopeTitle). Change what Pulse shows")
-        .accessibilityIdentifier("reinventedPulse.scope")
-        .sheet(isPresented: $showsDial) {
-            ReinventedReachDial(reach: model.reach, miles: model.miles, circle: model.circle) { reach, miles, circle in
-                Task { await model.pick(reach: reach, miles: miles, circle: circle) }
-            }
-        }
-    }
-
-    private var scopeIcon: PantopusIcon {
-        switch model.reach {
-        case "close": .users
-        case "explore": .globe
-        default: .mapPin
-        }
-    }
-
-    private var scopeTitle: String {
-        switch model.reach {
-        case "close": model.circle?.name ?? "Close circle"
-        case "explore": "Explore"
-        default: model.placeLabel.map { "\($0) · \(model.miles) mi" } ?? "Around me"
-        }
-    }
-
-    /// The big List | Map switch (the middle height reads as List; side by side, as List and Map).
-    private func viewSwitch(sideBySide: Bool) -> some View {
-        HStack(spacing: 4) {
-            switchButton("List", icon: .list, on: !inAtlas && height != .map) { pick(.list, sideBySide: sideBySide) }
-            switchButton("Map", icon: .map, on: !inAtlas && (sideBySide ? height != .list : height == .map)) {
-                pick(.map, sideBySide: sideBySide)
-            }
-            switchButton("Atlas", icon: .bookmark, on: inAtlas) { show(atlas: true, at: sideBySide ? .middle : .list) }
-        }
-        .padding(4)
-        .background(Capsule().fill(Theme.Color.appSurface))
-        .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
-        .padding(.horizontal, Spacing.s4)
-    }
-
-    private func switchButton(_ title: String, icon: PantopusIcon, on: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Icon(icon, size: 16, strokeWidth: 2.2, color: on ? .white : Theme.Color.appText)
-                Text(title)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(on ? Color.white : Theme.Color.appText)
-            }
-            .frame(maxWidth: .infinity, minHeight: 40)
-            .background(Capsule().fill(on ? Theme.Color.primarySolid : Color.clear))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
-        .accessibilityIdentifier("reinventedPulse.view.\(title.lowercased())")
-    }
-
-    private var chipsRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Spacing.s2) {
-                ForEach(model.chips, id: \.self) { chip in
-                    let on = model.chip == chip
-                    Button { Task { await model.pick(chip: chip) } } label: {
-                        Text(Self.chipTitle(chip))
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(on ? Color.white : Theme.Color.appText)
-                            .padding(.horizontal, Spacing.s3)
-                            .frame(height: 34)
-                            .background(Capsule().fill(on ? Theme.Color.primarySolid : Theme.Color.appSurface))
-                            .overlay(Capsule().stroke(on ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
-                    .accessibilityIdentifier("reinventedPulse.chip.\(chip)")
-                }
-            }
-            .padding(.horizontal, Spacing.s4)
-        }
-    }
-
-    static func chipTitle(_ chip: String) -> String {
-        switch chip {
-        case "all": "All"
-        case "live": "Live"
-        case "learn": "Learn"
-        case "spots": "Spots"
-        case "ask": "Ask"
-        case "plans": "Plans"
-        case "sports": "Sports"
-        default: chip.capitalized
-        }
+    /// The filters on (or the When moved): the list and the map read again with them.
+    private func applyFilters() {
+        map.apply(filters: filterStore.params(time: map.time, forList: false))
+        Task { await model.apply(filters: filterStore.params(time: map.time, forList: true)) }
     }
 
     // MARK: - The list over the map
 
     /// List, Map or Atlas: Atlas shows the person's kept Moments in the list's place and on the map.
     private func show(atlas: Bool, at next: Height) {
+        if atlas { folded = false }
         inAtlas = atlas
         map.show(atlas: atlas)
         setHeight(next)
@@ -228,60 +147,29 @@ struct ReinventedPulseView: View {
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { height = next }
     }
 
-    /// Under the top row, the switch and the chips.
-    private static let header: CGFloat = 150
+    /// Under the top line and its pills: where the sheet's top stops at full.
+    private var topHeight: CGFloat {
+        4 + 44 + 8 + CGFloat(ReinventedPulsePills.count(map: map, filtering: filtering)) * 38
+    }
 
-    /// Where the panel's top rests for a height.
-    private func rest(_ height: Height, in geo: GeometryProxy) -> CGFloat {
-        switch height {
-        case .list: Self.header
-        case .middle: Self.header + geo.size.height / 3
-        case .map: geo.size.height - 64
+    /// The header's one line: how many things the map holds and when ("23 here · Live"); following the map, the list's
+    /// own count of the area (CONTRACT 11a).
+    private var sheetLine: String {
+        if inAtlas {
+            let count = map.items.count
+            return count == 1 ? "1 kept here" : "\(count) kept here"
         }
-    }
-
-    private func panelTop(in geo: GeometryProxy) -> CGFloat {
-        rest(height, in: geo)
-    }
-
-    private func panel(in geo: GeometryProxy) -> some View {
-        VStack(spacing: 0) {
-            Capsule()
-                .fill(Theme.Color.appBorder)
-                .frame(width: 40, height: 5)
-                .padding(.vertical, Spacing.s2)
-                .frame(maxWidth: .infinity)
-                .contentShape(Rectangle())
-                .gesture(dragToRest(in: geo))
-                .accessibilityLabel(height == .map ? "Show the list" : "List height")
-                .accessibilityAddTraits(.isButton)
-                .onTapGesture { setHeight(height == .map ? .middle : height == .middle ? .list : .middle) }
-                .accessibilityIdentifier("reinventedPulse.handle")
-            panelContent
+        let when = ReinventedMapModel.times.first { $0.key == map.time }?.title ?? "Live"
+        // Following the map: the list's own count of the area. Otherwise (full, Close circle, Explore) the whole list,
+        // never a count of the map's pins, which would say another number than the list under it.
+        if model.box != nil, let count = model.count {
+            return "\(count)\(model.countMore ? "+" : "") here · \(when)"
         }
-        .frame(maxWidth: .infinity, alignment: .top)
-        .frame(height: max(geo.size.height - min(max(panelTop(in: geo) + dragged, 120), geo.size.height - 64), 64), alignment: .top)
-        .background(
-            UnevenRoundedRectangle(topLeadingRadius: height == .list ? 0 : 22, topTrailingRadius: height == .list ? 0 : 22)
-                .fill(Theme.Color.appBg)
-                .shadow(color: .black.opacity(height == .list ? 0 : 0.12), radius: 8, y: -2)
-                .ignoresSafeArea(edges: .bottom)
-        )
-        .frame(maxHeight: .infinity, alignment: .bottom)
-    }
-
-    /// Pull the panel up or down; it rests at the nearest of the three heights.
-    private func dragToRest(in geo: GeometryProxy) -> some Gesture {
-        DragGesture()
-            .onChanged { value in dragged = value.translation.height }
-            .onEnded { value in
-                let top = panelTop(in: geo) + value.translation.height
-                let nearest = [Height.list, .middle, .map].min {
-                    abs(rest($0, in: geo) - top) < abs(rest($1, in: geo) - top)
-                } ?? .middle
-                dragged = 0
-                setHeight(nearest)
-            }
+        switch model.reach {
+        case "close": return "Your circle · \(when)"
+        case "explore": return "Today, elsewhere"
+        default: return "Nearest first · \(when)"
+        }
     }
 
     /// The viewer opens from the Pulse tab's root (`ReinventedStudioCover`), outside the tab's navigation stack.
@@ -297,6 +185,8 @@ struct ReinventedPulseView: View {
     }
 
     private func open(_ moment: MomentDTO) {
+        // Following the map, a row's Moment is flown to on the map behind it too (PHASE-6 B).
+        if model.box != nil { map.light(map.pin(ofMoment: moment.id)) }
         if RetakePrompt.shared.opens(moment) { return }
         if ConvergencePrompt.shared.opens(moment) { return }
         if PinboardPrompt.shared.opens(moment) { return }
@@ -320,8 +210,16 @@ struct ReinventedPulseView: View {
         }
     }
 
-    /// A pin or a card on the map: a ring plays its Moments, a mark opens its post, a ticket its plan in Plans.
+    /// A pin or a card on the map: a ring plays its Moments, a mark opens its post, a ticket its plan in Plans. While the
+    /// list follows the map (PHASE-6 B), a first tap lights the pin and scrolls the list to its row (raising the sheet
+    /// from its peek); a tap on the lit pin opens it.
     private func open(_ item: ReinventedMapModel.Item) {
+        if model.box != nil, map.focused != item.id, let row = rowId(of: item) {
+            map.focused = item.id
+            model.scrollTarget = row
+            if height == .peek { setHeight(.half) }
+            return
+        }
         switch item {
         case let .ring(ring):
             watch(ring)
@@ -338,51 +236,188 @@ struct ReinventedPulseView: View {
 // MARK: - Over the map, or beside it
 
 extension ReinventedPulseView {
-    /// A phone, or a screen too narrow for both: the list rests over the map at three heights.
+    /// A phone, or a screen too narrow for both: the rail on the map, the list's sheet over it, the top line on top.
     @ViewBuilder
     private func overMap(in geo: GeometryProxy) -> some View {
-        panel(in: geo)
-        if height == .map {
-            ReinventedPeekDeck(model: map, onOpen: open)
-                .frame(maxHeight: .infinity, alignment: .bottom)
-                .padding(.bottom, 76)
-        } else {
-            addButton
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                .padding(.trailing, Spacing.s4)
-                .padding(.bottom, 92)
+        rail
+            .padding(.top, topHeight + Spacing.s3 - 8)
+            .padding(.trailing, Spacing.s2)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+        ReinventedPulseSheet(
+            rest: $height,
+            height: geo.size.height,
+            fullTop: topHeight,
+            line: sheetLine,
+            lineDimmed: !inAtlas && model.box != nil && model.counting,
+            accessory: noPlaceToggle,
+            content: panelContent
+        ) { small in
+            addButton(small: small)
         }
         header(sideBySide: false)
-            .padding(.bottom, Spacing.s2)
-            .background(height == .list ? Theme.Color.appBg : Color.clear)
+            .background(height == .full ? Theme.Color.appBg : Color.clear)
     }
 
-    /// An iPad or the open iPhone Duo held sideways (PHASE-1 §2.2): the list and the map side by side.
-    private var besideMap: some View {
-        ReinventedPulseSideBySide(
-            height: height,
-            map: map,
-            showsTimeRow: !inAtlas && model.reach != "explore",
+    /// 700 pt wide or more (PHASE-6 E): the map fills the screen and the list floats as a panel at the left.
+    private func panel(in geo: GeometryProxy) -> some View {
+        ReinventedPulsePanel(
+            folded: $folded,
+            width: geo.size.width,
             header: header(sideBySide: true),
+            line: sheetLine,
+            lineDimmed: !inAtlas && model.box != nil && model.counting,
+            accessory: noPlaceToggle,
             content: panelContent,
             add: addButton,
-            onOpen: open
+            rail: rail
         )
     }
 
-    /// The top row, the switch and the chips, or the time row at the Map height. My Atlas has no time row and no chips.
-    private func header(sideBySide: Bool) -> some View {
-        VStack(spacing: Spacing.s2) {
-            // Over the map the buttons float; side by side they stand on the list's background but at the Map height.
-            topRow(floating: sideBySide ? height == .map : height != .list)
-            viewSwitch(sideBySide: sideBySide)
-            if height == .map, !inAtlas {
-                ReinventedTimeRow(model: map)
-                ReinventedAskBar(map: map) // phase 4: Ask the map
-            } else if model.reach != "explore", !inAtlas {
-                chipsRow
+    /// "No place" (PHASE-6 A3, CONTRACT 11b): posts and Moments without a location follow the placed ones. Off at first.
+    private var noPlaceToggle: some View {
+        HStack(spacing: Spacing.s1) {
+            // PHASE-6 H: the last rows stay when a read fails or is slow; one small line offers to ask again.
+            if !inAtlas, model.couldNotRefresh {
+                Button {
+                    Task { await model.refresh() }
+                } label: {
+                    Text("Couldn\u{2019}t refresh \u{00B7} Try again")
+                        .pulseFont(sized: 12, weight: .semibold)
+                        .foregroundStyle(Theme.Color.primaryTint)
+                        .lineLimit(1)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("reinventedPulse.retry")
             }
+            noPlaceButton
         }
+    }
+
+    @ViewBuilder private var noPlaceButton: some View {
+        if !inAtlas, model.reach == "around" {
+            let on = model.noPlace
+            Button {
+                Task { await model.show(noPlace: !on) }
+            } label: {
+                HStack(spacing: 4) {
+                    Icon(on ? .checkCircle : .mapPinOff, size: 13, strokeWidth: 2.2, color: on ? .white : Theme.Color.appTextSecondary)
+                    Text("No place")
+                        .pulseFont(12, weight: .semibold)
+                        .foregroundStyle(on ? Color.white : Theme.Color.appTextSecondary)
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 24)
+                .background(Capsule().fill(on ? Theme.Color.primarySolid : Theme.Color.appSurface))
+                .overlay(Capsule().stroke(on ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Show posts without a place")
+            .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+            .accessibilityIdentifier("reinventedPulse.noPlace")
+        }
+    }
+
+    /// The area the list follows: the part of the map not under the top line or the sheet, while the sheet rests at peek
+    /// or half; at full (the map covered), in My Atlas or away from Around me, nil: the reach's whole list.
+    private func follow(in geo: GeometryProxy, sideBySide: Bool) {
+        guard !inAtlas, model.reach == "around", sideBySide || height != .full, let region = map.shownRegion else {
+            model.follow(nil)
+            return
+        }
+        if sideBySide {
+            // The panel covers the map's left part: what shows is to its right (the map runs under the side insets).
+            let inset = geo.safeAreaInsets
+            let whole = geo.size.width + inset.leading + inset.trailing
+            let left = (inset.leading + ReinventedPulseColumns.covered(in: geo.size.width, folded: folded)) / whole
+            let span = region.span.longitudeDelta
+            let west = region.center.longitude - span / 2
+            let shown = MKCoordinateRegion(
+                center: CLLocationCoordinate2D(latitude: region.center.latitude, longitude: west + span * (left + 1) / 2),
+                span: MKCoordinateSpan(latitudeDelta: region.span.latitudeDelta, longitudeDelta: span * max(1 - left, 0.05))
+            )
+            return model.follow(ReinventedMapBox(shown))
+        }
+        // The map is drawn under the status bar and the tab bar too: what shows is between the top line and the sheet.
+        let inset = geo.safeAreaInsets
+        let whole = geo.size.height + inset.top + inset.bottom
+        let top = (inset.top + topHeight) / whole
+        let bottom = (inset.top + ReinventedPulseSheet<EmptyView, EmptyView, EmptyView>.top(
+            of: height, in: geo.size.height, fullTop: topHeight
+        )) / whole
+        let north = region.center.latitude + region.span.latitudeDelta / 2
+        let span = region.span.latitudeDelta
+        let shown = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: north - span * (top + bottom) / 2, longitude: region.center.longitude),
+            span: MKCoordinateSpan(latitudeDelta: span * max(bottom - top, 0.05), longitudeDelta: region.span.longitudeDelta)
+        )
+        model.follow(ReinventedMapBox(shown))
+    }
+
+    /// The rail of round buttons down the right edge (PHASE-6 A2).
+    private var rail: some View {
+        ReinventedPulseRail(map: map, filtering: filtering) { showsFilters = true }
+    }
+
+    /// The top line (or the lens, opened) and, under it, the pills.
+    private func header(sideBySide: Bool) -> some View {
+        VStack(spacing: 6) {
+            if lensOpen {
+                ReinventedLensField(map: map) {
+                    withAnimation(.snappy(duration: 0.2)) { lensOpen = false }
+                } onSearchAtlas: { words in
+                    ReinventedAtlasSearchPending.words = words
+                    lensOpen = false
+                    show(atlas: true, at: sideBySide ? .half : .full)
+                }
+                .padding(.horizontal, Spacing.s3)
+                .frame(minHeight: 44, alignment: .top)
+            } else {
+                ReinventedPulseTopLine(
+                    model: model,
+                    inAtlas: inAtlas,
+                    filtering: filtering,
+                    lensOpen: $lensOpen,
+                    showsFilters: $showsFilters,
+                    onMap: { pick(.peek, sideBySide: sideBySide) },
+                    onAtlas: { show(atlas: true, at: sideBySide ? .half : .full) }
+                )
+            }
+            ReinventedPulsePills(
+                map: map,
+                filtering: filtering,
+                onFilters: { showsFilters = true },
+                onClearFilters: clearFilters,
+                onLens: openLens
+            )
+        }
+        .padding(.top, 4)
+        .padding(.bottom, 8)
+    }
+
+    private func openLens() {
+        withAnimation(.snappy(duration: 0.2)) { lensOpen = true }
+    }
+
+    /// The list's row for a pin, when the list holds it.
+    private func rowId(of item: ReinventedMapModel.Item) -> String? {
+        let ids = Set(model.rows.map(\.id))
+        let candidates: [String] = switch item {
+        case let .ring(ring): ring.moments.map { "moment-\($0.id)" }
+        case let .mark(mark): ["post-\(mark.post.id)"]
+        case let .kept(kept): ["moment-\(kept.moment.id)"]
+        case .ticket: []
+        }
+        return candidates.first(where: ids.contains)
+    }
+
+    /// A post opened from the list: following the map, its pin is flown to as well.
+    private func openPost(_ id: String) {
+        if model.box != nil { map.light(map.pin(ofPost: id)) }
+        onOpenPost(id)
     }
 
     /// The list, or My Atlas in its place.
@@ -393,24 +428,31 @@ extension ReinventedPulseView {
             ReinventedPulseList(
                 model: model,
                 strip: strip.strip,
-                onOpenPost: onOpenPost,
+                onOpenPost: openPost,
                 onOpenMoment: open,
                 onOpenRing: { ring in open(.ring(ring)) },
                 onRefreshStrip: { await strip.read() },
-                onOpenRun: playRun
+                onOpenRun: playRun,
+                onClearFilters: clearFilters
             )
         }
     }
 
-    /// List or Map from the switch. Side by side the middle height shows both: the lit one tapped again goes back to
-    /// both, and from My Atlas List goes back to both.
+    private func clearFilters() {
+        filterStore.clear()
+        map.pick(time: "live")
+    }
+
+    /// Map from the switch. On a phone the sheet lowers to its peek to show the map; on a big screen the panel folds
+    /// away to its peek, and back. From My Atlas, back to Pulse.
     private func pick(_ next: Height, sideBySide: Bool) {
         if !sideBySide {
             show(atlas: false, at: next)
         } else if inAtlas {
-            show(atlas: false, at: next == .map ? .map : .middle)
+            show(atlas: false, at: .half)
         } else {
-            show(atlas: false, at: height == next ? .middle : next)
+            // The panel: Map folds it away to show the map, and brings it back.
+            withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) { folded.toggle() }
         }
     }
 }
