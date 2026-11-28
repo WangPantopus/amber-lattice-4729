@@ -14,6 +14,7 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { MAP_PUBLIC_TOKEN } from '@/components/map/constants';
 import { colors } from '@/components/moments/momentState';
+import type { Post } from '@pantopus/api';
 import { ticketWhen, type Box, type ListItem, type Point } from './listApi';
 import type { Pin } from './pins';
 import { liftOf, lightOf, nightOf, shadowOf, sunPosition, type Beam, type PlaceSound, type Sun } from './mapLight';
@@ -117,7 +118,72 @@ export function itemPoint(item: ListItem): Point | null {
 
 const TICKET_PATH = 'M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4z';
 
-function pinElement(pin: Pin, now: number, sky: Sky): { el: HTMLElement; size: [number, number] | null } {
+/** How many pins draw their picture at once: the ones nearest the map's middle; the rest stay faces (PHASE-6 L6). */
+export const PICTURED_PINS = 40;
+
+const initialsOf = (name: string | null | undefined) =>
+  (name || '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join('')
+    .toUpperCase();
+
+/** A face filling `into`: the author's picture, else their initials (also when the picture fails). */
+function putFace(into: HTMLElement, url: string | null | undefined, initials: string) {
+  into.textContent = '';
+  if (!url) {
+    into.textContent = initials;
+    return;
+  }
+  const img = document.createElement('img');
+  img.alt = '';
+  img.decoding = 'async';
+  img.src = url;
+  img.onerror = () => {
+    img.remove();
+    into.textContent = initials;
+  };
+  into.appendChild(img);
+}
+
+/**
+ * Picture first (PHASE-6 L): the pin's circle is the post's small picture, with its author's face in a small circle at the
+ * bottom left. A picture that fails to load falls back to the face alone, as the pin was before.
+ */
+function putPicture(el: HTMLElement, inner: HTMLElement, src: string, face: { url: string | null | undefined; initials: string }) {
+  const img = document.createElement('img');
+  img.alt = '';
+  img.decoding = 'async';
+  img.src = src;
+  const badge = document.createElement('span');
+  badge.className = 'rp-pin-face';
+  badge.setAttribute('aria-hidden', 'true');
+  putFace(badge, face.url, face.initials);
+  img.onerror = () => {
+    badge.remove();
+    el.classList.remove('rp-ring-pictured');
+    putFace(inner, face.url, face.initials);
+  };
+  inner.appendChild(img);
+  el.classList.add('rp-ring-pictured');
+  el.appendChild(badge);
+}
+
+/** A post's small picture the reader may see (its first image or a video's still), or null. */
+function postPicture(post: Post): string | null {
+  const types = post.media_types || [],
+    urls = post.media_urls || [],
+    thumbs = post.media_thumbnails || [];
+  for (let i = 0; i < urls.length; i++) {
+    if (thumbs[i]) return thumbs[i];
+    if (types[i] === 'image' || types[i] === 'live_photo') return urls[i] || null;
+  }
+  return null;
+}
+
+function pinElement(pin: Pin, now: number, sky: Sky, pictured = false): { el: HTMLElement; size: [number, number] | null } {
   if (pin.type === 'ring') {
     const r = pin.ring;
     const el = document.createElement('span');
@@ -125,16 +191,18 @@ function pinElement(pin: Pin, now: number, sky: Sky): { el: HTMLElement; size: [
     el.className = 'rp-ring' + (live ? ' rp-ring-live' : r.unseen_count > 0 ? '' : ' rp-ring-seen');
     const inner = document.createElement('span');
     inner.className = 'rp-ring-face';
-    if (r.author.avatar_url) {
-      const img = document.createElement('img');
-      img.alt = '';
-      img.src = r.author.avatar_url;
-      img.onerror = () => {
-        img.remove();
-        inner.textContent = r.author.initials || '';
-      };
-      inner.appendChild(img);
-    } else inner.textContent = r.author.initials || '';
+    // The server's preview is the ring's newest Moment that the reader may see; none, or a text card's colour.
+    const preview = pictured ? r.preview : null;
+    if (preview?.thumb_url) putPicture(el, inner, preview.thumb_url, { url: r.author.avatar_url, initials: r.author.initials || '' });
+    else if (preview?.kind === 'text') {
+      inner.style.background = colors[preview.background || 'teal'];
+      const badge = document.createElement('span');
+      badge.className = 'rp-pin-face';
+      badge.setAttribute('aria-hidden', 'true');
+      putFace(badge, r.author.avatar_url, r.author.initials || '');
+      el.classList.add('rp-ring-pictured');
+      el.appendChild(badge);
+    } else putFace(inner, r.author.avatar_url, r.author.initials || '');
     el.appendChild(inner);
     if (live) {
       const tag = document.createElement('span');
@@ -152,18 +220,45 @@ function pinElement(pin: Pin, now: number, sky: Sky): { el: HTMLElement; size: [
     const inner = document.createElement('span');
     inner.className = 'rp-ring-face';
     const src = m.kind === 'video' ? m.poster_url : m.kind === 'photo' ? m.media_url : null;
-    if (src) {
-      const img = document.createElement('img');
-      img.alt = '';
-      img.src = src;
-      inner.appendChild(img);
-    } else inner.style.background = colors[m.background || 'teal'];
+    const face = { url: m.author?.avatar_url, initials: m.author?.initials || initialsOf(m.author?.name) };
+    if (src) putPicture(el, inner, src, face);
+    else {
+      inner.style.background = colors[m.background || 'teal'];
+      const badge = document.createElement('span');
+      badge.className = 'rp-pin-face';
+      badge.setAttribute('aria-hidden', 'true');
+      putFace(badge, face.url, face.initials);
+      el.classList.add('rp-ring-pictured');
+      el.appendChild(badge);
+    }
     el.appendChild(inner);
     return { el, size: [44, 44] };
   }
   if (pin.type === 'mark') {
-    const el = document.createElement('span');
     const headsUp = pin.mark.heads_up;
+    const post = pin.mark.post;
+    const src = pictured ? postPicture(post) : null;
+    if (src) {
+      // A post with a picture the reader may see: the picture, its author's face, and the kind's own small mark (L5).
+      const el = document.createElement('span');
+      el.className = 'rp-ring rp-ring-post' + (headsUp ? ' rp-ring-heads-up' : '');
+      el.dataset.kind = String(post.post_type || 'general');
+      const inner = document.createElement('span');
+      inner.className = 'rp-ring-face';
+      const who = post.author;
+      putPicture(el, inner, src, {
+        url: who?.avatarUrl ?? post.creator?.profile_picture_url,
+        initials: initialsOf(who?.displayName || post.creator?.name),
+      });
+      el.appendChild(inner);
+      const kind = document.createElement('span');
+      kind.className = 'rp-pin-kind';
+      kind.setAttribute('aria-hidden', 'true');
+      kind.textContent = headsUp ? '!' : '';
+      el.appendChild(kind);
+      return { el, size: [44, 44] };
+    }
+    const el = document.createElement('span');
     el.className = 'rp-mark' + (headsUp ? ' rp-mark-heads-up' : '');
     el.dataset.kind = String(pin.mark.post.post_type || 'general');
     el.textContent = headsUp ? '!' : '';
@@ -178,6 +273,45 @@ function pinElement(pin: Pin, now: number, sky: Sky): { el: HTMLElement; size: [
   words.textContent = `${ticketWhen(t, now)}${going}`;
   el.appendChild(words);
   return { el, size: null };
+}
+
+/** Pins whose middles are nearer than this on screen are drawn as one group (PHASE-6 L2); a pin is 44 px. */
+const GROUP_PX = 40;
+/** A group whose pins lie closer together than this (degrees) is one spot: a tap opens it instead of zooming in. */
+const ONE_SPOT = 0.0003;
+
+const timeOf = (p: Pin) =>
+  Date.parse(
+    p.type === 'ring' ? p.ring.newest_at : p.type === 'mark' ? String(p.mark.post.created_at || '') : p.type === 'ticket' ? '' : p.moment.created_at,
+  ) || 0;
+const unseenPin = (p: Pin) => p.type === 'ring' && p.ring.unseen_count > 0;
+/** Rings, kept and Explore Moments and plain posts gather into groups; Heads-ups and plans' tickets always stand alone. */
+const groupable = (p: Pin) => p.type === 'ring' || p.type === 'kept' || p.type === 'explore' || (p.type === 'mark' && !p.mark.heads_up);
+
+/**
+ * A group (PHASE-6 L2): its newest unseen pin's picture (the newest when all are seen), with that picture's author's face at
+ * the bottom left and the count at the top right.
+ */
+function groupElement(members: Pin[], now: number, sky: Sky, pictured: boolean): { el: HTMLElement; lead: Pin } {
+  const lead = [...members].sort((a, b) => Number(unseenPin(b)) - Number(unseenPin(a)) || timeOf(b) - timeOf(a))[0];
+  let { el } = pinElement(lead, now, sky, pictured);
+  if (!el.classList.contains('rp-ring')) {
+    // A post with no picture leads: the group is a circle in its kind's colour.
+    const ring = document.createElement('span');
+    ring.className = 'rp-ring rp-ring-post';
+    ring.dataset.kind = el.dataset.kind || 'general';
+    const inner = document.createElement('span');
+    inner.className = 'rp-ring-face';
+    ring.appendChild(inner);
+    el = ring;
+  }
+  el.classList.add('rp-pin-group');
+  const count = document.createElement('span');
+  count.className = 'rp-pin-count';
+  count.setAttribute('aria-hidden', 'true');
+  count.textContent = members.length > 99 ? '99+' : String(members.length);
+  el.appendChild(count);
+  return { el, lead };
 }
 
 function pinTitle(pin: Pin): string {
@@ -228,6 +362,8 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
   mapNow.current = map;
   // The sun over the map's centre, read again as the map moves and every minute.
   const [sun, setSun] = useState<Sun | null>(null);
+  // Each time the map comes to rest: the groups and the 40 pictures are worked out again then, never while it moves.
+  const [rested, setRested] = useState(0);
   const elements = useRef(new Map<string, HTMLElement>());
   const fitted = useRef<string | null>(null);
   const latest = useRef({ onPick, onBox, selected, onMoving });
@@ -272,6 +408,7 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
       m.onMoveStart(() => latest.current.onMoving?.(true));
       m.onSettled(() => {
         latest.current.onMoving?.(false);
+        setRested((n) => n + 1);
         if (!fitted.current) return;
         window.clearTimeout(timer);
         timer = window.setTimeout(() => latest.current.onBox(m.box(), m.openBox({ ...coveredInsets(el), right: 0 })), 250);
@@ -348,11 +485,51 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
     const sky: Sky = { float, sun };
     // Ask the map: dim the rest only when something drawn is lit.
     const lighting = !!lit && pins.some((p) => lit.pins.has(p.key));
-    for (const pin of pins) {
-      const { el, size } = pinElement(pin, now, sky);
+    // Picture first (PHASE-6 L6): the 40 pins nearest the map's middle draw their pictures; the rest stay faces until the
+    // map rests nearer them (the pins are drawn again for each new area, never while the map moves).
+    const middle = map.center();
+    const far = (p: Pin) => (p.point.latitude - middle.latitude) ** 2 + ((p.point.longitude - middle.longitude) * Math.cos((middle.latitude * Math.PI) / 180)) ** 2;
+    // Groups (PHASE-6 L2): pins that overlap on screen at this zoom, gathered from the middle outwards when the map rests.
+    const spots = new Map<string, Spot>();
+    for (const p of pins)
+      if (groupable(p)) {
+        const at = map.spot(p.point);
+        if (at) spots.set(p.key, at);
+      }
+    const near = [...pins].filter((p) => spots.has(p.key)).sort((a, b) => far(a) - far(b));
+    const taken = new Set<string>();
+    const units: Pin[][] = [];
+    for (const p of near) {
+      if (taken.has(p.key)) continue;
+      const at = spots.get(p.key)!;
+      const unit = [p];
+      taken.add(p.key);
+      for (const q of near) {
+        if (taken.has(q.key)) continue;
+        const there = spots.get(q.key)!;
+        if (Math.hypot(at.x - there.x, at.y - there.y) < GROUP_PX) {
+          unit.push(q);
+          taken.add(q.key);
+        }
+      }
+      units.push(unit);
+    }
+    for (const p of pins) if (!taken.has(p.key)) units.push([p]);
+    // Picture first (PHASE-6 L6): the 40 pins (a group counts once) nearest the map's middle draw their pictures.
+    const pictured = new Set(
+      [...units]
+        .sort((a, b) => far(a[0]) - far(b[0]))
+        .slice(0, PICTURED_PINS)
+        .map((u) => u[0].key),
+    );
+    for (const unit of units) {
+      const grouped = unit.length > 1;
+      const shown = grouped ? groupElement(unit, now, sky, pictured.has(unit[0].key)) : null;
+      const pin = shown ? shown.lead : unit[0];
+      const { el, size } = shown ? { el: shown.el, size: [44, 44] as [number, number] } : pinElement(pin, now, sky, pictured.has(pin.key));
       el.dataset.pin = pin.key;
-      if (pin.key === latest.current.selected) el.classList.add('rp-pin-selected');
-      const words = lit?.pins.get(pin.key);
+      if (unit.some((u) => u.key === latest.current.selected)) el.classList.add('rp-pin-selected');
+      const words = unit.map((u) => lit?.pins.get(u.key)).find(Boolean);
       if (lighting) el.classList.add(words ? 'rp-pin-lit' : 'rp-pin-dim');
       if (words?.length) {
         const label = document.createElement('span');
@@ -360,20 +537,47 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
         label.textContent = words.slice(0, 2).join(', ');
         el.appendChild(label);
       }
-      elements.current.set(pin.key, el);
+      for (const u of unit) elements.current.set(u.key, el);
       const headsUp = pin.type === 'mark' && pin.mark.heads_up;
+      const point = grouped
+        ? {
+            latitude: unit.reduce((t, u) => t + u.point.latitude, 0) / unit.length,
+            longitude: unit.reduce((t, u) => t + u.point.longitude, 0) / unit.length,
+          }
+        : pin.point;
       marks.push({
-        point: pin.point,
+        point,
         el,
         size,
         className: 'rp-leaflet-icon' + (size ? '' : ' rp-leaflet-free'),
-        z: lit?.pins.has(pin.key) ? 4000 : headsUp ? 3000 : pin.type === 'ring' || pin.type === 'kept' || pin.type === 'explore' ? 2000 : pin.type === 'mark' ? 1000 : 0,
-        title: pinTitle(pin),
-        onClick: () => latest.current.onPick(pin.key),
+        z: unit.some((u) => lit?.pins.has(u.key))
+          ? 4000
+          : headsUp
+            ? 3000
+            : grouped || pin.type === 'ring' || pin.type === 'kept' || pin.type === 'explore'
+              ? 2000
+              : pin.type === 'mark'
+                ? 1000
+                : 0,
+        title: grouped ? `${unit.length} here: ${pinTitle(pin)} and more` : pinTitle(pin),
+        onClick: () => {
+          if (!grouped) return latest.current.onPick(pin.key);
+          // A tap zooms in until the group splits; one spot (or the closest zoom) opens its newest in the list, as a pin does.
+          const lats = unit.map((u) => u.point.latitude),
+            lngs = unit.map((u) => u.point.longitude);
+          const oneSpot = Math.max(...lats) - Math.min(...lats) < ONE_SPOT && Math.max(...lngs) - Math.min(...lngs) < ONE_SPOT;
+          if (oneSpot || map.zoom() >= 17) return latest.current.onPick(pin.key);
+          const cover = coveredInsets(ref.current);
+          map.fit(
+            unit.map((u) => u.point),
+            { top: cover.top + 48, bottom: cover.bottom + 48, side: 48, left: cover.left },
+            18,
+          );
+        },
       });
     }
     map.draw('pins', marks);
-  }, [map, pins, float, sun, lit]);
+  }, [map, pins, float, sun, lit, rested]);
 
   // Listen to the town: a small mark at each place sound; moving across the map plays the nearest one, louder nearer,
   // one at a time, and stops when the pointer leaves it. On a phone, where nothing moves without a finger down, a tap on
@@ -461,7 +665,10 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
   }, [map, beams, sun]);
 
   useEffect(() => {
-    elements.current.forEach((el, key) => el.classList.toggle('rp-pin-selected', key === selected));
+    // A group holds several pins: it is chosen when any of them is.
+    const on = new Set<HTMLElement>();
+    elements.current.forEach((el, key) => key === selected && on.add(el));
+    elements.current.forEach((el) => el.classList.toggle('rp-pin-selected', on.has(el)));
   }, [selected]);
 
   // The list moved to another height (or the window to another layout): what was in the middle of the open part of the

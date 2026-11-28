@@ -95,7 +95,114 @@
   height: 100%;
   object-fit: cover;
 }
+/* The pictures fill their circles, cropped: the flat map's own rule for images in its marker pane (`width: auto`, no
+   max-width) outranked `.rp-ring-face img` and drew them at their natural size (LEAD-8's look, 12:13). On the globe the
+   pins are plain elements, so the same rule sizes them there. */
+.rp-board .rp-ring .rp-ring-face {
+  position: relative;
+}
+/* Laid over the circle, not in its grid: a tall picture sized the grid's row (34 x 60 in a 34 x 34 circle) and showed its
+   top (LEAD-9's look, 12:5x); now it is cropped round its middle. */
+.rp-board .rp-ring .rp-ring-face img,
+.rp-board .rp-ring .rp-pin-face img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+/* A group (PHASE-6 L2): the count at the top right, over the kind's own mark. */
+.rp-pin-count {
+  position: absolute;
+  top: -4px;
+  right: -6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1.5px solid #fff;
+  border-radius: 9px;
+  background: #0f172a;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 15px;
+  text-align: center;
+  box-shadow: 0 1px 3px #0006;
+  pointer-events: none;
+}
+.rp-pin-group .rp-pin-kind {
+  display: none;
+}
+/* Picture first (PHASE-6 L): the author's face in a small circle at the pin's bottom left, with a thin ring so it reads on
+   any picture and on the dark map. */
+.rp-pin-face {
+  position: absolute;
+  left: -3px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  overflow: hidden;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  background: #0e6f73;
+  box-shadow: 0 1px 3px #0006;
+  color: #fff;
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+}
+.rp-pin-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* A post's picture pin keeps its kind's colour as the ring and a small mark at the top right (a Heads-up: red, "!"). */
+.rp-ring-post {
+  background: var(--rp-brand);
+}
+.rp-ring-post[data-kind='ask_local'] {
+  background: #1d6fd6;
+}
+.rp-ring-post[data-kind='event'] {
+  background: #b54708;
+}
+.rp-ring-post[data-kind='share'],
+.rp-ring-post[data-kind='recommendation'] {
+  background: #7a5af8;
+}
+.rp-ring-post[data-kind='lost_found'] {
+  background: #c4320a;
+}
+.rp-ring-post.rp-ring-heads-up {
+  background: var(--rp-live);
+  animation: rp-pulse 1.6s ease-out infinite;
+}
+.rp-pin-kind {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  background: inherit;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+}
 .rp-mark {
+  position: relative;
   display: block;
   width: 18px;
   height: 18px;
@@ -103,6 +210,13 @@
   border-radius: 50%;
   background: var(--rp-brand);
   box-shadow: 0 1px 4px #0005;
+}
+/* Every mark answers a 44 px area, as the rings do (LEAD-8's look, 12:13: 18 and 34 px before). */
+.rp-mark::before {
+  content: '';
+  position: absolute;
+  inset: calc((100% - 44px) / 2);
+  border-radius: 50%;
 }
 .rp-mark[data-kind='ask_local'] {
   background: #1d6fd6;
