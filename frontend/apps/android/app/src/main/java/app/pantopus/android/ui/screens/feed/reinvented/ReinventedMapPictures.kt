@@ -127,19 +127,18 @@ internal fun reinventedGroups(
     ) = hypot((a.x - b.x).toFloat(), (a.y - b.y).toFloat())
     val order = items.indices.sortedBy { apart(points[it], middle) }
     val taken = BooleanArray(items.size)
+
+    // The pins not yet taken that stand within the radius of [seed], taken now.
+    fun near(seed: Int): List<ReinventedMapItem> =
+        order
+            .filter { other -> !taken[other] && items[other].groups(focused) && apart(points[seed], points[other]) < radius }
+            .onEach { taken[it] = true }
+            .map { items[it] }
     val groups = mutableListOf<ReinventedPinGroup>()
     for (seed in order) {
         if (taken[seed]) continue
         taken[seed] = true
-        val members = mutableListOf(items[seed])
-        if (items[seed].groups(focused)) {
-            for (other in order) {
-                if (!taken[other] && items[other].groups(focused) && apart(points[seed], points[other]) < radius) {
-                    taken[other] = true
-                    members += items[other]
-                }
-            }
-        }
+        val members = listOf(items[seed]) + if (items[seed].groups(focused)) near(seed) else emptyList()
         groups += ReinventedPinGroup(lead = members.lead(), members = members, picture = groups.size < REINVENTED_PICTURE_PINS)
     }
     return groups
