@@ -241,14 +241,15 @@ final class ReinventedMapModel {
         regroup()
     }
 
-    /// PHASE-6 L: pins nearer than about 44 points on screen become one group; Heads-ups are drawn last, on top; the 40
-    /// nearest the map's middle draw their pictures. Called only at rest (a read, a move ended, a pin lit).
+    /// PHASE-6 L: pins nearer than about 56 points on screen (a ring pin is 64 wide) become one group; Heads-ups are
+    /// drawn last, on top; the 40 nearest the map's middle draw their pictures. Called only at rest (a read, a move ended,
+    /// a pin lit).
     private func regroup() {
         let made: [ReinventedPinGroup]
         if let region, mapSize.width > 0, mapSize.height > 0 {
             let apart = (
-                latitude: region.span.latitudeDelta * 44 / mapSize.height,
-                longitude: region.span.longitudeDelta * 44 / mapSize.width
+                latitude: region.span.latitudeDelta * 56 / mapSize.height,
+                longitude: region.span.longitudeDelta * 56 / mapSize.width
             )
             made = ReinventedPinGroup.make(items, apart: apart, alone: focused)
         } else {
