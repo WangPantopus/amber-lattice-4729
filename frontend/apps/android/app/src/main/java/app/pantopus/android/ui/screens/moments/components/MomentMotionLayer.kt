@@ -61,7 +61,9 @@ fun MomentMotionLayer(moment: MomentDto) {
     val context = LocalContext.current
     val still = remember { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
     var playing by remember(moment.id) { mutableStateOf(false) }
-    val player = rememberMotionPlayer(moment.id, url) { playing = false }
+    // The clip shows only once it has drawn a frame: until then the photo stays (never a black box while it loads).
+    var drawn by remember(moment.id) { mutableStateOf(false) }
+    val player = rememberMotionPlayer(moment.id, url, onFirstFrame = { drawn = true }) { playing = false }
     // Once, silently, as it opens.
     LaunchedEffect(player) {
         if (!still) {
@@ -86,18 +88,22 @@ fun MomentMotionLayer(moment: MomentDto) {
                 }
             },
             update = { view -> view.player = player },
-            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (playing) 1f else 0f },
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (playing && drawn) 1f else 0f },
         )
         MotionMark(Modifier.align(Alignment.TopEnd).padding(top = 120.dp, end = 14.dp))
     }
 }
 
-/** The clip's own player, silent and ready, let go with the Moment; [onEnded] when it has played through. */
+/**
+ * The clip's own player, silent and ready, let go with the Moment; [onFirstFrame] once it has drawn a frame,
+ * [onEnded] when it has played through.
+ */
 @OptIn(UnstableApi::class)
 @Composable
 private fun rememberMotionPlayer(
     momentId: String,
     url: String,
+    onFirstFrame: () -> Unit,
     onEnded: () -> Unit,
 ): ExoPlayer {
     val context = LocalContext.current
@@ -111,12 +117,15 @@ private fun rememberMotionPlayer(
             }
         }
     val ended by rememberUpdatedState(onEnded)
+    val firstFrame by rememberUpdatedState(onFirstFrame)
     DisposableEffect(player) {
         val listener =
             object : Player.Listener {
                 override fun onPlaybackStateChanged(state: Int) {
                     if (state == Player.STATE_ENDED) ended()
                 }
+
+                override fun onRenderedFirstFrame() = firstFrame()
             }
         player.addListener(listener)
         onDispose {
