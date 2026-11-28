@@ -20,6 +20,7 @@ import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.mailbox.HolidayCardsRepository
 import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardTimes
+import app.pantopus.android.ui.screens.mailbox.cards.WelcomeOnTable
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardOnTable
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardPassOnViewModel
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardReplySent
@@ -48,6 +49,7 @@ import kotlinx.coroutines.delay
  * A Christmas card's page with the table on (launch key `card_table`): the card opens full screen over the app, and its
  * ⋯ holds what the letter page's buttons do. Closing it goes back to the Mailbox.
  */
+@Suppress("LongMethod") // The table page wires every card action; its own pieces live in the helpers below.
 @Composable
 internal fun HolidayCardTablePage(
     letter: MailLetter,
@@ -97,6 +99,7 @@ internal fun HolidayCardTablePage(
     // Writing back (plan Part 3): the joined card says whether this reader may, or that they already did.
     LaunchedEffect(letter.envelope.id, card.sealed) { if (!card.sealed) replies.load(letter.envelope.id) }
     val replyState by replies.state.collectAsStateWithLifecycle()
+    WelcomeOnTable(card.joinedFor, letter.envelope.id, replyState.exchange?.canReply == true, replies::open)
     var showsJoined by rememberSaveable { mutableStateOf(false) }
     val onTable = card.onTable(letter)
     // Once the reader blocks the sender here, the card no longer offers to write back to them.

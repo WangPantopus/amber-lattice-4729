@@ -61,6 +61,23 @@ data class HolidayCardsResponse(
      * experience only while this read says so. Absent while it's off, and from older servers: the flow as it was.
      */
     val improved: Boolean = false,
+    /**
+     * The welcome strip under the mantel (cards-next Wave 4.1, only while the improvements are on): a new account with an
+     * opened card that has sent nothing yet. Absent: no strip.
+     */
+    val welcome: CardWelcome? = null,
+)
+
+/**
+ * `welcome` on `GET /api/mailbox/cards`: the newest opened card ([cardId]), its sender's first name, whether a reply can be
+ * written to it now, and the stamps they can send with ([stamps], null when unreadable).
+ */
+@JsonClass(generateAdapter = true)
+data class CardWelcome(
+    @Json(name = "card_id") val cardId: String,
+    @Json(name = "from_first_name") val fromFirstName: String = "Someone",
+    @Json(name = "can_write_back") val canWriteBack: Boolean = false,
+    val stamps: Int? = null,
 )
 
 /**
