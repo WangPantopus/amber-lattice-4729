@@ -161,7 +161,12 @@ struct HolidayCardSealStep: View {
             stamp: MailStampArt.forCard(number: design.number),
             peekLine: nil,
             meta: MailPieceMeta(parts: [], due: nil, dueIsSettled: false),
-            card: MailCard(design: design, year: cards.year, sealed: viewModel.arrival == .sealedChristmas)
+            card: MailCard(
+                design: design,
+                year: cards.year,
+                sealed: viewModel.arrival == .sealedChristmas,
+                thankYou: viewModel.cardThankYou
+            )
         )
     }
 

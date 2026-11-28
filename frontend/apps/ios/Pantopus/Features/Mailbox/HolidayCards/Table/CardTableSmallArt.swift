@@ -17,6 +17,8 @@ final class CardTableSmallArt {
     static let shared = CardTableSmallArt()
 
     private(set) var envelopePaper: UIImage?
+    /// The cream linen envelope's paper: a thank-you card's (Wave 5).
+    private(set) var creamEnvelopePaper: UIImage?
     private(set) var wax: UIImage?
     private(set) var postmark: UIImage?
     private(set) var paperGrain: UIImage?
@@ -32,9 +34,10 @@ final class CardTableSmallArt {
         guard !isLoaded else { return }
         isLoaded = true
         let loaded = await Task.detached(priority: .utility) {
-            ["env-front", "wax-gold", "postmark-blank", "paper", "stamp-fir", "stamp-peak", "stamp-river", "stamp-star"].map { name in
-                CardTableArt.file(name).flatMap { $0.preparingForDisplay() ?? $0 }
-            }
+            ["env-front", "wax-gold", "postmark-blank", "paper", "stamp-fir", "stamp-peak", "stamp-river", "stamp-star", "cream-env-front"]
+                .map { name in
+                    CardTableArt.file(name).flatMap { $0.preparingForDisplay() ?? $0 }
+                }
         }.value
         envelopePaper = loaded[0]
         wax = loaded[1]
@@ -44,6 +47,7 @@ final class CardTableSmallArt {
         stampPeak = loaded[5]
         stampRiver = loaded[6]
         stampStar = loaded[7]
+        creamEnvelopePaper = loaded[8]
     }
 
     /// The card's stamp, from its number, as on the envelope (the star on Christmas with Jesus Christ cards).

@@ -1172,8 +1172,8 @@ public struct MailCard: Decodable, Sendable, Hashable {
         sendThankYou = nil
     }
 
-    /// A card not sent yet, as its envelope is drawn while it's being sealed.
-    init(design: HolidayCardDesign, year: Int, sealed: Bool) {
+    /// A card not sent yet, as its envelope is drawn while it's being sealed (a thank-you card's on the cream one).
+    init(design: HolidayCardDesign, year: Int, sealed: Bool, thankYou: CardThankYou? = nil) {
         self.design = design.id
         number = design.number
         caption = design.caption
@@ -1194,7 +1194,7 @@ public struct MailCard: Decodable, Sendable, Hashable {
         mood = design.mood
         joinedFor = false
         front = nil
-        thankYou = nil
+        self.thankYou = thankYou
         sendThankYou = nil
     }
 
