@@ -115,7 +115,9 @@ extension MomentsComposerModel {
     func removeStudioDot(_ id: String) {
         marking.studio?.dots.removeAll { $0.id == id }
         marking.studio?.whispers[id] = nil
-        if marking.studio?.pickedDot == id { marking.studio?.pickedDot = studioDotDrafts.last?.id }
+        // Read before the write (an exclusivity fault otherwise: the write holds `marking.studio` open).
+        let next = studioDotDrafts.last?.id
+        if marking.studio?.pickedDot == id { marking.studio?.pickedDot = next }
     }
 
     func updateStudioDot(_ id: String, _ change: (inout MomentDotDTO) -> Void) {
