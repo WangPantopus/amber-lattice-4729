@@ -95,6 +95,15 @@ class HolidayCardsRepository
             return if (answeredFor == account) cardsOpen(cards) else prefs.getBoolean(OPEN_KEY + account, false)
         }
 
+        /** The welcome strip was shut (×) on this phone for the signed-in account (cards-next Wave 4.1). */
+        fun welcomeShut(): Boolean = signedInAccount()?.let { prefs.getBoolean(WELCOME_SHUT_KEY + it, false) } == true
+
+        /** × on the welcome strip: it stays shut on this phone for this account. */
+        fun shutWelcome() {
+            val account = signedInAccount() ?: return
+            prefs.edit().putBoolean(WELCOME_SHUT_KEY + account, true).apply()
+        }
+
         /**
          * `GET /api/mailbox/cards`. A failure other than 404 keeps what was read before. An answer that comes after a
          * sign-out, or for another account than the one signed in now, is dropped: nothing of it stays for the next one.
@@ -456,6 +465,7 @@ class HolidayCardsRepository
             private const val PREFS = "pantopus.holiday_cards"
             private const val OPEN_KEY = "open."
             private const val WAITING_ASKED_KEY = "waiting_asked."
+            private const val WELCOME_SHUT_KEY = "welcome_shut."
 
             /**
              * Cards are open: exactly when the Mailbox shows its "Send a Christmas card" row at the top of Me (the keys
