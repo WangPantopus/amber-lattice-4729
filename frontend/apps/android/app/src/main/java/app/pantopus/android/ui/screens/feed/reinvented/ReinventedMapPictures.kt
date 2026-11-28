@@ -145,8 +145,7 @@ internal fun reinventedGroups(
     return groups
 }
 
-private fun ReinventedMapItem.groups(focused: String?): Boolean =
-    id != focused && !headsUp && this !is ReinventedMapItem.Ticket
+private fun ReinventedMapItem.groups(focused: String?): Boolean = id != focused && !headsUp && this !is ReinventedMapItem.Ticket
 
 /** The newest unseen pin of a group, else the newest (ISO times compare as text). */
 private fun List<ReinventedMapItem>.lead(): ReinventedMapItem =
