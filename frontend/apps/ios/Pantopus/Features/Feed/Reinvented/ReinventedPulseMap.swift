@@ -52,8 +52,20 @@ final class ReinventedMapModel {
     private(set) var atlas = false
     private(set) var items: [Item] = []
     var position: MapCameraPosition = .userLocation(fallback: .automatic)
-    /// The card the deck shows, and the pin it lights.
-    var focused: String?
+    /// The card the deck shows, and the pin it lights (drawn on its own, never inside a group).
+    var focused: String? {
+        didSet { if focused != oldValue { regroup() } }
+    }
+
+    /// PHASE-6 L: the pins as drawn, those that overlap at this zoom as one group, worked out when the map rests.
+    private(set) var groups: [ReinventedPinGroup] = []
+    /// The groups whose pins draw their pictures: the 40 nearest the map's middle; the rest show faces.
+    private(set) var picturing: Set<String> = []
+    /// The map's size on screen, to know how far apart pins must be not to overlap.
+    @ObservationIgnored var mapSize: CGSize = .zero {
+        didSet { if mapSize != oldValue { regroup() } }
+    }
+
     /// The map is being moved (PHASE-6 A2: the rail fades meanwhile). Set once when a move starts and once at its end.
     var moving = false
     /// The filters on (CONTRACT 10a, without `when`: the time row is the map's When); nil sends today's request.
@@ -67,11 +79,6 @@ final class ReinventedMapModel {
 
     init(api: APIClient = .shared) {
         self.api = api
-    }
-
-    /// Heads-ups last, so they draw on top of everything else.
-    var drawOrder: [Item] {
-        items.filter { !Self.isHeadsUp($0) } + items.filter(Self.isHeadsUp)
     }
 
     /// The deck's cards: Heads-ups first, then what is nearest the middle of the map when each first came. Cards
@@ -135,6 +142,7 @@ final class ReinventedMapModel {
     func moved(to region: MKCoordinateRegion) {
         self.region = region
         rests += 1
+        regroup()
         reading?.cancel()
         reading = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(350))
@@ -149,6 +157,7 @@ final class ReinventedMapModel {
         self.atlas = atlas
         items = []
         deck = []
+        regroup()
         reading?.cancel()
         reading = Task { [weak self] in await self?.read() }
     }
@@ -204,6 +213,7 @@ final class ReinventedMapModel {
             items = map.rings.filter { !$0.noLocation }.map(Item.ring) + map.marks.map(Item.mark)
                 + map.kept.map(Item.kept) + map.tickets.map(Item.ticket)
             arrangeDeck()
+            regroup()
             MomentsGuessSpots.shared.spots = map.guessSpots
             ReinventedLivingMap.shared.answered(response.data, region: region, time: time) // phase 4: floating, sun, beams
         case 404:
@@ -228,6 +238,45 @@ final class ReinventedMapModel {
             .kept(ReinventedKeptDTO(id: moment.id, latitude: moment.latitude, longitude: moment.longitude, moment: moment))
         }
         arrangeDeck()
+        regroup()
+    }
+
+    /// PHASE-6 L: pins nearer than about 44 points on screen become one group; Heads-ups are drawn last, on top; the 40
+    /// nearest the map's middle draw their pictures. Called only at rest (a read, a move ended, a pin lit).
+    private func regroup() {
+        let made: [ReinventedPinGroup]
+        if let region, mapSize.width > 0, mapSize.height > 0 {
+            let apart = (
+                latitude: region.span.latitudeDelta * 44 / mapSize.height,
+                longitude: region.span.longitudeDelta * 44 / mapSize.width
+            )
+            made = ReinventedPinGroup.make(items, apart: apart, alone: focused)
+        } else {
+            made = items.map { ReinventedPinGroup(lead: $0, members: [$0]) }
+        }
+        groups = made.filter { !Self.isHeadsUp($0.lead) } + made.filter { Self.isHeadsUp($0.lead) }
+        guard let center = region?.center else {
+            picturing = Set(made.prefix(Self.pictured).map(\.id))
+            return
+        }
+        let here = CLLocation(latitude: center.latitude, longitude: center.longitude)
+        let meters = { (group: ReinventedPinGroup) in
+            here.distance(from: CLLocation(latitude: group.lead.coordinate.latitude, longitude: group.lead.coordinate.longitude))
+        }
+        picturing = Set(made.sorted { meters($0) < meters($1) }.prefix(Self.pictured).map(\.id))
+    }
+
+    private static let pictured = 40
+
+    /// A tap on a group: the map zooms in on it until its pins part. False when it is already that close (they share one
+    /// spot): the group's first pin opens instead.
+    func zoom(into group: ReinventedPinGroup) -> Bool {
+        let target = group.region
+        if let span = region?.span, target.span.latitudeDelta >= span.latitudeDelta * 0.8 { return false }
+        withAnimation(.easeInOut(duration: 0.6)) {
+            position = .region(target)
+        }
+        return true
     }
 }
 
@@ -242,10 +291,10 @@ struct ReinventedPulseMap: View {
     var body: some View {
         Map(position: Binding(get: { model.position }, set: { model.position = $0 })) {
             UserAnnotation()
-            ForEach(model.drawOrder) { item in
-                Annotation("", coordinate: item.coordinate, anchor: .bottom) {
-                    ReinventedMapPin(item: item, focused: model.focused == item.id)
-                        .onTapGesture { onOpen(item) }
+            // PHASE-6 L: one pin per group, its picture first; a group's count at its top right, a tap zooms in.
+            ForEach(model.groups) { group in
+                Annotation("", coordinate: group.lead.coordinate, anchor: .bottom) {
+                    pin(group)
                 }
             }
             ReinventedBeamsContent(beams: model.atlas ? [] : ReinventedLivingMap.shared.beams, night: ReinventedLivingMap.shared.night)
@@ -262,7 +311,31 @@ struct ReinventedPulseMap: View {
             model.moving = false
             model.moved(to: context.region)
         }
+        .background {
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { model.mapSize = geo.size }
+                    .onChange(of: geo.size) { _, size in model.mapSize = size }
+            }
+        }
         .accessibilityIdentifier("reinventedPulse.map")
+    }
+
+    @ViewBuilder
+    private func pin(_ group: ReinventedPinGroup) -> some View {
+        let drawn = ReinventedMapPin(item: group.lead, focused: model.focused == group.id, pictures: model.picturing.contains(group.id))
+        if group.count > 1 {
+            drawn
+                .overlay(alignment: .topTrailing) { ReinventedPinCount(count: group.count).offset(x: 6, y: -6) }
+                .onTapGesture { if !model.zoom(into: group) { onOpen(group.lead) } }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(group.count) here")
+                .accessibilityHint("Zooms in")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityIdentifier("reinventedPulse.group.\(group.id)")
+        } else {
+            drawn.onTapGesture { onOpen(group.lead) }
+        }
     }
 }
 
@@ -270,7 +343,8 @@ struct ReinventedPulseMap: View {
 struct ReinventedMapPin: View {
     let item: ReinventedMapModel.Item
     let focused: Bool
-    @State private var pulsing = false
+    /// PHASE-6 L: false beyond the 40 pins nearest the map's middle (a post's or kept Moment's face only).
+    var pictures = true
 
     var body: some View {
         Group {
@@ -279,10 +353,10 @@ struct ReinventedMapPin: View {
                 ReinventedLivingRing(ring: ring) // phase 4: today's ring pin unless rings float
                     .accessibilityLabel("\(ring.author.shortName)'s Moment")
             case let .mark(mark):
-                markPin(PulseIntent.from(postType: mark.post.postType), headsUp: mark.headsUp)
+                ReinventedPicturePin(item: item, pictures: pictures)
                     .accessibilityLabel(mark.headsUp ? "Heads-up" : "A post that stays")
             case .kept:
-                markPin(nil, headsUp: false)
+                ReinventedPicturePin(item: item, pictures: pictures)
                     .accessibilityLabel("A kept Moment")
             case let .ticket(ticket):
                 ticketPin(ticket).reinventedBeacon(ticket) // phase 4: glows while rings float
@@ -293,35 +367,6 @@ struct ReinventedMapPin: View {
         .animation(.spring(response: 0.3), value: focused)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("reinventedPulse.pin.\(item.id)")
-    }
-
-    private func markPin(_ intent: PulseIntent?, headsUp: Bool) -> some View {
-        let fill = headsUp ? Theme.Color.error : Theme.Color.appSurface
-        return ZStack {
-            if headsUp {
-                Circle()
-                    .fill(Theme.Color.error.opacity(0.35))
-                    .frame(width: 46, height: 46)
-                    .scaleEffect(pulsing ? 1.35 : 0.85)
-                    .opacity(pulsing ? 0 : 1)
-                    .animation(.easeOut(duration: 1.4).repeatForever(autoreverses: false), value: pulsing)
-                    .onAppear { pulsing = true }
-            }
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(fill)
-                .frame(width: 32, height: 32)
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: headsUp ? 0 : 1))
-                .overlay {
-                    Icon(
-                        headsUp ? .alertTriangle : intent?.icon ?? .image,
-                        size: 16,
-                        strokeWidth: 2.2,
-                        color: headsUp ? .white : Theme.Color.primaryTint
-                    )
-                }
-                .shadow(color: .black.opacity(0.2), radius: 3, y: 1)
-        }
-        .frame(width: 46, height: 46)
     }
 
     private func ticketPin(_ ticket: PlanPinDTO) -> some View {
