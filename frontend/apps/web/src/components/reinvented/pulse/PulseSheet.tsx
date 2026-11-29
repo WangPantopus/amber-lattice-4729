@@ -34,6 +34,10 @@ const WIN_SEEN = 120;
 const WIN_HEAD = 48;
 /** The shortest it goes: its header and about three rows. */
 const WIN_MIN_H = 260;
+/** Its top sits 12 px under the top line (topInset runs 8 px below the line). */
+const WIN_TOP = 4;
+/** Clear of the rail and the map's zoom buttons at the right when they cannot be measured. */
+const WIN_RIGHT_CLEAR = 92;
 interface Win {
   x: number;
   y: number;
@@ -66,6 +70,8 @@ interface Props {
   onPlaced?(): void;
   /** The count on the put-away tab. */
   count?: string;
+  /** The Filters card is open at the right (PHASE-6 N): the window stands aside of it while it is, and goes back after. */
+  aside?: boolean;
   children: ReactNode;
 }
 
@@ -86,6 +92,7 @@ export default function PulseSheet({
   storeKey,
   onPlaced,
   count,
+  aside = false,
   children,
 }: Props) {
   const sheet = useRef<HTMLElement>(null);
@@ -152,7 +159,18 @@ export default function PulseSheet({
   // ── The list window (PHASE-6 M) ──
   const win = useRef<Win | null>(null);
   const winKey = storeKey ? `pantopus.pulse.window.${storeKey}` : null;
-  const home = useCallback((): Win => ({ x: WIN_MARGIN, y: topInset + WIN_MARGIN, h: null }), [topInset]);
+  const home = useCallback((): Win => ({ x: WIN_MARGIN, y: topInset + WIN_TOP, h: null }), [topInset]);
+  /** How far from the board's right edge the window keeps clear: the rail and the map's zoom buttons, with a margin. */
+  const rightClear = useCallback((): number => {
+    const board = sheet.current?.parentElement;
+    if (!board) return WIN_RIGHT_CLEAR;
+    const b = board.getBoundingClientRect();
+    const lefts = ['.rp-rail', '.leaflet-top.leaflet-right', '.mapboxgl-ctrl-top-right']
+      .map((q) => board.querySelector<HTMLElement>(q)?.getBoundingClientRect())
+      .filter((r): r is DOMRect => !!r && r.width > 0)
+      .map((r) => r.left);
+    return lefts.length ? Math.max(WIN_MARGIN, b.right - Math.min(...lefts) + WIN_MARGIN) : WIN_RIGHT_CLEAR;
+  }, []);
   /** Kept on the board: its header never leaves it and at least 120 px of it stays in view. */
   const kept = useCallback(
     (w: Win): Win => {
@@ -163,11 +181,12 @@ export default function PulseSheet({
         H = board.clientHeight,
         ww = el.offsetWidth || 380;
       const h = w.h == null ? null : Math.max(WIN_MIN_H, Math.min(w.h, H - topInset - 2 * WIN_MARGIN));
-      const x = Math.min(W - WIN_SEEN, Math.max(WIN_SEEN - ww, w.x));
-      const y = Math.min(H - WIN_HEAD - WIN_MARGIN, Math.max(topInset + 4, w.y));
+      // Never under the rail or the zoom buttons at the right (round 17); at the left it may go partly off the board.
+      const x = Math.min(W - ww - rightClear(), Math.max(WIN_SEEN - ww, w.x));
+      const y = Math.min(H - WIN_HEAD - WIN_MARGIN, Math.max(topInset + WIN_TOP, w.y));
       return { x, y, h };
     },
-    [topInset],
+    [topInset, rightClear],
   );
   /** Within 24 px of an edge or a corner it settles against it, 12 px in. */
   const snapped = useCallback(
@@ -180,13 +199,14 @@ export default function PulseSheet({
         ww = el.offsetWidth || 380,
         wh = w.h ?? H - w.y - WIN_MARGIN;
       let { x, y } = w;
+      const right = W - ww - rightClear();
       if (Math.abs(x - WIN_MARGIN) < WIN_SNAP) x = WIN_MARGIN;
-      else if (Math.abs(W - x - ww - WIN_MARGIN) < WIN_SNAP) x = W - ww - WIN_MARGIN;
-      if (Math.abs(y - topInset - WIN_MARGIN) < WIN_SNAP) y = topInset + WIN_MARGIN;
+      else if (Math.abs(right - x) < WIN_SNAP) x = right;
+      if (Math.abs(y - topInset - WIN_TOP) < WIN_SNAP) y = topInset + WIN_TOP;
       else if (w.h != null && Math.abs(H - y - wh - WIN_MARGIN) < WIN_SNAP) y = H - wh - WIN_MARGIN;
       return { x, y, h: w.h };
     },
-    [topInset],
+    [topInset, rightClear],
   );
   const draw = useCallback((w: Win) => {
     const el = sheet.current;
@@ -218,15 +238,24 @@ export default function PulseSheet({
     },
     [kept, draw, save, onPlaced],
   );
+  const wasFloat = useRef(false);
   useLayoutEffect(() => {
     const el = sheet.current;
     if (!el) return undefined;
     if (!float) {
+      // Only on leaving the window's form, and only what it set: the phone's sheet keeps the top React gives it (round 17:
+      // clearing it here on every mount lifted the 375 sheet off the board).
+      if (wasFloat.current) {
+        el.style.left = el.style.height = '';
+        if (wide) el.style.top = '';
+        else el.style.top = `${topInset}px`;
+        delete el.dataset.side;
+      }
+      wasFloat.current = false;
       win.current = null;
-      el.style.left = el.style.top = el.style.height = '';
-      delete el.dataset.side;
       return undefined;
     }
+    wasFloat.current = true;
     let first = home();
     try {
       const was = winKey ? (JSON.parse(window.localStorage.getItem(winKey) || 'null') as Win | null) : null;
@@ -241,6 +270,21 @@ export default function PulseSheet({
     if (board) watch.observe(board);
     return () => watch.disconnect();
   }, [float, winKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // While the Filters card is open at the right, the window stands aside of it (not kept); then it goes back.
+  useLayoutEffect(() => {
+    const el = sheet.current,
+      board = el?.parentElement,
+      w = win.current;
+    if (!float || !el || !board || !w) return;
+    if (!aside) {
+      draw(w);
+      return;
+    }
+    const zone = rightClear() + 360 + WIN_MARGIN;
+    const ww = el.offsetWidth || 380;
+    if (w.x + ww > board.clientWidth - zone) draw({ ...w, x: Math.max(WIN_MARGIN, board.clientWidth - zone - ww) });
+    onPlaced?.();
+  }, [aside, float]); // eslint-disable-line react-hooks/exhaustive-deps
   // Its header moves it (and only its header: scrolling inside never does); a double click sends it home.
   const winDrag = useRef<{ id: number; x0: number; y0: number; from: Win; moved: boolean } | null>(null);
   const onWinDown = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -294,6 +338,8 @@ export default function PulseSheet({
     if (!from || !el || (e.pointerType === 'mouse' && e.button !== 0)) return;
     e.preventDefault();
     e.stopPropagation();
+    // A click on it gives it the focus, so its arrow keys work after.
+    e.currentTarget.focus({ preventScroll: true });
     const h0 = el.offsetHeight,
       y0 = e.clientY,
       id = e.pointerId;
