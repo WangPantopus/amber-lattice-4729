@@ -91,3 +91,30 @@ extension CGPoint {
         CGSize(width: lhs.x - rhs.x, height: lhs.y - rhs.y)
     }
 }
+
+/// The window's keys (an iPad with a keyboard).
+extension ReinventedPostWindowHost {
+    /// Escape closes a post's window.
+    var closeKey: some View {
+        Button("Close") { model.close() }
+            .keyboardShortcut(.escape, modifiers: [])
+            .opacity(0)
+            .frame(width: 1, height: 1)
+            .accessibilityHidden(true)
+    }
+
+    /// Escape closes; ← and → go to the Moment before and after (an iPad with a keyboard).
+    func keys(_ session: MomentsWatchSession) -> some View {
+        ZStack {
+            Button("Close") { model.close() }
+                .keyboardShortcut(.escape, modifiers: [])
+            Button("Previous") { session.model.previous() }
+                .keyboardShortcut(.leftArrow, modifiers: [])
+            Button("Next") { session.model.next() }
+                .keyboardShortcut(.rightArrow, modifiers: [])
+        }
+        .opacity(0)
+        .frame(width: 1, height: 1)
+        .accessibilityHidden(true)
+    }
+}

@@ -38,10 +38,12 @@ final class ReinventedPostWindowModel {
     /// tap, not a tap outside the window.
     private var openedAt = Date.distantPast
 
-    /// Plays `session` in the window when the screen is wide; false on the phone's shape (the full-screen viewer).
+    /// Plays `session` in the window when the screen is wide; false on the phone's shape (the full-screen viewer). In the
+    /// window the run never closes by itself: at its end it rests on the last Moment (section 8 O, LEAD-11 22:09).
     func open(_ session: MomentsWatchSession) -> Bool {
         guard wide else { return false }
         clear()
+        session.model.restsAtEnd = true
         watching = session
         return true
     }
@@ -143,6 +145,8 @@ final class ReinventedPostWindowModel {
         let watching = watching
         self.watching = nil
         close()
+        // The phone's full-screen viewer keeps today's end: past the last Moment it closes.
+        watching?.model.restsAtEnd = false
         if let watching { ReinventedViewerPresenter.shared.watching = watching }
     }
 }
@@ -354,30 +358,6 @@ struct ReinventedPostWindowHost: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityAction(named: "Close") { model.close() }
             .accessibilityIdentifier("reinventedPulse.window.bar")
-    }
-
-    /// Escape closes a post's window.
-    private var closeKey: some View {
-        Button("Close") { model.close() }
-            .keyboardShortcut(.escape, modifiers: [])
-            .opacity(0)
-            .frame(width: 1, height: 1)
-            .accessibilityHidden(true)
-    }
-
-    /// Escape closes; ← and → go to the Moment before and after (an iPad with a keyboard).
-    private func keys(_ session: MomentsWatchSession) -> some View {
-        ZStack {
-            Button("Close") { model.close() }
-                .keyboardShortcut(.escape, modifiers: [])
-            Button("Previous") { session.model.previous() }
-                .keyboardShortcut(.leftArrow, modifiers: [])
-            Button("Next") { session.model.next() }
-                .keyboardShortcut(.rightArrow, modifiers: [])
-        }
-        .opacity(0)
-        .frame(width: 1, height: 1)
-        .accessibilityHidden(true)
     }
 
     private func dropped(_ value: DragGesture.Value) {
