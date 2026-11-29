@@ -21,7 +21,10 @@ extension MultipartUploader {
         let boundary = "PantopusBoundary-\(UUID().uuidString)"
         let id = momentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? momentId
         let url = apiBaseURL.appendingPathComponent("/api/reinvented/moments/\(id)/sound")
-        let body = Self.buildBody(boundary: boundary, file: file, fields: fields)
+        // Put together off the main thread (I-H9).
+        let body = await Task.detached(priority: .userInitiated) {
+            Self.buildBody(boundary: boundary, file: file, fields: fields)
+        }.value
         let (data, http) = try await performUpload(to: url, boundary: boundary, body: body)
         return (http.statusCode, data)
     }

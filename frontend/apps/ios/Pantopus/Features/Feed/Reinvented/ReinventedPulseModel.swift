@@ -299,7 +299,7 @@ final class ReinventedPulseModel {
         if cursor == nil, items.isEmpty { load = .loading }
         // A tap made while this read is out keeps its value over what the read brings.
         let revision = cards.actionRevision
-        let here = CLLocationManager().location?.coordinate
+        let here = DeviceLocationProvider.shared.lastKnown()
         if reach == "explore" { return await readExplore(cursor: cursor, at: here, revision: revision) }
         let endpoint = ReinventedEndpoints.list(
             reach: reach,

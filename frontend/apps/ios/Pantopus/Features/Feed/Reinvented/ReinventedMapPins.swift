@@ -40,7 +40,19 @@ final class ReinventedPinPictures {
     private var loading: [URL: Task<UIImage?, Never>] = [:]
     private var failedAt: [URL: Date] = [:]
 
-    private init() {}
+    private var warned: (any NSObjectProtocol)?
+
+    private init() {
+        // Up to 200 pictures are held: under memory pressure they go, and load again as their pins show (I-H9).
+        warned = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.images = [:]
+                self?.order = []
+            }
+        }
+    }
 
     func held(_ url: URL) -> UIImage? {
         images[url]
@@ -50,10 +62,11 @@ final class ReinventedPinPictures {
         if let image = images[url] { return image }
         if let failed = failedAt[url], Date().timeIntervalSince(failed) < Self.retryAfter { return nil }
         if let running = loading[url] { return await running.value }
-        let task = Task { [session] () -> UIImage? in
+        // Read and decoded off the main thread (I-H9): made on it, each picture was decoded there as its pin drew.
+        let task = Task.detached(priority: .utility) { [session] () -> UIImage? in
             guard let (data, response) = try? await session.data(from: url),
-                  (response as? HTTPURLResponse)?.statusCode ?? 200 < 400 else { return nil }
-            return UIImage(data: data)
+                  (response as? HTTPURLResponse)?.statusCode ?? 200 < 400, let image = UIImage(data: data) else { return nil }
+            return image.preparingForDisplay() ?? image
         }
         loading[url] = task
         let image = await task.value

@@ -243,7 +243,7 @@ struct MomentGuessSheet: View {
 
     /// Starts where the person is (their last fix), never anywhere the Moment says: it says nothing until the guess.
     private func startCamera() {
-        guard let here = CLLocationManager().location?.coordinate else { return }
+        guard let here = DeviceLocationProvider.shared.lastKnown() else { return }
         let span = MKCoordinateSpan(latitudeDelta: 0.35, longitudeDelta: 0.35)
         position = .region(MKCoordinateRegion(center: here, span: span))
     }

@@ -146,7 +146,7 @@ struct ReinventedConstellations: View {
     }
 
     private func read() async {
-        guard let here = CLLocationManager().location?.coordinate else { return }
+        guard let here = DeviceLocationProvider.shared.lastKnown() else { return }
         let body = ReinventedConstellationsBody(latitude: here.latitude, longitude: here.longitude)
         found = try? await APIClient.shared.request(ReinventedEndpoints.constellations(body))
     }
