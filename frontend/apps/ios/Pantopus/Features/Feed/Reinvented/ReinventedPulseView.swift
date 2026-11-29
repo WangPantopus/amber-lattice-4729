@@ -393,13 +393,7 @@ extension ReinventedPulseView {
         let bottom = (inset.top + ReinventedPulseSheet<EmptyView, EmptyView, EmptyView>.top(
             of: height, in: geo.size.height, fullTop: topHeight
         )) / whole
-        let north = region.center.latitude + region.span.latitudeDelta / 2
-        let span = region.span.latitudeDelta
-        let shown = MKCoordinateRegion(
-            center: CLLocationCoordinate2D(latitude: north - span * (top + bottom) / 2, longitude: region.center.longitude),
-            span: MKCoordinateSpan(latitudeDelta: span * max(bottom - top, 0.05), longitudeDelta: region.span.longitudeDelta)
-        )
-        model.follow(ReinventedMapBox(shown))
+        model.follow(ReinventedMapBox(ReinventedPulseWindowArea.shown(region, from: top, to: bottom)))
     }
 
     /// The rail of round buttons down the right edge (PHASE-6 A2).
