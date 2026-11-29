@@ -399,9 +399,13 @@ fun MomentsViewerScreen(
     // the standby one, which must stay quiet and paused (it would play the next part in the background and be over by
     // the time it is shown).
     LaunchedEffect(muted, active) { players[active].volume = if (muted) 0f else 1f }
-    // "Pulse, reinvented" (CONTRACT 7j): a loop plays muted, and the next Moment on the same player has its sound again.
-    LaunchedEffect(moment?.id, active, muted) {
-        if (studio) players[active].volume = if (muted || StudioLoopPlayback.loops(moment, studio)) 0f else 1f
+    // "Pulse, reinvented" (CONTRACT 7j): a loop plays muted, and the Moment after it has its sound again (also when the
+    // switch went off between them); with no loop, nothing here runs.
+    var loopMuted by remember { mutableStateOf(false) }
+    LaunchedEffect(moment?.id, active, muted, studio) {
+        val loops = StudioLoopPlayback.loops(moment, studio)
+        if (loops || loopMuted) players[active].volume = if (muted || loops) 0f else 1f
+        loopMuted = loops
     }
     LaunchedEffect(moment?.id, active) { players[active].repeatMode = StudioLoopPlayback.repeatMode(moment, studio) }
     LaunchedEffect(moment?.id, paused, active) { if (moment?.kind == "video") players[active].playWhenReady = !paused }

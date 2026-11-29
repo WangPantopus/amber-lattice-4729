@@ -32,7 +32,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,10 +68,10 @@ import app.pantopus.android.data.api.models.moments.MomentLoopBody
 import app.pantopus.android.data.moments.MomentLoopMaker
 import app.pantopus.android.data.moments.MomentMedia
 import app.pantopus.android.data.moments.MomentMediaFile
-import app.pantopus.android.data.pulse.PulseReinventedFeature
 import app.pantopus.android.ui.screens.feed.reinvented.after.keepsSheetStill
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeUiState
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeViewModel
+import app.pantopus.android.ui.screens.moments.studio.MomentsStudioGateViewModel
 import app.pantopus.android.ui.screens.moments.studio.RailTool
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -86,8 +85,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.Locale
 import javax.inject.Inject
@@ -115,6 +116,7 @@ data class StudioLoopMade(
 internal object StudioLoop {
     @Volatile internal var made: StudioLoopMade? = null
 
+    /** The composer shows the Studio ([MomentsStudioGateViewModel.studio]: read when it opened, off after a refusal). */
     @Volatile internal var switchOn: Boolean = false
 
     /** The video on the sheet is the loop's own file (the Studio's other tools, such as Trim, give way to it). */
@@ -134,10 +136,13 @@ class StudioLoopViewModel
     @Inject
     constructor(
         @ApplicationContext private val context: Context,
-        pulse: PulseReinventedFeature,
     ) : ViewModel() {
-        /** The new direction is on for the person: Loop is offered only then. */
-        val on: StateFlow<Boolean> = pulse.on
+        /**
+         * The composer shows the Studio: the composer's own switch ([MomentsStudioGateViewModel.studio]), which a re-read
+         * of the server's switch never changes while the composer is open; only a refusal of one of the Studio's requests
+         * takes it back to today's Post screen. Set by the Studio's screen ([StudioLoopKeeper]).
+         */
+        private val studio = MutableStateFlow(false)
 
         private val _made = MutableStateFlow<StudioLoopMade?>(null)
         val made: StateFlow<StudioLoopMade?> = _made.asStateFlow()
@@ -151,8 +156,10 @@ class StudioLoopViewModel
         private var job: Job? = null
         private var following = false
 
-        init {
-            viewModelScope.launch { pulse.on.collect { StudioLoop.switchOn = it } }
+        /** The composer shows the Studio ([on]), or today's Post screen took the Moment from it. */
+        fun setStudio(on: Boolean) {
+            studio.value = on
+            StudioLoop.switchOn = on
         }
 
         /** The video a loop is made from: the original while a loop is on, else the video on the sheet. */
@@ -163,18 +170,24 @@ class StudioLoopViewModel
         }
 
         /**
-         * Follows the sheet: once the video on it is neither the loop nor the video it was made from (it posted, the next
-         * one picked took the sheet, or a retake), the video kept to put back goes. The loop's file then belongs to today's
-         * Post (it uploads, or today's screens let it go as any video they had).
+         * Follows the sheet. Once the video on it is neither the loop nor the video it was made from (it posted, the next one
+         * picked took the sheet, or a retake), the video kept to put back goes; the loop's file then belongs to today's Post
+         * (it uploads, or today's screens let it go as any video they had). And once today's Post screen has taken the Moment
+         * from the Studio (the switch is off for the person), the video goes back as it was, with its sound, as soon as no
+         * tool is open: today's Post never sends a loop.
          */
-        fun follow(state: StateFlow<MomentsComposeUiState>) {
+        fun follow(compose: MomentsComposeViewModel) {
             if (following) return
             following = true
             viewModelScope.launch {
-                state.collect { now ->
+                combine(compose.state, studio) { now, on -> now to on }.collect { (now, on) ->
                     val loop = _made.value ?: return@collect
                     val file = now.media?.file
-                    if (file != loop.file && file != loop.original.file) forget(deleteOriginal = true)
+                    val free = !now.posting && !now.done && now.marking == null
+                    when {
+                        file != loop.file && file != loop.original.file -> forget(deleteOriginal = true)
+                        !on && file == loop.file && free -> takeOff(compose)
+                    }
                 }
             }
         }
@@ -197,7 +210,8 @@ class StudioLoopViewModel
                 viewModelScope.launch {
                     val file =
                         try {
-                            MomentLoopMaker.make(context, source.file, startMs, lengthMs, bounce)
+                            // A loop that is never written (a stuck encoder) says it couldn't be made instead of waiting.
+                            withTimeoutOrNull(LONGEST_MAKE_MS) { MomentLoopMaker.make(context, source.file, startMs, lengthMs, bounce) }
                         } catch (cancelled: CancellationException) {
                             _making.value = false
                             throw cancelled
@@ -247,11 +261,6 @@ class StudioLoopViewModel
             }
         }
 
-        /** The Studio gives way to today's Post screen (the switch went off): the video goes back as it was. */
-        fun putBack(compose: MomentsComposeViewModel) {
-            if (_made.value != null) takeOff(compose)
-        }
-
         private fun set(next: StudioLoopMade?) {
             _made.value = next
             StudioLoop.made = next
@@ -284,16 +293,12 @@ fun MomentsStudioLoopTool(
     enabled: Boolean,
     compose: MomentsComposeViewModel = hiltViewModel(),
     loop: StudioLoopViewModel = hiltViewModel(),
+    gate: MomentsStudioGateViewModel = hiltViewModel(),
 ) {
-    val on by loop.on.collectAsStateWithLifecycle()
+    val on by gate.studio.collectAsStateWithLifecycle()
     val made by loop.made.collectAsStateWithLifecycle()
     var open by rememberSaveable { mutableStateOf(false) }
-    val switchOn by rememberUpdatedState(on)
-    LaunchedEffect(Unit) { loop.follow(compose.state) }
-    LaunchedEffect(on) { if (!on) loop.putBack(compose) }
-    DisposableEffect(loop) {
-        onDispose { if (!switchOn) loop.putBack(compose) }
-    }
+    StudioLoopKeeper(compose, loop, gate)
     if (!on) return
     val isOn = made?.file == media.file
     RailTool(
@@ -306,6 +311,23 @@ fun MomentsStudioLoopTool(
         PantopusIconImage(icon = PantopusIcon.ArrowsRepeat, contentDescription = null, size = 20.dp, strokeWidth = 2.2f, tint = Color.White)
     }
     if (open) StudioLoopSheet(compose, loop, onDone = { open = false })
+}
+
+/**
+ * What every way into Loop keeps: the loop follows the sheet ([StudioLoopViewModel.follow]) and the composer's own switch.
+ * When the Studio leaves the screen, the switch is read as it is then: a turn of the phone keeps the loop; today's Post
+ * screen taking the Moment (a refusal: the switch is off for the person) puts the video back as it was, with its sound.
+ */
+@Composable
+private fun StudioLoopKeeper(
+    compose: MomentsComposeViewModel,
+    loop: StudioLoopViewModel,
+    gate: MomentsStudioGateViewModel,
+) {
+    val on by gate.studio.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { loop.follow(compose) }
+    LaunchedEffect(on) { loop.setStudio(on) }
+    DisposableEffect(loop) { onDispose { loop.setStudio(gate.studio.value) } }
 }
 
 /** The Studio's Loop sheet: where the part starts, how long it lasts, Bounce, making it, and the loop as made. */
@@ -592,6 +614,7 @@ private fun LoopButton(
 }
 
 private const val FIRST_MS = 3_000L
+private const val LONGEST_MAKE_MS = 120_000L
 private const val STEP_MS = 100f
 private const val MS_PER_SECOND = 1_000f
 private const val PREVIEW_WIDTH = 120
