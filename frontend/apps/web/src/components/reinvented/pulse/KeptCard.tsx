@@ -14,32 +14,36 @@ export default function KeptCard({
   now,
   onClose,
   onPlace,
+  framed = false,
 }: {
   moment: ListMoment;
   now: number;
   onClose(): void;
   onPlace(p: Point): void;
+  /** Inside the new Pulse's floating window (PHASE-6 O, the web from 1,024 px): no scrim, no keys or focus of its own. */
+  framed?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (framed) return undefined;
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     box.current?.focus({ preventScroll: true });
     return () => {
       if (before?.isConnected) before.focus({ preventScroll: true });
     };
-  }, []);
+  }, [framed]);
   useEffect(() => {
+    if (framed) return undefined;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
-  return (
-    <div className="rp-atlas-scrim" data-covers-shell="" onClick={(e) => e.target === e.currentTarget && onClose()}>
+  }, [onClose, framed]);
+  const card = (
       <div
         ref={box}
         className="rp-kept-card"
-        role="dialog"
-        aria-modal="true"
+        role={framed ? 'group' : 'dialog'}
+        aria-modal={framed ? undefined : true}
         aria-label={`${moment.author?.name || 'Someone'}’s kept Moment`}
         tabIndex={-1}
       >
@@ -65,6 +69,12 @@ export default function KeptCard({
           />
         </div>
       </div>
+  );
+  return framed ? (
+    card
+  ) : (
+    <div className="rp-atlas-scrim" data-covers-shell="" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      {card}
     </div>
   );
 }

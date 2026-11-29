@@ -35,6 +35,9 @@ import AtlasView, { AtlasItem, dropFromAtlas } from './AtlasView';
 import AliveStrip from './AliveStrip';
 import KeptCard from './KeptCard';
 import PostWindow from './PostWindow';
+import PostPane from './PostPane';
+import MomentColumn from './MomentColumn';
+import { mergePostPatch, useRepostToggle } from '@/components/feed/repost';
 import { endedPiece, knownEnded, nextShown, pieceNow, readPieces } from '../pinboard/pieceState';
 import { useLinkedMoment, useLinkedSky } from './momentLinks';
 import { useHandBackToMoments } from '../handBack';
@@ -553,13 +556,27 @@ export default function ReinventedPulse() {
     },
     [view, reach, rest, circle, miles],
   );
+  // From 1,024 px a post opens in a window on the map (PHASE-6 O); narrower, its own page as before.
+  const [postWin, setPostWin] = useState<string | null>(null);
   const openPost = useCallback(
     (id: string) => {
+      if (floating) {
+        setViewing(null);
+        setBoardOpen(null);
+        setKeptCard(null);
+        boardBack.current = null;
+        setPostWin(id);
+        return;
+      }
       saveBack(`post:${id}`);
       router.push(`/app/feed/post/${encodeURIComponent(id)}`);
     },
-    [router, saveBack],
+    [router, saveBack, floating],
   );
+  // One window at a time: a Moment, a board or a kept card opened closes a post's window.
+  useEffect(() => {
+    if (viewing || boardOpen || keptCard) setPostWin(null);
+  }, [viewing, boardOpen, keptCard]);
   const openPlan = useCallback(
     (id: string) => {
       saveBack();
@@ -567,8 +584,15 @@ export default function ReinventedPulse() {
     },
     [router, saveBack],
   );
+  // Repost on today's card (the list and the post's window, PHASE-6 O), with today's toggle: in place, put back if refused.
+  const { toggleRepost, repostingIds } = useRepostToggle({
+    findPost: (id) => postOf(id),
+    applyPatch: (id, patch) => patchPost(id, (p) => mergePostPatch(p, patch)),
+    showToast: setToast,
+  });
   const card = {
     currentUserId: account ?? undefined,
+    onRepost: (id: string, reposted: boolean) => void toggleRepost(id, reposted),
     surface: reach === 'close' ? 'connections' : 'place',
     showToast: setToast,
     onComment: openPost,
@@ -721,11 +745,25 @@ export default function ReinventedPulse() {
         setBoardOpen(board.start_id);
         return;
       }
+      // A kept Moment that has ended opens as its kept card, as its pin does, never the viewer (round 20 k2: the run stepped
+      // past it to other people's live Moments).
+      if (item?.type === 'moment' && item.kept && !(item.moment.state === 'live' && Date.parse(item.moment.expires_at) > Date.now())) {
+        setKeptCard(item.moment);
+        return;
+      }
       const steps = item?.type === 'moment' ? deckOf(item.moment)?.steps : undefined;
       const start = steps?.length ? steps[0] : id;
       setViewing({ id: start, ids: momentIds.includes(start) ? momentIds : [start] });
     },
     [momentIds, shown],
+  );
+  /** The list's kept Moment of this id, if the list holds one (its card stands for it once it has ended). */
+  const keptInList = useCallback(
+    (id: string): ListMoment | null => {
+      const it = shown.find((x) => x.type === 'moment' && x.id === id && x.kept);
+      return it?.type === 'moment' ? it.moment : null;
+    },
+    [shown],
   );
   // A Moment's link (`/app/moments/<id>`, a notice, a share) arrives here as `?moment=<id>` and opens in the viewer.
   const openLinked = useCallback((id: string) => setViewing({ id, ids: [id] }), []);
@@ -1156,6 +1194,69 @@ export default function ReinventedPulse() {
     if (boardBack.current) setBoardOpen(boardBack.current);
     boardBack.current = null;
   };
+  // In the window (PHASE-6 O) a run's end rests on its last Moment, paused (LEAD-10, 17:41, point 7): the viewer asks to close
+  // when its timer or its video runs out, or on Next at the last one; the person's own close (its ✕, Escape, a swipe down)
+  // still closes. Today's viewer is unedited: what asked is read from the event, and the rest is its own Pause button.
+  const restOrClose = () => {
+    const ev = typeof window === 'undefined' ? undefined : window.event;
+    const t = ev?.target instanceof Element ? ev.target : null;
+    const runOut =
+      !ev ||
+      ev.type === 'ended' ||
+      (ev.type === 'click' && !!t?.closest('[aria-label="Next Moment"]')) ||
+      (ev.type === 'keydown' && (ev as KeyboardEvent).key === 'ArrowRight');
+    if (!runOut) return closeViewer();
+    document.querySelector<HTMLButtonElement>('.rp-postwin .mo-watch-by [aria-label="Pause Moment"]')?.click();
+  };
+  const closeKept = () => {
+    setKeptCard(null);
+    if (boardBack.current) setBoardOpen(boardBack.current);
+    boardBack.current = null;
+  };
+  // In the window a step keeps the pause and the focus (round 21: a pager step un-paused the run and dropped the focus).
+  // Today's viewer is drawn anew for each Moment, so what it showed is read before the step and given to the next one: its
+  // own Pause button, and the control of the same name.
+  const carry = useRef<{ paused: boolean; label: string | null; at: number } | null>(null);
+  const carryStep = () => {
+    if (!floating) return;
+    const w = document.querySelector('.rp-postwin[data-kind="moment"]');
+    if (!w) return;
+    const a = document.activeElement;
+    carry.current = {
+      paused: !!w.querySelector('.mo-watch-by [aria-label="Play Moment"]'),
+      label: a instanceof HTMLElement && w.contains(a) && !a.closest('.rp-postwin-col') ? a.getAttribute('aria-label') : null,
+      at: Date.now(),
+    };
+  };
+  useEffect(() => {
+    if (!viewing || !carry.current) return undefined;
+    let tries = 0;
+    const timer = window.setInterval(() => {
+      const c = carry.current;
+      const w = document.querySelector('.rp-postwin[data-kind="moment"]');
+      if (!c || !w || Date.now() - c.at > 4000) {
+        carry.current = null;
+        return window.clearInterval(timer);
+      }
+      // The next Moment's own controls are there once it has loaded.
+      const pause = w.querySelector<HTMLButtonElement>('.mo-watch-by [aria-label="Pause Moment"]');
+      const play = w.querySelector<HTMLButtonElement>('.mo-watch-by [aria-label="Play Moment"]');
+      if (!pause && !play && ++tries < 30) return;
+      if (c.paused && pause) pause.click();
+      if (c.label) {
+        const el = w.querySelector<HTMLElement>(`[aria-label="${CSS.escape(c.label)}"]`);
+        (el && !(el as HTMLButtonElement).disabled ? el : w.querySelector<HTMLElement>('.mo-viewer-dock'))?.focus({ preventScroll: true });
+      }
+      carry.current = null;
+      window.clearInterval(timer);
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [viewing?.id]); // eslint-disable-line react-hooks/exhaustive-deps -- once per Moment shown
+  // A run whose Moments have all ended by the time they are read: the window closes and says so.
+  const endedRun = () => {
+    closeViewer();
+    setToast('That Moment has ended.');
+  };
 
   return (
     <div
@@ -1287,7 +1388,7 @@ export default function ReinventedPulse() {
                 onOpen={openExplored}
                 onPlace={flyTo}
                 renderPost={(post) => (
-                  <PostRow post={post} point={itemPoint({ type: 'post', id: post.id, band: null, post })} onPlace={flyTo} card={{ ...card, isLiking: busyIds.has(post.id) }} />
+                  <PostRow post={post} point={itemPoint({ type: 'post', id: post.id, band: null, post })} onPlace={flyTo} card={{ ...card, isLiking: busyIds.has(post.id), isReposting: repostingIds.has(post.id) }} />
                 )}
               />
             )
@@ -1449,7 +1550,7 @@ export default function ReinventedPulse() {
                           post={item.post}
                           point={itemPoint(item)}
                           onPlace={flyTo}
-                          card={{ ...card, isLiking: busyIds.has(item.post.id) }}
+                          card={{ ...card, isLiking: busyIds.has(item.post.id), isReposting: repostingIds.has(item.post.id) }}
                           onAnswer={setAnswering}
                         />
                       )}
@@ -1508,8 +1609,10 @@ export default function ReinventedPulse() {
       </div>
       {skyOpen && <ConvergenceView id={skyOpen} onClose={() => setSkyOpen(null)} />}
       {boardOpen && (
+        <CardFrame floating={floating} topInset={topInset} label="Pinboard" onClose={() => setBoardOpen(null)}>
         <PinboardView
           id={boardOpen}
+          framed={floating}
           onClose={() => setBoardOpen(null)}
           onAdd={(start) => {
             setBoardOpen(null);
@@ -1532,6 +1635,7 @@ export default function ReinventedPulse() {
             });
           }}
         />
+        </CardFrame>
       )}
       {addingPiece && account && (
         <Studio
@@ -1612,19 +1716,18 @@ export default function ReinventedPulse() {
       )}
 
       {keptCard && (
-        <KeptCard
-          moment={keptCard}
-          now={now}
-          onClose={() => {
-            setKeptCard(null);
-            if (boardBack.current) setBoardOpen(boardBack.current);
-            boardBack.current = null;
-          }}
-          onPlace={(p) => {
-            setBoardOpen(null);
-            flyTo(p);
-          }}
-        />
+        <CardFrame floating={floating} topInset={topInset} label={`${keptCard.author?.name || 'Someone'}’s kept Moment`} onClose={closeKept}>
+          <KeptCard
+            moment={keptCard}
+            now={now}
+            framed={floating}
+            onClose={closeKept}
+            onPlace={(p) => {
+              setBoardOpen(null);
+              flyTo(p);
+            }}
+          />
+        </CardFrame>
       )}
       {atlasItem && account && (
         <AtlasItem
@@ -1639,17 +1742,59 @@ export default function ReinventedPulse() {
           }}
         />
       )}
+      {postWin && floating && (
+        <PostWindow kind="post" label="Post" topInset={topInset} onClose={() => setPostWin(null)}>
+          <PostPane
+            key={postWin}
+            id={postWin}
+            listed={postOf(postWin) ?? null}
+            card={{ ...card, isLiking: busyIds.has(postWin), isReposting: repostingIds.has(postWin) }}
+            account={account}
+            onPlace={flyTo}
+            showToast={setToast}
+          />
+        </PostWindow>
+      )}
       {viewing && account && (
         <DeckNav.Provider value={selectStep}>
-          <ViewerFrame floating={floating} onClose={closeViewer}>
+          <ViewerFrame
+            floating={floating}
+            topInset={topInset}
+            onClose={closeViewer}
+            column={
+              <MomentColumn
+                id={viewing.id}
+                account={account}
+                onPlace={flyTo}
+                onMore={() => document.querySelector<HTMLButtonElement>('.rp-postwin .mo-watch-by [aria-label="More options"]')?.click()}
+              />
+            }
+          >
+          {floating && (
+            <SkipEnded
+              account={account}
+              viewing={viewing}
+              onTo={(v) => {
+                carryStep();
+                setViewing(v);
+              }}
+              onNone={endedRun}
+              keptOf={keptInList}
+              onKept={(m) => {
+                setViewing(null);
+                setKeptCard(m);
+              }}
+            />
+          )}
           <MomentViewer
             key={viewing.id}
             id={viewing.id}
             account={account}
             ids={viewing.ids}
             wide={floating}
-            onClose={closeViewer}
+            onClose={floating ? restOrClose : closeViewer}
             onSelect={(to) => {
+              carryStep();
               if (!boardBack.current) return setViewing((v) => (v ? { ...v, id: to } : v));
               // From a pinboard: step over pieces that have ended (they open as kept from the board), and drop them here.
               const from = viewing.id;
@@ -1685,13 +1830,94 @@ export default function ReinventedPulse() {
   );
 }
 
-/** From 1,024 px a Moment opens in a window on the map (PHASE-6 O); narrower, today's full-screen viewer as before. */
-function ViewerFrame({ floating, onClose, children }: { floating: boolean; onClose(): void; children: ReactNode }) {
+/** From 1,024 px a Moment opens in a window on the map with its column (PHASE-6 O); narrower, today's full-screen viewer as before. */
+function ViewerFrame({
+  floating,
+  topInset,
+  onClose,
+  column,
+  children,
+}: {
+  floating: boolean;
+  topInset: number;
+  onClose(): void;
+  column: ReactNode;
+  children: ReactNode;
+}) {
   return floating ? (
-    <PostWindow label="Moment" onClose={onClose}>
+    <PostWindow label="Moment" topInset={topInset} onClose={onClose} column={column}>
       {children}
     </PostWindow>
   ) : (
     <>{children}</>
   );
+}
+
+/** A board or a kept card: in the same floating frame as a post from 1,024 px (PHASE-6 O); narrower, as before. */
+function CardFrame({
+  floating,
+  topInset,
+  label,
+  onClose,
+  children,
+}: {
+  floating: boolean;
+  topInset: number;
+  label: string;
+  onClose(): void;
+  children: ReactNode;
+}) {
+  return floating ? (
+    <PostWindow kind="post" label={label} topInset={topInset} onClose={onClose}>
+      {children}
+    </PostWindow>
+  ) : (
+    <>{children}</>
+  );
+}
+
+/**
+ * In the window, a run never shows "Moment ended / Try again" (LEAD-10, 17:41, point 7): a Moment of the run that has ended
+ * (or is gone) by the time it is read is stepped over, to the next one or back to the one before; with none left the window
+ * closes. It watches today's viewer's own read (the same key; no request of its own).
+ */
+function SkipEnded({
+  account,
+  viewing,
+  onTo,
+  onNone,
+  keptOf,
+  onKept,
+}: {
+  account: string;
+  viewing: { id: string; ids: string[] };
+  onTo(v: { id: string; ids: string[] }): void;
+  onNone(): void;
+  /** A kept Moment the list holds: once ended it opens as its kept card instead of being stepped over (round 20 k2). */
+  keptOf(id: string): ListMoment | null;
+  onKept(m: ListMoment): void;
+}) {
+  const read = useQuery({
+    queryKey: ['moments', 'watch', account, viewing.id],
+    queryFn: ({ signal }) => api.moments.read(viewing.id, signal),
+    enabled: false,
+    gcTime: 0,
+  });
+  const status = (read.error as { statusCode?: number } | null)?.statusCode;
+  const m = read.isError ? undefined : read.data?.moment;
+  const gone = status === 410 || status === 404 || (!!m && (m.state === 'ended' || Date.parse(m.expires_at) <= Date.now()));
+  const latest = useRef({ viewing, onTo, onNone, keptOf, onKept });
+  latest.current = { viewing, onTo, onNone, keptOf, onKept };
+  useEffect(() => {
+    if (!gone) return;
+    const { viewing: v, onTo: to, onNone: none, keptOf: kept, onKept: toKept } = latest.current;
+    const k = kept(v.id);
+    if (k) return toKept(k);
+    const i = v.ids.indexOf(v.id);
+    const ids = v.ids.filter((x) => x !== v.id);
+    const next = i >= 0 ? (v.ids[i + 1] ?? v.ids[i - 1]) : undefined;
+    if (next) to({ id: next, ids });
+    else none();
+  }, [gone, viewing.id]);
+  return null;
 }

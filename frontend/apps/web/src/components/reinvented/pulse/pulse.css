@@ -2356,13 +2356,218 @@
 .rp-board .mo-board.rp-postwin > .mo-viewer-dock.rp-postwin-dock {
   position: relative;
   inset: auto;
+  display: flex;
   flex: 1;
+  min-height: 0;
   width: 100%;
   max-height: none;
   margin: 0;
   border-radius: 0 0 20px 20px;
   box-shadow: none;
 }
+/* The picture: 9:16 as tall as fits; the column (MomentColumn) beside it (360 px) or under it, the window scrolling. */
+.rp-postwin-pic {
+  position: relative;
+  display: flex;
+  flex: none;
+  width: var(--rp-pic-w, 100%);
+  height: var(--rp-pic-h, 100%);
+}
+.rp-postwin-pic > .mo-view {
+  flex: 1;
+}
+.rp-postwin[data-column='side'] .rp-postwin-dock {
+  flex-direction: row;
+}
+.rp-postwin[data-column='side'] .rp-postwin-col {
+  flex: none;
+  width: 360px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-left: 1px solid #ffffff1f;
+}
+.rp-postwin[data-column='under'] .rp-postwin-dock {
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.rp-postwin[data-column='under'] .rp-postwin-col {
+  flex: none;
+  border-top: 1px solid #ffffff1f;
+}
+.rp-mcol {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 14px 14px 16px;
+  color: #fff;
+  font-size: 14px;
+}
+.rp-mcol-by {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.rp-mcol-by .mo-face {
+  flex: none;
+  width: 36px;
+  height: 36px;
+}
+.rp-mcol-by strong {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 15px;
+  font-weight: 650;
+}
+.rp-mcol-by small {
+  display: block;
+  color: #ffffffb3;
+  font-size: 12px;
+}
+.rp-mcol-words {
+  margin: 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.rp-mcol-words a {
+  text-decoration: underline;
+}
+.rp-mcol-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rp-mcol-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid #ffffff4d;
+  border-radius: 16px;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.rp-mcol-actions button:hover {
+  background: #ffffff14;
+}
+.rp-mcol-signals .sv-signals button {
+  height: 32px;
+  padding: 0 12px 0 10px;
+  font-size: 13px;
+}
+.rp-mcol-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: #ffffffcc;
+  font-size: 13px;
+}
+.rp-mcol-note a {
+  text-decoration: underline;
+}
+.rp-mcol-replies .rl-panel {
+  position: static;
+  max-height: none;
+  border-radius: 12px;
+  background: #ffffff0d;
+  box-shadow: none;
+}
+.rp-mcol-reply {
+  display: flex;
+  gap: 8px;
+}
+.rp-mcol-reply input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid #ffffff4d;
+  border-radius: 18px;
+  background: #ffffff0d;
+  color: inherit;
+  font-size: 14px;
+}
+.rp-mcol-reply input::placeholder {
+  color: #ffffff99;
+}
+.rp-mcol-reply button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 18px;
+  background: #0369a1;
+  color: #fff;
+}
+.rp-mcol-reply button:disabled {
+  opacity: 0.45;
+}
+.rp-mcol :focus-visible {
+  outline: 3px solid #7dd3fc;
+  outline-offset: 2px;
+}
+/* Where the column is shown, its reply and its signals are the window's only ones: the viewer's own reply field and react
+   button under the picture step aside (its sound and "Seen by" stay). Round 20: two of each. */
+.rp-postwin:is([data-column='side'], [data-column='under']) .mo-watch-bottom > form {
+  display: none;
+}
+/* A board or a kept card in the post's frame: its own box drawn plain inside the window. */
+.rp-postwin-body > .pb-box,
+.rp-postwin-body > .rp-kept-card {
+  width: auto;
+  max-height: none;
+  overflow: visible;
+  border-radius: 0;
+  box-shadow: none;
+}
+.rp-postwin-body > .pb-box {
+  padding-top: 4px;
+}
 .rp-board[data-postwin] .rp-map-layer {
   filter: brightness(0.9);
+}
+/* PHASE-6 O, a post: today's card and today's comment thread in a 520 px window, as tall as its content, its own scroll. */
+.rp-board .rp-postwin[data-kind='post'] {
+  position: absolute;
+  z-index: 950;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--rp-glass-line);
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  box-shadow: 0 18px 50px #0e29355c;
+}
+.rp-postwin[data-kind='post'] .rp-postwin-bar > span {
+  background: var(--rp-glass-line);
+}
+.rp-postwin-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.rp-postwin-body:focus {
+  outline: none;
+}
+.rp-postpane {
+  display: grid;
+  gap: 8px;
+  padding: 0 12px 16px;
+}
+.rp-postpane-note {
+  margin: 0;
+  padding: 24px 16px;
+  color: var(--rp-muted);
+  font-size: 14px;
 }
