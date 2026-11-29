@@ -264,7 +264,8 @@ struct CardTableShareScene: View {
                 caption: content.caption,
                 year: content.year,
                 mailedOn: content.mailedOn,
-                grainOpacity: 0.7
+                grainOpacity: 0.7,
+                strip: content.thankYou?.strip
             )
         }
     }
@@ -346,7 +347,7 @@ struct CardTableShareScene: View {
                 .tracking(12 * 0.24)
                 .foregroundStyle(MailPaper.tableLinkTitle)
                 .padding(.top, 24)
-            Text("A Christmas card that feels like real mail. Send one at pantopus.com/cards")
+            Text("\(HolidayCardWords.kindWithArticle(content.thankYou)) that feels like real mail. Send one at pantopus.com/cards")
                 .font(.system(size: 15, design: .serif))
                 .lineSpacing(15 * 0.42 - 3)
                 .foregroundStyle(MailPaper.tableCream.opacity(0.84))

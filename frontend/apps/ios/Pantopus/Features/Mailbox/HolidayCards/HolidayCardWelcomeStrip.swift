@@ -17,6 +17,8 @@ struct HolidayCardWelcomeStrip: View {
     let onWriteBack: () -> Void
     let onSendCard: () -> Void
     let onDismiss: () -> Void
+    /// The second button's words: "Send a Christmas card", or `thank_you.entry` once only thank-you cards are open.
+    var sendTitle = "Send a Christmas card"
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
@@ -61,7 +63,7 @@ struct HolidayCardWelcomeStrip: View {
             HolidayCardWaxButton(title: "Write back to \(welcome.fromFirstName)", height: 44, action: onWriteBack)
                 .accessibilityIdentifier("cardWelcomeWriteBack")
         }
-        HolidayCardPaperButton(title: "Send a Christmas card", fullWidth: true, action: onSendCard)
+        HolidayCardPaperButton(title: sendTitle, fullWidth: true, action: onSendCard)
             .accessibilityIdentifier("cardWelcomeSendCard")
     }
 

@@ -175,7 +175,8 @@ extension HolidayCardMantel {
         if month == 1, day > 6 { return [] }
         let season = month == 1 ? year - 1 : year
         let opened = mail.filter { item in
-            guard let card = item.item.card, !card.sealed, card.year == season,
+            // A thank-you card stands on no mantel (Wave 5).
+            guard let card = item.item.card, !card.sealed, card.year == season, card.thankYou == nil,
                   item.item.category != "holiday_card_reply" else { return false }
             return item.item.viewed || viewed.contains(item.id)
         }

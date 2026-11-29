@@ -16,7 +16,8 @@ import UIKit
 extension HolidayCardFlowViewModel {
     /// The server offers the photo card now.
     var photoCardSpec: HolidayCardPhotoCardSpec? {
-        improved ? cards?.photoCard : nil
+        // Its frames print "CHRISTMAS": none once only thank-you cards are open (Wave 5).
+        improved && cards?.onlyThankYou == nil ? cards?.photoCard : nil
     }
 
     /// This card is a photo card.

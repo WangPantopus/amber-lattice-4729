@@ -36,6 +36,11 @@ enum HolidayCardWords {
         format(iso, "EEEE, MMMM d", calendar: calendar)
     }
 
+    /// "January 15".
+    static func monthDay(_ iso: String?, calendar: Calendar = .current) -> String {
+        format(iso, "MMMM d", calendar: calendar)
+    }
+
     /// "December 10, 2026", as the card's link page says it.
     static func dayWithYear(_ iso: String?, calendar: Calendar = .current) -> String {
         format(iso, "MMMM d, yyyy", calendar: calendar)
@@ -441,13 +446,14 @@ extension HolidayCardWords {
             : "Text it, or paste it anywhere. The first person to open it keeps the card."
     }
 
-    /// Under their email address: with `improved` they read it before joining.
-    static func emailLine(improved: Bool) -> String {
+    /// Under their email address: with `improved` they read it before joining. `card` is what it is called
+    /// ("Christmas card", or a thank-you card's own name).
+    static func emailLine(improved: Bool, card: String = "Christmas card") -> String {
         guard improved else {
-            return "They get an email saying you sent them a Christmas card. They join Pantopus with this address to open it. "
+            return "They get an email saying you sent them a \(card). They join Pantopus with this address to open it. "
                 + "The email never shows your note."
         }
-        return "They get an email saying you sent them a Christmas card. They can open and read it right away — no account "
+        return "They get an email saying you sent them a \(card). They can open and read it right away — no account "
             + "needed — and join free anytime to keep it or write back. The email never shows your note."
     }
 }

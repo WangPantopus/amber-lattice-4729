@@ -69,6 +69,8 @@ const RelicsNear = dynamic(() => import('../seal/RelicsNear'), { ssr: false });
 
 /** The board's width from which the list is a floating panel at the left of the map (PHASE-6 E). */
 const WIDE_PX = 700;
+/** From this window width the list is a window that moves over the map (PHASE-6 M, the web from 1,024 px). */
+const FLOAT_PX = 1024;
 /** Where the sheet stops at full: under the top line (8 px from the top, 44 px high, 8 px of air); under the filter pill too. */
 const TOP_LINE_PX = 60;
 const PILL_PX = 34;
@@ -86,6 +88,10 @@ interface Back {
   rest: Rest;
   row: string | null;
   rowTop: number;
+  /** The reach, its circle and its miles, so Back from the circles screen finds Close circle as it was (round 13). */
+  reach?: Reach;
+  circle?: { id: string; name: string } | null;
+  miles?: number;
 }
 function readBack(): Back | null {
   try {
@@ -110,11 +116,12 @@ export default function ReinventedPulse() {
   const me = useMe();
   const account = me.data?.id ?? null;
   const home = useMyHomeCenter();
-  const [reach, setReach] = useState<Reach>('around');
-  // One of the person's circles inside Close circle (CONTRACT 8d); null is all their connections.
-  const [circle, setCircle] = useState<{ id: string; name: string } | null>(null);
-  // The sheet's rest (phone width) and the panel's fold (wide); the sheet opens at half, as the list opened at its middle.
+  // What Back to the new Pulse finds kept (saveBack): read once when it opens.
   const [back] = useState(readBack);
+  const [reach, setReach] = useState<Reach>(back?.reach === 'close' ? 'close' : 'around');
+  // One of the person's circles inside Close circle (CONTRACT 8d); null is all their connections.
+  const [circle, setCircle] = useState<{ id: string; name: string } | null>(back?.reach === 'close' ? back.circle ?? null : null);
+  // The sheet's rest (phone width) and the panel's fold (wide); the sheet opens at half, as the list opened at its middle.
   useEffect(() => {
     try {
       window.sessionStorage.removeItem(BACK_KEY);
@@ -165,7 +172,7 @@ export default function ReinventedPulse() {
   const [fly, setFly] = useState<FlyTarget | null>(null);
   const [scopeOpen, setScopeOpen] = useState(false);
   const closeDial = useCallback(() => setScopeOpen(false), []);
-  const [miles, setMiles] = useState(25);
+  const [miles, setMiles] = useState(typeof back?.miles === 'number' ? back.miles : 25);
   const [toast, setToast] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   // A Retake opened from its row, and one being added to (CONTRACT 8e).
@@ -202,15 +209,27 @@ export default function ReinventedPulse() {
   // sheet first while the board's width is measured (LEAD-8's look, 10:3x: the panel came after 1.5 s); 64 px is the app's
   // folded side bar.
   const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.innerWidth - 64 >= WIDE_PX);
+  const [floatWide, setFloatWide] = useState(() => typeof window !== 'undefined' && window.innerWidth >= FLOAT_PX);
+  // The list window moved, sized or put away: the map reads what it covers again (PHASE-6 M).
+  const [coverKey, setCoverKey] = useState(0);
+  const placed = useCallback(() => setCoverKey((k) => k + 1), []);
   useLayoutEffect(() => {
     const el = board.current;
     if (!el) return undefined;
-    const read = () => setWide(el.clientWidth >= WIDE_PX);
+    const read = () => {
+      setWide(el.clientWidth >= WIDE_PX);
+      setFloatWide(window.innerWidth >= FLOAT_PX);
+    };
     read();
     const watch = new ResizeObserver(read);
     watch.observe(el);
-    return () => watch.disconnect();
+    window.addEventListener('resize', read);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener('resize', read);
+    };
   }, []);
+  const floating = wide && floatWide;
   // The rail fades while the map moves: set on the board itself, so nothing is rendered again for it.
   const onMoving = useCallback((moving: boolean) => {
     const el = board.current;
@@ -228,7 +247,9 @@ export default function ReinventedPulse() {
   // PHASE-6 B: at peek and half (and in the wide panel) the list is what is on the map now, the part not under the top line
   // or the list (CONTRACT 11a, Around me only); at full it is the reach's whole list as before (the map is covered).
   const [openBox, setOpenBox] = useState<Box | null>(null);
-  const following = view === 'pulse' && reach === 'around' && (wide || rest !== 'full') && !!openBox;
+  // The list follows the map at peek and half, and beside the wide panel (PHASE-6 B); `following` once the map has its box.
+  const followsMap = view === 'pulse' && reach === 'around' && (wide || rest !== 'full');
+  const following = followsMap && !!openBox;
   const listBox = following ? openBox : null;
   // "No place" in the sheet's header (CONTRACT 11b): posts and Moments without a place follow the placed ones. Off at first.
   const [noPlace, setNoPlace] = useState(false);
@@ -414,7 +435,7 @@ export default function ReinventedPulse() {
   // 09:36: 2 of 4). The person's own scroll, wheel, tap or key on the list ends that at once, and from then on nothing moves
   // the list for the rest of the window, not even the map's area settling (`held`; LEAD-8's look, 10:08: a wheel 0.55 s after
   // Back was thrown to the top).
-  const pendingRow = useRef<{ key: string; top: number; until: number; held?: boolean } | null>(
+  const pendingRow = useRef<{ key: string; top: number; until: number; held?: boolean; pages?: number } | null>(
     back?.row ? { key: back.row, top: back.rowTop, until: Date.now() + 4000 } : null,
   );
   useEffect(() => {
@@ -507,7 +528,7 @@ export default function ReinventedPulse() {
   // Keep the place before opening another page: Back then finds the map, the sheet and the row as they were.
   const saveBack = useCallback(
     (hint?: string) => {
-      if (view !== 'pulse' || reach !== 'around') return;
+      if (view !== 'pulse' || (reach !== 'around' && reach !== 'close')) return;
       try {
         const list = scroller.current;
         let row: string | null = null,
@@ -523,13 +544,13 @@ export default function ReinventedPulse() {
             rowTop = el.getBoundingClientRect().top - box.top;
           }
         }
-        const kept: Back = { at: Date.now(), view: mapView.current?.() ?? null, rest, row, rowTop };
+        const kept: Back = { at: Date.now(), view: mapView.current?.() ?? null, rest, row, rowTop, reach, circle, miles };
         window.sessionStorage.setItem(BACK_KEY, JSON.stringify(kept));
       } catch {
         /* storage blocked: Back opens the new Pulse as new */
       }
     },
-    [view, reach, rest],
+    [view, reach, rest, circle, miles],
   );
   const openPost = useCallback(
     (id: string) => {
@@ -639,13 +660,23 @@ export default function ReinventedPulse() {
   useLayoutEffect(() => {
     const keep = pendingRow.current,
       box = scroller.current;
-    if (!keep || !box || !following || stale || waiting || !list.data || list.isPlaceholderData) return;
+    // Where the list follows the map it waits for the map's area; elsewhere (full, Close circle) the reach's list is the one.
+    if (!keep || !box || (followsMap && !following) || stale || waiting || !list.data || list.isPlaceholderData) return;
     const early = !!keep.until && Date.now() < keep.until;
     const el = keep.held ? null : box.querySelector<HTMLElement>(`[data-row="${CSS.escape(keep.key)}"]`);
     if (el) box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - keep.top;
+    // Coming Back to a list read afresh that does not hold the kept row yet (round 18: a new read had page 1 only, and the
+    // list stayed at its top): its next pages are asked, five at most, and the window waits for them.
+    else if (keep.until && !keep.held && hasNextPage && (keep.pages ?? 0) < 5) {
+      if (!isFetchingNextPage) {
+        pendingRow.current = { ...keep, pages: (keep.pages ?? 0) + 1, until: Math.max(keep.until, Date.now() + 2500) };
+        void fetchNextPage();
+      }
+      return;
+    }
     // Coming Back it stays for the window (the list may be read again for the settled area); a flown row is put back once.
     if (!early) pendingRow.current = null;
-  }, [shown, following, stale, waiting, areaKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [shown, following, stale, waiting, areaKey, hasNextPage, isFetchingNextPage]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const momentIds = useMemo(
     () =>
@@ -854,6 +885,31 @@ export default function ReinventedPulse() {
   // The press is followed on the window from the moment it lands, so a mouse that leaves the 44 px line still pulls (LEAD-7's
   // look, 04:50); the click that ends a pull is not a tap on the button it started on.
   const canFilter = view === 'pulse' && reach !== 'explore';
+  // From 1,024 px (PHASE-6 N): L puts the list window away and brings it back; F brings the Filters card in and puts it away.
+  // Never while someone types, and L not while a card or dialog is open (F still closes its own card).
+  useEffect(() => {
+    if (!floating) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      const key = e.key.toLowerCase();
+      if (key !== 'l' && key !== 'f') return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return;
+      const open = document.querySelector('[role="dialog"], dialog[open]');
+      if (key === 'f') {
+        if (!canFilter || (open && !open.classList.contains('rp-filter-sheet'))) return;
+        e.preventDefault();
+        setFiltersOpen((o) => !o);
+        return;
+      }
+      if (open) return;
+      e.preventDefault();
+      setFolded((f) => !f);
+      window.setTimeout(placed, 0);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [floating, placed, canFilter]);
   const endPull = useRef<(() => void) | null>(null);
   const pulled = useRef(false);
   useEffect(() => () => endPull.current?.(), []);
@@ -928,6 +984,11 @@ export default function ReinventedPulse() {
 
   const whenWord = time === 'live' ? 'Now' : MAP_TIME_WORDS[time];
   // The sheet's one line: how many are listed here, and when.
+  // The put-away list window's tab shows the count (PHASE-6 N).
+  const tabCount =
+    following && typeof first?.count === 'number'
+      ? `${first.count}${first.count_more ? '+' : ''}`
+      : `${shown.length}${hasNextPage ? '+' : ''}`;
   const sheetLine =
     view === 'atlas'
       ? 'My Atlas · your kept Moments'
@@ -1001,6 +1062,7 @@ export default function ReinventedPulse() {
             }}
             onMiles={setMiles}
             onClose={closeDial}
+            onLeave={() => saveBack()}
           />
         )}
       </div>
@@ -1118,7 +1180,7 @@ export default function ReinventedPulse() {
         count={canFilter ? filterCount(filters, time) : 0}
         time={time}
         onTime={setTime}
-        onFilters={canFilter ? () => setFiltersOpen(true) : undefined}
+        onFilters={canFilter ? () => setFiltersOpen((o) => (floating ? !o : true)) : undefined}
         showWhen={canFilter}
         listen={
           canFilter
@@ -1143,6 +1205,11 @@ export default function ReinventedPulse() {
         wide={wide}
         folded={folded}
         onFold={setFolded}
+        float={floating}
+        storeKey={account ?? undefined}
+        onPlaced={placed}
+        count={tabCount}
+        aside={floating && filtersOpen}
         topInset={topInset}
         line={sheetLine}
         tools={
@@ -1416,7 +1483,8 @@ export default function ReinventedPulse() {
           listItems={reach === 'explore' ? exploreListItems : first?.items ?? []}
           fitKey={fitKey}
           fallback={fallback}
-          layoutKey={`${wide}|${wide ? folded : rest}|${topInset}`}
+          layoutKey={`${wide}|${floating}|${wide ? folded : rest}|${topInset}`}
+          coverKey={floating ? String(coverKey) : undefined}
           flyTo={fly}
           selected={selected}
           onBox={onBox}
@@ -1513,6 +1581,7 @@ export default function ReinventedPulse() {
           onClose={closeFilters}
           used={kindsUsed}
           onKindOn={countKind}
+          floating={floating}
         />
       )}
       {creating && account && (

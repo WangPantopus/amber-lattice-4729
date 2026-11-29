@@ -283,13 +283,15 @@ struct NavigationDrawerView: View {
             HStack(spacing: Spacing.s3) {
                 ChristmasMailIcon(size: 20)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Send a Christmas card")
+                    Text(HolidayCardDoors.shared.entryTitle)
                         .font(.system(size: 14.5, weight: .bold))
                         .foregroundStyle(MailPaper.wax)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("Until December 31")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(MailPaper.cardTextSoft)
+                    if let until = HolidayCardDoors.shared.entryUntil {
+                        Text(until)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(MailPaper.cardTextSoft)
+                    }
                 }
                 Spacer(minLength: Spacing.s2)
             }

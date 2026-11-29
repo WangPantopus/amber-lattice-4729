@@ -17,6 +17,8 @@ struct CardTableLinkActions: View {
     /// Known just after sending: it's shown and copied as it is.
     let link: String?
     let fromName: String
+    /// A thank-you card's own fields (Wave 5): its share words name it.
+    var thankYou: CardThankYou?
 
     @State private var said: String?
     @State private var isLoading = false
@@ -96,7 +98,8 @@ struct CardTableLinkActions: View {
     private func share() async {
         said = nil
         guard let link = await theLink() else { return }
-        shareWords = ShareWords(text: "A Christmas card for you from \(HolidayCardWords.firstName(fromName)): \(link)")
+        let kind = HolidayCardWords.kindWithArticle(thankYou)
+        shareWords = ShareWords(text: "\(kind) for you from \(HolidayCardWords.firstName(fromName)): \(link)")
     }
 }
 
@@ -142,6 +145,8 @@ struct CardTableSentShareButton: View {
 /// words, doing nothing. It never shows the picture or the note.
 struct CardTableLinkPagePicture: View {
     let page: HolidayCardPreview.LinkPage
+    /// A thank-you card's own fields (Wave 5): the page names it.
+    var thankYou: CardThankYou?
 
     @State private var art: CardTableArt?
 
@@ -187,7 +192,7 @@ struct CardTableLinkPagePicture: View {
 
     private var words: some View {
         VStack(spacing: Spacing.s1) {
-            Text("A Christmas card for you")
+            Text("\(HolidayCardWords.kindWithArticle(thankYou)) for you")
                 .font(.system(size: 28, design: .serif))
                 .foregroundStyle(MailPaper.tableCream)
             Text(verbatim: "From \(page.senderName)")

@@ -338,7 +338,7 @@ struct HolidayCardToStep: View {
                 )
                 .accessibilityLabel("Their email address")
                 .accessibilityIdentifier("sendCardEmail")
-            Text(HolidayCardWords.emailLine(improved: viewModel.improved))
+            Text(HolidayCardWords.emailLine(improved: viewModel.improved, card: viewModel.cardName))
                 .font(.system(size: 14))
                 .foregroundStyle(HolidayCardDesk.muted(scheme))
                 .fixedSize(horizontal: false, vertical: true)
@@ -851,7 +851,8 @@ struct HolidayCardWriteStep: View {
                 height: design.height,
                 year: cards.year,
                 photoFront: viewModel.photoFrontSpec,
-                photoPreview: viewModel.attachments.photo?.preview
+                photoPreview: viewModel.attachments.photo?.preview,
+                strip: viewModel.cardThankYou?.strip
             )
             .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
             .shadow(color: MailPaper.cardShadow.opacity(0.24), radius: 13, x: 0, y: 12)

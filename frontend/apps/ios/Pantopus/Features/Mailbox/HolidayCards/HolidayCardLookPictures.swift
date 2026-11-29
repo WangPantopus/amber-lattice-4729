@@ -142,6 +142,8 @@ struct HolidayCardEmailPicture: View {
 /// it's from, a Christmas card waiting, and how to open it.
 struct HolidayCardLinkPagePicture: View {
     let page: HolidayCardPreview.LinkPage
+    /// A thank-you card's own words (Wave 5); nil for a Christmas card.
+    var thankYou: CardThankYou?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -150,7 +152,7 @@ struct HolidayCardLinkPagePicture: View {
                     .frame(width: 48, height: 48)
                     .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("A Christmas card for you")
+                    Text("\(HolidayCardWords.kindWithArticle(thankYou)) for you")
                         .font(.system(size: 12, weight: .semibold))
                         .tracking(0.96)
                         .textCase(.uppercase)
@@ -174,7 +176,7 @@ struct HolidayCardLinkPagePicture: View {
                 }
             }
             VStack(alignment: .leading, spacing: Spacing.s1) {
-                Text("A Christmas card")
+                Text(HolidayCardWords.kindWithArticle(thankYou))
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Theme.Color.appText)
                 Text((page.sealed ? "It’s sealed until Christmas morning. " : "") + "You’ll see the card once it’s in your mailbox.")
