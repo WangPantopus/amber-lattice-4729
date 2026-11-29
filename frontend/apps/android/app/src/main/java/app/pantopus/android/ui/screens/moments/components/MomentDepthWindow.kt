@@ -37,6 +37,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.pantopus.android.data.api.models.moments.MomentDto
 import app.pantopus.android.data.api.models.moments.beforeAfter
+import app.pantopus.android.ui.screens.moments.compose.marks.MomentStandIn
 import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.atan2
@@ -233,7 +234,12 @@ private fun rememberFrameMeter(
                                 "late=${(late * 100).toInt()}% frame=${"%.1f".format(frameNs / 1e6)}ms report=${reports + 1}",
                         )
                         reports += 1
-                        if (reports > 1 && (mean > frameNs * SLOW_MEAN || late > SLOW_LATE)) {
+                        val slow = reports > 1 && (mean > frameNs * SLOW_MEAN || late > SLOW_LATE)
+                        if (slow && MomentStandIn.active) {
+                            // A debug build on an emulator only (as the Studio's subject stand-in): an emulator draws at about
+                            // 30 ms a frame however calm the Mac is, so the rule is logged and depth kept on to be seen.
+                            Log.i(TAG, "slow (emulator stand-in: kept on to be seen)")
+                        } else if (slow) {
                             Log.i(TAG, "slow: flat for the rest of this run")
                             running = false
                             onSlow()
