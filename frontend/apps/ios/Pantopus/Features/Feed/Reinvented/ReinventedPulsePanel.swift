@@ -81,7 +81,7 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
             window(in: area)
                 .offset(x: shownOrigin(in: area).x, y: shownOrigin(in: area).y)
             header
-                .frame(width: area.width + 2 * ReinventedPulseColumns.margin, alignment: .leading)
+                .frame(width: area.topLineWidth, alignment: .leading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .readsMomentsDuoScreen($duo)

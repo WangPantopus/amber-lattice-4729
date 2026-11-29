@@ -52,6 +52,12 @@ struct ReinventedPulseWindowArea: Equatable {
         return max(min(wanted, room), 240)
     }
 
+    /// The top line's width, as before the window moved: up to 380 pt and 12 pt each side, within the left half (on
+    /// the open Duo the window may be narrower, the top line is not).
+    var topLineWidth: CGFloat {
+        min(380, size.width / 2 - 2 * Self.margin) + 2 * Self.margin
+    }
+
     /// The hinge when it runs down the view (the Duo held wide).
     private var verticalFold: CGRect? {
         hinge.flatMap { $0.height >= $0.width ? $0 : nil }
