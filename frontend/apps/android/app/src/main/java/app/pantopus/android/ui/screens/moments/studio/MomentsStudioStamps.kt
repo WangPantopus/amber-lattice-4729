@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -77,8 +78,10 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
 import androidx.exifinterface.media.ExifInterface
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -412,11 +415,11 @@ private fun StudioPlacedStamp(
         onPick(null)
     }
     val name = MomentStampWords.name(placement.kind)
+    val outer = LocalDensity.current
     Box(
         modifier =
             Modifier
                 .stampPlaced(placement, frame)
-                .onSizeChanged { measured = it }
                 .studioItemDrag()
                 .then(
                     if (!enabled) {
@@ -432,6 +435,8 @@ private fun StudioPlacedStamp(
                         }
                     },
                 ).graphicsLayer { rotationZ = placement.rotation.toFloat() }
+                // Its touch box: at least 44 dp around the drawing, however small the stamp is drawn (PHASE-6 C).
+                .defaultMinSize(minWidth = STUDIO_ITEM_TOUCH, minHeight = STUDIO_ITEM_TOUCH)
                 .testTag("moments.studio.stamp.${placement.kind}")
                 .semantics {
                     contentDescription = "$name: ${MomentStampWords.spoken(placement.kind, value)}"
@@ -444,40 +449,57 @@ private fun StudioPlacedStamp(
                             },
                         )
                 },
+        contentAlignment = Alignment.Center,
     ) {
-        StampSized(placement.scale, frame.width) {
-            Box {
-                MomentStampView(
-                    kind = placement.kind,
-                    value = value,
-                    wet = wet,
-                    modifier = Modifier.padding(8.dp).then(if (picked) Modifier.pickedFrame() else Modifier),
-                )
-                if (picked) StampRemoveButton(onClick = remove, modifier = Modifier.align(Alignment.TopEnd))
+        // The drawing's own size, for the 24 dp kept on the canvas (K2), not the touch box around it.
+        Box(modifier = Modifier.onSizeChanged { measured = it }) {
+            StampSized(placement.scale, frame.width) {
+                // 44 dp to the finger in this stamp's own (scaled) dp.
+                val touch = STUDIO_ITEM_TOUCH * (outer.density / LocalDensity.current.density)
+                Box {
+                    MomentStampView(
+                        kind = placement.kind,
+                        value = value,
+                        wet = wet,
+                        modifier = Modifier.padding(8.dp).then(if (picked) Modifier.pickedFrame() else Modifier),
+                    )
+                    if (picked) StampRemoveButton(onClick = remove, touch = touch, modifier = Modifier.align(Alignment.TopEnd))
+                }
             }
         }
     }
 }
 
-/** A picked stamp's take-off button, at its top corner. */
+/**
+ * A picked stamp's take-off button, drawn at its top corner as before; it answers in a [touch]-sized box (44 dp on the
+ * screen) reaching in from that corner, however small the stamp is drawn (PHASE-6 C).
+ */
 @Composable
 private fun StampRemoveButton(
     onClick: () -> Unit,
+    touch: Dp,
     modifier: Modifier = Modifier,
 ) {
     Box(
         modifier =
             modifier
-                .size(24.dp)
-                .clip(CircleShape)
-                .background(PantopusColors.studioStampRemove)
-                .border(1.5.dp, Color.White, CircleShape)
+                .size(max(touch, 24.dp))
                 .clickable(role = Role.Button, onClick = onClick)
                 .testTag("moments.studio.stamp.remove")
                 .clearAndSetSemantics { contentDescription = "Take it off" },
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.TopEnd,
     ) {
-        PantopusIconImage(icon = PantopusIcon.X, contentDescription = null, size = 12.dp, strokeWidth = 3f, tint = Color.White)
+        Box(
+            modifier =
+                Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(PantopusColors.studioStampRemove)
+                    .border(1.5.dp, Color.White, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            PantopusIconImage(icon = PantopusIcon.X, contentDescription = null, size = 12.dp, strokeWidth = 3f, tint = Color.White)
+        }
     }
 }
 
