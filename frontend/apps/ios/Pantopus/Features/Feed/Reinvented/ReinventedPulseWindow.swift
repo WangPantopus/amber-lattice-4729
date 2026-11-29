@@ -12,6 +12,7 @@
 //  is on.
 //
 
+import MapKit
 import SwiftUI
 
 /// The room the list window moves in: the Pulse view's size and where the top line ends.
@@ -153,6 +154,19 @@ struct ReinventedPulseWindowArea: Equatable {
             CGRect(x: 0, y: window.maxY, width: screen.width, height: screen.height - window.maxY)
         ].map { $0.intersection(whole) }.filter { !$0.isNull && !$0.isEmpty }
         return bands.max { $0.width * $0.height < $1.width * $1.height } ?? whole
+    }
+
+    /// The part of the map's `region` that shows beside the window (`openPart`), for the list to follow.
+    static func shown(_ region: MKCoordinateRegion, screen: CGSize, besides window: CGRect?) -> MKCoordinateRegion {
+        let open = openPart(of: screen, besides: window)
+        let lonSpan = region.span.longitudeDelta, latSpan = region.span.latitudeDelta
+        let west = region.center.longitude - lonSpan / 2, north = region.center.latitude + latSpan / 2
+        let x0 = open.minX / screen.width, x1 = open.maxX / screen.width
+        let y0 = open.minY / screen.height, y1 = open.maxY / screen.height
+        return MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: north - latSpan * (y0 + y1) / 2, longitude: west + lonSpan * (x0 + x1) / 2),
+            span: MKCoordinateSpan(latitudeDelta: latSpan * max(y1 - y0, 0.05), longitudeDelta: lonSpan * max(x1 - x0, 0.05))
+        )
     }
 }
 

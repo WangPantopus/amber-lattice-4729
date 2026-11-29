@@ -63,7 +63,8 @@ struct ReinventedPulseView: View {
                     model: postWindow,
                     wide: sideBySide,
                     size: geo.size,
-                    besides: listWindow(in: geo.size)
+                    // Where the list window rests (PHASE-6 §8 M); nil while it is put away.
+                    besides: folded ? nil : ReinventedPulseWindowPlace.shared.frame
                 ) { map.reread() }
             }
             // The list follows what the map shows (PHASE-6 B): when the map rests, the sheet moves, or Atlas closes.
@@ -210,13 +211,6 @@ struct ReinventedPulseView: View {
     private func play(_ session: MomentsWatchSession) {
         if postWindow.open(session) { return }
         ReinventedViewerPresenter.shared.watching = session
-    }
-
-    /// Where the list floats on a big screen (PHASE-6 E), for a post's window to open beside it; nil while folded away.
-    private func listWindow(in size: CGSize) -> CGRect? {
-        guard !folded else { return nil }
-        let width = ReinventedPulseColumns.panelWidth(in: size.width)
-        return CGRect(x: ReinventedPulseColumns.margin, y: 0, width: width, height: size.height)
     }
 
     private func open(_ moment: MomentDTO) {
@@ -381,16 +375,7 @@ extension ReinventedPulseView {
                 height: geo.size.height + inset.top + inset.bottom
             )
             let window = ReinventedPulseWindowPlace.shared.frame?.offsetBy(dx: inset.leading, dy: inset.top)
-            let open = ReinventedPulseWindowArea.openPart(of: screen, besides: window)
-            let lonSpan = region.span.longitudeDelta, latSpan = region.span.latitudeDelta
-            let west = region.center.longitude - lonSpan / 2, north = region.center.latitude + latSpan / 2
-            let x0 = open.minX / screen.width, x1 = open.maxX / screen.width
-            let y0 = open.minY / screen.height, y1 = open.maxY / screen.height
-            let shown = MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: north - latSpan * (y0 + y1) / 2, longitude: west + lonSpan * (x0 + x1) / 2),
-                span: MKCoordinateSpan(latitudeDelta: latSpan * max(y1 - y0, 0.05), longitudeDelta: lonSpan * max(x1 - x0, 0.05))
-            )
-            return model.follow(ReinventedMapBox(shown))
+            return model.follow(ReinventedMapBox(ReinventedPulseWindowArea.shown(region, screen: screen, besides: window)))
         }
         // The map is drawn under the status bar and the tab bar too: what shows is between the top line and the sheet.
         let inset = geo.safeAreaInsets
