@@ -28,11 +28,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -97,18 +95,6 @@ import app.pantopus.android.ui.theme.Spacing
  * shows and writes through the same view models the viewer and its chips use, so nothing is said twice. A Moment has no
  * Repost and no Send (CONTRACT 8f). Drawn only in the new Pulse's window, which shows only while `pulse_reinvented` is on.
  */
-
-/** What the window's viewer reads from its column (today's `MomentsViewerScreen`, by its GO'd lines). */
-class WindowColumnHooks {
-    /** Counts the column's More taps: each opens the viewer's own menu. */
-    val more = mutableIntStateOf(0)
-}
-
-/**
- * Given only around the viewer inside the new Pulse's window that draws a column: the viewer's private reply band steps
- * aside for others' Moments (the column has it) and the column's More opens its menu. Null everywhere else.
- */
-val LocalWindowColumn = staticCompositionLocalOf<WindowColumnHooks?> { null }
 
 /** The column beside (or under) the picture of a Moment's window. [windowFocus] takes the keys back from a field. */
 @Composable
