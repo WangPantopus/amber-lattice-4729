@@ -21,7 +21,8 @@ function fail(status, code, message) {
 // Kept, never deleted (today's Delete or Delete for good both archive it) and never removed by moderation.
 const keptOnly = (query) => query.eq('is_story', true)
   .eq('post_metadata->moment->>kept', 'true')
-  .is('archived_at', null);
+  .is('archived_at', null)
+  .neq('moderation_state', 'removed');
 
 function encodeCursor(row) {
   return Buffer.from(JSON.stringify({ v: 1, at: row.created_at, id: row.id })).toString('base64url');
@@ -68,19 +69,37 @@ async function ownRows(userId, { cursor, box, size }) {
   return (data || []).filter((row) => belowCursor(row, cursor));
 }
 
-/** The caller's own kept Moments under their made-up name (only their own lists ever hold them), as ownRows. */
+// The caller's made-up-name rows are read in batches of this many, for at most this many batches.
+const PEN_BATCH = 200;
+const PEN_ROUNDS = 10;
+
+/**
+ * The caller's own kept Moments under their made-up name (only their own lists ever hold them), as ownRows. Their
+ * made-up-name rows are of every kind (posts as well as Moments, kept or not), so they are read on, batch after batch,
+ * until a page of kept Moments is found or the rows end: cut to the newest 200 of any kind first, the kept Moments
+ * older than those never showed, by date or on the map.
+ */
 async function penNameRows(userId, { cursor, box, size }) {
-  const owned = await penName.owner.owned(userId, 'post', { before: cursor ? cursor.at : null, limit: Math.min(size + 1, 200) });
-  if (!owned.length) return [];
-  let query = keptOnly(supabaseAdmin.from('Post').select(store.MOMENT_SELECT))
-    .in('id', owned.map((row) => row.id)).eq('identity_context_type', penName.KIND);
-  if (box) {
-    query = query.gte('latitude', box.south - MAX_DISPLAY_OFFSET_DEGREES).lte('latitude', box.north + MAX_DISPLAY_OFFSET_DEGREES)
-      .gte('longitude', box.west - MAX_DISPLAY_OFFSET_DEGREES).lte('longitude', box.east + MAX_DISPLAY_OFFSET_DEGREES);
+  const found = [];
+  let before = cursor ? cursor.at : null;
+  for (let round = 0; round < PEN_ROUNDS && found.length <= size; round += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    const owned = await penName.owner.owned(userId, 'post', { before, limit: PEN_BATCH });
+    if (!owned.length) break;
+    let query = keptOnly(supabaseAdmin.from('Post').select(store.MOMENT_SELECT))
+      .in('id', owned.map((row) => row.id)).eq('identity_context_type', penName.KIND);
+    if (box) {
+      query = query.gte('latitude', box.south - MAX_DISPLAY_OFFSET_DEGREES).lte('latitude', box.north + MAX_DISPLAY_OFFSET_DEGREES)
+        .gte('longitude', box.west - MAX_DISPLAY_OFFSET_DEGREES).lte('longitude', box.east + MAX_DISPLAY_OFFSET_DEGREES);
+    }
+    // eslint-disable-next-line no-await-in-loop
+    const { data, error } = await query;
+    if (error) throw new Error(`Failed to load your Atlas: ${error.message}`);
+    found.push(...(data || []).filter((row) => belowCursor(row, cursor)));
+    if (owned.length < PEN_BATCH) break;
+    before = owned[owned.length - 1].created_at;
   }
-  const { data, error } = await query;
-  if (error) throw new Error(`Failed to load your Atlas: ${error.message}`);
-  return (data || []).filter((row) => belowCursor(row, cursor));
+  return found;
 }
 
 function inBox(moment, box) {
@@ -124,7 +143,11 @@ async function deleteForGood(userId, id) {
     throw fail(409, 'MOMENT_HELD', 'This Moment is being reviewed. You can delete it for good once the review is done.');
   }
   const purged = await store.loadMoment(id) || current;
-  await store.updateMoment(purged, { moment: { media: null, deleted_for_good_at: new Date().toISOString() } });
+  // Nothing of it stays on the row: its picture keys, and with them its voice (the words heard in it too), its
+  // whispers and its motion, whose files went with the folder.
+  await store.updateMoment(purged, {
+    moment: { media: null, sound: null, whispers: null, motion: null, deleted_for_good_at: new Date().toISOString() },
+  });
 }
 
 module.exports = { atlasFor, deleteForGood };

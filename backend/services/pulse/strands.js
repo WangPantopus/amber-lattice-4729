@@ -265,9 +265,16 @@ async function list(userId, { side, cursor } = {}) {
   const { data, error } = await supabaseAdmin.from('PostStrand')
     .select('id, kind, source_post_id, source_user_id, follower_user_id, follower_post_id, created_at, seen_at')
     .eq(mine ? 'follower_user_id' : 'source_user_id', userId).is('taken_back_at', null).order('created_at', { ascending: false })
-    .range(offset, offset + 200);
+    // Rows made in the same instant keep one order from page to page.
+    .order('id', { ascending: false })
+    .range(offset, offset + BATCH);
   if (error) throw new Error(`Failed to load strands: ${error.message}`);
-  const rows = data || [];
+  // One row more than a batch is read, only to know whether there are more; the page is made from the batch.
+  const moreRows = (data || []).length > BATCH;
+  const rows = (data || []).slice(0, BATCH);
+  // Where the next page starts: just past the rows this page used, counted in rows as they were read. (It used to be a
+  // fixed step, which skipped the rest of a batch after one page of groups, or showed rows again when some were hidden.)
+  const after = (index) => String(offset + index);
   const postIds = [...new Set(rows.flatMap((row) => [row.source_post_id, row.follower_post_id]))];
   const [{ data: posts, error: postError }, blocked] = await Promise.all([
     postIds.length ? supabaseAdmin.from('Post').select(POST_SELECT()).in('id', postIds) : { data: [] },
@@ -292,24 +299,48 @@ async function list(userId, { side, cursor } = {}) {
   }
   const authors = await store.loadAuthors(visible.map((row) => (mine ? row.source_user_id : row.follower_user_id)));
   if (mine) {
+    const shown = visible.slice(0, PAGE);
+    const cut = visible.length > PAGE ? rows.indexOf(visible[PAGE]) : null;
     return {
-      strands: visible.slice(0, PAGE).map((row) => ({
+      strands: shown.map((row) => ({
         id: row.id, kind: row.kind, source_post_id: row.source_post_id, author: authors.get(String(row.source_user_id)) || null,
         follower_post_id: row.follower_post_id, at: row.created_at,
       })),
-      next_cursor: rows.length > 200 || visible.length > PAGE ? String(offset + PAGE) : null,
+      next_cursor: cut != null ? after(cut) : (moreRows ? after(BATCH) : null),
     };
   }
   const today = DateTime.now().setZone(ZONE).toISODate();
   const groups = new Map();
+  // A group is a source's strands of one day, and the rows come newest first, so groups of different days never mix:
+  // the page is whole days, ended at the first day's end after PAGE groups, and the next page starts at the next
+  // day's first row. (Ended in the middle of a day, the rest of an open group came back on the next page as a second
+  // card for the same source and day.)
+  let cut = null;
+  let lastDay = null;
+  let lastDayAt = 0;
+  const days = new Set();
   for (const row of visible) {
     const day = DateTime.fromISO(row.created_at).setZone(ZONE).toISODate();
+    if (day !== lastDay) {
+      if (groups.size >= PAGE) {
+        cut = rows.indexOf(row);
+        break;
+      }
+      lastDay = day;
+      lastDayAt = rows.indexOf(row);
+      days.add(day);
+    }
     const key = `${row.source_post_id}|${day}|${row.kind}`;
     if (!groups.has(key)) groups.set(key, { source: byId.get(row.source_post_id), day, kind: row.kind, rows: [] });
     groups.get(key).rows.push(row);
   }
-  const all = [...groups.values()];
-  const page = all.slice(0, PAGE);
+  // The batch ended inside its last day (there are more rows): that day waits whole for the next page, unless it is
+  // the only day here.
+  if (cut == null && moreRows && days.size > 1) {
+    for (const [key, group] of groups) if (group.day === lastDay) groups.delete(key);
+    cut = lastDayAt;
+  }
+  const page = [...groups.values()];
   return {
     strands: page.map((group) => {
       const type = group.source.is_story ? 'moment' : 'post';
@@ -330,7 +361,7 @@ async function list(userId, { side, cursor } = {}) {
       };
     }),
     unseen_count: visible.filter((row) => !row.seen_at).length,
-    next_cursor: all.length > PAGE ? String(offset + 200) : null,
+    next_cursor: cut != null ? after(cut) : (moreRows ? after(BATCH) : null),
   };
 }
 

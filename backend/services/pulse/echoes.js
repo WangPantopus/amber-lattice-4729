@@ -68,6 +68,8 @@ function echoable(row, now = Date.now()) {
   if (require('../penName').isPenNameRow(row)) return false;
   if (momentGuess.isGuess(row) && !store.hasEnded(row, now)) return false;
   if (m.seal && seal().isSealed(row, now)) return false;
+  // Only one that got to be live for others: an echo tells other people it exists.
+  if (!store.isPublished(row, now)) return false;
   return store.momentState(row, now) === 'live' || Boolean(m.kept_post_at);
 }
 

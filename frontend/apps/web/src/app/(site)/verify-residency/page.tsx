@@ -5,32 +5,17 @@
 // for SEO; the code form is the client child <VerifyResidency/>.
 // ============================================================
 
-import type { Metadata, Viewport } from 'next';
+import type { Viewport } from 'next';
 import VerifyResidency from '@/components/place/verify-residency/VerifyResidency';
+import { breadcrumbLd, jsonLd } from '@/lib/site/jsonLd';
+import { publicPageMetadata } from '@/lib/site/pageMetadata';
 
-const TITLE = 'Verify a Pantopus residency letter';
-const DESCRIPTION =
-  'Enter the verification code printed on a Pantopus residency letter to confirm it is genuine and still active.';
-
-export const metadata: Metadata = {
-  metadataBase: new URL('https://pantopus.com'),
-  title: TITLE,
-  description: DESCRIPTION,
-  alternates: { canonical: '/verify-residency' },
-  robots: { index: true, follow: true },
-  openGraph: {
-    type: 'website',
-    url: '/verify-residency',
-    siteName: 'Pantopus',
-    title: TITLE,
-    description: DESCRIPTION,
-  },
-  twitter: {
-    card: 'summary',
-    title: TITLE,
-    description: DESCRIPTION,
-  },
-};
+export const metadata = publicPageMetadata({
+  path: '/verify-residency',
+  title: 'Verify a Pantopus residency letter',
+  description:
+    'Enter the verification code printed on a Pantopus residency letter to confirm it is genuine and still active.',
+});
 
 export const viewport: Viewport = {
   width: 'device-width',
@@ -39,5 +24,13 @@ export const viewport: Viewport = {
 };
 
 export default function VerifyResidencyPage() {
-  return <VerifyResidency />;
+  return (
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: jsonLd(breadcrumbLd([{ name: 'Verify residency letter', path: '/verify-residency' }])) }}
+      />
+      <VerifyResidency />
+    </>
+  );
 }

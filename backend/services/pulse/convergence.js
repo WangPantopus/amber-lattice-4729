@@ -16,6 +16,8 @@ const penName = require('../penName');
 const MINUTE_MS = 60 * 1000;
 const WINDOW_MS = 15 * MINUTE_MS;
 const LOOK_MS = 30 * MINUTE_MS;
+// How long after sunset a sky still counts (the afterglow).
+const AFTERGLOW_MS = 30 * MINUTE_MS;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 const SNOW_QUIET_MS = 60 * DAY_MS;
 const MIN_PEOPLE = 3;
@@ -58,7 +60,12 @@ async function bandOf(row) {
     // eslint-disable-next-line global-require
     const buffer = await require('../moments/momentMedia').download(stored.bucket, key);
     const image = sharp(buffer).rotate();
-    const { width, height } = await image.metadata();
+    // metadata() answers the file's sides as stored, before rotate() turns a photo taken on its side (EXIF 5 to 8):
+    // every upright phone photo is one, and cutting by the unturned sides failed ("bad extract area") and left no band.
+    const meta = await image.metadata();
+    const turned = (meta.orientation || 1) >= 5;
+    const width = turned ? meta.height : meta.width;
+    const height = turned ? meta.width : meta.height;
     if (!width || !height) return null;
     const { channels } = await image.extract({ left: 0, top: 0, width, height: Math.max(1, Math.floor(height / 3)) }).stats();
     const hex = (c) => Math.round(c.mean).toString(16).padStart(2, '0');
@@ -85,7 +92,8 @@ async function taggedIn(cell, sinceMs, kind = null) {
   let query = supabaseAdmin.from('Post').select(momentStore().MOMENT_SELECT).eq('is_story', true)
     .eq('post_metadata->moment->convergence->>cell', cell).gte('created_at', new Date(sinceMs).toISOString());
   if (kind) query = query.eq('post_metadata->moment->convergence->>kind', kind);
-  const { data, error } = await query.limit(1000);
+  // Newest first, so the 1,000 kept are always the latest ones.
+  const { data, error } = await query.order('created_at', { ascending: false }).limit(1000);
   if (error) throw new Error(`Failed to load a convergence: ${error.message}`);
   return data || [];
 }
@@ -109,7 +117,8 @@ async function ruleMet(cell, rows, now) {
   // eslint-disable-next-line global-require
   const sunset = require('../moments/momentStamps').sunsetMs(lat, lng, now, zone);
   const known = skies.filter(Boolean);
-  if (sunset && now >= sunset - LOOK_MS && now <= sunset && known.length && !known.some((k) => BAD_SKY.has(k))) return 'sunset';
+  // Until AFTERGLOW_MS past sunset: the sky is at its best in the minutes after the sun is down.
+  if (sunset && now >= sunset - LOOK_MS && now <= sunset + AFTERGLOW_MS && known.length && !known.some((k) => BAD_SKY.has(k))) return 'sunset';
   return null;
 }
 
@@ -169,7 +178,8 @@ async function visible(rows, viewerId) {
   const [ctx, reported] = await Promise.all([store.viewerContext(viewerId, rows.map((r) => r.user_id), null, rows), store.reportedIds(viewerId)]);
   return rows.filter((row) => !row.archived_at && row.moderation_state === 'live'
     // Listed as lists show them (listedFor): never another's unopened relic or live guess spot (CONTRACT 8g, 5b).
-    && (store.isOwn(row, viewerId) || (store.canSee(row, ctx) && store.listedFor(row, viewerId) && !reported.has(row.id))));
+    && (store.isOwn(row, viewerId)
+      || (store.isPublished(row) && store.canSee(row, ctx) && store.listedFor(row, viewerId) && !reported.has(row.id))));
 }
 
 function summaryOf(c, now = Date.now()) {

@@ -117,26 +117,44 @@ function subscribe(listener: () => void) {
   };
 }
 
+// One watch for the whole page while the server is behind, however many screens ask (the list, the composer's entry,
+// the viewer, the post page each read `useServerBehind`): each used to set its own timer and its own two listeners
+// for the same next try.
+const watch = { screens: 0, at: 0, timer: 0, client: null as QueryClient | null };
+const onFront = () => {
+  if (watch.client && document.visibilityState === 'visible' && Date.now() - lastTry > FOCUS_GAP_MS) tryAgain(watch.client);
+};
+
+/** Counts a screen in, for the try due a minute after `at`; the function it answers counts it out again. */
+function watchBehind(client: QueryClient, at: number): () => void {
+  watch.screens += 1;
+  watch.client = client;
+  if (watch.screens === 1) {
+    window.addEventListener('focus', onFront);
+    document.addEventListener('visibilitychange', onFront);
+  }
+  if (watch.screens === 1 || watch.at !== at) {
+    window.clearTimeout(watch.timer);
+    watch.at = at;
+    watch.timer = window.setTimeout(() => watch.client && tryAgain(watch.client), Math.max(0, at + RETRY_MS - Date.now()));
+  }
+  return () => {
+    watch.screens -= 1;
+    if (watch.screens > 0) return;
+    window.clearTimeout(watch.timer);
+    window.removeEventListener('focus', onFront);
+    document.removeEventListener('visibilitychange', onFront);
+    watch.client = null;
+  };
+}
+
 /** True while the server was found older than this website, until a try finds the new screens' route there. */
 export function useServerBehind(): boolean {
   const client = useQueryClient();
   // When the last 404 came (0 while not behind), so each new 404 sets the next try a minute after it.
   const at = useSyncExternalStore(subscribe, () => (behindNow() ? read() : 0), () => 0);
   const behind = at > 0;
-  useEffect(() => {
-    if (!behind) return undefined;
-    const t = window.setTimeout(() => tryAgain(client), Math.max(0, at + RETRY_MS - Date.now()));
-    const onFront = () => {
-      if (document.visibilityState === 'visible' && Date.now() - lastTry > FOCUS_GAP_MS) tryAgain(client);
-    };
-    window.addEventListener('focus', onFront);
-    document.addEventListener('visibilitychange', onFront);
-    return () => {
-      window.clearTimeout(t);
-      window.removeEventListener('focus', onFront);
-      document.removeEventListener('visibilitychange', onFront);
-    };
-  }, [at, behind, client]);
+  useEffect(() => (behind ? watchBehind(client, at) : undefined), [at, behind, client]);
   return behind;
 }
 

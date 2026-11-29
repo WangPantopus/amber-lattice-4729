@@ -203,8 +203,11 @@ export function PlayMaker({
     const lo = Number(min),
       hi = Number(max),
       ans = Number(answer);
-    if (mode === 'choices' && filled.length >= 2 && right < filled.length)
-      item = { ...place, kind: 'guess', prompt: q.trim(), options: filled, answer: right };
+    // The answer is the option ticked, found again among the filled ones: a blank option above it is left out of what
+    // is sent, so its place there is earlier than its row here (sending the row's number marked another option right).
+    const rightFilled = options[right]?.trim() ? options.slice(0, right).filter((o) => o.trim()).length : -1;
+    if (mode === 'choices' && filled.length >= 2 && rightFilled >= 0)
+      item = { ...place, kind: 'guess', prompt: q.trim(), options: filled, answer: rightFilled };
     if (mode === 'number' && min !== '' && max !== '' && answer !== '' && lo < hi && ans >= lo && ans <= hi)
       item = { ...place, kind: 'guess', prompt: q.trim(), range: { min: lo, max: hi, ...(unit.trim() ? { unit: unit.trim() } : {}) }, answer: ans };
   }

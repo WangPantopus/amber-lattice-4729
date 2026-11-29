@@ -43,9 +43,11 @@ export function useReinventedOn(enabled = true, keptOnServer = false): boolean {
     // While the server is behind, the cookie is left out too, so /app/feed's server render is today's Pulse (no flash of
     // the new one before it falls back); it comes back once the server answers.
     const value = known && !behind ? keptValue(csrf ? decodeURIComponent(csrf) : null) : null;
+    // Sent only over https where the page is (plain http stays for a local server).
+    const secure = window.location.protocol === 'https:' ? '; secure' : '';
     document.cookie = value
-      ? `${KEPT_COOKIE}=${value}; path=/; max-age=31536000; samesite=lax`
-      : `${KEPT_COOKIE}=; path=/; max-age=0; samesite=lax`;
+      ? `${KEPT_COOKIE}=${value}; path=/; max-age=31536000; samesite=lax${secure}`
+      : `${KEPT_COOKIE}=; path=/; max-age=0; samesite=lax${secure}`;
   }, [account, known, behind]);
   if (behind) return false;
   if (known !== undefined) return known;
@@ -82,8 +84,13 @@ export function useKnownOn(viewerId: string | null): boolean {
     queryFn: () => featureFlags.getFeatureFlag('pulse_reinvented'),
     enabled: false,
   });
-  if (!viewerId) return false;
+  // The kept answer is on this device only: the first render matches the server's (which has none), then it is read.
+  const hydrated = useHydrated();
+  // While the server is behind the new Pulse, it is off here too, as on every other screen.
+  const behind = useServerBehind();
+  if (!viewerId || behind) return false;
   if (flag.data) return flag.data.enabled === true;
+  if (!hydrated) return false;
   try {
     return localStorage.getItem(KEPT + viewerId) === '1';
   } catch {

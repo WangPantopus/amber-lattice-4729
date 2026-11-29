@@ -29,6 +29,7 @@ const FIXED: Record<string, string> = {
   '/cards': 'A Christmas card they open by hand.',
   '/start': 'Type an address and get its public record in plain words.',
   '/guides': 'Plain guides to the home, its records and the people around it.',
+  '/privacy': 'What Pantopus collects, why, and the choices you have.',
 };
 
 /** The first sentence of a text. */

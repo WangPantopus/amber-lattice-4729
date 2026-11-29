@@ -60,6 +60,7 @@ struct MomentsComposerChoice: View {
                 request.model.drawInStudioCutouts()
                 // Nor today's post kinds: a picked kind's words go back to the caption.
                 request.model.clearStudioKind()
+                request.model.dropStudioFiles()
                 request.model.marking.studio = nil
                 // Nor text anywhere (PHASE-6 F2): today's bounds, and a label outside them brought back in once.
                 labelsOwed = request.model.marking.isOpen
@@ -155,6 +156,9 @@ struct MomentsStudioComposer: View {
                 model.studioStamps = []
                 // And the kind picked for it ("+ Ask / Kind"): the next picture starts as a Moment.
                 model.marking.studio?.post = MomentsStudioPostDraft()
+                // And what the Studio put on the picture goes with it (one watch for the picture going, I-L1: this was
+                // a second one of the same thing further down).
+                model.dropPictureTools()
             }
         }
         // On to the next picked together (its place in "2 of 3" moves); a waiting one left out or made next keeps them.
@@ -199,7 +203,6 @@ struct MomentsStudioComposer: View {
         }
         // Retake: what was made on that picture goes with it (`dropPictureTools`). Here, not on the stage, which leaves
         // the screen while the camera shows.
-        .onChange(of: model.draft == nil) { _, gone in if gone { model.dropPictureTools() } }
         // A picture in the Studio has the Studio's tools from the start (a video too: nothing else makes them for it), so its
         // first screen shows it whole (phase 5 A). Going back sets them to nil without a new picture, and they stay so.
         .onChange(of: model.draft == nil, initial: true) { _, gone in

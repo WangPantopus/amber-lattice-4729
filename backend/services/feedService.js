@@ -674,7 +674,7 @@ async function loadReactionSummaries(posts) {
   const summaries = new Map();
   const ids = posts.filter((post) => Number(post.like_count) > 0).map((post) => post.id);
   if (!ids.length) return summaries;
-  const { data, error } = await supabaseAdmin.rpc('post_reaction_counts', { p_post_ids: ids });
+  const { data, error } = await require('./pulse/reactionRows').reactionRows(ids);
   if (error) {
     logger.warn('Post reaction counts unavailable', { error: error.message, posts: ids.length });
     return summaries;
@@ -694,7 +694,7 @@ async function loadSignalSummaries(posts) {
   const summaries = new Map();
   const ids = posts.filter((post) => Number(post.like_count) > 0).map((post) => post.id);
   if (!ids.length) return summaries;
-  const { data, error } = await supabaseAdmin.rpc('post_reaction_counts', { p_post_ids: ids });
+  const { data, error } = await require('./pulse/reactionRows').reactionRows(ids);
   if (error) {
     logger.warn('Post signal counts unavailable', { error: error.message, posts: ids.length });
     return summaries;
@@ -2358,6 +2358,27 @@ async function getPlaceMapPostsByIds({ userId, ids }) {
   return enrichFeedPosts(posts.filter((post) => displayedPoint(post, userId)), userId);
 }
 
+/**
+ * Pulse, reinvented's lists that are not maps (Mentions of you, Atlas search): of these post ids, the ones this viewer
+ * may read, by the same walls as a post's own page (readablePosts), less what they muted or hid, enriched as
+ * getMapFeed's. Wherever a post was shared and whether or not it has a point to show: read through the Place map's
+ * steps (getPlaceMapPostsByIds), a post shared with connections only, or one with no pin, was dropped from both lists
+ * though its reader may open it. Called by nothing of today's.
+ *
+ * @returns {Promise<object[]>}
+ */
+async function getReadablePostsByIds({ userId, ids }) {
+  const wanted = [...new Set((ids || []).filter(Boolean))].slice(0, 500);
+  if (!wanted.length) return [];
+  const filtersRead = settle(getMuteAndHideFilters(userId));
+  let query = onlyShownPosts(supabaseAdmin.from('Post').select(FEED_POST_COLUMNS).is('archived_at', null)).in('id', wanted);
+  if (aroundYouEnabled()) query = query.neq('origin', 'curator');
+  const { data, error } = await query;
+  if (error) throw new Error(`Failed to load posts: ${error.message}`);
+  const posts = await shownMapRows(withEmbedsToLoad(data || []), { userId, surface: 'connections', filtersRead });
+  return enrichFeedPosts(posts, userId);
+}
+
 // The most posts with no place the Connections map lists (the newest).
 const MAX_UNPLACED_POSTS = 50;
 
@@ -2439,6 +2460,7 @@ module.exports = {
   getListFeed,
   getMapFeed,
   getPlaceMapPostsByIds,
+  getReadablePostsByIds,
   getUnplacedConnectionPosts,
   findNearestMapPost,
   getSportsFeed,

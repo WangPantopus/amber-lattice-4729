@@ -70,7 +70,7 @@ async function visibleRows(rows, viewerId) {
     store.viewerContext(viewerId, standing.map((r) => r.user_id), null, standing), store.reportedIds(viewerId)]);
   // Listed as lists show them (listedFor): never another's unopened relic or live guess spot (CONTRACT 8g, 5b).
   return standing.filter((row) => store.isOwn(row, viewerId)
-    || (store.canSee(row, ctx) && store.listedFor(row, viewerId) && !reported.has(row.id)));
+    || (store.isPublished(row) && store.canSee(row, ctx) && store.listedFor(row, viewerId) && !reported.has(row.id)));
 }
 
 async function loadStart(id) {
@@ -120,10 +120,13 @@ function keptPart(ask, startId) {
 async function framesOf(startIds) {
   const store = momentStore();
   if (!startIds.length) return [];
-  const { data, error } = await supabaseAdmin.from('Post').select(store.MOMENT_SELECT).eq('is_story', true)
-    .in('post_metadata->moment->retake->>of', startIds).order('created_at', { ascending: true }).limit(MAX_FRAMES);
-  if (error) throw new Error(`Failed to load the Retake's frames: ${error.message}`);
-  return data || [];
+  // Each Retake's own frames, up to its own limit: read together under one limit, a busy Retake took all of it and
+  // every other Retake on the page counted none.
+  const reads = await Promise.all(startIds.map((startId) => supabaseAdmin.from('Post').select(store.MOMENT_SELECT).eq('is_story', true)
+    .eq('post_metadata->moment->retake->>of', startId).order('created_at', { ascending: true }).limit(MAX_FRAMES)));
+  const failed = reads.find((read) => read.error);
+  if (failed) throw new Error(`Failed to load the Retake's frames: ${failed.error.message}`);
+  return reads.flatMap((read) => read.data || []);
 }
 
 /** The `retake` of each of these rows for `viewerId` (CONTRACT 8e), by row id; one read for the page. */
@@ -144,7 +147,9 @@ async function summariesFor(rows, viewerId) {
   for (const row of rows) {
     const startId = startIdOf(row);
     const start = known.get(startId);
-    if (!start) continue;
+    // A start its author deleted, a review holds, or this reader may not see (a block, its audience) gives no summary,
+    // so its title and who started it never reach them through someone's frame.
+    if (!start || !shown.has(start.id)) continue;
     const parts = [start, ...frames.filter((f) => store.meta(f).retake.of === startId)].filter((r) => shown.has(r.id));
     out.set(row.id, {
       start_id: startId,

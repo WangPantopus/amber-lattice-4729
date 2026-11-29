@@ -4,7 +4,8 @@
  *   1. finishes a picture check an upload left running (the process restarted mid-check), and checks again the live
  *      Moments whose check couldn't run (no AI key, a timeout), until it gives up after momentCheck.MAX_ATTEMPTS;
  *   2. deletes the files of Moments that ended 7 days ago, unless a review holds them (held, or a report still open);
- *   3. checks again the cutouts pinned on a picture whose check couldn't run, and deletes the files of removed pins.
+ *   3. checks again the cutouts pinned on a picture whose check couldn't run, and deletes the files of removed pins;
+ *   4. checks again a Live Photo's motion whose check couldn't run.
  * Each step leaves the rows it finishes behind (their state changes), and pages past the ones it can't finish yet, so
  * none can block the rest.
  */
@@ -82,14 +83,17 @@ function recheck(nowIso) {
 // Photo and video Moments that ended KEEP_FILES_MS ago and still have files: recorded ones, or bytes an upload stored
 // before it stopped (store.purgeFiles clears the whole folder). Held ones wait for review (a removed one doesn't).
 // A kept Moment (posted while its author's `pulse_reinvented` switch was on: My Atlas, coord CONTRACT 6e) keeps its
-// files for its author, unless moderation removed it.
+// files for its author, unless moderation removed it or its author deleted it (Delete tries at once; when that try
+// failed, or a review held the files then, this is the only retry, and without it they stayed in storage for good).
+// A text card has no picture, but a kept one can hold the files of pins dropped on it, so a deleted or removed kept
+// text card is cleared too.
 function purgeEnded() {
   const endedBefore = new Date(Date.now() - KEEP_FILES_MS).toISOString();
   return each((q) => q.lt('story_expires_at', endedBefore)
-    .neq('post_metadata->moment->>kind', 'text')
+    .or('post_metadata->moment->>kind.neq.text,post_metadata->moment->>kept.eq.true')
     .is('post_metadata->moment->>purged_at', null)
     .or('moderation_state.neq.held,archive_reason.eq.moderation')
-    .or('post_metadata->moment->>kept.is.null,archive_reason.eq.moderation'),
+    .or('post_metadata->moment->>kept.is.null,archive_reason.eq.moderation,archive_reason.eq.manual'),
   (row) => store.purgeFiles(row), 'purge');
 }
 
@@ -107,14 +111,26 @@ async function pinHousekeeping() {
   return result;
 }
 
+// A Live Photo's motion (Pulse, reinvented; coord CONTRACT 10b) whose picture check couldn't run when it was sent is
+// checked again from its kept frames, so it doesn't stay hidden from everyone but its author for good.
+async function motionHousekeeping() {
+  try {
+    return await require('../services/pulse/motion').recheckUnchecked();
+  } catch (error) {
+    logger.warn('[momentsCleanup] motion failed', { error: error.message });
+    return 0;
+  }
+}
+
 async function momentsCleanup() {
   const nowIso = new Date().toISOString();
   const stuck = await finishStuckChecks(nowIso);
   const rechecked = await recheck(nowIso);
   const purged = await purgeEnded();
   const { pinsChecked, pinFiles } = await pinHousekeeping();
-  if (stuck || rechecked || purged || pinsChecked || pinFiles) {
-    logger.info('[momentsCleanup] done', { stuck, rechecked, purged, pinsChecked, pinFiles });
+  const motionsChecked = await motionHousekeeping();
+  if (stuck || rechecked || purged || pinsChecked || pinFiles || motionsChecked) {
+    logger.info('[momentsCleanup] done', { stuck, rechecked, purged, pinsChecked, pinFiles, motionsChecked });
   }
 }
 

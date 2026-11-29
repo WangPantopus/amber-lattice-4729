@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { LayoutDashboard } from 'lucide-react';
 import { ANDROID_PLAY_STORE_URL, IOS_APP_STORE_URL } from '@pantopus/utils';
-import { breadcrumbLd, jsonLd } from '@/lib/site/jsonLd';
+import { jsonLd, webPageLd } from '@/lib/site/jsonLd';
 import { publicPageMetadata } from '@/lib/site/pageMetadata';
 import { PILLAR_PAGES } from '@/lib/site/pillarPages';
 import SiteFooter from '@/components/site/SiteFooter';
@@ -137,7 +137,19 @@ export default function AboutPage() {
     <div className="min-h-screen bg-app-surface">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: jsonLd(breadcrumbLd([{ name: 'About', path: '/about' }])) }}
+        dangerouslySetInnerHTML={{
+          __html: jsonLd(
+            webPageLd({
+              type: 'AboutPage',
+              path: '/about',
+              name: 'About Pantopus: real life, connected',
+              description:
+                'Pantopus is one app for the place where your life actually happens. Every account starts at a real home. Who we are, what we build and how to reach us.',
+              breadcrumb: [{ name: 'About', path: '/about' }],
+              mainEntityOrg: true,
+            }),
+          ),
+        }}
       />
       <SiteNav />
 

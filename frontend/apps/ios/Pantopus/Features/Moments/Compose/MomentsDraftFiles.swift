@@ -53,6 +53,7 @@ enum MomentsDraftFiles {
     /// finished after the composer closed): all but `keeping`, any the camera is writing, and any written since this
     /// was called.
     static func sweep(keeping: URL?) {
+        sweepStudioLeftovers()
         let kept = keeping?.lastPathComponent
         let since = Date()
         Task.detached(priority: .utility) {
@@ -62,6 +63,49 @@ enum MomentsDraftFiles {
                 let file = folder.appendingPathComponent(name)
                 guard !isWriting(name), let written = (try? manager.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date,
                       written < since else { continue }
+                try? manager.removeItem(at: file)
+            }
+        }
+    }
+
+    /// The Studio's own temporary files (I-H4): a voice, place sound, whisper or voice pin ("moment-sound-"), a Live
+    /// Photo's clip ("motion-", "motion-raw-") and, from earlier builds, a Live Photo made a loop ("live-loop-").
+    static func isStudioFile(_ name: String) -> Bool {
+        (name.hasPrefix("moment-sound-") && name.hasSuffix(".m4a"))
+            || ((name.hasPrefix("motion-") || name.hasPrefix("live-loop-")) && name.hasSuffix(".mov"))
+    }
+
+    /// When this run of the app began. A Studio file written before it belongs to no draft: a draft, and a send that
+    /// was still going up, live only in memory, so nothing of an earlier run can still want its file. Unknown (the
+    /// system wouldn't say): nothing is swept.
+    private static let began: Date = {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var name = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&name, UInt32(name.count), &info, &size, nil, 0) == 0 else { return .distantPast }
+        let started = info.kp_proc.p_starttime
+        guard started.tv_sec > 0 else { return .distantPast }
+        return Date(timeIntervalSince1970: TimeInterval(started.tv_sec) + TimeInterval(started.tv_usec) / 1_000_000)
+    }()
+
+    private static let sweptStudio = OSAllocatedUnfairLock(initialState: false)
+
+    /// Once each run, when the composer first opens: the Studio files an earlier run left (the app closed with a sound
+    /// on a draft, or was ended while a sound or a clip was going up). Before this nothing ever removed them.
+    static func sweepStudioLeftovers() {
+        let first = sweptStudio.withLock { done in
+            defer { done = true }
+            return !done
+        }
+        guard first else { return }
+        let before = began
+        Task.detached(priority: .utility) {
+            let manager = FileManager.default
+            let folder = manager.temporaryDirectory
+            for name in (try? manager.contentsOfDirectory(atPath: folder.path)) ?? [] where isStudioFile(name) {
+                let file = folder.appendingPathComponent(name)
+                guard let written = (try? manager.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date,
+                      written < before else { continue }
                 try? manager.removeItem(at: file)
             }
         }

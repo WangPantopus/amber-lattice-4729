@@ -302,9 +302,17 @@ function Faces({ faces, along }: { faces: PlayFace[]; along?: boolean }) {
 function Slider({ item, busy, send }: CardProps<'slider'>) {
   const [value, setValue] = useState<number | null>(null);
   const shown = value ?? item.mine?.value ?? 0.5;
+  // One send for one drag: the finger lifting, a key, the slider losing the pointer and the focus leaving can each
+  // say "done" for the same value.
+  const sending = useRef(false);
   const commit = () => {
-    if (value === null || !item.open) return;
-    void send({ value: Math.round(value * 100) / 100 }).then(() => setValue(null));
+    if (value === null || !item.open || sending.current) return;
+    sending.current = true;
+    void send({ value: Math.round(value * 100) / 100 })
+      .then(() => setValue(null))
+      .finally(() => {
+        sending.current = false;
+      });
   };
   const avg = item.results?.average;
   return (
@@ -328,7 +336,18 @@ function Slider({ item, busy, send }: CardProps<'slider'>) {
           aria-valuetext={`${Math.round(shown * 100)}% toward ${item.right}`}
           data-emoji={item.look === 'slider' && item.emoji ? item.emoji : undefined}
           onChange={(e) => setValue(Number(e.target.value))}
+          // The slider keeps the pointer for the whole drag: lifted outside it (dragged past an end, or off the card),
+          // the lift never reached it, and the value was shown but never sent.
+          onPointerDown={(e) => {
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              /* a pointer that can't be kept: the lift inside the slider still sends it */
+            }
+          }}
           onPointerUp={commit}
+          onPointerCancel={commit}
+          onBlur={commit}
           onKeyUp={commit}
         />
       </div>
@@ -703,24 +722,40 @@ function Fog({ momentId }: { momentId: string }) {
   useEffect(() => {
     const c = canvas.current;
     if (!c) return;
-    const box = c.getBoundingClientRect();
-    c.width = Math.max(1, Math.round(box.width));
-    c.height = Math.max(1, Math.round(box.height));
-    const ctx = c.getContext('2d')!;
     // The picture under this layer: the viewer's own <img>, or a Studio post's.
     const host = c.closest('.sv-stamps, .rp-studio-pic')?.parentElement;
     const img = host?.querySelector<HTMLImageElement>('img.mo-watch-media, .rp-studio-pic > img') || null;
-    try {
-      if (img && img.complete && img.naturalWidth) {
-        ctx.filter = 'blur(16px)';
-        ctx.drawImage(img, -20, -20, c.width + 40, c.height + 40);
-        ctx.filter = 'none';
-        ctx.fillStyle = 'rgba(236, 242, 247, 0.45)';
-      } else ctx.fillStyle = 'rgba(214, 224, 232, 0.94)';
-    } catch {
-      ctx.fillStyle = 'rgba(214, 224, 232, 0.94)';
-    }
-    ctx.fillRect(0, 0, c.width, c.height);
+    const paint = () => {
+      const box = c.getBoundingClientRect();
+      c.width = Math.max(1, Math.round(box.width));
+      c.height = Math.max(1, Math.round(box.height));
+      const ctx = c.getContext('2d')!;
+      try {
+        if (img && img.complete && img.naturalWidth) {
+          ctx.filter = 'blur(16px)';
+          ctx.drawImage(img, -20, -20, c.width + 40, c.height + 40);
+          ctx.filter = 'none';
+          ctx.fillStyle = 'rgba(236, 242, 247, 0.45)';
+        } else ctx.fillStyle = 'rgba(214, 224, 232, 0.94)';
+      } catch {
+        ctx.fillStyle = 'rgba(214, 224, 232, 0.94)';
+      }
+      ctx.fillRect(0, 0, c.width, c.height);
+    };
+    paint();
+    // Drawn once, as the layer opened: a picture still loading then left a plain pane for good, and a pane that
+    // changed size (the window, a phone turned) kept its first size, stretched. Drawn again when the picture arrives
+    // and when the pane's size changes, for as long as nothing has been wiped (a redraw would put the fog back).
+    const again = () => {
+      if (wiped.current === 0) paint();
+    };
+    if (img && !img.complete) img.addEventListener('load', again, { once: true });
+    const sized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(again);
+    sized?.observe(c);
+    return () => {
+      img?.removeEventListener('load', again);
+      sized?.disconnect();
+    };
   }, []);
   function wipe(e: React.PointerEvent<HTMLCanvasElement>) {
     if (e.buttons === 0 && e.type === 'pointermove') return;

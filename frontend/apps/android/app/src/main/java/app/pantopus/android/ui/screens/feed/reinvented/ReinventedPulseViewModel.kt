@@ -218,6 +218,7 @@ class ReinventedPulseViewModel
             // A tap made while this read is out keeps its value over what the read brings.
             val revision = cards.actionRevision
             if (here == null) here = place()
+            _state.update { it.copy(here = here) }
             if (start.reach == EXPLORE) return readExplore(cursor, revision)
             val answer =
                 repository.list(
@@ -369,6 +370,8 @@ data class ReinventedPulseState(
     val pause: String? = null,
     /** Explore's first page: items from the places the reader follows (phase 4, `feed/living/LivingPlaces.kt`). */
     val followed: List<ReinventedListItemDto> = emptyList(),
+    /** Where the phone is, when it knows: for "380 ft away" beside a Moment with a row to itself. */
+    val here: ReinventedPoint? = null,
 ) {
     /** Explore has more and waits for "Keep exploring?". */
     val pausedForMore: Boolean

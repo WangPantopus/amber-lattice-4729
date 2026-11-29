@@ -52,7 +52,8 @@ const designIdOf = (number) => `christmas-2026-${String(number).padStart(2, '0')
 const COLLECTIONS = [
   { id: 'great-paintings', name: 'Christmas in the Great Paintings', short: 'Great Paintings', slug: 'great-paintings',
     line: 'The Christmas story, as the masters painted it.',
-    numbers: [106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116], pick: 110 },
+    // The Giorgione (110) first, then the rest in their order: the founder's choice of November 29.
+    numbers: [110, 106, 107, 108, 109, 111, 112, 113, 114, 115, 116], pick: 110 },
   { id: 'in-the-snow', name: 'Christmas in the Snow', short: 'The Snow', slug: 'the-snow',
     line: 'Winter, as the painters saw it.',
     numbers: [117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129], pick: 117 },

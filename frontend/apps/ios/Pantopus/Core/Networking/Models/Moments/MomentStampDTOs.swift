@@ -137,8 +137,10 @@ extension MomentStampDTO {
         while !list.isAtEnd {
             if let stamp = try? list.decode(MomentStampDTO.self) {
                 read.append(stamp)
-            } else {
-                _ = try? list.decode(MomentStampSkip.self)
+            } else if (try? list.decode(MomentStampSkip.self)) == nil {
+                // An entry that can't even be stepped past (a `null` on an older system's decoder throws without
+                // moving on): the list ends here, never a loop that reads the same entry forever.
+                break
             }
         }
         return read

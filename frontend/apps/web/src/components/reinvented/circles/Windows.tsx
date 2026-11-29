@@ -38,8 +38,10 @@ export default function Windows({ account, circle = null, title = 'Homes' }: { a
     <section className="hw-windows" aria-label={title}>
       <h3>{title}</h3>
       <ul ref={rowRef} onPointerDown={onPointerDown} onClickCapture={onClickCapture}>
-        {list.map((w) => (
-          <li key={`${w.circle_id}:${w.label}`} data-lit={w.lit || undefined}>
+        {list.map((w, i) => (
+          // By its place in the row too: a window is told apart only by its circle and its label, and two people in
+          // one circle may both call theirs "Home".
+          <li key={`${w.circle_id}:${w.label}:${i}`} data-lit={w.lit || undefined}>
             <span className="hw-pane" aria-hidden="true">
               <i />
               <i />

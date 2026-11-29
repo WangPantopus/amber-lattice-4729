@@ -136,6 +136,8 @@ final class RetakePrompt {
 
     var fromList: Open?
     var inViewer: Open?
+    /// The viewer `inViewer` was opened over (I-H11, `MomentTogetherSheets`).
+    @ObservationIgnored var viewer: ObjectIdentifier?
 
     /// A Moment of a Retake opens the Retake (switch on); anything else opens as before.
     func opens(_ moment: MomentDTO) -> Bool {
@@ -325,7 +327,10 @@ struct MomentRetakeChip: View {
 
     var body: some View {
         if PulseReinventedFlags.shared.isOn, let retake = model.moment?.together.retake {
-            Button { prompt.inViewer = .init(id: retake.startId) } label: {
+            Button {
+                prompt.viewer = ObjectIdentifier(model)
+                prompt.inViewer = .init(id: retake.startId)
+            } label: {
                 HStack(spacing: 6) {
                     Icon(.history, size: 15, strokeWidth: 2.2, color: .white)
                     Text(retake.tag)

@@ -7,7 +7,7 @@
 // moved only by its header (PulseSheet). At 700 px wide or more the sheet is a floating panel at the left of the map. One
 // request draws the first screen (GET /api/reinvented/list, coord/CONTRACT.md §6a).
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
@@ -23,8 +23,9 @@ import { reactedPostPatch, serverReactionPatch } from '@/components/feed/PostRea
 import { studioViewer } from '../viewer/studioViewer';
 import { isSwitchedOff, useRereadSwitch } from '../switchOff';
 import { useBackWhenMissing } from '../serverBehind';
-import { MAP_TIME_WORDS, readAtlasBox, readExplore, readList, readMap, readStrip, type Box, type ExploreItem, type ExplorePage, type ListMoment, type Chip, type ListItem, type ListPage, type MapTime, type Point, type Reach } from './listApi';
+import { MAP_TIME_WORDS, readAtlasBox, readExplore, readList, readMap, readStrip, type Box, type ExploreItem, type ExplorePage, type ListMoment, type Chip, type ListItem, type ListPage, type MapData, type MapTime, type Point, type Reach } from './listApi';
 import MomentRow from './MomentRow';
+import { momentLooks } from './tileLooks';
 import PostRow from './PostRow';
 import { itemPoint, type FlyTarget, type MapView } from './PulseMap';
 import PulseSheet, { type Rest } from './PulseSheet';
@@ -330,7 +331,13 @@ export default function ReinventedPulse() {
     // The old rows stay, dimmed, until the new area's are there: no spinner and no empty flash between two areas. Each
     // area's answer is kept for the visit (the cache, by the rounded box; well over the last 20 areas): an area seen
     // before shows its kept rows at once and refreshes quietly behind them (PHASE-6 H).
-    placeholderData: keepPreviousData,
+    // Only rows of the same list: the same account, reach and circle (the key's places 2, 3 and 8). Moving the map or a
+    // filter keeps the rows; changing who the list is of does not, or people's "Around me" posts stayed on screen
+    // under a Close circle's name (and one account's under another's) while the new list loaded.
+    placeholderData: (previous, previousQuery) => {
+      const was = previousQuery?.queryKey;
+      return was && was[2] === account && was[3] === reach && was[8] === circleId ? keepPreviousData(previous) : undefined;
+    },
     staleTime: 30_000,
     gcTime: 30 * 60_000,
     retry: (count, error) => !isSwitchedOff(error) && count < 1,
@@ -339,6 +346,13 @@ export default function ReinventedPulse() {
   // an answer, or on a failure (offline included), they stop being dimmed and the sheet's header says "Couldn't refresh ·
   // Try again".
   const lastGood = useRef<InfiniteData<ListPage, unknown> | undefined>(undefined);
+  // Kept for one list only (the account, the reach and the circle it is of): another list starts with none.
+  const listOf = `${account ?? ''}|${reach}|${circleId ?? ''}`;
+  const lastGoodOf = useRef(listOf);
+  if (lastGoodOf.current !== listOf) {
+    lastGoodOf.current = listOf;
+    lastGood.current = undefined;
+  }
   if (list.data && !list.isPlaceholderData) lastGood.current = list.data;
   // A read of this area out (not the next page of it, which has its own "Loading more…").
   const waiting = (list.isFetching && !list.isFetchingNextPage) || list.isPaused;
@@ -537,8 +551,37 @@ export default function ReinventedPulse() {
       // The same post in Explore (a Studio post shown anywhere): the same card, so the same answer.
       const inExplore = <T extends ExploreItem>(it: T): T => (it.type === 'post' && it.post.id === id ? { ...it, post: { ...it.post, ...patch(it.post) } } : it);
       client.setQueriesData<ExploreData>({ queryKey: ['reinvented', 'explore'] }, (old) =>
-        old && { ...old, pages: old.pages.map((pg) => ({ ...pg, picked: pg.picked && pg.picked.map(inExplore), items: pg.items.map(inExplore) })) },
+        // Every part of an Explore page: the picked, the rest, and "From places you follow" (left out before, so a
+        // reaction or a save on one of its cards never showed).
+        old && {
+          ...old,
+          pages: old.pages.map((pg) => ({
+            ...pg,
+            picked: pg.picked && pg.picked.map(inExplore),
+            followed: pg.followed && pg.followed.map(inExplore),
+            items: pg.items.map(inExplore),
+          })),
+        },
       );
+    },
+    [client],
+  );
+  // A Moment watched to the point of being seen: its ring on the map is no longer new, and the strip reads again.
+  // Nothing was done here, so a ring kept its "new" look and count until the map was next read.
+  const markSeen = useCallback(
+    (seenId: string) => {
+      client.setQueriesData<MapData>({ queryKey: ['reinvented', 'map'] }, (old) =>
+        old && {
+          ...old,
+          rings: old.rings.map((ring) => {
+            if (!ring.moments.some((m) => m.id === seenId)) return ring;
+            const items = ring.moments.map((m) => (m.id === seenId ? { ...m, seen: true } : m));
+            return { ...ring, moments: items, unseen_count: items.filter((m) => !m.seen).length };
+          }),
+        },
+      );
+      void client.invalidateQueries({ queryKey: ['reinvented', 'strip'] });
+      void client.invalidateQueries({ queryKey: ['moments', 'unseen'] });
     },
     [client],
   );
@@ -550,9 +593,43 @@ export default function ReinventedPulse() {
       client.setQueriesData<ExploreData>({ queryKey: ['reinvented', 'explore'] }, (old) =>
         old && {
           ...old,
-          pages: old.pages.map((pg) => ({ ...pg, picked: pg.picked && pg.picked.filter((it) => it.id !== id), items: pg.items.filter((it) => it.id !== id) })),
+          pages: old.pages.map((pg) => ({
+            ...pg,
+            picked: pg.picked && pg.picked.filter((it) => it.id !== id),
+            followed: pg.followed && pg.followed.filter((it) => it.id !== id),
+            items: pg.items.filter((it) => it.id !== id),
+          })),
         },
       );
+    },
+    [client],
+  );
+  // A person muted or blocked from the viewer: everything of theirs leaves the list and Explore at once, and the list,
+  // the map and the strip are read again without them. (Only the one Moment left before; their other posts, Moments,
+  // pins and rings stayed on screen until something else made the page read again.)
+  const dropAuthor = useCallback(
+    (author: string) => {
+      const theirs = (it: { type: string; moment?: { author?: { id?: string } | null }; post?: unknown }) => {
+        if (it.type === 'moment') return it.moment?.author?.id === author;
+        const post = it.post as { user_id?: string; creator?: { id?: string } | null } | undefined;
+        return it.type === 'post' && (post?.user_id === author || post?.creator?.id === author);
+      };
+      client.setQueriesData<ListData>({ queryKey: ['reinvented', 'list'] }, (old) =>
+        old && { ...old, pages: old.pages.map((pg) => ({ ...pg, items: pg.items.filter((it) => !theirs(it)) })) },
+      );
+      client.setQueriesData<ExploreData>({ queryKey: ['reinvented', 'explore'] }, (old) =>
+        old && {
+          ...old,
+          pages: old.pages.map((pg) => ({
+            ...pg,
+            picked: pg.picked && pg.picked.filter((it) => !theirs(it)),
+            followed: pg.followed && pg.followed.filter((it) => !theirs(it)),
+            items: pg.items.filter((it) => !theirs(it)),
+          })),
+        },
+      );
+      void client.invalidateQueries({ queryKey: ['reinvented'] });
+      void client.invalidateQueries({ queryKey: ['moments'] });
     },
     [client],
   );
@@ -1091,7 +1168,21 @@ export default function ReinventedPulse() {
   }, [firstShown, fitBase]);
   const fitKey = `${fitBase}|${fitFor === fitBase ? 'read' : ''}`;
   const fallback = point ?? (home ? { latitude: home.lat, longitude: home.lng } : null);
-  let prevBand: string | null = null;
+  // The band's label over each listed item where the band changes, and how each fading Moment is drawn: two tiles to a row,
+  // the odd one of a run with a row to itself (tileLooks.ts). A band's label ends a run.
+  const bandLines = shown.map((item, at) => {
+    if (reach !== 'around' || !item.band || item.band === (at > 0 ? shown[at - 1].band : null)) return null;
+    return bandLabels.get(item.band) || (item.band === 'no_place' ? 'Without a place' : null);
+  });
+  const looks = momentLooks(
+    shown.length,
+    (at) => {
+      const item = shown[at];
+      return item.type === 'moment' && !item.kept;
+    },
+    (at) => !!bandLines[at],
+    !!hasNextPage,
+  );
 
   const whenWord = time === 'live' ? 'Now' : MAP_TIME_WORDS[time];
   // The sheet's one line: how many are listed here, and when.
@@ -1489,7 +1580,8 @@ export default function ReinventedPulse() {
               />
             )
           ) : !pages && (list.isPending || waiting) ? (
-            <div className="rp-skeleton" role="status" aria-label="Loading Pulse">
+            <div className="rp-skeleton rp-skeleton-tiles" role="status" aria-label="Loading Pulse">
+              <span />
               <span />
               <span />
               <span />
@@ -1580,77 +1672,84 @@ export default function ReinventedPulse() {
                 </div>
               )}
               <ol className="rp-items" data-stale={stale || undefined}>
-                {shown.map((item) => {
-                  const label = item.band ? bandLabels.get(item.band) || null : null;
-                  const line = reach === 'around' && item.band && item.band !== prevBand ? label || (item.band === 'no_place' ? 'Without a place' : null) : null;
-                  prevBand = item.band;
+                {shown.map((item, at) => {
+                  const line = bandLines[at];
+                  const look = looks[at];
                   return (
-                    <li
-                      key={`${item.type}:${item.id}`}
-                      data-row={rowKey(item)}
-                      data-selected={selectedRow === rowKey(item) || undefined}
-                      onClickCapture={(e) => onRowTap(e, item)}
-                    >
+                    <Fragment key={`${item.type}:${item.id}`}>
                       {line && (
-                        <p className="rp-band" role="separator">
-                          <span>{line}</span>
-                        </p>
+                        <li className="rp-band-row">
+                          <p className="rp-band" role="separator">
+                            {line}
+                          </p>
+                        </li>
                       )}
-                      {item.type === 'moment' && item.kept ? (
-                        // A Moment its author kept ("Keep this?", CONTRACT 6d): a post that stays, so the bordered look.
-                        <div className="rp-post rp-kept">
-                          <div className="rp-post-status">
-                            <span className="rp-status" data-tone="kept">
-                              Kept · stays
-                            </span>
+                      <li
+                        className={look && look !== 'lead' ? 'rp-tile' : undefined}
+                        data-row={rowKey(item)}
+                        data-selected={selectedRow === rowKey(item) || undefined}
+                        onClickCapture={(e) => onRowTap(e, item)}
+                      >
+                        {item.type === 'moment' && item.kept ? (
+                          // A Moment its author kept ("Keep this?", CONTRACT 6d): a post that stays, so the bordered look.
+                          <div className="rp-post rp-kept">
+                            <div className="rp-post-status">
+                              <span className="rp-status" data-tone="kept">
+                                Kept · stays
+                              </span>
+                            </div>
+                            <MomentRow
+                              moment={item.moment}
+                              look="lead"
+                              now={now}
+                              onOpen={openMoment}
+                              onPlace={flyTo}
+                              from={point}
+                              kept
+                              steps={deckOf(item.moment)?.count}
+                              tag={
+                                retakeOf(item.moment)
+                                ? `Retake · ${retakeOf(item.moment)!.frames} ${retakeOf(item.moment)!.frames === 1 ? 'frame' : 'frames'}`
+                                : convergenceOf(item.moment)
+                                  ? convergenceTitle(convergenceOf(item.moment)!)
+                                  : pinboardOf(item.moment)
+                                    ? `Pinboard · ${pinboardOf(item.moment)!.pieces} ${pinboardOf(item.moment)!.pieces === 1 ? 'piece' : 'pieces'}`
+                                    : undefined
+                              }
+                            />
                           </div>
+                        ) : item.type === 'moment' ? (
                           <MomentRow
                             moment={item.moment}
-                            bandLabel={label}
+                            look={look === 'lead' ? 'lead' : 'tile'}
                             now={now}
                             onOpen={openMoment}
                             onPlace={flyTo}
-                            kept
+                            from={point}
                             steps={deckOf(item.moment)?.count}
                             tag={
-                            retakeOf(item.moment)
+                              retakeOf(item.moment)
                               ? `Retake · ${retakeOf(item.moment)!.frames} ${retakeOf(item.moment)!.frames === 1 ? 'frame' : 'frames'}`
                               : convergenceOf(item.moment)
                                 ? convergenceTitle(convergenceOf(item.moment)!)
                                 : pinboardOf(item.moment)
                                   ? `Pinboard · ${pinboardOf(item.moment)!.pieces} ${pinboardOf(item.moment)!.pieces === 1 ? 'piece' : 'pieces'}`
                                   : undefined
-                          }
+                            }
                           />
-                        </div>
-                      ) : item.type === 'moment' ? (
-                        <MomentRow
-                          moment={item.moment}
-                          bandLabel={label}
-                          now={now}
-                          onOpen={openMoment}
-                          onPlace={flyTo}
-                          steps={deckOf(item.moment)?.count}
-                          tag={
-                            retakeOf(item.moment)
-                              ? `Retake · ${retakeOf(item.moment)!.frames} ${retakeOf(item.moment)!.frames === 1 ? 'frame' : 'frames'}`
-                              : convergenceOf(item.moment)
-                                ? convergenceTitle(convergenceOf(item.moment)!)
-                                : pinboardOf(item.moment)
-                                  ? `Pinboard · ${pinboardOf(item.moment)!.pieces} ${pinboardOf(item.moment)!.pieces === 1 ? 'piece' : 'pieces'}`
-                                  : undefined
-                          }
-                        />
-                      ) : (
-                        <PostRow
-                          post={item.post}
-                          point={itemPoint(item)}
-                          onPlace={flyTo}
-                          card={{ ...card, isLiking: busyIds.has(item.post.id), isReposting: repostingIds.has(item.post.id) }}
-                          onAnswer={setAnswering}
-                        />
-                      )}
-                    </li>
+                        ) : (
+                          <PostRow
+                            post={item.post}
+                            point={itemPoint(item)}
+                            onPlace={flyTo}
+                            card={{ ...card, isLiking: busyIds.has(item.post.id), isReposting: repostingIds.has(item.post.id) }}
+                            onAnswer={setAnswering}
+                          />
+                        )}
+                      </li>
+                      {/* The odd one at the end while more is coming: a placeholder holds its partner's place. */}
+                      {look === 'waiting' && <li className="rp-tile rp-tile-wait" aria-hidden />}
+                    </Fragment>
                   );
                 })}
               </ol>
@@ -1937,11 +2036,13 @@ export default function ReinventedPulse() {
                 boardBack.current = null;
               } else setViewing({ id: from, ids: ids.filter((x) => !ended.has(x)) });
             }}
-            onSeen={() => undefined}
+            onSeen={markSeen}
             onWatchedPlace={() => undefined}
-            onRemove={(id) => {
+            onRemove={(id, author) => {
               setViewing(null);
               dropItem(id);
+              // Muted or blocked (not a delete): the rest of that person's goes too.
+              if (author) dropAuthor(author);
               if (boardBack.current) setBoardOpen(boardBack.current);
               boardBack.current = null;
             }}

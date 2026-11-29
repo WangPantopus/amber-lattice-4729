@@ -128,7 +128,9 @@ struct MomentsStudioEditStamp: View {
         RotateGesture(minimumAngleDelta: .zero)
             .updating($turn) { value, state, _ in state = value.rotation }
             .onEnded { value in
-                update { $0.rotation = (($0.rotation + value.rotation.degrees + 180).truncatingRemainder(dividingBy: 360)) - 180 }
+                // Kept within a half turn either way (I-H13): the remainder alone keeps a minus sign, so a turn to the
+                // left came out as far as -540, which the server refuses when the edit is saved.
+                update { $0.rotation = Double(MomentPlacement.normalized(CGFloat($0.rotation + value.rotation.degrees))) }
             }
     }
 
@@ -143,7 +145,9 @@ struct MomentsStudioEditStamp: View {
 extension MomentsViewerModel {
     /// The edit saved: the Moment is read again and shown as changed, with "Moment updated".
     func edited(_ moment: MomentDTO) {
-        cache.forget(moment.id)
+        // The save answered the Moment as it now is (I-M13): kept, with the picture already in memory. It was thrown
+        // away with the picture and read again, which showed nothing when the phone had gone offline meanwhile.
+        cache.keep(moment)
         retry()
         show(Toast(text: "Moment updated"))
     }

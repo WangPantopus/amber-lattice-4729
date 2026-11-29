@@ -21,9 +21,11 @@ async function answerKeep(userId, id, keep) {
   if (!store.keepOfferable(row)) throw fail(409, 'KEEP_NOT_OFFERED', NOT_OFFERED);
   if (!(await store.repliedMoments([row])).has(row.id)) throw fail(409, 'KEEP_NOT_OFFERED', NOT_OFFERED);
   const now = new Date().toISOString();
+  // Only while it is still unanswered: two answers at the same moment (a yes and a no) each passed the check above,
+  // and both were written. The first one stands, and the second is answered with the Moment as it then is.
   const updated = await store.updateMoment(row, {
     moment: { keep_answered_at: now, ...(keep ? { kept_post_at: now } : {}) },
-  }) || row;
+  }, {}, { same: { keep_answered_at: null } }) || await store.ownMoment(id, userId) || row;
   const [moment] = await store.serializeMoments([updated], userId);
   return { moment };
 }

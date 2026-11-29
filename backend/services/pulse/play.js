@@ -200,7 +200,9 @@ const DOT_SCHEMAS = {
   thing: Joi.object({
     ...dotPlace,
     kind: Joi.string(),
-    box: Joi.object({ x: unit.required(), y: unit.required(), w: unit.greater(0).required(), h: unit.greater(0).required() }).required(),
+    // A box inside the picture, at least a hundredth of it each way: one that starts on the far edge, or is a sliver
+    // that rounds to nothing, has no pixels for a field card to be made from.
+    box: Joi.object({ x: unit.less(1).required(), y: unit.less(1).required(), w: unit.min(0.01).required(), h: unit.min(0.01).required() }).required(),
     label: Joi.string().trim().max(40).allow('', null),
   }),
 };
@@ -501,6 +503,8 @@ async function reach(id, viewerId) {
       if (openError.status === 404) throw notFound();
       throw openError;
     }
+    // Another person's sealed Moment that hasn't opened holds nothing for them yet (CONTRACT 8g).
+    if (store.sealedFor(moment, viewerId)) throw notFound();
     const m = moment.post_metadata?.moment || {};
     return {
       id,
@@ -517,7 +521,9 @@ async function reach(id, viewerId) {
     supabaseAdmin.from('PostStudio').select('studio').eq('post_id', id).maybeSingle(),
     ownPost(row, viewerId),
   ]);
-  if (!readable) throw notFound();
+  // An archived post (ended, or deleted by its author) is reached by nobody but its author: the post read rules alone
+  // let anyone go on reading its items, answering them and asking for field cards on its photo.
+  if (!readable || (row.archived_at && !own)) throw notFound();
   if (studio.error) throw new Error(`Failed to load the post's items: ${studio.error.message}`);
   const kept = studio.data?.studio || {};
   return { id, items: kept.play || [], dots: kept.dots || [], cards: kept.cards || {}, own, open: true, moment: null, studio: studio.data ? kept : null, row };
@@ -600,7 +606,8 @@ async function removeDot(id, dotId, viewerId) {
   const whisper = target.moment?.post_metadata?.moment?.whispers?.[dotId];
   if (whisper?.key) {
     // eslint-disable-next-line global-require
-    await require('../moments/momentMedia').removeKeys(whisper.bucket, [whisper.key])
+    // Unless a review holds the Moment's files (a report still open): then it waits for the reviewer.
+    await momentStore().removeFilesUnlessHeld(target.moment, whisper.bucket, [whisper.key])
       .catch((error) => logger.warn('play.whisper_remove_failed', { error: error.message }));
   }
   logger.info('play.dot_removed', { postId: id, moment: Boolean(target.moment) });

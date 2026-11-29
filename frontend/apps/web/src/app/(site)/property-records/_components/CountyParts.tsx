@@ -3,6 +3,7 @@
 // questions. Each part shows only where the backend's answer holds it, and each figure names its office and its date.
 // Server-rendered, no script.
 
+import Link from 'next/link';
 import { dateWords, dollars, type GuideCountyPage, type GuideOffice, type GuideQuestion } from '../_lib/guide';
 import { linkClass } from './Chrome';
 
@@ -33,7 +34,7 @@ export function OfficeRows({ rows }: { rows: GuideOffice[] }) {
           <p className="font-semibold text-app-text dark:text-white">{row.title}</p>
           {row.office ? <p className="text-sm text-app-text-secondary dark:text-app-text-muted">{row.office}</p> : null}
           {row.line ? <p className="mt-1 text-sm text-app-text-secondary dark:text-app-text-muted">{row.line}</p> : null}
-          <a href={row.url} target="_blank" rel="noopener noreferrer nofollow" className={`mt-1 inline-block text-sm font-medium ${linkClass}`}>
+          <a href={row.url} target="_blank" rel="noopener noreferrer" className={`mt-1 inline-block text-sm font-medium ${linkClass}`}>
             {row.host || 'Open the office’s page'}
           </a>
           {row.from ? <p className="mt-1 text-xs text-app-text-muted">{row.from}</p> : null}
@@ -62,7 +63,7 @@ export function Questions({ questions }: { questions: GuideQuestion[] }) {
             <h3 className="font-semibold text-app-text dark:text-white">{item.q}</h3>
             <p className="mt-1 text-app-text-secondary dark:text-app-text-muted leading-relaxed">{item.a}</p>
             {item.url ? (
-              <a href={item.url} target="_blank" rel="noopener noreferrer nofollow" className={`mt-1 inline-block text-sm ${linkClass}`}>
+              <a href={item.url} target="_blank" rel="noopener noreferrer" className={`mt-1 inline-block text-sm ${linkClass}`}>
                 {hostOf(item.url) ?? 'Open the office’s page'}
               </a>
             ) : null}
@@ -291,6 +292,43 @@ export function Homes({ page }: { page: { homes?: GuideCountyPage['homes'] } }) 
         <a href={homes.url} target="_blank" rel="noopener noreferrer" className={linkClass}>{homes.source}</a>, {homes.survey}. Owners
         tell the survey what their home is worth; it is not a county value.
       </Source>
+    </Section>
+  );
+}
+
+/** Contextual internal links to matching Pantopus guides, strengthening topical connections across county and city pages. */
+export function HelpfulGuides({
+  hasRadon = false,
+  hasFlood = false,
+  hasTax = false,
+}: {
+  hasRadon?: boolean;
+  hasFlood?: boolean;
+  hasTax?: boolean;
+}) {
+  const links: { href: string; label: string }[] = [
+    { href: '/guides/how-to-read-a-property-record', label: 'How to read a property record' },
+    ...(hasTax ? [{ href: '/guides/how-to-check-your-homestead-exemption', label: 'Homestead exemption by state' }] : []),
+    ...(hasTax ? [{ href: '/guides/how-to-appeal-a-property-tax-value', label: 'How to appeal a property tax value' }] : []),
+    ...(hasTax ? [{ href: '/tax-check', label: 'Run a property tax check' }] : []),
+    ...(hasFlood ? [{ href: '/guides/how-to-find-your-flood-zone', label: 'How to find your flood zone' }] : []),
+    ...(hasRadon ? [{ href: '/guides/what-a-radon-zone-means', label: 'What a radon zone means' }] : []),
+    { href: '/guides/what-to-check-before-buying-a-house', label: 'What to check before buying a house' },
+  ];
+  return (
+    <Section id="guides" title="Plain guides for homeowners">
+      <ul className="flex flex-wrap gap-2">
+        {links.map((item) => (
+          <li key={item.href}>
+            <Link
+              href={item.href}
+              className="inline-flex rounded-full border border-app-border-subtle px-3 py-1.5 text-sm font-medium text-app-text dark:text-white hover:border-primary-300"
+            >
+              {item.label}
+            </Link>
+          </li>
+        ))}
+      </ul>
     </Section>
   );
 }

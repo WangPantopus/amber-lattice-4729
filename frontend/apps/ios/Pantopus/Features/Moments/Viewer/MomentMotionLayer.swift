@@ -18,10 +18,20 @@ private struct MomentHoldingKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct MomentMutedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
     var momentHolding: Bool {
         get { self[MomentHoldingKey.self] }
         set { self[MomentHoldingKey.self] = newValue }
+    }
+
+    /// The viewer is muted: a Live Photo's motion replays without its sound while held (I-H7).
+    var momentMuted: Bool {
+        get { self[MomentMutedKey.self] }
+        set { self[MomentMutedKey.self] = newValue }
     }
 }
 
@@ -31,6 +41,7 @@ struct MomentMotionLayer: View {
     /// The photo fills its frame (today's look) or is fitted in it (a whole picture).
     let fills: Bool
     @Environment(\.momentHolding) private var holding
+    @Environment(\.momentMuted) private var muted
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var player: AVPlayer?
     @State private var showing = false
@@ -47,7 +58,7 @@ struct MomentMotionLayer: View {
         .accessibilityHidden(true)
         .task(id: motion.url) { start() }
         .onChange(of: holding) { _, held in
-            held ? play(sound: true) : rest()
+            held ? play(sound: !muted) : rest()
         }
         // Played to its end: the photo again.
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { note in
@@ -68,6 +79,7 @@ struct MomentMotionLayer: View {
 
     private func play(sound: Bool) {
         guard let player else { return }
+        if sound { MomentsVoiceAudio.begin() }
         player.isMuted = !sound
         player.seek(to: .zero)
         player.play()

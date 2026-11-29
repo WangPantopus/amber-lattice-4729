@@ -158,7 +158,8 @@ export function StrandsImIn() {
       old ? { ...old, pages: old.pages.map((p) => ({ ...p, strands: p.strands.filter((s) => s.id !== id) })) } : old,
     );
   }
-  if (!items.length) return null;
+  // Nothing on the pages read so far, but more to read (every strand on them was taken back): the rest is still shown.
+  if (!items.length && !list.hasNextPage) return null;
   return (
     <div className="mt-2 border-t border-app pt-3">
       <p className="text-sm font-medium text-app">Strands you’re in</p>
@@ -175,6 +176,17 @@ export function StrandsImIn() {
           </li>
         ))}
       </ul>
+      {/* The rest of them: the list is read a page at a time, and only its first page was ever shown here. */}
+      {list.hasNextPage && (
+        <button
+          type="button"
+          className="mt-2 text-sm text-primary-600 font-medium hover:underline"
+          disabled={list.isFetchingNextPage}
+          onClick={() => void list.fetchNextPage()}
+        >
+          {list.isFetchingNextPage ? 'Loading…' : 'Show more'}
+        </button>
+      )}
     </div>
   );
 }

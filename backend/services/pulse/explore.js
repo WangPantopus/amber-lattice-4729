@@ -87,7 +87,10 @@ async function postCandidates(viewerId) {
     .order('created_at', { ascending: false })
     .limit(MAX_POST_CANDIDATES);
   if (error) throw new Error(`Failed to load Explore's posts: ${error.message}`);
-  const studios = new Map((data || []).map((row) => [row.post_id, row.studio]));
+  // Only a post still offered to Explore: one moved onto its author's home since, or no longer placed, keeps the key
+  // with nothing in it (postStudio.afterEdit), and its guard says so.
+  const studios = new Map((data || []).filter((row) => row.studio?.explore && !row.studio?.guard?.at_home)
+    .map((row) => [row.post_id, row.studio]));
   if (!studios.size) return [];
   const posts = await feedService.getPlaceMapPostsByIds({ userId: viewerId, ids: [...studios.keys()] });
   return posts

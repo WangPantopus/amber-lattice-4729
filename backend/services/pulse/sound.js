@@ -9,6 +9,7 @@
 
 const media = require('../moments/momentMedia');
 const penName = require('../penName');
+const { removeVideoMetadata, UnreadableVideoError } = require('../videoMetadata');
 const logger = require('../../utils/logger');
 
 const KINDS = ['voice', 'place', 'whisper'];
@@ -50,7 +51,49 @@ function parseWords(raw, durationMs) {
 // A browser's sound must be what it says it is (LEAD-3): WebM starts 1A 45 DF A3, Ogg starts "OggS".
 const MAGIC = { 'audio/webm': Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), 'audio/ogg': Buffer.from('OggS', 'latin1') };
 
-/** The sound's length: read from an MP4-family file, or the app's own measure for the web's formats. */
+// A WebM cluster's id and its Timecode element's id (Matroska): a browser's recording is a run of clusters, each
+// saying how far into the sound it starts (in milliseconds, the scale browsers write).
+const WEBM_CLUSTER = Buffer.from([0x1f, 0x43, 0xb6, 0x75]);
+
+/**
+ * How long a browser's recording runs by what the file itself says, in ms, or null when it doesn't say: the start of
+ * a WebM's last cluster, or an Ogg's last page (Opus counts 48,000 to the second). A recording runs at least that
+ * long, so a sound sent as "3 seconds" that holds minutes is caught, though the web's formats carry no total length
+ * the way an M4A does.
+ */
+function measuredMs(buffer, type) {
+  // From the first mark to the last, so a recording whose marks don't start at zero is never read as longer than it is.
+  let first = null;
+  let last = null;
+  const mark = (value) => {
+    first = first === null ? value : Math.min(first, value);
+    last = last === null ? value : Math.max(last, value);
+  };
+  if (type === 'audio/webm') {
+    for (let at = buffer.indexOf(WEBM_CLUSTER); at >= 0; at = buffer.indexOf(WEBM_CLUSTER, at + 4)) {
+      // The cluster's size (1 to 8 bytes, by its first byte's leading zeros), then its first element: Timecode (E7).
+      const sizeAt = at + 4;
+      if (sizeAt >= buffer.length) break;
+      const lead = buffer[sizeAt];
+      const width = lead === 0 ? 0 : Math.clz32(lead) - 23;
+      const code = sizeAt + width;
+      if (width < 1 || width > 8 || code + 2 > buffer.length || buffer[code] !== 0xe7) continue;
+      const bytes = buffer[code + 1] & 0x7f;
+      if (bytes < 1 || bytes > 8 || code + 2 + bytes > buffer.length) continue;
+      let value = 0;
+      for (let i = 0; i < bytes; i += 1) value = value * 256 + buffer[code + 2 + i];
+      if (Number.isSafeInteger(value)) mark(value);
+    }
+  } else if (type === 'audio/ogg') {
+    for (let at = buffer.indexOf('OggS', 0, 'latin1'); at >= 0 && at + 14 <= buffer.length; at = buffer.indexOf('OggS', at + 4, 'latin1')) {
+      const granule = buffer.readBigInt64LE(at + 6);
+      if (granule > 0n && granule < BigInt(Number.MAX_SAFE_INTEGER)) mark(Math.round(Number(granule) / 48));
+    }
+  }
+  return last === null ? null : last - first;
+}
+
+/** The sound's length: read from an MP4-family file; for the web's formats the app's own measure, or the file's if longer. */
 function lengthOf(file, type, sentMs) {
   if (MAGIC[type] && !file.buffer.subarray(0, MAGIC[type].length).equals(MAGIC[type])) {
     throw invalid('This sound is not the kind of file it says it is.');
@@ -64,7 +107,22 @@ function lengthOf(file, type, sentMs) {
   }
   const ms = Math.round(Number(sentMs));
   if (!Number.isFinite(ms) || ms <= 0) throw invalid('Send duration_ms with this sound.');
-  return ms;
+  return Math.max(ms, measuredMs(file.buffer, type) || 0);
+}
+
+/**
+ * Takes what a sound file says about where and on what it was recorded out of its bytes, in place (a phone's M4A can
+ * carry a place and the device; a WebM its title and tags), as a video's are before it is stored. The sound itself is
+ * untouched. An Ogg has only its encoder's comments and is kept as sent. A file that can't be cleaned isn't stored.
+ */
+async function withoutMetadata(file, type) {
+  if (type === 'audio/ogg') return;
+  try {
+    await removeVideoMetadata(file.buffer);
+  } catch (error) {
+    if (error instanceof UnreadableVideoError) throw invalid('This sound could not be read. Record it again.');
+    throw error;
+  }
 }
 
 /**
@@ -95,6 +153,7 @@ async function upload(id, user, file, fields) {
     throw invalid('Send the id of a whisper dot on this Moment.');
   }
   const words = kind === 'voice' ? parseWords(fields.words, durationMs) : null;
+  await withoutMetadata(file, type);
   const bucket = await media.privateBucket(m.media?.bucket);
   const key = media.keyFor(media.folderOwner(row), row.id, kind === 'whisper' ? `whisper-${dotId.replace(/[^a-z0-9]/g, '')}` : `sound-${kind}`,
     media.sha256(file.buffer), EXT[type]);
@@ -115,10 +174,13 @@ async function remove(id, user, kind) {
   const store = momentStore();
   const row = await store.ownMoment(id, user.id);
   if (!row) throw store.fail(404, 'MOMENT_NOT_FOUND', 'This Moment could not be found.');
+  // Only while it hasn't ended, as its motion is (an ended Moment is changed by nothing but Delete).
+  if (store.momentState(row) === 'ended') throw store.fail(410, 'MOMENT_ENDED', 'This Moment has ended.');
   const m = store.meta(row);
   if (!['voice', 'place'].includes(kind) || m.sound?.kind !== kind) throw store.fail(404, 'MOMENT_NOT_FOUND', 'This sound could not be found.');
   await store.updateMoment(row, { moment: { sound: null } });
-  await media.removeKeys(m.sound.bucket, [m.sound.key]).catch((error) => logger.warn('moments.sound_remove_failed', { error: error.message }));
+  // Its file goes now, unless a review holds the Moment's files (a report still open): then it waits for the reviewer.
+  await store.removeFilesUnlessHeld(row, m.sound.bucket, [m.sound.key]).catch((error) => logger.warn('moments.sound_remove_failed', { error: error.message }));
 }
 
 /** Every stored key of a Moment's sound and whispers, for signing alongside its picture. */
@@ -171,4 +233,11 @@ function checkShortVoice(file, sentMs) {
   return { type, ext: EXT[type], durationMs };
 }
 
-module.exports = { upload, remove, soundKeys, soundOf, wordsCaption, checkShortVoice, KINDS, MAX_BYTES };
+/** checkShortVoice, and the file's metadata taken out of its bytes (in place) before the caller stores it. */
+async function cleanShortVoice(file, sentMs) {
+  const facts = checkShortVoice(file, sentMs);
+  await withoutMetadata(file, facts.type);
+  return facts;
+}
+
+module.exports = { upload, remove, soundKeys, soundOf, wordsCaption, checkShortVoice, cleanShortVoice, measuredMs, KINDS, MAX_BYTES };

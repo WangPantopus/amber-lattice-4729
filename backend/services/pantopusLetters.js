@@ -22,6 +22,22 @@ function letterId(key) {
 }
 
 /**
+ * Whether the letter for `key` was made before (it is still there, or it was shredded and its marker stays): what
+ * `send` checks first. For a caller whose letter is costly to put together (a postcard copies its picture into mail
+ * storage before sending), so a repeat run doesn't make the copy again only to find the letter exists.
+ */
+async function wasMade(key) {
+  if (made.has(key)) return true;
+  const [{ data: existing, error: readError }, { data: marker, error: markerError }] = await Promise.all([
+    supabaseAdmin.from('Mail').select('id').eq('id', letterId(key)).maybeSingle(),
+    supabaseAdmin.from('MailEvent').select('id').eq('event_type', 'pantopus_letter_made').eq('metadata->>letter', key).limit(1),
+  ]);
+  if (readError || markerError) throw new Error((readError || markerError).message);
+  if (existing || marker?.length) { made.add(key); return true; }
+  return false;
+}
+
+/**
  * Store one Pantopus letter unless it is already there. `letter`: recipient fields, subject, content, summary,
  * key_facts, and optionally enclosures, drawer, privacy fields, category, `immediate` (in the box now, not special),
  * `delivered_at` (a given round instead of the next one) and `filed_folder_id` (it goes straight into that Vault
@@ -214,4 +230,4 @@ async function residencyLetter({ userId, letter, pdf }) {
   }
 }
 
-module.exports = { letterId, sendSafe, ensureWelcomeLetter, ensureHomeLetter, ensureHomeLetters, residencyLetter };
+module.exports = { letterId, wasMade, sendSafe, ensureWelcomeLetter, ensureHomeLetter, ensureHomeLetters, residencyLetter };

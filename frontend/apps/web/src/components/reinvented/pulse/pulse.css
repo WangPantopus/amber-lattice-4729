@@ -1301,32 +1301,36 @@
   touch-action: pan-y;
   padding: 4px 12px calc(var(--rp-sheet-below, 0px) + 24px);
 }
+/* Two columns: a row has the list's width unless it is a tile (a fading Moment, two to a row). */
 .rp-items {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 8px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
+.rp-items > li {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.rp-items > li.rp-tile {
+  grid-column: auto;
+}
+/* The odd tile's partner, not here yet: the tile's shape, waiting. */
+.rp-tile-wait {
+  aspect-ratio: 3 / 4;
+  align-self: start;
+  border-radius: 16px;
+  background: var(--rp-wash);
+  animation: rp-wait 1.2s ease-in-out infinite alternate;
+}
+/* The band's label where the distance band changes, at the list's left edge. */
 .rp-band {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 4px 0 12px;
+  margin: 4px 0 0;
   color: var(--rp-muted);
   font-size: 12px;
-  font-weight: 600;
-}
-.rp-band::before,
-.rp-band::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--rp-line);
-}
-.rp-band::before {
-  flex: 0 0 12px;
+  font-weight: 700;
 }
 .rp-end {
   margin: 28px 0 8px;
@@ -1406,6 +1410,16 @@
   background: var(--rp-wash);
   animation: rp-wait 1.2s ease-in-out infinite alternate;
 }
+/* The list's first page is out: tiles in the shapes the Moments will take. */
+.rp-skeleton-tiles {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 8px;
+}
+.rp-skeleton-tiles span {
+  height: auto;
+  aspect-ratio: 3 / 4;
+  border-radius: 16px;
+}
 @keyframes rp-wait {
   to {
     opacity: 0.55;
@@ -1425,22 +1439,39 @@
   font-size: 13px;
 }
 
-/* ── A Moment that fades: borderless, full width, its time left ── */
+/* ── A Moment that fades: a bare 3:4 picture with its time left, its words under it (a tile) or beside it (a row to
+   itself). No border: it fades. ── */
 .rp-moment {
-  overflow: hidden;
-  border-radius: 20px;
-  background: #0f1a24;
-  color: #fff;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--rp-ink);
+}
+.rp-moment[data-look='lead'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: start;
 }
 .rp-moment-window {
   position: relative;
   overflow: hidden;
-  max-height: 78vh;
+  aspect-ratio: 3 / 4;
+  border-radius: 16px;
+  background: var(--rp-wash);
   container-type: inline-size;
+  cursor: pointer;
+}
+/* A hairline, so a pale sky doesn't run into the sheet. */
+.rp-moment-window::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rp-ink) 9%, transparent);
+  pointer-events: none;
 }
 .rp-moment-picture {
   position: relative;
-  width: 100%;
 }
 .rp-moment-picture img {
   display: block;
@@ -1459,63 +1490,51 @@
   display: grid;
   place-items: center;
   margin: 0;
-  padding: 18%;
+  padding: 12%;
   color: #fff;
-  font-size: clamp(18px, 6cqi, 34px);
+  font-size: clamp(14px, 8cqi, 34px);
   font-weight: 700;
   line-height: 1.2;
   text-align: center;
   overflow-wrap: anywhere;
 }
-.rp-moment-who {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  display: flex;
+/* The small marks on the picture: its time left at the top right; a video's mark and "Live" at the top left. */
+.rp-moment-mark {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  max-width: calc(100% - 150px);
-  padding: 4px 12px 4px 4px;
+  gap: 5px;
+  padding: 4px 8px;
   border-radius: 999px;
-  background: #0f1a24b3;
-  backdrop-filter: blur(6px);
-}
-.rp-moment-who .mo-face {
-  --mo-paper: #0f1a24;
-  flex: none;
-  width: 28px;
-  height: 28px;
-}
-.rp-moment-who-words {
-  display: grid;
-  min-width: 0;
+  background: #0f1a2480;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
   line-height: 1.2;
 }
-.rp-moment-who-words :is(strong, span) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.rp-moment-marks {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
 }
-.rp-moment-who-words strong {
-  font-size: 13px;
-}
-.rp-moment-who-words span {
-  color: #ffffffcc;
-  font-size: 12px;
+.rp-moment-play {
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
 }
 .rp-moment-left {
   position: absolute;
-  top: 14px;
-  right: 12px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: #ffffffeb;
-  color: #17212b;
-  font-size: 12px;
-  font-weight: 700;
+  top: 8px;
+  right: 8px;
+  pointer-events: none;
+}
+/* Its last hour reads in amber. */
+.rp-moment-left.rp-soon {
+  background: #b45309;
 }
 .rp-live-dot {
   width: 8px;
@@ -1523,22 +1542,116 @@
   border-radius: 50%;
   background: var(--rp-live);
 }
-.rp-moment-foot {
+.rp-moment-mark .rp-live-dot {
+  width: 7px;
+  height: 7px;
+  background: #34d399;
+}
+/* Who, where and the words: on the sheet, never on the picture. */
+.rp-moment-words {
   display: grid;
-  gap: 10px;
-  padding: 10px 12px 12px;
+  gap: 2px;
+  min-width: 0;
+  align-content: start;
+}
+.rp-moment-words p {
+  margin: 0;
+}
+.rp-moment-by {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.25;
+}
+.rp-moment-by .mo-face {
+  --mo-paper: var(--rp-paper);
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 2px;
+  font-size: 9px;
+}
+.rp-moment-by .mo-face-inner {
+  border-width: 1.5px;
+}
+.rp-moment-by .mo-verified {
+  display: none;
+}
+.rp-moment-by strong {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+}
+.rp-moment-by span:not(.mo-face, .mo-face *) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--rp-muted);
+  font-size: 12px;
+  font-weight: 500;
 }
 .rp-moment-caption {
-  margin: 0;
-  font-size: 14px;
+  font-size: 13px;
+  font-weight: 500;
   line-height: 1.35;
   overflow-wrap: anywhere;
+}
+.rp-moment[data-look='tile'] .rp-moment-caption {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A row to itself: room for the place in full, how far, the whole caption and what others marked. */
+.rp-moment[data-look='lead'] .rp-moment-words {
+  gap: 6px;
+  padding: 4px 0 0 4px;
+}
+.rp-moment[data-look='lead'] .rp-moment-by {
+  gap: 8px;
+  font-size: 15px;
+}
+.rp-moment[data-look='lead'] .rp-moment-by .mo-face {
+  width: 36px;
+  height: 36px;
+  font-size: 13px;
+}
+.rp-moment[data-look='lead'] .rp-moment-by strong {
+  flex: 0 1 auto;
+  white-space: normal;
+}
+.rp-moment-place {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.rp-moment-away {
+  color: var(--rp-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.rp-moment[data-look='lead'] .rp-moment-caption {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 400;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  line-clamp: 5;
 }
 .rp-moment-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  margin-top: 4px;
 }
 .rp-signal-count {
   display: inline-flex;
@@ -1546,14 +1659,14 @@
   gap: 6px;
   position: relative;
   padding: 4px 10px;
-  border: 1px solid #ffffff38;
+  border: 1px solid var(--rp-line);
   border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
 }
 .rp-signal-mine {
-  border-color: #7dd3fc;
-  color: #bae6fd;
+  border-color: var(--rp-brand);
+  color: var(--rp-brand);
 }
 .rp-place-button {
   display: inline-flex;
@@ -1565,9 +1678,13 @@
   border: 0;
   border-radius: 999px;
   background: none;
-  color: #7dd3fc;
+  color: var(--rp-brand);
   font-size: 12px;
   font-weight: 600;
+}
+/* Beside a picture the way to the map starts at the words' left edge. */
+.rp-moment-actions .rp-place-button {
+  margin-left: -8px;
 }
 
 /* Small controls inside the rows keep a 44 px touch target (PHASE-6 C): the drawing is smaller than the hit area. */
@@ -2044,6 +2161,10 @@
 .rp-why span {
   color: var(--rp-muted, #64748b);
 }
+/* Under a tile the question starts at the tile's own edge. */
+.rp-tile .rp-why {
+  margin: 4px 0 0;
+}
 .rp-explore-pause {
   display: flex;
   justify-content: center;
@@ -2051,8 +2172,11 @@
 }
 
 /* A Moment its author kept ("Keep this?"): a post that stays, so it takes the bordered look and a status line. */
-.rp-kept .rp-moment {
+.rp-kept {
+  padding: 12px;
   border: 1px solid var(--rp-line);
+  border-radius: 12px;
+  background: var(--rp-paper);
 }
 .rp-status[data-tone='kept'] {
   background: #ecfdf5;
@@ -2082,8 +2206,12 @@
 /* A row in the list that is the first of a deck's steps. */
 .rp-moment-steps {
   position: absolute;
-  left: 12px;
-  bottom: 12px;
+  left: 8px;
+  bottom: 8px;
+  max-width: calc(100% - 16px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 4px 10px;
   border-radius: 999px;
   background: rgba(12, 18, 24, 0.66);

@@ -12,6 +12,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { Post } from '@pantopus/api';
 import { get } from '@pantopus/api/client';
 import { usePulseReinvented } from '../usePulseReinvented';
+import { useServerBehind } from '../serverBehind';
 import { studioPostPicture } from './StudioPostPicture';
 
 interface Layers {
@@ -25,7 +26,9 @@ export function usePostPagePicture(post: Post | null | undefined, shown: readonl
   const index = shown.length === 1 ? shown[0] : -1;
   const picture = !!post && index >= 0 && !String(post.media_types?.[index] || 'image').startsWith('video');
   // The switch is read only for a post that could have layers (LEAD-3 09:44).
-  const on = usePulseReinvented(picture).data?.enabled === true;
+  // And not while the server is older than this website: the layers' route isn't there.
+  const behind = useServerBehind();
+  const on = usePulseReinvented(picture).data?.enabled === true && !behind;
   const layers = useQuery({
     queryKey: ['reinvented', 'post-layers', post?.id ?? null],
     enabled: on && picture,

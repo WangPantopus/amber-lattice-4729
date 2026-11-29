@@ -33,6 +33,7 @@ import { takeMomentDraft } from '@/lib/aiDraftHandoff';
 import GuidanceScreen from '@/components/guidance/GuidanceScreen';
 import { useMomentsAccess } from './useMomentsAccess';
 import { usePulseReinvented } from '@/components/reinvented/usePulseReinvented';
+import { useServerBehind } from '@/components/reinvented/serverBehind';
 import { studioViewer } from '@/components/reinvented/viewer/studioViewer';
 import GuessSpots from '@/components/reinvented/guess/GuessSpots';
 import type { MapTarget } from './MomentsMap';
@@ -211,7 +212,10 @@ function Board({ account }: { account: string }) {
     [note, setNote] = useState('');
   // "Pulse, reinvented" (one server switch): read as Moments opens, so the composer knows it the moment + is tapped,
   // and the viewer draws stamps and signals while it is on.
-  const reinvented = usePulseReinvented().data?.enabled === true;
+  // Not while the server is older than this website (its new routes answer 404): today's Moments then, as every other
+  // screen falls back. Read by the switch alone, the viewer and the composer went on calling routes that aren't there.
+  const serverBehind = useServerBehind();
+  const reinvented = usePulseReinvented().data?.enabled === true && !serverBehind;
   // A Moment Pantopus AI wrote, on its way from the assistant's chat ("Open in Moments"): the composer opens with
   // it, once, as Moments opens. Where it is pinned, the 18+ confirmation and Post stay the composer's.
   const [aiDraft, setAiDraft] = useState<MomentChatDraft | null>(null);

@@ -14,25 +14,41 @@ function fail(status, code, message) {
   return Object.assign(new Error(message), { status, code });
 }
 
+// One answer for every post that may not travel, whatever the reason: saying which reason would tell a reader that a
+// post was written under a made-up name, or made at its author's home.
+const cantTravel = () => fail(400, 'PASS_INVALID', "This post can't be passed on.");
+const notThere = () => fail(404, 'PASS_NOT_FOUND', "This post can't be passed on.");
+
+// A post for a household, for connections or followers only, or private stays with the people it was written for.
+function staysWithItsReaders(post) {
+  return post.audience === 'household' || post.audience === 'connections' || post.audience === 'followers'
+    || ['private', 'connections', 'followers'].includes(post.visibility);
+}
+
 /**
- * The checks a pass passes before it is posted (the quote itself is checked by today's route): a post someone else
- * wrote, under their own name and as a person, not at their home, passed once per person. Answers the original's id.
+ * The checks a pass passes before it is posted (the quote itself is checked by today's route): a post this person may
+ * read, that someone else wrote, under their own name and as a person, for more than their own circle, not at their
+ * home, passed once per person. Answers the original's id. A post this person may not read answers exactly as one that
+ * doesn't exist, before anything about it is looked at.
  */
 async function check(userId, quotedPostId) {
   if (!UUID.test(String(quotedPostId || ''))) throw fail(400, 'PASS_INVALID', 'Pass on a post: send it as quotedPostId.');
+  // eslint-disable-next-line global-require
+  const { canReadPost, POST_READ_SELECT } = require('./readAccess');
   const { data: original, error } = await supabaseAdmin.from('Post')
-    .select('id, user_id, is_story, identity_context_type, identity_context_id, latitude, longitude, archived_at')
-    .eq('id', quotedPostId).maybeSingle();
+    .select(POST_READ_SELECT).eq('id', quotedPostId).maybeSingle();
   if (error) throw new Error(`Failed to load the post: ${error.message}`);
-  if (!original || original.archived_at || original.is_story) throw fail(404, 'PASS_NOT_FOUND', "This post can't be passed on.");
+  if (!original || original.archived_at || original.is_story || original.moderation_state !== 'live') throw notThere();
   if (String(original.user_id) === String(userId)) throw fail(400, 'PASS_OWN', "You can't pass on your own post.");
-  if (penName.isPenNameRow(original) || ['business', 'persona'].includes(original.identity_context_type)) {
-    throw fail(400, 'PASS_INVALID', 'Only a person\'s own post can be passed on.');
+  if (!(await canReadPost(original, userId).catch(() => false))) throw notThere();
+  if (penName.isPenNameRow(original) || ['business', 'persona'].includes(original.identity_context_type)
+    || staysWithItsReaders(original)) {
+    throw cantTravel();
   }
   if (original.latitude != null && original.longitude != null) {
     // eslint-disable-next-line global-require
     const atHome = await require('../moments/momentPlace').isAtHome(original.user_id, original.latitude, original.longitude, { onFailure: true });
-    if (atHome) throw fail(400, 'PASS_INVALID', "A post made at someone's home stays with them.");
+    if (atHome) throw cantTravel();
   }
   const { data: mine, error: mineError } = await supabaseAdmin.from('PostStudio')
     .select('post_id, post:Post!inner(user_id, archived_at)').eq('studio->passed_on->>from', original.id)

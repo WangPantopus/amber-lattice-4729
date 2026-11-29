@@ -114,6 +114,20 @@ final class MomentsSoundRecorder {
         return await finish()
     }
 
+    /// Lets go of a recording in progress without keeping it: the microphone and the sound session go back, and the
+    /// half-made file is deleted. For a sheet that closes mid-recording (a swipe down), which used to leave the
+    /// microphone on, the session set for recording and the file behind.
+    func cancel() {
+        ticker?.cancel()
+        ticker = nil
+        guard let recorder else { return }
+        recorder.stop()
+        self.recorder = nil
+        restoreSession()
+        try? FileManager.default.removeItem(at: recorder.url)
+        state = .idle
+    }
+
     private func finish() async -> MomentsStudioRecording? {
         ticker?.cancel()
         ticker = nil
@@ -149,6 +163,9 @@ final class MomentsSoundRecorder {
         return time.seconds
     }
 
+    /// The longest the phone is given to hear a voice's words (a minute of sound at most).
+    private static let hearingLimit: TimeInterval = 30
+
     /// The words said, with their times, by the phone's own speech recognition on the device; nil where it can't.
     static func words(of file: URL) async -> [MomentSoundWord]? {
         let allowed = await withCheckedContinuation { continuation in
@@ -162,7 +179,16 @@ final class MomentsSoundRecorder {
         request.shouldReportPartialResults = false
         return await withCheckedContinuation { continuation in
             let once = MomentsAnswerOnce()
-            _ = recognizer.recognitionTask(with: request) { result, error in
+            // Recognition that ends without a last result or an error (it happens) would leave this waiting for good,
+            // with the sheet on "Hearing…": after `hearingLimit` it answers with no words, which the person can type.
+            let hearing = MomentsHearingTask()
+            DispatchQueue.global().asyncAfter(deadline: .now() + hearingLimit) {
+                guard once.claim() else { return }
+                // Out of time: the recognition itself is stopped too, not only no longer waited for.
+                hearing.cancel()
+                continuation.resume(returning: nil)
+            }
+            hearing.task = recognizer.recognitionTask(with: request) { result, error in
                 if let result, result.isFinal {
                     let words = result.bestTranscription.segments.prefix(200).map { segment in
                         MomentSoundWord(
@@ -223,5 +249,20 @@ private final class MomentsAnswerOnce: @unchecked Sendable {
         guard !answered else { return false }
         answered = true
         return true
+    }
+}
+
+/// Holds a speech recognition in progress so the time limit can stop it.
+private final class MomentsHearingTask: @unchecked Sendable {
+    private let lock = NSLock()
+    private var held: SFSpeechRecognitionTask?
+
+    var task: SFSpeechRecognitionTask? {
+        get { lock.withLock { held } }
+        set { lock.withLock { held = newValue } }
+    }
+
+    func cancel() {
+        task?.cancel()
     }
 }

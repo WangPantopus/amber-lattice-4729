@@ -86,6 +86,32 @@ enum SealEndpoints {
     }
 }
 
+/// `POST /api/reinvented/seals/:id/open`: the relic whole, and the proof of its opening (`RelicOpenProof`).
+private struct RelicOpenedAnswer: Decodable {
+    struct Open: Decodable {
+        let token: String
+        let expiresAt: String
+
+        private enum CodingKeys: String, CodingKey {
+            case token
+            case expiresAt = "expires_at"
+        }
+    }
+
+    let moment: MomentDTO
+    let open: Open?
+
+    private enum CodingKeys: String, CodingKey {
+        case moment, open
+    }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        moment = try c.decode(MomentDTO.self, forKey: .moment)
+        open = try? c.decodeIfPresent(Open.self, forKey: .open)
+    }
+}
+
 @Observable
 @MainActor
 final class RelicsNearModel {
@@ -121,11 +147,15 @@ final class RelicsNearModel {
             return
         }
         do {
-            let answer: MomentEnvelope = try await MomentsAPI.send(SealEndpoints.open(
+            let answer: RelicOpenedAnswer = try await MomentsAPI.send(SealEndpoints.open(
                 relic.id,
                 latitude: fix.latitude,
                 longitude: fix.longitude
             ))
+            // The proof of the opening goes with this reader's next requests (the founder: "Let them interact"): the
+            // relic's poll, its replies and its pins take their answers while it lasts. A server that gives none
+            // leaves the relic to be looked at, as before.
+            if let open = answer.open { RelicOpenProof.keep(token: open.token, expiresAt: open.expiresAt) }
             opened = answer.moment
         } catch let failure as MomentsFailure {
             problem = failure.message.contains("Stand where") ? failure.message : "It couldn't open. Try again."

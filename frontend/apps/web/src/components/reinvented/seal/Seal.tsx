@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import { Lock } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
-import { post } from '@pantopus/api/client';
+import { post, setRelicOpen } from '@pantopus/api/client';
 import type { Moment } from '@pantopus/api/endpoints/moments';
 import { useMe } from '@/lib/me';
 import { isSwitchedOff, useRereadSwitch } from '../switchOff';
@@ -23,6 +23,27 @@ export interface SealInfo {
 export function sealOf(m: Moment | null | undefined): SealInfo | null {
   const s = (m as (Moment & { seal?: SealInfo | null }) | null | undefined)?.seal;
   return s && typeof s.opens === 'string' ? s : null;
+}
+
+// The place relics this reader opened where they stand, whole, until their opening runs out. The server keeps no
+// trace of the opening (§8g): it answers a proof of it, good for about half an hour, which the API client sends back
+// (`setRelicOpen`), and while it lasts the server answers that relic whole and lets its reader use what it holds.
+// The proof is for the relic opened last; one opened before it (or a server that gave no proof) is kept here as it
+// was answered, so it doesn't close in front of the reader when the viewer reads it again (every 30 seconds, and when
+// the window comes back). Only a few are ever held; the oldest goes first.
+const opened = new Map<string, { whole: Moment; until: number }>();
+const OPEN_MS = 30 * 60 * 1000;
+
+/** The Moment as the viewer shows it: one this reader opened stays whole while a later read still says sealed. */
+export function shownUnsealed(m: Moment): Moment {
+  const kept = opened.get(m.id);
+  if (!kept) return m;
+  if (kept.until <= Date.now()) {
+    opened.delete(m.id);
+    return m;
+  }
+  const seal = sealOf(m);
+  return seal && !seal.open ? kept.whole : m;
 }
 
 /** Over a sealed Moment in the viewer: its cover for a reader, a small mark for its author. */
@@ -49,11 +70,17 @@ export function SealCover({ moment }: { moment: Moment }) {
           ? navigator.geolocation.getCurrentPosition(resolve, () => reject(new Error('Allow your location to open it where it was left.')), { timeout: 8000 })
           : reject(new Error('This browser can’t tell where you are.')),
       );
-      const { moment: whole } = await post<{ moment: Moment }>(`/api/reinvented/seals/${encodeURIComponent(moment.id)}/open`, {
+      const { moment: whole, open } = await post<{ moment: Moment; open?: { token: string; expires_at: string } | null }>(`/api/reinvented/seals/${encodeURIComponent(moment.id)}/open`, {
         latitude: fix.coords.latitude,
         longitude: fix.coords.longitude,
       });
       // Whole for this reader while they're here; nothing is recorded.
+      // The proof of the opening goes with this reader's next requests: the relic's poll, its replies and its pins
+      // take their answers while it lasts.
+      setRelicOpen(open);
+      const until = open ? Date.parse(open.expires_at) : NaN;
+      opened.set(moment.id, { whole, until: Number.isFinite(until) ? until : Date.now() + OPEN_MS });
+      if (opened.size > 20) opened.delete(opened.keys().next().value as string);
       client.setQueryData<{ moment: Moment }>(['moments', 'watch', account, moment.id], (old) => (old ? { ...old, moment: whole } : { moment: whole }));
     } catch (e) {
       if (isSwitchedOff(e)) void reread();

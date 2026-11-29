@@ -55,10 +55,23 @@ export function RecordButton({
       }
     }
   }
+  const stopHearing = () => {
+    try {
+      heard.current?.stop();
+    } catch {
+      // Already stopped.
+    }
+    heard.current = null;
+  };
+  // Listening for words stops whenever the recording does, however it ended: Stop, the kind's length running out (a
+  // voice stops itself at 60 s), a failure to start, or this panel leaving the page.
+  useEffect(() => {
+    if (rec.state === 'idle') stopHearing();
+  }, [rec.state]);
+  useEffect(() => stopHearing, []);
   function end() {
     rec.stop();
-    heard.current?.stop();
-    heard.current = null;
+    stopHearing();
   }
   if (!canRecord()) return <p className="st-hint">This browser can’t record sound.</p>;
   return (
@@ -76,7 +89,17 @@ export function RecordButton({
         <>
           <audio src={value.url} controls preload="auto" aria-label="Hear it back" />
           {value.cleaned && <small className="sd-cleaned">Wind cleaned</small>}
-          <button type="button" className="st-chip" aria-label="Take the sound off" onClick={() => onChange(null)}>
+          <button
+            type="button"
+            className="st-chip"
+            aria-label="Take the sound off"
+            onClick={() => {
+              // Taken off: its local link is let go with it.
+              URL.revokeObjectURL(value.url);
+              rec.clear();
+              onChange(null);
+            }}
+          >
             <Trash2 aria-hidden="true" />
           </button>
         </>

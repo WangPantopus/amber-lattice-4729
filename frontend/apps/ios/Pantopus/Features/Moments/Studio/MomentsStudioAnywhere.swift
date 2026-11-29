@@ -101,8 +101,10 @@ extension MomentsComposerModel {
     /// its 68-pt reply bar), so the picture goes onto its canvas first. Set only here, while the Studio is open.
     func studioOpensText() {
         guard studioWholeOffered else { return }
+        let wasTaken = studioShownPlacement == nil
         studioWholeOntoCanvas()
         guard studioShownPlacement != nil else { return }
+        if wasTaken { marking.studio?.canvasForText = true }
         let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
         let screen = window?.bounds.size ?? CGSize(width: 402, height: 874)
         let frame = CGSize(width: screen.width, height: max(screen.height - 68, 200))
@@ -116,6 +118,14 @@ extension MomentsComposerModel {
     /// editor closed: each label outside today's safe box is brought back into it once, and drawn in again.
     func studioTextClosed(goingBack: Bool) {
         marking.labelBounds = nil
+        // Text was opened and closed with nothing written (Cancel, or Done on no words): the picture goes back whole as
+        // taken, as it was before Text put it on its canvas. Left on the canvas it counted as changed, and a Live
+        // Photo lost its motion for a tool that did nothing (I-H13). Reset itself keeps the canvas where something
+        // else now lies off the picture.
+        if marking.studio?.canvasForText == true {
+            marking.studio?.canvasForText = false
+            if !goingBack, !marking.isOpen, marking.marks.labels.isEmpty { studioWholeReset() }
+        }
         guard goingBack, !marking.isOpen else { return }
         var marks = marking.marks
         let held = marks.labels.map { marking.clamped($0) }

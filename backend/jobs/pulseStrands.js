@@ -6,11 +6,16 @@
  */
 
 const logger = require('../utils/logger');
+const { withJobLock } = require('./jobLock');
 const strands = require('../services/pulse/strands');
 
 async function pulseStrands() {
-  const made = await strands.findNew();
-  if (made) logger.info('[pulseStrands] done', { made });
+  // With the switch off for everyone it does nothing at all: no query but the cached flag row's, the lock's included.
+  if (!(await strands.onForAnyone())) return;
+  await withJobLock('pulseStrands', 9 * 60, async () => {
+    const made = await strands.findNew();
+    if (made) logger.info('[pulseStrands] done', { made });
+  });
 }
 
 module.exports = pulseStrands;
