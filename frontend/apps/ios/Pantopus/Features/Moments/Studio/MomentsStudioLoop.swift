@@ -256,12 +256,12 @@ extension View {
     /// The Studio's Loop sheet over the stage, dark like its other sheets.
     func studioLoopSheet(model: MomentsComposerModel, isPresented: Binding<Bool>) -> some View {
         // Closed with no loop on a Live Photo's motion: back to the photo (`MomentsStudioLiveLoop`).
-        sheet(isPresented: isPresented, onDismiss: { model.studioBackToLiveStill() }) {
+        sheet(isPresented: isPresented, onDismiss: { model.studioBackToLiveStill() }, content: {
             MomentsStudioLoopSheet(model: model) { isPresented.wrappedValue = false }
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
                 .environment(\.colorScheme, .dark)
-        }
+        })
     }
 }
