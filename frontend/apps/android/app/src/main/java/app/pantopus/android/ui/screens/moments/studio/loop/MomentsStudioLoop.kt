@@ -327,7 +327,8 @@ private fun StudioLoopSheet(
     ModalBottomSheet(
         onDismissRequest = onDone,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = PantopusColors.studioBar,
+        // Opaque (as the kind sheet, #5329): the Studio's caption and bar never show through the sheet.
+        containerColor = PantopusColors.studioBar.copy(alpha = 1f),
     ) {
         Column(
             modifier =
