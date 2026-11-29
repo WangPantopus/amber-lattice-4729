@@ -233,6 +233,7 @@ extension MomentsComposerModel {
         preparation?.cancel()
         discardPrepared()
         MomentsDraftFiles.drop(draft?.video)
+        dropStudioFiles()
     }
 }
 

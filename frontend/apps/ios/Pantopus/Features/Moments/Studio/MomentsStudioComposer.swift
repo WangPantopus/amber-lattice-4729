@@ -60,6 +60,7 @@ struct MomentsComposerChoice: View {
                 request.model.drawInStudioCutouts()
                 // Nor today's post kinds: a picked kind's words go back to the caption.
                 request.model.clearStudioKind()
+                request.model.dropStudioFiles()
                 request.model.marking.studio = nil
                 // Nor text anywhere (PHASE-6 F2): today's bounds, and a label outside them brought back in once.
                 labelsOwed = request.model.marking.isOpen

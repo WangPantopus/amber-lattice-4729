@@ -90,7 +90,16 @@ struct MomentPinsMoreRow: View {
             recorder.cancel()
             player?.pause()
             player = nil
+            // A take that was never dropped goes with the row (I-H4); a drop under way has read it already.
+            forget()
         }
+    }
+
+    /// Lets the take go, with its file.
+    private func forget() {
+        player?.pause()
+        if let recording { try? FileManager.default.removeItem(at: recording.file) }
+        recording = nil
     }
 
     // MARK: A voice bubble
@@ -112,13 +121,19 @@ struct MomentPinsMoreRow: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("moments.pins.voice.hear")
-                Button { Task { await store.dropVoice(recording, on: moment.id) } } label: {
+                Button {
+                    Task {
+                        await store.dropVoice(recording, on: moment.id)
+                        // Dropped, the card closed: its file has gone up. Refused, it stays to be dropped again.
+                        if store.note == nil { forget() }
+                    }
+                } label: {
                     label(icon: .mic, store.busy ? "Dropping…" : "Drop this voice", strong: true)
                 }
                 .buttonStyle(.plain)
                 .disabled(store.busy)
                 .accessibilityIdentifier("moments.pins.voice.drop")
-                Button("Again") { self.recording = nil }
+                Button("Again") { forget() }
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.Color.primaryTint)
                     .accessibilityIdentifier("moments.pins.voice.again")
