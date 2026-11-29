@@ -287,18 +287,6 @@ internal object MomentBlurFinder {
         blur: Boolean = true,
     ): MomentBlurSpot = MomentBlurSpot(UUID.randomUUID().toString(), kind, box, blur)
 
-    /** [box] grown by [share] of its size on each side, kept on the photo. */
-    private fun padded(
-        box: MomentBlurBox,
-        share: Float,
-    ): MomentBlurBox {
-        val left = max(0f, box.left - box.width * share)
-        val top = max(0f, box.top - box.height * share)
-        val right = min(1f, box.right + box.width * share)
-        val bottom = min(1f, box.bottom + box.height * share)
-        return MomentBlurBox(left, top, max(0f, right - left), max(0f, bottom - top))
-    }
-
     private fun scaled(picture: Bitmap): Bitmap {
         val scale = min(1f, LONGEST.toFloat() / max(picture.width, picture.height).coerceAtLeast(1))
         if (scale >= 1f) return picture
@@ -309,6 +297,18 @@ internal object MomentBlurFinder {
             true,
         )
     }
+}
+
+/** [box] grown by [share] of its size on each side, kept on the photo. */
+private fun padded(
+    box: MomentBlurBox,
+    share: Float,
+): MomentBlurBox {
+    val left = max(0f, box.left - box.width * share)
+    val top = max(0f, box.top - box.height * share)
+    val right = min(1f, box.right + box.width * share)
+    val bottom = min(1f, box.bottom + box.height * share)
+    return MomentBlurBox(left, top, max(0f, right - left), max(0f, bottom - top))
 }
 
 /** Blurring the chosen boxes into a picture, hard enough that nothing under them can be read or brought back. */
