@@ -177,9 +177,12 @@ final class ReinventedPulseFilterStore {
     }()
 }
 
-/// The Filters sheet from the bottom: What, When, From, State; Clear and Done.
+/// The Filters sheet from the bottom: What, When, From, State; Clear and Done. Side by side (PHASE-6 §8 N) the same
+/// groups sit in a card over the map with a bar of their own (`inCard`): a navigation bar there would join the Pulse
+/// tab's own, and Clear and Done would not show.
 struct ReinventedPulseFiltersSheet: View {
     let map: ReinventedMapModel
+    var inCard = false
     let onDone: () -> Void
     private let store = ReinventedPulseFilterStore.shared
     @State private var picked = ReinventedPulseFilters.none
@@ -187,77 +190,29 @@ struct ReinventedPulseFiltersSheet: View {
     @State private var whatOrder = ReinventedPulseFilters.kinds
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s5) {
-                    group("What") {
-                        // Most used first (the order is taken when the card opens, so nothing moves under the finger).
-                        chips(
-                            "what",
-                            whatOrder,
-                            title: ReinventedPulseFilterStore.kindTitle,
-                            on: picked.kinds.contains
-                        ) { kind in
-                            if !picked.kinds.contains(kind) { store.tapped(kind: kind) }
-                            picked.kinds = flip(picked.kinds, kind)
-                        }
-                    }
-                    group("When") {
-                        chips(
-                            "when",
-                            ReinventedPulseFilterStore.whens.map(\.time),
-                            title: whenTitle,
-                            on: { $0 == time },
-                            tap: { time = $0 }
-                        )
-                    }
-                    group("From") {
-                        chips(
-                            "from",
-                            ["everyone", "connections"],
-                            title: { $0 == "everyone" ? "Everyone" : "Connections only" },
-                            on: { $0 == picked.from },
-                            tap: { picked.from = $0 }
-                        )
-                    }
-                    group("State") {
-                        toggle("Unanswered Asks", on: picked.state.contains("unanswered"), id: "unanswered") {
-                            picked.state = flip(picked.state, "unanswered")
-                        }
-                        toggle("Plans with room", on: picked.state.contains("room"), id: "room") {
-                            picked.state = flip(picked.state, "room")
-                        }
-                        toggle(
-                            store.since == nil ? "New since your last visit (after your next visit)" : "New since your last visit",
-                            on: picked.fresh,
-                            id: "fresh"
-                        ) { picked.fresh.toggle() }
-                            .disabled(store.since == nil)
-                    }
-                    Text("Heads-ups always show, whatever is filtered.")
-                        .pulseFont(sized: 12)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
+        Group {
+            if inCard {
+                VStack(spacing: Spacing.s0) {
+                    cardBar
+                    Divider()
+                    groups
                 }
-                .padding(Spacing.s4)
-            }
-            .navigationTitle("Filters")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Clear") {
-                        picked = .none
-                        time = "live"
-                    }
-                    .accessibilityIdentifier("reinventedPulse.filters.clear")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") {
-                        store.set(picked)
-                        map.pick(time: time)
-                        onDone()
-                    }
-                    .fontWeight(.semibold)
-                    .accessibilityIdentifier("reinventedPulse.filters.done")
+            } else {
+                NavigationStack {
+                    groups
+                        .navigationTitle("Filters")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) {
+                                Button("Clear", action: clear)
+                                    .accessibilityIdentifier("reinventedPulse.filters.clear")
+                            }
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("Done", action: done)
+                                    .fontWeight(.semibold)
+                                    .accessibilityIdentifier("reinventedPulse.filters.done")
+                            }
+                        }
                 }
             }
         }
@@ -270,6 +225,93 @@ struct ReinventedPulseFiltersSheet: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .accessibilityIdentifier("reinventedPulse.filters")
+    }
+
+    private func clear() {
+        picked = .none
+        time = "live"
+    }
+
+    private func done() {
+        store.set(picked)
+        map.pick(time: time)
+        onDone()
+    }
+
+    /// The card's own bar: Clear, the title, Done.
+    private var cardBar: some View {
+        HStack {
+            Button("Clear", action: clear)
+                .frame(minWidth: 44, minHeight: 44)
+                .accessibilityIdentifier("reinventedPulse.filters.clear")
+            Spacer(minLength: Spacing.s2)
+            Text("Filters")
+                .pulseFont(sized: 15, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: Spacing.s2)
+            Button("Done", action: done)
+                .fontWeight(.semibold)
+                .frame(minWidth: 44, minHeight: 44)
+                .accessibilityIdentifier("reinventedPulse.filters.done")
+        }
+        .padding(.horizontal, Spacing.s4)
+    }
+
+    /// What, When, From and State, in their own scroll.
+    private var groups: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s5) {
+                group("What") {
+                    // Most used first (the order is taken when the card opens, so nothing moves under the finger).
+                    chips(
+                        "what",
+                        whatOrder,
+                        title: ReinventedPulseFilterStore.kindTitle,
+                        on: picked.kinds.contains
+                    ) { kind in
+                        if !picked.kinds.contains(kind) { store.tapped(kind: kind) }
+                        picked.kinds = flip(picked.kinds, kind)
+                    }
+                }
+                group("When") {
+                    chips(
+                        "when",
+                        ReinventedPulseFilterStore.whens.map(\.time),
+                        title: whenTitle,
+                        on: { $0 == time },
+                        tap: { time = $0 }
+                    )
+                }
+                group("From") {
+                    chips(
+                        "from",
+                        ["everyone", "connections"],
+                        title: { $0 == "everyone" ? "Everyone" : "Connections only" },
+                        on: { $0 == picked.from },
+                        tap: { picked.from = $0 }
+                    )
+                }
+                group("State") {
+                    toggle("Unanswered Asks", on: picked.state.contains("unanswered"), id: "unanswered") {
+                        picked.state = flip(picked.state, "unanswered")
+                    }
+                    toggle("Plans with room", on: picked.state.contains("room"), id: "room") {
+                        picked.state = flip(picked.state, "room")
+                    }
+                    toggle(
+                        store.since == nil ? "New since your last visit (after your next visit)" : "New since your last visit",
+                        on: picked.fresh,
+                        id: "fresh"
+                    ) { picked.fresh.toggle() }
+                        .disabled(store.since == nil)
+                }
+                Text("Heads-ups always show, whatever is filtered.")
+                    .pulseFont(sized: 12)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            .padding(Spacing.s4)
+        }
     }
 
     private func whenTitle(_ time: String) -> String {
