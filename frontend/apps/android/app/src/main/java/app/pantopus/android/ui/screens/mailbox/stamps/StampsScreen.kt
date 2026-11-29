@@ -239,7 +239,7 @@ private fun StampsRealWalletBody(
             total = balance.available + used,
             used = used,
             purchasedLabel = "the season began",
-            validityLabel = StampBookWords.validity(thanks),
+            validityLabel = StampBookWords.validity(thanks, cards?.closesOn),
         )
     Column(modifier = Modifier.fillMaxSize().testTag("stampsWallet")) {
         Column(
