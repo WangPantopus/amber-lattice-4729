@@ -4,31 +4,34 @@
 //
 //  "Pulse, reinvented" phase 6 (PHASE-6 §8 O; LEAD-11's decision of 00:03 on the founder's "view the post, comment,
 //  react, repost, send"): a post in the window over the map offers the two actions the list's card has, in a row the
-//  window draws under today's post screen (which is unedited): ↻ Repost, opening the same Repost chooser today's post
-//  screen opens from its ⋯ menu (its own model presents it, and "Repost with your words" opens the composer), and
-//  "Pass it on", the list card's own sheet. Repost shows where today's menu offers it; "Pass it on" where the card
-//  shows it. Only drawn while `pulse_reinvented` is on: the screen that draws it is the new Pulse's.
+//  window draws under today's post screen (which is unedited), calling what the card calls: ↻ Repost, opening the
+//  card's Repost chooser (repost or undo, and "Repost with your words", which opens the composer with the post quoted),
+//  and "Pass it on", the card's own sheet. Each shows where the card shows it: Repost for a post the list holds,
+//  "Pass it on" where its travel lets it be passed. Only drawn while `pulse_reinvented` is on: the screen that draws it
+//  is the new Pulse's.
 //
 
 import SwiftUI
 
 /// Repost and "Pass it on" under a post in the window.
 struct ReinventedPostWindowActions: View {
-    let detail: PulsePostDetailViewModel
+    let postId: String
+    /// The list's cards: their Repost chooser, repost and quote.
+    @Bindable var cards: ProfilePostCardsModel
     /// The post's travel in the list (CONTRACT 11e), when the list holds it: "Pass it on" needs it.
     let travel: ReinventedTravelDTO?
     let viewer: String?
 
     var body: some View {
-        let reposts = detail.conversation == nil && detail.canSharePost
+        let card = cards.cards.first { $0.id == postId }
         let passes = travel?.mayPass(viewer: viewer) == true
-        if case .loaded = detail.state, reposts || passes {
+        if card != nil || passes {
             HStack(spacing: Spacing.s2) {
-                if reposts {
-                    repost
+                if let card {
+                    repost(reposted: card.isReposted)
                 }
                 if let travel, passes {
-                    ReinventedPassItOn(postId: detail.postId, travel: travel, viewer: viewer)
+                    ReinventedPassItOn(postId: postId, travel: travel, viewer: viewer)
                 }
                 Spacer(minLength: 0)
             }
@@ -38,16 +41,24 @@ struct ReinventedPostWindowActions: View {
             .overlay(alignment: .top) {
                 Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
             }
+            .fullScreenCover(item: $cards.quoteDraft) { quote in
+                PulseComposeFlowView(
+                    quoting: quote,
+                    onCancel: { cards.quoteDraft = nil },
+                    onPosted: { _ in cards.quoteDraft = nil }
+                )
+                .readableColumn()
+            }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("reinventedPulse.window.actions")
         }
     }
 
-    /// ↻ Repost (Undo repost once reposted): today's post screen's chooser, from the window.
-    private var repost: some View {
-        Button { detail.openRepostChooser() } label: {
+    /// ↻ Repost (Undo repost once reposted): the card's own chooser, from the window.
+    private func repost(reposted: Bool) -> some View {
+        Button { cards.openRepostChooser(postId: postId) } label: {
             Label {
-                Text(detail.isReposted ? "Undo repost" : "Repost")
+                Text(reposted ? "Undo repost" : "Repost")
             } icon: {
                 Icon(.arrowsRepeat, size: 15, strokeWidth: 2.2, color: Theme.Color.primaryTint)
             }
@@ -58,6 +69,14 @@ struct ReinventedPostWindowActions: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pulseRepostChooser(
+            Binding(
+                get: { cards.repostChooser?.id == postId ? cards.repostChooser : nil },
+                set: { shown in if shown == nil, cards.repostChooser?.id == postId { cards.repostChooser = nil } }
+            ),
+            onToggle: { id in Task { await cards.toggleRepost(postId: id) } },
+            onQuote: { id in cards.beginQuote(postId: id) }
+        )
         .accessibilityIdentifier("reinventedPulse.window.repost")
     }
 }

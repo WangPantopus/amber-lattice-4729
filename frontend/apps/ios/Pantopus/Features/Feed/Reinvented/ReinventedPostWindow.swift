@@ -273,7 +273,8 @@ struct ReinventedPostWindowHost: View {
                             .id(post)
                             // A ringed face in it plays its Moments here, not over the whole screen.
                             .reinventedPostWindowRings(model)
-                            ReinventedPostWindowActions(detail: detail, travel: pulse.travel(of: post), viewer: pulse.viewer)
+                            let travel = pulse.travel(of: post)
+                            ReinventedPostWindowActions(postId: post, cards: pulse.cards, travel: travel, viewer: pulse.viewer)
                         }
                     }
                 } else if let board = model.board {
