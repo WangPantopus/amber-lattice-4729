@@ -178,8 +178,13 @@ function bandIndexOf(meters, bands) {
 
 function boxAround(latitude, longitude, meters) {
   const latDelta = meters / 111000;
-  const lngDelta = meters / (111000 * Math.cos(latitude * Math.PI / 180));
-  return { south: latitude - latDelta, north: latitude + latDelta, west: longitude - lngDelta, east: longitude + lngDelta };
+  // Near a pole the cosine goes to nothing (and the division to infinity, a box no read accepts): held to a fifth, and
+  // the box to the map's own edges.
+  const lngDelta = Math.min(180, meters / (111000 * Math.max(0.2, Math.cos(latitude * Math.PI / 180))));
+  return {
+    south: Math.max(-90, latitude - latDelta), north: Math.min(90, latitude + latDelta),
+    west: Math.max(-180, longitude - lngDelta), east: Math.min(180, longitude + lngDelta),
+  };
 }
 
 // ─── One part of the list ──────────────────────────────────────────────────

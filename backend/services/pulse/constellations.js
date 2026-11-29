@@ -88,7 +88,8 @@ async function constellationsFor(user, body) {
       .not('studio->cards', 'is', null), here, 'post.').limit(READ), "posts' field cards"),
     rows(inBox(supabaseAdmin.from('Post').select('id').eq('post_type', 'ask_local').eq('state', 'solved').is('archived_at', null)
       .not('is_story', 'is', true), here).order('created_at', { ascending: false }).limit(READ), 'solved Asks'),
-    eyesOn.openAsks({ box: here }).catch((error) => {
+    // Within the same reach as everything else here (Eyes on's own "near you" read is a few blocks).
+    eyesOn.openAsks({ box: here, pad: PAD_DEG }).catch((error) => {
       logger.warn('reinvented.constellations_eyes_failed', { error: error.message });
       return [];
     }),
@@ -142,7 +143,8 @@ async function constellationsFor(user, body) {
       const p = postById.get(r.id);
       return { id: p.id, question: String(p.content || '').slice(0, 280), answers: Number(p.comment_count) || 0, at: p.created_at, latitude: p.latitude, longitude: p.longitude };
     }),
-    ...answeredEyes.filter((r) => postById.has(r.post_id)).map((r) => {
+    // An Eyes-on Ask that was also marked solved is listed once, as the solved Ask above.
+    ...answeredEyes.filter((r) => postById.has(r.post_id) && !solved.some((s) => s.id === r.post_id)).map((r) => {
       const p = postById.get(r.post_id);
       return { id: p.id, question: String(p.content || '').slice(0, 280), answers: eyeCounts.get(r.post_id) || 0, at: p.created_at, latitude: p.latitude, longitude: p.longitude };
     }),

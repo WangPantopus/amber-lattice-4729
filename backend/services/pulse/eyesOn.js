@@ -61,14 +61,21 @@ function point(body) {
   return { latitude, longitude };
 }
 
-async function openAsks({ box = null, ids = null }) {
+/**
+ * The open Eyes-on Asks around `box` (a point), within `pad` degrees of latitude (a little over the "near you" reach by
+ * default; constellations pass their own five miles), or among `ids`.
+ */
+async function openAsks({ box = null, ids = null, pad = PAD }) {
   const { POST_READ_SELECT } = readAccess();
   let query = supabaseAdmin.from('PostStudio')
     .select(`post_id, studio, post:Post!inner(${POST_READ_SELECT}, content, created_at, effective_latitude, effective_longitude, location_precision, post_type)`)
     .gt('studio->eyes_on->>until', new Date().toISOString()).is('post.archived_at', null).eq('post.moderation_state', 'live');
   if (box) {
-    query = query.gte('post.latitude', box.latitude - PAD).lte('post.latitude', box.latitude + PAD)
-      .gte('post.longitude', box.longitude - PAD * 1.5).lte('post.longitude', box.longitude + PAD * 1.5);
+    // A degree of longitude narrows toward the poles: widened by the latitude, not by a fixed half more (which fell
+    // short of the reach north of about 48 degrees).
+    const lngPad = pad / Math.max(0.2, Math.cos((box.latitude * Math.PI) / 180));
+    query = query.gte('post.latitude', box.latitude - pad).lte('post.latitude', box.latitude + pad)
+      .gte('post.longitude', box.longitude - lngPad).lte('post.longitude', box.longitude + lngPad);
   }
   if (ids) query = query.in('post_id', ids);
   const { data, error } = await query.limit(200);
@@ -80,17 +87,24 @@ async function answerCounts(askIds) {
   const counts = new Map(askIds.map((id) => [id, 0]));
   if (!askIds.length) return counts;
   const { data, error } = await supabaseAdmin.from('Post')
-    .select('eyes_on_for:post_metadata->moment->>eyes_on_for, seal:post_metadata->moment->seal, guess:post_metadata->moment->guess, story_expires_at')
+    .select('eyes_on_for:post_metadata->moment->>eyes_on_for, seal:post_metadata->moment->seal, guess:post_metadata->moment->guess, state:post_metadata->moment->>state, share_at:post_metadata->moment->>share_at, story_expires_at, audience, moderation_state, archived_at')
     .eq('is_story', true).in('post_metadata->moment->>eyes_on_for', askIds).is('archived_at', null).eq('moderation_state', 'live')
     .limit(2000);
   if (error) throw new Error(`Failed to count answers: ${error.message}`);
   // eslint-disable-next-line global-require
   const { isSealed } = require('./seal');
   // eslint-disable-next-line global-require
-  const { hasEnded } = require('../moments/momentStore');
+  const { hasEnded, isPublished } = require('../moments/momentStore');
   for (const row of data || []) {
     // An unopened relic (8g) and a live guess the spot (5b) are counted nowhere until they open or end.
-    const asRow = { post_metadata: { moment: { seal: row.seal || undefined } }, story_expires_at: row.story_expires_at };
+    const asRow = {
+      post_metadata: { moment: { seal: row.seal || undefined, state: row.state || undefined, share_at: row.share_at || undefined } },
+      story_expires_at: row.story_expires_at, moderation_state: row.moderation_state, archived_at: row.archived_at,
+    };
+    // The number is the same for every reader, so it counts only answers every reader of the Ask could be shown: not
+    // one waiting for its picture check or its "Share later" time, and not one for its author's connections alone.
+    // (An answer from someone a reader blocked is still in the number; it is never listed for them.)
+    if (!isPublished(asRow) || row.audience === 'connections') continue;
     if (row.seal && isSealed(asRow)) continue;
     if (row.guess && !hasEnded(asRow)) continue;
     const id = row.eyes_on_for;
@@ -112,14 +126,19 @@ async function near(userId, body) {
   readable.sort((a, b) => String(b.post.created_at).localeCompare(String(a.post.created_at)));
   const page = readable.slice(0, LIST);
   // eslint-disable-next-line global-require
-  const [authors, counts] = await Promise.all([require('../moments/momentStore').loadAuthors(page.map((r) => r.post.user_id)),
+  // An Ask under a made-up name is stored under the system account: its author is the made-up name (authorsFor),
+  // never that account.
+  const [authors, counts] = await Promise.all([require('../moments/momentStore').authorsFor(page.map((r) => r.post)),
     answerCounts(page.map((r) => r.post_id))]);
+  // eslint-disable-next-line global-require
+  const { isPenNameRow } = require('../penName');
+  const authorOf = (post) => authors.get(String(isPenNameRow(post) ? post.identity_context_id : post.user_id)) || null;
   return {
     asks: page.map((row) => ({
       id: row.post_id,
       question: String(row.post.content || '').slice(0, 280),
       place: row.post.location_name || null,
-      author: authors.get(String(row.post.user_id)) || null,
+      author: authorOf(row.post),
       at: row.post.created_at,
       until: row.studio.eyes_on.until,
       answers: counts.get(row.post_id) || 0,

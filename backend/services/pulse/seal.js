@@ -142,7 +142,10 @@ async function near(viewerId, body) {
   const { data, error } = await supabaseAdmin.from('Post').select(store.MOMENT_SELECT).eq('is_story', true)
     .eq('post_metadata->moment->seal->>opens', 'place').is('archived_at', null).eq('moderation_state', 'live')
     .gte('latitude', here.latitude - PAD).lte('latitude', here.latitude + PAD)
-    .gte('longitude', here.longitude - PAD * 1.5).lte('longitude', here.longitude + PAD * 1.5).limit(100);
+    // A degree of longitude narrows toward the poles: widened by the latitude (a fixed half more fell short of the
+    // reach north of about 48 degrees, where a relic within reach to the east or west was never found).
+    .gte('longitude', here.longitude - PAD / Math.max(0.2, Math.cos((here.latitude * Math.PI) / 180)))
+    .lte('longitude', here.longitude + PAD / Math.max(0.2, Math.cos((here.latitude * Math.PI) / 180))).limit(100);
   if (error) throw new Error(`Failed to load relics: ${error.message}`);
   const rows = (await visible(data || [], viewerId)).filter((row) => {
     const at = store.displayedPoint(row);
