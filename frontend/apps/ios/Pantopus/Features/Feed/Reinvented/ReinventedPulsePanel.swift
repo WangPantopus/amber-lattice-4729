@@ -62,10 +62,12 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
     @State private var stretching = false
     /// The header's last tap, for the double tap that sends the window home (counted by hand: no recogniser waits).
     @State private var lastTap: Date?
+    /// The iPhone Duo's hinge across the screen, open or half folded (nil elsewhere): the window rests off it.
+    @State private var hinge: CGRect?
     private let place = ReinventedPulseWindowPlace.shared
 
     private var area: ReinventedPulseWindowArea {
-        ReinventedPulseWindowArea(size: size, top: top)
+        ReinventedPulseWindowArea(size: size, top: top, hinge: hinge)
     }
 
     var body: some View {
@@ -81,6 +83,7 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
                 .frame(width: area.width + 2 * ReinventedPulseColumns.margin, alignment: .leading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .readsHinge($hinge)
         .onAppear { readKept(in: area) }
         // Turned, or the pills under the top line came or went: this way up's place, held in the new room.
         .onChange(of: area) { _, now in readKept(in: now) }
@@ -98,7 +101,7 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
 
     private func restOrigin(in area: ReinventedPulseWindowArea) -> CGPoint {
         guard let kept else { return area.home }
-        return area.clamp(area.origin(of: CGPoint(x: kept.x, y: kept.y)))
+        return area.offFold(area.clamp(area.origin(of: CGPoint(x: kept.x, y: kept.y))), wanted: wantedHeight(in: area))
     }
 
     /// The height it has where it rests: what it wants, as far as the room under it allows.

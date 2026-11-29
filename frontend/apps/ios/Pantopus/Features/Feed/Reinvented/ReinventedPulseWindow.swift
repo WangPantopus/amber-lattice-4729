@@ -20,6 +20,9 @@ struct ReinventedPulseWindowArea: Equatable {
     let size: CGSize
     /// Where the window's top may go highest: 12 pt under the top line and its pills.
     let top: CGFloat
+    /// The iPhone Duo's hinge across the view, open flat or half folded, with the room Apple asks to keep beside it;
+    /// nil on every other screen. No window rests across it (PHASE-6 §8 P).
+    var hinge: CGRect?
 
     static let margin: CGFloat = 12
     /// Within this of an edge, a window let go settles against it.
@@ -38,10 +41,25 @@ struct ReinventedPulseWindowArea: Equatable {
         size.width > size.height
     }
 
-    /// 380 pt; 340 on an iPad upright under 800 pt wide; never more than half the width (the open Duo's middle).
+    /// 380 pt; 340 on an iPad upright under 800 pt wide; never more than half the width. Across the open Duo's fold
+    /// (held wide), no more than one screen holds beside it (the right one up to the rail), so it rests on either.
     var width: CGFloat {
         let wanted: CGFloat = !wide && size.width < 800 ? 340 : 380
-        return max(min(wanted, size.width / 2 - 2 * Self.margin), 240)
+        var room = size.width / 2 - 2 * Self.margin
+        if let fold = verticalFold {
+            room = min(fold.minX - 2 * Self.margin, size.width - Self.rail - fold.maxX - 2 * Self.margin)
+        }
+        return max(min(wanted, room), 240)
+    }
+
+    /// The hinge when it runs down the view (the Duo held wide).
+    private var verticalFold: CGRect? {
+        hinge.flatMap { $0.height >= $0.width ? $0 : nil }
+    }
+
+    /// The hinge when it runs across the view (the Duo held tall).
+    private var acrossFold: CGRect? {
+        hinge.flatMap { $0.width > $0.height ? $0 : nil }
     }
 
     /// From 12 pt under the top line to 12 pt above the bottom.
@@ -74,7 +92,9 @@ struct ReinventedPulseWindowArea: Equatable {
     /// The height of a window whose top is at `y`: what it wants, as far as the room under it allows (so its bottom
     /// handle and the "+" never go under the bottom edge).
     func height(wanted: CGFloat, at y: CGFloat) -> CGFloat {
-        min(wanted, max(size.height - Self.margin - y, Self.shortest))
+        // Above a fold that runs across, the room ends at the fold.
+        let bottom = acrossFold.map { $0.minY > y ? $0.minY : size.height } ?? size.height
+        return min(wanted, max(bottom - Self.margin - y, Self.shortest))
     }
 
     /// Where a window let go at `origin` comes to rest: on the screen, and against an edge it was dropped within 24 pt
@@ -87,6 +107,22 @@ struct ReinventedPulseWindowArea: Equatable {
         if point.y - top < Self.snap { point.y = top }
         let fitted = height(wanted: wanted, at: point.y)
         if point.y + fitted > size.height - Self.margin - Self.snap { point.y = max(size.height - Self.margin - fitted, top) }
+        return offFold(point, wanted: wanted)
+    }
+
+    /// A window across the Duo's hinge goes to the screen nearer its middle (PHASE-6 §8 P); elsewhere unchanged.
+    func offFold(_ origin: CGPoint, wanted: CGFloat) -> CGPoint {
+        var point = origin
+        if let fold = verticalFold, point.x < fold.maxX, point.x + width > fold.minX {
+            point.x = point.x + width / 2 < fold.midX
+                ? max(fold.minX - Self.margin - width, Self.margin)
+                : fold.maxX + Self.margin
+        }
+        if let fold = acrossFold, point.y < fold.maxY, point.y + height(wanted: wanted, at: point.y) > fold.minY,
+           point.y + Self.shortest / 2 >= fold.midY {
+            // Its top half lies below the middle of the fold: it goes under the fold (above it, its height stops there).
+            point.y = fold.maxY + Self.margin
+        }
         return point
     }
 
@@ -154,3 +190,45 @@ final class ReinventedPulseWindowPlace {
         return "pantopus.pulse.window.\(wide ? "wide" : "tall").\(viewer)"
     }
 }
+
+extension View {
+    /// Keeps `hinge` at the iPhone Duo's hinge across this view, lying open flat or half folded (with the margins Apple
+    /// asks for beside it); nil on every other screen, and with an older SDK.
+    @ViewBuilder
+    func readsHinge(_ hinge: Binding<CGRect?>) -> some View {
+        #if compiler(>=6.4)
+        if #available(iOS 27.1, *) {
+            modifier(HingeReader(hinge: hinge))
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+}
+
+#if compiler(>=6.4)
+/// The hinge is a division region, active only while half folded; lying open flat it is there too (inactive), and a
+/// window resting on it would still sit on the crease, so both count here.
+@available(iOS 27.1, *)
+private struct HingeReader: ViewModifier {
+    @Binding var hinge: CGRect?
+
+    func body(content: Content) -> some View {
+        content.onGeometryChange(for: CGRect?.self) { proxy in
+            let bounds = CGRect(origin: .zero, size: proxy.size)
+            guard let region = proxy.reservedRegions(kind: .division)
+                .first(where: { $0.frame.intersects(bounds) }) else { return nil }
+            let frame = region.frame
+            let margins = region.margins
+            return CGRect(
+                x: frame.minX - margins.leading,
+                y: frame.minY - margins.top,
+                width: frame.width + margins.leading + margins.trailing,
+                height: frame.height + margins.top + margins.bottom
+            )
+        } action: { hinge = $0 }
+    }
+}
+#endif
