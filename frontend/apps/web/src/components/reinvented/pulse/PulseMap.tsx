@@ -530,13 +530,13 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
     };
   }, [view]);
 
-  // Back to a view the person left: shown once, and no fit while it is given.
-  const restored = useRef(false);
+  // Back to a view the person left: shown once each time one is given (Back, or leaving Explore), and no fit while it is.
+  const restored = useRef<MapView | null>(null);
   useEffect(() => {
     if (!map || !restore) return;
     fitted.current = fitKey;
-    if (restored.current) return;
-    restored.current = true;
+    if (restored.current === restore) return;
+    restored.current = restore;
     const cover = (insets.current = coveredInsets(ref.current));
     // The kept point back in the middle of the part left open now; the re-centre after the sheet settles pans only what changes.
     // The map's middle is worked out from the kept point in the map's own world pixels and shown once, so neither the view's

@@ -147,7 +147,11 @@ export default function AtlasSearch({
         <input
           value={text}
           maxLength={100}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            // Emptied, its old result goes too (the last walk: "Nothing for “benc”" stayed).
+            if (!e.target.value.trim() && q) clear();
+          }}
           placeholder="Search your Atlas: mushroom, sunset, the bench…"
           aria-label="Search your Atlas"
           enterKeyHint="search"

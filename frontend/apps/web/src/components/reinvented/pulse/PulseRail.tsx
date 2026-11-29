@@ -30,6 +30,20 @@ interface Props {
 export default function PulseRail({ count, time, onTime, onFilters, listen, showWhen, onMyPlace, locating }: Props) {
   const [open, setOpen] = useState<'when' | null>(null);
   const rail = useRef<HTMLDivElement>(null);
+  // The Listen note is a card too: Escape closes it while it is the topmost (the last walk: it stayed). A new note shows again.
+  const [hiddenNote, setHiddenNote] = useState<string | null>(null);
+  const note = listen?.on && listen.note && listen.note !== hiddenNote ? listen.note : null;
+  useEffect(() => {
+    if (!note || open) return undefined;
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      // Not while a window, a sheet or a dialog of the page is over it: that one is the topmost.
+      if (document.querySelector('.rp-postwin, [role="dialog"][aria-modal="true"], dialog[open]')) return;
+      setHiddenNote(note);
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [note, open]);
   useEffect(() => {
     if (!open) return undefined;
     const away = (e: PointerEvent) => {
@@ -98,9 +112,9 @@ export default function PulseRail({ count, time, onTime, onFilters, listen, show
           >
             <Headphones size={18} aria-hidden />
           </button>
-          {listen.on && listen.note && (
+          {note && (
             <p className="rp-rail-card rp-rail-note" role="status">
-              {listen.note}
+              {note}
             </p>
           )}
         </div>
