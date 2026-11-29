@@ -4,7 +4,11 @@ package app.pantopus.android.ui.screens.moments.studio
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroidSize
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,8 +22,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -37,6 +44,7 @@ import app.pantopus.android.data.api.models.moments.MomentPlayKinds
 import app.pantopus.android.ui.screens.moments.components.movingWordsColor
 import app.pantopus.android.ui.screens.moments.components.stampFrame
 import app.pantopus.android.ui.theme.PantopusColors
+import kotlin.math.abs
 
 /*
  * "Pulse, reinvented" phase 2 in the Studio (CONTRACT 7g; as on iPhone): the makers of fog-wipe (the photo opens frosted
@@ -108,7 +116,7 @@ internal fun StudioSwatchBoxLayer(
                     .studioItemDrag()
                     .pointerInput(swatch.id, enabled, frame) {
                         if (!enabled) return@pointerInput
-                        detectTransformGestures { _, pan, zoom, _ ->
+                        swatchGestures { pan, zoom ->
                             onItems(
                                 current.map { item ->
                                     val now = item.box
@@ -142,6 +150,31 @@ internal fun StudioSwatchBoxLayer(
                         }
                     },
         ) { SwatchBoxDrawing(swatch, width, height, shape) }
+    }
+}
+
+/** Measure a pinch against its starting span, so a slow pinch can still shrink a small box. */
+private suspend fun PointerInputScope.swatchGestures(change: (Offset, Float) -> Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false)
+        var startSpan = 0f
+        var movement = Offset.Zero
+        var started = false
+        do {
+            val event = awaitPointerEvent()
+            if (event.changes.any { it.isConsumed }) break
+            val pan = event.calculatePan()
+            movement += pan
+            val span = event.calculateCentroidSize()
+            if (span == 0f || startSpan == 0f) startSpan = span
+            val slop = viewConfiguration.touchSlop
+            started = started || movement.getDistance() > slop || abs(span - startSpan) > slop
+            if (started) {
+                val zoom = event.calculateZoom()
+                if (pan != Offset.Zero || zoom != 1f) change(pan, zoom)
+                event.changes.forEach { if (it.positionChanged()) it.consume() }
+            }
+        } while (event.changes.any { it.pressed })
     }
 }
 
