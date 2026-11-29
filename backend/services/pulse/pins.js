@@ -67,6 +67,25 @@ async function checkCaps(row, userId) {
   if (mine >= MAX_PINS_EACH) throw fail(409, 'PIN_LIMIT', `You can drop up to ${MAX_PINS_EACH} pins on one Moment. Remove one to drop another.`);
 }
 
+/**
+ * Asked once the pin is in: the cap it went over because others were dropped at the same moment, or null. Each of two
+ * drops at once counted the pins before either was kept, and both went in: a sixth of one person's, or a 201st. The
+ * earliest stay; a later one is taken back by its own request. A count that can't be read leaves the pin.
+ */
+async function wentOver(row, userId, replyId) {
+  const { data, error } = await supabaseAdmin.from('PostPin')
+    .select('reply_id, reply:PostComment!inner(user_id, is_deleted, moderation_state)')
+    .eq('post_id', row.id).eq('reply.is_deleted', false).neq('reply.moderation_state', 'removed')
+    .order('created_at', { ascending: true }).order('reply_id', { ascending: true }).limit(MAX_PINS + 50);
+  if (error) return null;
+  const pins = data || [];
+  const at = pins.findIndex((pin) => pin.reply_id === replyId);
+  if (at === -1) return null;
+  if (at >= MAX_PINS) return 'PINS_FULL';
+  const mineBefore = pins.slice(0, at).filter((pin) => String(pin.reply.user_id) === String(userId)).length;
+  return mineBefore >= MAX_PINS_EACH ? 'PIN_LIMIT' : null;
+}
+
 async function setDetail(replyId, detail) {
   const { error } = await supabaseAdmin.from('PostPin').update({ detail }).eq('reply_id', replyId);
   if (error) throw new Error(`Failed to update the pin: ${error.message}`);
@@ -197,6 +216,14 @@ async function create(id, user, fields, file) {
     if (detail.key) await media.removeKeys(detail.bucket, [detail.key]);
     throw new Error(`Failed to keep the pin: ${pinError.message}`);
   }
+  const over = await wentOver(row, user.id, reply.id);
+  if (over) {
+    await supabaseAdmin.from('PostComment').delete().eq('id', reply.id);
+    if (detail.key) await media.removeKeys(detail.bucket, [detail.key]);
+    throw over === 'PINS_FULL'
+      ? fail(409, 'PINS_FULL', 'This picture has all the pins it can hold.')
+      : fail(409, 'PIN_LIMIT', `You can drop up to ${MAX_PINS_EACH} pins on one Moment. Remove one to drop another.`);
+  }
   logger.info('moments.pin_added', { momentId: row.id, kind });
   if (png) {
     // The check runs now; the answer waits a little for it, and a slow one finishes after the answer.
@@ -228,7 +255,12 @@ async function pinsOf(row, viewerId, only = null) {
     && !hidden.has(String(pin.reply.user_id)));
   const [authors, links] = await Promise.all([
     store.loadAuthors(shown.map((pin) => pin.reply.user_id)),
-    media.signedLinks(undefined, shown.map((pin) => pin.detail?.key).filter(Boolean)),
+    // Each file from the bucket it was kept in (a pin keeps its own): asked of the default one, a pin kept elsewhere
+    // would get no link.
+    Promise.all([...new Set(shown.filter((pin) => pin.detail?.key).map((pin) => pin.detail.bucket || undefined))]
+      .map((bucket) => media.signedLinks(bucket, shown.filter((pin) => pin.detail?.key && (pin.detail.bucket || undefined) === bucket)
+        .map((pin) => pin.detail.key))))
+      .then((maps) => new Map(maps.flatMap((map) => [...map]))),
   ]);
   return shown.map((pin) => {
     const mine = String(pin.reply.user_id) === String(viewerId);
