@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -53,6 +54,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
@@ -114,15 +116,11 @@ fun rememberWindowed(actions: ReinventedPulseActions): ReinventedPulseActions =
     }
 
 /**
- * Over the wide layout's map: the window, when something is open. [size] is the layout's width and height; [besideLeft]
- * the list window's right edge (the window opens right of it, and the dim and the tap that closes start there, so the
- * list stays live).
+ * Over the wide layout's map (its `postWindow` slot): the window, when something is open. [avoid] is where the list window
+ * stands: the window opens right of it, and the dim and the tap that closes start there, so the list stays live.
  */
 @Composable
-fun BoxScope.ReinventedPostWindowHost(
-    size: Pair<Dp, Dp>,
-    besideLeft: Dp,
-) {
+fun BoxScope.ReinventedPostWindowHost(avoid: DpRect) {
     DisposableEffect(Unit) {
         ReinventedWindow.hosted += 1
         onDispose {
@@ -131,9 +129,12 @@ fun BoxScope.ReinventedPostWindowHost(
         }
     }
     val content by ReinventedWindow.content
-    when (val shown = content) {
-        is ReinventedWindow.Content.Moment -> MomentWindow(shown.seq, size, besideLeft)
-        null -> Unit
+    BoxWithConstraints(modifier = Modifier.matchParentSize()) {
+        val size = maxWidth to maxHeight
+        when (val shown = content) {
+            is ReinventedWindow.Content.Moment -> MomentWindow(shown.seq, size, avoid.right)
+            null -> Unit
+        }
     }
 }
 

@@ -724,6 +724,7 @@ private fun ReinventedPulseLayout(
                 add = { modifier -> AddButton(onAdd, modifier) },
                 onAdd = onAdd,
                 list = list,
+                postWindow = { avoid -> app.pantopus.android.ui.screens.feed.reinvented.window.ReinventedPostWindowHost(avoid) },
             )
         if (guessSpotsOpen) ReinventedGuessSpotsSheet(mapState.guessSpots, onDismiss = { guessSpotsOpen = false })
         ReinventedFiltersHost(tools, mapState.time, mapModel, wide)
