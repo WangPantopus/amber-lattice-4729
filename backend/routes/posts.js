@@ -3954,7 +3954,10 @@ router.post('/:id/like', verifyToken, async (req, res) => {
     // Each emoji's count after this change, so the apps show it at once. A failed read leaves `reactions` out and the
     // apps keep what they showed; the next read of the post has it.
     const summaries = await loadReactionSummaries([{ id, like_count: data.likeCount }]);
-    if (bySignal) {
+    // With the new Pulse on for this person the answer says the signal and the signals' counts too, whichever way the
+    // reaction was sent (as a Moment's reaction answers): sent as an emoji, it left them out, and the app's signal
+    // counts stayed as they were until the post was read again.
+    if (bySignal || await reinventedFor(userId)) {
       // `reaction` and `reactions` stay emoji, as every other answer says them; `signal` and `signals` beside them.
       const signalCounts = await loadSignalSummaries([{ id, like_count: data.likeCount }]);
       return res.json({

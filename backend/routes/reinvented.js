@@ -982,7 +982,9 @@ router.get('/sounds', async (req, res) => {
   try {
     const { error, value } = mapSchema.validate(req.query || {}, { abortEarly: true, stripUnknown: true });
     if (error) return res.status(400).json({ error: error.details[0].message.replace(/"/g, ''), code: 'SOUNDS_INVALID' });
-    const { time, zoom: _zoom, ...box } = value;
+    // The map's filters ride along on the map's own query (the apps send one set of parameters for both): place sounds
+    // are none of the kinds they pick, so they are set aside here, by name, and never reach the read as part of the box.
+    const { time, zoom: _zoom, kinds: _k, when: _w, from: _f, state: _s, since: _si, ...box } = value;
     if (box.south >= box.north || box.west >= box.east) {
       return res.status(400).json({ error: 'Send a map area with south < north and west < east.', code: 'SOUNDS_INVALID' });
     }
