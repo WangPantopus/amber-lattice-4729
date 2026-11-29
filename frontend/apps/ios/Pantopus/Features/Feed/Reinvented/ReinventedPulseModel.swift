@@ -102,7 +102,9 @@ final class ReinventedPulseModel {
     @ObservationIgnored private var why: [String: String] = [:]
     @ObservationIgnored private var pickedCount = 0
     @ObservationIgnored private var bands: [ReinventedBandDTO] = []
-    @ObservationIgnored private var cursor: String?
+    /// Observed: the "loading more" row asks for the next page by it (`nextPage`), once per page. Ignored, the row kept
+    /// the page it was first drawn with, and the list stopped after its second page (the iPad's list window, 11-28).
+    private var cursor: String?
     @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private var following: Task<Void, Never>?
     /// The last first page per area, filters and "No place", for this visit: the last 20 areas (PHASE-6 B, H).
