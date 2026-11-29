@@ -471,7 +471,8 @@ extension ReinventedPulseView {
                 strip: strip.strip,
                 onOpenPost: openPost,
                 onOpenMoment: open,
-                onOpenRing: { ring in open(.ring(ring)) },
+                // A strip card plays at once (§8 O); the pin's first-tap path would scroll the list away instead.
+                onOpenRing: { ring in watch(ring) },
                 onRefreshStrip: { await strip.read() },
                 onOpenRun: playRun,
                 onClearFilters: clearFilters
