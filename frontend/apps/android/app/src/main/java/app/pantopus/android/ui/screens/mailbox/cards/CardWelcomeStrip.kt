@@ -50,6 +50,8 @@ fun CardWelcomeStrip(
     onSendCard: () -> Unit,
     onShut: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The second button's words: "Send a Christmas card", or thank-you cards' entry once only they are open (Wave 5). */
+    sendWords: String = "Send a Christmas card",
 ) {
     val shape = RoundedCornerShape(Radii.xl)
     val name = welcome.fromFirstName.ifBlank { "Someone" }
@@ -96,7 +98,7 @@ fun CardWelcomeStrip(
                 )
             }
             CardButton(
-                "Send a Christmas card",
+                sendWords,
                 onClick = onSendCard,
                 kind = CardButtonKind.Paper,
                 modifier = Modifier.weight(1f).testTag("cardWelcomeSend"),
@@ -107,13 +109,16 @@ fun CardWelcomeStrip(
 
 /**
  * "Your cards stay here all season. You have 7 free stamps ready whenever you want to send one back." Without a number,
- * the short sentence; "stamp" for one; no "free" when some of them are bought.
+ * the short sentence; with none, "Your cards stay here all season." alone; "stamp" for one; no "free" when some of them
+ * are bought.
  */
 internal fun welcomeBody(
     stamps: Int?,
     boughtStamps: Int,
 ): String {
     if (stamps == null) return "Your cards stay here all season. Send one back whenever you like."
+    // With none left, nothing about stamps (the founder, November 28).
+    if (stamps == 0) return "Your cards stay here all season."
     val free = if (boughtStamps > 0) "" else "free "
     val noun = if (stamps == 1) "stamp" else "stamps"
     return "Your cards stay here all season. You have $stamps $free$noun ready whenever you want to send one back."

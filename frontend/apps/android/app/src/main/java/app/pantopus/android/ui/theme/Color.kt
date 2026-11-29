@@ -349,6 +349,14 @@ object PantopusColors {
     /** The card's paper when a design names none — `#F7F0E2`. */
     val cardPaper = Color(0xFFF7F0E2)
 
+    /**
+     * A thank-you card's cream linen envelope in the Mailbox's rows (cards-next Wave 5), in the letter's inks as the web
+     * draws it: who it's from and the postmark `#2C3A64`, the caption `#3A3226`, under the paper `#EFE4CF`.
+     */
+    val cardCreamEnvelopeInk = Color(0xFF2C3A64)
+    val cardCreamEnvelopeCaption = Color(0xFF3A3226)
+    val cardCreamEnvelope = Color(0xFFEFE4CF)
+
     /** A photo card's Midnight Velvet stock — `#1C2233` — and Winter Arch's alabaster mat — `#F7F3EA` (cards-next 4.2). */
     val cardFrontMidnight = Color(0xFF1C2233)
     val cardFrontArch = Color(0xFFF7F3EA)

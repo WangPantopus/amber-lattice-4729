@@ -116,6 +116,7 @@ class CardLinkViewModel
  * Share, which opens the phone's own sheet with a line that says who it's from. [canShare] is off on Sent, whose own
  * Share is the card's picture.
  */
+@Suppress("LongParameterList") // The link's card, its words and the share text's name; the view model last, as others.
 @Composable
 internal fun CardLinkBox(
     cardId: String,
@@ -124,6 +125,8 @@ internal fun CardLinkBox(
     copyWords: String,
     modifier: Modifier = Modifier,
     canShare: Boolean = true,
+    /** What the share text calls it: a thank-you card's name (cards-next Wave 5). */
+    cardName: String? = null,
     viewModel: CardLinkViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -165,7 +168,7 @@ internal fun CardLinkBox(
             if (canShare) {
                 CardButton(
                     "Share",
-                    onClick = { viewModel.withLink(cardId) { link -> shareLink(context, link, fromFirst) } },
+                    onClick = { viewModel.withLink(cardId) { link -> shareLink(context, link, fromFirst, cardName) } },
                     kind = CardButtonKind.Paper,
                     icon = PantopusIcon.Share,
                     modifier = Modifier.weight(1f).testTag("cardLinkShare"),
@@ -195,11 +198,13 @@ internal fun shareLink(
     context: Context,
     link: String,
     fromFirst: String,
+    /** A thank-you card's name (cards-next Wave 5); null: "Christmas card", letter for letter as before. */
+    cardName: String? = null,
 ) {
     val send =
         Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, "A Christmas card for you from $fromFirst: $link")
+            putExtra(Intent.EXTRA_TEXT, "A ${cardName ?: "Christmas card"} for you from $fromFirst: $link")
         }
     context.startActivity(Intent.createChooser(send, "Send your link"))
 }

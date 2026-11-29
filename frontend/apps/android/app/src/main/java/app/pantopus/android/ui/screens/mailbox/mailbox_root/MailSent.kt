@@ -328,7 +328,7 @@ object MailSentWords {
         // A link's own name on its envelope (the card improvements, Wave 3.2) shows while it waits; without one, as before.
         val named = card.status == "claimed" || !card.toName.isNullOrBlank()
         if (card.byLink) return if (named) "To $to · by link" else "To whoever opens your link"
-        val kind = if (card.kind == "letter") "Letter" else "Christmas card"
+        val kind = if (card.kind == "letter") "Letter" else card.name?.replaceFirstChar { it.uppercase() } ?: "Christmas card"
         return if (card.byEmail && card.kind != "letter") "To $to · by email" else "To $to · $kind"
     }
 
@@ -438,7 +438,9 @@ object MailSentWords {
         val posted = card.envelope?.postmarkedOn?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
         val from = card.envelope?.from?.takeIf { it.isNotBlank() } ?: "You"
         val named = card.toName?.takeIf { it.isNotBlank() }
-        val to = if (card.byLink && card.status != "claimed") "Their name" else named ?: "them"
+        // A link waiting to be opened shows the name written on its envelope, "Their name" only without one (Wave 3.2).
+        val written = named?.takeIf { it != "them" }
+        val to = if (card.byLink && card.status != "claimed") written ?: "Their name" else named ?: "them"
         val state = if (card.sealed) "sealed until Christmas morning" else "in its envelope"
         return MailPieceModel(
             id = card.id,
@@ -457,13 +459,16 @@ object MailSentWords {
             stamp = card.card?.let { MailStamp.forCard(it.number, it.design.orEmpty()) } ?: MailStamp.forPiece(card.id),
             note = null,
             meta = "",
-            accessibilityLabel = "${if (card.kind == "letter") "Letter" else "Christmas card"} from $from to $to, $state.",
+            accessibilityLabel = "${if (card.kind == "letter") "Letter" else kindTitle(card)} from $from to $to, $state.",
             // A reply this person wrote (plan Part 3): the card it answers, with "You wrote back" across it.
             card =
                 card.cardReply?.let { MailPieceCard(it.design, sealed = false, caption = it.caption, paper = it.paper, replyFrom = "You") }
-                    ?: if (card.kind == "letter") null else MailPieceCard(design = design, sealed = card.sealed),
+                    ?: if (card.kind == "letter") null else MailPieceCard(design = design, sealed = card.sealed, name = card.name),
         )
     }
+
+    /** "Christmas card", or a thank-you card's name as a title ("Thank-you card"; cards-next Wave 5). */
+    private fun kindTitle(card: SentCard): String = card.name?.replaceFirstChar { it.uppercase() } ?: "Christmas card"
 }
 
 /**

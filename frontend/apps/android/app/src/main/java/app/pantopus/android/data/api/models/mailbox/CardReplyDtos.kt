@@ -59,7 +59,13 @@ data class CardReplyFace(
     /** In the writer's Sent: whether it can still be taken back, and until when. */
     @Json(name = "can_take_back") val canTakeBack: Boolean = false,
     @Json(name = "take_back_until") val takeBackUntil: String? = null,
-)
+    /** A reply to a thank-you card (cards-next Wave 5): `kind: thank_you` and its name ("thank-you card"). */
+    val kind: String? = null,
+    val name: String? = null,
+) {
+    /** What the card it answers is called: "Christmas card", or a thank-you card's name. */
+    val cardName: String get() = name?.takeIf { kind == "thank_you" } ?: "Christmas card"
+}
 
 /** The writer's own reply while it waits: when it arrives ("YYYY-MM-DD") and until when it can be taken back. */
 @JsonClass(generateAdapter = true)

@@ -37,6 +37,7 @@ import app.pantopus.android.data.api.models.mailbox.CardSignature
 import app.pantopus.android.data.api.models.mailbox.v2.MailCardFront
 import app.pantopus.android.ui.screens.mailbox.cards.CardLeaves
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardArt
+import app.pantopus.android.ui.screens.mailbox.cards.LocalCardStrip
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.rememberReduceMotion
 
@@ -66,8 +67,9 @@ internal fun CardTableFront(
     val painter = remember(art, density) { art?.let { CardFacePainter(it, density) } }
     val shown = frontPhoto?.takeIf { front != null && !it.covered }
     val picture = rememberCardPicture(design, wanted = front == null || shown != null, photo = shown)
+    val strip = LocalCardStrip.current
     val words =
-        remember(design, caption, paper, year, mailedOn, front, frontPhoto) {
+        remember(design, caption, paper, year, mailedOn, front, frontPhoto, strip) {
             CardFaceWords(
                 number = cardNumber(null, design),
                 // With a front, its own caption or none: "Merry Christmas" is only the stock picture's.
@@ -80,6 +82,7 @@ internal fun CardTableFront(
                 frame = front?.frame,
                 veil = PhotoFront.veilWords(from).takeIf { front != null && frontPhoto?.covered == true },
                 photoAspect = frontPhoto?.ratio,
+                strip = strip,
             )
         }
     val loaded = (picture as? CardPictureState.Loaded)?.picture
@@ -119,8 +122,9 @@ internal fun CardTableBack(
     val density = LocalDensity.current
     val painter = remember(art, density.density) { art?.let { CardFacePainter(it, density.density) } }
     val first = remember(fromName) { fromName.trim().substringBefore(' ').removeSuffix(",") }
+    val strip = LocalCardStrip.current
     val words =
-        remember(design, paper, first, year, message, writing == null, signature, leaves != null) {
+        remember(design, paper, first, year, message, writing == null, signature, leaves != null, strip) {
             CardFaceWords(
                 number = cardNumber(null, design.orEmpty()),
                 caption = "",
@@ -132,6 +136,7 @@ internal fun CardTableBack(
                 signature = signature,
                 writing = writing != null,
                 leaves = leaves != null && writing == null,
+                strip = strip,
             )
         }
     BoxWithConstraints(

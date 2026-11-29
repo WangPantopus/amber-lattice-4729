@@ -336,8 +336,10 @@ import app.pantopus.android.ui.screens.mailbox.cards.ChristmasToday
 import app.pantopus.android.ui.screens.mailbox.cards.SEND_CARD_SAME_PICTURE_KEY
 import app.pantopus.android.ui.screens.mailbox.cards.SendCardScreen
 import app.pantopus.android.ui.screens.mailbox.cards.SendCardViewModel
+import app.pantopus.android.ui.screens.mailbox.cards.THANK_YOU_SHELF
 import app.pantopus.android.ui.screens.mailbox.cards.WaitingCardLandingViewModel
 import app.pantopus.android.ui.screens.mailbox.cards.isChristmasMailSeason
+import app.pantopus.android.ui.screens.mailbox.cards.thankYouUntil
 import app.pantopus.android.ui.screens.mailbox.community.CommunityMailScreen
 import app.pantopus.android.ui.screens.mailbox.disambiguate.DISAMBIGUATE_MAIL_ID_KEY
 import app.pantopus.android.ui.screens.mailbox.disambiguate.DisambiguateMailFormScreen
@@ -632,7 +634,8 @@ private object ChildRoutes {
         "mailbox/cards?${SendCardViewModel.SEND_CARD_DESIGN_KEY}={${SendCardViewModel.SEND_CARD_DESIGN_KEY}}" +
             "&${SendCardViewModel.SEND_CARD_TO_USER_KEY}={${SendCardViewModel.SEND_CARD_TO_USER_KEY}}" +
             "&${SendCardViewModel.SEND_CARD_TO_NAME_KEY}={${SendCardViewModel.SEND_CARD_TO_NAME_KEY}}" +
-            "&$SEND_CARD_SAME_PICTURE_KEY={$SEND_CARD_SAME_PICTURE_KEY}"
+            "&$SEND_CARD_SAME_PICTURE_KEY={$SEND_CARD_SAME_PICTURE_KEY}" +
+            "&${SendCardViewModel.SEND_CARD_SHELF_KEY}={${SendCardViewModel.SEND_CARD_SHELF_KEY}}"
 
     /** A card the person sent, opened from Sent in the Mailbox (launch key `mailbox`). */
     const val MAILBOX_SENT_CARD = "mailbox/sent/{$MAIL_SENT_CARD_ID_KEY}"
@@ -1677,9 +1680,12 @@ private object ChildRoutes {
     fun mailboxCardsTo(
         userId: String,
         name: String,
+        /** Opens Pick a card on this shelf ("Send a thank-you card": the thank-you shelf, cards-next Wave 5). */
+        shelf: String? = null,
     ): String =
         "mailbox/cards?${SendCardViewModel.SEND_CARD_TO_USER_KEY}=${java.net.URLEncoder.encode(userId, "UTF-8")}" +
-            "&${SendCardViewModel.SEND_CARD_TO_NAME_KEY}=${java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")}"
+            "&${SendCardViewModel.SEND_CARD_TO_NAME_KEY}=${java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")}" +
+            shelf?.let { "&${SendCardViewModel.SEND_CARD_SHELF_KEY}=${Uri.encode(it)}" }.orEmpty()
 
     /** Build the concrete path for a public profile, preserving an optional `?tab=` (e.g. `work`). */
     fun publicProfile(
@@ -2702,6 +2708,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     // red envelope from November 1 to Christmas Day, and the side menu, Today, profiles and chats offer a card.
     val christmasCards: ChristmasCardDoorsViewModel = hiltViewModel()
     val christmasCardsOpen by christmasCards.open.collectAsStateWithLifecycle()
+    val thankYouOnly by christmasCards.thankYouOnly.collectAsStateWithLifecycle()
     // A photo, video, link or words shared to Pantopus from another app's share sheet opens its composer here.
     val shareInPlaces =
         ShareInPlaces(
@@ -3453,6 +3460,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                     navDrawerScope.launch { navDrawerState.close() }
                                     openChristmasCards()
                                 },
+                                // Once only thank-you cards are open, the row says so (cards-next Wave 5).
+                                entry = thankYouOnly?.entry ?: "Send a Christmas card",
+                                until = thankYouOnly?.let(::thankYouUntil) ?: "Until December 31",
                             )
                         }
                     } else {
@@ -5768,6 +5778,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 type = NavType.BoolType
                                 defaultValue = false
                             },
+                            navArgument(SendCardViewModel.SEND_CARD_SHELF_KEY) {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
                         ),
                 ) {
                     // Launch cut #12 (Christmas cards), with #10 (Mailbox).
@@ -5874,6 +5889,13 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onSendCard =
                             if (LaunchFeatures.holidayCards) {
                                 { userId, name -> navController.navigate(ChildRoutes.mailboxCardsTo(userId, name)) }
+                            } else {
+                                null
+                            },
+                        // "Send a thank-you card" (cards-next Wave 5): the same, on the thank-you shelf.
+                        onSendThankYou =
+                            if (LaunchFeatures.holidayCards) {
+                                { userId, name -> navController.navigate(ChildRoutes.mailboxCardsTo(userId, name, THANK_YOU_SHELF)) }
                             } else {
                                 null
                             },

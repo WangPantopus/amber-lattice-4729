@@ -62,11 +62,14 @@ import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.AnalyticsEvent
 import app.pantopus.android.data.api.models.mailbox.StampBalance
 import app.pantopus.android.data.api.models.mailbox.StampMove
+import app.pantopus.android.data.api.models.mailbox.thankYouNow
+import app.pantopus.android.data.mailbox.HolidayCardsRepository
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.PerforatedStamp
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.mailbox.cards.MailStampBooksViewModel
+import app.pantopus.android.ui.screens.mailbox.cards.StampBookWords
 import app.pantopus.android.ui.screens.mailbox.cards.StampBooksSheet
 import app.pantopus.android.ui.screens.mailbox.stamps.components.StampBookHero
 import app.pantopus.android.ui.screens.mailbox.stamps.components.StampSheet
@@ -227,13 +230,16 @@ private fun StampsRealWalletBody(
     onBuy: () -> Unit,
 ) {
     val used = balance.usedTotal ?: 0
+    // While a thank-you card can be sent, the founder's words (cards-next Wave 5); otherwise as before.
+    val cards by HolidayCardsRepository.latest.collectAsStateWithLifecycle()
+    val thanks = cards?.thankYouNow
     val book =
         StampBook(
-            series = "Christmas stamps",
+            series = StampBookWords.series(thanks),
             total = balance.available + used,
             used = used,
             purchasedLabel = "the season began",
-            validityLabel = "Cards until Dec 31",
+            validityLabel = StampBookWords.validity(thanks),
         )
     Column(modifier = Modifier.fillMaxSize().testTag("stampsWallet")) {
         Column(

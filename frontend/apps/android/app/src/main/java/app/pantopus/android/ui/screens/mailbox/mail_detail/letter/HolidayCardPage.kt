@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +47,7 @@ import app.pantopus.android.ui.screens.mailbox.cards.CardLeaves
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardBack
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardFlip
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardFront
+import app.pantopus.android.ui.screens.mailbox.cards.LocalCardStrip
 import app.pantopus.android.ui.screens.mailbox.cards.rememberCardLeaves
 import app.pantopus.android.ui.screens.mailbox.components.MailPiece
 import app.pantopus.android.ui.screens.mailbox.components.MailPieceModel
@@ -79,10 +81,10 @@ internal fun HolidayCardPage(
     }
     Column(modifier = Modifier.fillMaxWidth().testTag("mailHolidayCard"), horizontalAlignment = Alignment.CenterHorizontally) {
         if (stage == CardStage.Envelope) {
-            CardEnvelope(letter, "Christmas card from $from", onEnvelope)
+            CardEnvelope(letter, "${card.kindTitle} from $from", onEnvelope)
             Text(
                 // "Ivy M." ends the sentence itself.
-                "A Christmas card from ${from.removeSuffix(".")}.",
+                "A ${card.name ?: "Christmas card"} from ${from.removeSuffix(".")}.",
                 fontSize = 15.sp,
                 lineHeight = 22.sp,
                 color = PantopusColors.appTextSecondary,
@@ -163,7 +165,8 @@ internal fun HolidayCardOutOfEnvelope(
         onOut()
     }
     // The caption as a sentence for screen readers: most end in a full stop or a question mark already.
-    val caption = card.caption?.takeIf { it.isNotBlank() } ?: "A Christmas picture"
+    // A photo card is read by its own caption (cards-next 4.2).
+    val caption = (card.front?.let { it.caption.orEmpty() } ?: card.caption.orEmpty()).ifBlank { "A Christmas picture" }
     val captionSentence = if (caption.last() in ".!?") caption else "$caption."
     Box(modifier = Modifier.fillMaxWidth()) {
         Box(
@@ -182,36 +185,39 @@ internal fun HolidayCardOutOfEnvelope(
                     .testTag("mailHolidayCardFace"),
         ) {
             val shape = RoundedCornerShape(3.dp)
-            HolidayCardFlip(
-                showBack = showBack,
-                leaves = leaves,
-                front = {
-                    HolidayCardFront(
-                        design = card.design,
-                        caption = card.caption,
-                        paper = card.paper,
-                        year = card.year,
-                        mailedOn = card.mailedOn,
-                        pictureHeight = card.pictureHeight,
-                        modifier = Modifier.shadow(10.dp, shape).clip(shape),
-                        // A photo card's own photo in its frame (cards-next 4.2).
-                        front = card.front,
-                        frontPhoto = card.photo.takeIf { card.front != null },
-                        from = from.substringBefore(' '),
-                    )
-                },
-                back = {
-                    HolidayCardBack(
-                        paper = card.paper,
-                        fromName = from,
-                        year = card.year,
-                        message = card.note,
-                        signature = card.signature,
-                        leaves = leaves,
-                        modifier = Modifier.shadow(10.dp, shape).clip(shape),
-                    )
-                },
-            )
+            // A thank-you card prints its strip under its picture and on its back (cards-next Wave 5).
+            CompositionLocalProvider(LocalCardStrip provides card.strip) {
+                HolidayCardFlip(
+                    showBack = showBack,
+                    leaves = leaves,
+                    front = {
+                        HolidayCardFront(
+                            design = card.design,
+                            caption = card.caption,
+                            paper = card.paper,
+                            year = card.year,
+                            mailedOn = card.mailedOn,
+                            pictureHeight = card.pictureHeight,
+                            modifier = Modifier.shadow(10.dp, shape).clip(shape),
+                            // A photo card's own photo in its frame (cards-next 4.2).
+                            front = card.front,
+                            frontPhoto = card.photo.takeIf { card.front != null },
+                            from = from.substringBefore(' '),
+                        )
+                    },
+                    back = {
+                        HolidayCardBack(
+                            paper = card.paper,
+                            fromName = from,
+                            year = card.year,
+                            message = card.note,
+                            signature = card.signature,
+                            leaves = leaves,
+                            modifier = Modifier.shadow(10.dp, shape).clip(shape),
+                        )
+                    },
+                )
+            }
         }
         if (opening) {
             Box(
@@ -240,7 +246,7 @@ private fun SealedCard(
         modifier = Modifier.fillMaxWidth().testTag("mailHolidayCardSealed"),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        CardEnvelope(letter, "Christmas card from $from, sealed until Christmas morning", onEnvelope)
+        CardEnvelope(letter, "${card.kindTitle} from $from, sealed until Christmas morning", onEnvelope)
         HolidayCardSealedNotice(from = from, opensOn = card.opensOn, opensIn = card.opensIn)
     }
 }
@@ -308,3 +314,6 @@ private fun CardEnvelope(
                 }.testTag("mailLetterEnvelope"),
     ) { MailPiece(letter.envelope) }
 }
+
+/** "Christmas card", or a thank-you card's name as a title ("Thank-you card"; cards-next Wave 5). */
+private val MailLetterCard.kindTitle: String get() = name?.replaceFirstChar { it.uppercase() } ?: "Christmas card"

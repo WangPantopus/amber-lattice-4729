@@ -76,3 +76,18 @@ internal fun MediaFreeHint(text: String) {
         modifier = Modifier.padding(top = Spacing.s2).testTag("sendCardMediaFreeHint"),
     )
 }
+
+/**
+ * The card's photo or greeting spends a bought stamp (cards-next Wave 2): with the improvements, once the server asks for
+ * one again (`media.bought_stamp` is left out while free photo cards are left). Off: false, so the line is as before.
+ */
+internal fun HolidayCardsResponse.mediaSpendsBoughtStamp(form: SendCardForm): Boolean =
+    improved && form.carriesMedia && media?.boughtStamp != null
+
+/** Of [count] cards on a list, those whose photo or greeting spends a bought stamp: the ones past the free photo cards. */
+internal fun HolidayCardsResponse.mediaBoughtCards(
+    form: SendCardForm,
+    count: Int,
+): Int = if (!improved || !form.carriesMedia) 0 else maxOf(0, count - (media?.freeAllowance?.remaining ?: 0))
+
+private val SendCardForm.carriesMedia: Boolean get() = photo != null || voice != null

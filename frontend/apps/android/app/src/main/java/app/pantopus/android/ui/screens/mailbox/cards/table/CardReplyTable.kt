@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,6 +67,7 @@ import androidx.compose.ui.zIndex
 import app.pantopus.android.data.api.models.mailbox.CardExchange
 import app.pantopus.android.data.api.models.mailbox.CardSignature
 import app.pantopus.android.ui.components.toastDurationMillis
+import app.pantopus.android.ui.screens.mailbox.cards.LocalCardStrip
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.rememberReduceMotion
@@ -113,6 +115,10 @@ internal fun CardExchange.joined(viewerWrote: Boolean): JoinedCard? {
             verse = face.verse,
             signature = face.signature?.takeIf { it.drawable },
             mood = face.mood,
+            // A thank-you card (cards-next Wave 5): its name and the strip under its picture.
+            name = face.name.takeIf { face.isThankYou },
+            strip = face.strip.takeIf { face.isThankYou },
+            cream = face.isThankYou && face.envelope == "cream",
         )
     val writer = back.fromName.orEmpty().trim().substringBefore(' ').ifEmpty { "Someone" }
     val words = if (viewerWrote) "You wrote back to ${card.fromFirst}." else "$writer wrote back."
@@ -149,6 +155,21 @@ internal fun JoinedCardView(
     actions: List<CardTableSendBack> = emptyList(),
     closeLabel: String = BACK_TO_THE_MAILBOX,
     message: String? = null,
+) {
+    // A thank-you card (cards-next Wave 5): its strip under its picture and on the reply sheet's back, as the web.
+    CompositionLocalProvider(LocalCardStrip provides joined.card.strip) {
+        JoinedCardTable(joined, onClose, menu, actions, closeLabel, message)
+    }
+}
+
+@Composable
+private fun JoinedCardTable(
+    joined: JoinedCard,
+    onClose: () -> Unit,
+    menu: List<CardTableMenuItem>,
+    actions: List<CardTableSendBack>,
+    closeLabel: String,
+    message: String?,
 ) {
     BackHandler(onBack = onClose)
     var menuOpen by remember { mutableStateOf(false) }

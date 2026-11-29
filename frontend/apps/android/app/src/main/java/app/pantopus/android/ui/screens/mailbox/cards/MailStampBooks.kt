@@ -26,6 +26,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -57,8 +58,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.R
 import app.pantopus.android.data.api.models.mailbox.StampBalance
+import app.pantopus.android.data.api.models.mailbox.ThankYouRules
+import app.pantopus.android.data.api.models.mailbox.thankYouNow
+import app.pantopus.android.data.mailbox.HolidayCardsRepository
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.mailbox.components.MailStamp
 import app.pantopus.android.ui.theme.PantopusColors
@@ -68,7 +73,10 @@ import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import com.android.billingclient.api.ProductDetails
 import java.text.NumberFormat
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Currency
+import java.util.Locale
 
 // Digital stamps (server `MAIL_STAMPS_ENABLED`), mirroring the web's `StampBooks.tsx` and iOS `MailStampBooksView.swift`:
 // the stamp count in the card composer's header, the postage line by Seal and send, and the stamp books sheet that opens
@@ -181,9 +189,14 @@ internal fun StampPostageLine(
     design: String?,
     modifier: Modifier = Modifier,
     count: Int = 1,
+    /** The card's photo or greeting spends a bought stamp (with the improvements, past the free photo cards). */
+    media: Boolean = false,
+    /** Of [count] cards on a list, those whose photo or greeting spends a bought stamp; 0 without one. */
+    mediaCards: Int = 0,
 ) {
     val have = balance ?: return
-    val out = have.available < count
+    val boughtForMedia = minOf(count, maxOf(0, mediaCards))
+    val out = have.available < count || ((media || mediaCards > 0) && have.paidRemaining < maxOf(1, boughtForMedia))
     val shape = RoundedCornerShape(Radii.lg)
     Row(
         modifier =
@@ -217,7 +230,7 @@ internal fun StampPostageLine(
                 color = PantopusColors.cardFooterInk,
             )
             Text(
-                if (count > 1) listPostageLine(have, count) else postageLine(have),
+                if (count > 1) listPostageLine(have, count, boughtForMedia) else postageLine(have, media || mediaCards > 0),
                 fontSize = 14.sp,
                 lineHeight = 19.sp,
                 color = if (out) PantopusColors.cardWax else PantopusColors.cardTextStrong,
@@ -226,8 +239,14 @@ internal fun StampPostageLine(
     }
 }
 
-private fun postageLine(have: StampBalance): String =
+private fun postageLine(
+    have: StampBalance,
+    media: Boolean = false,
+): String =
     when {
+        // A photo or greeting that spends a bought stamp says so (as the iPhone, PR 5380).
+        media && have.paidRemaining <= 0 -> MEDIA_NEEDS_BOUGHT_STAMP
+        media -> "1 bought stamp, for the photo or greeting (${plural(have.paidRemaining - 1, "bought stamp")} left after this)."
         have.available == 0 -> "No stamps left. Get a stamp book to send this card."
         have.freeRemaining > 1 -> "Free: uses 1 of your free cards (${have.freeRemaining - 1} left after this)."
         have.freeRemaining == 1 -> "Free: this is your last free card."
@@ -238,9 +257,14 @@ private fun postageLine(have: StampBalance): String =
 private fun listPostageLine(
     have: StampBalance,
     count: Int,
+    /** The cards whose photo or greeting takes a bought stamp; the others take free cards first. */
+    bought: Int = 0,
 ): String {
     if (have.available < count) return "$count cards need ${plural(count, "stamp")}. You have ${haveWords(have)}."
-    val free = minOf(have.freeRemaining, count)
+    if (bought > maxOf(0, have.paidRemaining)) {
+        return "$count cards need ${plural(bought, "bought stamp")} for the photo or greeting. You have ${haveWords(have)}."
+    }
+    val free = minOf(have.freeRemaining, count - bought)
     val paid = count - free
     val left = have.available - count
     return when {
@@ -306,6 +330,51 @@ private const val FINE_PRINT =
         "Receiving cards and replying are always free."
 
 /**
+ * The stamp books' words (cards-next Wave 5, the founder's of November 28): while a thank-you card can be sent
+ * ([thanks], `thank_you` on a read that says `improved`), the ones below; otherwise exactly as before.
+ */
+internal object StampBookWords {
+    fun heading(thanks: ThankYouRules?): String = if (thanks == null) "Christmas stamp books" else "Stamp books"
+
+    fun line(thanks: ThankYouRules?): String =
+        when {
+            thanks == null -> "Send a little Christmas joy to everyone on your list. One stamp sends one digital card to one person."
+            thanks.only -> "One stamp sends one card to one person."
+            else -> "Send a little Christmas joy to everyone on your list. One stamp sends one card to one person."
+        }
+
+    fun finePrint(thanks: ThankYouRules?): String {
+        val until = thanks?.closesOn?.let(::longDay)
+        return when {
+            thanks == null || (!thanks.only && until == null) -> FINE_PRINT
+            !thanks.only ->
+                "Digital delivery only. Christmas cards can be sent until December 31 and thank-you cards until $until; " +
+                    "unused stamps stay in your account. Receiving cards and replying are always free."
+            until == null -> "Digital delivery only. Unused stamps stay in your account. Receiving cards and replying are always free."
+            else ->
+                "Digital delivery only. Thank-you cards can be sent until $until; unused stamps stay in your account. " +
+                    "Receiving cards and replying are always free."
+        }
+    }
+
+    /** The Stamps screen's book: "Christmas stamps" / "Cards until Dec 31", or while thank-you cards can be sent theirs. */
+    fun series(thanks: ThankYouRules?): String = if (thanks == null) "Christmas stamps" else "Stamps"
+
+    fun validity(thanks: ThankYouRules?): String =
+        when {
+            thanks == null -> "Cards until Dec 31"
+            else -> thanks.closesOn?.let { day -> shortDay(day)?.let { "Cards until $it" } } ?: "Cards any time of year"
+        }
+
+    /** "January 15" from "2027-01-15"; null when it can't be read. */
+    private fun longDay(day: String): String? =
+        runCatching { LocalDate.parse(day).format(DateTimeFormatter.ofPattern("MMMM d", Locale.US)) }.getOrNull()
+
+    private fun shortDay(day: String): String? =
+        runCatching { LocalDate.parse(day).format(DateTimeFormatter.ofPattern("MMM d", Locale.US)) }.getOrNull()
+}
+
+/**
  * The stamp books: what's left, the three books at Google Play's prices, and what a stamp does. Buying goes through
  * Google Play; the server credits the stamps before the purchase is consumed.
  */
@@ -321,6 +390,9 @@ internal fun StampBooksSheet(
 ) {
     val activity = LocalContext.current.activity()
     val balance = model.balance
+    // While a thank-you card can be sent, the founder's words (cards-next Wave 5); otherwise as before.
+    val cards by HolidayCardsRepository.latest.collectAsStateWithLifecycle()
+    val thanks = cards?.thankYouNow
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -339,7 +411,7 @@ internal fun StampBooksSheet(
             Row(verticalAlignment = Alignment.Top) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
                     Text(
-                        "Christmas stamp books",
+                        StampBookWords.heading(thanks),
                         fontFamily = FontFamily.Serif,
                         fontSize = 28.sp,
                         lineHeight = 34.sp,
@@ -347,7 +419,7 @@ internal fun StampBooksSheet(
                         modifier = Modifier.semantics { heading() },
                     )
                     Text(
-                        "Send a little Christmas joy to everyone on your list. One stamp sends one digital card to one person.",
+                        StampBookWords.line(thanks),
                         fontSize = 15.sp,
                         lineHeight = 21.sp,
                         color = PantopusColors.cardTextQuiet,
@@ -433,7 +505,7 @@ internal fun StampBooksSheet(
                 fontWeight = FontWeight.Medium,
                 color = PantopusColors.cardTextBody,
             )
-            Text(FINE_PRINT, fontSize = 12.5.sp, lineHeight = 18.sp, color = PantopusColors.cardFooterInk)
+            Text(StampBookWords.finePrint(thanks), fontSize = 12.5.sp, lineHeight = 18.sp, color = PantopusColors.cardFooterInk)
             model.message?.let {
                 Text(
                     it,

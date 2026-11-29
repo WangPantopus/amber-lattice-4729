@@ -72,6 +72,21 @@ internal object PhotoFront {
         }
     }
 
+    /** Where a frame prints its caption and year (tops, in card units) and in which inks, as the web sets them. */
+    class Printing(
+        val captionAt: Float,
+        val yearAt: Float,
+        val ink: androidx.compose.ui.graphics.Color,
+        val yearInk: androidx.compose.ui.graphics.Color,
+    )
+
+    fun printing(frame: String?): Printing =
+        when (frame) {
+            MIDNIGHT -> Printing(105.6f, 113.6f, PantopusColors.tableCream, PantopusColors.cardFrontMidnightYear)
+            ARCH -> Printing(103.4f, 112.6f, PantopusColors.cardFrontArchCaption, PantopusColors.cardFrontArchYear)
+            else -> Printing(107.4f, 114.2f, PantopusColors.cardCaptionInk, PantopusColors.cardYearInk)
+        }
+
     /** Winter Arch: [box] with its top corners rounding into a wide curve (half the width, 24% of the height). */
     fun arch(
         box: RectF,

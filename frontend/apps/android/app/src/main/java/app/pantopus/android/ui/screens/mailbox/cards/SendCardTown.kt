@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.mailbox.cards
 
 import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
+import app.pantopus.android.data.api.models.mailbox.isThankYouDesign
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoFront
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,7 +32,8 @@ internal class SendCardTown(
     fun travels(form: SendCardForm): Boolean = offered(form) && isOn(form)
 
     /** "Let it travel" is offered for this card: never for a photo card (cards-next 4.2). */
-    fun offered(form: SendCardForm): Boolean = cards.value?.travel?.on == true && form.design != PhotoFront.DESIGN
+    fun offered(form: SendCardForm): Boolean =
+        cards.value?.let { it.travel?.on == true && !it.isThankYouDesign(form.design) } == true && form.design != PhotoFront.DESIGN
 
     /**
      * The switch as it shows: on to begin with (D5), unless the card improvements are on and `travel.default_on` says

@@ -151,7 +151,8 @@ private fun ShareSheetBody(
     var showNote by rememberSaveable(card.id) { mutableStateOf(false) }
     var say by rememberSaveable(card.id) { mutableStateOf("") }
     val format = ShareFormat.entries.first { it.key == formatKey }
-    val tableArt = rememberCardTableArt()
+    // A thank-you card shares on its cream envelope (cards-next Wave 5), as the web.
+    val tableArt = rememberCardTableArt(cream = card.cream)
     val faceArt = rememberCardFaceArt()
     val picture = rememberCardPicture(card.design, wanted = !card.sealed)
     val pieces = SharePieces(tableArt, faceArt, picture)
@@ -742,7 +743,7 @@ private suspend fun runAction(
         when (action) {
             ShareAction.Instagram -> sendTo(context, uri, INSTAGRAM, "Share this card")
             ShareAction.Facebook -> sendTo(context, uri, FACEBOOK, "Share this card")
-            ShareAction.Email -> composeEmail(context, uri, mine, link)
+            ShareAction.Email -> composeEmail(context, uri, mine, link, card.name ?: "Christmas card")
             else -> sendTo(context, uri, null, "Share this card")
         }
         ""
@@ -816,11 +817,13 @@ private fun composeEmail(
     uri: Uri,
     mine: Boolean,
     link: String,
+    /** What the card is called: a thank-you card's name (cards-next Wave 5). */
+    kind: String,
 ) {
     val send =
         picturesIntent(uri).apply {
-            putExtra(Intent.EXTRA_SUBJECT, if (mine) "A Christmas card I sent" else "Look what came in the mail")
-            val opening = if (mine) "I sent this Christmas card on Pantopus." else "I got this Christmas card on Pantopus."
+            putExtra(Intent.EXTRA_SUBJECT, if (mine) "A $kind I sent" else "Look what came in the mail")
+            val opening = if (mine) "I sent this $kind on Pantopus." else "I got this $kind on Pantopus."
             putExtra(Intent.EXTRA_TEXT, "$opening You can send one too: $link")
         }
     // Each mail app by name: a chooser with a mailto selector finds no apps at all on recent Android.
@@ -965,7 +968,8 @@ private fun rememberShareFilm(
 ): ShareFilm {
     val context = LocalContext.current
     val film = remember(card.id) { ShareFilm() }
-    LaunchedEffect(card.id) { film.url = viewModel.shareVideoUrl(card) }
+    // A thank-you card has no share video (cards-next Wave 5).
+    LaunchedEffect(card.id) { film.url = if (card.name != null) null else viewModel.shareVideoUrl(card) }
     LaunchedEffect(film.video, film.url) {
         val source = film.url
         if (!film.video || source == null || film.settled) return@LaunchedEffect

@@ -92,6 +92,8 @@ fun mantelCards(
             val card = piece.card ?: return@mapNotNull null
             // Opened and open, and one that came to this person: not one they sent, and not a reply (plan Part 3).
             if (!piece.opened || card.sealed) return@mapNotNull null
+            // A thank-you card stands on no mantel (cards-next Wave 5).
+            if (card.name != null) return@mapNotNull null
             if (card.sentTo != null || card.replyFrom != null) return@mapNotNull null
             if ((card.year ?: season) != season) return@mapNotNull null
             MantelCard(

@@ -9,10 +9,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
@@ -25,6 +30,7 @@ import app.pantopus.android.data.api.models.mailbox.HolidayCardArrivalsFor
 import app.pantopus.android.data.api.models.mailbox.HolidayCardDesign
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Spacing
+import coil.compose.AsyncImage
 
 // The card improvements of November 28 (Wave 3, contract section 4), drawn only while `GET /cards` says `improved`.
 // The send flow's model is at its size limit, so what this round adds to it lives here, as SendCardTown.kt does.
@@ -70,6 +76,9 @@ internal fun pickNextLabel(
 
 internal const val WRITE_ON_THIS_CARD = "Write on this card"
 
+/** The send flow's `shelf` argument for "Send a thank-you card" (cards-next Wave 5): the first thank-you collection. */
+const val THANK_YOU_SHELF = "thank-you"
+
 /** Who it's for, above the email and link choices, with the card improvements (Wave 1: no account needed to open it). */
 internal const val NO_ACCOUNT_NEEDED = "They don’t need Pantopus. They can open and read it right away."
 private const val CHOOSE_WHO = "Choose who it’s for"
@@ -79,6 +88,9 @@ private const val CHOOSE_WHO = "Choose who it’s for"
 internal fun PickedCardLine(
     design: HolidayCardDesign,
     onChange: () -> Unit,
+    /** A photo card (cards-next 4.2): the sender's own cropped photo for the small picture, and its caption. */
+    photo: java.io.File? = null,
+    caption: String = design.caption,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = Spacing.s4, end = Spacing.s2, top = Spacing.s2).testTag("sendCardPickedLine"),
@@ -86,10 +98,19 @@ internal fun PickedCardLine(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(modifier = Modifier.padding(Spacing.s1).clearAndSetSemantics {}) {
-            TiltedThumb(design.id, width = 28.dp, tilt = -2f, pictureHeight = design.height, paper = design.paper)
+            if (photo != null) {
+                AsyncImage(
+                    model = photo,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(width = 28.dp, height = 34.dp).rotate(THUMB_TILT).clip(RoundedCornerShape(2.dp)),
+                )
+            } else {
+                TiltedThumb(design.id, width = 28.dp, tilt = -2f, pictureHeight = design.height, paper = design.paper)
+            }
         }
         Text(
-            design.caption,
+            caption,
             fontSize = 14.sp,
             lineHeight = 19.sp,
             fontWeight = FontWeight.SemiBold,
@@ -107,6 +128,9 @@ internal fun PickedCardLine(
         )
     }
 }
+
+/** The small picture's turn, as [TiltedThumb]'s. */
+private const val THUMB_TILT = -2f
 
 // ── 3.2 A name on a link's envelope ───────────────────────────
 

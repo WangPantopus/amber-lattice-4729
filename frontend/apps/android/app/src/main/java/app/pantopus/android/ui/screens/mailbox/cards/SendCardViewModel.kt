@@ -19,6 +19,8 @@ import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
 import app.pantopus.android.data.api.models.mailbox.SendHolidayCardListBody
 import app.pantopus.android.data.api.models.mailbox.SendHolidayCardResponse
 import app.pantopus.android.data.api.models.mailbox.SentHolidayCard
+import app.pantopus.android.data.api.models.mailbox.arrivalsFor
+import app.pantopus.android.data.api.models.mailbox.thankYouPersonArrivals
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
@@ -388,6 +390,9 @@ class SendCardViewModel
             _stampShort.value = null
         }
 
+        /** The shelf Pick a card opens on, once, from "Send a thank-you card" (cards-next Wave 5); null: as usual. */
+        val startShelf: String? = saved.get<String>(SEND_CARD_SHELF_KEY)
+
         /** How many one card can go to at once; more than one (digital stamps on): a list. */
         val maxRecipients: Int get() = cards.value?.maxRecipients ?: 1
 
@@ -485,6 +490,19 @@ class SendCardViewModel
         /** Who it's for's "Change" under the card chosen (Wave 3.1): back to Pick a card, everything kept. */
         fun changeCard() {
             _form.update { it.copy(step = SendCardStep.Pick) }
+        }
+
+        /**
+         * A photo card without its photo, or one no longer offered: back to Pick a card, keeping who it's for and the note
+         * (cards-next 4.2). Its photo was its front, not a print, so it goes too.
+         */
+        fun dropPhotoCard() {
+            _form.update { it.copy(design = null, step = SendCardStep.Pick, photo = null, photoFront = null) }
+        }
+
+        /** A Christmas card's draft once only thank-you cards can go (cards-next Wave 5): Pick a card, the rest kept. */
+        fun dropDesign() {
+            _form.update { it.copy(design = null, step = SendCardStep.Pick) }
         }
 
         fun onEmailChange(text: String) {
@@ -926,10 +944,13 @@ class SendCardViewModel
             current: String?,
             theirs: HolidayCardArrivalsFor?,
         ): String? {
-            val arrivals = cards.value?.arrivals ?: return current
+            val read = cards.value ?: return current
+            // A thank-you card's own choices (cards-next Wave 5), as step 4 shows them.
+            val design = _form.value.design
+            val arrivals = read.arrivalsFor(design)
             val options =
                 when {
-                    to is CardRecipient.Person -> personArrivals(arrivals, theirs, improved)
+                    to is CardRecipient.Person -> arrivalOptions(arrivals, to, theirs, improved, read.thankYouPersonArrivals(design))
                     // Every email choice where the server offers them, as step 4 shows them; else the two, as before.
                     arrivals.emailAll != null -> arrivalOptions(arrivals, to, theirs)
                     else -> arrivals.email
@@ -1128,6 +1149,9 @@ class SendCardViewModel
             /** The nav arguments naming the person it's for ("Send Hazel a card"): their user id and their name. */
             const val SEND_CARD_TO_USER_KEY = "toUser"
             const val SEND_CARD_TO_NAME_KEY = "toName"
+
+            /** The nav argument opening Pick a card on a shelf ([THANK_YOU_SHELF]: the thank-you shelf, Wave 5). */
+            const val SEND_CARD_SHELF_KEY = "shelf"
 
             /** An address that can take an email: the web's check, so the server's own check doesn't refuse it. */
             val EMAIL = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$")

@@ -88,6 +88,7 @@ import app.pantopus.android.data.api.models.mailbox.HolidayCardCollection
 import app.pantopus.android.data.api.models.mailbox.HolidayCardDesign
 import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
 import app.pantopus.android.data.api.models.mailbox.StampBalance
+import app.pantopus.android.data.api.models.mailbox.thankYouNow
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
@@ -127,7 +128,9 @@ internal class CardShelfPart(
  * E2); a collection it doesn't name follows, in the collections' order. Without `opening`, the collections' order.
  */
 internal fun HolidayCardsResponse.openingOf(shelves: List<CardShelf>): List<CardShelf> {
-    val picked = shelves.filter { it.pick != null }
+    // While Christmas cards are open the row stays Christmas: the thank-you shelf is last, below (cards-next Wave 5).
+    val thanksLast = thankYouNow?.takeIf { !it.only }?.collections?.map { it.id }.orEmpty().toSet()
+    val picked = shelves.filter { it.pick != null && it.collection.id !in thanksLast }
     val byId = picked.associateBy { it.collection.id }
     val named = opening.mapNotNull { byId[it] }.distinct()
     return named + picked.filterNot { it in named }

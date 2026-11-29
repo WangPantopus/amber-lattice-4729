@@ -290,11 +290,19 @@ internal fun ListLookEndLines(
     form: SendCardForm,
     look: HolidayCardListPreview,
     stamps: StampBalance?,
+    /** The cards whose photo or greeting spends a bought stamp (cards-next Wave 2). */
+    mediaCards: Int = 0,
 ) {
     val entries = (form.to as? CardRecipient.Several)?.entries.orEmpty()
     LookEndLines(listSealNote(entries)) {
         if (look.needed > 0) {
-            StampPostageLine(stamps, design = form.design, modifier = Modifier.padding(top = 10.dp), count = look.needed)
+            StampPostageLine(
+                stamps,
+                design = form.design,
+                modifier = Modifier.padding(top = 10.dp),
+                count = look.needed,
+                mediaCards = mediaCards,
+            )
         } else {
             DeskNote("None of these cards can go now.", modifier = Modifier.padding(top = 10.dp))
         }

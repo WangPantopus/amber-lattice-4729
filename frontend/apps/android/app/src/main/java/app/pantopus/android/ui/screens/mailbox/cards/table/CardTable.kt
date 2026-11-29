@@ -207,7 +207,8 @@ private fun CardTable(
     val openedPhoto = remember(card.id) { mutableStateOf<CardPhotoOpened?>(null) }
     TableRests(state, sharing, openedPhoto)
 
-    val art = rememberCardTableArt(letter = card.letter)
+    // A thank-you card lies on the cream linen envelope the welcome letter has (cards-next Wave 5).
+    val art = rememberCardTableArt(letter = card.letter || card.cream)
     val faceArt = rememberCardFaceArt()
     // A photo card (cards-next 4.2): its own photo is the front, nothing to read while it's covered.
     val picture = rememberCardPicture(card.design, wanted = state.pictureWanted, photo = state.frontPhotoNow)
@@ -483,7 +484,8 @@ private fun rememberTableGeometry(
             val gap = 12.dp.toPx() + PAPER_SWAY.dp.toPx()
             val bottomRoom = safeBottom + 8.dp.toPx() + hintHeight + 2.dp.toPx() + quietHeight + pillHeight + printRow + gap
             val wordsWidth = Constraints(maxWidth = (width - 48.dp.roundToPx()).coerceAtLeast(1))
-            val longestWords = if (card.sealed) "It opens Christmas morning, in 56 days." else "A Christmas card from ${card.fromFirst}."
+            val longestWords =
+                if (card.sealed) "It opens Christmas morning, in 56 days." else "A ${card.name ?: "Christmas card"} from ${card.fromFirst}."
             val wordsHeight = measurer.measure(longestWords, tableWordsStyle, constraints = wordsWidth).size.height
             val cameHeight = cameLineHeight(card, measurer, wordsWidth)
             val wordsBottom = safeTop + 54.dp.toPx() + wordsHeight + cameHeight + 8.dp.toPx()
@@ -592,11 +594,12 @@ private fun sceneWords(
     if (card.letter) return if (step == TableStep.Out) "The letter from $name. Opening it." else "A letter from $name"
     // A travelling card's envelope says which towns it came through (travelling card plan Part 3).
     val postmarks = card.travel?.takeIf { card.travels }?.let { " ${it.spokenPostmarks}" }.orEmpty()
-    val sealedWords = "Christmas card from $name, sealed until Christmas morning"
+    val sealedWords = "${card.kind} from $name, sealed until Christmas morning"
     if (card.sealed) return if (postmarks.isEmpty()) sealedWords else "$sealedWords.$postmarks"
-    val envelopeWords = "Christmas card from $name"
+    val envelopeWords = "${card.kind} from $name"
     if (step != TableStep.Out && step != TableStep.Pulling) return if (postmarks.isEmpty()) envelopeWords else "$envelopeWords.$postmarks"
-    val caption = card.caption.ifBlank { "A Christmas picture" }
+    // A photo card is read by its own caption (cards-next 4.2).
+    val caption = (card.front?.let { it.caption.orEmpty() } ?: card.caption).ifBlank { "A Christmas picture" }
     val sentence = if (caption.last() in ".!?") caption else "$caption."
     return "Card from $name: $sentence On the back: ${card.note}"
 }

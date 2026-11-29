@@ -29,6 +29,7 @@ import app.pantopus.android.data.api.models.mailbox.SentCard
 import app.pantopus.android.data.api.models.mailbox.SentHolidayCard
 import app.pantopus.android.data.api.models.mailbox.SentMailResponse
 import app.pantopus.android.data.api.models.mailbox.TakeBackHolidayCardResponse
+import app.pantopus.android.data.api.models.mailbox.thankYouNow
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
@@ -478,7 +479,7 @@ class HolidayCardsRepository
              * with it (TABCARD §2).
              */
             fun cardsOpen(cards: HolidayCardsResponse?): Boolean =
-                LaunchFeatures.holidayCards && LaunchFeatures.mailbox && cards?.open == true
+                LaunchFeatures.holidayCards && LaunchFeatures.mailbox && (cards?.open == true || cards?.thankYouNow != null)
 
             val latest: StateFlow<HolidayCardsResponse?> = latestFlow.asStateFlow()
 

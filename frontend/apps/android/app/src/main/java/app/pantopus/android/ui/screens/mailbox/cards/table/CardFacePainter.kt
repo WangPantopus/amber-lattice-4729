@@ -32,6 +32,7 @@ import app.pantopus.android.R
 import app.pantopus.android.data.api.models.mailbox.CardSignature
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardArt
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardTimes
+import app.pantopus.android.ui.screens.mailbox.cards.backFoot
 import app.pantopus.android.ui.theme.PantopusColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -66,6 +67,8 @@ internal data class CardFaceWords(
     val frame: String? = null,
     /** A photo card whose photo is covered: these words where the photo goes, and no photo. */
     val veil: String? = null,
+    /** A thank-you card's line under its picture ("THANK YOU, 2026"; cards-next Wave 5); null: CHRISTMAS, year. */
+    val strip: String? = null,
     /** A photo card's photo shape (width / height), for its box before the photo is drawn; null: the picture's own. */
     val photoAspect: Float? = null,
 )
@@ -216,7 +219,7 @@ internal class CardFacePainter(
         // On two leaves the card's own back is the second leaf: the rest of the note, then FROM and the foot (plan Part 9).
         drawNote(canvas, u, face, if (twoLeaves(face, u)) NotePart.Second else NotePart.Whole)
         drawFrom(canvas, u, face.from, face.signature?.takeIf { it.drawable })
-        drawFoot(canvas, u, face.year)
+        drawFoot(canvas, u, face.year, face.strip)
         drawGrain(canvas, width, u, grain)
         drawEdges(canvas, width, u)
         canvas.restoreToCount(restore)
@@ -391,18 +394,11 @@ internal class CardFacePainter(
         val hand = face.frame == PhotoFront.HEIRLOOM
         val length = max(1f, face.caption.length.toFloat())
         val size = (if (hand) min(4.8f, 70f / (length * 0.53f)) else min(4.2f, 82f / (length * 0.55f))) * u
-        val (captionAt, yearAt) =
-            when (face.frame) {
-                PhotoFront.MIDNIGHT -> (u * 105.6f) to (u * 113.6f)
-                PhotoFront.ARCH -> (u * 103.4f) to (u * 112.6f)
-                else -> (u * 107.4f) to (u * 114.2f)
-            }
-        val (ink, yearInk) =
-            when (face.frame) {
-                PhotoFront.MIDNIGHT -> PantopusColors.tableCream to PantopusColors.cardFrontMidnightYear
-                PhotoFront.ARCH -> PantopusColors.cardFrontArchCaption to PantopusColors.cardFrontArchYear
-                else -> PantopusColors.cardCaptionInk to PantopusColors.cardYearInk
-            }
+        val print = PhotoFront.printing(face.frame)
+        val captionAt = u * print.captionAt
+        val yearAt = u * print.yearAt
+        val ink = print.ink
+        val yearInk = print.yearInk
         val centred = face.frame == PhotoFront.ARCH
         val x = if (face.frame == PhotoFront.MIDNIGHT) u * 5f else u * 4.2f
         if (face.caption.isNotBlank()) {
@@ -413,7 +409,7 @@ internal class CardFacePainter(
         val yearSize = u * 2.2f
         textStyle(Typeface.SERIF, yearSize, yearInk, spacing = if (centred) 0.5f else 0.42f)
         if (centred) text.textAlign = Paint.Align.CENTER
-        val year = "CHRISTMAS, ${face.year}"
+        val year = face.strip ?: "CHRISTMAS, ${face.year}"
         canvas.drawText(year, if (centred) u * 50f else x - yearSize * 0.21f, boxBaseline(yearAt, yearSize), text)
         if (face.frame != PhotoFront.ARCH) drawPostmark(canvas, u, face.postmarkDay, face.year, gold = face.frame == PhotoFront.MIDNIGHT)
     }
@@ -448,7 +444,7 @@ internal class CardFacePainter(
         canvas.drawText(face.caption, u * 4.2f, boxBaseline(u * 107.4f, captionSize), text)
         val yearSize = u * 2.2f
         textStyle(Typeface.SERIF, yearSize, PantopusColors.cardYearInk, spacing = 0.42f)
-        canvas.drawText("CHRISTMAS, ${face.year}", u * 4.2f - yearSize * 0.21f, boxBaseline(u * 114.2f, yearSize), text)
+        canvas.drawText(face.strip ?: "CHRISTMAS, ${face.year}", u * 4.2f - yearSize * 0.21f, boxBaseline(u * 114.2f, yearSize), text)
         drawPostmark(canvas, u, face.postmarkDay, face.year)
     }
 
@@ -598,11 +594,12 @@ internal class CardFacePainter(
         canvas: Canvas,
         u: Float,
         year: Int,
+        strip: String?,
     ) {
         val size = u * 1.9f
         textStyle(Typeface.SERIF, size, PantopusColors.tableFootInk, spacing = 0.3f)
         text.textAlign = Paint.Align.CENTER
-        canvas.drawText("PANTOPUS POST · CHRISTMAS $year", u * 50f, boxBaseline(u * 114.9f, size), text)
+        canvas.drawText(backFoot(strip, year), u * 50f, boxBaseline(u * 114.9f, size), text)
     }
 
     /** The paper's grain multiplied over the whole face; its tile is 60% of the card wide. */

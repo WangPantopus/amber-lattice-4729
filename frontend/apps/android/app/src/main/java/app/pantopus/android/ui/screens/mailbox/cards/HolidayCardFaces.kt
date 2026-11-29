@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -78,6 +79,19 @@ private class CardScale(
 
     fun px(part: Float): Float = widthPx * part
 }
+
+/**
+ * A thank-you card's line under its picture ("THANK YOU, 2026"; cards-next Wave 5), for every face and back drawn inside:
+ * the send flow with a thank-you design, and a thank-you card's pages. Null: CHRISTMAS and the year, as today. As the
+ * web's `CardStripContext`.
+ */
+val LocalCardStrip = compositionLocalOf<String?> { null }
+
+/** The back's last line: "PANTOPUS POST · THANK YOU 2026" for a [strip], as "CHRISTMAS 2026" is printed today. */
+fun backFoot(
+    strip: String?,
+    year: Int,
+): String = "PANTOPUS POST · " + (strip?.replaceFirst(Regex(",\\s*"), " ") ?: "CHRISTMAS $year")
 
 /**
  * The picture side of a Christmas card: the founder's photo (with its own cream border) and, under it, the strip the
@@ -157,7 +171,7 @@ private fun PrintedStrip(
             modifier = Modifier.offset(x = scale.dp(0.04f), y = scale.dp(0.034f)).width(scale.dp(0.74f)),
         )
         Text(
-            "CHRISTMAS, $year",
+            LocalCardStrip.current ?: "CHRISTMAS, $year",
             fontFamily = FontFamily.Serif,
             fontSize = scale.sp(0.022f),
             letterSpacing = 0.42.em,
@@ -304,7 +318,7 @@ fun HolidayCardBack(
                     .padding(start = scale.dp(0.08f), end = scale.dp(0.08f), bottom = scale.dp(0.075f)),
         )
         Text(
-            "PANTOPUS POST · CHRISTMAS $year",
+            backFoot(LocalCardStrip.current, year),
             fontFamily = FontFamily.Serif,
             fontSize = scale.sp(0.019f),
             letterSpacing = 0.3.em,
