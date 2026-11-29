@@ -64,34 +64,46 @@ extension CardPhotoFrontSpec {
 }
 
 enum CardPhotoFrontLayout {
-    /// The photo's box on a 100-wide card for a photo this shape, in card units.
-    static func photoBox(frame: CardPhotoFrame, aspect: CGFloat) -> CGRect {
-        let area: CGRect = switch frame {
-        case .heirloom: CGRect(x: 1.67, y: 1.67, width: 96.66, height: 101.5)
-        case .midnight: CGRect(x: 7, y: 7, width: 86, height: 90)
-        case .arch: CGRect(x: 9, y: 8, width: 82, height: 90)
+    /// The area the photo may fill on a 100 by 120 card, per frame, in card units: the web's (`AREA` in
+    /// `PhotoCardFront.tsx`), so a photo card looks the same in both.
+    static func area(_ frame: CardPhotoFrame) -> CGRect {
+        switch frame {
+        case .heirloom: CGRect(x: 1.67, y: 1.67, width: 96.66, height: 103)
+        case .midnight: CGRect(x: 5, y: 5, width: 90, height: 96.5)
+        case .arch: CGRect(x: 9, y: 7, width: 82, height: 92)
         }
-        let shape = max(0.2, aspect)
-        var width = area.width
-        var height = width / shape
-        if height > area.height {
-            height = area.height
-            width = height * shape
-        }
-        // Centred across; Heirloom keeps its top edge, the others sit in the middle of their area.
-        let y = frame == .heirloom ? area.minY : area.minY + (area.height - height) / 2
-        return CGRect(x: area.midX - width / 2, y: y, width: width, height: height)
     }
 
-    /// The arch's outline: a rectangle whose top is a gentle round arch.
+    /// The photo's box: as large as fits in its frame's area at the photo's own shape, centred (the web's `photoBox`).
+    static func photoBox(frame: CardPhotoFrame, aspect: CGFloat) -> CGRect {
+        let area = area(frame)
+        let shape = aspect > 0 ? aspect : 4 / 5
+        if shape >= area.width / area.height {
+            let height = area.width / shape
+            return CGRect(x: area.minX, y: area.minY + (area.height - height) / 2, width: area.width, height: height)
+        }
+        let width = area.height * shape
+        return CGRect(x: area.minX + (area.width - width) / 2, y: area.minY, width: width, height: area.height)
+    }
+
+    /// The arch's outline, as the web rounds it: the top two corners are quarter ellipses half the box wide and 24% of
+    /// it high, meeting at the top in one wide curve.
     static func archPath(_ box: CGRect) -> Path {
         var path = Path()
-        let rise = min(box.width * 0.5, box.height * 0.4)
+        let rx = box.width / 2
+        let ry = box.height * 0.24
+        let k: CGFloat = 0.5523
         path.move(to: CGPoint(x: box.minX, y: box.maxY))
-        path.addLine(to: CGPoint(x: box.minX, y: box.minY + rise))
-        path.addQuadCurve(
-            to: CGPoint(x: box.maxX, y: box.minY + rise),
-            control: CGPoint(x: box.midX, y: box.minY - rise * 0.6)
+        path.addLine(to: CGPoint(x: box.minX, y: box.minY + ry))
+        path.addCurve(
+            to: CGPoint(x: box.midX, y: box.minY),
+            control1: CGPoint(x: box.minX, y: box.minY + ry - k * ry),
+            control2: CGPoint(x: box.midX - k * rx, y: box.minY)
+        )
+        path.addCurve(
+            to: CGPoint(x: box.maxX, y: box.minY + ry),
+            control1: CGPoint(x: box.midX + k * rx, y: box.minY),
+            control2: CGPoint(x: box.maxX, y: box.minY + ry - k * ry)
         )
         path.addLine(to: CGPoint(x: box.maxX, y: box.maxY))
         path.closeSubpath()
@@ -125,7 +137,12 @@ struct CardPhotoFrontFace: View, Equatable {
             let box = CardPhotoFrontLayout.photoBox(frame: frame, aspect: aspect)
             let photoRect = CGRect(x: box.minX * u, y: box.minY * u, width: box.width * u, height: box.height * u)
             if frame == .midnight {
-                face.stroke(Path(rect.insetBy(dx: 3.2 * u, dy: 3.2 * u)), with: .color(MailPaper.photoGold), lineWidth: 0.35 * u)
+                // The gold hairline 1.6 out from the photo, as the web draws it.
+                face.stroke(
+                    Path(photoRect.insetBy(dx: -1.6 * u, dy: -1.6 * u)),
+                    with: .color(MailPaper.photoGold.opacity(0.9)),
+                    lineWidth: 0.28 * u
+                )
             }
             drawPhoto(in: face, rect: photoRect, u: u)
             drawWords(in: face, photoRect: photoRect, u: u)
@@ -179,7 +196,7 @@ struct CardPhotoFrontFace: View, Equatable {
         context.stroke(shape, with: .color(edge), lineWidth: (frame == .midnight ? 0.3 : 0.25) * u)
     }
 
-    private func drawWords(in context: GraphicsContext, photoRect: CGRect, u: CGFloat) {
+    private func drawWords(in context: GraphicsContext, photoRect _: CGRect, u: CGFloat) {
         switch frame {
         case .heirloom:
             if !caption.isEmpty {
@@ -196,37 +213,51 @@ struct CardPhotoFrontFace: View, Equatable {
             drawYear(in: context, x: 4.2 * u, baseline: 114.2 * u, ink: MailPaper.cardYearInk, u: u)
             drawPostmark(in: context, u: u, ink: MailPaper.cardPostmark)
         case .midnight:
+            // Where the web sets them: the line in italic serif from 105.6 down, the year from 113.6, 5 in.
             if !caption.isEmpty {
-                let size = fitted(4 * u, room: 69 * u, in: context) { CardTableSerif.font(size: $0) }
-                let font = CardTableSerif.font(size: size)
+                let size = fitted(serifSize * u, room: 72 * u, in: context) { Self.italicSerif($0) }
+                let font = Self.italicSerif(size)
                 context.drawText(
                     Text(caption).font(Font(font)).foregroundColor(MailPaper.photoCream),
-                    x: 7 * u,
-                    baseline: 106 * u + CardTableType.baseline(font, lineHeight: 4 * u)
+                    x: 5 * u,
+                    baseline: 105.6 * u + CardTableType.baseline(font, lineHeight: size)
                 )
             }
-            drawYear(in: context, x: 7 * u, baseline: 112.6 * u, ink: MailPaper.photoCream.opacity(0.8), u: u)
+            drawYear(in: context, x: 5 * u, baseline: 113.6 * u, ink: MailPaper.photoCream.opacity(0.85), u: u)
             drawPostmark(in: context, u: u, ink: MailPaper.photoGold)
         case .arch:
-            let font = CardTableSerif.font(size: fitted(3.8 * u, room: 84 * u, in: context) { CardTableSerif.font(size: $0) })
-            let below = photoRect.maxY + 6 * u
+            // Centred: the line in italic serif from 103.4 down, the year from 112.6, spaced wider. No postmark.
             if !caption.isEmpty {
+                let size = fitted(serifSize * u, room: 84 * u, in: context) { Self.italicSerif($0) }
+                let font = Self.italicSerif(size)
                 context.drawText(
                     Text(caption).font(Font(font)).foregroundColor(MailPaper.cardTextSoft),
                     centeredOn: 50 * u,
-                    baseline: below + CardTableType.baseline(font, lineHeight: 3.8 * u)
+                    baseline: 103.4 * u + CardTableType.baseline(font, lineHeight: size)
                 )
             }
             let yearFont = CardTableSerif.font(size: 2.2 * u)
             context.drawText(
                 Text("CHRISTMAS, \(String(year))")
                     .font(Font(yearFont))
-                    .tracking(2.2 * u * 0.42)
+                    .tracking(2.2 * u * 0.5)
                     .foregroundColor(MailPaper.cardYearInk.opacity(0.7)),
                 centeredOn: 50 * u,
-                baseline: 114.6 * u + CardTableType.baseline(yearFont, lineHeight: 2.2 * u)
+                baseline: 112.6 * u + CardTableType.baseline(yearFont, lineHeight: 2.2 * u)
             )
         }
+    }
+
+    /// The serif line's size in card units, as the web sizes it for its length.
+    private var serifSize: CGFloat {
+        min(4.2, 82 / max(1, CGFloat(caption.count) * 0.55))
+    }
+
+    /// The serif in italic, for Midnight's and the arch's line.
+    private static func italicSerif(_ size: CGFloat) -> UIFont {
+        let serif = CardTableSerif.font(size: size)
+        guard let italic = serif.fontDescriptor.withSymbolicTraits(.traitItalic) else { return serif }
+        return UIFont(descriptor: italic, size: size)
     }
 
     /// The caption's size, made smaller (to half at most) when the line is wider than `room`.

@@ -228,6 +228,7 @@ struct CardTableStage: View {
             sealed: setup?.sealedForChristmas ?? content.sealed,
             reveal: model.addressing,
             isLetter: content.isLetter,
+            thankYouLabel: content.thankYou?.envelopeLabel,
             travelMarks: model.travelMarks,
             // Being sealed, the newest postmark waits for the table's own thump (as the web does).
             strike: setup == nil ? model.strikeShown : CardTableAddress.progress(model.addressing, CardTableAddress.postmark)
@@ -429,7 +430,8 @@ private struct CardTableCardView: View {
                 paper: content.paper,
                 caption: content.caption,
                 year: content.year,
-                mailedOn: content.mailedOn
+                mailedOn: content.mailedOn,
+                strip: content.thankYou?.strip
             )
             .equatable()
         }

@@ -150,13 +150,15 @@ struct HolidayCardFront: View {
     var photoFront: CardPhotoFrontSpec?
     /// The photo on this phone while it uploads, drawn until its stored copy is read.
     var photoPreview: UIImage?
+    /// A thank-you card's line under its picture (Wave 5); nil: "CHRISTMAS, {year}".
+    var strip: String?
 
     var body: some View {
         if let photoFront {
             CardPhotoFrontPage(spec: photoFront, year: year, mailedOn: mailedOn, preview: photoPreview)
         } else if LaunchFeatures.cardTable, !thumb {
             // The card on the table's face and shape, so what you see while sending is what arrives.
-            CardTableFrontPage(design: design, caption: caption, paper: paper, year: year, mailedOn: mailedOn)
+            CardTableFrontPage(design: design, caption: caption, paper: paper, year: year, mailedOn: mailedOn, strip: strip)
         } else {
             printedFront
         }
@@ -165,7 +167,7 @@ struct HolidayCardFront: View {
     private var printedFront: some View {
         VStack(spacing: Spacing.s0) {
             HolidayCardPictureView(design: design, paper: paper, height: height, thumb: thumb)
-            HolidayCardStrip(caption: caption, year: year, mailedOn: mailedOn)
+            HolidayCardStrip(caption: caption, year: year, mailedOn: mailedOn, strip: strip)
                 .aspectRatio(1 / 0.15, contentMode: .fit)
         }
         .background(MailPaper.cardPaper(paper))
@@ -181,6 +183,7 @@ private struct HolidayCardStrip: View {
     let caption: String?
     let year: Int
     let mailedOn: String?
+    var strip: String?
 
     var body: some View {
         GeometryReader { geo in
@@ -199,7 +202,7 @@ private struct HolidayCardStrip: View {
                     .fixedSize()
                     .frame(width: width * 0.74, height: captionSize)
                     .offset(x: width * 0.04, y: width * 0.034)
-                Text("CHRISTMAS, \(String(year))")
+                Text(strip ?? "CHRISTMAS, \(String(year))")
                     .font(.system(size: width * 0.022, design: .serif))
                     .tracking(width * 0.022 * 0.42)
                     .foregroundStyle(MailPaper.cardYearInk)

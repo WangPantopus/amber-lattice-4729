@@ -9,13 +9,18 @@
 import Foundation
 
 extension CardTableModel {
+    /// "A Christmas card", or "A thank-you card" (Wave 5).
+    private var kindWithArticle: String {
+        HolidayCardWords.kindWithArticle(content.thankYou)
+    }
+
     /// The words at the top; nil when there are none.
     var words: String? {
         if let sending { return sendingWords(sending) }
         if content.isLetter { return step == .front ? "A letter from \(content.firstName)." : nil }
         return switch step {
         case .front:
-            content.sealed ? "\(content.firstName) sealed this card." : "A Christmas card from \(content.firstName)."
+            content.sealed ? "\(content.firstName) sealed this card." : "\(kindWithArticle) from \(content.firstName)."
         case .back:
             content.sealed ? "It opens Christmas morning, \(content.sealedInDays)." : nil
         case .flap, .pulling, .out:
@@ -220,7 +225,8 @@ extension CardTableModel {
         }
         return switch step {
         case .front, .back, .flap, .pulling:
-            "Christmas card from \(content.firstName)\(content.sealed ? ", sealed until Christmas morning" : "")" + spokenMarks
+            "\(HolidayCardWords.kindName(content.thankYou)) from \(content.firstName)"
+                + (content.sealed ? ", sealed until Christmas morning" : "") + spokenMarks
         case .out:
             "Card from \(content.firstName): \(HolidayCardWords.captionSentence(content.caption)) On the back: \(content.note)"
                 + Self.withIt(content)

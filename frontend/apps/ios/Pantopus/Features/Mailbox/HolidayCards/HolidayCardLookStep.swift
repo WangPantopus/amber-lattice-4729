@@ -68,7 +68,8 @@ struct HolidayCardLookStep: View {
         // shows that morning, never turned into this phone's time.
         let sealed = preview.piece.item.card?.sealed == true
         envelope = shut.with(meta: MailPieceMeta(
-            parts: ["7:00 a.m.", "Christmas card"] + (sealed ? ["Opens Christmas morning"] : []),
+            parts: ["7:00 a.m.", HolidayCardWords.kindName(preview.piece.item.card?.thankYou)] +
+                (sealed ? ["Opens Christmas morning"] : []),
             due: nil,
             dueIsSettled: false
         ))
@@ -238,7 +239,8 @@ struct HolidayCardLookStep: View {
         Text(
             verbatim: sealed
                 ? "The seal lifts at 7 a.m. where \(first) lives. The card slides out of the envelope picture side up."
-                : "A Christmas card from \(HolidayCardWords.withoutPeriod(from)). It slides out of the envelope picture side up."
+                : "\(HolidayCardWords.kindWithArticle(card?.thankYou ?? viewModel.cardThankYou)) from "
+                + "\(HolidayCardWords.withoutPeriod(from)). It slides out of the envelope picture side up."
         )
         .font(.system(size: 15))
         .foregroundStyle(HolidayCardDesk.soft(scheme))
@@ -341,9 +343,9 @@ struct HolidayCardLookStep: View {
                 .padding(.top, 26)
             Group {
                 if LaunchFeatures.cardTable {
-                    CardTableLinkPagePicture(page: page)
+                    CardTableLinkPagePicture(page: page, thankYou: card?.thankYou ?? viewModel.cardThankYou)
                 } else {
-                    HolidayCardLinkPagePicture(page: page)
+                    HolidayCardLinkPagePicture(page: page, thankYou: card?.thankYou ?? viewModel.cardThankYou)
                 }
             }
             .padding(.top, Spacing.s2)
@@ -411,7 +413,8 @@ struct HolidayCardLookStep: View {
             year: card?.year ?? cards.year,
             mailedOn: envelope.postmarkDate,
             photoFront: photoFront,
-            photoPreview: viewModel.attachments.photo?.preview
+            photoPreview: viewModel.attachments.photo?.preview,
+            strip: card?.thankYou?.strip ?? viewModel.cardThankYou?.strip
         )
         .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
         .shadow(color: MailPaper.cardShadow.opacity(0.28), radius: 15, x: 0, y: 14)
@@ -533,6 +536,7 @@ private extension HolidayCardLookStep {
             mood: card?.mood ?? design.mood
         )
         content.photoFront = photoFront
+        content.thankYou = card?.thankYou ?? viewModel.cardThankYou
         return content
     }
 }

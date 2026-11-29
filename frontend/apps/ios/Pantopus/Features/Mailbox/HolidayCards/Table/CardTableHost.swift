@@ -338,8 +338,7 @@ private struct MailCardTablePage: View {
         }
     }
 
-    /// Who "Send {first name} a card" goes to: the person who sent it, on an opened card, when this page can open
-    /// the send flow.
+    /// Who "Send {first name} a card" goes to: the sender of an opened card, when this page can open the send flow.
     private var sendBackPerson: (id: String, name: String)? {
         guard onSendCard != nil, !model.content.sealed, let id = senderPersonId else { return nil }
         return (id, model.content.fromName)
@@ -347,6 +346,11 @@ private struct MailCardTablePage: View {
 
     private func checkSendBack() async {
         guard let person = sendBackPerson, model.sendBack == nil else { return }
+        // An opened Christmas card the server offers a thank-you card for (Wave 5): that, in its place.
+        if let thanks = letter?.card?.card.sendThankYou {
+            model.sendBack = HolidayCardThankYouIntent.item(thanks) { sendCard(to: (thanks.userId, thanks.name)) }
+            return
+        }
         guard await HolidayCardSendBack.isOpen(to: person.id), !Task.isCancelled else { return }
         model.sendBack = CardTableMenuItem(
             title: "Send \(model.content.firstName) a card",
