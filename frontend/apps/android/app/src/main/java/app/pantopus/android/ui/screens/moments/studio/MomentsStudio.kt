@@ -332,6 +332,8 @@ internal fun MomentsStudioStep(
             StudioWholeRow(state, whole, wholeLive, onPlaceWhole, Modifier.padding(start = Spacing.s4, bottom = Spacing.s3))
             // A motion photo: "Keep the motion" (PHASE-5 C).
             StudioMotionRow(state, Modifier.padding(start = Spacing.s4, bottom = Spacing.s3))
+            // "Make it a loop" (PHASE-5 C): a motion photo with nothing on it yet becomes a loop of its clip; switch on only.
+            app.pantopus.android.ui.screens.moments.studio.loop.StudioMotionLoopRow(state)
             // A caption goes with a photo or a video; a text card is its own words.
             if (state.media != null) {
                 // After "@" at the end of the caption: the author's connections (never under a made-up name).

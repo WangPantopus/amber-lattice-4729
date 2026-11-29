@@ -1070,6 +1070,21 @@ class MomentsComposeViewModel
             prepare(video)
         }
 
+        /**
+         * "Pulse, reinvented"'s Studio (PHASE-5 C, "Make it a loop"): a motion photo's loop takes the photo's place, or the
+         * photo comes back as it came; like another picture on the sheet, it starts with no marks.
+         */
+        fun useStudioLoopKind(media: MomentMediaFile) {
+            val current = _state.value
+            val busy = current.posting || current.done || current.marking != null
+            val swaps = current.media != null && (current.media is MomentMediaFile.Photo) != (media is MomentMediaFile.Photo)
+            if (busy || !swaps) return
+            dropPreparation()
+            forgetMarks()
+            _state.update { it.copy(media = media) }
+            prepare(media)
+        }
+
         /** "Pulse, reinvented"'s Studio (PHASE-5 A): the photo shows and posts whole, on [backdrop]'s two colours. */
         fun setWhole(backdrop: MomentPlacementPainter.Backdrop) =
             _state.update {

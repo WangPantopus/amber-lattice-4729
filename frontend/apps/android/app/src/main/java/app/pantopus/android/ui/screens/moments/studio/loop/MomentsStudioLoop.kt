@@ -3,6 +3,7 @@ package app.pantopus.android.ui.screens.moments.studio.loop
 import android.content.Context
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,11 +69,14 @@ import app.pantopus.android.data.api.models.moments.MomentLoopBody
 import app.pantopus.android.data.moments.MomentLoopMaker
 import app.pantopus.android.data.moments.MomentMedia
 import app.pantopus.android.data.moments.MomentMediaFile
+import app.pantopus.android.data.moments.MomentMotionClip
 import app.pantopus.android.ui.screens.feed.reinvented.after.keepsSheetStill
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeUiState
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeViewModel
 import app.pantopus.android.ui.screens.moments.studio.MomentsStudioGateViewModel
 import app.pantopus.android.ui.screens.moments.studio.RailTool
+import app.pantopus.android.ui.screens.moments.studio.StudioMotionViewModel
+import app.pantopus.android.ui.screens.moments.studio.studioPair
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -102,9 +106,18 @@ import javax.inject.Inject
  * switch is on; taking the loop off, or the Studio giving way to today's Post screen, puts the video back as it was.
  */
 
-/** The loop made from the Studio's video, and the video it was made from (put back when the loop comes off). */
+/** What a loop is made from: the video on the sheet, or a motion photo's clip (PHASE-5 C, "Make it a loop"). */
+data class StudioLoopSource(
+    val file: File,
+    val durationMs: Long,
+    /** A motion photo's clip (a copy of its own once the loop is made); the loop then takes the photo's place. */
+    val motion: Boolean = false,
+)
+
+/** The loop made in the Studio, what it was made from, and what the sheet showed before (put back when it comes off). */
 data class StudioLoopMade(
-    val original: MomentMediaFile.Video,
+    val original: MomentMediaFile,
+    val source: StudioLoopSource,
     val file: File,
     val durationMs: Long,
     val startMs: Long,
@@ -162,11 +175,22 @@ class StudioLoopViewModel
             StudioLoop.switchOn = on
         }
 
-        /** The video a loop is made from: the original while a loop is on, else the video on the sheet. */
-        fun sourceOf(state: MomentsComposeUiState): MomentMediaFile.Video? {
-            val media = state.media as? MomentMediaFile.Video ?: return null
+        /**
+         * What a loop is made from: what the one on the sheet was made from while it is on, else the video on the sheet, else
+         * [clip], a motion photo's clip, while nothing is on that photo yet ([motionLoopFits]).
+         */
+        fun sourceOf(
+            state: MomentsComposeUiState,
+            clip: MomentMotionClip? = null,
+        ): StudioLoopSource? {
             val loop = _made.value
-            return if (loop != null && media.file == loop.file) loop.original else media
+            return when (val media = state.media) {
+                is MomentMediaFile.Video ->
+                    if (loop != null && media.file == loop.file) loop.source else StudioLoopSource(media.file, media.durationMs)
+                is MomentMediaFile.Photo ->
+                    clip?.takeIf { state.motionLoopFits }?.let { StudioLoopSource(it.file, it.durationMs, motion = true) }
+                null -> null
+            }
         }
 
         /**
@@ -193,58 +217,94 @@ class StudioLoopViewModel
         }
 
         /** Makes the loop and puts it in the video's place, keeping the marks and the Studio's other tools. */
-        @Suppress("TooGenericExceptionCaught") // Whatever stops the loop being made, the video stays as it was and the sheet says so.
         fun make(
             compose: MomentsComposeViewModel,
+            source: StudioLoopSource,
             startMs: Long,
             lengthMs: Long,
             bounce: Boolean,
         ) {
             val state = compose.state.value
+            val shown = state.media ?: return
             if (state.posting || _making.value) return
-            val source = sourceOf(state) ?: return
             job?.cancel()
             _making.value = true
             _failed.value = false
             job =
                 viewModelScope.launch {
-                    val file =
-                        try {
-                            // A loop that is never written (a stuck encoder) says it couldn't be made instead of waiting.
-                            withTimeoutOrNull(LONGEST_MAKE_MS) { MomentLoopMaker.make(context, source.file, startMs, lengthMs, bounce) }
-                        } catch (cancelled: CancellationException) {
-                            _making.value = false
-                            throw cancelled
-                        } catch (failure: Exception) {
-                            timber.log.Timber.tag("Moments").w(failure, "couldn't make the loop")
-                            null
-                        }
-                    _making.value = false
-                    if (file == null) {
-                        _failed.value = true
-                        return@launch
-                    }
-                    // The person moved on while it was made (another video, a retake, Post): it isn't wanted.
-                    val now = compose.state.value
-                    if (now.posting || sourceOf(now)?.file != source.file) {
-                        withContext(Dispatchers.IO) { file.file.delete() }
-                        return@launch
-                    }
                     val before = _made.value
-                    val next = StudioLoopMade(source, file.file, file.durationMs, startMs, lengthMs, bounce)
-                    set(next)
-                    // A file made here at about 720p H.264 uploads as it is when nothing is drawn on it.
-                    compose.useStudioVideo(MomentMediaFile.Video(file.file, file.durationMs, recordedHere = true))
-                    if ((compose.state.value.media as? MomentMediaFile.Video)?.file != file.file) {
+                    // A motion photo's clip goes when the photo leaves the sheet: the loop keeps a copy to make it again.
+                    val from = if (source.motion && before?.source != source) copyOf(source) else source
+                    val owned = from !== source
+                    val file = from?.let { madeFrom(it, startMs, lengthMs, bounce, dropOnStop = owned) }
+                    _making.value = false
+                    // The person moved on while it was made (another picture, a retake, Post): it isn't wanted.
+                    val now = compose.state.value
+                    val wanted = !now.posting && now.media == shown
+                    if (file == null || from == null || !wanted) {
+                        withContext(Dispatchers.IO) {
+                            file?.file?.delete()
+                            if (owned) from?.file?.delete()
+                        }
+                        if (file == null) _failed.value = true
+                        return@launch
+                    }
+                    val next = StudioLoopMade(before?.original ?: shown, from, file.file, file.durationMs, startMs, lengthMs, bounce)
+                    if (!takes(compose, shown, next)) {
                         // The sheet didn't take it (a tool was open): as it was before.
                         set(before)
                         file.file.delete()
+                        if (owned) from.file.delete()
                         _failed.value = true
                         return@launch
                     }
                     before?.file?.takeIf { it != file.file }?.delete()
                 }
         }
+
+        /** The loop's file, or null when it couldn't be made (said in the sheet). */
+        @Suppress("TooGenericExceptionCaught") // Whatever stops the loop being made, what the sheet shows stays as it was and it says so.
+        private suspend fun madeFrom(
+            source: StudioLoopSource,
+            startMs: Long,
+            lengthMs: Long,
+            bounce: Boolean,
+            dropOnStop: Boolean,
+        ): app.pantopus.android.data.moments.MomentLoopFile? =
+            try {
+                // A loop that is never written (a stuck encoder) says it couldn't be made instead of waiting.
+                withTimeoutOrNull(LONGEST_MAKE_MS) { MomentLoopMaker.make(context, source.file, startMs, lengthMs, bounce) }
+            } catch (cancelled: CancellationException) {
+                _making.value = false
+                if (dropOnStop) source.file.delete()
+                throw cancelled
+            } catch (failure: Exception) {
+                timber.log.Timber.tag("Moments").w(failure, "couldn't make the loop")
+                null
+            }
+
+        /** [next] takes the sheet's place: the video's, or (Make it a loop) the photo's. False when the sheet didn't take it. */
+        private fun takes(
+            compose: MomentsComposeViewModel,
+            shown: MomentMediaFile,
+            next: StudioLoopMade,
+        ): Boolean {
+            set(next)
+            // A file made here at about 720p H.264 uploads as it is when nothing is drawn on it.
+            val video = MomentMediaFile.Video(next.file, next.durationMs, recordedHere = true)
+            if (shown is MomentMediaFile.Photo) compose.useStudioLoopKind(video) else compose.useStudioVideo(video)
+            return (compose.state.value.media as? MomentMediaFile.Video)?.file == next.file
+        }
+
+        /** A copy of a motion photo's clip that stays while the loop made from it is on. */
+        private suspend fun copyOf(source: StudioLoopSource): StudioLoopSource? =
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val copy = MomentMedia.newFile(context, "mp4")
+                    source.file.copyTo(copy, overwrite = true)
+                    source.copy(file = copy)
+                }.getOrNull()
+            }
 
         /** "Take the loop off": the video as it was, with its sound. */
         fun takeOff(compose: MomentsComposeViewModel) {
@@ -254,10 +314,15 @@ class StudioLoopViewModel
             _failed.value = false
             val media = compose.state.value.media as? MomentMediaFile.Video
             if (media?.file != loop.file) return forget(deleteOriginal = false)
-            compose.useStudioVideo(loop.original)
-            if ((compose.state.value.media as? MomentMediaFile.Video)?.file == loop.original.file) {
+            when (val original = loop.original) {
+                // "Make it a loop": the motion photo as it came, "Keep the motion" with it again.
+                is MomentMediaFile.Photo -> compose.useStudioLoopKind(original)
+                is MomentMediaFile.Video -> compose.useStudioVideo(original)
+            }
+            if (compose.state.value.media?.file == loop.original.file) {
                 set(null)
                 loop.file.delete()
+                if (loop.source.file != loop.original.file) loop.source.file.delete()
             }
         }
 
@@ -269,14 +334,20 @@ class StudioLoopViewModel
         private fun forget(deleteOriginal: Boolean) {
             val loop = _made.value ?: return
             set(null)
-            if (deleteOriginal) viewModelScope.launch(Dispatchers.IO) { loop.original.file.delete() }
+            viewModelScope.launch(Dispatchers.IO) {
+                if (deleteOriginal) loop.original.file.delete()
+                if (loop.source.file != loop.original.file) loop.source.file.delete()
+            }
         }
 
         override fun onCleared() {
             job?.cancel()
             // Posted with the loop, or the composer closed: the video kept to put back isn't needed (today's composer
             // lets go of the one on the sheet as it does any video).
-            _made.value?.let { loop -> runCatching { loop.original.file.delete() } }
+            _made.value?.let { loop ->
+                runCatching { loop.original.file.delete() }
+                runCatching { loop.source.file.delete() }
+            }
             if (StudioLoop.made === _made.value) StudioLoop.made = null
             _made.value = null
             super.onCleared()
@@ -313,6 +384,57 @@ fun MomentsStudioLoopTool(
     if (open) StudioLoopSheet(compose, loop, onDone = { open = false })
 }
 
+/** A motion photo with nothing on it yet may become a loop ("Make it a loop", PHASE-5 C): its clip is the loop's video. */
+internal val MomentsComposeUiState.motionLoopFits: Boolean
+    get() =
+        media is MomentMediaFile.Photo && studioPair == null && marks.isEmpty && placement == null &&
+            stamps.isEmpty() && dots.isEmpty() && items.isEmpty()
+
+/**
+ * "Make it a loop" (PHASE-5 C, CONTRACT 10b's last line), beside "Keep the motion" while the switch is on: a motion photo
+ * with nothing on it yet becomes a loop made from its clip, posted as a video Moment with `loop` instead of a photo with
+ * `motion`. Taking the loop off (the rail's "Loop on") puts the photo back as it came.
+ */
+@Composable
+internal fun StudioMotionLoopRow(
+    state: MomentsComposeUiState,
+    modifier: Modifier = Modifier.padding(start = Spacing.s4, bottom = Spacing.s3),
+    compose: MomentsComposeViewModel = hiltViewModel(),
+    loop: StudioLoopViewModel = hiltViewModel(),
+    motion: StudioMotionViewModel = hiltViewModel(),
+    gate: MomentsStudioGateViewModel = hiltViewModel(),
+) {
+    val on by gate.studio.collectAsStateWithLifecycle()
+    val clip by motion.clip.collectAsStateWithLifecycle()
+    var open by rememberSaveable { mutableStateOf(false) }
+    StudioLoopKeeper(compose, loop, gate)
+    // Open while the loop is made: the sheet stays (with the loop playing) when the photo gives way to its loop.
+    if (open) StudioLoopSheet(compose, loop, onDone = { open = false }, clip = clip)
+    val offered = on && state.motionLoopFits && (clip?.durationMs ?: 0L) >= MomentLoopMaker.SHORTEST_MS
+    if (!offered) return
+    val words = "Make it a loop"
+    Row(
+        modifier =
+            modifier
+                .height(34.dp)
+                .clip(RoundedCornerShape(17.dp))
+                .background(PantopusColors.momentCaptionPill)
+                .border(1.dp, PantopusColors.studioChipOutline, RoundedCornerShape(17.dp))
+                .clickable(enabled = !state.posting, role = Role.Button) { open = true }
+                .padding(horizontal = Spacing.s3)
+                .testTag("moments.studio.motion.loop")
+                .clearAndSetSemantics {
+                    contentDescription = "$words: your moving photo plays over and over, without sound"
+                    role = Role.Button
+                },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        PantopusIconImage(icon = PantopusIcon.ArrowsRepeat, contentDescription = null, size = 16.dp, tint = Color.White)
+        Text(text = words, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
 /**
  * What every way into Loop keeps: the loop follows the sheet ([StudioLoopViewModel.follow]) and the composer's own switch.
  * When the Studio leaves the screen, the switch is read as it is then: a turn of the phone keeps the loop; today's Post
@@ -337,14 +459,17 @@ private fun StudioLoopSheet(
     compose: MomentsComposeViewModel,
     loop: StudioLoopViewModel,
     onDone: () -> Unit,
+    /** A motion photo's clip, for "Make it a loop" (PHASE-5 C); null for a video. */
+    clip: MomentMotionClip? = null,
 ) {
     val state by compose.state.collectAsStateWithLifecycle()
     val made by loop.made.collectAsStateWithLifecycle()
     val making by loop.making.collectAsStateWithLifecycle()
     val failed by loop.failed.collectAsStateWithLifecycle()
-    val source = loop.sourceOf(state)
+    val source = loop.sourceOf(state, clip)
     val seconds = source?.durationMs ?: 0L
-    val fits = source != null && seconds >= MomentLoopMaker.SHORTEST_MS && MomentMedia.parts(seconds, state.limits).size == 1
+    val fits =
+        source != null && seconds >= MomentLoopMaker.SHORTEST_MS && (source.motion || MomentMedia.parts(seconds, state.limits).size == 1)
     val loopOn = made?.takeIf { it.file == (state.media as? MomentMediaFile.Video)?.file }
     ModalBottomSheet(
         onDismissRequest = onDone,
@@ -365,7 +490,7 @@ private fun StudioLoopSheet(
         ) {
             Text("Loop", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
             Text(
-                "This part plays over and over, without sound. Anyone whose app doesn't loop yet sees it play once.",
+                if (source?.motion == true) MOTION_WORDS else VIDEO_WORDS,
                 color = PantopusColors.studioPillSecondary,
                 fontSize = 12.sp,
             )
@@ -383,7 +508,7 @@ private fun StudioLoopSheet(
                         seconds = seconds,
                         loopOn = loopOn,
                         making = making,
-                        onMake = { start, length, bounce -> loop.make(compose, start, length, bounce) },
+                        onMake = { start, length, bounce -> loop.make(compose, source, start, length, bounce) },
                         onOff = { loop.takeOff(compose) },
                         onDone = onDone,
                     )
@@ -613,6 +738,10 @@ private fun LoopButton(
     )
 }
 
+private const val VIDEO_WORDS = "This part plays over and over, without sound. Anyone whose app doesn't loop yet sees it play once."
+private const val MOTION_WORDS =
+    "Your moving photo becomes a short video that plays over and over, without sound. Anyone whose app doesn't loop yet " +
+        "sees it play once. Taking the loop off puts the photo back as it came."
 private const val FIRST_MS = 3_000L
 private const val LONGEST_MAKE_MS = 120_000L
 private const val STEP_MS = 100f
