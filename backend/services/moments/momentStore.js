@@ -1679,7 +1679,9 @@ async function removeFilesUnlessHeld(row, bucket, keys) {
  */
 async function purgeFiles(row) {
   const m = meta(row);
-  if (m.purged_at || m.kind === 'text') return true;
+  // A text card has no files of its own; a kept one (posted with the switch on) may hold the files of pins dropped
+  // on it (a voice bubble, a cutout), which go with its folder like any other Moment's.
+  if (m.purged_at || (m.kind === 'text' && !m.kept)) return true;
   if (await filesHeld(row)) return false;
   const bucket = m.media?.bucket;
   const keys = [...new Set([...media.mediaKeys(m.media), ...await media.folderKeys(bucket, media.folderOwner(row), row.id)])];

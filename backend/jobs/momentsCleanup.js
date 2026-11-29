@@ -83,14 +83,17 @@ function recheck(nowIso) {
 // Photo and video Moments that ended KEEP_FILES_MS ago and still have files: recorded ones, or bytes an upload stored
 // before it stopped (store.purgeFiles clears the whole folder). Held ones wait for review (a removed one doesn't).
 // A kept Moment (posted while its author's `pulse_reinvented` switch was on: My Atlas, coord CONTRACT 6e) keeps its
-// files for its author, unless moderation removed it.
+// files for its author, unless moderation removed it or its author deleted it (Delete tries at once; when that try
+// failed, or a review held the files then, this is the only retry, and without it they stayed in storage for good).
+// A text card has no picture, but a kept one can hold the files of pins dropped on it, so a deleted or removed kept
+// text card is cleared too.
 function purgeEnded() {
   const endedBefore = new Date(Date.now() - KEEP_FILES_MS).toISOString();
   return each((q) => q.lt('story_expires_at', endedBefore)
-    .neq('post_metadata->moment->>kind', 'text')
+    .or('post_metadata->moment->>kind.neq.text,post_metadata->moment->>kept.eq.true')
     .is('post_metadata->moment->>purged_at', null)
     .or('moderation_state.neq.held,archive_reason.eq.moderation')
-    .or('post_metadata->moment->>kept.is.null,archive_reason.eq.moderation'),
+    .or('post_metadata->moment->>kept.is.null,archive_reason.eq.moderation,archive_reason.eq.manual'),
   (row) => store.purgeFiles(row), 'purge');
 }
 

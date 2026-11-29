@@ -162,13 +162,23 @@ function mediaKeys(media) {
  * Every key in a Moment's folder, including bytes an upload stored without recording them (it stopped between
  * storing and saving, or lost a race to another upload of the same Moment). Throws when storage can't list it.
  */
+const FOLDER_PAGE = 100;
+const FOLDER_PAGES = 10;
+
 async function folderKeys(bucket, authorId, momentId) {
   const folder = `${PREFIX}${String(authorId).toLowerCase()}/${String(momentId).toLowerCase()}`;
   if (!isMomentKey(`${folder}/`) || ![authorId, momentId].every((id) => UUID.test(String(id)))) return [];
   const name = await privateBucket(bucket);
-  const { data, error } = await db.storage.from(name).list(folder, { limit: 100 });
-  if (error) throw failure('Moments storage could not be listed.');
-  return (data || []).filter((entry) => entry?.name && entry.id).map((entry) => `${folder}/${entry.name}`);
+  // A page at a time: a Moment's folder can hold its picture, sounds, motion and up to 200 pins' files, and one read
+  // of 100 left the rest in storage for good.
+  const keys = [];
+  for (let offset = 0; offset < FOLDER_PAGE * FOLDER_PAGES; offset += FOLDER_PAGE) {
+    const { data, error } = await db.storage.from(name).list(folder, { limit: FOLDER_PAGE, offset, sortBy: { column: 'name', order: 'asc' } });
+    if (error) throw failure('Moments storage could not be listed.');
+    keys.push(...(data || []).filter((entry) => entry?.name && entry.id).map((entry) => `${folder}/${entry.name}`));
+    if ((data || []).length < FOLDER_PAGE) break;
+  }
+  return keys;
 }
 
 /**
