@@ -51,7 +51,7 @@ struct ReinventedPulseList: View {
             )
             .padding(.top, Spacing.s5)
         case .loaded:
-            list
+            list.modifier(ReinventedCardSurfaces(cards: model.cards))
         }
     }
 

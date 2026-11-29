@@ -87,6 +87,28 @@ struct ReinventedStudioCover: ViewModifier {
     }
 }
 
+/// What a post card's own actions need behind the new Pulse's list (I-H10), as a profile and Today's Around you give
+/// them: the composer for "Repost with your words" (the button set a draft nothing showed, so it did nothing), and the
+/// line that says what an action did or why it couldn't ("Saved.", "Couldn't update your reaction."), which was dropped.
+struct ReinventedCardSurfaces: ViewModifier {
+    let cards: ProfilePostCardsModel
+    @State private var toast: String?
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(ProfilePostQuoteComposer(model: cards))
+            .overlay(alignment: .bottom) {
+                if let toast {
+                    ToastView(message: ToastMessage(text: toast, kind: .neutral))
+                        .padding(.bottom, Spacing.s10)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .dismissToast(after: toast, minimum: 2) { self.toast = nil }
+                }
+            }
+            .onAppear { cards.onToast = { message in toast = message } }
+    }
+}
+
 /// Runs `refresh` when a viewer muted or blocked someone, or took a mute back (`ReinventedViewerPresenter`).
 struct ReinventedAuthorChanges: ViewModifier {
     let refresh: @MainActor () async -> Void
