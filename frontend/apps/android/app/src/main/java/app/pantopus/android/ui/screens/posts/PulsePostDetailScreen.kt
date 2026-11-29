@@ -779,7 +779,8 @@ fun PulsePostDetailLoadedContent(
                 detailLine = dealDetailLine(content.post) ?: lostFoundDetailLine(content.post) ?: alertDetailLine(content.post),
                 eventDetails = eventDetails(content.post),
                 source = content.post.source,
-                media = content.media,
+                // "Pulse, reinvented" (PHASE-6 O): beside its picture in the new Pulse's window, the page leaves the media to it.
+                media = if (app.pantopus.android.ui.screens.feed.reinvented.window.LocalPostPicture.current) emptyList() else content.media,
                 intent = content.intent,
                 reactions = content.reactions,
                 onReactionTap = onReactionTap,
