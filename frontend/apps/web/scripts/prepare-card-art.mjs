@@ -131,7 +131,7 @@ const page = browser ? await (await browser.newContext({ viewport: { width: 1200
 const scratch = join(tmpdir(), `pantopus-card-art-link-${process.pid}.html`);
 try {
   for (const card of cards) {
-    if (!TABLE[card.id]) throw new Error(`${card.id}: no cloth colour; add it to TABLE as the catalog has it`);
+    if (page && !TABLE[card.id]) throw new Error(`${card.id}: no cloth colour for its link picture; add it to TABLE as the catalog has it`);
     const frontPath = join(base, card.front_file);
     const original = readFileSync(frontPath);
     const { width, height } = await sharp(original).metadata();
