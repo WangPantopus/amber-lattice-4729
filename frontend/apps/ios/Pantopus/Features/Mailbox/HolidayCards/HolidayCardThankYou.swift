@@ -79,6 +79,13 @@ extension HolidayCardsResponse {
         thankYou?.only == true ? thankYou : nil
     }
 
+    /// This picture can be sent now: once only thank-you cards are open, a thank-you design alone (`designs` still
+    /// names the Christmas ones, for drawing cards already sent).
+    func sendsNow(_ designId: String) -> Bool {
+        if let onlyThankYou { return onlyThankYou.holds(designId) }
+        return designs.contains { $0.id == designId }
+    }
+
     /// The way in: "Send a Christmas card", or the server's `entry` once only thank-you cards are open.
     var entryTitle: String {
         onlyThankYou?.entry ?? "Send a Christmas card"
@@ -86,23 +93,27 @@ extension HolidayCardsResponse {
 }
 
 /// "Send a thank-you card" on an opened Christmas card (Wave 5, `send_thank_you`): the send flow opens with its sender
-/// chosen and the thank-you shelf's first card picked. Kept for the flow to take as it loads.
+/// chosen and the thank-you shelf's first card picked. Kept for the flow to take as it loads, and only by a flow that
+/// opens for that person within moments of the tap: one that never opened leaves nothing behind for the next.
 @MainActor
 enum HolidayCardThankYouIntent {
-    private static var pending = false
+    private static var pending: (userId: String, at: Date)?
+    /// The table closes and the Mail tab opens the flow well within this.
+    private static let takenWithin: TimeInterval = 30
 
     /// The table's quiet action for it, in place of "Send {first name} a card".
     static func item(_ thanks: CardSendThankYou, send: @escaping @MainActor () -> Void) -> CardTableMenuItem {
         CardTableMenuItem(title: thanks.label, identifier: "cardTableSendThankYou", short: "Thank-you card") {
-            pending = true
+            pending = (thanks.userId, Date())
             send()
         }
     }
 
-    /// Whether the flow opening now came from it; asked once.
-    static func take() -> Bool {
-        defer { pending = false }
-        return pending
+    /// Whether the flow opening now, for `userId`, came from it; asked once by every flow that opens, which clears it.
+    static func take(for userId: String?) -> Bool {
+        defer { pending = nil }
+        guard let pending, let userId, pending.userId == userId else { return false }
+        return Date().timeIntervalSince(pending.at) < takenWithin
     }
 }
 

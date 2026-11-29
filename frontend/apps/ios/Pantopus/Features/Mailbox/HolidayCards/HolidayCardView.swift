@@ -70,7 +70,9 @@ struct HolidayCardView: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Christmas card from \(from)\(card.card.sealed ? ", sealed until Christmas morning" : "")")
+        .accessibilityLabel(
+            "\(HolidayCardWords.kindName(card.card.thankYou)) from \(from)\(card.card.sealed ? ", sealed until Christmas morning" : "")"
+        )
         .accessibilityHint("Shows who sent it and its trail.")
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("mailLetterEnvelope")
@@ -93,7 +95,7 @@ struct HolidayCardView: View {
     private var envelopeStage: some View {
         VStack(spacing: Spacing.s4) {
             envelope
-            Text("A Christmas card from \(HolidayCardWords.withoutPeriod(from)).")
+            Text("\(HolidayCardWords.kindWithArticle(card.card.thankYou)) from \(HolidayCardWords.withoutPeriod(from)).")
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)

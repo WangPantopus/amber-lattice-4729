@@ -219,7 +219,9 @@ struct MailPieceModel: Identifiable, Hashable {
     /// One sentence: "Bill from Alder Creek Water, verified utility, sealed,
     /// $42.10 due Fri, Nov 7."
     var accessibilityLabel: String {
-        if let replySlip { return "\(replySlip) to your Christmas card\(isOpened ? ", opened" : "")." }
+        if let replySlip {
+            return "\(replySlip) to your \(card?.thankYou?.name ?? "Christmas card")\(isOpened ? ", opened" : "")."
+        }
         if let card {
             let state = card.sealed ? ", sealed until Christmas morning" : isOpened ? ", opened" : ", in its envelope"
             return "\(HolidayCardWords.kindName(card.thankYou)) from \(from)\(state)."

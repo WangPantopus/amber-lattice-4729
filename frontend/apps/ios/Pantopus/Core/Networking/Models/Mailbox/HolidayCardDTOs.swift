@@ -1168,7 +1168,7 @@ public struct MailCard: Decodable, Sendable, Hashable {
         mood = reply.mood
         joinedFor = false
         front = nil
-        thankYou = nil
+        thankYou = reply.thankYou
         sendThankYou = nil
     }
 

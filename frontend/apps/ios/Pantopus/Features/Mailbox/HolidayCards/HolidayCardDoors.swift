@@ -24,6 +24,15 @@ final class HolidayCardDoors {
 
     /// Cards are open: Mail's "Send a Christmas card" row shows.
     private(set) var isOpen = false
+    /// The way in's words: "Send a Christmas card", or the server's `thank_you.entry` once only thank-you cards are
+    /// open (Wave 5).
+    private(set) var entryTitle = HolidayCardDoors.christmasEntry
+    /// The side menu's line under it: "Until December 31", or the last day of the thank-you cards (nil when they
+    /// have none).
+    private(set) var entryUntil: String? = HolidayCardDoors.christmasUntil
+
+    static let christmasEntry = "Send a Christmas card"
+    static let christmasUntil = "Until December 31"
 
     /// Checks closer together than this reuse the last answer.
     static let recheckAfter: TimeInterval = 60
@@ -60,6 +69,7 @@ final class HolidayCardDoors {
             recipients = [:]
             let remembered = defaults.bool(forKey: Self.key(newAccount))
             if isOpen != remembered { isOpen = remembered }
+            showEntry(defaults.string(forKey: Self.entryKey(newAccount)).map { ($0, defaults.string(forKey: Self.untilKey(newAccount))) })
         }
         if !force, let lastChecked, Date().timeIntervalSince(lastChecked) < Self.recheckAfter { return }
         if let inFlight {
@@ -76,7 +86,7 @@ final class HolidayCardDoors {
     func note(_ cards: HolidayCardsResponse, account noted: String?) {
         guard Self.keysOn, let noted, noted == account else { return }
         lastChecked = Date()
-        apply(cards.open, account: noted)
+        apply(cards, account: noted)
     }
 
     /// Whether a card can go to this person: the send flow's own check
@@ -107,17 +117,39 @@ final class HolidayCardDoors {
         // An account switch while the check ran: its answer isn't this account's.
         guard account == checked, let answer else { return }
         lastChecked = Date()
-        apply(answer.open, account: checked)
+        apply(answer, account: checked)
     }
 
-    private func apply(_ open: Bool, account: String) {
+    private func apply(_ cards: HolidayCardsResponse, account: String) {
+        let open = cards.open
         if isOpen != open { isOpen = open }
         if !open { recipients = [:] }
         defaults.set(open, forKey: Self.key(account))
+        // Only thank-you cards open: their words, kept for the first frame after a relaunch.
+        let thanks = cards.onlyThankYou.map { ($0.entry, $0.closesOn.map { "Until \(HolidayCardWords.monthDay($0))" }) }
+        showEntry(thanks)
+        defaults.set(thanks?.0, forKey: Self.entryKey(account))
+        defaults.set(thanks?.1, forKey: Self.untilKey(account))
+    }
+
+    /// The thank-you entry's words and line, or nil for the Christmas ones.
+    private func showEntry(_ thanks: (String, String?)?) {
+        let title = thanks?.0 ?? Self.christmasEntry
+        let until = thanks == nil ? Self.christmasUntil : thanks?.1
+        if entryTitle != title { entryTitle = title }
+        if entryUntil != until { entryUntil = until }
     }
 
     private static func key(_ account: String) -> String {
         "pantopus.holidayCards.open.\(account)"
+    }
+
+    private static func entryKey(_ account: String) -> String {
+        "pantopus.holidayCards.entry.\(account)"
+    }
+
+    private static func untilKey(_ account: String) -> String {
+        "pantopus.holidayCards.entryUntil.\(account)"
     }
 }
 

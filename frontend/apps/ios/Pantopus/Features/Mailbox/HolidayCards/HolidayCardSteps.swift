@@ -338,7 +338,7 @@ struct HolidayCardToStep: View {
                 )
                 .accessibilityLabel("Their email address")
                 .accessibilityIdentifier("sendCardEmail")
-            Text(HolidayCardWords.emailLine(improved: viewModel.improved))
+            Text(HolidayCardWords.emailLine(improved: viewModel.improved, card: viewModel.cardName))
                 .font(.system(size: 14))
                 .foregroundStyle(HolidayCardDesk.muted(scheme))
                 .fixedSize(horizontal: false, vertical: true)
