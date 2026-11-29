@@ -118,6 +118,8 @@ struct ReinventedPostWindowHost: View {
     static let tallest: CGFloat = 860
     /// The viewer's card keeps a band of 68 pt under the picture for the reply box (`MomentsViewer+Card`).
     static let replyBand: CGFloat = 68
+    /// A drag on the top bar shorter than this, ending fast and downwards, closes the window; a longer one moves it.
+    static let flick: CGFloat = 160
     /// The gap it keeps from the list window, the screen's edges and the fold.
     static let gap: CGFloat = 12
     /// The rail of round buttons at the map's right edge: the window opens clear of it.
@@ -230,8 +232,10 @@ struct ReinventedPostWindowHost: View {
     private func dropped(_ value: DragGesture.Value) {
         let down = value.predictedEndTranslation.height - value.translation.height
         let sideways = abs(value.predictedEndTranslation.width - value.translation.width)
-        // A fling down (fast, and more down than sideways) puts the window away.
-        if down > 220, down > sideways * 1.5 {
+        // A flick down (short, fast, and more down than sideways) puts the window away; a long drag only moves it, however
+        // fast the finger still goes as it lifts.
+        let flick = value.translation.height > 0 && hypot(value.translation.width, value.translation.height) < Self.flick
+        if flick, down > 220, down > sideways * 1.5 {
             model.close()
             return
         }
