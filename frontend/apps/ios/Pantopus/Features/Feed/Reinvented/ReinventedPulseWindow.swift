@@ -174,6 +174,16 @@ struct ReinventedPulseWindowArea: Equatable {
             span: MKCoordinateSpan(latitudeDelta: latSpan * max(y1 - y0, 0.05), longitudeDelta: lonSpan * max(x1 - x0, 0.05))
         )
     }
+
+    /// The phone's band of the map's `region` from `top` to `bottom` (shares of its whole height, 0 at the top): what
+    /// shows between the top line and the sheet, for the list to follow.
+    static func shown(_ region: MKCoordinateRegion, from top: CGFloat, to bottom: CGFloat) -> MKCoordinateRegion {
+        let span = region.span.latitudeDelta, north = region.center.latitude + span / 2
+        return MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: north - span * (top + bottom) / 2, longitude: region.center.longitude),
+            span: MKCoordinateSpan(latitudeDelta: span * max(bottom - top, 0.05), longitudeDelta: region.span.longitudeDelta)
+        )
+    }
 }
 
 /// Where the list window rests now (for the list that follows the map, and for a post's window to open beside it), and
