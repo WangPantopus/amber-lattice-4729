@@ -109,6 +109,7 @@ final class MomentsViewerModel {
         // sound is given back once.
         MomentSoundPlayer.shared.quietOthers(than: nil)
         MomentPinsStore.shared.quiet()
+        MomentTogetherSheets.viewerGone(self)
         video.stopAll()
     }
 
