@@ -194,6 +194,10 @@ internal fun HolidayCardOutOfEnvelope(
                         mailedOn = card.mailedOn,
                         pictureHeight = card.pictureHeight,
                         modifier = Modifier.shadow(10.dp, shape).clip(shape),
+                        // A photo card's own photo in its frame (cards-next 4.2).
+                        front = card.front,
+                        frontPhoto = card.photo.takeIf { card.front != null },
+                        from = from.substringBefore(' '),
                     )
                 },
                 back = {

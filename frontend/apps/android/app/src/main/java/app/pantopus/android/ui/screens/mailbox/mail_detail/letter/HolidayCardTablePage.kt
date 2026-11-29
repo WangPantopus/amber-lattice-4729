@@ -20,6 +20,7 @@ import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.mailbox.HolidayCardsRepository
 import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardTimes
+import app.pantopus.android.ui.screens.mailbox.cards.WelcomeOnTable
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardOnTable
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardPassOnViewModel
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardReplySent
@@ -83,7 +84,12 @@ internal fun HolidayCardTablePage(
     val canSendBack by senderActions.canSendBack.collectAsStateWithLifecycle()
     // From December 26, "Send a thank-you card" to its sender where the server offers it (cards-next Wave 5).
     val sendBack =
-        thankYouAction(card, sendCard) ?: sendBackAction(person, letter.fromName, sendCard.takeIf { canSendBack && !card.sealed })
+        thankYouAction(card, actions.onSendThankYou ?: sendCard) ?: sendBackAction(
+            person, letter.fromName,
+            sendCard.takeIf {
+                canSendBack && !card.sealed
+            },
+        )
     val menu =
         buildList {
             sendBack?.let { add(CardTableMenuItem(it.title, "cardTableMenuSendBack", it.onClick)) }
@@ -100,6 +106,7 @@ internal fun HolidayCardTablePage(
     // Writing back (plan Part 3): the joined card says whether this reader may, or that they already did.
     LaunchedEffect(letter.envelope.id, card.sealed) { if (!card.sealed) replies.load(letter.envelope.id) }
     val replyState by replies.state.collectAsStateWithLifecycle()
+    WelcomeOnTable(card.joinedFor, letter.envelope.id, replyState.exchange?.canReply == true, replies::open)
     var showsJoined by rememberSaveable { mutableStateOf(false) }
     val onTable = card.onTable(letter)
     // Once the reader blocks the sender here, the card no longer offers to write back to them.
@@ -354,8 +361,8 @@ internal fun MailLetterCard.tableCard(
         daysUntilOpen = daysUntilOpen,
         verse = verse,
         signature = signature,
-        // A photo card's own photo is its front (cards-next 4.2): not again inside the envelope, unless it's covered.
-        photo = photo.takeUnless { front != null && it?.covered == false },
+        // A photo card's own photo is its front (cards-next 4.2), uncovered there: never again inside the envelope.
+        photo = photo.takeIf { front == null },
         voice = voice,
         travel = travel,
         mood = mood,

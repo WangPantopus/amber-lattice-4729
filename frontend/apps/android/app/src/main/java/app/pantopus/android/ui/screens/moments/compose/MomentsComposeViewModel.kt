@@ -64,6 +64,7 @@ import app.pantopus.android.ui.screens.moments.compose.marks.MomentPlacementPain
 import app.pantopus.android.ui.screens.moments.compose.marks.shape
 import app.pantopus.android.ui.screens.moments.map.metersBetween
 import app.pantopus.android.ui.screens.moments.studio.StudioMention
+import app.pantopus.android.ui.screens.moments.studio.StudioMotion
 import app.pantopus.android.ui.screens.moments.studio.StudioPair
 import app.pantopus.android.ui.screens.moments.studio.holdsStudioChoices
 import app.pantopus.android.ui.screens.moments.studio.sentBackdrop
@@ -1147,6 +1148,13 @@ class MomentsComposeViewModel
             }
         }
 
+        /** "Pulse, reinvented"'s Studio: what to blur before posting (shares of the photo as it came), drawn in like every mark. */
+        fun setBlur(boxes: List<app.pantopus.android.ui.screens.moments.studio.blur.MomentBlurBox>) {
+            val current = _state.value
+            if (current.media !is MomentMediaFile.Photo || current.posting || current.marking != null) return
+            if (current.marks.blur != boxes) redrawStudio(current.marks.copy(blur = boxes))
+        }
+
         /** The Studio's marks changed outside the editor: drawn into the photo as the editor's Done draws them. */
         private fun redrawStudio(marks: MomentMarks) {
             val media = _state.value.media as? MomentMediaFile.Photo ?: return
@@ -1401,6 +1409,8 @@ class MomentsComposeViewModel
                         else -> {
                             val latitude = pinned?.let { moment.latitude ?: it.first }
                             posting.start(moment, media, latitude, pinned?.let { moment.longitude ?: it.second })
+                            // "Pulse, reinvented"'s Studio: a motion photo's kept clip follows its photo up (PHASE-5 C).
+                            StudioMotion.posted(moment.id)
                             // The photo that posts carries its marks: the one as it came isn't needed any more.
                             marksKeeper.drop()
                         }

@@ -965,7 +965,8 @@ private fun rememberShareFilm(
 ): ShareFilm {
     val context = LocalContext.current
     val film = remember(card.id) { ShareFilm() }
-    LaunchedEffect(card.id) { film.url = viewModel.shareVideoUrl(card) }
+    // A thank-you card has no share video (cards-next Wave 5).
+    LaunchedEffect(card.id) { film.url = if (card.name != null) null else viewModel.shareVideoUrl(card) }
     LaunchedEffect(film.video, film.url) {
         val source = film.url
         if (!film.video || source == null || film.settled) return@LaunchedEffect

@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.graphics.RectF
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -17,6 +18,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -24,10 +27,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.IconButton
@@ -45,10 +51,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -56,10 +65,13 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -67,6 +79,7 @@ import app.pantopus.android.data.api.models.mailbox.CardFrontBody
 import app.pantopus.android.data.api.models.mailbox.PhotoCardRules
 import app.pantopus.android.data.api.models.mailbox.PhotoCardShape
 import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoFront
+import app.pantopus.android.ui.screens.mailbox.cards.table.cardPen
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -188,73 +201,78 @@ internal fun PhotoCardStudio(
                             .testTag("photoCardChangePhoto"),
                 )
             }
-            // The card front: the frame's paper, the photo in its shape (pinch and drag to crop), the caption and year.
-            Column(
+            // The card front, drawn as the card is (a 100 × 120 card, the photo's box per frame as `PhotoFront.photoBox`):
+            // the frame's paper, the photo in its shape (pinch and drag to crop), the caption and year.
+            BoxWithConstraints(
                 modifier =
                     Modifier
                         .padding(horizontal = Spacing.s8, vertical = Spacing.s4)
                         .fillMaxWidth()
-                        .background(paperOf(frame))
-                        .padding(Spacing.s3),
+                        .aspectRatio(CARD_RATIO)
+                        .background(paperOf(frame)),
             ) {
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(ratio)
-                            .clip(
-                                if (frame == PhotoFront.ARCH) {
-                                    RoundedCornerShape(
-                                        topStartPercent = 50,
-                                        topEndPercent = 50,
-                                    )
-                                } else {
-                                    RoundedCornerShape(0.dp)
-                                },
-                            )
-                            .border(if (frame == PhotoFront.MIDNIGHT) 1.dp else 0.dp, PantopusColors.tableGold)
-                            .background(PantopusColors.cardPrintEmpty)
-                            .onSizeChanged { boxSize = it }
-                            .pointerInput(bitmap) {
-                                detectTransformGestures { _, pan, zoom, _ ->
-                                    scale = (scale * zoom).coerceIn(1f, 4f)
-                                    offset = clampOffset(offset + pan, scale, boxSize, bitmap)
-                                }
-                            }.testTag("photoCardCrop"),
-                ) {
-                    bitmap?.let { b ->
-                        val image = remember(b) { b.asImageBitmap() }
-                        // The photo at its covered size, moved and zoomed under the finger; the box crops it.
-                        Canvas(modifier = Modifier.fillMaxSize().semantics { contentDescription = "Your photo" }) {
-                            val cover = max(size.width / b.width, size.height / b.height) * scale
-                            val w = b.width * cover
-                            val h = b.height * cover
-                            drawImage(
-                                image,
-                                dstOffset =
-                                    IntOffset(
-                                        (size.width / 2f - w / 2f + offset.x).toInt(),
-                                        (size.height / 2f - h / 2f + offset.y).toInt(),
-                                    ),
-                                dstSize = IntSize(w.toInt(), h.toInt()),
-                            )
+                val density = LocalDensity.current
+                val u = with(density) { maxWidth.toPx() } / 100f
+                val photoRect = remember(frame, ratio, u) { RectF().also { PhotoFront.photoBox(frame, ratio, u, it) } }
+                val boxShape =
+                    remember(frame, photoRect, u) {
+                        if (frame == PhotoFront.ARCH) {
+                            GenericShape { size, _ ->
+                                addPath(PhotoFront.arch(RectF(0f, 0f, size.width, size.height), u).asComposePath())
+                            }
+                        } else {
+                            RectangleShape
                         }
                     }
+                with(density) {
+                    if (frame == PhotoFront.MIDNIGHT) {
+                        // The gold hairline 1.6 out from the photo.
+                        Box(
+                            modifier =
+                                Modifier
+                                    .offset { IntOffset((photoRect.left - u * 1.6f).toInt(), (photoRect.top - u * 1.6f).toInt()) }
+                                    .size((photoRect.width() + u * 3.2f).toDp(), (photoRect.height() + u * 3.2f).toDp())
+                                    .border((u * 0.28f).toDp(), PantopusColors.tableGold),
+                        )
+                    }
+                    Box(
+                        modifier =
+                            Modifier
+                                .offset { IntOffset(photoRect.left.toInt(), photoRect.top.toInt()) }
+                                .size(photoRect.width().toDp(), photoRect.height().toDp())
+                                .clip(boxShape)
+                                .background(
+                                    if (frame == PhotoFront.MIDNIGHT) PantopusColors.cardFrontBoxMidnight else PantopusColors.cardFrontBox,
+                                )
+                                .onSizeChanged { boxSize = it }
+                                .pointerInput(bitmap) {
+                                    detectTransformGestures { _, pan, zoom, _ ->
+                                        scale = (scale * zoom).coerceIn(1f, 4f)
+                                        offset = clampOffset(offset + pan, scale, boxSize, bitmap)
+                                    }
+                                }.testTag("photoCardCrop"),
+                    ) {
+                        bitmap?.let { b ->
+                            val image = remember(b) { b.asImageBitmap() }
+                            // The photo at its covered size, moved and zoomed under the finger; the box crops it.
+                            Canvas(modifier = Modifier.fillMaxSize().semantics { contentDescription = "Your photo" }) {
+                                val cover = max(size.width / b.width, size.height / b.height) * scale
+                                val w = b.width * cover
+                                val h = b.height * cover
+                                drawImage(
+                                    image,
+                                    dstOffset =
+                                        IntOffset(
+                                            (size.width / 2f - w / 2f + offset.x).toInt(),
+                                            (size.height / 2f - h / 2f + offset.y).toInt(),
+                                        ),
+                                    dstSize = IntSize(w.toInt(), h.toInt()),
+                                )
+                            }
+                        }
+                    }
+                    StudioPrinting(frame, caption, year, u)
                 }
-                Text(
-                    caption.ifBlank { " " },
-                    fontFamily = if (frame == PhotoFront.HEIRLOOM) FontFamily.Cursive else FontFamily.Serif,
-                    fontSize = 16.sp,
-                    color = if (frame == PhotoFront.MIDNIGHT) PantopusColors.tableCream else PantopusColors.cardCaptionInk,
-                    modifier = Modifier.padding(top = Spacing.s2),
-                )
-                Text(
-                    "CHRISTMAS, $year",
-                    fontFamily = FontFamily.Serif,
-                    fontSize = 10.sp,
-                    letterSpacing = 3.sp,
-                    color = if (frame == PhotoFront.MIDNIGHT) PantopusColors.tableCream else PantopusColors.cardYearInk,
-                )
             }
             if (rules.shapes.size > 1) {
                 Row(modifier = Modifier.padding(horizontal = Spacing.s4), horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -344,6 +362,77 @@ private fun StudioChip(
         )
     }
 }
+
+/** The caption and year where the card prints them for each frame (as the face painter and the web set them). */
+@Composable
+private fun BoxScope.StudioPrinting(
+    frame: String,
+    caption: String,
+    year: Int,
+    u: Float,
+) {
+    val density = LocalDensity.current
+    val arch = frame == PhotoFront.ARCH
+    val midnight = frame == PhotoFront.MIDNIGHT
+    val (captionAt, yearAt) =
+        when (frame) {
+            PhotoFront.MIDNIGHT -> 105.6f to 113.6f
+            PhotoFront.ARCH -> 103.4f to 112.6f
+            else -> 107.4f to 114.2f
+        }
+    val left = if (midnight) 5f else 4.2f
+    val text = caption.trim()
+    val length = max(1f, text.length.toFloat())
+    val size = if (frame == PhotoFront.HEIRLOOM) minOf(4.8f, 70f / (length * 0.53f)) else minOf(4.2f, 82f / (length * 0.55f))
+    with(density) {
+        val placed = {
+                at: Float ->
+            if (arch) {
+                Modifier.fillMaxWidth().offset {
+                    IntOffset(0, (at * u).toInt())
+                }
+            } else {
+                Modifier.offset { IntOffset((left * u).toInt(), (at * u).toInt()) }
+            }
+        }
+        if (text.isNotEmpty()) {
+            Text(
+                text,
+                fontFamily = if (frame == PhotoFront.HEIRLOOM) cardPen else FontFamily.Serif,
+                fontStyle = if (frame == PhotoFront.HEIRLOOM) FontStyle.Normal else FontStyle.Italic,
+                fontSize = (size * u).toSp(),
+                lineHeight = (size * u).toSp(),
+                maxLines = 1,
+                textAlign = if (arch) TextAlign.Center else TextAlign.Start,
+                color =
+                    when (frame) {
+                        PhotoFront.MIDNIGHT -> PantopusColors.tableCream
+                        PhotoFront.ARCH -> PantopusColors.cardFrontArchCaption
+                        else -> PantopusColors.cardCaptionInk
+                    },
+                modifier = placed(captionAt),
+            )
+        }
+        Text(
+            "CHRISTMAS, $year",
+            fontFamily = FontFamily.Serif,
+            fontSize = (2.2f * u).toSp(),
+            lineHeight = (2.2f * u).toSp(),
+            letterSpacing = (if (arch) 0.5f else 0.42f).em,
+            textAlign = if (arch) TextAlign.Center else TextAlign.Start,
+            color =
+                when (frame) {
+                    PhotoFront.MIDNIGHT -> PantopusColors.cardFrontMidnightYear
+                    PhotoFront.ARCH -> PantopusColors.cardFrontArchYear
+                    else -> PantopusColors.cardYearInk
+                },
+            modifier = placed(yearAt),
+        )
+    }
+}
+
+/** The card's shape: 100 wide, 120 high. */
+private const val CARD_RATIO = 100f / 120f
 
 private fun paperOf(frame: String) =
     when (frame) {

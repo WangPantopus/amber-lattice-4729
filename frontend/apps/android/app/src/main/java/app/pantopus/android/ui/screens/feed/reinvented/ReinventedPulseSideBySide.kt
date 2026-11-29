@@ -145,7 +145,9 @@ internal fun BoxScope.ReinventedPanelLayout(
             )
             panelEnd()
         }
-        parts.list(Modifier.fillMaxWidth().weight(1f), open)
+        // PHASE-6 C: the list one step smaller, as in the phone's sheet.
+        val listModifier = Modifier.fillMaxWidth().weight(1f)
+        ReinventedOneStepDown { parts.list(listModifier, open) }
     }
     FoldTab(open, onHeight, Modifier.align(Alignment.CenterStart).offset(x = left + shown))
     parts.header(Modifier.width(REINVENTED_PANEL + PANEL_GAP).onSizeChanged { headerPx = it.height })

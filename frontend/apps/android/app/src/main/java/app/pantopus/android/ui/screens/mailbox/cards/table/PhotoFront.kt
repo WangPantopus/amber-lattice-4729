@@ -39,36 +39,90 @@ internal object PhotoFront {
             else -> null
         }
 
-    /** Winter Arch: [box] with a gently rounded top. */
-    fun arch(box: RectF): Path {
-        val rise = box.width() * 0.2f
-        return Path().apply {
-            moveTo(box.left, box.bottom)
-            lineTo(box.left, box.top + rise)
-            cubicTo(box.left, box.top - rise * 0.25f, box.right, box.top - rise * 0.25f, box.right, box.top + rise)
-            lineTo(box.right, box.bottom)
-            close()
+    /**
+     * The box the photo may fill on a 100 × 120 card, per frame (x, y, width, height), as the web's `AREA`:
+     * Heirloom 1.67, 1.67, 96.66, 103; Midnight 5, 5, 90, 96.5; Arch 9, 7, 82, 92.
+     */
+    private fun area(frame: String?): FloatArray =
+        when (frame) {
+            MIDNIGHT -> floatArrayOf(5f, 5f, 90f, 96.5f)
+            ARCH -> floatArrayOf(9f, 7f, 82f, 92f)
+            else -> floatArrayOf(1.67f, 1.67f, 96.66f, 103f)
+        }
+
+    /** The photo's box inside its frame's area: as large as fits at the photo's own shape ([aspect]), centred. */
+    fun photoBox(
+        frame: String?,
+        aspect: Float?,
+        u: Float,
+        out: RectF,
+    ) {
+        val a = area(frame)
+        val left = a[0]
+        val top = a[1]
+        val width = a[2]
+        val height = a[3]
+        val ratio = aspect?.takeIf { it > 0f } ?: (4f / 5f)
+        if (ratio >= width / height) {
+            val h = width / ratio
+            out.set(left * u, (top + (height - h) / 2f) * u, (left + width) * u, (top + (height + h) / 2f) * u)
+        } else {
+            val w = height * ratio
+            out.set((left + (width - w) / 2f) * u, top * u, (left + (width + w) / 2f) * u, (top + height) * u)
         }
     }
 
-    /** A covered photo: a soft paper veil and "Tap to view Maya's photo" where the photo goes. */
+    /** Where a frame prints its caption and year (tops, in card units) and in which inks, as the web sets them. */
+    class Printing(
+        val captionAt: Float,
+        val yearAt: Float,
+        val ink: androidx.compose.ui.graphics.Color,
+        val yearInk: androidx.compose.ui.graphics.Color,
+    )
+
+    fun printing(frame: String?): Printing =
+        when (frame) {
+            MIDNIGHT -> Printing(105.6f, 113.6f, PantopusColors.tableCream, PantopusColors.cardFrontMidnightYear)
+            ARCH -> Printing(103.4f, 112.6f, PantopusColors.cardFrontArchCaption, PantopusColors.cardFrontArchYear)
+            else -> Printing(107.4f, 114.2f, PantopusColors.cardCaptionInk, PantopusColors.cardYearInk)
+        }
+
+    /** Winter Arch: [box] with its top corners rounding into a wide curve (half the width, 24% of the height). */
+    fun arch(
+        box: RectF,
+        u: Float,
+    ): Path {
+        val rx = box.width() / 2f
+        val ry = box.height() * 0.24f
+        val foot = u * 0.6f
+        return Path().apply { addRoundRect(box, floatArrayOf(rx, ry, rx, ry, foot, foot, foot, foot), Path.Direction.CW) }
+    }
+
+    /** A covered photo (cards-next 4.2): the box plain, with "Tap to view Maya's photo" on a soft pill, as the web. */
     fun drawVeil(
         canvas: Canvas,
         box: RectF,
         words: String,
+        midnight: Boolean,
+        u: Float,
         text: Paint,
         fill: Paint,
     ) {
         fill.reset()
-        fill.color = PantopusColors.cardPrintEmpty.toArgb()
+        fill.isAntiAlias = true
+        fill.color = (if (midnight) PantopusColors.cardFrontVeilMidnight else PantopusColors.cardFrontVeil).toArgb()
         canvas.drawRect(box, fill)
         text.reset()
         text.isAntiAlias = true
-        text.typeface = Typeface.SERIF
+        text.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         text.textAlign = Paint.Align.CENTER
-        text.color = PantopusColors.cardPrintEmptyInk.toArgb()
-        text.textSize = box.width() * 0.055f
-        canvas.drawText(words, box.centerX(), box.centerY(), text)
+        text.textSize = u * 4.2f
+        val half = text.measureText(words) / 2f + u * 4.4f
+        val pill = RectF(box.centerX() - half, box.centerY() - u * 4.4f, box.centerX() + half, box.centerY() + u * 4.4f)
+        fill.color = (if (midnight) PantopusColors.cardFrontVeilPillMidnight else PantopusColors.cardFrontVeilPill).toArgb()
+        canvas.drawRoundRect(pill, pill.height() / 2f, pill.height() / 2f, fill)
+        text.color = (if (midnight) PantopusColors.tableCream else PantopusColors.cardFrontVeilInk).toArgb()
+        canvas.drawText(words, box.centerX(), box.centerY() - (text.ascent() + text.descent()) / 2f, text)
     }
 
     /** The photo for the front, read from its reader-checked route and held in memory only (never on disk). */

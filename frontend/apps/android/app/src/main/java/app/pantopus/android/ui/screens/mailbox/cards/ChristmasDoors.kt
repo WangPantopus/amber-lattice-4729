@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.BuildConfig
+import app.pantopus.android.data.api.models.mailbox.ThankYouRules
+import app.pantopus.android.data.api.models.mailbox.thankYouNow
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.mailbox.HolidayCardsRepository
 import app.pantopus.android.ui.theme.PantopusColors
@@ -49,10 +51,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 import javax.inject.Inject
 
 // The ways into a Christmas card outside the Mailbox's own row (TABCARD, founder 2026-11-13): the Mail tab's red
@@ -111,6 +116,10 @@ class ChristmasCardDoorsViewModel
          * read for the account, so the Mail tab's red envelope shows on the first frame of a launch.
          */
         val open: StateFlow<Boolean> = cards.open.stateIn(viewModelScope, SharingStarted.Eagerly, cards.openNow())
+
+        /** Only thank-you cards are open (cards-next Wave 5): the side menu's row says so; null otherwise. */
+        val thankYouOnly: StateFlow<ThankYouRules?> =
+            cards.latest.map { it?.thankYouNow?.takeIf { rules -> rules.only } }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
         private val _sendableTo = MutableStateFlow<String?>(null)
 
@@ -247,6 +256,9 @@ fun ChristmasCountdownCard(
 fun ChristmasMenuRow(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Once only thank-you cards are open (cards-next Wave 5): their entry ("Send a thank-you card") and last day. */
+    entry: String = "Send a Christmas card",
+    until: String = "Until December 31",
 ) {
     val shape = RoundedCornerShape(Radii.lg)
     Row(
@@ -261,7 +273,7 @@ fun ChristmasMenuRow(
                 .defaultMinSize(minHeight = 52.dp)
                 .padding(horizontal = Spacing.s3, vertical = Spacing.s2)
                 .clearAndSetSemantics {
-                    contentDescription = "Send a Christmas card. Until December 31"
+                    contentDescription = "$entry. $until"
                     role = Role.Button
                 }.testTag("navDrawer.item.send-a-christmas-card"),
         verticalAlignment = Alignment.CenterVertically,
@@ -270,14 +282,14 @@ fun ChristmasMenuRow(
         ChristmasEnvelopeIcon(size = 22.dp)
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                "Send a Christmas card",
+                entry,
                 fontSize = 15.sp,
                 lineHeight = 19.sp,
                 fontWeight = FontWeight.Bold,
                 color = PantopusColors.cardWax,
             )
             Text(
-                "Until December 31",
+                until,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
                 color = PantopusColors.cardTextBody,
@@ -285,4 +297,10 @@ fun ChristmasMenuRow(
             )
         }
     }
+}
+
+/** "Until January 15", the last day thank-you cards can be sent, from the server; a year-round shelf: "Any time of year". */
+fun thankYouUntil(rules: ThankYouRules): String {
+    val day = rules.closesOn?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return "Any time of year"
+    return "Until " + day.format(DateTimeFormatter.ofPattern("MMMM d", Locale.US))
 }

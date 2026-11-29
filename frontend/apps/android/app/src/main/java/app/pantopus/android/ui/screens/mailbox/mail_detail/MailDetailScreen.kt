@@ -118,6 +118,8 @@ fun MailDetailScreen(
     onOpenVerificationStatus: ((homeId: String) -> Unit)? = null,
     // A Christmas card's "Send Hazel a card": the send flow with that person chosen. Null hides it.
     onSendCard: ((userId: String, name: String) -> Unit)? = null,
+    /** "Send a thank-you card" on an opened Christmas card (cards-next Wave 5): the flow at the thank-you shelf. */
+    onSendThankYou: ((userId: String, name: String) -> Unit)? = null,
     // A card opened from the Mailbox list: the cards waiting after it, oldest first, and how to open the next (plan Part 4).
     nextCards: List<String> = emptyList(),
     onOpenNextCard: ((id: String, rest: List<String>) -> Unit)? = null,
@@ -171,6 +173,7 @@ fun MailDetailScreen(
             onRetryBundle = viewModel::loadBundle,
             onOpenCard = viewModel::openCard,
             onSendCard = onSendCard,
+            onSendThankYou = onSendThankYou,
             nextCards = nextCards,
             onOpenNextCard = onOpenNextCard,
         )

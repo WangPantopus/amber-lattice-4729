@@ -57,14 +57,18 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.data.api.models.mailbox.CardPhoto
 import app.pantopus.android.data.api.models.mailbox.HolidayCardDesign
 import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
 import app.pantopus.android.data.api.models.mailbox.SentHolidayCard
 import app.pantopus.android.data.api.models.mailbox.StampBalance
 import app.pantopus.android.data.api.models.mailbox.forSending
+import app.pantopus.android.data.api.models.mailbox.thankYouNow
+import app.pantopus.android.data.api.models.mailbox.v2.MailCardFront
 import app.pantopus.android.sharein.ShareInCardPhotoNote
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardLinkBox
+import app.pantopus.android.ui.screens.mailbox.cards.table.CardPrintPhoto
 import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoFront
 import app.pantopus.android.ui.screens.mailbox.cards.table.clothTint
 import app.pantopus.android.ui.theme.PantopusColors
@@ -111,6 +115,15 @@ fun SendCardScreen(
     // page is open over them ("All collections"); the page closes with the step.
     val shelves = page == SendCardPage.Steps && form.step == SendCardStep.Pick && season?.drawsShelves == true
     var openCollection by rememberSaveable { mutableStateOf<String?>(null) }
+    // "Send a thank-you card" opens Pick a card on the thank-you shelf, once (cards-next Wave 5).
+    val thankYouShelf = season?.thankYouNow?.collections?.firstOrNull()?.id?.takeIf { viewModel.startShelf == THANK_YOU_SHELF }
+    var shelfOpened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(thankYouShelf, shelves) {
+        if (thankYouShelf != null && shelves && !shelfOpened) {
+            openCollection = thankYouShelf
+            shelfOpened = true
+        }
+    }
     val collectionOpen = shelves && openCollection != null
     // Back walks the steps only while they show: on today's card (or done for the year) it closes at once, even when
     // "Send Hazel a card" opened the steps at Pick a card underneath. On a collection's page it goes back to the shelves.
@@ -573,7 +586,13 @@ private fun Steps(
             if (cards.improved) design?.let { PickedCardLine(it, onChange = viewModel::changeCard) }
             if (cards.improved && form.byLink) LinkNameForm(form, viewModel) else ToStep(form, viewModel, improved = cards.improved)
         }
-        SendCardStep.Pick -> PickStep(cards, form.design, onLarge = onLarge)
+        SendCardStep.Pick ->
+            PickStep(
+                cards,
+                form.design,
+                onLarge = onLarge,
+                startCollection = cards.thankYouNow?.collections?.firstOrNull()?.id?.takeIf { viewModel.startShelf == THANK_YOU_SHELF },
+            )
         SendCardStep.Write ->
             if (design != null) {
                 StepsAtTable(LaunchFeatures.cardTable, design.table) {
@@ -598,6 +617,8 @@ private fun Steps(
                                 onOpened = viewModel.signatureKeeper::opened,
                             ).takeIf { LaunchFeatures.cardTable && cards.signature?.saves == true },
                         photo = form.photo,
+                        front = form.sentFront?.let { MailCardFront(it.frame, it.caption) },
+                        frontPhoto = form.photo?.stored?.let { CardPrintPhoto.own(CardPhoto(it.fileId, it.width, it.height)) },
                         photos = photoCalls(cards, form, viewModel),
                         voice = form.voice,
                         voices = voiceCalls(cards, form, viewModel),
@@ -892,7 +913,7 @@ internal fun SentCardSection(
                 .testTag("sendCardSent"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        SentCardBox(card, cards.designOf(card.design), title, arrivalLine(card, zone))
+        SentCardBox(card, cards.designOf(card.design), title, arrivalLine(card, zone, cards.improved))
         if (card.byLink && card.canTakeBack) {
             CardLinkBox(
                 cardId = card.id,
@@ -1019,7 +1040,10 @@ private fun SentCardBox(
 internal fun arrivalLine(
     card: SentHolidayCard,
     zone: ZoneId,
+    /** The card improvements are on: a card by email or link can be read before they join ([guestSentLine]). */
+    improved: Boolean = false,
 ): String {
+    if (improved) guestSentLine(card, zone)?.let { return it }
     val who = card.toName ?: "They"
     val day = HolidayCardTimes.shortDay(card.arrivesOn ?: card.arrivesAt, zone)
     return when {
@@ -1089,17 +1113,7 @@ internal fun HolidayCardsResponse.designOf(id: String?): HolidayCardDesign? =
     designs.firstOrNull { it.id == id } ?: photoCardDesign().takeIf { id != null && it?.id == id }
 
 /** The photo card's design while `photo_card` is offered (cards-next 4.2): its stock fields; it's in no collection. */
-internal fun HolidayCardsResponse.photoCardDesign(): HolidayCardDesign? =
-    photoCard?.takeIf { improved }?.let {
-        HolidayCardDesign(
-            id = it.design,
-            caption = "Merry Christmas",
-            paper = "#f7f0e2",
-            height = 1056,
-            table = "#1c2233",
-            mood = "nostalgia",
-        )
-    }
+internal fun HolidayCardsResponse.photoCardDesign(): HolidayCardDesign? = photoCard?.takeIf { improved }?.stockDesign()
 
 /**
  * What Write on the back can do with a photo (memories plan step 4): only with the key on, when `GET /cards` says photos

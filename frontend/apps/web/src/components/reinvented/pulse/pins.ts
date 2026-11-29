@@ -8,7 +8,8 @@ export type Pin =
   | { key: string; type: 'ring'; ring: Ring; point: Point }
   | { key: string; type: 'mark'; mark: MapMark; point: Point }
   | { key: string; type: 'ticket'; ticket: MapTicket; point: Point }
-  | { key: string; type: 'kept'; moment: ListMoment; point: Point }
+  /** A kept Moment: the reader's own in My Atlas, or (`others`) one the map's answer lists as kept (CONTRACT 6b, 11c). */
+  | { key: string; type: 'kept'; moment: ListMoment; point: Point; others?: boolean; preview?: Ring['preview'] }
   | { key: string; type: 'explore'; moment: ListMoment; point: Point };
 
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
@@ -26,6 +27,11 @@ export function pinsOf(data: MapData | undefined): Pin[] {
   for (const mark of data.marks || [])
     if (finite(mark.latitude) && finite(mark.longitude))
       pins.push({ key: `mark:${mark.id}`, type: 'mark', mark, point: { latitude: mark.latitude, longitude: mark.longitude } });
+  // Kept Moments (CONTRACT 6b): drawn once; a live kept Moment the rings already show stays a ring.
+  const inRings = new Set((data.rings || []).flatMap((r) => (r.moments || []).map((m) => m.id)));
+  for (const k of data.kept || [])
+    if (!inRings.has(k.id) && finite(k.latitude) && finite(k.longitude))
+      pins.push({ key: `kept:${k.id}`, type: 'kept', moment: k.moment, point: { latitude: k.latitude, longitude: k.longitude }, others: true, preview: k.preview ?? null });
   for (const ticket of data.tickets || [])
     if (finite(ticket.latitude) && finite(ticket.longitude))
       pins.push({ key: `ticket:${ticket.id}`, type: 'ticket', ticket, point: { latitude: ticket.latitude, longitude: ticket.longitude } });

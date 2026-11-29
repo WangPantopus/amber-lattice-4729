@@ -95,9 +95,6 @@ data class CardOnTable(
     val strip: String? = null,
     val cream: Boolean = false,
 ) {
-    /** Its front picture is read: a photo card's own photo once it can be shown, else the design's (cards-next 4.2). */
-    val pictureWanted: Boolean get() = hasPicture && (front == null || frontPhotoShown != null)
-
     /** A photo card whose photo can be drawn now; a covered one shows its veil. */
     val frontPhotoShown: CardPrintPhoto? get() = frontPhoto?.takeIf { front != null && !it.covered }
 
@@ -136,6 +133,7 @@ data class CardOnTable(
             frame = front?.frame,
             strip = strip,
             veil = "Tap to view $fromFirst’s photo".takeIf { front != null && frontPhoto?.covered == true },
+            photoAspect = frontPhoto?.ratio,
         )
 }
 
@@ -479,6 +477,20 @@ internal class CardTableState(
 
     /** "Read it in print" has the note's bookmark up over the table (plan Part 2). */
     var printOpen by mutableStateOf(false)
+
+    /** A covered photo card's photo was uncovered here (cards-next 4.2): the front shows it. */
+    var frontUncovered by mutableStateOf(false)
+
+    /** A photo card's own photo to draw as the front now: shown to the reader, or uncovered here. */
+    val frontPhotoNow: CardPrintPhoto?
+        get() = card.frontPhotoShown ?: card.frontPhoto?.takeIf { card.front != null && frontUncovered }
+
+    /** The front's picture is read: a photo card's own photo once it can be drawn, else the design's. */
+    val pictureWanted: Boolean get() = card.hasPicture && (card.front == null || frontPhotoNow != null)
+
+    /** "Tap to view Maya's photo" shows now: a covered photo card lying picture side up. */
+    val uncoversFront: Boolean
+        get() = card.front != null && card.frontPhoto?.covered == true && !frontUncovered && step == TableStep.Out && !backUp
 
     /** Its note can be read in print (plan Part 2): a card being read, not sealed, with a note; never a letter. */
     val printable: Boolean get() = sending == null && card.printable

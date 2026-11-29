@@ -751,8 +751,11 @@ private fun TableCardLayer(
     val painter = remember(faceArt, density) { faceArt?.let { CardFacePainter(it, density) } }
     // A long note goes over two leaves where the card can be turned: not while it's being sealed (plan Part 9).
     val words =
-        remember(state.card) {
-            state.card.words(cardPaperColor(state.card.paper)).copy(leaves = state.sending == null && !state.card.letter)
+        remember(state.card, state.frontUncovered) {
+            state.card.words(cardPaperColor(state.card.paper)).copy(leaves = state.sending == null && !state.card.letter).let {
+                // An uncovered photo card's front shows its photo (cards-next 4.2).
+                if (state.frontUncovered) it.copy(veil = null) else it
+            }
         }
     LaunchedEffect(painter, words, g.cardWidth) {
         painter?.let { state.leavesLaid(it.twoLeaves(words, g.cardWidth / 100f)) }

@@ -388,6 +388,9 @@ class SendCardViewModel
             _stampShort.value = null
         }
 
+        /** The shelf Pick a card opens on, once, from "Send a thank-you card" (cards-next Wave 5); null: as usual. */
+        val startShelf: String? = saved.get<String>(SEND_CARD_SHELF_KEY)
+
         /** How many one card can go to at once; more than one (digital stamps on): a list. */
         val maxRecipients: Int get() = cards.value?.maxRecipients ?: 1
 
@@ -1128,6 +1131,9 @@ class SendCardViewModel
             /** The nav arguments naming the person it's for ("Send Hazel a card"): their user id and their name. */
             const val SEND_CARD_TO_USER_KEY = "toUser"
             const val SEND_CARD_TO_NAME_KEY = "toName"
+
+            /** The nav argument opening Pick a card on a shelf ([THANK_YOU_SHELF]: the thank-you shelf, Wave 5). */
+            const val SEND_CARD_SHELF_KEY = "shelf"
 
             /** An address that can take an email: the web's check, so the server's own check doesn't refuse it. */
             val EMAIL = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$")

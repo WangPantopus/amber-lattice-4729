@@ -564,6 +564,9 @@ private fun HintSlot(
         val lying = state.step == TableStep.Out && !state.enlarged
         when {
             away || !lying -> Text(state.hint, style = tableHintStyle, modifier = Modifier.testTag("cardTableHint"))
+            // A covered photo card's front (cards-next 4.2): its photo, on a tap.
+            state.uncoversFront ->
+                HintLink("Tap to view ${state.card.fromFirst}’s photo", "cardTableUncoverPhoto") { state.frontUncovered = true }
             state.readsInPrint -> if (!printButton) HintLink(READ_IT_IN_PRINT, "cardTableReadInPrint", state::openPrint)
             verse && !state.card.sealed ->
                 HintLink(READ_THE_VERSE, "cardTableReadVerse") {

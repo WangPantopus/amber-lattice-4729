@@ -57,6 +57,7 @@ import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.AnalyticsEvent
 import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
 import app.pantopus.android.data.api.models.mailbox.SentCard
+import app.pantopus.android.data.api.models.mailbox.thankYouNow
 import app.pantopus.android.data.api.models.mailbox.v2.MailHome
 import app.pantopus.android.data.api.models.mailbox.v2.MailSentSummary
 import app.pantopus.android.data.api.models.mailbox.v2.MailVacationHold
@@ -69,6 +70,8 @@ import app.pantopus.android.ui.guidance.GuidanceSpot
 import app.pantopus.android.ui.guidance.GuidanceSpotFacts
 import app.pantopus.android.ui.screens.ceremonial_mail_open.MailWelcomePorch
 import app.pantopus.android.ui.screens.mailbox.cards.CardMantel
+import app.pantopus.android.ui.screens.mailbox.cards.CardWelcomeStrip
+import app.pantopus.android.ui.screens.mailbox.cards.CardWriteBackRequest
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardRow
 import app.pantopus.android.ui.screens.mailbox.cards.TakeBackDialog
 import app.pantopus.android.ui.screens.mailbox.cards.mantelCards
@@ -383,6 +386,7 @@ private fun MailboxList(
             waiting.firstOrNull()?.let { home -> item(key = "homeWaiting") { MailHomeWaitingBanner(home) { onVerify(home) } } }
         }
         mantelItem(state, selectedDrawer, selectedTab, viewModel::openMail)
+        welcomeItem(cards, selectedDrawer, selectedTab, viewModel, onOpenCards)
         holidayCardItem(cards, selectedDrawer, selectedTab, emptyDayCard, onOpenCards)
         when (selectedTab) {
             MailboxTab.Incoming -> incomingItems(state, viewModel)
@@ -459,6 +463,41 @@ private fun LazyListScope.mantelItem(
     val cards = mantelCards(loaded.sections.flatMap { it.pieces })
     if (cards.isEmpty()) return
     item(key = "mantel") { CardMantel(cards, onOpen, modifier = Modifier.padding(bottom = 4.dp)) }
+}
+
+/**
+ * The welcome strip under the mantel (cards-next Wave 4.1): only from `welcome` on the cards read while it says
+ * `improved`, in Me's Incoming, until it's shut on this phone. "Write back" opens the card with its reply ready.
+ */
+private fun LazyListScope.welcomeItem(
+    cards: HolidayCardsResponse?,
+    drawer: MailboxDrawer,
+    tab: MailboxTab,
+    viewModel: MailboxRootViewModel,
+    onOpenCards: () -> Unit,
+) {
+    if (drawer != MailboxDrawer.Me || tab != MailboxTab.Incoming) return
+    val welcome = cards?.welcome?.takeIf { cards.improved } ?: return
+    item(key = "cardWelcome") {
+        var shut by rememberSaveable { mutableStateOf(viewModel.welcomeShut()) }
+        if (!shut) {
+            CardWelcomeStrip(
+                welcome = welcome,
+                boughtStamps = cards.stamps?.paidRemaining ?: 0,
+                onWriteBack = {
+                    CardWriteBackRequest.ask(welcome.cardId)
+                    viewModel.openMail(welcome.cardId)
+                },
+                onSendCard = onOpenCards,
+                onShut = {
+                    shut = true
+                    viewModel.shutWelcome()
+                },
+                modifier = Modifier.padding(horizontal = Spacing.s4, vertical = Spacing.s2),
+                sendWords = cards.thankYouNow?.takeIf { it.only }?.entry ?: "Send a Christmas card",
+            )
+        }
+    }
 }
 
 /** Incoming: the pieces by the day they came. */

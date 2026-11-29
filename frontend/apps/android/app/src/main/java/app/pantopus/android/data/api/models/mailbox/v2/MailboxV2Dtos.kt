@@ -126,6 +126,11 @@ data class MailCard(
     /** A travelling card (the server's switch `card_travel`); absent on every other card and while the switch is off. */
     val travel: MailCardTravel? = null,
     /**
+     * The reader joined for this card (claimed from an email or a link, account under 14 days; cards-next Wave 4.1):
+     * while it is on screen no briefings notice or guidance card shows over it.
+     */
+    @Json(name = "joined_for") val joinedFor: Boolean = false,
+    /**
      * A photo card's front (cards-next Wave 4.2): [photo] drawn in this frame as the card's front, with this caption.
      * Null while it's sealed and on every other card.
      */

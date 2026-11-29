@@ -104,9 +104,11 @@ import app.pantopus.android.data.api.models.mailbox.HolidayCardCollection
 import app.pantopus.android.data.api.models.mailbox.HolidayCardDesign
 import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
 import app.pantopus.android.data.api.models.mailbox.StampBalance
+import app.pantopus.android.data.api.models.mailbox.v2.MailCardFront
 import app.pantopus.android.sharein.ShareInCardPhoto
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardMood
+import app.pantopus.android.ui.screens.mailbox.cards.table.CardPrintPhoto
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardRack
 import app.pantopus.android.ui.screens.mailbox.cards.table.rememberSecondLeaf
 import app.pantopus.android.ui.screens.mailbox.components.MailKind
@@ -133,7 +135,7 @@ internal fun ToStep(
     /** The card improvements are on: "Send it by link" asks for the name on its envelope first (Wave 3.2, [LinkNameForm]). */
     improved: Boolean = false,
 ) {
-    if (form.byEmail) return EmailForm(form, viewModel)
+    if (form.byEmail) return EmailForm(form, viewModel, improved)
     val query by viewModel.query.collectAsStateWithLifecycle()
     val search by viewModel.search.collectAsStateWithLifecycle()
     // One card can go to a list (digital stamps on): people and addresses are added, then "Continue".
@@ -204,7 +206,7 @@ internal fun ToStep(
                 modifier = Modifier.padding(top = Spacing.s1).testTag("sendCardByLink"),
             )
             Text(
-                "Text it, or paste it anywhere. The first person to open it keeps the card.",
+                if (improved) GUEST_LINK_LINE else "Text it, or paste it anywhere. The first person to open it keeps the card.",
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
                 color = PantopusColors.cardTextQuiet,
@@ -311,6 +313,8 @@ internal fun People(
 private fun EmailForm(
     form: SendCardForm,
     viewModel: SendCardViewModel,
+    /** The card improvements are on: they can read it before joining ([GUEST_EMAIL_LINE]). */
+    improved: Boolean = false,
 ) {
     val valid = SendCardViewModel.EMAIL.matches(form.email.trim())
     val many = viewModel.maxRecipients > 1
@@ -352,8 +356,12 @@ private fun EmailForm(
             modifier = Modifier.padding(top = Spacing.s2),
         )
         Text(
-            "They get an email saying you sent them a Christmas card. They join Pantopus with this address to open it. " +
-                "The email never shows your note.",
+            if (improved) {
+                GUEST_EMAIL_LINE
+            } else {
+                "They get an email saying you sent them a Christmas card. They join Pantopus with this address to open it. " +
+                    "The email never shows your note."
+            },
             fontSize = 14.sp,
             lineHeight = 20.sp,
             color = PantopusColors.cardTextQuiet,
@@ -477,12 +485,17 @@ internal fun PickStep(
     cards: HolidayCardsResponse,
     chosen: String?,
     onLarge: (String) -> Unit,
+    /** The collection shown first ("Send a thank-you card": the thank-you one, cards-next Wave 5); null: as usual. */
+    startCollection: String? = null,
 ) {
     val context = LocalContext.current
     // The chosen card's full picture, for "See it larger" and the back it's written on.
     LaunchedEffect(chosen) { chosen?.let { HolidayCardArt.loadAhead(context, it) } }
     val collections = cards.collections.filter { collection -> collection.designs.any { cards.designOf(it) != null } }
-    val opening = collections.firstOrNull { chosen in it.designs } ?: collections.firstOrNull()
+    val opening =
+        collections.firstOrNull { chosen in it.designs }
+            ?: collections.firstOrNull { it.id == startCollection }
+            ?: collections.firstOrNull()
     var shown by rememberSaveable { mutableStateOf(opening?.id) }
     val collection = collections.firstOrNull { it.id == shown } ?: collections.firstOrNull()
     Column(modifier = Modifier.padding(top = Spacing.s3)) {
@@ -877,6 +890,9 @@ internal fun WriteStep(
     keeping: CardSignKeeping? = null,
     /** The card's own photo (memories plan step 4); "Add a photo" shows when [photos] can be added to this card. */
     photo: CardPhotoDraft? = null,
+    /** A photo card's frame and caption (cards-next 4.2): its front is [photo] in that frame. */
+    front: MailCardFront? = null,
+    frontPhoto: CardPrintPhoto? = null,
     photos: CardPhotoCalls? = null,
     /** The card's voice greeting (memories plan step 7); "Record a greeting" shows when [voices] can be added. */
     voice: CardVoiceDraft? = null,
@@ -914,6 +930,8 @@ internal fun WriteStep(
                     year = year,
                     pictureHeight = design.height,
                     modifier = Modifier.shadow(10.dp, shape).clip(shape),
+                    front = front,
+                    frontPhoto = frontPhoto,
                 )
             },
             back = {
@@ -1424,8 +1442,10 @@ private fun arrivalChoice(
     if (to is CardRecipient.Several) return listChoice(arrival, cards, to.entries, zone)
     val day = HolidayCardTimes.shortDay(theirDay ?: cards.nextRoundAt, zone)
     val name = (to as? CardRecipient.Person)?.firstName ?: "they"
-    if (to is CardRecipient.Link) return linkChoice(arrival)
-    if (to is CardRecipient.Email) emailLaterChoice(arrival, cards, zone)?.let { return it }
+    if (to is CardRecipient.Link) return guestChoice(arrival, cards, byLink = true, zone) ?: linkChoice(arrival)
+    if (to is CardRecipient.Email) {
+        (guestChoice(arrival, cards, byLink = false, zone) ?: emailLaterChoice(arrival, cards, zone))?.let { return it }
+    }
     return when (arrival) {
         "next_morning" -> "With the morning mail" to "$day, about 7 a.m. where $name lives. They can open it right away."
         "sealed_christmas" ->
@@ -1499,7 +1519,9 @@ private fun listChoice(
 ): Pair<String, String> {
     val people = entries.any { it is CardRecipient.Person }
     val emails = entries.any { it is CardRecipient.Email }
-    if (!people && cards.arrivals.emailAll != null) emailLaterChoice(arrival, cards, zone)?.let { return it }
+    if (!people && cards.arrivals.emailAll != null) {
+        (guestChoice(arrival, cards, byLink = false, zone) ?: emailLaterChoice(arrival, cards, zone))?.let { return it }
+    }
     if (!people) {
         return if (arrival == "sealed_christmas") {
             "Sealed until Christmas" to
