@@ -62,12 +62,13 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
     @State private var stretching = false
     /// The header's last tap, for the double tap that sends the window home (counted by hand: no recogniser waits).
     @State private var lastTap: Date?
-    /// The iPhone Duo's hinge across the screen, open or half folded (nil elsewhere): the window rests off it.
-    @State private var hinge: CGRect?
+    /// How the iPhone Duo is held, read as the Moments tab reads it (today's `MomentsDuoScreen`, unedited): the
+    /// window rests off the fold while it is open.
+    @State private var duo = MomentsDuoScreen()
     private let place = ReinventedPulseWindowPlace.shared
 
     private var area: ReinventedPulseWindowArea {
-        ReinventedPulseWindowArea(size: size, top: top, hinge: hinge)
+        ReinventedPulseWindowArea(size: size, top: top, hinge: fold)
     }
 
     var body: some View {
@@ -83,7 +84,7 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
                 .frame(width: area.width + 2 * ReinventedPulseColumns.margin, alignment: .leading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .readsHinge($hinge)
+        .readsMomentsDuoScreen($duo)
         .onAppear { readKept(in: area) }
         // Turned, or the pills under the top line came or went: this way up's place, held in the new room.
         .onChange(of: area) { _, now in readKept(in: now) }
@@ -93,6 +94,12 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
     }
 
     // MARK: - Where it is
+
+    /// The open Duo's fold in this view's points (the screen's, less the safe area's corner); nil elsewhere.
+    private var fold: CGRect? {
+        guard duo.pose.isOpen, let fold = duo.fold else { return nil }
+        return fold.offsetBy(dx: -duo.insets.leading, dy: -duo.insets.top)
+    }
 
     /// The height the person gave it (full at first).
     private func wantedHeight(in area: ReinventedPulseWindowArea) -> CGFloat {
