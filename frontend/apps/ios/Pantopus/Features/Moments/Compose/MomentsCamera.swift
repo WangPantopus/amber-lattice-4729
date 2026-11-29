@@ -116,6 +116,9 @@ final class MomentsCameraController: NSObject, @unchecked Sendable {
             guard session.isRunning, let connection = movieOutput.connection(with: .video), connection.isActive,
                   connection.isEnabled else { return }
             stopRequested = false
+            // The longest a video may be now (I-M12): set once when the camera was made, it kept the length known then,
+            // before the server's limits had been read.
+            movieOutput.maxRecordedDuration = CMTime(seconds: MomentsMediaExport.maxVideoSeconds, preferredTimescale: 600)
             torch(flash)
             upright(connection)
             let url = MomentsDraftFiles.newFile(MomentsDraftFiles.cameraPrefix)

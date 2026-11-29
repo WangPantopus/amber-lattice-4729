@@ -211,7 +211,9 @@ final class MomentsCutoutShelf {
         load()
         guard let folder = Self.folder, let png = cutout.image.pngData() else { return }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? png.write(to: folder.appendingPathComponent("\(cutout.id.uuidString).png"), options: .atomic)
+        // Kept under the phone's own lock (I-L5): cut from the person's photos, they were written with no protection.
+        let file = folder.appendingPathComponent("\(cutout.id.uuidString).png")
+        try? png.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         kept.insert(Kept(id: cutout.id, image: cutout.image), at: 0)
         while kept.count > Self.most, let last = kept.popLast() {
             try? FileManager.default.removeItem(at: folder.appendingPathComponent("\(last.id.uuidString).png"))

@@ -239,7 +239,8 @@ extension MomentsViewer {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("moments.viewer.author")
-            if model.moment?.kind == .video {
+            // A loop plays without sound (I-M14): no sound button on it, as the viewer's other layouts have none.
+            if model.moment?.kind == .video, model.moment?.loopSpan == nil {
                 let label = model.muted ? "Sound off. Turn on" : "Sound on. Mute"
                 tableRoundButton(model.muted ? .volumeX : .volume2, size: 44, label: label, id: "moments.viewer.sound") {
                     model.muted.toggle()

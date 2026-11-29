@@ -43,6 +43,9 @@ final class MomentsStudioAI {
             return nil
         }
         on = choices.pantopusAI
+        // The choice is this account's (I-L2): left unsaid, the next read took it for another account's, dropped it and
+        // asked the server again.
+        account = MomentsComposerModel.account
         return on
     }
 }

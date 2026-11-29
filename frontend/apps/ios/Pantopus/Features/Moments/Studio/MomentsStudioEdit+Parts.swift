@@ -145,7 +145,9 @@ struct MomentsStudioEditStamp: View {
 extension MomentsViewerModel {
     /// The edit saved: the Moment is read again and shown as changed, with "Moment updated".
     func edited(_ moment: MomentDTO) {
-        cache.forget(moment.id)
+        // The save answered the Moment as it now is (I-M13): kept, with the picture already in memory. It was thrown
+        // away with the picture and read again, which showed nothing when the phone had gone offline meanwhile.
+        cache.keep(moment)
         retry()
         show(Toast(text: "Moment updated"))
     }

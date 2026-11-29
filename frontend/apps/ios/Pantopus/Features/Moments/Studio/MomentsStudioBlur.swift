@@ -291,7 +291,7 @@ enum MomentsBlurFinder {
         return grown.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
     }
 
-    private static func orientation(_ image: UIImage) -> CGImagePropertyOrientation {
+    static func orientation(_ image: UIImage) -> CGImagePropertyOrientation {
         switch image.imageOrientation {
         case .up: .up
         case .down: .down

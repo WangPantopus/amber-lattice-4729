@@ -71,7 +71,10 @@ enum MomentsQuoteLifter {
             guard let cgImage = image.cgImage else { return [] }
             let request = VNRecognizeTextRequest()
             request.recognitionLevel = .accurate
-            try? VNImageRequestHandler(cgImage: cgImage, options: [:]).perform([request])
+            // The way up the photo is shown (I-M10): read as its pixels lie, a photo taken upright (most are stored
+            // on their side) had its words looked for sideways, and few were found.
+            let turned = MomentsBlurFinder.orientation(image)
+            try? VNImageRequestHandler(cgImage: cgImage, orientation: turned, options: [:]).perform([request])
             return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.filter { $0.count > 2 }
         }.value
     }

@@ -13,7 +13,10 @@ extension SettingsIndexViewModel {
     static let pantopusAIRow = "pantopusAI"
 
     var pantopusAIRows: [GroupedListRow] {
-        guard PulseReinventedFlags.shared.isOn, let on = pantopusAI else { return [] }
+        guard PulseReinventedFlags.shared.isOn else { return [] }
+        // The Pantopus AI choice couldn't be read (offline, a failed read): its own row waits, but the rows after it
+        // don't (I-M14). The evening reminder is kept on this phone and needs no read at all; it was hidden with it.
+        guard let on = pantopusAI else { return strandsChoiceRows }
         return [
             GroupedListRow(
                 id: Self.pantopusAIRow,

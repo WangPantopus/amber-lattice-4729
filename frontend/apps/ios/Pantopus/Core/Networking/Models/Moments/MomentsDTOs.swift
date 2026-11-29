@@ -47,12 +47,15 @@ public struct MomentAuthorDTO: Codable, Sendable, Hashable {
     public let initialsValue: String?
     public let verified: Bool
     public let kind: Kind
+    /// Posted under a made-up name: `id` and `name` are the made-up name's, never the account's.
+    public var madeUpName = false
 
     private enum CodingKeys: String, CodingKey {
         case id, name, verified, kind
         case firstName = "first_name"
         case avatarURL = "avatar_url"
         case initialsValue = "initials"
+        case madeUpName = "made_up_name"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -64,6 +67,7 @@ public struct MomentAuthorDTO: Codable, Sendable, Hashable {
         initialsValue = try c.decodeIfPresent(String.self, forKey: .initialsValue)
         verified = try c.decodeIfPresent(Bool.self, forKey: .verified) ?? false
         kind = try (c.decodeIfPresent(String.self, forKey: .kind)).flatMap(Kind.init(rawValue:)) ?? .person
+        madeUpName = (try? c.decodeIfPresent(Bool.self, forKey: .madeUpName)) ?? false
     }
 
     public init(id: String, name: String, firstName: String?, avatarURL: String?, initials: String?, verified: Bool, kind: Kind) {
