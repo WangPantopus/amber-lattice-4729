@@ -233,7 +233,9 @@ export default function ReinventedPulse() {
   // PHASE-6 B: at peek and half (and in the wide panel) the list is what is on the map now, the part not under the top line
   // or the list (CONTRACT 11a, Around me only); at full it is the reach's whole list as before (the map is covered).
   const [openBox, setOpenBox] = useState<Box | null>(null);
-  const following = view === 'pulse' && reach === 'around' && (wide || rest !== 'full') && !!openBox;
+  // The list follows the map at peek and half, and beside the wide panel (PHASE-6 B); `following` once the map has its box.
+  const followsMap = view === 'pulse' && reach === 'around' && (wide || rest !== 'full');
+  const following = followsMap && !!openBox;
   const listBox = following ? openBox : null;
   // "No place" in the sheet's header (CONTRACT 11b): posts and Moments without a place follow the placed ones. Off at first.
   const [noPlace, setNoPlace] = useState(false);
@@ -644,7 +646,8 @@ export default function ReinventedPulse() {
   useLayoutEffect(() => {
     const keep = pendingRow.current,
       box = scroller.current;
-    if (!keep || !box || !following || stale || waiting || !list.data || list.isPlaceholderData) return;
+    // Where the list follows the map it waits for the map's area; elsewhere (full, Close circle) the reach's list is the one.
+    if (!keep || !box || (followsMap && !following) || stale || waiting || !list.data || list.isPlaceholderData) return;
     const early = !!keep.until && Date.now() < keep.until;
     const el = keep.held ? null : box.querySelector<HTMLElement>(`[data-row="${CSS.escape(keep.key)}"]`);
     if (el) box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - keep.top;

@@ -379,6 +379,7 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
   // The view to come Back to (round 14): the middle of the map's open part at its last rest while that part was open, so it
   // is never taken mid-move, never while the sheet covers the map, and never shifted by the sheet's height.
   const lastView = useRef<MapView | null>(null);
+  const keepView = useRef<(() => void) | null>(null);
   const [tilesMissing, setTilesMissing] = useState(!MAP_PUBLIC_TOKEN);
 
   useEffect(() => {
@@ -416,15 +417,23 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
       light();
       // The box in view, once the map has its first view; the map reads it again after each move.
       m.onMoveStart(() => latest.current.onMoving?.(true));
-      m.onSettled(() => {
+      const keep = () => {
         const cover = coveredInsets(el),
-          r = el.getBoundingClientRect();
+          r = el.getBoundingClientRect(),
+          was = insets.current;
+        // Only once the sheet or panel has stopped sliding and the map has been re-centred for it (round 15: the first view
+        // after a fresh open was kept while the sheet slid in, 171 px south).
+        const sheet = el.closest('.rp-board')?.querySelector<HTMLElement>('.rp-sheet');
+        if (sheet?.getAnimations?.().some((a) => a.playState === 'running')) return;
+        if (Math.abs(cover.top - was.top) > 2 || Math.abs(cover.bottom - was.bottom) > 2 || Math.abs(cover.left - was.left) > 2) return;
         if (r.width - cover.left >= 80 && r.height - cover.top - cover.bottom >= 80) {
           const b = m.openBox({ ...cover, right: 0 });
           if (b.west <= b.east)
             lastView.current = { center: { latitude: (b.south + b.north) / 2, longitude: (b.west + b.east) / 2 }, zoom: m.zoom(), open: true };
         }
-      });
+      };
+      keepView.current = keep;
+      m.onSettled(keep);
       m.onSettled(() => {
         latest.current.onMoving?.(false);
         setRested((n) => n + 1);
@@ -705,6 +714,8 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
       const dy = (after.bottom - after.top - (before.bottom - before.top)) / 2;
       const dx = -(after.left - before.left) / 2;
       if (Math.abs(dy) > 2 || Math.abs(dx) > 2) map.panBy(dx, dy);
+      // A pan ends in a rest that keeps the view; without one, keep it now that the covers have settled.
+      else keepView.current?.();
     };
     const timer = window.setTimeout(settle, 300);
     const sheet = ref.current?.closest('.rp-board')?.querySelector<HTMLElement>('.rp-sheet') ?? null;
