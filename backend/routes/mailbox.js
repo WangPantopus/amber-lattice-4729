@@ -439,7 +439,8 @@ function cardLinkFront(card, sealed = card?.arrival === 'sealed_christmas') {
   // A catalog card or a thank-you card; never the photo card, whose front is the sender's own (pictureDesign).
   const design = holidayCards.pictureDesign(card.design);
   if (!design) return null;
-  return { design: design.id, caption: design.caption, paper: design.paper, table: design.table || null, mood: design.mood || null };
+  return { design: design.id, caption: design.caption, ...(design.credit ? { credit: design.credit } : {}),
+    paper: design.paper, table: design.table || null, mood: design.mood || null };
 }
 
 // Who a letter a person sent in their own name is from on its link's page (GET /claim/:mailId), and on a card's look
@@ -2573,8 +2574,8 @@ router.get('/cards/designs', (req, res) => {
     year: holidayCards.SEASON.year,
     collections: holidayCards.COLLECTIONS,
     opening: holidayCards.OPENING,
-    designs: holidayCards.DESIGNS.map(({ id, number, slug, caption, paper, collection, table, mood, verse }) =>
-      ({ id, number, slug, caption, paper, collection, table, mood, ...(verse ? { verse } : {}) })),
+    designs: holidayCards.DESIGNS.map(({ id, number, slug, caption, paper, collection, table, mood, verse, credit }) =>
+      ({ id, number, slug, caption, paper, collection, table, mood, ...(verse ? { verse } : {}), ...(credit ? { credit } : {}) })),
     // The shelves, a page per collection (launch key card_shelves). Absent: today's pages.
     ...(cardShelvesOn() ? { shelves: true } : {}),
     // Thank-you cards (the card round, Wave 5), for the website's pages: every thank-you collection there is, each

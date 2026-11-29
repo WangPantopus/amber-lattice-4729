@@ -65,6 +65,8 @@ export type TableCard = {
   sealed_until?: string | null;
   /** The whole verse printed on a Christmas with Jesus Christ picture: "Read the verse" (design plan 6.2). */
   verse?: string | null;
+  /** A museum painting's artist, date and museum (HolidayCardDesign.credit); never printed on the card. */
+  credit?: string | null;
   /** Signed beside FROM (design plan 8.2); like the note, not while it's sealed. */
   signature?: CardSignature | null;
   /** The card's own photo (memories plan step 4); null while sealed. `covered` until the reader taps it. */

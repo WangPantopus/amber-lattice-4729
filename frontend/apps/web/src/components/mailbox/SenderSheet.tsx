@@ -136,6 +136,14 @@ export default function SenderSheet({
             ))}
           </ol>
         </div>
+
+        {/* A museum painting (card art): its artist, date and museum, quietly; not while the card is still sealed. */}
+        {piece.card?.credit && !piece.card.sealed ? (
+          <div className="mt-5" data-testid="senderSheetCredit">
+            <h3 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-app-text-secondary">The picture</h3>
+            <p className="mt-1.5 text-sm leading-5 text-app-text-secondary">{piece.card.credit}</p>
+          </div>
+        ) : null}
       </section>
     </div>,
     document.body,
