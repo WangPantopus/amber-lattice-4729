@@ -26,7 +26,7 @@ const POSTMARK_DAY = '2026-12-25';
 /** A thank-you card's page (Wave 5): a fixed postmark day too, never this browser's clock. */
 const THANKS_POSTMARK_DAY = '2026-12-27';
 
-export type PublicDesign = { id: string; number: number; slug: string; caption: string; paper: string; collection?: string | null; table: string; verse?: string | null;
+export type PublicDesign = { id: string; number: number; slug: string; caption: string; paper: string; collection?: string | null; table: string; verse?: string | null; credit?: string | null;
   /** A thank-you card's design (Wave 5): its words, the cream envelope and "THANK YOU" under its picture. */
   kind?: 'thank_you' };
 export type PublicCollection = {
@@ -130,6 +130,8 @@ export function PublicCardPage({ design, year, inviteCode, store = null }: { des
         <div className={styles.side}>
         <div className={styles.words}>
           <h1 className={`${styles.caption} ${isVerseReference(design.caption) ? styles.verse : cardHand.className}`}>{design.caption}</h1>
+          {/* A museum painting's artist, date and museum, quietly, under its caption; never on the card itself. */}
+          {design.credit ? <p className={styles.credit} data-testid="publicCardCredit">{design.credit}</p> : null}
           {/* The whole verse printed on the picture, in readable type (design plan 6.2): here beside the card on a wide
               screen; under the first button when the words are under the card, so that button stays on the first
               screen beside a card as wide as the phone (SPEC E3). */}
