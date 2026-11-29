@@ -4,7 +4,8 @@
  *   1. finishes a picture check an upload left running (the process restarted mid-check), and checks again the live
  *      Moments whose check couldn't run (no AI key, a timeout), until it gives up after momentCheck.MAX_ATTEMPTS;
  *   2. deletes the files of Moments that ended 7 days ago, unless a review holds them (held, or a report still open);
- *   3. checks again the cutouts pinned on a picture whose check couldn't run, and deletes the files of removed pins.
+ *   3. checks again the cutouts pinned on a picture whose check couldn't run, and deletes the files of removed pins;
+ *   4. checks again a Live Photo's motion whose check couldn't run.
  * Each step leaves the rows it finishes behind (their state changes), and pages past the ones it can't finish yet, so
  * none can block the rest.
  */
@@ -107,14 +108,26 @@ async function pinHousekeeping() {
   return result;
 }
 
+// A Live Photo's motion (Pulse, reinvented; coord CONTRACT 10b) whose picture check couldn't run when it was sent is
+// checked again from its kept frames, so it doesn't stay hidden from everyone but its author for good.
+async function motionHousekeeping() {
+  try {
+    return await require('../services/pulse/motion').recheckUnchecked();
+  } catch (error) {
+    logger.warn('[momentsCleanup] motion failed', { error: error.message });
+    return 0;
+  }
+}
+
 async function momentsCleanup() {
   const nowIso = new Date().toISOString();
   const stuck = await finishStuckChecks(nowIso);
   const rechecked = await recheck(nowIso);
   const purged = await purgeEnded();
   const { pinsChecked, pinFiles } = await pinHousekeeping();
-  if (stuck || rechecked || purged || pinsChecked || pinFiles) {
-    logger.info('[momentsCleanup] done', { stuck, rechecked, purged, pinsChecked, pinFiles });
+  const motionsChecked = await motionHousekeeping();
+  if (stuck || rechecked || purged || pinsChecked || pinFiles || motionsChecked) {
+    logger.info('[momentsCleanup] done', { stuck, rechecked, purged, pinsChecked, pinFiles, motionsChecked });
   }
 }
 
