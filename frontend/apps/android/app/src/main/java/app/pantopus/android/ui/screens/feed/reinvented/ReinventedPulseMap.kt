@@ -14,6 +14,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,8 +39,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -68,6 +72,7 @@ import app.pantopus.android.ui.screens.feed.pulse.PulseIntent
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
+import com.google.android.gms.maps.CameraUpdate
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
@@ -78,6 +83,7 @@ import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.rememberCameraPositionState
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** The zoom the map opens at: a town and what's around it. */
 private const val OPEN_ZOOM = 12.5f
@@ -187,7 +193,8 @@ private fun ReinventedMapPins(
             shown.forEach { group ->
                 key(group.lead.id) {
                     val lead = group.lead
-                    val onTap = Modifier.clickable(role = Role.Button) { tap(group) }
+                    // A drag that starts on a pin moves the map and is no tap (PHASE-6 D: the map owns it); a tap opens.
+                    val onTap = rememberPinDrag(camera).clickable(role = Role.Button) { tap(group) }
                     LivingPin(lead, light, lead.id == focused, onTap) { tapped ->
                         ReinventedMapPin(lead, lead.id == focused, tapped, picture = group.picture, count = group.count)
                     }
@@ -210,6 +217,54 @@ private fun ReinventedMapPins(
         }
     }
 }
+
+/**
+ * A drag that starts on a pin moves the map with the finger (and a fling carries on), as anywhere else on the map; it
+ * consumes the moves, so the pin's tap does not fire. Each step's movement is the finger's own on the screen (the pin
+ * moves with the map, so its own coordinates are not used): the speed comes from the steps added up.
+ */
+@Composable
+private fun rememberPinDrag(camera: CameraPositionState): Modifier {
+    val scope = rememberCoroutineScope()
+    return remember(camera) {
+        Modifier.pointerInput(camera) {
+            var travelled = Offset.Zero
+            val tracker = VelocityTracker()
+            detectDragGestures(
+                onDragStart = {
+                    travelled = Offset.Zero
+                    tracker.resetTracking()
+                },
+                onDragEnd = {
+                    val speed = tracker.calculateVelocity()
+                    camera.shiftedBy(speed.x * PIN_FLING_S, speed.y * PIN_FLING_S)?.let { update ->
+                        scope.launch { camera.animate(update, PIN_FLING_MS) }
+                    }
+                },
+            ) { change, amount ->
+                change.consume()
+                travelled += amount
+                tracker.addPosition(change.uptimeMillis, travelled)
+                camera.shiftedBy(amount.x, amount.y)?.let(camera::move)
+            }
+        }
+    }
+}
+
+/** Move the visible camera target by the finger's distance, including when the list covers part of the map. */
+private fun CameraPositionState.shiftedBy(
+    dx: Float,
+    dy: Float,
+): CameraUpdate? {
+    val map = projection ?: return null
+    val target = map.toScreenLocation(position.target)
+    val next = Point((target.x - dx).roundToInt(), (target.y - dy).roundToInt())
+    return CameraUpdateFactory.newLatLng(map.fromScreenLocation(next))
+}
+
+/** A fling from a pin carries the map on for this long at the finger's speed, slowing. */
+private const val PIN_FLING_S = 0.18f
+private const val PIN_FLING_MS = 360
 
 /** Pins closer than this on screen stand as one group. */
 private val GROUP_RADIUS = 48.dp
