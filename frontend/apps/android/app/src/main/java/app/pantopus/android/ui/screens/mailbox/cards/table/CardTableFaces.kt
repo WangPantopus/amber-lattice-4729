@@ -70,14 +70,15 @@ internal fun CardTableFront(
         remember(design, caption, paper, year, mailedOn, front, frontPhoto) {
             CardFaceWords(
                 number = cardNumber(null, design),
-                caption = front?.caption ?: caption.orEmpty(),
+                // With a front, its own caption or none: "Merry Christmas" is only the stock picture's.
+                caption = if (front != null) front.caption?.takeIf { it.isNotBlank() }.orEmpty() else caption.orEmpty(),
                 paper = cardPaperColor(paper),
                 year = year,
                 postmarkDay = cardPostmarkDay(mailedOn),
                 note = "",
                 from = "",
                 frame = front?.frame,
-                veil = "Tap to view ${from.ifBlank { "their" }}’s photo".takeIf { front != null && frontPhoto?.covered == true },
+                veil = PhotoFront.veilWords(from).takeIf { front != null && frontPhoto?.covered == true },
                 photoAspect = frontPhoto?.ratio,
             )
         }

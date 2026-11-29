@@ -127,7 +127,7 @@ data class CardOnTable(
             signature = signature,
             letterTitle = "Welcome to ${from.trim()}".takeIf { letter },
             frame = front?.frame,
-            veil = "Tap to view $fromFirst’s photo".takeIf { front != null && frontPhoto?.covered == true },
+            veil = PhotoFront.veilWords(fromFirst).takeIf { front != null && frontPhoto?.covered == true },
             photoAspect = frontPhoto?.ratio,
         )
 }
@@ -1064,6 +1064,13 @@ internal class CardTableState(
         y: Float,
     ) {
         val g = geometry ?: return
+        // A photo card's covered front (cards-next 4.2): a tap on its picture side shows the photo instead of turning it.
+        if (uncoversFront) {
+            pendingTurn?.cancel()
+            frontUncovered = true
+            onTap(TableTap.Soft)
+            return
+        }
         val now = nowMs()
         val twice = now - lastTapMs < DOUBLE_TAP_MS && hypot(x - lastTapX, y - lastTapY) < 44f * g.density
         pendingTurn?.cancel()
