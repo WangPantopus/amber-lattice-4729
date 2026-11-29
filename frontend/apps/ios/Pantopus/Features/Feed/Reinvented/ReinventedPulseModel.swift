@@ -100,10 +100,9 @@ final class ReinventedPulseModel {
     private(set) var areasShown = 0
     @ObservationIgnored private var shownArea: String?
     /// A row tapped while the list follows the map (PHASE-6 B, §8 O): the map flies to its pin, and that area's first page
-    /// shows the row instead of the list's top, so the next row is still under the finger. Kept until the list next
-    /// follows the map (the fly's rest, which may come only when a full-screen viewer over the map closes).
+    /// shows the row instead of the list's top, so the next row is still under the finger. Kept until that first page
+    /// (the fly's rest may come late, under a full-screen viewer or a pinboard's sheet).
     @ObservationIgnored private var tapped: String?
-    @ObservationIgnored private var keepInView: String?
     let cards: ProfilePostCardsModel
 
     @ObservationIgnored private var items: [ReinventedListItemDTO] = []
@@ -217,8 +216,6 @@ final class ReinventedPulseModel {
     /// read in flight; the old rows stay, dimmed, until the new ones come. An area seen this visit shows at once.
     func follow(_ next: ReinventedMapBox?) {
         let next = reach == "around" ? next : nil
-        let row = tapped
-        tapped = nil
         // A read pending for another area is dropped either way (panned away and back: the list stays).
         following?.cancel()
         // The same area to ~10 m (the map nudged by a location update, the sheet back at the same rest): the list stays
@@ -228,7 +225,6 @@ final class ReinventedPulseModel {
             try? await Task.sleep(for: .milliseconds(250))
             guard let self, !Task.isCancelled else { return }
             box = next
-            keepInView = row
             if let hit = kept[keepKey] {
                 // An area seen before: its kept rows at once, refreshed quietly behind them (no dimming).
                 reading?.cancel()
@@ -409,8 +405,8 @@ final class ReinventedPulseModel {
         load = page.needsPlace && items.isEmpty ? .needsPlace : .loaded
         guard newArea else { return }
         // The tapped row's new area keeps it in view; any other new area goes back to the top.
-        if let row = keepInView.flatMap(shownRow) { scrollTarget = row } else { areasShown += 1 }
-        keepInView = nil
+        if let row = tapped.flatMap(shownRow) { scrollTarget = row } else { areasShown += 1 }
+        tapped = nil
     }
 
     private func showPosts(revision: Int) {
