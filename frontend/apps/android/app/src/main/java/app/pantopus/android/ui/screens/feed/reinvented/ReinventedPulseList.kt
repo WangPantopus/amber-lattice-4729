@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -38,6 +40,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.moments.MomentDto
@@ -63,7 +67,6 @@ import app.pantopus.android.ui.screens.moments.components.momentCardGradient
 import app.pantopus.android.ui.screens.moments.components.rememberMomentImage
 import app.pantopus.android.ui.screens.profile.ProfilePostCardActions
 import app.pantopus.android.ui.screens.profile.profilePostHasOptions
-import app.pantopus.android.ui.screens.shared.feed.FeedSkeletonCard
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -72,11 +75,12 @@ import app.pantopus.android.ui.theme.Spacing
 import coil.compose.AsyncImage
 
 /**
- * The new Pulse's list (PHASE-1 §2 pieces 3 and 4): two looks for two lifetimes. A Moment that fades is borderless and
- * full width with its time left; a post that stays is today's Pulse card ([PulsePostCard], its reactions, Save, Repost
- * and the post menu as everywhere) under a status line ("Question, 3 answers", "Solved", "Spot", "Plan, 4 going"), in a
- * border. A thin line with the band's label where the distance band changes ("Your street", "Camas", "2 mi"), and the
- * server's end line ("Caught up around you. Keep exploring?"). [top] is what the strip draws over the rows.
+ * The new Pulse's list (PHASE-1 §2 pieces 3 and 4): two looks for two lifetimes. A Moment that fades is a borderless
+ * tile, two to a row, with its time left (`ReinventedMomentTiles.kt`); a post that stays is today's Pulse card
+ * ([PulsePostCard], its reactions, Save, Repost and the post menu as everywhere) under a status line ("Question, 3
+ * answers", "Solved", "Spot", "Plan, 4 going"), in a border. The band's label where the distance band changes ("Your
+ * street", "Camas", "2 mi"), and the server's end line ("Caught up around you. Keep exploring?"). [top] is what the
+ * strip draws over the rows.
  */
 @Composable
 internal fun ReinventedPulseList(
@@ -114,12 +118,7 @@ internal fun ReinventedPulseList(
 
 @Composable
 private fun LoadingRows(modifier: Modifier) {
-    Column(
-        modifier = modifier.fillMaxWidth().padding(horizontal = Spacing.s4).semantics { contentDescription = "Loading Pulse" },
-        verticalArrangement = Arrangement.spacedBy(Spacing.s3),
-    ) {
-        repeat(3) { FeedSkeletonCard(withTitle = true) }
-    }
+    ReinventedTilesSkeleton(modifier.semantics { contentDescription = "Loading Pulse" })
 }
 
 @Composable
@@ -134,6 +133,15 @@ private fun LoadedRows(
     top: (@Composable () -> Unit)?,
 ) {
     val rows = remember(state.items, state.bands, state.reach, state.pickedCount, cards) { state.rows(cards) }
+    // Fading Moments two to a row, the odd one of a run with a row to itself. More pages come by themselves except where
+    // Explore pauses; at the largest text sizes every Moment has a row to itself.
+    val growing = state.cursor != null && state.pause == null
+    val single = LocalDensity.current.fontScale >= LARGE_TEXT_SCALE
+    val lines = remember(rows, growing, single) { reinventedLines(rows, growing, single) }
+    val hooks =
+        remember(nowMs, state.here, actions) {
+            ReinventedTileHooks(nowMs, state.here, actions.onShowOnMap, actions.onOpenMoment)
+        }
     // More is read as the end of what shows nears, never while a read is out.
     val nearEnd by remember {
         derivedStateOf {
@@ -168,21 +176,53 @@ private fun LoadedRows(
         // Windows (phase 4, `feed/living/LivingWindows.kt`), at the top of Close circle only.
         if (state.reach == ReinventedPulseViewModel.CLOSE) item(key = "windows") { LivingWindowsRow() }
         if (state.items.isEmpty()) item(key = "empty") { EmptyNote(state.reach) }
-        items(rows, key = { it.key }) { row ->
-            when (row) {
-                is ReinventedRow.Band -> BandLine(row)
-                is ReinventedRow.Moment ->
-                    if (row.kept) {
-                        KeptCard(row.moment, actions.onShowOnMap) { actions.onOpenMoment(row.moment) }
-                    } else {
-                        ReinventedMomentRow(row.moment, nowMs, onShowOnMap = actions.onShowOnMap) { actions.onOpenMoment(row.moment) }
+        items(lines, key = { it.key }) { line ->
+            when (line) {
+                is ReinventedLine.Whole -> WholeRow(line.row, hooks, actions)
+                is ReinventedLine.Two ->
+                    TileRow {
+                        ReinventedMomentTile(line.first, hooks, Modifier.weight(1f))
+                        ReinventedMomentTile(line.second, hooks, Modifier.weight(1f))
                     }
-                is ReinventedRow.Post -> PostThatStays(row.card, actions.cards, row.travel, actions.viewer)
-                is ReinventedRow.Heading -> Heading(row.words)
-                is ReinventedRow.Why -> WhyLine(row.words)
+                is ReinventedLine.Lead -> ReinventedMomentLead(line.cell, hooks, Modifier.padding(horizontal = Spacing.s3))
+                is ReinventedLine.Waiting ->
+                    TileRow {
+                        ReinventedMomentTile(line.cell, hooks, Modifier.weight(1f))
+                        ReinventedTilePlaceholder(Modifier.weight(1f))
+                    }
             }
         }
         item(key = "end") { EndLine(state, actions) }
+    }
+}
+
+/** Two tiles side by side, at the list's edges. */
+@Composable
+private fun TileRow(content: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s3),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+        content = content,
+    )
+}
+
+/** A row with the list's width to itself: a band's label, a heading, a post that stays, a kept Moment. */
+@Composable
+private fun WholeRow(
+    row: ReinventedRow,
+    hooks: ReinventedTileHooks,
+    actions: ReinventedListActions,
+) {
+    when (row) {
+        is ReinventedRow.Band -> BandLine(row)
+        is ReinventedRow.Moment -> {
+            // A fading Moment reaches here only as a line of its own (`reinventedLines`); this is the kept one's card.
+            val cell = ReinventedCell(row.moment)
+            if (row.kept) KeptCard(cell, hooks) else ReinventedMomentLead(cell, hooks, Modifier.padding(horizontal = Spacing.s3))
+        }
+        is ReinventedRow.Post -> PostThatStays(row.card, actions.cards, row.travel, actions.viewer)
+        is ReinventedRow.Heading -> Heading(row.words)
+        is ReinventedRow.Why -> WhyLine(row.words)
     }
 }
 
@@ -255,14 +295,14 @@ private fun Heading(words: String) {
     )
 }
 
-/** "Why am I seeing this?", in one line. */
+/** "Why am I seeing this?", in one line: at the list's edges, or (with a [modifier]) under a tile. */
 @Composable
-private fun WhyLine(words: String) {
+internal fun WhyLine(
+    words: String,
+    modifier: Modifier = Modifier.padding(horizontal = Spacing.s3),
+) {
     Row(
-        modifier =
-            Modifier
-                .padding(horizontal = Spacing.s3)
-                .semantics(mergeDescendants = true) { contentDescription = "Why you're seeing this: $words" },
+        modifier = modifier.semantics(mergeDescendants = true) { contentDescription = "Why you're seeing this: $words" },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -294,24 +334,22 @@ private fun EmptyNote(reach: String) {
     }
 }
 
-/** A thin line with the band's words, where the distance band changes. */
+/** The band's words where the distance band changes, at the list's left edge like "Alive right now". */
 @Composable
 private fun BandLine(row: ReinventedRow.Band) {
-    Row(
+    Text(
+        text = row.band.label,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Bold,
+        color = PantopusColors.appTextSecondary,
         modifier =
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = Spacing.s3)
-                .padding(top = Spacing.s2)
+                .padding(top = Spacing.s1)
                 .semantics { heading() }
                 .testTag("reinventedPulse.band.${row.band.band}"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-    ) {
-        Box(Modifier.weight(1f).height(1.dp).background(PantopusColors.appBorder))
-        Text(row.band.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appTextSecondary)
-        Box(Modifier.weight(1f).height(1.dp).background(PantopusColors.appBorder))
-    }
+    )
 }
 
 /** A post that stays: its status line over today's Pulse card, in a border. */
@@ -363,10 +401,10 @@ private fun PostThatStays(
 /** A Moment its author kept: a post that stays, in the bordered look, under "Kept · stays". */
 @Composable
 private fun KeptCard(
-    moment: MomentDto,
-    onShowOnMap: (ReinventedPoint) -> Unit,
-    onOpen: () -> Unit,
+    cell: ReinventedCell,
+    hooks: ReinventedTileHooks,
 ) {
+    val moment = cell.moment
     val shape = RoundedCornerShape(Radii.lg)
     Column(
         modifier =
@@ -388,99 +426,26 @@ private fun KeptCard(
             color = PantopusColors.primary600,
             modifier = Modifier.padding(horizontal = Spacing.s3).padding(top = Spacing.s3),
         )
-        ReinventedMomentRow(moment, nowMs = 0L, kept = true, onShowOnMap = onShowOnMap, onOpen = onOpen)
+        ReinventedMomentLead(cell, hooks, Modifier.padding(horizontal = Spacing.s3), kept = true)
     }
 }
 
-/** A Moment that fades: borderless, full width, its picture (or its card), who and where, and its time left. */
-@Composable
-internal fun ReinventedMomentRow(
-    moment: MomentDto,
-    nowMs: Long,
-    kept: Boolean = false,
-    onShowOnMap: ((ReinventedPoint) -> Unit)? = null,
-    onOpen: () -> Unit,
-) {
-    val left = if (kept) "" else momentTimeLeft(moment.expiresAt, nowMs)
-    val who = moment.author.firstName ?: moment.author.name ?: "Someone"
-    val spoken =
-        listOfNotNull(
-            "$who's Moment",
-            left.ifEmpty { null },
-            moment.placeLabel,
-            moment.caption?.ifBlank { null },
-        ).joinToString(", ")
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clickable(role = Role.Button, onClickLabel = "Open the Moment", onClick = onOpen)
-                .semantics(mergeDescendants = true) { contentDescription = spoken }
-                .testTag("reinventedPulse.moment.${moment.id}"),
-        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
-    ) {
-        Box(modifier = Modifier.fillMaxWidth().height(MOMENT_HEIGHT)) {
-            MomentPicture(moment, Modifier.fillMaxSize())
-            Row(
-                modifier =
-                    Modifier
-                        .padding(Spacing.s3)
-                        .clip(RoundedCornerShape(Radii.pill))
-                        .background(Color.Black.copy(alpha = 0.5f))
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                val words = listOfNotNull(who, left.ifEmpty { null }, moment.placeLabel?.ifBlank { null })
-                momentPoint(moment)?.takeIf { onShowOnMap != null }?.let { point ->
-                    PantopusIconImage(
-                        icon = PantopusIcon.MapPin,
-                        contentDescription = "Show ${moment.placeLabel ?: "this place"} on the map",
-                        size = 15.dp,
-                        tint = Color.White,
-                        modifier =
-                            Modifier.clickable(
-                                role = Role.Button,
-                            ) { onShowOnMap?.invoke(point) }.testTag("reinventedPulse.place.${moment.id}"),
-                    )
-                }
-                Text(
-                    text = words.joinToString("  ·  "),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        moment.caption?.takeIf { it.isNotBlank() }?.let { caption ->
-            Text(
-                text = caption,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                color = PantopusColors.appText,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = Spacing.s3),
-            )
-        }
-    }
-}
-
-/** A Moment's picture: a photo, a video's poster, or a text card on its background. */
+/** A Moment's picture: a photo, a video's poster, or a text card on its background (its words smaller in a tile). */
 @Composable
 internal fun MomentPicture(
     moment: MomentDto,
     modifier: Modifier,
+    textSize: TextUnit = 22.sp,
+    textPadding: Dp = Spacing.s5,
 ) {
     if (moment.kind == "text") {
         Box(
-            modifier = modifier.momentCardGradient(MomentCardBackground.fromWire(moment.background)).padding(Spacing.s5),
+            modifier = modifier.momentCardGradient(MomentCardBackground.fromWire(moment.background)).padding(textPadding),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = moment.text.orEmpty(),
-                fontSize = 22.sp,
+                fontSize = textSize,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
                 textAlign = TextAlign.Center,
@@ -502,15 +467,17 @@ internal fun MomentPicture(
 }
 
 /** The point everyone sees for a Moment; none for one with no place. */
-private fun momentPoint(moment: MomentDto): ReinventedPoint? {
+internal fun momentPoint(moment: MomentDto): ReinventedPoint? {
     if (moment.noLocation) return null
     val lat = moment.latitude ?: return null
     val lng = moment.longitude ?: return null
     return ReinventedPoint(lat, lng)
 }
 
-private val MOMENT_HEIGHT = 380.dp
 private const val ROWS_BEFORE_END = 4
+
+/** From this text size up, every Moment has a row to itself. */
+private const val LARGE_TEXT_SCALE = 1.3f
 
 /** The chip whose list draws "Eyes on near you" over it. */
 private const val ASK_CHIP = "ask"

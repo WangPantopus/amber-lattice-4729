@@ -2,13 +2,14 @@
 //  ReinventedPulseList.swift
 //  Pantopus
 //
-//  The new Pulse's list (PHASE-1 §2 pieces 3 and 4): two looks for two lifetimes. A Moment that fades is borderless
-//  and full width with its time left; a post that stays is today's Pulse card (`PulsePostCard`, its reactions, Save,
-//  Repost and Reply as everywhere) under a status line ("Question, 3 answers", "Solved", "Spot", "Plan"). A thin line
-//  with the band's label where the distance band changes ("Your street", "Camas", "2 mi"); the end line from the
-//  server ("Caught up around you. Keep exploring?").
+//  The new Pulse's list (PHASE-1 §2 pieces 3 and 4): two looks for two lifetimes. A Moment that fades is a borderless
+//  tile, two to a row, with its time left (`ReinventedMomentTiles.swift`); a post that stays is today's Pulse card
+//  (`PulsePostCard`, its reactions, Save, Repost and Reply as everywhere) under a status line ("Question, 3 answers",
+//  "Solved", "Spot", "Plan"). The band's label where the distance band changes ("Your street", "Camas", "2 mi"); the
+//  end line from the server ("Caught up around you. Keep exploring?").
 //
 
+import CoreLocation
 import SwiftUI
 
 struct ReinventedPulseList: View {
@@ -24,16 +25,15 @@ struct ReinventedPulseList: View {
     /// Nothing passed the filters (PHASE-5 B): clear them.
     var onClearFilters: () -> Void = {}
 
+    /// Where the phone is, for "380 ft away" beside a Moment with a row to itself.
+    @State private var here: CLLocation?
+    @Environment(\.dynamicTypeSize) private var textSize
+
     var body: some View {
         switch model.load {
         case .loading:
-            ScrollView {
-                VStack(spacing: Spacing.s3) {
-                    ForEach(0..<3, id: \.self) { _ in FeedSkeletonCard(withTitle: true) }
-                }
-                .padding(.horizontal, Spacing.s3)
-            }
-            .accessibilityLabel("Loading Pulse")
+            ScrollView { ReinventedTilesSkeleton() }
+                .accessibilityLabel("Loading Pulse")
         case let .failed(message):
             EmptyState(
                 icon: .alertTriangle,
@@ -55,13 +55,24 @@ struct ReinventedPulseList: View {
         }
     }
 
+    /// The rows as drawn: fading Moments two to a row, the odd one of a run with a row to itself. More pages come by
+    /// themselves except where Explore pauses; at the largest text sizes every Moment has a row to itself.
+    private var lines: [ReinventedPulseLine] {
+        ReinventedPulseLine.lines(
+            of: model.rows,
+            growing: model.hasMore && model.pause == nil,
+            single: textSize.isAccessibilitySize
+        )
+    }
+
     private var list: some View {
         ScrollViewReader { proxy in
             scroll
-                // A pin tapped on the map (PHASE-6 B): the list goes to its row.
+                // A pin tapped on the map (PHASE-6 B): the list goes to the line that shows its row.
                 .onChange(of: model.scrollTarget) { _, target in
                     guard let target else { return }
-                    withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo(target, anchor: .top) }
+                    let line = lines.first { $0.shows(target) }?.id ?? target
+                    withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo(line, anchor: .top) }
                     model.scrollTarget = nil
                 }
                 // A new area's first page (PHASE-6 B, H): back to the top, unless a pin's row is about to be shown.
@@ -96,8 +107,8 @@ struct ReinventedPulseList: View {
                 if model.isEmpty {
                     emptyNote
                 }
-                ForEach(model.rows) { row in
-                    rowView(row).id(row.id)
+                ForEach(lines) { line in
+                    lineView(line).id(line.id)
                 }
                 more
             }
@@ -118,6 +129,7 @@ struct ReinventedPulseList: View {
                 await day
             }
         }
+        .task { here = CLLocationManager().location }
         .accessibilityIdentifier("reinventedPulse.list")
     }
 
@@ -129,15 +141,17 @@ struct ReinventedPulseList: View {
             case let .heading(words):
                 heading(words)
             case let .moment(moment, why, kept):
+                // A fading Moment reaches here only as a line of its own (`lineView`); this is the kept one's card.
+                let cell = ReinventedMomentCell(moment: moment, why: why, rowId: row.id)
                 if kept {
-                    keptCard(moment)
+                    keptCard(cell)
                 } else {
-                    ReinventedMomentRow(moment: moment) { onOpenMoment(moment) }
+                    ReinventedMomentLead(cell: cell, here: here) { onOpenMoment(moment) }
+                        .padding(.horizontal, Spacing.s3)
                 }
-                if let why { whyLine(why) }
             case let .post(card, why):
                 postCard(card)
-                if let why { whyLine(why) }
+                if let why { ReinventedWhyLine(why: why).padding(.horizontal, Spacing.s3) }
             }
         }
     }
@@ -169,15 +183,17 @@ struct ReinventedPulseList: View {
     }
 
     /// A Moment its author kept: a post that stays, in the bordered look, under "Kept · stays".
-    private func keptCard(_ moment: MomentDTO) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
+    private func keptCard(_ cell: ReinventedMomentCell) -> some View {
+        let moment = cell.moment
+        return VStack(alignment: .leading, spacing: Spacing.s2) {
             // A Retake's row (CONTRACT 8e) says so; it opens the whole Retake.
             Text(moment.together.retake?.tag ?? moment.together.convergence?.tag ?? moment.together.pinboard?.tag ?? "Kept · stays")
                 .pulseFont(12.5, weight: .bold)
                 .foregroundStyle(Theme.Color.primaryTint)
                 .padding(.horizontal, Spacing.s3)
                 .padding(.top, Spacing.s3)
-            ReinventedMomentRow(moment: moment, kept: true) { onOpenMoment(moment) }
+            ReinventedMomentLead(cell: cell, kept: true, here: here) { onOpenMoment(moment) }
+                .padding(.horizontal, Spacing.s3)
                 .padding(.bottom, Spacing.s3)
         }
         .background(Theme.Color.appSurface)
@@ -194,19 +210,6 @@ struct ReinventedPulseList: View {
             .padding(.horizontal, Spacing.s3)
             .padding(.top, Spacing.s2)
             .accessibilityAddTraits(.isHeader)
-    }
-
-    /// "Why am I seeing this?", answered in one line.
-    private func whyLine(_ why: String) -> some View {
-        HStack(spacing: 6) {
-            Icon(.info, size: 13, strokeWidth: 2.2, color: Theme.Color.appTextSecondary)
-            Text(why)
-                .pulseFont(12.5, weight: .medium)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-        }
-        .padding(.horizontal, Spacing.s3)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Why you're seeing this: \(why)")
     }
 
     /// Nothing here: what there is to do.
@@ -248,20 +251,16 @@ struct ReinventedPulseList: View {
         }
     }
 
+    /// The band's label, at the list's left edge like "Alive right now".
     private func bandLine(_ band: ReinventedBandDTO) -> some View {
-        HStack(spacing: Spacing.s2) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
-            Text(band.label)
-                .pulseFont(12, weight: .semibold)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .fixedSize()
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
-        }
-        .padding(.horizontal, Spacing.s3)
-        .padding(.top, Spacing.s2)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-        .accessibilityIdentifier("reinventedPulse.band.\(band.band)")
+        Text(band.label)
+            .pulseFont(13, weight: .bold)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Spacing.s3)
+            .padding(.top, Spacing.s1)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("reinventedPulse.band.\(band.band)")
     }
 
     /// A post that stays: its status line over today's Pulse card, in a border.
@@ -345,84 +344,35 @@ struct ReinventedPulseList: View {
     }
 }
 
-/// A Moment that fades: borderless, full width, its picture (or its card), who and where, and its time left.
-struct ReinventedMomentRow: View {
-    let moment: MomentDTO
-    /// A kept Moment says no time left: it stays.
-    var kept = false
-    let onOpen: () -> Void
+// MARK: - Lines
 
-    var body: some View {
-        Button(action: onOpen) {
-            VStack(alignment: .leading, spacing: Spacing.s2) {
-                picture
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 380)
-                    .clipped()
-                    .overlay(alignment: .topLeading) { header.padding(Spacing.s3) }
-                if let caption = moment.caption, !caption.isEmpty {
-                    Text(caption)
-                        .pulseFont(15, weight: .medium)
-                        .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(2)
-                        .padding(.horizontal, Spacing.s3)
-                }
+extension ReinventedPulseList {
+    /// One line of the list: a row with the list's width, or fading Moments side by side (`ReinventedMomentTiles.swift`).
+    @ViewBuilder
+    private func lineView(_ line: ReinventedPulseLine) -> some View {
+        switch line {
+        case let .row(row):
+            rowView(row)
+        case let .pair(first, second):
+            HStack(alignment: .top, spacing: Spacing.s2) {
+                tile(first)
+                tile(second)
             }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(spoken)
-        .accessibilityHint("Opens the Moment")
-        .accessibilityIdentifier("reinventedPulse.moment.\(moment.id)")
-    }
-
-    @ViewBuilder private var picture: some View {
-        switch moment.kind {
-        case .text:
-            MomentsTextCard(text: moment.text ?? "", background: moment.background)
-        case .photo, .video:
-            AsyncImage(url: moment.kind == .video ? moment.poster ?? moment.media : moment.media) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                Theme.Color.appSurfaceRaised
+            .padding(.horizontal, Spacing.s3)
+        case let .lead(cell):
+            ReinventedMomentLead(cell: cell, here: here) { onOpenMoment(cell.moment) }
+                .padding(.horizontal, Spacing.s3)
+        case let .waiting(cell):
+            HStack(alignment: .top, spacing: Spacing.s2) {
+                tile(cell)
+                ReinventedTilePlaceholder()
             }
+            .padding(.horizontal, Spacing.s3)
         }
     }
 
-    private var header: some View {
-        HStack(spacing: 6) {
-            Text(moment.author.shortName)
-                .pulseFont(13, weight: .bold)
-            if !kept {
-                Text("·")
-                Text(timeLeft)
-                    .pulseFont(13, weight: .semibold)
-            }
-            if !moment.placeLabel.isEmpty {
-                Text("·")
-                Text(moment.placeLabel)
-                    .pulseFont(13, weight: .medium)
-                    .lineLimit(1)
-            }
-        }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(Capsule().fill(Color.black.opacity(0.5)))
-    }
-
-    /// "5h left", "40m left".
-    private var timeLeft: String {
-        guard let end = MomentTime.parse(moment.expiresAt) else { return "" }
-        let minutes = max(Int(end.timeIntervalSinceNow / 60), 0)
-        return minutes >= 60 ? "\(minutes / 60)h left" : "\(minutes)m left"
-    }
-
-    private var spoken: String {
-        var parts = ["\(moment.author.shortName)'s Moment", timeLeft]
-        if !moment.placeLabel.isEmpty { parts.append(moment.placeLabel) }
-        if let caption = moment.caption, !caption.isEmpty { parts.append(caption) }
-        return parts.joined(separator: ", ")
+    private func tile(_ cell: ReinventedMomentCell) -> some View {
+        ReinventedMomentTile(cell: cell) { onOpenMoment(cell.moment) }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 }
