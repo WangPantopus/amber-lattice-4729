@@ -337,6 +337,9 @@ export default function PulseSheet({
     if (!float || !el || !board || !w) return;
     if (!aside) {
       draw(w);
+      // Back where it was: the map is told, as when it stood aside (it kept the insets of the window's place beside
+      // the Filters card, so pins and the centre were worked out for a window that had moved back).
+      onPlaced?.();
       return;
     }
     const zone = rightClear() + 360 + WIN_MARGIN;

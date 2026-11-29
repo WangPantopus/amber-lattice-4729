@@ -18,7 +18,10 @@ const day = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(unde
 const before = (iso: string) => {
   const d = new Date(`${iso}T12:00:00`);
   d.setDate(d.getDate() - 1);
-  return d.toISOString().slice(0, 10);
+  // The day as this clock reads it: written out in UTC, noon here is the day before (UTC+13, +14) or after (UTC-12),
+  // and "an earlier week" asked for the wrong week.
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 };
 const href = (it: MagazineItem) => (it.type === 'moment' ? `/app/moments/${encodeURIComponent(it.id)}` : `/app/feed/post/${encodeURIComponent(it.id)}`);
 

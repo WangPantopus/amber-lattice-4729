@@ -32,8 +32,17 @@ export default function CrowdView({ id, onClose }: { id: string; onClose(): void
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      e.stopPropagation();
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        // Escape closes this, and only this: the viewer under it must not close with the same press.
+        e.stopPropagation();
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      // A key pressed with the focus outside the box goes nowhere (the viewer under it would step on an arrow). One
+      // pressed inside reaches what it was pressed on: stopped here for every key, as it was, a button or a field in
+      // the box never heard its own keys. The box itself stops it from going on to the viewer (`onKeyDown` below).
+      if (!(e.target instanceof Node) || !box.current?.contains(e.target)) e.stopPropagation();
     };
     document.addEventListener('keydown', onKey, true);
     box.current?.focus();
@@ -51,7 +60,15 @@ export default function CrowdView({ id, onClose }: { id: string; onClose(): void
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div ref={box} className="cw-box" role="dialog" aria-modal="true" aria-label="The scene from every phone" tabIndex={-1}>
+      <div
+        ref={box}
+        className="cw-box"
+        role="dialog"
+        aria-modal="true"
+        aria-label="The scene from every phone"
+        tabIndex={-1}
+        onKeyDown={(e) => e.stopPropagation()}
+      >
         <header className="cw-head">
           <div>
             <h2>The scene from {moments.length || '…'} phones</h2>
