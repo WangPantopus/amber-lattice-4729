@@ -1208,6 +1208,7 @@ export default function ReinventedPulse() {
         storeKey={account ?? undefined}
         onPlaced={placed}
         count={tabCount}
+        aside={floating && filtersOpen}
         topInset={topInset}
         line={sheetLine}
         tools={
