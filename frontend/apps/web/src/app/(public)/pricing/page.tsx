@@ -2,9 +2,12 @@
 // The app's price (src/lib/site/jsonLd.ts), the account and the address lookup ((public)/place/content.tsx), letters
 // ((public)/mail/content.tsx), Support Train ((public)/support-train/content.tsx), and the Christmas cards' free seven
 // and the books of stamps (backend/services/mailStamps.js: FREE_CARDS and BOOKS, which name this page). The Christmas
-// card lines are drawn only while Christmas cards are on.
+// card lines are drawn only while Christmas cards are on. While the card round is on (the server's public card read
+// says `improved`), they say what is true then: thank-you cards too, and the free photo or voice cards
+// (`media_free_limit`, the server's number); off, they are as before.
 
 import { isLaunchCutPath } from '@/lib/featureFlags';
+import { fetchPublicCardDesigns } from '@/lib/publicShare';
 import { AppButtons, Breadcrumb, Close, Deeper, Kicker, Questions, Section } from '../_components/parts';
 import styles from '../_components/public.module.css';
 import { pageMetadata } from '../_lib/seo';
@@ -37,7 +40,23 @@ const FREE = [
   ...(CARDS_ON ? [{ href: '/cards', label: `Your first ${FREE_CARDS} Christmas cards`, text: `Pick a card, write a few words, sign it and seal it. The first ${FREE_CARDS} cost nothing.` }] : []),
 ];
 
-const QUESTIONS = [
+// The card round (the server's public card read): on or off, and the free photo or voice cards while it's on (0: none).
+type Round = { improved: boolean; mediaFree: number };
+
+async function cardRound(): Promise<Round> {
+  if (!CARDS_ON) return { improved: false, mediaFree: 0 };
+  const { data } = await fetchPublicCardDesigns();
+  const improved = data?.improved === true;
+  const limit = data?.media_free_limit;
+  return { improved, mediaFree: improved && Number.isInteger(limit) && (limit as number) > 0 ? (limit as number) : 0 };
+}
+
+/** The photo or voice greeting's line, while some are free. */
+const mediaLine = (round: Round) => (round.mediaFree > 0
+  ? `A photo or voice greeting on a card: your first ${round.mediaFree} are free. After that, each card with one takes a bought stamp.`
+  : null);
+
+const questions = (round: Round) => [
   { q: 'Is Pantopus free?', a: 'Yes. The app is free on iPhone and Android, an account is free and asks for no card, and looking up an address needs no account.' },
   { q: 'Do I need a credit card to sign up?', a: 'No. An account is free and asks for no card.' },
   { q: 'Is it free to look up an address?', a: 'Yes. Looking up an address needs no account. Saving a home takes a free account, with no card.' },
@@ -45,7 +64,10 @@ const QUESTIONS = [
     ? [
         {
           q: 'Do Christmas cards cost money?',
-          a: `Your first ${FREE_CARDS} cards are free. After that, each card takes a stamp. On the web a book of ${STAMP_BOOKS.map((b) => `${b.stamps} stamps is ${b.price}`).join(', ')}.`,
+          a: [
+            `Your first ${FREE_CARDS} cards are free. After that, each card takes a stamp. On the web a book of ${STAMP_BOOKS.map((b) => `${b.stamps} stamps is ${b.price}`).join(', ')}.`,
+            mediaLine(round),
+          ].filter(Boolean).join(' '),
         },
       ]
     : []),
@@ -53,7 +75,9 @@ const QUESTIONS = [
   { q: 'Does Pantopus sell my address?', a: 'No. Addresses are never sold and never used for ads.' },
 ];
 
-export default function PricingPage() {
+export default async function PricingPage() {
+  const round = await cardRound();
+  const media = mediaLine(round);
   return (
     <>
       <header className={styles.hero}>
@@ -90,7 +114,12 @@ export default function PricingPage() {
                 { p: `Every account starts with ${FREE_CARDS} free stamps, so your first ${FREE_CARDS} [Christmas cards](/cards) cost nothing. After that, each card takes one stamp.` },
                 { p: 'Stamps are sold in books. On the web, in U.S. dollars:' },
                 { ul: STAMP_BOOKS.map((b) => `${b.stamps} stamps: ${b.price}`) },
-                { p: 'In the iPhone and Android apps, the App Store or Google Play shows the price before you pay. Stamps send Christmas cards only, and books are sold during the Christmas card season.' },
+                ...(media ? [{ p: media }] : []),
+                {
+                  p: `In the iPhone and Android apps, the App Store or Google Play shows the price before you pay. ${round.improved
+                    ? 'Stamps send Christmas cards, and thank-you cards after Christmas. Books are sold while cards can be sent.'
+                    : 'Stamps send Christmas cards only, and books are sold during the Christmas card season.'}`,
+                },
                 { p: 'New to it? Read [how to send a Christmas card online](/guides/how-to-send-a-christmas-card-online).' },
               ]}
             />
@@ -99,7 +128,7 @@ export default function PricingPage() {
       ) : null}
 
       <Section id="questions" kicker="Questions people ask" title="Questions people ask">
-        <Questions items={QUESTIONS} />
+        <Questions items={questions(round)} />
       </Section>
 
       <Close title={<>Pantopus starts with your home.</>} text="Start with your address, or get the app." route="page:pricing" />
