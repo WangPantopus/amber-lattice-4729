@@ -403,6 +403,9 @@ internal fun CardPictureSide(
         year = card.year,
         mailedOn = card.mailedOn,
         pictureHeight = card.pictureHeight,
+        front = card.front,
+        frontPhoto = card.photo.takeIf { card.front != null },
+        from = from.substringBefore(' '),
         modifier =
             modifier
                 .shadow(6.dp, shape)
@@ -933,6 +936,7 @@ internal fun lookCard(
         photo = card?.photo?.let { CardPrintPhoto.own(it) },
         voice = card?.voice?.let { CardGreetingVoice.own(it) },
         mood = card?.mood ?: design.mood,
+        front = card?.front,
     )
 }
 

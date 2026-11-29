@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.mail_compose.MailRecipientDto
+import app.pantopus.android.data.api.models.mailbox.CardFrontBody
 import app.pantopus.android.data.api.models.mailbox.CardMediaFile
 import app.pantopus.android.data.api.models.mailbox.CardSignature
 import app.pantopus.android.data.api.models.mailbox.HolidayCardArrivalsFor
@@ -27,6 +28,7 @@ import app.pantopus.android.data.mailbox.CardMediaUploads
 import app.pantopus.android.data.mailbox.HolidayCardsRepository
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardSignatureJson
+import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoFront
 import app.pantopus.android.ui.screens.mailbox.components.mailMessage
 import com.squareup.moshi.Moshi
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -221,6 +223,8 @@ data class SendCardForm(
     val byLink: Boolean = false,
     /** The name on a link's envelope as typed ("Mom"); it goes trimmed and folded ([envelopeName]). */
     val linkName: String = "",
+    /** A photo card's frame and caption (cards-next 4.2), with [design] the photo card's and [photo] its front. */
+    val photoFront: CardFrontBody? = null,
 ) {
     /** The person or address on the list whose card has this request ID. */
     fun listEntry(requestId: String): CardRecipient? {
@@ -245,7 +249,11 @@ data class SendCardForm(
 
     /** A new card with [sent]'s picture kept, for "Send this card to someone else"; null [sent]: this card as it is. */
     fun withPictureOf(sent: SendCardForm?): SendCardForm =
-        if (sent?.design == null) this else copy(design = sent.design, samePicture = true)
+        // A photo card's photo went with that card (cards-next 4.2): the next starts in the studio, empty.
+        if (sent?.design == null || sent.design == PhotoFront.DESIGN) this else copy(design = sent.design, samePicture = true)
+
+    /** The photo card's front as it goes; null for any other card. */
+    val sentFront: CardFrontBody? get() = photoFront?.takeIf { design == PhotoFront.DESIGN }
 }
 
 /** The send flow's route flag: "Send this card to someone else" from Sent keeps the named picture (plan Part 6). */
@@ -620,7 +628,8 @@ class SendCardViewModel
                     arrival,
                     recipients,
                     signature = form.signature,
-                    photo = media?.photo?.fileId,
+                    front = form.sentFront,
+                    photo = (media ?: form.takeIf { it.sentFront != null })?.photo?.fileId,
                     photoAlt = media?.photo?.sentAlt,
                     voice = media?.voice?.fileId,
                     emailsKeepArrival = keep,
@@ -757,6 +766,7 @@ class SendCardViewModel
                         requestId = started.requestId,
                         toLink = to is CardRecipient.Link,
                         linkName = envelopeName(form.linkName).takeIf { improved },
+                        front = form.sentFront,
                     )
                 if (!wentEarlier(look) && !town.refused((look as? CardLook.Failed)?.error, TownThen.Look)) showLook(look, form)
             }
@@ -817,6 +827,7 @@ class SendCardViewModel
                         requestId = started.requestId,
                         toLink = to is CardRecipient.Link,
                         linkName = envelopeName(form.linkName).takeIf { improved },
+                        front = form.sentFront,
                     )
                 if (result is NetworkResult.Failure && answeredElsewhere(result.error)) return@launch
                 // The stamps ran out meanwhile (another device sent a card), or a photo or greeting has no bought stamp left:
@@ -1014,6 +1025,7 @@ class SendCardViewModel
                 travelOn = saved.get<Boolean>(KEY_TRAVEL_ON) == true,
                 byLink = saved.get<Boolean>(KEY_BY_LINK) == true,
                 linkName = saved.get<String>(KEY_LINK_NAME).orEmpty(),
+                photoFront = frontOf(saved.get<String>(KEY_FRONT)),
                 listed = list?.first.orEmpty(),
                 listIds = list?.second.orEmpty(),
             )
@@ -1100,6 +1112,7 @@ class SendCardViewModel
             saved[KEY_TRAVEL_ON] = form.travelOn.takeIf { form.step != SendCardStep.Sent && it }
             saved[KEY_BY_LINK] = form.byLink
             saved[KEY_LINK_NAME] = form.linkName.takeIf { form.step != SendCardStep.Sent && it.isNotEmpty() }
+            saved[KEY_FRONT] = form.photoFront?.takeIf { form.step != SendCardStep.Sent }?.let { it.frame + "\n" + it.caption.orEmpty() }
         }
 
         private fun takeBackMessage(error: NetworkError): String =
@@ -1139,6 +1152,7 @@ class SendCardViewModel
             private const val KEY_TRAVEL_ON = "sendCard.travelOn"
             private const val KEY_BY_LINK = "sendCard.byLink"
             private const val KEY_LINK_NAME = "sendCard.linkName"
+            private const val KEY_FRONT = "sendCard.front"
             private const val KEY_BY_EMAIL = "sendCard.byEmail"
             private const val KEY_EMAIL = "sendCard.email"
             private const val KEY_TO_USER = "sendCard.toUser"
@@ -1157,6 +1171,9 @@ class SendCardViewModel
             private const val KEY_LIST = "sendCard.list"
         }
     }
+
+/** A photo card's front as saved with the screen ("frame\ncaption"). */
+private fun frontOf(saved: String?): CardFrontBody? = saved?.split('\n', limit = 2)?.let { CardFrontBody(it[0], it.getOrNull(1)) }
 
 /** The card a `CARD_REQUEST_SENT` refusal carries: the one an earlier try of this draft sent. */
 private fun NetworkError.storedCard(): SentHolidayCard? {

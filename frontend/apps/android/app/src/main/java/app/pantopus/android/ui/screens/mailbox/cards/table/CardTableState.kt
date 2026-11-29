@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import app.pantopus.android.data.api.models.mailbox.CardSignature
+import app.pantopus.android.data.api.models.mailbox.v2.MailCardFront
 import app.pantopus.android.ui.screens.mailbox.components.MailStamp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -85,7 +86,14 @@ data class CardOnTable(
     val travel: CardTravel? = null,
     /** The table it opens on, from the server (`reverence`, `santa`, `nostalgia`); null: decided by its number. */
     val mood: String? = null,
+    /** A photo card's frame and caption (cards-next 4.2); null for every other card. */
+    val front: MailCardFront? = null,
+    /** A photo card's own photo, drawn as its front ([front]); veiled while it's covered. */
+    val frontPhoto: CardPrintPhoto? = null,
 ) {
+    /** A photo card whose photo can be drawn now; a covered one shows its veil. */
+    val frontPhotoShown: CardPrintPhoto? get() = frontPhoto?.takeIf { front != null && !it.covered }
+
     /** The first name, the only one a shared picture or the words on the table ever use. */
     val fromFirst: String = from.trim().substringBefore(' ').removeSuffix(",").ifEmpty { "Someone" }
 
@@ -110,7 +118,7 @@ data class CardOnTable(
     internal fun words(paperColor: Int): CardFaceWords =
         CardFaceWords(
             number = cardNumber(number, design),
-            caption = caption,
+            caption = front?.let { it.caption?.takeIf { c -> c.isNotBlank() }.orEmpty() } ?: caption,
             paper = paperColor,
             year = year,
             postmarkDay = cardPostmarkDay(mailedOn),
@@ -118,6 +126,9 @@ data class CardOnTable(
             from = fromFirst,
             signature = signature,
             letterTitle = "Welcome to ${from.trim()}".takeIf { letter },
+            frame = front?.frame,
+            veil = PhotoFront.veilWords(fromFirst).takeIf { front != null && frontPhoto?.covered == true },
+            photoAspect = frontPhoto?.ratio,
         )
 }
 
@@ -461,6 +472,20 @@ internal class CardTableState(
 
     /** "Read it in print" has the note's bookmark up over the table (plan Part 2). */
     var printOpen by mutableStateOf(false)
+
+    /** A covered photo card's photo was uncovered here (cards-next 4.2): the front shows it. */
+    var frontUncovered by mutableStateOf(false)
+
+    /** A photo card's own photo to draw as the front now: shown to the reader, or uncovered here. */
+    val frontPhotoNow: CardPrintPhoto?
+        get() = card.frontPhotoShown ?: card.frontPhoto?.takeIf { card.front != null && frontUncovered }
+
+    /** The front's picture is read: a photo card's own photo once it can be drawn, else the design's. */
+    val pictureWanted: Boolean get() = card.hasPicture && (card.front == null || frontPhotoNow != null)
+
+    /** "Tap to view Maya's photo" shows now: a covered photo card lying picture side up. */
+    val uncoversFront: Boolean
+        get() = card.front != null && card.frontPhoto?.covered == true && !frontUncovered && step == TableStep.Out && !backUp
 
     /** Its note can be read in print (plan Part 2): a card being read, not sealed, with a note; never a letter. */
     val printable: Boolean get() = sending == null && card.printable
@@ -1039,6 +1064,13 @@ internal class CardTableState(
         y: Float,
     ) {
         val g = geometry ?: return
+        // A photo card's covered front (cards-next 4.2): a tap on its picture side shows the photo instead of turning it.
+        if (uncoversFront) {
+            pendingTurn?.cancel()
+            frontUncovered = true
+            onTap(TableTap.Soft)
+            return
+        }
         val now = nowMs()
         val twice = now - lastTapMs < DOUBLE_TAP_MS && hypot(x - lastTapX, y - lastTapY) < 44f * g.density
         pendingTurn?.cancel()

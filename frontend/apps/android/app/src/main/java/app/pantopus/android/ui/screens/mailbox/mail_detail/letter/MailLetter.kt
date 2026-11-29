@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.mailbox.CardReplyFace
 import app.pantopus.android.data.api.models.mailbox.CardSignature
 import app.pantopus.android.data.api.models.mailbox.MailDetail
 import app.pantopus.android.data.api.models.mailbox.v2.DrawerMail
+import app.pantopus.android.data.api.models.mailbox.v2.MailCardFront
 import app.pantopus.android.data.api.models.mailbox.v2.MailEnclosure
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardTimes
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardGreetingVoice
@@ -82,6 +83,8 @@ data class MailLetterCard(
     val mood: String? = null,
     /** The reader joined for this card (`card.joined_for`, cards-next Wave 4.1): notices wait while it's open. */
     val joinedFor: Boolean = false,
+    /** A photo card's front (cards-next 4.2): [photo] is drawn in this frame as the front. */
+    val front: MailCardFront? = null,
 )
 
 /**
@@ -213,6 +216,7 @@ data class MailLetter(
                 travel = card.travel?.let(CardTravel::of),
                 mood = card.mood,
                 joinedFor = card.joinedFor,
+                front = card.front?.takeIf { !card.sealed },
             )
         }
 

@@ -478,6 +478,8 @@ private fun ColumnScope.BothSides(
                 year = card.year,
                 mailedOn = card.mailedOn,
                 pictureHeight = card.pictureHeight,
+                front = card.front,
+                frontPhoto = card.photo.takeIf { card.front != null },
                 modifier = Modifier.shadow(6.dp, shape).clip(shape),
             )
         },
@@ -801,6 +803,7 @@ private fun sentLetterCard(card: SentCard): MailLetterCard? {
         photo = face.photo?.let { CardPrintPhoto.sent(card.id, it) },
         voice = face.voice?.let { CardGreetingVoice.sent(card.id, it) },
         mood = face.mood,
+        front = face.front,
     )
 }
 

@@ -66,6 +66,8 @@ data class HolidayCardsResponse(
      * opened card that has sent nothing yet. Absent: no strip.
      */
     val welcome: CardWelcome? = null,
+    /** "Make a photo card" (cards-next Wave 4.2, only while improved and a photo can be added); absent: no pill. */
+    @Json(name = "photo_card") val photoCard: PhotoCardRules? = null,
 )
 
 /**
@@ -78,6 +80,35 @@ data class CardWelcome(
     @Json(name = "from_first_name") val fromFirstName: String = "Someone",
     @Json(name = "can_write_back") val canWriteBack: Boolean = false,
     val stamps: Int? = null,
+)
+
+/** `photo_card`: the photo card's design id, its frames (the first the default), the caption's limit and the shapes. */
+@JsonClass(generateAdapter = true)
+data class PhotoCardRules(
+    val design: String = "christmas-2026-photo",
+    val frames: List<String> = listOf("heirloom", "midnight", "arch"),
+    @Json(name = "default_frame") val defaultFrame: String = "heirloom",
+    @Json(name = "caption_limit") val captionLimit: Int = 42,
+    val shapes: List<PhotoCardShape> = emptyList(),
+) {
+    /** The photo card's stock fields, as the server's design entry has them; it's in no collection. */
+    fun stockDesign(): HolidayCardDesign =
+        HolidayCardDesign(id = design, caption = "Merry Christmas", paper = "#f7f0e2", height = 1056, table = "#1c2233", mood = "nostalgia")
+}
+
+/** One shape a photo card's photo is cropped to: `portrait` 4:5, `square` 1:1, `landscape` 4:3. */
+@JsonClass(generateAdapter = true)
+data class PhotoCardShape(
+    val id: String,
+    val w: Int,
+    val h: Int,
+)
+
+/** `front` on a photo card's send: its frame and its caption (left out when blank). */
+@JsonClass(generateAdapter = true)
+data class CardFrontBody(
+    val frame: String,
+    val caption: String? = null,
 )
 
 /**
@@ -468,6 +499,8 @@ data class SendHolidayCardBody(
     val voice: String? = null,
     /** "Let it travel" left on (travelling card plan Part 2): true; null (left out) for an ordinary card. */
     val travel: Boolean? = null,
+    /** A photo card's frame and caption (cards-next 4.2); null for every other card. */
+    val front: CardFrontBody? = null,
 )
 
 /** `GET /api/mailbox/cards/share-video/:design` (the server's launch key `card_share_video`): where the picture's video is. */
@@ -526,6 +559,8 @@ data class SendHolidayCardListBody(
     @Json(name = "emails_keep_arrival") val emailsKeepArrival: Boolean? = null,
     /** "Let it travel" left on: each card of the list starts a journey of its own; null (left out) otherwise. */
     val travel: Boolean? = null,
+    /** A photo card's frame and caption (cards-next 4.2). */
+    val front: CardFrontBody? = null,
 )
 
 /** A person or an address on a list, and its card's request ID. */
@@ -820,6 +855,8 @@ data class SentCardFace(
     val photo: CardPhoto? = null,
     /** The card's voice greeting (the card's page only). */
     val voice: CardVoice? = null,
+    /** A photo card's front (cards-next 4.2): its own photo drawn in this frame. */
+    val front: app.pantopus.android.data.api.models.mailbox.v2.MailCardFront? = null,
 )
 
 /**
