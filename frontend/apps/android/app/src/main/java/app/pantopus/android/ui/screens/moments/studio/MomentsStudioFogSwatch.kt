@@ -4,7 +4,8 @@ package app.pantopus.android.ui.screens.moments.studio
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,10 +21,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -106,7 +110,7 @@ internal fun StudioSwatchBoxLayer(
                     .offset(left.dp - (touchWidth - width) / 2, top.dp - (touchHeight - height) / 2)
                     .size(touchWidth, touchHeight)
                     .studioItemDrag()
-                    .pointerInput(swatch.id, enabled) {
+                    .pointerInput(swatch.id, enabled, frame) {
                         if (!enabled) return@pointerInput
                         detectTransformGestures { _, pan, zoom, _ ->
                             onItems(
@@ -115,8 +119,8 @@ internal fun StudioSwatchBoxLayer(
                                     if (item.id != swatch.id || now == null) {
                                         item
                                     } else {
-                                        val w = now.w * zoom
-                                        val h = now.h * zoom
+                                        val w = (now.w * zoom).coerceIn(SMALLEST_BOX, 1.0)
+                                        val h = (now.h * zoom).coerceIn(SMALLEST_BOX, 1.0)
                                         val moved =
                                             MomentPlayBoxDto(
                                                 x = now.x + pan.x / frame.width + (now.w - w) / 2,
@@ -131,9 +135,31 @@ internal fun StudioSwatchBoxLayer(
                         }
                     }.pointerInput(swatch.id, enabled) {
                         if (!enabled) return@pointerInput
-                        detectTapGestures { onOpen(swatch.id) }
-                    }.semantics { contentDescription = "Swatch slider's part of the photo. Opens it. Drag to move it." },
+                        swatchTaps { onOpen(swatch.id) }
+                    }.semantics {
+                        contentDescription = "Swatch slider's part of the photo. Opens it. Drag to move it."
+                        if (enabled) {
+                            onClick {
+                                onOpen(swatch.id)
+                                true
+                            }
+                        }
+                    },
         ) { SwatchBoxDrawing(swatch, width, height, shape) }
+    }
+}
+
+/** The colour form opens only after one finger taps. A pinch ending inside a small box must leave the form closed. */
+private suspend fun PointerInputScope.swatchTaps(open: () -> Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        var tap = true
+        do {
+            val changes = awaitPointerEvent(PointerEventPass.Final).changes
+            val finger = changes.singleOrNull()
+            if (finger == null || finger.isConsumed || (finger.position - down.position).getDistance() > viewConfiguration.touchSlop) tap = false
+        } while (changes.any { it.pressed })
+        if (tap) open()
     }
 }
 
