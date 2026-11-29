@@ -64,6 +64,7 @@ import {
   type FeedComposerDraft,
 } from '@/lib/feedComposerEvents';
 import { launchFeatures, webFeatureFlags } from '@/lib/featureFlags';
+import { isSwitchedOff } from '@/components/reinvented/switchOff';
 import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import { useShellReadsReleased } from '@/lib/shellReads';
 import { hubTodayQuery } from '@/lib/hubToday';
@@ -458,8 +459,20 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
     appDispatch({ type: 'SET_FEED_POSTING', value: true });
     try {
       const { mediaFiles, ...composerData } = data;
-      const postData = { ...composerData } as Parameters<typeof api.posts.createPost>[0];
-      const res = await api.posts.createPost(await withFreshFix(postData));
+      const postData = { ...composerData } as Parameters<typeof api.posts.createPost>[0] & { studio?: unknown };
+      let res: Awaited<ReturnType<typeof api.posts.createPost>>;
+      let withoutLayers = false;
+      try {
+        res = await api.posts.createPost(await withFreshFix(postData));
+      } catch (refused) {
+        // Pulse, reinvented: the switch went off while the composer was open. The post goes out once more without what
+        // the Stamp, Play and Illuminate bar placed; every photo and the words go as they are.
+        if (postData.studio === undefined || !isSwitchedOff(refused)) throw refused;
+        const { studio: _studio, ...plain } = postData;
+        void queryClient.invalidateQueries({ queryKey: ['featureFlag', 'pulse_reinvented'] });
+        res = await api.posts.createPost(await withFreshFix(plain));
+        withoutLayers = true;
+      }
       const newPost = res.post;
       if (typeof newPost?.id !== 'string' || !newPost.id.trim()) {
         throw new Error('Post could not be confirmed. Try again.');
@@ -486,7 +499,8 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
 
       appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: false });
       notifyFeedPostCreated();
-      toast.success('Posted!');
+      if (withoutLayers) toast.success('Posted. The stamp, poll and dots were left off: the new Pulse isn’t on for you right now.');
+      else toast.success('Posted!');
       return true;
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to post.');
@@ -845,6 +859,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
                 quotedPost={quotedPost}
                 handoff={quotedPost ? null : pulsePost.draft}
                 draftRef={pulsePost.momentSwitch && !quotedPost ? pulsePostDraft : undefined}
+                studioBar={pulsePost.momentSwitch && !quotedPost}
                 // The audience choice (Neighborhood | Connections) and the post types of the Pulse composer.
                 activeSurface={quotedPost ? 'place' : undefined}
                 onCancel={quotedPost ? () => appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: false }) : undefined}

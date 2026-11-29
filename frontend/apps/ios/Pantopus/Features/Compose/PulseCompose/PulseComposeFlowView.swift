@@ -245,6 +245,10 @@ public struct PulseComposeFlowView: View {
                 }
                 if let place = studio?.place, target.isPlaceTarget { model.selectPlaceTag(place) }
                 if studio?.underMadeUpName == true, studioPhotos.isEmpty { model.selectVoice(.penName) }
+                // Stamp, Play and Illuminate on the first photo: only on a composer the new Pulse's + opened.
+                if current.studioDraft != nil, editingPostId == nil, quoting == nil {
+                    model.postLayers = replaced?.postLayers ?? ReinventedPostLayers()
+                }
                 return model
             },
             managesDismiss: false,

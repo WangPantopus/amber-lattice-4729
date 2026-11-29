@@ -119,7 +119,8 @@ struct MomentsStudioWholeMap {
 extension MomentsComposerModel {
     /// The Studio's first screen shows this picture whole: a photo or a video, not a before-and-after.
     var studioWholeOffered: Bool {
-        guard marking.studio != nil, studioPair == nil else { return false }
+        // A Post's first photo (`onPostPhoto`) goes out as it is: there is no canvas around it to put things on.
+        guard let tools = marking.studio, !tools.onPostPhoto, studioPair == nil else { return false }
         switch draft {
         case .photo, .video: return true
         case .text, nil: return false

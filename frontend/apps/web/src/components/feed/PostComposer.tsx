@@ -3,6 +3,9 @@
 import Image from 'next/image';
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { FeedComposerDraft } from '@/lib/feedComposerEvents';
+import PostLayersBar from '@/components/reinvented/pulse/PostLayersBar';
+import type { PostLayersDraft } from '@/components/reinvented/pulse/postLayers';
+import { usePulseReinvented } from '@/components/reinvented/usePulseReinvented';
 import { Camera, Home, Link2, MapPin, Store, Tag, User, type LucideIcon } from 'lucide-react';
 import type {
   Audience,
@@ -236,6 +239,11 @@ export interface PostComposerSubmitData {
   postMetadata?: SportsComposerMetadata;
   /** "Repost with your words": the post this one quotes. */
   quotedPostId?: string;
+  /**
+   * Pulse, reinvented: what the Stamp, Play and Illuminate bar placed on the post's first photo (`stamps`, `play`,
+   * `dots`), as the Studio's own post sends it. Only from the new Pulse's composer, while the switch is on.
+   */
+  studio?: Record<string, unknown>;
 }
 
 interface PostComposerProps {
@@ -283,6 +291,11 @@ interface PostComposerProps {
   handoff?: FeedComposerDraft | null;
   /** Kept current with what the composer holds, for "Moment · 24h" to take to the Studio (AppShell). */
   draftRef?: MutableRefObject<FeedComposerDraft | null>;
+  /**
+   * The new Pulse's "+" opened this composer: while the switch is on, the quiet Stamp, Play and Illuminate bar shows
+   * once the post's first attachment is a photo. Never set anywhere else, so every other composer is today's.
+   */
+  studioBar?: boolean;
 }
 
 function visibilityForAudience(audience: Audience): PostVisibility {
@@ -336,6 +349,7 @@ export default function PostComposer({
   takesAssistantDraft = true,
   handoff = null,
   draftRef,
+  studioBar = false,
 }: PostComposerProps) {
   const isEdit = editPost != null;
   // An edit never quotes: the edit screen keeps working as it did and sends no quotedPostId.
@@ -439,6 +453,27 @@ export default function PostComposer({
   const penMode = penNameOffered && postAsPen && ownPen != null;
   const [penCheck, setPenCheck] = useState<api.PenNameCheck | null>(null);
   const penPlaceRefused = penMode && penCheck?.allowed === false;
+  // The Stamp, Play and Illuminate bar (Pulse, reinvented): what is placed on the post's first photo. The switch is
+  // read only in the composer the new Pulse opened; once it reads off, the bar goes and what was placed is dropped,
+  // while the composer stays open with every photo and the words (the spec's switch-off rule).
+  const reinventedSwitch = usePulseReinvented(studioBar).data;
+  const layersOn = studioBar && !isEdit && !quoting && !penMode && reinventedSwitch?.enabled === true;
+  const [layers, setLayers] = useState<PostLayersDraft | null>(null);
+  const [askCoverRemoval, setAskCoverRemoval] = useState(false);
+  const coverFile = f.mediaFiles[0];
+  useEffect(() => {
+    // What was placed belongs to the first photo: another first attachment (or none), or the switch going off, drops it.
+    if (layers && (!layersOn || layers.cover !== coverFile)) setLayers(null);
+    if (askCoverRemoval && (!layersOn || !layers)) setAskCoverRemoval(false);
+  }, [layers, layersOn, coverFile, askCoverRemoval]);
+  const layersHeld = layersOn && layers && layers.cover === coverFile ? layers : null;
+  const removeAttachment = (index: number) => {
+    if (index === 0 && layersHeld && layersHeld.counts.stamps + layersHeld.counts.play + layersHeld.counts.dots > 0) {
+      setAskCoverRemoval(true);
+      return;
+    }
+    removeMedia(index);
+  };
   // What the composer holds now, for the new Pulse's "Moment · 24h" (AppShell reads it as the person switches).
   useEffect(() => {
     if (!draftRef) return;
@@ -725,6 +760,8 @@ export default function PostComposer({
       const target = e.target as Node;
       // The made-up name's screen opens over the page, outside the composer: it belongs to the composer.
       if (target instanceof Element && target.closest('[data-pen-name-dialog]')) return;
+      // So do the Stamp, Play and Illuminate tools (Pulse, reinvented), which open over the page too.
+      if (target instanceof Element && target.closest('[data-post-layers]')) return;
       if (composerRef.current && !composerRef.current.contains(target)) {
         if (!f.content.trim()) {
           setField('expanded', false);
@@ -968,6 +1005,8 @@ export default function PostComposer({
       purpose: apiPurposeForPostType(targetPostType),
       ...(penMode ? {} : { profileVisibilityScope: f.profileVisibilityScope, showOnProfile: true }),
       ...(quoting && quotedPost ? { quotedPostId: quotedPost.id } : {}),
+      // What was placed on the first photo; nothing is sent when nothing was placed.
+      ...(layersHeld?.studio && f.mediaFiles.length > 0 ? { studio: layersHeld.studio } : {}),
       ...(composeTopic === 'sports'
         ? {
             topic: 'sports' as const,
@@ -1481,8 +1520,26 @@ export default function PostComposer({
             <MediaUpload
               mediaFiles={f.mediaFiles}
               onAddMedia={addMedia}
-              onRemoveMedia={removeMedia}
+              onRemoveMedia={removeAttachment}
               wordsOnly={penMode ? 'A post or reply under a made-up name is words only for now.' : null}
+            />
+          )}
+          {layersOn && (
+            <PostLayersBar
+              files={f.mediaFiles}
+              value={layersHeld}
+              onChange={setLayers}
+              point={f.location && showLocationControl(activePostAs, selectedAudience)
+                ? { latitude: f.location.latitude, longitude: f.location.longitude }
+                : null}
+              asking={askCoverRemoval}
+              onKeepPhoto={() => setAskCoverRemoval(false)}
+              onRemovePhoto={() => {
+                setAskCoverRemoval(false);
+                setLayers(null);
+                removeMedia(0);
+              }}
+              disabled={isPosting}
             />
           )}
 

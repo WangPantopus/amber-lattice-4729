@@ -111,6 +111,9 @@ struct MomentLayersOverlay: View {
     let moment: MomentDTO
     /// The picture's own size (one half's for a before and after); nil for a text card.
     let picture: CGSize?
+    /// Over a post's photo in its window (`ReinventedPostLayersOverlay`): nothing of the Moment viewer lies over the
+    /// picture there, so an item stays where it was put.
+    var onPost = false
     @State private var flags = PulseReinventedFlags.shared
 
     var body: some View {
@@ -124,7 +127,7 @@ struct MomentLayersOverlay: View {
                 }
                 MomentStampsOverlay(moment: moment, picture: picture)
                 if !moment.layers.play.isEmpty {
-                    MomentPlayOverlay(moment: moment, picture: picture)
+                    MomentPlayOverlay(moment: moment, picture: picture, bands: !onPost)
                 }
                 if moment.kind != .text, !moment.layers.dots.isEmpty {
                     MomentDotsOverlay(moment: moment, picture: picture)

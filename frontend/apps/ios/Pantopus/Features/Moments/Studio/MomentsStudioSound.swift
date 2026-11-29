@@ -14,7 +14,8 @@ import SwiftUI
 extension MomentsComposerModel {
     /// Sound goes on a photo or a video under the person's own name.
     var offersSound: Bool {
-        offersDots && !postsUnderMadeUpName
+        // A Moment's own: a Post's first photo (`onPostPhoto`) carries no voice, place sound or whisper.
+        offersDots && !postsUnderMadeUpName && marking.studio?.onPostPhoto != true
     }
 
     var studioVoice: MomentsStudioRecording? {

@@ -117,6 +117,8 @@ extension MomentsViewerModel {
 struct MomentPlayOverlay: View {
     let moment: MomentDTO
     let picture: CGSize?
+    /// The Moment viewer's name row and caption lie over the picture; false over a post's photo, which has neither.
+    var bands = true
     private let store = MomentPlayStore.shared
     /// Each card's own height as laid out (before its scale), to keep it inside what shows.
     @State private var heights: [String: CGFloat] = [:]
@@ -175,13 +177,14 @@ struct MomentPlayOverlay: View {
         let halfWidth = 268 * scale / 2
         let halfHeight = (heights[item.id] ?? 0) * scale / 2
         let wanted = CGPoint(x: frame.minX + item.x * frame.width, y: frame.minY + item.y * frame.height)
-        let bottomBand = (moment.caption ?? "").isEmpty ? 76 : Self.bottomBand
+        let topBand = bands ? Self.topBand : 0
+        let bottomBand = bands ? ((moment.caption ?? "").isEmpty ? 76 : Self.bottomBand) : 0
         let left = min(halfWidth + 8, size.width / 2)
-        let top = Self.topBand + halfHeight
+        let top = topBand + halfHeight
         let bottom = size.height - bottomBand - halfHeight
         return CGPoint(
             x: min(max(wanted.x, left), max(size.width - left, left)),
-            y: top <= bottom ? min(max(wanted.y, top), bottom) : (Self.topBand + size.height - bottomBand) / 2
+            y: top <= bottom ? min(max(wanted.y, top), bottom) : (topBand + size.height - bottomBand) / 2
         )
     }
 }

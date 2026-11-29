@@ -1,0 +1,118 @@
+/* The Post composer's Stamp, Play and Illuminate (PostLayersEditor.tsx): the Studio's dark canvas over the composer, the
+   post's first photo whole in the middle, the Studio's own layers on it and its own trays under it. The colours, chips
+   and trays are the Studio's (studio.css, .st-studio); only the layout is here. */
+.plx {
+  z-index: 90;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  outline: none;
+}
+.plx-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: max(12px, env(safe-area-inset-top)) 16px 10px;
+}
+.plx-top h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 20px;
+}
+.plx-top p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: #cbd5e1;
+}
+.plx-top .st-done {
+  flex: none;
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 22px;
+}
+.plx-stage {
+  position: relative;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 0 12px;
+  container-type: size;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* The photo at its own shape, as large as the room allows: a place on this box is a place on the picture. */
+.plx-pic {
+  position: relative;
+  width: min(100cqw, 100cqh * var(--plx-shape, 1));
+  aspect-ratio: var(--plx-shape, 1);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #0b0f14;
+  touch-action: none;
+}
+.plx-pic > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.plx-foot {
+  display: grid;
+  gap: 10px;
+  max-height: 46dvh;
+  overflow-y: auto;
+  padding: 12px 16px max(16px, env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  border-radius: 24px 24px 0 0;
+  background: #0b1220;
+}
+.plx-tools {
+  display: flex;
+  gap: 8px;
+}
+.plx-tools .st-chip {
+  flex: 1;
+  justify-content: center;
+  height: 44px;
+  border-radius: 22px;
+  font-size: 14px;
+}
+.plx-panel .st-tray-head:first-child {
+  margin-top: 0;
+}
+/* The Studio places this panel over its canvas; here it sits in the foot, under the tools. */
+.plx .dt-panel {
+  position: static;
+  padding: 0;
+  background: none;
+  backdrop-filter: none;
+}
+.plx :is(.pl-maker, .dt-panel) :is(input, select, textarea) {
+  user-select: text;
+  -webkit-user-select: text;
+}
+/* On a wide window the photo and the tools sit side by side, the tools a column on the right. */
+@media (min-width: 900px) {
+  .plx {
+    grid-template-columns: minmax(0, 1fr) 380px;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .plx-top {
+    grid-column: 1 / -1;
+    padding: 16px 24px 12px;
+  }
+  .plx-stage {
+    padding: 0 24px 24px;
+  }
+  .plx-foot {
+    max-height: none;
+    align-content: start;
+    margin: 0 24px 24px 0;
+    border-radius: 24px;
+    background: rgba(255, 255, 255, 0.06);
+  }
+}

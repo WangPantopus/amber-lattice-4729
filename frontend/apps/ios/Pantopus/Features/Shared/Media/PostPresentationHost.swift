@@ -21,6 +21,8 @@ struct PostMediaViewerPresentation: Identifiable {
     let id = UUID()
     let items: [PostMediaItem]
     let index: Int
+    /// "Pulse, reinvented": the post whose first photo carries what was placed on it (`PostMediaCover`); nil: today's.
+    var cover: PostMediaCover?
 }
 
 /// What is presented for the posts under one screen.
@@ -54,7 +56,7 @@ extension View {
         @Bindable var host = host
         return environment(\.postPresentationHost, host)
             .fullScreenCover(item: $host.viewer) { viewer in
-                MediaViewerView(items: viewer.items, startIndex: viewer.index)
+                MediaViewerView(items: viewer.items, startIndex: viewer.index, cover: viewer.cover)
             }
             .postSourceBrowser($host.source)
     }

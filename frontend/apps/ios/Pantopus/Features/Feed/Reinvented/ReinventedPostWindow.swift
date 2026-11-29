@@ -257,7 +257,11 @@ struct ReinventedPostWindowHost: View {
             Group {
                 if let post = model.post, let detail = model.postModel {
                     // With pictures or a video: they show at 9:16 and the post beside or under them (LEAD-11's GO).
-                    postWindow(media: detail.windowMedia, frame: frame) {
+                    postWindow(
+                        media: detail.windowMedia,
+                        layersOf: detail.windowAuthorId.map { (post: post, author: $0) },
+                        frame: frame
+                    ) {
                         VStack(spacing: Spacing.s0) {
                             PulsePostDetailView(
                                 postId: post,

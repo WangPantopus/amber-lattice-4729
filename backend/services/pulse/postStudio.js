@@ -142,8 +142,8 @@ const firstMedia = (row) => {
  * - a post moved onto its author's home kept `guard.at_home: false`, and its stamps (the place's name, the weather
  *   there) and its place in Explore went on as if it were anywhere else. The home rule only ever tightens here: moved
  *   onto a home it holds from then on, and a post no longer placed is marked so;
- * - a post whose first picture was taken off or replaced kept the dots placed on that picture, and the field cards
- *   that name what was in it.
+ * - a post whose first picture was taken off or replaced kept what was placed on that picture (its stamps, playable
+ *   items and dots), and the field cards that name what was in it.
  * A failure is the caller's to log: the edit stands.
  */
 async function afterEdit({ userId, before, post }) {
@@ -168,6 +168,10 @@ async function afterEdit({ userId, before, post }) {
     if (pictureChanged) {
       if (kept.dots) set.dots = null;
       if (kept.cards) set.cards = null;
+      // Everything the author placed sits on that first picture (a Studio post's one picture, the cover of a Post with
+      // several): its stamps and playable items go with it too. Answers already given stay in their own table, unread.
+      if (Array.isArray(kept.stamps) && kept.stamps.length) set.stamps = [];
+      if (Array.isArray(kept.play) && kept.play.length) set.play = [];
     }
     return set;
   });

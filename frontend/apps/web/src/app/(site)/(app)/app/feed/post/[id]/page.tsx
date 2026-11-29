@@ -23,7 +23,7 @@ import {
 } from '@pantopus/ui-utils';
 import { PostReactionBar, reactedPostPatch, reactionFieldsOf, serverReactionPatch } from '@/components/feed/PostReactions';
 import { hasSignals, PostSignalBar } from '@/components/reinvented/signals/PostSignals';
-import { usePostPagePicture } from '@/components/reinvented/pulse/PostPageLayers';
+import { usePostPageCover, usePostPagePicture } from '@/components/reinvented/pulse/PostPageLayers';
 import { getErrorMessage, chosenUsername } from '@pantopus/utils';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -110,6 +110,8 @@ export default function PostDetailPage() {
   const media = useShownMedia(post);
   // Pulse, reinvented: a Studio post's one picture with its layers while the switch is on; null keeps today's grid.
   const studioPicture = usePostPagePicture(post, media.shown, setLightboxIdx);
+  // Several pictures: a mark on the first tile, and what was placed on that photo in the full-size viewer.
+  const studioCover = usePostPageCover(post, media.shown);
   // A failed load that isn't "this post is gone" (network, 5xx): retryable.
   const loadError = !post && postQuery.isError && !unavailable
     ? getErrorMessage(postQuery.error, "We couldn't load this post. Please try again.")
@@ -771,6 +773,7 @@ export default function PostDetailPage() {
                     <PostMediaPreview url={post.media_urls[idx]} thumbnailUrl={post.media_thumbnails?.[idx]} slot={slot}
                       onPress={() => setLightboxIdx(idx)} onUnavailable={media.onUnavailable}
                       imageClassName={media.shown.length === 3 && pos === 0 ? 'absolute inset-0 h-full w-full object-cover' : undefined} />
+                    {pos === 0 && idx === 0 && studioCover.mark}
                   </div>
                 );
               })}
@@ -977,7 +980,8 @@ export default function PostDetailPage() {
       {/* ─── Media Lightbox ───────────────────────────────── */}
       {post.media_urls && (
         <PostMediaLightbox urls={post.media_urls} mediaTypes={post.media_types} liveUrls={post.media_live_urls}
-          index={lightboxIdx} onIndexChange={setLightboxIdx} onClose={() => setLightboxIdx(null)} shown={media.shown} />
+          index={lightboxIdx} onIndexChange={setLightboxIdx} onClose={() => setLightboxIdx(null)} shown={media.shown}
+          over={studioCover.whole} />
       )}
 
       {/* ─── Report Modal ─────────────────────────────────── */}

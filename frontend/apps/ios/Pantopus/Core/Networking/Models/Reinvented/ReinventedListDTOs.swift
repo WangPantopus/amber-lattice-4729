@@ -75,6 +75,8 @@ public struct ReinventedListItemDTO: Decodable, Sendable, Identifiable {
     public let kept: Bool
     /// A post's travel (CONTRACT 8f): passed on, carried here, an Eyes-on Ask's window; whose it is.
     public let travel: ReinventedTravelDTO?
+    /// A post with a stamp, playable items or dots placed in the Studio (switch on): they belong to its first photo.
+    public let placed: Bool
 
     private enum CodingKeys: String, CodingKey {
         case type, id, band, moment, post, kept
@@ -86,6 +88,7 @@ public struct ReinventedListItemDTO: Decodable, Sendable, Identifiable {
         band = try? c.decodeIfPresent(String.self, forKey: .band)
         kept = (try? c.decodeIfPresent(Bool.self, forKey: .kept)) ?? false
         travel = try? c.decodeIfPresent(ReinventedTravelDTO.self, forKey: .post)
+        placed = (try? c.decodeIfPresent(ReinventedPostPlacedDTO.self, forKey: .post))?.any ?? false
         switch try c.decode(String.self, forKey: .type) {
         case "moment": content = try .moment(c.decode(MomentDTO.self, forKey: .moment))
         case "post": content = try .post(c.decode(FeedPostDTO.self, forKey: .post))
