@@ -14,9 +14,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -110,50 +111,86 @@ internal fun BoxScope.ReinventedPanelLayout(
     val open = height != ReinventedHeight.Map
     var headerPx by remember { mutableIntStateOf(0) }
     val header = with(density) { headerPx.toDp() }
-    val shown = PANEL_GAP + REINVENTED_PANEL
-    val left by animateDpAsState(if (open) 0.dp else -shown, spring(dampingRatio = 0.86f), label = "panel")
-    val uncoveredLeft = if (open) shown else PANEL_TAB
-    parts.map(PaddingValues(start = uncoveredLeft))
-    LaunchedEffect(open, width, full) { with(density) { onUncovered(uncoveredLeft.toPx(), 0f, width.toPx(), full.toPx()) } }
+    // PHASE-6 M: the list is a window over the whole map, moved by its header; its place is kept per orientation.
+    val place = rememberReinventedWindowPlace(sideways = width > full)
+    val bottomInset = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+    val window = reinventedWindowWidth(width)
+    val room =
+        ReinventedWindowRoom(width, full, header + 8.dp, full - bottomInset - WINDOW_MARGIN, window, width - REINVENTED_RAIL_WIDTH)
+    val tallest = room.bottom - room.top
+    val windowHeight = (tallest - place.cut.dp).coerceIn(minOf(WINDOW_SHORTEST, tallest), tallest)
+    val (leftV, topV) = place.stand(room, windowHeight, settle = false)
+    val left = leftV.dp
+    val top = topV.dp
+    val away by animateDpAsState(if (open) 0.dp else -(left + window + WINDOW_MARGIN), spring(dampingRatio = 0.86f), label = "panel")
+    // What the list follows: the wider side of the map beside the window, wherever it stands; all of it while put away.
+    val uncovered = if (!open) PANEL_TAB to width else if (left >= width - left - window) 0.dp to left else left + window to width
+    parts.map(PaddingValues(start = uncovered.first, end = width - uncovered.second))
+    LaunchedEffect(open, width, full, place.rested) {
+        with(density) { onUncovered(uncovered.first.toPx(), 0f, uncovered.second.toPx(), full.toPx()) }
+    }
+    val letGo = {
+        place.hold(room, windowHeight, settle = true)
+        place.keep()
+    }
     val shape = RoundedCornerShape(20.dp)
     Column(
         modifier =
             Modifier
-                .offset(x = left)
-                .padding(start = PANEL_GAP, top = header + 8.dp, bottom = PANEL_GAP)
-                .navigationBarsPadding()
-                .width(REINVENTED_PANEL)
-                .fillMaxHeight()
+                .offset(x = left + away, y = top)
+                .width(window)
+                .height(windowHeight)
                 .shadow(8.dp, shape)
                 .clip(shape)
                 .background(PantopusColors.appBg.copy(alpha = 0.96f))
                 .testTag("reinventedPulse.panel"),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().height(48.dp).padding(start = 16.dp, end = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                line,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = PantopusColors.appText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).alpha(if (lineDim) 0.5f else 1f).testTag("reinventedPulse.sheet.line"),
-            )
-            panelEnd()
-        }
+        // The header is the window's handle: a drag moves it anywhere over the map, a double tap sends it home.
+        val handle = Modifier.reinventedWindowHandle(place, density.density, { place.hold(room, windowHeight, settle = false) }, letGo)
+        WindowHeader(line, lineDim, handle, panelEnd)
         // PHASE-6 C: the list one step smaller, as in the phone's sheet.
         val listModifier = Modifier.fillMaxWidth().weight(1f)
         ReinventedOneStepDown { parts.list(listModifier, open) }
+        ReinventedWindowHeightHandle(place, most = tallest - WINDOW_SHORTEST, onLetGo = letGo)
     }
-    FoldTab(open, onHeight, Modifier.align(Alignment.CenterStart).offset(x = left + shown))
+    val tabAt = if (open) (left + window) to (top + windowHeight / 2 - 32.dp) else 0.dp to (full / 2 - 32.dp)
+    FoldTab(open, onHeight, Modifier.align(Alignment.TopStart).offset(x = tabAt.first, y = tabAt.second))
     parts.header(Modifier.width(REINVENTED_PANEL + PANEL_GAP).onSizeChanged { headerPx = it.height })
-    parts.mapExtras(this, Modifier.align(Alignment.BottomStart).padding(start = uncoveredLeft + 16.dp, bottom = 16.dp))
+    parts.mapExtras(this, Modifier.align(Alignment.BottomStart).padding(start = uncovered.first + 16.dp, bottom = 16.dp))
     parts.add(Modifier.align(Alignment.BottomEnd).navigationBarsPadding())
-    overMap(header, uncoveredLeft)
+    overMap(header, uncovered.first)
+}
+
+/** The list window's header: its line ("23 here · Live"), what goes at its end, and [handle] (moving the window). */
+@Composable
+private fun WindowHeader(
+    line: String,
+    lineDim: Boolean,
+    handle: Modifier,
+    panelEnd: @Composable RowScope.() -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .height(WINDOW_HEADER)
+                .then(handle)
+                .padding(start = 16.dp, end = 8.dp)
+                .testTag("reinventedPulse.panel.header"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            line,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = PantopusColors.appText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).alpha(if (lineDim) 0.5f else 1f).testTag("reinventedPulse.sheet.line"),
+        )
+        panelEnd()
+    }
 }
 
 /** The tab on the panel's right edge: folds the panel away to the map, or brings it back. */
