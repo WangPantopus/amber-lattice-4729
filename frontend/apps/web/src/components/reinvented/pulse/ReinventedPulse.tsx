@@ -37,6 +37,7 @@ import KeptCard from './KeptCard';
 import PostWindow from './PostWindow';
 import PostPane from './PostPane';
 import MomentColumn from './MomentColumn';
+import PostPicture, { postHasPicture } from './PostPicture';
 import { mergePostPatch, useRepostToggle } from '@/components/feed/repost';
 import { endedPiece, knownEnded, nextShown, pieceNow, readPieces } from '../pinboard/pieceState';
 import { useLinkedMoment, useLinkedSky } from './momentLinks';
@@ -1742,19 +1743,33 @@ export default function ReinventedPulse() {
           }}
         />
       )}
-      {postWin && floating && (
-        <PostWindow kind="post" label="Post" topInset={topInset} onClose={() => setPostWin(null)}>
-          <PostPane
-            key={postWin}
-            id={postWin}
-            listed={postOf(postWin) ?? null}
-            card={{ ...card, isLiking: busyIds.has(postWin), isReposting: repostingIds.has(postWin) }}
-            account={account}
-            onPlace={flyTo}
-            showToast={setToast}
-          />
-        </PostWindow>
-      )}
+      {postWin &&
+        floating &&
+        (() => {
+          const listed = postOf(postWin) ?? null;
+          const pane = (bare: boolean) => (
+            <PostPane
+              key={postWin}
+              id={postWin}
+              listed={listed}
+              card={{ ...card, isLiking: busyIds.has(postWin), isReposting: repostingIds.has(postWin) }}
+              account={account}
+              onPlace={flyTo}
+              showToast={setToast}
+              bare={bare}
+            />
+          );
+          // A picture or video post: its picture at 9:16 with today's card and thread in the column beside it (PHASE-6 8 O).
+          return listed && postHasPicture(listed) ? (
+            <PostWindow key="picture" kind="picture" label="Post" topInset={topInset} onClose={() => setPostWin(null)} column={pane(true)}>
+              <PostPicture post={listed} />
+            </PostWindow>
+          ) : (
+            <PostWindow key="post" kind="post" label="Post" topInset={topInset} onClose={() => setPostWin(null)}>
+              {pane(false)}
+            </PostWindow>
+          );
+        })()}
       {viewing && account && (
         <DeckNav.Provider value={selectStep}>
           <ViewerFrame

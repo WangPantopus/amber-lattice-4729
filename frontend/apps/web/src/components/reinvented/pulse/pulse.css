@@ -2571,3 +2571,98 @@
   color: var(--rp-muted);
   font-size: 14px;
 }
+
+/* PHASE-6 section 8 O, a picture or video post (PostPicture): its picture at 9:16, whole on a soft backdrop of itself, and its
+   column (today's card without its media, today's thread) beside it, or under it at 1,024 with the window scrolling. */
+.rp-board .rp-postwin[data-kind='picture'] {
+  position: absolute;
+  z-index: 950;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--rp-glass-line);
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  box-shadow: 0 18px 50px #0e29355c;
+}
+.rp-postwin[data-kind='picture'] > .rp-postwin-pane {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.rp-postwin-pane:focus {
+  outline: none;
+}
+.rp-postwin[data-kind='picture'] .rp-postwin-bar > span {
+  background: var(--rp-glass-line);
+}
+.rp-postwin[data-kind='picture'] .rp-postwin-pic {
+  overflow: hidden;
+  background: #0c2024;
+}
+.rp-postwin[data-kind='picture'][data-column='side'] .rp-postwin-col {
+  border-left: 1px solid var(--rp-line);
+}
+.rp-postwin[data-kind='picture'][data-column='under'] .rp-postwin-col {
+  border-top: 1px solid var(--rp-line);
+}
+.rp-postwin[data-kind='picture'] .rp-postpane {
+  padding-top: 8px;
+}
+.rp-postpic {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.rp-postpic-back {
+  position: absolute;
+  inset: -24px;
+  width: calc(100% + 48px);
+  height: calc(100% + 48px);
+  object-fit: cover;
+  filter: blur(24px) brightness(0.7);
+}
+.rp-postpic-media {
+  position: relative;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.rp-postpic-studio {
+  position: relative;
+  width: 100%;
+}
+.rp-postpic-pager {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 20px;
+  background: #00151bb3;
+  color: #fff;
+  font-size: 12px;
+  transform: translateX(-50%);
+}
+.rp-postpic-pager button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 16px;
+  color: inherit;
+}
+.rp-postpic-pager button:disabled {
+  opacity: 0.4;
+}
+.rp-postpic-pager button:focus-visible {
+  outline: 3px solid #7dd3fc;
+  outline-offset: 1px;
+}
