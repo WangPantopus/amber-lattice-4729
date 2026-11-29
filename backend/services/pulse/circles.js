@@ -347,6 +347,18 @@ async function sharesFaded(viewerId, authorId) {
     && (circle.members || []).some((m) => String(m.user_id) === String(authorId) && m.state === 'in' && m.keep_faded));
 }
 
+/**
+ * Whether `userId` chose "Keep my Moments in this circle's magazine after they fade" in a circle they are in: their own
+ * faded Moment is then listed in that magazine, for them as for its other members. One read.
+ */
+async function keepsFaded(userId) {
+  if (!userId) return false;
+  const { data, error } = await supabaseAdmin.from('Circle').select('members').contains('member_ids', [userId]).limit(50);
+  if (error) throw new Error(`Failed to read circles: ${error.message}`);
+  return (data || []).some((circle) => (circle.members || [])
+    .some((m) => String(m.user_id) === String(userId) && m.state === 'in' && m.keep_faded));
+}
+
 /** GET /circles/:id/magazine?week= — the circle's week, laid out, for a member who is in. */
 async function magazine(userId, id, week = null, tz = null) {
   const store = momentStore();
@@ -434,4 +446,4 @@ async function magazine(userId, id, week = null, tz = null) {
   };
 }
 
-module.exports = { list, create, join, setMine, leave, change, remove, peopleFor, magazine, sharesFaded, weekOf, MAX_OTHERS };
+module.exports = { list, create, join, setMine, leave, change, remove, peopleFor, magazine, sharesFaded, keepsFaded, weekOf, MAX_OTHERS };

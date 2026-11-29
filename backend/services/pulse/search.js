@@ -244,14 +244,16 @@ async function atlasSearch(userId, { q, cursor = null }) {
       .order('created_at', { ascending: false }).limit(500)
       .then(({ data, error }) => (error ? [] : [...new Set((data || []).map((r) => r.post_id))])),
   ]);
-  const [mine, theirs, near, answers, cards] = await Promise.all([
+  const [mine, theirs, nearLists, answers, cards] = await Promise.all([
     candidates(userId, groups, { ...newest, p_user_ids: [userId] }),
     people.length ? candidates(userId, groups, { ...newest, p_user_ids: people.slice(0, 1000) }) : [],
     Promise.all(places.map((place) => candidates(userId, groups, { ...newest, ...boxAround(place, PLACE_MILES) })
-      .then((rows) => rows.map((row) => ({ ...row, why: place.label }))))).then((lists) => lists.flat()),
+      .then((rows) => rows.map((row) => ({ ...row, why: place.label }))))),
     answered.length ? candidates(userId, groups, { ...newest, p_post_ids: answered }) : [],
     guideMatches(userId, words, before),
   ]);
+  // Each followed place is a read of its own (it stops at its own oldest row): kept apart for the stopping points below.
+  const near = nearLists.flat();
   // One entry per post, the reason in this order: yours, you answered, someone you know, near your place.
   const byId = new Map();
   const add = (rows, why) => {
@@ -305,18 +307,24 @@ async function atlasSearch(userId, { q, cursor = null }) {
     },
   }));
   results.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  const pageItems = results.slice(0, ATLAS_PAGE);
-  const more = results.length > ATLAS_PAGE || found.length >= ATLAS_READ || cards.length >= ATLAS_READ;
-  // More to read though nothing of this batch may be shown (all of it hidden from this reader): the next page starts
-  // after the batch, instead of the list ending there.
-  // From the newest point any full read stopped at (below it that read has more): stepping to the oldest row of all
-  // the reads could jump over months of one read's results because another had a single old row.
+  // A read that came back full stopped at its oldest row, with more below it unread. Nothing older than that row may be
+  // shown, or stepped past, from another read yet: what lies between would be skipped for good (one read of 60 hidden
+  // rows from an hour ago, beside a single result of six months ago, sent the next page to six months ago). The newest
+  // of the stopping points is the floor, as in mentions. Each followed place stops on its own: laid end to end, places
+  // with a few rows each looked like one full read, or gave another place's oldest row as the stopping point. The
+  // reads put together and cut to the newest 60 stop at the last of those too.
   const oldestOf = (list, key) => list.map((r) => r[key]).filter((at) => Number.isFinite(Date.parse(at)))
-    .sort((a, b) => Date.parse(a) - Date.parse(b))[0];
-  const stops = [[mine, 'at'], [theirs, 'at'], [near, 'at'], [answers, 'at'], [cards, 'created_at']]
+    .sort((x, y) => Date.parse(x) - Date.parse(y))[0];
+  const stops = [[mine, 'at'], [theirs, 'at'], ...nearLists.map((list) => [list, 'at']), [answers, 'at'], [cards, 'created_at']]
     .filter(([list]) => list.length >= ATLAS_READ).map(([list, key]) => oldestOf(list, key)).filter(Boolean);
-  const floor = stops.sort((a, b) => Date.parse(b) - Date.parse(a))[0] || null;
-  return { results: pageItems, next_cursor: more ? (pageItems.length ? pageItems[pageItems.length - 1].at : floor) : null };
+  if (byId.size > ATLAS_READ && found.length) stops.push(found[found.length - 1].at);
+  const floor = stops.sort((x, y) => Date.parse(y) - Date.parse(x))[0] || null;
+  const safe = floor ? results.filter((r) => Date.parse(r.at) >= Date.parse(floor)) : results;
+  const pageItems = safe.slice(0, ATLAS_PAGE);
+  // The next page starts after the last one shown; with nothing left above the floor, at the floor (also when a whole
+  // batch was hidden from this reader, so the list goes on instead of ending there).
+  const next = safe.length > ATLAS_PAGE ? pageItems[pageItems.length - 1].at : floor;
+  return { results: pageItems, next_cursor: next || null };
 }
 
 module.exports = { askMap, atlasSearch, groupsOf, CLOSE };
