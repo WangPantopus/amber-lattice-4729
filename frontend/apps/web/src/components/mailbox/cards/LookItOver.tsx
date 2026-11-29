@@ -283,9 +283,10 @@ export default function LookItOver({
           <section aria-label={`In ${first}’s Mailbox`} className="mx-3 mt-[18px]">
             <h3 className={`${sectionLabel} px-1`}>In {first}’s Mailbox · {longDay(preview.arrives_on)}</h3>
             <MailboxFrame day="Today">
-              <div role="img" aria-label={`${pieceSentence(piece, false)}. Comes at ${MORNING}`} className="p-1">
+              {/* Right away (Wave 3.3) doesn't wait for their 7 a.m. mail: its row has no time. */}
+              <div role="img" aria-label={card.arrival === 'now' ? pieceSentence(piece, false) : `${pieceSentence(piece, false)}. Comes at ${MORNING}`} className="p-1">
                 <MailPiece item={piece} recipientName={addressee} opened={false} />
-                <PieceLine bits={pieceLineBits(piece, MORNING, false)} />
+                <PieceLine bits={pieceLineBits(piece, card.arrival === 'now' ? '' : MORNING, false)} />
               </div>
             </MailboxFrame>
           </section>

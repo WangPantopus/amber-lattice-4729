@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -49,6 +50,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -187,8 +189,11 @@ internal fun LivingFollowedPlaces(
     val state by viewModel.state.collectAsStateWithLifecycle()
     var finding by remember { mutableStateOf(false) }
     LaunchedEffect(viewModel) { viewModel.load() }
+    // The words keep the 16 dp gutter; the two sideways rows start at it and slide to the screen's edge (PHASE-6 A3).
+    val gutter = Modifier.padding(horizontal = Spacing.s4)
+    val sideways = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.s4)
     Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4).padding(bottom = Spacing.s2).testTag("reinventedPlaces"),
+        modifier = Modifier.fillMaxWidth().padding(bottom = Spacing.s2).testTag("reinventedPlaces"),
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
         Text(
@@ -196,16 +201,19 @@ internal fun LivingFollowedPlaces(
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
             color = PantopusColors.appText,
-            modifier = Modifier.semantics { heading() },
+            modifier = gutter.semantics { heading() },
         )
-        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        Row(modifier = sideways, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             state.places.forEach { place -> PlaceChip(place) { viewModel.unfollow(place, onRefresh) } }
             if (state.places.size < LivingPlacesViewModel.MOST) FollowButton(enabled = !state.saving) { finding = true }
         }
-        if (state.places.isEmpty()) Text(FOLLOW_NOTE, fontSize = 13.sp, color = PantopusColors.appTextSecondary)
-        state.error?.let { Text(it, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.error) }
+        if (state.places.isEmpty()) Text(FOLLOW_NOTE, fontSize = 13.sp, color = PantopusColors.appTextSecondary, modifier = gutter)
+        state.error?.let { Text(it, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.error, modifier = gutter) }
         if (followed.isNotEmpty()) {
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.s4),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+            ) {
                 followed.forEach { entry -> FollowedCard(entry, onOpenMoment) }
             }
         }
@@ -459,9 +467,15 @@ class LivingConstellationsViewModel
         }
     }
 
-/** "Near you" in My Atlas: nothing while it loads, with no place, or with nothing near. */
+/**
+ * "Near you" in My Atlas: nothing while it loads, with no place, or with nothing near. Its sideways row reaches [edge]
+ * past each side of its slot (the padding around it), so it slides to the screen's edge; the words keep their place.
+ */
 @Composable
-internal fun LivingConstellations(viewModel: LivingConstellationsViewModel = hiltViewModel()) {
+internal fun LivingConstellations(
+    edge: Dp = 0.dp,
+    viewModel: LivingConstellationsViewModel = hiltViewModel(),
+) {
     val found by viewModel.found.collectAsStateWithLifecycle()
     LaunchedEffect(viewModel) { viewModel.load() }
     val near = found?.takeUnless { it.isEmpty } ?: return
@@ -473,7 +487,10 @@ internal fun LivingConstellations(viewModel: LivingConstellationsViewModel = hil
             color = PantopusColors.appText,
             modifier = Modifier.semantics { heading() },
         )
-        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        Row(
+            modifier = Modifier.outBy(edge).horizontalScroll(rememberScrollState()).padding(horizontal = edge),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+        ) {
             near.retakes.forEach { retake ->
                 Star(PantopusIcon.Camera, retake.title ?: "A Retake", count(retake.frames, "frame")) {
                     DeepLinkRouter.handle("/moments/${retake.id}")
@@ -496,6 +513,19 @@ internal fun LivingConstellations(viewModel: LivingConstellationsViewModel = hil
         }
     }
 }
+
+/** Lays this out [edge] wider on each side than its slot, starting [edge] before it (PHASE-6 A3: a row slides to the edge). */
+private fun Modifier.outBy(edge: Dp): Modifier =
+    layout { measurable, constraints ->
+        val out = edge.roundToPx()
+        if (out == 0 || !constraints.hasBoundedWidth) {
+            val placeable = measurable.measure(constraints)
+            return@layout layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+        }
+        val wide = constraints.maxWidth + 2 * out
+        val placeable = measurable.measure(constraints.copy(minWidth = wide, maxWidth = wide))
+        layout(constraints.maxWidth, placeable.height) { placeable.place(-out, 0) }
+    }
 
 private fun count(
     value: Int?,

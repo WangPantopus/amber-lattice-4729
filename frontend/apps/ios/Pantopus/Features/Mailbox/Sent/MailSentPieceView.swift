@@ -533,7 +533,10 @@ private extension MailSentPieceView {
             HolidayCardPaperButton(title: title, fullWidth: true) { viewModel.joined = pair }
                 .accessibilityIdentifier("mailSentJoined")
                 .fullScreenCover(item: $viewModel.joined) { pair in
-                    CardTableJoinedPage(pair: pair, closeLabel: "Back to your card") { viewModel.joined = nil }
+                    // Your card with their reply, or their card with yours.
+                    CardTableJoinedPage(pair: pair, cardIsYours: piece.cardReply == nil, closeLabel: "Back to your card") {
+                        viewModel.joined = nil
+                    }
                 }
         }
     }

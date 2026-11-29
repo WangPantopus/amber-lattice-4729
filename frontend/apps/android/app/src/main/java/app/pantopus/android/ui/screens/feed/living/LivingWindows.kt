@@ -179,10 +179,14 @@ class LivingWindowChoiceViewModel
             }
         }
 
-        /** Shows the window named [label], or stops showing it with null; [then] runs when it went through. */
+        /**
+         * Shows the window named [label], or stops showing it with null; [then] runs when it went through, [onRefused] when
+         * the server says the person lives at no home.
+         */
         fun send(
             circleId: String,
             label: String?,
+            onRefused: () -> Unit = {},
             then: () -> Unit,
         ) {
             if (_state.value.saving) return
@@ -194,13 +198,10 @@ class LivingWindowChoiceViewModel
                         then()
                     }
                     is NetworkResult.Failure -> {
-                        val words =
-                            if (answer.error.serverCode == "WINDOW_NO_HOME") {
-                                "Only someone who lives at a home can show a window."
-                            } else {
-                                "That didn't save. Try again."
-                            }
+                        val noHome = answer.error.serverCode == "WINDOW_NO_HOME"
+                        val words = if (noHome) "Only someone who lives at a home can show a window." else "That didn't save. Try again."
                         _state.update { it.copy(saving = false, error = words) }
+                        if (noHome) onRefused()
                     }
                 }
             }
@@ -268,7 +269,8 @@ internal fun LivingCircleWindowChoice(
                     )
                     TextButton(
                         onClick = {
-                            viewModel.send(circleId, writing.trim()) {
+                            // No home: the switch goes back off and the words say why; the name typed stays for later.
+                            viewModel.send(circleId, writing.trim(), onRefused = { editing = false }) {
                                 editing = false
                                 writing = ""
                             }

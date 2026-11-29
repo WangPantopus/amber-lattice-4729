@@ -183,13 +183,17 @@ internal fun LivingAtlasSearch(
             // While nothing is searched: what is near (CONTRACT 9c), then the person's cabinet (CONTRACT 9d) and Echoes (9e).
             else ->
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.s4)) {
-                    LivingConstellations()
+                    // Its row slides past this slot's 4 dp and the Atlas grid's 12 dp (`ReinventedAtlas.kt`) to the edge.
+                    LivingConstellations(edge = Spacing.s1 + ATLAS_GRID_GUTTER)
                     LivingCabinet()
                     LivingEchoes()
                 }
         }
     }
 }
+
+/** The Atlas grid's side padding (`ReinventedAtlas.kt`'s `contentPadding`), around this slot. */
+private val ATLAS_GRID_GUTTER = Spacing.s3
 
 private val ATLAS_LOOK =
     LivingSearchLook(

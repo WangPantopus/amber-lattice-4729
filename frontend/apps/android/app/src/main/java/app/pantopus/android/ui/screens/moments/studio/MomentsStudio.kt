@@ -174,6 +174,10 @@ internal fun MomentsStudioStep(
     // See the picture first (PHASE-5 A, CONTRACT 10c): the photo shows and posts whole on these colours; moved there.
     onWhole: (MomentPlacementPainter.Backdrop) -> Unit = {},
     onPlaceWhole: (MomentPlacement?, IntSize) -> Unit = { _, _ -> },
+    onTrim: (LongRange?) -> Unit = {},
+    waitingPicked: StateFlow<List<android.net.Uri>> = MutableStateFlow(emptyList()),
+    onPickNext: (android.net.Uri) -> Unit = {},
+    onLeaveOut: (android.net.Uri) -> Unit = {},
     gate: MomentsStudioGateViewModel = hiltViewModel(),
     penNames: PenNameChoiceViewModel = hiltViewModel(),
 ) {
@@ -262,7 +266,7 @@ internal fun MomentsStudioStep(
             enabled = !state.posting,
             // Before and after takes stamps only: its words and drawings are drawn in.
             media = state.media.takeIf { pair == null },
-            onOpen = onMarks,
+            onOpen = { tool -> openMarksOnCanvas(tool, whole, state, wholeLive, onPlaceWhole, onMarks) },
             onStamps =
                 {
                     tray = true
@@ -279,6 +283,11 @@ internal fun MomentsStudioStep(
         // The items on the picture: over the X and the tools, so an item under one gets the touch (PHASE-6 K3), and under
         // the caption and the bar.
         StudioItemsOver(whole, state, room) {
+            // A swatch slider's part of the photo (CONTRACT 7g), under the stamps and items.
+            StudioSwatchBoxLayer(state.items, rememberStudioPicture(state), enabled = !state.posting, onItems = onItems) { id ->
+                playItem = id
+                playForm = true
+            }
             StudioStampLayer(state = state, onStamps = onStamps)
             StudioDotLayer(state.dots, rememberStudioPicture(state), enabled = !state.posting, onDots = onDots) { id ->
                 pickedDot = id
@@ -327,6 +336,12 @@ internal fun MomentsStudioStep(
             StudioWholeRow(state, whole, wholeLive, onPlaceWhole, Modifier.padding(start = Spacing.s4, bottom = Spacing.s3))
             // A motion photo: "Keep the motion" (PHASE-5 C).
             StudioMotionRow(state, Modifier.padding(start = Spacing.s4, bottom = Spacing.s3))
+            // "Make it a loop" (PHASE-5 C): a motion photo with nothing on it yet becomes a loop of its clip; switch on only.
+            app.pantopus.android.ui.screens.moments.studio.loop.StudioMotionLoopRow(state)
+            // A video: the part of it that posts (PHASE-5 A).
+            StudioTrimRow(state, onTrim, Modifier.padding(horizontal = Spacing.s4).padding(bottom = Spacing.s3))
+            // Several picked together: which posts next, or one left out (PHASE-5 A5).
+            StudioPickedRow(state, waitingPicked, onPickNext, onLeaveOut, Modifier.padding(start = Spacing.s4).padding(bottom = Spacing.s3))
             // A caption goes with a photo or a video; a text card is its own words.
             if (state.media != null) {
                 // After "@" at the end of the caption: the author's connections (never under a made-up name).
@@ -577,6 +592,8 @@ private fun StudioRail(
         }
         // Sound (phase 2, CONTRACT 7e): place sound on a photo; the tool draws itself only with the switch on, under one's own name.
         if (media is MomentMediaFile.Photo) app.pantopus.android.ui.screens.moments.studio.sound.MomentsStudioSoundTool(enabled)
+        // Loop (phase 0 step 5, CONTRACT 7j): a short part of a video over and over; the tool draws itself only with the switch on.
+        if (media is MomentMediaFile.Video) app.pantopus.android.ui.screens.moments.studio.loop.MomentsStudioLoopTool(media, enabled)
         if (media != null) {
             MarksTool(MomentMarksTool.Draw, media, enabled, onOpen)
             if (media is MomentMediaFile.Photo) app.pantopus.android.ui.screens.moments.studio.blur.MomentsStudioBlurTool(enabled)

@@ -5,6 +5,11 @@ package app.pantopus.android.ui.screens.feed.reinvented
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,20 +19,25 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -38,14 +48,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.pantopus.android.data.api.models.moments.MomentDailySpotDto
 import app.pantopus.android.data.api.models.moments.MomentGuessSpotDto
+import app.pantopus.android.ui.screens.feed.reinvented.after.keepsSheetStill
 import app.pantopus.android.ui.screens.moments.MomentOpenHolder
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Spacing
 import coil.compose.AsyncImage
+import kotlin.math.roundToInt
 
 /*
  * Guess the spot on the new Pulse map (PHASE-1 piece 7 with CONTRACT 5d and 6b), as the Moments map has it
@@ -58,6 +69,7 @@ import coil.compose.AsyncImage
 @Composable
 internal fun ReinventedGuessSpotsChip(
     map: ReinventedMapState,
+    onOpen: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: ReinventedGuessSpotsViewModel = hiltViewModel(),
 ) {
@@ -68,7 +80,6 @@ internal fun ReinventedGuessSpotsChip(
     val dailyId = daily?.momentId
     val count = spots.size + if (dailyId != null && spots.none { it.momentId == dailyId }) 1 else 0
     if (count == 0) return
-    var open by remember { mutableStateOf(false) }
     Row(
         modifier =
             modifier
@@ -76,7 +87,7 @@ internal fun ReinventedGuessSpotsChip(
                 .clip(RoundedCornerShape(18.dp))
                 .background(PantopusColors.appSurface)
                 .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(18.dp))
-                .clickable(role = Role.Button) { open = true }
+                .clickable(role = Role.Button, onClick = onOpen)
                 .padding(horizontal = 12.dp)
                 .testTag("reinventedPulse.guessSpots")
                 .clearAndSetSemantics {
@@ -89,27 +100,39 @@ internal fun ReinventedGuessSpotsChip(
         PantopusIconImage(icon = PantopusIcon.MapPin, contentDescription = null, size = 16.dp, tint = PantopusColors.primary600)
         Text(text = "Guess the spot · $count", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
     }
-    if (open) {
-        GuessSpotsList(spots, daily, onDismiss = { open = false }) { id ->
-            open = false
-            MomentOpenHolder.current?.invoke(id) {}
-        }
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun GuessSpotsList(
+internal fun ReinventedGuessSpotsSheet(
     spots: List<MomentGuessSpotDto>,
-    daily: MomentDailySpotDto?,
     onDismiss: () -> Unit,
-    onOpen: (String) -> Unit,
+    viewModel: ReinventedGuessSpotsViewModel = hiltViewModel(),
 ) {
+    val daily = viewModel.daily.collectAsStateWithLifecycle().value
+    val scroll = rememberScrollState()
+    val fling = ScrollableDefaults.flingBehavior()
+    val onOpen: (String) -> Unit = { id ->
+        onDismiss()
+        MomentOpenHolder.current?.invoke(id) {}
+    }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = PantopusColors.appSurface) {
+        // PHASE-6 G: the sheet moves only by its handle; a long list scrolls inside it.
         Column(
             modifier =
                 Modifier
+                    .keepsSheetStill()
                     .fillMaxWidth()
+                    .visibleGuessList()
+                    .verticalScroll(scroll)
+                    // Keep a row drag in the list even at a scroll limit. The handle belongs to the sheet.
+                    .draggable(
+                        state = rememberDraggableState { delta -> scroll.dispatchRawDelta(-delta) },
+                        orientation = Orientation.Vertical,
+                        startDragImmediately = scroll.isScrollInProgress,
+                        onDragStarted = { scroll.stopScroll() },
+                        onDragStopped = { velocity -> scroll.scroll { with(fling) { performFling(-velocity) } } },
+                    )
                     .navigationBarsPadding()
                     .padding(bottom = Spacing.s4)
                     .testTag("reinventedPulse.guessSpots.list"),
@@ -140,6 +163,20 @@ private fun GuessSpotsList(
                 SpotRow(title, if (spot.guessed) "You guessed" else "Not guessed yet", spot.thumbUrl, tag = id) { onOpen(id) }
             }
         }
+    }
+}
+
+/** Keep the sheet's natural height for its two anchors; the rows scroll in just the part above the window edge. */
+@Composable
+private fun Modifier.visibleGuessList(): Modifier {
+    var hiddenHeight by remember { mutableIntStateOf(0) }
+    return onGloballyPositioned { area ->
+        hiddenHeight = (area.size.height - area.boundsInWindow().height.roundToInt()).coerceAtLeast(0)
+    }.layout { measurable, limits ->
+        val height = measurable.maxIntrinsicHeight(limits.maxWidth).coerceIn(limits.minHeight, limits.maxHeight)
+        val visibleHeight = (height - hiddenHeight).coerceIn(0, height)
+        val rows = measurable.measure(limits.copy(minHeight = 0, maxHeight = visibleHeight))
+        layout(rows.width, height) { rows.placeRelative(0, 0) }
     }
 }
 

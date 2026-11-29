@@ -130,7 +130,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -169,6 +168,7 @@ import app.pantopus.android.ui.screens.moments.components.MomentVerifiedCheck
 import app.pantopus.android.ui.screens.moments.components.MomentViewerSignals
 import app.pantopus.android.ui.screens.moments.components.MomentWholeFrame
 import app.pantopus.android.ui.screens.moments.components.StageKeyboardResize
+import app.pantopus.android.ui.screens.moments.components.StudioLoopPlayback
 import app.pantopus.android.ui.screens.moments.components.momentCardGradient
 import app.pantopus.android.ui.screens.moments.components.rememberMomentImage
 import app.pantopus.android.ui.screens.moments.studio.MomentsStudioEdit
@@ -333,7 +333,8 @@ fun MomentsViewerScreen(
     val activeNow by rememberUpdatedState(active)
     val player = players[active]
     // The Moment whose video the standby player (the one not on screen) holds.
-    var standbyFor by remember { mutableStateOf<String?>(null) }
+    val loopSpan = StudioLoopPlayback.span(moment, studio)
+    var standbyFor by remember { mutableStateOf<StudioLoopPlayback.Prepared?>(null) }
     // One state for every video (the players' listeners hold it), back to false for each new Moment.
     var videoStarted by remember { mutableStateOf(false) }
     LaunchedEffect(momentKey) { videoStarted = false }
@@ -362,17 +363,17 @@ fun MomentsViewerScreen(
             }
         onDispose { listeners.forEach { (each, listener) -> each.removeListener(listener) } }
     }
-    LaunchedEffect(moment?.id, moment?.mediaUrl) {
+    LaunchedEffect(moment?.id, moment?.mediaUrl, loopSpan) {
         val current = moment
         if (current?.kind == "video" && current.mediaUrl != null) {
-            if (standbyFor == current.id) {
+            if (standbyFor == StudioLoopPlayback.Prepared(current.id, loopSpan)) {
                 // Made ready ahead: the players trade places, and the one that was playing is free for the next.
                 standbyFor = null
                 player.stop()
                 player.clearMediaItems()
                 active = 1 - active
             } else {
-                player.setMediaItem(MediaItem.fromUri(current.mediaUrl))
+                player.setMediaItem(StudioLoopPlayback.item(current.mediaUrl, current, studio))
                 player.prepare()
             }
         } else {
@@ -381,32 +382,44 @@ fun MomentsViewerScreen(
         }
     }
     val upNext by viewModel.upNext.collectAsStateWithLifecycle()
-    LaunchedEffect(upNext?.id, moment?.id, active) {
+    val nextLoopSpan = StudioLoopPlayback.span(upNext, studio)
+    LaunchedEffect(upNext?.id, moment?.id, active, nextLoopSpan) {
         val next = upNext
         val link = next?.mediaUrl
-        if (next != null && next.kind == "video" && link != null && next.id != moment?.id && standbyFor != next.id) {
+        val prepared = next?.let { StudioLoopPlayback.Prepared(it.id, nextLoopSpan) }
+        if (next != null && next.kind == "video" && link != null && next.id != moment?.id && standbyFor != prepared) {
             // The standby player as it is now, read here: when one video follows another (a long video's parts) the
             // players have just traded places, and the one this composition saw as standby is the one on screen.
             val free = players[1 - active]
             free.playWhenReady = false
             free.volume = 0f
-            free.setMediaItem(MediaItem.fromUri(link))
+            free.setMediaItem(StudioLoopPlayback.item(link, next, studio))
             free.prepare()
-            standbyFor = next.id
+            standbyFor = prepared
         }
     }
     // The player on screen as it is now, read here: right after the players trade places this composition's `player` is
     // the standby one, which must stay quiet and paused (it would play the next part in the background and be over by
     // the time it is shown).
     LaunchedEffect(muted, active) { players[active].volume = if (muted) 0f else 1f }
+    // "Pulse, reinvented" (CONTRACT 7j): a loop plays muted, and the Moment after it has its sound again (also when the
+    // switch went off between them); with no loop, nothing here runs.
+    var loopMuted by remember { mutableStateOf(false) }
+    LaunchedEffect(moment?.id, active, muted, studio) {
+        val loops = StudioLoopPlayback.loops(moment, studio)
+        if (loops || loopMuted) players[active].volume = if (muted || loops) 0f else 1f
+        loopMuted = loops
+    }
+    LaunchedEffect(moment?.id, active, loopSpan) { players[active].repeatMode = StudioLoopPlayback.repeatMode(moment, studio) }
     LaunchedEffect(moment?.id, paused, active) { if (moment?.kind == "video") players[active].playWhenReady = !paused }
     LaunchedEffect(videoStarted) { if (videoStarted) moment?.let(viewModel::shown) }
+    LaunchedEffect(videoStarted, loopSpan) { if (videoStarted && loopSpan != null) ready = true }
 
     // The clock: a photo shows for about 6 seconds, a text card a little longer when it's long, a video for its length.
-    LaunchedEffect(momentKey, ready, paused, moment?.kind, active) {
+    LaunchedEffect(momentKey, ready, paused, moment?.kind, active, loopSpan) {
         val current = moment ?: return@LaunchedEffect
         // The bar moves every frame the screen draws (it stepped 20 times a second before), read only where it's drawn.
-        if (current.kind == "video") {
+        if (current.kind == "video" && loopSpan == null) {
             while (true) {
                 withFrameNanos { }
                 val duration = player.duration.takeIf { it > 0 } ?: current.durationMs ?: 0L
@@ -759,7 +772,7 @@ fun MomentsViewerScreen(
                 ViewerHeader(
                     state = state,
                     mine = mine,
-                    showsSound = moment?.kind == "video",
+                    showsSound = moment?.kind == "video" && !StudioLoopPlayback.loops(moment, studio),
                     muted = muted,
                     // Your own Moment has it too (founder 11-15): Save to Photos and Delete, as in Seen by.
                     showsMore = ring != null,

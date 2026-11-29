@@ -202,6 +202,10 @@ data class MomentDto(
     val sound: app.pantopus.android.data.moments.sound.MomentSoundDto? = null,
     /** "Pulse, reinvented" (CONTRACT 10b): a photo's motion clip, for a reader whose switch is on; else null. */
     val motion: MomentMotionDto? = null,
+    /** "Pulse, reinvented" (CONTRACT 7j): the span a video repeats, muted, for a reader whose switch is on; else null. */
+    val loop: MomentLoopDto? = null,
+    /** The author kept this Moment as a post. Older and switch-off answers omit this field. */
+    val kept: Boolean = false,
 )
 
 /**
@@ -440,6 +444,8 @@ data class CreateMomentBody(
     val whole: Boolean? = null,
     /** The Studio's whole photo (CONTRACT 10c): the two colours it sits on, with `whole` only; left out otherwise. */
     val backdrop: MomentBackdropDto? = null,
+    /** The Studio's loop (CONTRACT 7j): the whole file is the loop, `bounce` says it plays back too; left out otherwise. */
+    val loop: MomentLoopBody? = null,
 )
 
 /**

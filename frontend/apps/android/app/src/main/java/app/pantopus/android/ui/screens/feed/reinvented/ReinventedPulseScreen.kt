@@ -191,6 +191,7 @@ fun ReinventedPulseScreen(
     MomentRetakeListSheet()
     MomentConvergenceListSheet()
     MomentPinboardListSheet(onOpenPiece = watch::piece)
+    watch.KeptCard()
     MomentMailItHost(viewModel.viewer)
     TogetherStudioOpener(actions.onCompose)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
@@ -318,7 +319,15 @@ private class ReinventedWatch(
     private val viewModel: ReinventedPulseViewModel,
     private val onWatch: () -> Unit,
 ) {
+    /** A kept Moment whose time is over, shown as its kept card (never today's viewer's "ended"). */
+    var kept by mutableStateOf<MomentDto?>(null)
+
     fun moment(moment: MomentDto) {
+        // A cached live row may outlast its Moment. Only the author's kept post opens as a kept card.
+        if (moment.kept && moment.endedNow()) {
+            kept = moment
+            return
+        }
         // A Moment of a Retake opens the Retake (CONTRACT 8e), not the viewer.
         if (MomentRetakeState.opens(moment)) return
         // So does a Moment of a convergence's piece (8h).
@@ -332,6 +341,12 @@ private class ReinventedWatch(
     fun ring(ring: MomentRingDto) {
         viewModel.watch(ring)
         onWatch()
+    }
+
+    /** The kept card while one is open. */
+    @Composable
+    fun KeptCard() {
+        kept?.let { ReinventedKeptCardSheet(it) { kept = null } }
     }
 
     /** A pinboard's piece (8i) plays as itself, not as its board, which waits under the viewer. */
@@ -503,6 +518,8 @@ private fun ReinventedPulseLayout(
     list: @Composable (Modifier, Boolean) -> Unit,
 ) {
     val pulseMap by mapModel.state.collectAsStateWithLifecycle()
+    // The phone and wide layouts host the same list under different map controls.
+    var guessSpotsOpen by rememberSaveable { mutableStateOf(false) }
     // In My Atlas the map's pins are the person's own kept Moments.
     val mapState = if (atlas.on) pulseMap.copy(items = atlas.pins, deck = atlas.pins, atlas = true) else pulseMap
     val flight by mapModel.flight.collectAsStateWithLifecycle()
@@ -574,11 +591,14 @@ private fun ReinventedPulseLayout(
                         onOpen = open,
                     )
                 },
-                mapExtras = { chip -> if (!atlas.on) ReinventedGuessSpotsChip(mapState, chip) },
+                mapExtras = { chip ->
+                    if (!atlas.on) ReinventedGuessSpotsChip(mapState, onOpen = { guessSpotsOpen = true }, modifier = chip)
+                },
                 add = { modifier -> AddButton(onAdd, modifier) },
                 onAdd = onAdd,
                 list = list,
             )
+        if (guessSpotsOpen) ReinventedGuessSpotsSheet(mapState.guessSpots, onDismiss = { guessSpotsOpen = false })
         ReinventedFiltersHost(tools, mapState.time, mapModel)
         val followState by followModel.state.collectAsStateWithLifecycle()
         val noPlace by filtersModel.noPlace.collectAsStateWithLifecycle()
