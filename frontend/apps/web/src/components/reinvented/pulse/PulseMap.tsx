@@ -450,10 +450,11 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
       };
       // Leaving before any rest qualified (a slow first load, the sheet still sliding in): the view now, for the sheet's
       // settled cover, rather than none (round 16: `view: null` brought the list back at its top).
+      // With the map covered (the sheet at full), the map's own middle: Back shows it as it was (round 18: `view: null` at full).
       viewNow.current = () => {
         const cover = coveredInsets(el),
           r = el.getBoundingClientRect();
-        if (r.width - cover.left - cover.right < 80 || r.height - cover.top - cover.bottom < 80) return null;
+        if (r.width - cover.left - cover.right < 80 || r.height - cover.top - cover.bottom < 80) return { center: m.center(), zoom: m.zoom(), open: false };
         const p = openMiddle(cover);
         return p ? { center: p, zoom: m.zoom(), open: true } : null;
       };
@@ -475,6 +476,10 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
         if (r.width - cover.left - cover.right >= 80 && r.height - cover.top - cover.bottom >= 80) {
           const p = openMiddle(cover);
           if (p) lastView.current = { center: p, zoom: m.zoom(), open: true };
+        } else if (!lastView.current?.open) {
+          // The map under the sheet at full from the start (a fresh open there): its settled view counts, as the map's own
+          // middle, until a view with the map open replaces it (round 18: no view kept at full on five trips).
+          lastView.current = { center: m.center(), zoom: m.zoom(), open: false };
         }
       };
       keepView.current = keep;
@@ -531,7 +536,15 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
     const cover = (insets.current = coveredInsets(ref.current));
     map.show(restore.center, restore.zoom);
     // The kept point back in the middle of the part left open now; the re-centre after the sheet settles pans only what changes.
-    if (restore.open) map.panBy(Math.round((cover.right - cover.left) / 2), Math.round((cover.bottom - cover.top) / 2));
+    // The map's middle is worked out from the kept point's own pixel, by the same two calls the keeping used, so the map's
+    // whole-pixel rounding cancels out (round 18: a pan after the show stepped the kept middle 1 px east on each of two trips).
+    if (restore.open) {
+      const dx = Math.round((cover.right - cover.left) / 2),
+        dy = Math.round((cover.bottom - cover.top) / 2);
+      const at = map.spot(restore.center);
+      if (at) map.show(map.pointAt(at.x + dx, at.y + dy), restore.zoom);
+      else map.panBy(dx, dy);
+    }
     map.settle();
   }, [map, restore, fitKey]);
 

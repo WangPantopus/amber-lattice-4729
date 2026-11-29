@@ -152,9 +152,16 @@ struct CardTableJoinedPage: View {
         ZStack(alignment: .top) {
             if let card {
                 Button { replyInFront = false } label: {
-                    CardTableFrontPage(design: card.design, caption: card.caption, paper: card.paper, year: card.year, mailedOn: day)
-                        .frame(width: width, height: width * 1.2)
-                        .shadow(color: .black.opacity(0.42), radius: 8, x: 2, y: 6)
+                    CardTableFrontPage(
+                        design: card.design,
+                        caption: card.caption,
+                        paper: card.paper,
+                        year: card.year,
+                        mailedOn: day,
+                        strip: card.thankYou?.strip
+                    )
+                    .frame(width: width, height: width * 1.2)
+                    .shadow(color: .black.opacity(0.42), radius: 8, x: 2, y: 6)
                 }
                 .buttonStyle(.plain)
                 .zIndex(replyInFront ? 0 : 1)
@@ -197,14 +204,21 @@ struct CardTableJoinedPage: View {
         return HStack(spacing: 0) {
             Group {
                 if let card {
-                    CardTableFrontPage(design: card.design, caption: card.caption, paper: card.paper, year: card.year, mailedOn: day)
-                        .frame(width: width, height: width * 1.2)
-                        .shadow(color: .black.opacity(0.42), radius: 8, x: 2, y: 6)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(
-                            "Card from \(HolidayCardWords.firstName(pair.card.fromName)): \(HolidayCardWords.captionSentence(card.caption))"
-                        )
-                        .accessibilityIdentifier("cardJoinedCard")
+                    CardTableFrontPage(
+                        design: card.design,
+                        caption: card.caption,
+                        paper: card.paper,
+                        year: card.year,
+                        mailedOn: day,
+                        strip: card.thankYou?.strip
+                    )
+                    .frame(width: width, height: width * 1.2)
+                    .shadow(color: .black.opacity(0.42), radius: 8, x: 2, y: 6)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(
+                        "Card from \(HolidayCardWords.firstName(pair.card.fromName)): \(HolidayCardWords.captionSentence(card.caption))"
+                    )
+                    .accessibilityIdentifier("cardJoinedCard")
                 }
             }
             .frame(width: hingeX)

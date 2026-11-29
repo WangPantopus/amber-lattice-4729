@@ -107,6 +107,9 @@ struct CardTableFront: View, Equatable {
     /// The day it was mailed ("OCT 30"); none while it's being written.
     let mailedOn: String?
     var grainOpacity = 0.5
+    /// What it prints under the picture when the server names it (a thank-you card's "THANK YOU, 2026", Wave 5); nil
+    /// prints "CHRISTMAS, {year}".
+    var strip: String?
 
     var body: some View {
         Canvas(rendersAsynchronously: false) { context, size in
@@ -150,7 +153,10 @@ struct CardTableFront: View, Equatable {
         )
         let yearFont = CardTableSerif.font(size: 2.2 * u)
         context.drawText(
-            Text("CHRISTMAS, \(String(year))").font(Font(yearFont)).tracking(2.2 * u * 0.42).foregroundColor(MailPaper.cardYearInk),
+            Text(strip ?? "CHRISTMAS, \(String(year))")
+                .font(Font(yearFont))
+                .tracking(2.2 * u * 0.42)
+                .foregroundColor(MailPaper.cardYearInk),
             x: 4.2 * u,
             baseline: 114.2 * u + CardTableType.baseline(yearFont, lineHeight: 2.2 * u)
         )
@@ -165,7 +171,7 @@ struct CardTableFront: View, Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.picture === rhs.picture && lhs.paperGrain === rhs.paperGrain && lhs.paper == rhs.paper
             && lhs.caption == rhs.caption && lhs.year == rhs.year && lhs.mailedOn == rhs.mailedOn
-            && lhs.grainOpacity == rhs.grainOpacity
+            && lhs.grainOpacity == rhs.grainOpacity && lhs.strip == rhs.strip
     }
 }
 

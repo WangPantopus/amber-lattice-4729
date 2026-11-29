@@ -120,7 +120,7 @@ struct MomentsStudioStage: View {
             )
             .studioBarTop(room, frozen: writing)
         }
-        .studioFillsWhileFading(model)
+        .studioFillsWhileFading(model, room: room)
         // Behind the screen, never part of its layout: a photo that fills the screen is larger than the screen.
         .background {
             ZStack {

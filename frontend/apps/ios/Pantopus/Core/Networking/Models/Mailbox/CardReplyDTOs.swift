@@ -28,6 +28,9 @@ public struct CardReplyCard: Decodable, Sendable, Hashable {
     public let takeBackUntil: String?
     /// The table the card opens on, named by the server (card shelves A4); nil from older servers.
     public let mood: String?
+    /// A reply to a thank-you card (Wave 5): its `name` only (the server sends no strip or envelope here); nil for a
+    /// reply to a Christmas card.
+    public let thankYou: CardThankYou?
 
     private enum CodingKeys: String, CodingKey {
         case design, number, caption, paper, height, slug, table, year, signature, mood
@@ -51,6 +54,7 @@ public struct CardReplyCard: Decodable, Sendable, Hashable {
         canTakeBack = try? c.decodeIfPresent(Bool.self, forKey: .canTakeBack)
         takeBackUntil = try? c.decodeIfPresent(String.self, forKey: .takeBackUntil)
         mood = try? c.decodeIfPresent(String.self, forKey: .mood)
+        thankYou = CardThankYou.read(decoder)
     }
 }
 

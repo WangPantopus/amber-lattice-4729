@@ -436,7 +436,7 @@ export default function ReinventedPulse() {
   // 09:36: 2 of 4). The person's own scroll, wheel, tap or key on the list ends that at once, and from then on nothing moves
   // the list for the rest of the window, not even the map's area settling (`held`; LEAD-8's look, 10:08: a wheel 0.55 s after
   // Back was thrown to the top).
-  const pendingRow = useRef<{ key: string; top: number; until: number; held?: boolean } | null>(
+  const pendingRow = useRef<{ key: string; top: number; until: number; held?: boolean; pages?: number } | null>(
     back?.row ? { key: back.row, top: back.rowTop, until: Date.now() + 4000 } : null,
   );
   useEffect(() => {
@@ -666,9 +666,18 @@ export default function ReinventedPulse() {
     const early = !!keep.until && Date.now() < keep.until;
     const el = keep.held ? null : box.querySelector<HTMLElement>(`[data-row="${CSS.escape(keep.key)}"]`);
     if (el) box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - keep.top;
+    // Coming Back to a list read afresh that does not hold the kept row yet (round 18: a new read had page 1 only, and the
+    // list stayed at its top): its next pages are asked, five at most, and the window waits for them.
+    else if (keep.until && !keep.held && hasNextPage && (keep.pages ?? 0) < 5) {
+      if (!isFetchingNextPage) {
+        pendingRow.current = { ...keep, pages: (keep.pages ?? 0) + 1, until: Math.max(keep.until, Date.now() + 2500) };
+        void fetchNextPage();
+      }
+      return;
+    }
     // Coming Back it stays for the window (the list may be read again for the settled area); a flown row is put back once.
     if (!early) pendingRow.current = null;
-  }, [shown, following, stale, waiting, areaKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [shown, following, stale, waiting, areaKey, hasNextPage, isFetchingNextPage]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const momentIds = useMemo(
     () =>

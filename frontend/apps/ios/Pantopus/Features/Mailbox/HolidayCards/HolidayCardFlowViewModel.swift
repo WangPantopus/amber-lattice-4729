@@ -402,6 +402,11 @@ final class HolidayCardFlowViewModel {
     /// read, an email's by the sender's (all four for an address or a list
     /// of only addresses when the server words them; a link keeps its two).
     var arrivals: [HolidayCardArrival] {
+        // A thank-you card (Wave 5): the server's choices for one, nothing sealed.
+        thankYouArrivals(christmasArrivals)
+    }
+
+    private var christmasArrivals: [HolidayCardArrival] {
         guard let cards, let recipient else { return [] }
         if recipient.isLink { return cards.emailArrivals }
         if recipient.isEmail { return cards.emailAllArrivals ?? cards.emailArrivals }
@@ -445,6 +450,11 @@ final class HolidayCardFlowViewModel {
         if case .loaded = state { return }
         state = .loading
         await fetch()
+        // "Send a thank-you card" on a card's table (Wave 5): the thank-you shelf's first card, picked.
+        let chosenId: String? = if case let .person(userId, _) = chosenAtStart { userId } else { nil }
+        if HolidayCardThankYouIntent.take(for: chosenId), let spec = thankYouSpec {
+            designId = spec.collections.first?.pick ?? spec.designs.first?.id
+        }
         // Chosen on a card's table: straight to Pick a card while sending is open and today's card is free, or with
         // stamp books on, where a card uses a stamp instead (as web does).
         if let chosen = chosenAtStart, let cards, cards.open, HolidayCardWords.today(cards) == nil {
@@ -483,7 +493,7 @@ final class HolidayCardFlowViewModel {
             let response: HolidayCardsResponse = try await api.request(HolidayCardEndpoints.cards())
             // A link can name a picture that isn't one of this year's: nothing is chosen then. A photo card's ("Send
             // this card to someone else" from Sent) opens the studio empty, its photo went with that card (4.2).
-            if let designId, !response.designs.contains(where: { $0.id == designId }) {
+            if let designId, !response.sendsNow(designId) {
                 self.designId = nil
                 if response.improved, designId == response.photoCard?.design { makesPhotoCard = true }
             }
@@ -1170,7 +1180,7 @@ extension HolidayCardFlowViewModel {
         }
         // A photo card comes back with its frame and line while the server still offers one (cards-next 4.2).
         let photoCardHere = kept.front != nil && kept.designId != nil && kept.designId == photoCardSpec?.design
-        let designHere = photoCardHere || (kept.designId.map { id in cards.designs.contains { $0.id == id } } ?? false)
+        let designHere = photoCardHere || (kept.designId.map(cards.sendsNow) ?? false)
         if designHere { designId = kept.designId }
         if photoCardHere { photoFront = kept.front }
         message = String(kept.message.prefix(cards.messageLimit))

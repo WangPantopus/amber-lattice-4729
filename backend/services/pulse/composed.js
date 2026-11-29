@@ -71,13 +71,25 @@ function parse(body, { kind }) {
   };
 }
 
+/** A stored value as `parse` would have taken it, or null (a row written some other way never reaches a reader bad). */
+function kept(read) {
+  try { return read(); } catch { return null; }
+}
+
 /** `whole`, `placement` and `backdrop` as a switch-on reader's Moment answer carries them (CONTRACT 10c). */
 function answerOf(m) {
   const whole = m?.whole === true;
+  const p = m?.placement;
   return {
     whole,
-    placement: whole && m.placement ? { ...m.placement } : null,
-    backdrop: whole && m.backdrop ? { top: m.backdrop.top, bottom: m.backdrop.bottom } : null,
+    // Four numbers in their ranges, or null: the video is then fitted whole by its own width and height.
+    placement: whole && p && typeof p === 'object' ? kept(() => ({
+      width: number(p.width, 0.25, WIDEST, 'width'),
+      x: number(p.x, 0, 1, 'x'),
+      y: number(p.y, 0, 1, 'y'),
+      turn: number(p.turn, -180, 180, 'turn'),
+    })) : null,
+    backdrop: whole && m.backdrop ? kept(() => backdropOf(m.backdrop)) : null,
   };
 }
 

@@ -139,6 +139,24 @@ function soundOf(m, links, show) {
   };
 }
 
+// Today's longest caption (routes/moments.js), for a Voice Spark's first words (CONTRACT 7e).
+const CAPTION_MAX = 100;
+
+/**
+ * A Voice Spark's caption for a reader with the switch off, and so the 2.1.6 apps (CONTRACT 7e): its words joined by
+ * spaces, cut at a word to today's 100 characters ("…" last when cut); null when it carries no voice with words. Only
+ * where its author typed no caption (the caller's rule: a typed one always wins). Nothing is stored.
+ */
+function wordsCaption(m) {
+  const words = m?.sound?.kind === 'voice' && Array.isArray(m.sound.words) ? m.sound.words : null;
+  const text = (words || []).map((word) => String(word?.w ?? '').trim()).filter(Boolean).join(' ').replace(/\s+/g, ' ');
+  if (!text) return null;
+  if (text.length <= CAPTION_MAX) return text;
+  const cut = text.slice(0, CAPTION_MAX - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > 0 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
 /**
  * A short voice file checked as a whisper's is (type, first bytes, length up to 3.5 s, size): { type, ext, durationMs }.
  * For a voice bubble pinned on a picture (CONTRACT 8b).
@@ -153,4 +171,4 @@ function checkShortVoice(file, sentMs) {
   return { type, ext: EXT[type], durationMs };
 }
 
-module.exports = { upload, remove, soundKeys, soundOf, checkShortVoice, KINDS, MAX_BYTES };
+module.exports = { upload, remove, soundKeys, soundOf, wordsCaption, checkShortVoice, KINDS, MAX_BYTES };

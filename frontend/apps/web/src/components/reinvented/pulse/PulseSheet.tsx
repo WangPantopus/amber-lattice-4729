@@ -43,6 +43,9 @@ interface Win {
   y: number;
   /** Its height; null runs it from its top to 12 px above the bottom. */
   h: number | null;
+  /** The edge it rests against, so a wider or narrower window finds it there again (round 18: a window left at the right
+   *  edge at 1,024 sat in the middle at 1,440). None: where it was let go. */
+  edge?: 'left' | 'right';
 }
 
 interface Props {
@@ -181,10 +184,13 @@ export default function PulseSheet({
         H = board.clientHeight,
         ww = el.offsetWidth || 380;
       const h = w.h == null ? null : Math.max(WIN_MIN_H, Math.min(w.h, H - topInset - 2 * WIN_MARGIN));
-      // Never under the rail or the zoom buttons at the right (round 17); at the left it may go partly off the board.
-      const x = Math.min(W - ww - rightClear(), Math.max(WIN_SEEN - ww, w.x));
-      const y = Math.min(H - WIN_HEAD - WIN_MARGIN, Math.max(topInset + WIN_TOP, w.y));
-      return { x, y, h };
+      // Never under the rail or the zoom buttons at the right (round 17); at the left it may go partly off the board. One
+      // resting against an edge stays against it at any width.
+      const right = W - ww - rightClear();
+      const x = w.edge === 'right' ? right : w.edge === 'left' ? WIN_MARGIN : Math.min(right, Math.max(WIN_SEEN - ww, w.x));
+      // Running to the bottom, it keeps at least its smallest height.
+      const y = Math.min(H - (h == null ? WIN_MIN_H : WIN_HEAD) - WIN_MARGIN, Math.max(topInset + WIN_TOP, w.y));
+      return { x, y, h, ...(w.edge ? { edge: w.edge } : {}) };
     },
     [topInset, rightClear],
   );
@@ -199,12 +205,18 @@ export default function PulseSheet({
         ww = el.offsetWidth || 380,
         wh = w.h ?? H - w.y - WIN_MARGIN;
       let { x, y } = w;
+      let edge: Win['edge'];
       const right = W - ww - rightClear();
-      if (Math.abs(x - WIN_MARGIN) < WIN_SNAP) x = WIN_MARGIN;
-      else if (Math.abs(right - x) < WIN_SNAP) x = right;
+      if (Math.abs(x - WIN_MARGIN) < WIN_SNAP) {
+        x = WIN_MARGIN;
+        edge = 'left';
+      } else if (Math.abs(right - x) < WIN_SNAP) {
+        x = right;
+        edge = 'right';
+      }
       if (Math.abs(y - topInset - WIN_TOP) < WIN_SNAP) y = topInset + WIN_TOP;
       else if (w.h != null && Math.abs(H - y - wh - WIN_MARGIN) < WIN_SNAP) y = H - wh - WIN_MARGIN;
-      return { x, y, h: w.h };
+      return { x, y, h: w.h, ...(edge ? { edge } : {}) };
     },
     [topInset, rightClear],
   );
@@ -259,7 +271,13 @@ export default function PulseSheet({
     let first = home();
     try {
       const was = winKey ? (JSON.parse(window.localStorage.getItem(winKey) || 'null') as Win | null) : null;
-      if (was && Number.isFinite(was.x) && Number.isFinite(was.y)) first = { x: was.x, y: was.y, h: typeof was.h === 'number' ? was.h : null };
+      if (was && Number.isFinite(was.x) && Number.isFinite(was.y))
+        first = {
+          x: was.x,
+          y: was.y,
+          h: typeof was.h === 'number' ? was.h : null,
+          ...(was.edge === 'left' || was.edge === 'right' ? { edge: was.edge } : {}),
+        };
     } catch {
       /* nothing kept */
     }
@@ -292,8 +310,9 @@ export default function PulseSheet({
     if (!from || (e.pointerType === 'mouse' && e.button !== 0)) return;
     follow.current?.();
     const el = sheet.current;
-    // A window that runs to the bottom keeps its height while it is carried.
-    const start = { ...from, h: from.h ?? (el?.offsetHeight || null) };
+    // Carried as it is: one that runs to the bottom still does (round 18: the first drag fixed a full window's height 8 px
+    // shorter and kept it); it leaves the edge it rested against until it is let go near one.
+    const start: Win = { x: from.x, y: from.y, h: from.h };
     winDrag.current = { id: e.pointerId, x0: e.clientX, y0: e.clientY, from: start, moved: false };
     const move = (ev: PointerEvent) => {
       const g = winDrag.current;
