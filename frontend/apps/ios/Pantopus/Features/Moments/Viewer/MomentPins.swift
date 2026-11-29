@@ -122,6 +122,7 @@ final class MomentPinsStore {
     }
 
     func load(_ moment: MomentDTO) async {
+        quiet()
         guard let replies = moment.together.replies, replies.shown, replies.pins > 0 || replies.canReply else { return }
         do {
             let answer: MomentPinsDTO = try await MomentsAPI.send(TogetherEndpoints.pins(momentId: moment.id))
@@ -133,6 +134,7 @@ final class MomentPinsStore {
     }
 
     func startDropping(on momentId: String) {
+        quiet()
         open = nil
         note = nil
         spot = nil
@@ -140,6 +142,7 @@ final class MomentPinsStore {
     }
 
     func closeCard() {
+        quiet()
         dropping = nil
         spot = nil
         open = nil
@@ -206,8 +209,18 @@ final class MomentPinsStore {
     func hear(_ pin: MomentPinDTO) {
         guard let url = pin.audioURL.flatMap(URL.init(string:)) else { return }
         player?.pause()
+        MomentsVoiceAudio.begin()
         player = AVPlayer(url: url)
         player?.play()
+    }
+
+    /// A voice pin stops with its card, and when the viewer moves on or closes (I-H7): it used to play to its end over
+    /// whatever came next.
+    func quiet() {
+        guard player != nil else { return }
+        player?.pause()
+        player = nil
+        MomentsVoiceAudio.end()
     }
 
     /// A pin is a reply: the replies chip counts it.

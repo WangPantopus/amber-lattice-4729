@@ -13,6 +13,35 @@ import AVFoundation
 import Observation
 import SwiftUI
 
+/// The phone's sound for a voice, a whisper, a voice pin or a Live Photo's own sound (I-H7). A recording a person chose
+/// to hear plays with the ring switch on silent, as a video in the viewer does; and the phone's sound is given back when
+/// it ends, unless a video in a viewer still has it (`MomentsVideoController` gives it back itself when it lets go).
+@MainActor
+enum MomentsVoiceAudio {
+    private static var letGo: Task<Void, Never>?
+
+    static func begin() {
+        letGo?.cancel()
+        let session = AVAudioSession.sharedInstance()
+        if session.category != .playback { try? session.setCategory(.playback, mode: .default) }
+    }
+
+    /// Half a second later, and only if nothing took the sound meanwhile: the next Moment's video, another voice, or
+    /// Listen on the map would be cut off by a hand-back that landed after they began.
+    static func end() {
+        letGo?.cancel()
+        letGo = Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled, !MomentsVideoController.anyLoaded, !ReinventedTownSound.shared.listening,
+                  MomentSoundPlayer.shared.playingOn == nil else { return }
+            // Asked off the main thread: giving the sound back can take a few tenths of a second.
+            Task.detached(priority: .utility) {
+                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            }
+        }
+    }
+}
+
 /// One sound playing in the viewer (or the Studio's "Hear it"), at most one at a time.
 @Observable
 @MainActor
@@ -28,7 +57,8 @@ final class MomentSoundPlayer {
     var heard: Set<String> = []
 
     func play(_ url: URL, on owner: String) {
-        stop()
+        stopPlayer()
+        MomentsVoiceAudio.begin()
         let item = AVPlayerItem(url: url)
         let made = AVPlayer(playerItem: item)
         player = made
@@ -51,11 +81,25 @@ final class MomentSoundPlayer {
     }
 
     func stop() {
+        let was = player != nil
+        stopPlayer()
+        if was { MomentsVoiceAudio.end() }
+    }
+
+    private func stopPlayer() {
         ticker?.cancel()
         ticker = nil
         player?.pause()
         player = nil
         playingOn = nil
+    }
+
+    /// The viewer moved to another Moment, or closed (I-H7): the Moment before may still be speaking (the next one is
+    /// muted, was heard already, or has no sound of its own), and its voice or a whisper on it never runs over the next.
+    func quietOthers(than showing: String?) {
+        guard let on = playingOn, on != "studio" else { return }
+        if let showing, on == showing || on.hasPrefix(showing + "/") { return }
+        stop()
     }
 
     func isPlaying(_ owner: String) -> Bool {
@@ -76,6 +120,7 @@ struct MomentSoundStrip: View {
     let model: MomentsViewerModel
     private let player = MomentSoundPlayer.shared
     @State private var flags = PulseReinventedFlags.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         if flags.isOn, let moment = model.moment, let sound = moment.layers.sound, let url = sound.url.flatMap(URL.init(string:)) {
@@ -95,6 +140,8 @@ struct MomentSoundStrip: View {
                 player.play(url, on: moment.id)
             }
             .onDisappear { if player.isPlaying(moment.id) { player.stop() } }
+            .onChange(of: model.muted) { _, muted in if muted, player.isPlaying(moment.id) { player.stop() } }
+            .onChange(of: scenePhase) { _, phase in if phase != .active, player.playingOn != nil { player.stop() } }
         }
     }
 

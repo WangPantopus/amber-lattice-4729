@@ -32,6 +32,8 @@ final class MomentsVideoController {
     private var letGo: Task<Void, Never>?
     /// The players with a video loaded, across every viewer: the phone's sound isn't given back under one of them.
     private static var loaded: Set<ObjectIdentifier> = []
+    /// A viewer has a video loaded: a voice that ends leaves the phone's sound with it (`MomentsVoiceAudio`).
+    static var anyLoaded: Bool { !loaded.isEmpty }
 
     var isMuted = false {
         didSet { player.isMuted = isMuted || loop != nil }
