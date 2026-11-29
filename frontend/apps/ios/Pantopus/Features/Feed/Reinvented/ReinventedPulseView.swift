@@ -72,6 +72,8 @@ struct ReinventedPulseView: View {
             .onChange(of: inAtlas) { _, _ in follow(in: geo, sideBySide: sideBySide) }
             .onChange(of: model.reach) { _, _ in follow(in: geo, sideBySide: sideBySide) }
             .onChange(of: folded) { _, _ in follow(in: geo, sideBySide: sideBySide) }
+            // The list window let go in a new place (PHASE-6 §8 M): asked again for the part it leaves open.
+            .onChange(of: ReinventedPulseWindowPlace.shared.frame) { _, _ in follow(in: geo, sideBySide: sideBySide) }
         }
         // The tab keeps its pages to a reading column: where the map fits beside the list, Pulse takes the width.
         .readableColumnWidens(from: ReinventedPulseColumns.widensFrom)
@@ -302,7 +304,9 @@ extension ReinventedPulseView {
     private func panel(in geo: GeometryProxy) -> some View {
         ReinventedPulsePanel(
             folded: $folded,
-            width: geo.size.width,
+            size: geo.size,
+            // 12 pt under the top line and its pills (the header ends 8 pt under the top line's 44).
+            top: topHeight + 4,
             header: header(sideBySide: true),
             line: sheetLine,
             lineDimmed: !inAtlas && model.box != nil && model.counting,
@@ -369,15 +373,20 @@ extension ReinventedPulseView {
             return
         }
         if sideBySide {
-            // The panel covers the map's left part: what shows is to its right (the map runs under the side insets).
+            // The window covers part of the map, wherever it was left (PHASE-6 §8 M): what shows is the largest open band
+            // beside it. The map runs under the safe area's insets too.
             let inset = geo.safeAreaInsets
-            let whole = geo.size.width + inset.leading + inset.trailing
-            let left = (inset.leading + ReinventedPulseColumns.covered(in: geo.size.width, folded: folded)) / whole
-            let span = region.span.longitudeDelta
-            let west = region.center.longitude - span / 2
+            let screen = CGSize(width: geo.size.width + inset.leading + inset.trailing,
+                                height: geo.size.height + inset.top + inset.bottom)
+            let window = ReinventedPulseWindowPlace.shared.frame?.offsetBy(dx: inset.leading, dy: inset.top)
+            let open = ReinventedPulseWindowArea.openPart(of: screen, besides: window)
+            let lonSpan = region.span.longitudeDelta, latSpan = region.span.latitudeDelta
+            let west = region.center.longitude - lonSpan / 2, north = region.center.latitude + latSpan / 2
+            let x0 = open.minX / screen.width, x1 = open.maxX / screen.width
+            let y0 = open.minY / screen.height, y1 = open.maxY / screen.height
             let shown = MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: region.center.latitude, longitude: west + span * (left + 1) / 2),
-                span: MKCoordinateSpan(latitudeDelta: region.span.latitudeDelta, longitudeDelta: span * max(1 - left, 0.05))
+                center: CLLocationCoordinate2D(latitude: north - latSpan * (y0 + y1) / 2, longitude: west + lonSpan * (x0 + x1) / 2),
+                span: MKCoordinateSpan(latitudeDelta: latSpan * max(y1 - y0, 0.05), longitudeDelta: lonSpan * max(x1 - x0, 0.05))
             )
             return model.follow(ReinventedMapBox(shown))
         }

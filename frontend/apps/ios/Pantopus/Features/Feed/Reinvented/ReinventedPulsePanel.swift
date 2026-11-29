@@ -2,20 +2,23 @@
 //  ReinventedPulsePanel.swift
 //  Pantopus
 //
-//  "Pulse, reinvented" phase 6 (PHASE-6 §2 E, the founder's points 8 and 9): on a screen 700 pt wide or more (an iPad
-//  either way up, the open iPhone Duo, an iPhone on its side) the map fills the screen and the list is a floating
-//  panel at the left, 380 pt wide and 12 pt from the edges, rounded and frosted, under the top line. A tab on its right
-//  edge folds it away to a 28 pt peek and back. The rail of round buttons stays at the right; only the part of the map
-//  the panel leaves uncovered counts as "on the map". On the open Duo the panel keeps to the left half, so nothing of
-//  it lies across the middle. Narrower (a phone upright, an iPad window beside another app under 700 pt) Pulse keeps
-//  the phone's sheet (`ReinventedPulseSheet`). Only drawn while `pulse_reinvented` is on.
+//  "Pulse, reinvented" phase 6 (PHASE-6 §2 E and §8 M, the founder's points 8 and 9 and his words of 16:35): on a
+//  screen 700 pt wide or more (an iPad either way up, the open iPhone Duo) the map is the whole screen and the list is a
+//  window floating on it: 380 pt wide (340 on an iPad upright under 800 pt), rounded and frosted, from 12 pt under the
+//  top line to 12 pt above the bottom, at the left to begin with. Its header is its handle: dragged, the window follows
+//  the finger anywhere over the map and stays where it is let go (`ReinventedPulseWindowArea` holds it on the screen
+//  and settles it against an edge it was dropped near); a double tap sends it home. A handle at its bottom makes it
+//  shorter or full again. Where it was left is kept for upright and for sideways apart. Scrolling inside it never moves
+//  it. A tab on its header folds it away to a 28 pt peek at the left and back. The rail of round buttons stays at the
+//  right; only the part of the map the window leaves uncovered counts as "on the map". Narrower (a phone upright, an
+//  iPad window beside another app under 700 pt) Pulse keeps the phone's sheet (`ReinventedPulseSheet`). Only drawn
+//  while `pulse_reinvented` is on.
 //
 
 import SwiftUI
 
-/// Where the list floats as a panel, and how wide it is.
+/// From what width the list is a window over the map.
 enum ReinventedPulseColumns {
-    /// From what width the list is a panel over the map.
     static let panelFrom: CGFloat = 700
     static let margin: CGFloat = 12
     static let peek: CGFloat = 28
@@ -24,28 +27,20 @@ enum ReinventedPulseColumns {
         width >= panelFrom
     }
 
-    /// 380 pt, kept inside the left half (the open Duo's middle stays clear).
-    static func panelWidth(in width: CGFloat) -> CGFloat {
-        min(380, width / 2 - 2 * margin)
-    }
-
     /// From what screen width the tab's reading column leaves the new Pulse the whole width.
     static var widensFrom: CGFloat {
         panelFrom
-    }
-
-    /// How much of the map's width, from the left, the panel covers (nothing while folded to its peek).
-    static func covered(in width: CGFloat, folded: Bool) -> CGFloat {
-        folded ? margin + peek : margin + panelWidth(in: width) + margin
     }
 }
 
 struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: View, Rail: View>: View {
     @Binding var folded: Bool
-    let width: CGFloat
-    /// The top line and its pills, over the panel (they stay when it folds: the side menu is always there).
+    /// The Pulse view's size, and where the window's top goes highest (12 pt under the top line and its pills).
+    let size: CGSize
+    let top: CGFloat
+    /// The top line and its pills, at the top left (they stay when the window folds: the side menu is always there).
     let header: Header
-    /// "23 here · Live", over the list.
+    /// "23 here · Live", the window's handle.
     let line: String
     /// Dimmed while the list's new read is out (PHASE-6 H).
     var lineDimmed = false
@@ -57,62 +52,249 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
     /// The rail of round buttons at the map's right edge.
     let rail: Rail
 
+    /// Where the window was left for this way up (nil: home, full height), and which way up that was read for.
+    @State private var kept: ReinventedPulseWindowPlace.Kept?
+    @State private var keptWide: Bool?
+    /// The finger on the header (moving the window) or on the bottom handle (its height); zero at rest.
+    @State private var moved: CGSize = .zero
+    @State private var moving = false
+    @State private var stretched: CGFloat = 0
+    @State private var stretching = false
+    /// The header's last tap, for the double tap that sends the window home (counted by hand: no recogniser waits).
+    @State private var lastTap: Date?
+    private let place = ReinventedPulseWindowPlace.shared
+
+    private var area: ReinventedPulseWindowArea {
+        ReinventedPulseWindowArea(size: size, top: top)
+    }
+
     var body: some View {
-        let panelWidth = ReinventedPulseColumns.panelWidth(in: width)
+        let area = area
         ZStack(alignment: .topLeading) {
             rail
                 .padding(.top, Spacing.s16)
                 .padding(.trailing, Spacing.s3)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            VStack(alignment: .leading, spacing: Spacing.s2) {
-                header
-                    .frame(width: panelWidth + 2 * ReinventedPulseColumns.margin, alignment: .leading)
-                panel(width: panelWidth)
-                    .padding(.leading, ReinventedPulseColumns.margin)
-                    .padding(.bottom, ReinventedPulseColumns.margin)
-                    .offset(x: folded ? -(panelWidth + ReinventedPulseColumns.margin - ReinventedPulseColumns.peek) : 0)
-            }
+            window(in: area)
+                .offset(x: shownOrigin(in: area).x, y: shownOrigin(in: area).y)
+            header
+                .frame(width: area.width + 2 * ReinventedPulseColumns.margin, alignment: .leading)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onAppear { readKept(in: area) }
+        // Turned, or the pills under the top line came or went: this way up's place, held in the new room.
+        .onChange(of: area) { _, now in readKept(in: now) }
+        .onChange(of: kept) { _, _ in report(in: self.area) }
+        .onChange(of: folded) { _, _ in report(in: self.area) }
+        .onDisappear { place.rested(nil) }
     }
 
-    private func panel(width panelWidth: CGFloat) -> some View {
-        VStack(spacing: Spacing.s0) {
+    // MARK: - Where it is
+
+    private func restHeight(in area: ReinventedPulseWindowArea) -> CGFloat {
+        area.height(for: CGFloat(kept?.height ?? 1))
+    }
+
+    private func restOrigin(in area: ReinventedPulseWindowArea) -> CGPoint {
+        guard let kept else { return area.home }
+        return area.clamp(area.origin(of: CGPoint(x: kept.x, y: kept.y)), height: restHeight(in: area))
+    }
+
+    private func shownHeight(in area: ReinventedPulseWindowArea) -> CGFloat {
+        let rest = restHeight(in: area)
+        guard stretching else { return rest }
+        return min(max(rest + stretched, ReinventedPulseWindowArea.shortest), area.fullHeight)
+    }
+
+    private func shownOrigin(in area: ReinventedPulseWindowArea) -> CGPoint {
+        let rest = restOrigin(in: area)
+        if folded { return CGPoint(x: ReinventedPulseColumns.peek - area.width, y: rest.y) }
+        guard moving else { return rest }
+        return area.clamp(CGPoint(x: rest.x + moved.width, y: rest.y + moved.height), height: shownHeight(in: area))
+    }
+
+    private func readKept(in area: ReinventedPulseWindowArea) {
+        if keptWide != area.wide {
+            keptWide = area.wide
+            kept = place.kept(wide: area.wide)
+        }
+        report(in: area)
+    }
+
+    /// The window's frame at rest, for the list that follows the map and for a post's window to open beside it.
+    private func report(in area: ReinventedPulseWindowArea) {
+        let origin = restOrigin(in: area)
+        let height = restHeight(in: area)
+        place.rested(folded
+            ? CGRect(x: 0, y: origin.y, width: ReinventedPulseColumns.peek, height: height)
+            : CGRect(origin: origin, size: CGSize(width: area.width, height: height)))
+    }
+
+    /// Let go at `origin` with `height`: settled, kept for this way up, and moved there on the system's spring.
+    private func rest(at origin: CGPoint, height: CGFloat, in area: ReinventedPulseWindowArea) {
+        let settled = area.settle(origin, height: height)
+        let share = area.share(of: settled)
+        let next = ReinventedPulseWindowPlace.Kept(
+            x: Double(share.x), y: Double(share.y), height: Double(height / max(area.fullHeight, 1))
+        )
+        withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) {
+            kept = next
+            moving = false
+            moved = .zero
+            stretching = false
+            stretched = 0
+        }
+        place.keep(next, wide: area.wide)
+    }
+
+    // MARK: - The window
+
+    private func window(in area: ReinventedPulseWindowArea) -> some View {
+        let atRest = restHeight(in: area)
+        let shape = RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+        return VStack(spacing: Spacing.s0) {
+            handle(in: area)
+            content
+                .opacity(folded ? 0 : 1)
+                .allowsHitTesting(!folded)
+                .accessibilityHidden(folded)
+                // Laid out at its rest height only: while the bottom handle is dragged the window's edge moves over it,
+                // and the list is laid out again once, when it is let go.
+                .frame(height: max(atRest - ReinventedPulseWindowArea.header - ReinventedPulseWindowArea.footer, 0),
+                       alignment: .top)
+            Spacer(minLength: 0)
+        }
+        .frame(width: area.width, height: shownHeight(in: area), alignment: .top)
+        .background(shape.fill(.regularMaterial))
+        .overlay(alignment: .bottom) { footer }
+        .clipShape(shape)
+        .shadow(color: .black.opacity(0.16), radius: 12, y: 3)
+        .overlay(alignment: .topTrailing) { foldTab }
+        .overlay(alignment: .bottomTrailing) {
+            if !folded {
+                add
+                    .padding(.trailing, Spacing.s4)
+                    .padding(.bottom, ReinventedPulseWindowArea.footer + Spacing.s2)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if !folded { stretchArea(in: area) }
+        }
+        .accessibilityIdentifier("reinventedPulse.panel")
+    }
+
+    /// The header: the grabber and the line, the window's only handle (PHASE-6 §8 M). A tap is a tap; two close
+    /// together send the window home.
+    private func handle(in area: ReinventedPulseWindowArea) -> some View {
+        VStack(spacing: 1) {
+            Capsule()
+                .fill(Theme.Color.appBorder)
+                .frame(width: 36, height: 5)
+                .padding(.top, 6)
             HStack(spacing: Spacing.s2) {
                 Text(line)
                     .pulseFont(sized: 13, weight: .semibold)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .opacity(lineDimmed ? 0.45 : 1)
                     .lineLimit(1)
+                    .accessibilityIdentifier("reinventedPulse.panel.line")
                 Spacer(minLength: 0)
                 accessory
             }
             .padding(.leading, Spacing.s4)
             .padding(.trailing, ReinventedPulseColumns.peek + Spacing.s1)
             .frame(minHeight: 44)
-            .accessibilityIdentifier("reinventedPulse.panel.line")
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .opacity(folded ? 0 : 1)
-                .allowsHitTesting(!folded)
-                .accessibilityHidden(folded)
         }
-        .frame(width: panelWidth)
-        .frame(maxHeight: .infinity)
-        .background(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous).fill(.regularMaterial))
-        .clipShape(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous))
-        .shadow(color: .black.opacity(0.14), radius: 10, y: 2)
-        .overlay(alignment: .topTrailing) { foldTab }
-        .overlay(alignment: .bottomTrailing) {
-            if !folded {
-                add
-                    .padding(.trailing, Spacing.s4)
-                    .padding(.bottom, Spacing.s4)
-            }
-        }
-        .accessibilityIdentifier("reinventedPulse.panel")
+        .frame(height: ReinventedPulseWindowArea.header, alignment: .top)
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+        .gesture(move(in: area))
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: "Move the list back to the left") { home(in: area) }
+        .accessibilityIdentifier("reinventedPulse.panel.handle")
     }
 
-    /// The tab on the panel's right edge: folds it away to a peek, and back.
+    private func move(in area: ReinventedPulseWindowArea) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .onChanged { value in
+                guard !folded else { return }
+                if !moving, hypot(value.translation.width, value.translation.height) < 4 { return }
+                moving = true
+                moved = value.translation
+            }
+            .onEnded { value in
+                guard moving else {
+                    tapped(in: area)
+                    return
+                }
+                let origin = restOrigin(in: area)
+                let dropped = area.clamp(
+                    CGPoint(x: origin.x + value.translation.width, y: origin.y + value.translation.height),
+                    height: restHeight(in: area)
+                )
+                rest(at: dropped, height: restHeight(in: area), in: area)
+            }
+    }
+
+    private func tapped(in area: ReinventedPulseWindowArea) {
+        let now = Date()
+        if let lastTap, now.timeIntervalSince(lastTap) < 0.35 {
+            self.lastTap = nil
+            home(in: area)
+        } else {
+            lastTap = now
+        }
+    }
+
+    /// Home: the left, under the top line, at the height it has.
+    private func home(in area: ReinventedPulseWindowArea) {
+        guard !folded else { return }
+        rest(at: area.home, height: restHeight(in: area), in: area)
+    }
+
+    /// The bottom handle, drawn: a grabber in a thin band.
+    private var footer: some View {
+        Capsule()
+            .fill(Theme.Color.appBorder)
+            .frame(width: 36, height: 4)
+            .frame(maxWidth: .infinity)
+            .frame(height: ReinventedPulseWindowArea.footer)
+            .background(.regularMaterial)
+            .accessibilityHidden(true)
+    }
+
+    /// The bottom handle to the finger: 160 by 44 over the band (a little over the last row's middle).
+    private func stretchArea(in area: ReinventedPulseWindowArea) -> some View {
+        Color.clear
+            .frame(width: 160, height: 44)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                    .onChanged { value in
+                        if !stretching, abs(value.translation.height) < 4 { return }
+                        stretching = true
+                        stretched = value.translation.height
+                    }
+                    .onEnded { value in
+                        guard stretching else { return }
+                        var height = min(max(restHeight(in: area) + value.translation.height, ReinventedPulseWindowArea.shortest),
+                                         area.fullHeight)
+                        if area.fullHeight - height < ReinventedPulseWindowArea.snap { height = area.fullHeight }
+                        rest(at: restOrigin(in: area), height: height, in: area)
+                    }
+            )
+            .accessibilityElement()
+            .accessibilityLabel("The list's height")
+            .accessibilityAdjustableAction { direction in
+                let step = ReinventedPulseWindowArea.row * 2
+                let now = restHeight(in: area)
+                let next = direction == .increment ? now + step : now - step
+                rest(at: restOrigin(in: area), height: min(max(next, ReinventedPulseWindowArea.shortest), area.fullHeight), in: area)
+            }
+            .accessibilityIdentifier("reinventedPulse.panel.height")
+    }
+
+    /// The tab on the header's right: folds the window away to a peek at the left, and back.
     private var foldTab: some View {
         Button {
             withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) { folded.toggle() }
@@ -123,6 +305,7 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
         }
         .buttonStyle(.plain)
         .frame(width: 44, height: 44, alignment: .trailing)
+        .padding(.top, 8)
         .accessibilityLabel(folded ? "Show the list" : "Fold the list away")
         .accessibilityIdentifier("reinventedPulse.panel.fold")
     }
