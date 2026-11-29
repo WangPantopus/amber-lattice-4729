@@ -274,8 +274,6 @@ private fun StudioSoundSheet(
     val context = LocalContext.current
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val kept by MomentsStudioSounds.place.collectAsStateWithLifecycle()
-    val voice by MomentsStudioSounds.voice.collectAsStateWithLifecycle()
-    val voiceWords by MomentsStudioSounds.voiceWords.collectAsStateWithLifecycle()
     var denied by remember { mutableStateOf(false) }
     // What the microphone was asked for: the voice, or place sound.
     var forVoice by remember { mutableStateOf(false) }
@@ -313,21 +311,7 @@ private fun StudioSoundSheet(
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
             Text("Sound", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
-            Text(
-                "A Moment carries your voice or its place sound, one of the two.",
-                color = Color.White.copy(alpha = 0.75f),
-                fontSize = 12.sp,
-            )
-            Text("Your voice", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Text(
-                "Up to a minute, with your words lit as you say them.",
-                color = Color.White.copy(alpha = 0.75f),
-                fontSize = 12.sp,
-            )
-            VoiceControls(ui, voice, viewModel) { recordFor(true) }
-            voice?.takeIf { !(ui.voice && (ui.recording || ui.hearing)) }?.let { taken ->
-                VoiceWordsField(voiceWords, heard = taken.words != null, onChange = MomentsStudioSounds::setVoiceWords)
-            }
+            VoiceSection(ui, viewModel) { recordFor(true) }
             Text("Place sound", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Text(
                 "Three seconds of where you are, heard once when your Moment opens.",
@@ -399,6 +383,32 @@ private fun PlaceSoundControls(
     }
     kept?.takeIf { !ui.recording }?.let { sound ->
         WindChip(sound, ui, cleaning = ui.working && !ui.voice, tag = "moments.studio.sound.wind") { viewModel.toggleWind(context) }
+    }
+}
+
+/** "Your voice": what it is, its controls, and its words once a voice is kept. */
+@Composable
+private fun VoiceSection(
+    ui: StudioSoundUi,
+    viewModel: MomentsStudioSoundViewModel,
+    record: () -> Unit,
+) {
+    val voice by MomentsStudioSounds.voice.collectAsStateWithLifecycle()
+    val voiceWords by MomentsStudioSounds.voiceWords.collectAsStateWithLifecycle()
+    Text(
+        "A Moment carries your voice or its place sound, one of the two.",
+        color = Color.White.copy(alpha = 0.75f),
+        fontSize = 12.sp,
+    )
+    Text("Your voice", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    Text(
+        "Up to a minute, with your words lit as you say them.",
+        color = Color.White.copy(alpha = 0.75f),
+        fontSize = 12.sp,
+    )
+    VoiceControls(ui, voice, viewModel, record)
+    voice?.takeIf { !(ui.voice && (ui.recording || ui.hearing)) }?.let { taken ->
+        VoiceWordsField(voiceWords, heard = taken.words != null, onChange = MomentsStudioSounds::setVoiceWords)
     }
 }
 
