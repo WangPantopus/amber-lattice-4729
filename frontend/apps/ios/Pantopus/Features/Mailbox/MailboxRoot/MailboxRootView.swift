@@ -274,7 +274,8 @@ private struct MailboxPieceList: View {
                         stamps: viewModel.christmasCards?.stamps,
                         onWriteBack: { viewModel.writeBackFromWelcome(welcome) },
                         onSendCard: { viewModel.openChristmasCards() },
-                        onDismiss: { viewModel.dismissCardWelcome() }
+                        onDismiss: { viewModel.dismissCardWelcome() },
+                        sendTitle: viewModel.christmasCards?.entryTitle ?? "Send a Christmas card"
                     )
                     .padding(.horizontal, Spacing.s4)
                     .padding(.top, Spacing.s2)

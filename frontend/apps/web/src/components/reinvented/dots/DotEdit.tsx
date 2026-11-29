@@ -5,6 +5,7 @@
 // §7d). Up to eight. A thing needs a photo and the author's Pantopus AI on; a link isn't offered under a made-up name.
 
 import { useLayoutEffect, useRef, useState } from 'react';
+import { usePadsYield } from '../studio/padYields';
 import { useQuery } from '@tanstack/react-query';
 import { get } from '@pantopus/api/client';
 import { RecordButton } from '../sound/SoundPanel';
@@ -114,12 +115,17 @@ export function DotEditLayer({
   onMove?(id: string, x: number, y: number): void;
 }) {
   // The dot being dragged, and whether the press moved it (then its click picks nothing).
-  const moving = useRef<{ id: string; x0: number; y0: number; on: boolean } | null>(null);
+  // `dx`, `dy`: where the press landed from the dot's middle, as parts of the layer, so the dot keeps that offset (round 14).
+  const moving = useRef<{ id: string; x0: number; y0: number; on: boolean; dx: number; dy: number } | null>(null);
   const moved = useRef(false);
+  // A dot's clear 44 px circle (dots.css) yields to a Studio control under it (LEAD-9, 14:56).
+  const layer = useRef<HTMLDivElement>(null);
+  usePadsYield(layer, '.dt-dot', dots);
   if (!dots.length && !active) return null;
   const sel = dots.find((d) => d.id === selected);
   return (
     <div
+      ref={layer}
       className="dt-layer"
       data-edit={active || undefined}
       onClick={(e) => {
@@ -154,7 +160,15 @@ export function DotEditLayer({
             } catch {
               /* a pointer that is already gone */
             }
-            moving.current = { id: d.id, x0: e.clientX, y0: e.clientY, on: false };
+            const at = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect();
+            moving.current = {
+              id: d.id,
+              x0: e.clientX,
+              y0: e.clientY,
+              on: false,
+              dx: at.width ? d.x - (e.clientX - at.left) / at.width : 0,
+              dy: at.height ? d.y - (e.clientY - at.top) / at.height : 0,
+            };
             moved.current = false;
           }}
           onPointerMove={(e) => {
@@ -163,7 +177,7 @@ export function DotEditLayer({
             if (!m.on && Math.hypot(e.clientX - m.x0, e.clientY - m.y0) < 4) return;
             m.on = moved.current = true;
             const b = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect();
-            onMove(d.id, clamp((e.clientX - b.left) / b.width, 0.03, 0.97), clamp((e.clientY - b.top) / b.height, 0.03, 0.97));
+            onMove(d.id, clamp((e.clientX - b.left) / b.width + m.dx, 0.03, 0.97), clamp((e.clientY - b.top) / b.height + m.dy, 0.03, 0.97));
           }}
           onLostPointerCapture={() => {
             moving.current = null;

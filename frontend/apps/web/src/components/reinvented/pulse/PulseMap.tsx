@@ -65,6 +65,8 @@ interface Props {
 export interface MapView {
   center: Point;
   zoom: number;
+  /** `center` is the middle of the map's open part (not covered by the top line, the sheet or the panel), not its own. */
+  open?: boolean;
 }
 
 // How near, in pixels, the pointer must come to a place sound to hear it; it is louder nearer.
@@ -374,6 +376,9 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
   const latest = useRef({ onPick, onBox, selected, onMoving });
   latest.current = { onPick, onBox, selected, onMoving };
   const insets = useRef<Cover>({ top: 0, bottom: 0, left: 0 });
+  // The view to come Back to (round 14): the middle of the map's open part at its last rest while that part was open, so it
+  // is never taken mid-move, never while the sheet covers the map, and never shifted by the sheet's height.
+  const lastView = useRef<MapView | null>(null);
   const [tilesMissing, setTilesMissing] = useState(!MAP_PUBLIC_TOKEN);
 
   useEffect(() => {
@@ -412,6 +417,15 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
       // The box in view, once the map has its first view; the map reads it again after each move.
       m.onMoveStart(() => latest.current.onMoving?.(true));
       m.onSettled(() => {
+        const cover = coveredInsets(el),
+          r = el.getBoundingClientRect();
+        if (r.width - cover.left >= 80 && r.height - cover.top - cover.bottom >= 80) {
+          const b = m.openBox({ ...cover, right: 0 });
+          if (b.west <= b.east)
+            lastView.current = { center: { latitude: (b.south + b.north) / 2, longitude: (b.west + b.east) / 2 }, zoom: m.zoom(), open: true };
+        }
+      });
+      m.onSettled(() => {
         latest.current.onMoving?.(false);
         setRested((n) => n + 1);
         if (!fitted.current) return;
@@ -447,7 +461,7 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
   // The page can read the view now (to come Back to it).
   useEffect(() => {
     if (!view) return undefined;
-    view.current = () => (mapNow.current ? { center: mapNow.current.center(), zoom: mapNow.current.zoom() } : null);
+    view.current = () => lastView.current;
     return () => {
       view.current = null;
     };
@@ -460,8 +474,10 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
     fitted.current = fitKey;
     if (restored.current) return;
     restored.current = true;
-    insets.current = coveredInsets(ref.current);
+    const cover = (insets.current = coveredInsets(ref.current));
     map.show(restore.center, restore.zoom);
+    // The kept point back in the middle of the part left open now; the re-centre after the sheet settles pans only what changes.
+    if (restore.open) map.panBy(-cover.left / 2, (cover.bottom - cover.top) / 2);
     map.settle();
   }, [map, restore, fitKey]);
 

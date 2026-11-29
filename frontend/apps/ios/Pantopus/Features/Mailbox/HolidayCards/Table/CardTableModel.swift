@@ -248,7 +248,8 @@ final class CardTableModel {
     func prepare() async {
         guard !isReady else { return }
         // The cloth shows as soon as there's art; the picture has a little time to come first.
-        art = await CardTableArt.load(letter: content.isLetter)
+        // A letter's set is the cream envelope; a thank-you card lies on it too (Wave 5).
+        art = await CardTableArt.load(letter: content.isLetter || content.thankYou?.cream == true)
         sounds.preload()
         picture = content.isLetter ? nil : await CardTablePicture.load(content.design)
         if let front = content.photoFront, !front.covered { photoFrontImage = await CardPhotoFrontImage.load(front.source) }

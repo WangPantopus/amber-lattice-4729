@@ -15,9 +15,10 @@
 //  Moment made here is an ordinary Moment, and should the switch go off
 //  while it is open, today's composer picks up the same draft.
 //
-//  On the iPhone Duo held open, sideways or as a table, the Post screen is
-//  today's (`MomentsPostStage`, with its Duo layouts); the Studio takes the
-//  phone and the closed Duo.
+//  On the iPhone Duo held open sideways the Studio puts the canvas in the left
+//  screen and its controls in the right (`MomentsStudioDuo`); held open upright
+//  or standing as a table, the Post screen is today's (`MomentsPostStage`, with
+//  its Duo layouts).
 //
 
 import SwiftUI
@@ -112,7 +113,7 @@ struct MomentsStudioComposer: View {
                     .environment(\.colorScheme, .dark)
             } else if model.draft != nil {
                 // Posted: the next of several picked together takes the screen; after the last, the composer closes.
-                if duo.pose == .phone || duo.pose == .closed {
+                if duo.pose == .phone || duo.pose == .closed || duo.pose.isWide {
                     MomentsStudioStage(model: model, onPosted: posted)
                         .environment(\.colorScheme, .dark)
                 } else {

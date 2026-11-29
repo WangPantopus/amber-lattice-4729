@@ -116,7 +116,8 @@ struct CardTableShareSheet: View {
         .preferredColorScheme(.dark)
         .sheet(item: $request) { $0.makeView() }
         .task(id: key) { draw() }
-        .task { filmURL = await CardShareVideoSection.find(content) }
+        // A thank-you card has no share video (Wave 5).
+        .task { filmURL = content.thankYou == nil ? await CardShareVideoSection.find(content) : nil }
         .accessibilityIdentifier("cardShareSheet")
     }
 
@@ -349,10 +350,12 @@ struct CardTableShareSheet: View {
 
     private func shareEmail() {
         count("email")
+        // A thank-you card says so (Wave 5).
+        let kind = content.thankYou?.name ?? "Christmas card"
         let body = isSender
-            ? "I sent this Christmas card on Pantopus. You can send one too: \(cardPage)"
-            : "I got this Christmas card on Pantopus. You can send one too: \(cardPage)"
-        let subject = isSender ? "A Christmas card I sent" : "Look what came in the mail"
+            ? "I sent this \(kind) on Pantopus. You can send one too: \(cardPage)"
+            : "I got this \(kind) on Pantopus. You can send one too: \(cardPage)"
+        let subject = isSender ? "\(HolidayCardWords.kindWithArticle(content.thankYou)) I sent" : "Look what came in the mail"
         guard MailDraft.canSendMail else {
             // No Mail account on this phone: the share sheet offers whichever mail app it has.
             var items: [Any] = []

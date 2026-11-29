@@ -144,7 +144,7 @@ struct HolidayCardRow: View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             HStack(alignment: .center, spacing: Spacing.s3) {
                 VStack(alignment: .leading, spacing: Spacing.s1) {
-                    Text("CHRISTMAS CARDS")
+                    Text(cards.onlyThankYou?.plural.uppercased() ?? "CHRISTMAS CARDS")
                         .font(.system(size: 11, weight: .bold))
                         .tracking(1.4)
                         .foregroundStyle(MailPaper.wax)
@@ -174,7 +174,7 @@ struct HolidayCardRow: View {
                     showsStampBooks = true
                 }
                 .accessibilityIdentifier("mailBuyStampBooks")
-                HolidayCardPaperButton(title: "Create a Christmas card", fullWidth: true, action: onOpen)
+                HolidayCardPaperButton(title: cards.onlyThankYou?.entry ?? "Create a Christmas card", fullWidth: true, action: onOpen)
                     .accessibilityIdentifier("mailHolidayCardRow")
             }
             Text(stamps.balance?.salesOpen == false ? "Use your stamps until December 31."
@@ -197,7 +197,7 @@ struct HolidayCardRow: View {
             HStack(spacing: Spacing.s3) {
                 thumbs(today.flatMap(\.design).map { [$0] } ?? HolidayCardPicture.fan)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(today.map { "Today’s card · to \(MailPieceModel.firstText($0.toName) ?? "them")" } ?? "Send a Christmas card")
+                    Text(today.map { "Today’s card · to \(MailPieceModel.firstText($0.toName) ?? "them")" } ?? cards.entryTitle)
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(today == nil ? MailPaper.wax : MailPaper.cardText)
                         .lineLimit(1)

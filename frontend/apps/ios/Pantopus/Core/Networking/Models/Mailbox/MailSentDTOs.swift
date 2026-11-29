@@ -148,6 +148,8 @@ public struct MailSentPiece: Decodable, Sendable, Hashable, Identifiable {
         public let mood: String?
         /// A photo card's frame and line (cards-next 4.2), on the card's page; nil for every other card.
         public let front: CardFront?
+        /// A thank-you card's own words and envelope (Wave 5); nil for a Christmas card.
+        public let thankYou: CardThankYou?
 
         public init(from decoder: any Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -164,6 +166,7 @@ public struct MailSentPiece: Decodable, Sendable, Hashable, Identifiable {
             voice = try? c.decodeIfPresent(CardVoice.self, forKey: .voice)
             mood = try? c.decodeIfPresent(String.self, forKey: .mood)
             front = try? c.decodeIfPresent(CardFront.self, forKey: .front)
+            thankYou = CardThankYou.read(decoder)
         }
 
         private enum CodingKeys: String, CodingKey {

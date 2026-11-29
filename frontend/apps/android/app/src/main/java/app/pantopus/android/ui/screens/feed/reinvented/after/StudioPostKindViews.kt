@@ -175,7 +175,8 @@ private fun StudioKindSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = PantopusColors.studioBar,
+        // Opaque (LEAD-9, 13:32): the Studio's own words never show through this sheet's fields.
+        containerColor = PantopusColors.studioBar.copy(alpha = 1f),
         modifier = Modifier.sheetKeyboardRules().testTag("moments.studio.kindSheet"),
     ) {
         Column(

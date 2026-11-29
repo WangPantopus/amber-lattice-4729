@@ -17,7 +17,8 @@ enum MailSentWords {
         if piece.byLink {
             return piece.status == .claimed ? "To \(piece.toName) · by link" : "To whoever opens your link"
         }
-        return "To \(piece.toName) · \(piece.isLetter ? "Letter" : (piece.byEmail ? "by email" : "Christmas card"))"
+        let kind = piece.isLetter ? "Letter" : (piece.byEmail ? "by email" : HolidayCardWords.kindName(piece.card.thankYou))
+        return "To \(piece.toName) · \(kind)"
     }
 
     /// Where it is now, as its row and its page say it.
@@ -243,7 +244,12 @@ extension MailPieceModel {
             stamp: piece.card.number.map(MailStampArt.forCard(number:)) ?? MailStampArt.forPiece(piece.id),
             peekLine: nil,
             meta: MailPieceMeta(parts: [], due: nil, dueIsSettled: false),
-            card: piece.isLetter ? nil : MailCard(design: design, year: piece.card.year, sealed: piece.sealed),
+            card: piece.isLetter ? nil : MailCard(
+                design: design,
+                year: piece.card.year,
+                sealed: piece.sealed,
+                thankYou: piece.card.thankYou
+            ),
             isPostmarked: posted != nil,
             cardIsWithThem: !piece.isLetter && !piece.sealed && (piece.status == .delivered || piece.status == .claimed)
         )
