@@ -120,10 +120,13 @@ function keptPart(ask, startId) {
 async function framesOf(startIds) {
   const store = momentStore();
   if (!startIds.length) return [];
-  const { data, error } = await supabaseAdmin.from('Post').select(store.MOMENT_SELECT).eq('is_story', true)
-    .in('post_metadata->moment->retake->>of', startIds).order('created_at', { ascending: true }).limit(MAX_FRAMES);
-  if (error) throw new Error(`Failed to load the Retake's frames: ${error.message}`);
-  return data || [];
+  // Each Retake's own frames, up to its own limit: read together under one limit, a busy Retake took all of it and
+  // every other Retake on the page counted none.
+  const reads = await Promise.all(startIds.map((startId) => supabaseAdmin.from('Post').select(store.MOMENT_SELECT).eq('is_story', true)
+    .eq('post_metadata->moment->retake->>of', startId).order('created_at', { ascending: true }).limit(MAX_FRAMES)));
+  const failed = reads.find((read) => read.error);
+  if (failed) throw new Error(`Failed to load the Retake's frames: ${failed.error.message}`);
+  return reads.flatMap((read) => read.data || []);
 }
 
 /** The `retake` of each of these rows for `viewerId` (CONTRACT 8e), by row id; one read for the page. */

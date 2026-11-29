@@ -200,7 +200,8 @@ async function mapFor(user, box, { time = 'live', filters = null } = {}) {
     // Read at every time: tonight and the weekend keep its Heads-ups (CONTRACT 10a, safety notices always show).
     feedService.getMapFeed({ userId, surface: 'place', ...box, limit: MAX_MARKS }),
     orEmpty(ticketsFor(user, box, time), 'map_tickets'),
-    orEmpty(momentGuess.guessSpotsIn(userId, box), 'map_guess_spots'),
+    // Guess spots are live Moments, like the rings: none on a view of what is still to come (tonight, the weekend).
+    forward ? [] : orEmpty(momentGuess.guessSpotsIn(userId, box), 'map_guess_spots'),
     store.heightsOn(user),
     store.floatOn(user),
     // A post made in the Studio shows its stamps (CONTRACT 6d), read alongside; a failed read only leaves them off.

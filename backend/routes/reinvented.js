@@ -343,7 +343,7 @@ router.post('/dots/:id/:dot/collect', contentCreationLimiter, async (req, res) =
 /** DELETE /dots/:id/:dot/collect — lets it go. */
 router.delete('/dots/:id/:dot/collect', async (req, res) => {
   try {
-    if (!/^[0-9a-f-]{36}$/i.test(req.params.id) || !/^[a-z0-9_-]{1,38}$/.test(req.params.dot)) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id) || !/^[a-z0-9_-]{1,38}$/.test(req.params.dot)) {
       return res.status(404).json({ error: 'This could not be found.', code: 'PLAY_NOT_FOUND' });
     }
     await fieldCard.letGo(req.params.id, req.params.dot, req.user.id);

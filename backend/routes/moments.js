@@ -143,7 +143,9 @@ router.post('/place-preview', actionLimiter, async (req, res) => {
     }).and('latitude', 'longitude'), req.body);
     const placed = at.latitude != null;
     const sky = await store.skyOn(req.user);
-    const studioAsked = req.body?.stamps !== undefined;
+    // Asked for only by `stamps: true` (the Studio's sheet). `stamps: false` is today's sheet, as when it isn't sent:
+    // read as asked, it answered 403 with the switch off and made the stamps' reads with it on.
+    const studioAsked = req.body?.stamps === true;
     const studio = studioAsked && await store.reinventedOn(req.user);
     if (studioAsked && !studio) throw store.reinventedOff();
     // A failed home read answers at home, as POST / will treat it: the sheet then offers what the post will do (only the
