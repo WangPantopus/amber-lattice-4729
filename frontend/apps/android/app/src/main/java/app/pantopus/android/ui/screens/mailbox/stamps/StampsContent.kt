@@ -63,7 +63,8 @@ data class StampBook(
     val total: Int,
     val used: Int,
     val purchasedLabel: String,
-    val validityLabel: String,
+    /** "Cards until Dec 31"; null: no line (thank-you cards with no last day, cards-next Wave 5). */
+    val validityLabel: String?,
 ) {
     /** Live postage left in the book. */
     val remaining: Int get() = (total - used).coerceAtLeast(0)
