@@ -29,6 +29,9 @@ internal fun StudioMarksBox(
     placed: Boolean,
     topControls: Dp,
     modifier: Modifier,
+    editing: MomentMarksEditing,
+    photo: List<Int>,
+    lift: SubjectLift?,
     content: @Composable BoxScope.(Dp) -> Unit,
 ) {
     if (!placed) {
@@ -41,7 +44,7 @@ internal fun StudioMarksBox(
                 (WindowInsets.statusBars.getTop(this) + WindowInsets.navigationBars.getBottom(this)).toDp()
             }
         val available = maxHeight - bars - topControls - Spacing.s6 - Spacing.s3
-        content((available / 2).coerceAtLeast(0.dp))
+        StudioMarksToolSpace((available / 2).coerceAtLeast(0.dp), editing, photo, lift, content)
     }
 }
 
@@ -53,22 +56,20 @@ internal fun Modifier.studioToolScroll(limit: Dp): Modifier =
 internal fun Modifier.aboveMarksKeyboard(limit: Dp): Modifier {
     val density = LocalDensity.current
     val keyboard = (WindowInsets.ime.getBottom(density) - WindowInsets.navigationBars.getBottom(density)).coerceAtLeast(0)
-    return padding(bottom = with(density) { keyboard.toDp() }).studioToolScroll(limit)
+    val inset = with(density) { keyboard.toDp() }
+    val remaining = if (limit.isSpecified) (limit - inset).coerceAtLeast(0.dp) else limit
+    return padding(bottom = inset).studioToolScroll(remaining)
 }
 
 /** Measure the expanded Text controls before laying out the Studio canvas, regardless of the visible tool or IME. */
 @Composable
-internal fun StudioMarksToolSpace(
+private fun StudioMarksToolSpace(
     limit: Dp,
     editing: MomentMarksEditing,
     photo: List<Int>,
     lift: SubjectLift?,
-    canvas: @Composable (Int) -> Unit,
+    content: @Composable BoxScope.(Dp) -> Unit,
 ) {
-    if (!limit.isSpecified) {
-        canvas(0)
-        return
-    }
     val expanded = remember { editing.copy(typing = false, dropping = false) }
     SubcomposeLayout(Modifier.fillMaxSize()) { bounds ->
         val tools =
@@ -84,7 +85,7 @@ internal fun StudioMarksToolSpace(
                 )
             }.single().measure(bounds.copy(minHeight = 0))
         val height = tools.height.coerceAtMost(limit.roundToPx())
-        val picture = subcompose("canvas") { canvas(height) }.single().measure(bounds)
+        val picture = subcompose("editor") { Box(Modifier.fillMaxSize()) { content(height.toDp()) } }.single().measure(bounds)
         // The reference controls are only measured. The editor draws its interactive controls over this canvas.
         layout(picture.width, picture.height) { picture.place(0, 0) }
     }

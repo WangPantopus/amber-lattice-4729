@@ -95,7 +95,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.takeOrElse
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.media3.common.MediaItem
@@ -276,6 +278,9 @@ internal fun MomentsMarksEditor(
     StudioMarksBox(
         placed = studio && editing.placement != null,
         topControls = TOP_BUTTONS_BELOW_FRAME_TOP,
+        editing = editing,
+        photo = photo,
+        lift = lift,
         modifier =
             Modifier
                 .fillMaxSize()
@@ -285,9 +290,7 @@ internal fun MomentsMarksEditor(
                 .testTag("moments.marks"),
     ) { toolLimit ->
         if (picture != null) {
-            StudioMarksToolSpace(toolLimit, editing, photo, lift) { height ->
-                MarksCanvas(picture, editing, onEdit, video, studio, height)
-            }
+            MarksCanvas(picture, editing, onEdit, video, studio, toolLimit)
         }
         // The viewer's own top fade, over the strip its top bar covers and a little below.
         Box(
@@ -449,7 +452,7 @@ private fun MarksCanvas(
     onEdit: ((MomentMarksEditing) -> MomentMarksEditing) -> Unit,
     video: File?,
     studio: Boolean = false,
-    toolsHeight: Int = 0,
+    toolsHeight: Dp = Dp.Unspecified,
 ) {
     val image = remember(picture) { picture.asImageBitmap() }
     val backdrop = remember(picture) { MomentPlacementPainter.backdrop(picture) }
@@ -464,8 +467,8 @@ private fun MarksCanvas(
     // "Pulse, reinvented"'s Studio on its canvas (PHASE-6 I); anywhere else today's frame, all its values today's.
     val statusTop = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
     val toolsReach =
-        with(LocalDensity.current) { toolsHeight.toDp() + WindowInsets.navigationBars.getBottom(this).toDp() } + Spacing.s6
-    val fit = StudioCanvasFit(studio && editing.placement != null, statusTop, toolsReach)
+        toolsHeight.takeOrElse { 0.dp } + with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() } + Spacing.s6
+    val fit = StudioCanvasFit(toolsHeight.isSpecified, statusTop, toolsReach)
     BoxWithConstraints(
         modifier =
             Modifier
@@ -476,7 +479,7 @@ private fun MarksCanvas(
     ) {
         val frameWidth = constraints.maxWidth.toFloat()
         val frameHeight = constraints.maxHeight.toFloat()
-        if (fit.hasNoRoom(frameWidth, frameHeight)) return@BoxWithConstraints
+        if (emptyStudioFrame(studio, frameWidth, frameHeight)) return@BoxWithConstraints
         val scale = fit.scale(frameWidth / surface.width, frameHeight / surface.height)
         val density = LocalDensity.current
         // The width picked is in dp on this screen; the line keeps it as a share of the picture's width as shown.
@@ -948,8 +951,6 @@ private class StudioCanvasFit(
     // The Studio reserves the expanded, scrollable Text controls for all three tools.
     val bottom: Dp = if (on) toolsReach + Spacing.s3 else VIEWER_REPLY_BAR
 
-    fun hasNoRoom(width: Float, height: Float): Boolean = on && (width <= 0f || height <= 0f)
-
     fun scale(
         byWidth: Float,
         byHeight: Float,
@@ -957,3 +958,9 @@ private class StudioCanvasFit(
 
     fun keep(density: Density): Float = if (on) with(density) { STUDIO_KEEP_ON.toPx() } else 0f
 }
+
+private fun emptyStudioFrame(
+    studio: Boolean,
+    width: Float,
+    height: Float,
+): Boolean = studio && (width <= 0f || height <= 0f)

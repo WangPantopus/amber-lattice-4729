@@ -422,7 +422,7 @@ private fun LabelField(
     // A label typed in low on the picture is raised above the keyboard and the controls over it, and goes back after.
     val window = LocalView.current.rootView.height
     val keyboardTop = window - WindowInsets.ime.getBottom(density)
-    val clear = with(density) { (TYPING_TOOLS + Spacing.s2).toPx() }
+    val clear = with(density) { (if (frame.keep > 0f) Spacing.s2 else TYPING_TOOLS + Spacing.s2).toPx() }
     var bottom by remember { mutableStateOf(0f) }
     val raise = (bottom - (keyboardTop - clear)).coerceAtLeast(0f).takeIf { keyboardUp } ?: 0f
     val style =
