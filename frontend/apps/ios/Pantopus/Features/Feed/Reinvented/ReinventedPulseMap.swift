@@ -126,19 +126,15 @@ final class ReinventedMapModel {
     }
 
     func pin(ofPost id: String) -> Item? {
-        items.first { item in
-            if case let .mark(mark) = item { return mark.post.id == id }
-            return false
-        }
+        items.first { if case let .mark(mark) = $0 { mark.post.id == id } else { false } }
     }
 
-    /// A row of the list tapped while it follows the map (PHASE-6 B): its pin lights and the map flies to it (true: one).
+    /// A row of the list tapped while it follows the map (PHASE-6 B): its pin lights and the map flies to it (true: it moves).
     @discardableResult
     func light(_ pin: Item?) -> Bool {
         guard let pin else { return false }
         focused = pin.id
-        fly(to: pin.coordinate)
-        return true
+        return fly(to: pin.coordinate)
     }
 
     func moved(to region: MKCoordinateRegion) {
@@ -186,12 +182,16 @@ final class ReinventedMapModel {
         reading = Task { [weak self] in await self?.read() }
     }
 
-    /// Flies the map to a place (a card's place, a pin the deck moved to).
-    func fly(to coordinate: CLLocationCoordinate2D) {
+    /// Flies the map to a place (a card's place, a pin the deck moved to); false when it is there already (about 10 m).
+    @discardableResult
+    func fly(to coordinate: CLLocationCoordinate2D) -> Bool {
+        if let now = region?.center, abs(now.latitude - coordinate.latitude) < 1e-4,
+           abs(now.longitude - coordinate.longitude) < 1e-4 { return false }
         let span = region?.span ?? MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)
         withAnimation(.easeInOut(duration: 0.6)) {
             position = .region(MKCoordinateRegion(center: coordinate, span: span))
         }
+        return true
     }
 
     private func read() async {
