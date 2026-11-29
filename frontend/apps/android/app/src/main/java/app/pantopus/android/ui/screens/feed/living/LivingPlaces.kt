@@ -187,8 +187,11 @@ internal fun LivingFollowedPlaces(
     val state by viewModel.state.collectAsStateWithLifecycle()
     var finding by remember { mutableStateOf(false) }
     LaunchedEffect(viewModel) { viewModel.load() }
+    // The words keep the 16 dp gutter; the two sideways rows start at it and slide to the screen's edge (PHASE-6 A3).
+    val gutter = Modifier.padding(horizontal = Spacing.s4)
+    val sideways = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.s4)
     Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4).padding(bottom = Spacing.s2).testTag("reinventedPlaces"),
+        modifier = Modifier.fillMaxWidth().padding(bottom = Spacing.s2).testTag("reinventedPlaces"),
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
         Text(
@@ -196,16 +199,19 @@ internal fun LivingFollowedPlaces(
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
             color = PantopusColors.appText,
-            modifier = Modifier.semantics { heading() },
+            modifier = gutter.semantics { heading() },
         )
-        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        Row(modifier = sideways, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             state.places.forEach { place -> PlaceChip(place) { viewModel.unfollow(place, onRefresh) } }
             if (state.places.size < LivingPlacesViewModel.MOST) FollowButton(enabled = !state.saving) { finding = true }
         }
-        if (state.places.isEmpty()) Text(FOLLOW_NOTE, fontSize = 13.sp, color = PantopusColors.appTextSecondary)
-        state.error?.let { Text(it, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.error) }
+        if (state.places.isEmpty()) Text(FOLLOW_NOTE, fontSize = 13.sp, color = PantopusColors.appTextSecondary, modifier = gutter)
+        state.error?.let { Text(it, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.error, modifier = gutter) }
         if (followed.isNotEmpty()) {
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.s4),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+            ) {
                 followed.forEach { entry -> FollowedCard(entry, onOpenMoment) }
             }
         }
