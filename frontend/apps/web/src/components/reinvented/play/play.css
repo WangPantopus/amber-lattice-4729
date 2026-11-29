@@ -469,6 +469,38 @@
 .pl-answers li .pl-link {
   flex: none;
 }
+/* Remove over Report, so a row stays as narrow as before. */
+.pl-answer-actions {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.25em;
+}
+
+/* Reporting a note or an answer: one line, a reason (the replies' report offers the same six) and Send. */
+.pl-report {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2em 0.6em;
+  font-size: 0.82em;
+}
+.pl-report-pick {
+  max-width: 100%;
+  padding: 0.15em 0.2em;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.5em;
+  background: #f8fafc;
+  color: #0369a1;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.pl-report-pick:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
 
 /* §7g kinds: a quote, a colour swatch's try-on, the fog a reader wipes clear. */
 .pl-quote {

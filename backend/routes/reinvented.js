@@ -299,6 +299,24 @@ router.delete('/play/:id/:item/answers/:answer', async (req, res) => {
   }
 });
 
+const answerReports = require('../services/pulse/answerReports');
+
+/**
+ * POST /play/:id/:item/answers/:answer/report — { reason, details }: a board's note the reader was shown, or a question
+ * box's answer to its author, reported for review. It stops showing to the person who reported it.
+ */
+router.post('/play/:id/:item/answers/:answer/report', contentCreationLimiter, async (req, res) => {
+  try {
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+    res.json(await answerReports.report({
+      postId: req.params.id, itemId: req.params.item, answerId: req.params.answer, reporterId: req.user.id,
+      reason: body.reason, details: body.details,
+    }));
+  } catch (error) {
+    sendError(res, error, 'play_answer_report');
+  }
+});
+
 // ─── Dots on the picture (CONTRACT 7c) ──────────────────────────────────────
 
 /** DELETE /dots/:id/:dot — the author removes one dot from their post. */

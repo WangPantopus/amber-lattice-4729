@@ -354,6 +354,8 @@ function facesOf(item, rows, { viewerId, connected, blocked, people }) {
     const own = String(row.user_id) === String(viewerId);
     return {
       ...(item.kind === 'board' ? { x: row.value.x, y: row.value.y, note: row.value.note || null } : { x: row.value.value }),
+      // Someone else's note, by its answer's id, so the reader can report it (answerReports.js).
+      ...(item.kind === 'board' && row.value.note && !own ? { id: row.id } : {}),
       mine: own,
       person: own || connected.has(String(row.user_id)) ? personOf(row.user_id, people) : null,
     };
@@ -413,13 +415,16 @@ async function playFor(posts, viewerId, { answers: given = null } = {}) {
   if (!withItems.length) return out;
   const ids = withItems.map((post) => post.id);
   const needsPeople = withItems.some((post) => post.items.some((item) => item.kind === 'board' || (item.kind === 'slider' && item.look === 'dial')));
-  const [answers, connections, blocked] = await Promise.all([
+  const [answers, connections, blocked, reported] = await Promise.all([
     given || answersOn(ids),
     needsPeople ? connectionIds(viewerId) : [],
     needsPeople ? hiddenPeople(viewerId) : new Set(),
+    // The people this reader reported: their faces and notes no longer show to them (answerReports.js).
+    // eslint-disable-next-line global-require
+    needsPeople ? require('./answerReports').reportedPeople(viewerId) : new Set(),
   ]);
   const connected = new Set(connections.map(String));
-  const blockedSet = blocked;
+  const blockedSet = reported.size ? new Set([...blocked, ...reported]) : blocked;
   // The people a face names: the reader and their connections among the answerers of a board or a dial.
   const named = new Set();
   for (const post of withItems) {
@@ -660,8 +665,12 @@ async function authorAnswers(id, itemId, viewerId, cursor) {
   if (item.kind === 'correction') query = query.eq('kind', 'correction');
   const { data, error } = await query;
   if (error) throw new Error(`Failed to load the answers: ${error.message}`);
-  const hidden = await hiddenPeople(viewerId);
-  const rows = (data || []).slice(0, AUTHOR_PAGE).filter((row) => !hidden.has(String(row.user_id)));
+  const [hidden, reported] = await Promise.all([
+    hiddenPeople(viewerId),
+    // eslint-disable-next-line global-require
+    require('./answerReports').reportedPeople(viewerId),
+  ]);
+  const rows = (data || []).slice(0, AUTHOR_PAGE).filter((row) => !hidden.has(String(row.user_id)) && !reported.has(String(row.user_id)));
   const people = await loadChatPeople(rows.map((row) => row.user_id));
   return {
     answers: rows.map((row) => ({

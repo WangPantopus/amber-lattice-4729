@@ -346,6 +346,8 @@ struct MomentPlayAnswersList: View {
                             .font(.system(size: 13.5, weight: .semibold))
                             .buttonStyle(.borderless)
                             .accessibilityIdentifier("moments.play.answers.remove")
+                        // The person's answers stop showing once reported: the list reads again without them.
+                        MomentPlayReportButton(momentId: momentId, item: item, answerId: row.id) { Task { await load(reset: true) } }
                     }
                     .swipeActions {
                         Button("Remove", role: .destructive) { Task { await remove(row) } }
