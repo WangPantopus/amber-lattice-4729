@@ -103,6 +103,8 @@ internal class LabelFrame(
     // on it; 0 keeps today's rules.
     val keep: Float = 0f,
 ) {
+    val typingClearance get() = if (keep > 0f) Spacing.s2 else TYPING_TOOLS + Spacing.s2
+
     /**
      * [label] kept inside the part every phone shows, below the editor's top buttons ([ceiling]) and above its bottom
      * controls ([floor]), so it can always be picked up again; the top buttons win where both can't be met.
@@ -422,7 +424,7 @@ private fun LabelField(
     // A label typed in low on the picture is raised above the keyboard and the controls over it, and goes back after.
     val window = LocalView.current.rootView.height
     val keyboardTop = window - WindowInsets.ime.getBottom(density)
-    val clear = with(density) { (if (frame.keep > 0f) Spacing.s2 else TYPING_TOOLS + Spacing.s2).toPx() }
+    val clear = with(density) { frame.typingClearance.toPx() }
     var bottom by remember { mutableStateOf(0f) }
     val raise = (bottom - (keyboardTop - clear)).coerceAtLeast(0f).takeIf { keyboardUp } ?: 0f
     val style =

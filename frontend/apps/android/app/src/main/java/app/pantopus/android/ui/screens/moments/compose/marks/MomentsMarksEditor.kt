@@ -289,9 +289,7 @@ internal fun MomentsMarksEditor(
                 .pointerInput(Unit) { detectTapGestures { } }
                 .testTag("moments.marks"),
     ) { toolLimit ->
-        if (picture != null) {
-            MarksCanvas(picture, editing, onEdit, video, studio, toolLimit)
-        }
+        picture?.let { MarksCanvas(it, editing, onEdit, video, studio, toolLimit) }
         // The viewer's own top fade, over the strip its top bar covers and a little below.
         Box(
             modifier =
