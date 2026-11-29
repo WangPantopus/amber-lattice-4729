@@ -130,10 +130,11 @@ class MomentPinboardViewModel
         val ui: StateFlow<MomentPinboardUi> = _ui.asStateFlow()
 
         fun read(id: String) {
-            _ui.value = MomentPinboardUi(id = id)
+            val loading = MomentPinboardUi(id = id)
+            _ui.value = loading
             viewModelScope.launch {
                 val answer = repository.pinboard(id)
-                if (_ui.value.id != id) return@launch
+                if (_ui.value != loading) return@launch
                 _ui.value =
                     when (answer) {
                         is NetworkResult.Success -> MomentPinboardUi(id = id, board = answer.data)
@@ -142,30 +143,43 @@ class MomentPinboardViewModel
             }
         }
 
-        /**
-         * Reads a piece with today's `GET /api/moments/:id` and plays it through [onOpen]. A piece whose time is up answers
-         * 410 there, but it stays (kept as a post): it opens as its kept card. Only one that is truly gone says so.
-         */
-        fun openPiece(
+        /** A live piece plays in the viewer. The board decides which ended pieces are still kept. */
+        suspend fun openPiece(
+            boardId: String,
             pieceId: String,
             onOpen: (MomentDto) -> Unit,
         ) {
             _ui.update { it.copy(pieceProblem = null) }
-            viewModelScope.launch {
-                when (val answer = moments.moment(pieceId)) {
-                    is NetworkResult.Success -> onOpen(answer.data)
-                    is NetworkResult.Failure ->
-                        if (answer.error.code == HTTP_GONE || answer.error.serverCode == "MOMENT_ENDED") {
-                            MomentPinboardState.keptPiece.value = pieceId
-                        } else {
-                            _ui.update { it.copy(pieceProblem = "This piece isn’t there any more.") }
-                        }
+            when (val answer = moments.moment(pieceId)) {
+                is NetworkResult.Success -> onOpen(answer.data)
+                is NetworkResult.Failure ->
+                    if (answer.error.code == HTTP_GONE || answer.error.serverCode == "MOMENT_ENDED") {
+                        openKeptPiece(boardId, pieceId)
+                    } else {
+                        _ui.update { it.copy(pieceProblem = PIECE_GONE) }
+                    }
+            }
+        }
+
+        private suspend fun openKeptPiece(
+            boardId: String,
+            pieceId: String,
+        ) {
+            // The Moment read also says “ended” after its author removes it. Use the current board for the card.
+            when (val answer = repository.pinboard(boardId)) {
+                is NetworkResult.Success -> {
+                    val board = answer.data
+                    val present = board.pieces.any { it.id == pieceId }
+                    _ui.value = MomentPinboardUi(id = boardId, board = board, pieceProblem = if (present) null else PIECE_GONE)
+                    MomentPinboardState.keptPiece.value = pieceId.takeIf { present }
                 }
+                is NetworkResult.Failure -> _ui.value = MomentPinboardUi(id = boardId, failed = true)
             }
         }
 
         private companion object {
             const val HTTP_GONE = 410
+            const val PIECE_GONE = "This piece isn’t there any more."
         }
     }
 
@@ -178,13 +192,16 @@ fun MomentPinboardListSheet(
     onOpenPiece: (MomentDto) -> Unit,
     viewModel: MomentPinboardViewModel = hiltViewModel(),
 ) {
-    val asked = MomentPinboardState.piece.value
-    LaunchedEffect(asked) {
-        val pieceId = asked ?: return@LaunchedEffect
-        MomentPinboardState.piece.value = null
-        viewModel.openPiece(pieceId, onOpenPiece)
-    }
     val id = MomentPinboardState.fromList.value ?: return
+    val asked = MomentPinboardState.piece.value
+    LaunchedEffect(id, asked) {
+        val pieceId = asked ?: return@LaunchedEffect
+        try {
+            viewModel.openPiece(id, pieceId, onOpenPiece)
+        } finally {
+            if (MomentPinboardState.piece.value == pieceId) MomentPinboardState.piece.value = null
+        }
+    }
     MomentPinboardSheet(
         id,
         onAdd = MomentPinboardState::addPiece,
