@@ -256,7 +256,8 @@ async function leave(userId, id) {
     if (error) throw new Error(`Failed to end the circle: ${error.message}`);
     return null;
   }
-  const owner = String(circle.owner_id) === String(userId)
+  // Handed on when the owner leaves, and also when the owner is no longer among its people.
+  const owner = String(circle.owner_id) === String(userId) || !there.has(String(circle.owner_id))
     ? [...stillIn].sort((a, b) => String(a.at).localeCompare(String(b.at)))[0].user_id : circle.owner_id;
   const ordered = [...members.filter((m) => String(m.user_id) === String(owner)), ...members.filter((m) => String(m.user_id) !== String(owner))];
   await save(circle, { members: ordered, owner_id: owner });
@@ -330,6 +331,20 @@ async function fadedFor(viewerId, authorIds, fromIso, toIso) {
   // Never one that didn't get to be live (its check still running or failed to finish, its "Share later" time not come).
   return rows.filter((row) => store.canSee(row, ctx) && !reported.has(row.id) && store.listedFor(row, viewerId)
     && (store.isOwn(row, viewerId) || store.isPublished(row)));
+}
+
+/**
+ * Whether `viewerId` and `authorId` are both in a circle for which the author chose "Keep my Moments in this circle's
+ * magazine after they fade": the one case where an ended Moment that isn't kept as a post is still the viewer's to
+ * open (from that magazine). One read.
+ */
+async function sharesFaded(viewerId, authorId) {
+  if (!viewerId || !authorId || String(viewerId) === String(authorId)) return false;
+  const { data, error } = await supabaseAdmin.from('Circle').select('members')
+    .contains('member_ids', [viewerId, authorId]).limit(50);
+  if (error) throw new Error(`Failed to read circles: ${error.message}`);
+  return (data || []).some((circle) => inside(circle, viewerId)
+    && (circle.members || []).some((m) => String(m.user_id) === String(authorId) && m.state === 'in' && m.keep_faded));
 }
 
 /** GET /circles/:id/magazine?week= — the circle's week, laid out, for a member who is in. */
@@ -419,4 +434,4 @@ async function magazine(userId, id, week = null, tz = null) {
   };
 }
 
-module.exports = { list, create, join, setMine, leave, change, remove, peopleFor, magazine, weekOf, MAX_OTHERS };
+module.exports = { list, create, join, setMine, leave, change, remove, peopleFor, magazine, sharesFaded, weekOf, MAX_OTHERS };

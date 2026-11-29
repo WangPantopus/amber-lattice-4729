@@ -41,9 +41,14 @@ async function checkFrames(row, frameFiles, store) {
       throw error;
     }
     if (frame.mimetype !== 'image/jpeg') throw invalid('The motion clip\'s frames are JPEG pictures.');
-    pictures.push(await media.checkImage(frame.buffer));
+    // The frame as the picture check reads it: decoded and written again as a small JPEG, with nothing of the file it
+    // came from. One that can't be read is refused (it used to go to the check as nothing at all).
+    const picture = await media.checkImage(frame.buffer);
+    if (!picture) throw invalid('A frame of the motion clip could not be read.');
+    pictures.push(picture);
   }
-  const cleaned = frames.map((frame) => frame.buffer);
+  // Kept for a later check as exactly those pictures, never the bytes the app sent.
+  const cleaned = pictures.map((picture) => Buffer.from(picture, 'base64'));
   // Required when used: momentCheck requires momentStore, which requires this file.
   // eslint-disable-next-line global-require
   const result = await require('../moments/momentCheck').checkPictures(pictures, { madeUpName: penName.isPenNameRow(row) });
@@ -135,7 +140,9 @@ async function remove(id, user) {
   if (!m.motion?.key) throw store.fail(404, 'MOMENT_NOT_FOUND', 'This Moment has no motion.');
   await store.updateMoment(row, { moment: { motion: null } });
   // Its file goes now, unless a review holds the Moment's files (a report still open): then it waits for the reviewer.
-  await store.removeFilesUnlessHeld(row, m.motion.bucket, [m.motion.key]).catch((error) => logger.warn('moments.motion_remove_failed', { error: error.message }));
+  // The frames kept for a check still to come go with the clip.
+  const frameKeys = Array.isArray(m.motion.frame_keys) ? m.motion.frame_keys.filter(media.isMomentKey) : [];
+  await store.removeFilesUnlessHeld(row, m.motion.bucket, [m.motion.key, ...frameKeys]).catch((error) => logger.warn('moments.motion_remove_failed', { error: error.message }));
 }
 
 const RECHECK_BATCH = 25;

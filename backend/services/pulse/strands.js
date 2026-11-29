@@ -265,6 +265,8 @@ async function list(userId, { side, cursor } = {}) {
   const { data, error } = await supabaseAdmin.from('PostStrand')
     .select('id, kind, source_post_id, source_user_id, follower_user_id, follower_post_id, created_at, seen_at')
     .eq(mine ? 'follower_user_id' : 'source_user_id', userId).is('taken_back_at', null).order('created_at', { ascending: false })
+    // Rows made in the same instant keep one order from page to page.
+    .order('id', { ascending: false })
     .range(offset, offset + BATCH);
   if (error) throw new Error(`Failed to load strands: ${error.message}`);
   // One row more than a batch is read, only to know whether there are more; the page is made from the batch.
@@ -309,20 +311,34 @@ async function list(userId, { side, cursor } = {}) {
   }
   const today = DateTime.now().setZone(ZONE).toISODate();
   const groups = new Map();
-  // The page is the first PAGE groups, made of the rows before the first row of the group after them: the next page
-  // starts at that row.
+  // A group is a source's strands of one day, and the rows come newest first, so groups of different days never mix:
+  // the page is whole days, ended at the first day's end after PAGE groups, and the next page starts at the next
+  // day's first row. (Ended in the middle of a day, the rest of an open group came back on the next page as a second
+  // card for the same source and day.)
   let cut = null;
+  let lastDay = null;
+  let lastDayAt = 0;
+  const days = new Set();
   for (const row of visible) {
     const day = DateTime.fromISO(row.created_at).setZone(ZONE).toISODate();
-    const key = `${row.source_post_id}|${day}|${row.kind}`;
-    if (!groups.has(key)) {
+    if (day !== lastDay) {
       if (groups.size >= PAGE) {
         cut = rows.indexOf(row);
         break;
       }
-      groups.set(key, { source: byId.get(row.source_post_id), day, kind: row.kind, rows: [] });
+      lastDay = day;
+      lastDayAt = rows.indexOf(row);
+      days.add(day);
     }
+    const key = `${row.source_post_id}|${day}|${row.kind}`;
+    if (!groups.has(key)) groups.set(key, { source: byId.get(row.source_post_id), day, kind: row.kind, rows: [] });
     groups.get(key).rows.push(row);
+  }
+  // The batch ended inside its last day (there are more rows): that day waits whole for the next page, unless it is
+  // the only day here.
+  if (cut == null && moreRows && days.size > 1) {
+    for (const [key, group] of groups) if (group.day === lastDay) groups.delete(key);
+    cut = lastDayAt;
   }
   const page = [...groups.values()];
   return {

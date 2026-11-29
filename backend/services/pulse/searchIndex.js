@@ -93,6 +93,9 @@ function momentEntry(row, now = Date.now()) {
   const store = momentStore();
   const m = store.meta(row);
   if (row.archived_at || row.moderation_state !== 'live' || m.deleted_for_good_at) return null;
+  // Not before its picture check passed and its "Share later" time came: a kept Moment still 'uploading' or 'checking'
+  // reads as 'ended' once its time is up (the end is looked at first), and was listed as an ended kept one.
+  if (!store.isPublished(row, now)) return null;
   const state = store.momentState(row, now);
   const kept = Boolean(m.kept_post_at);
   if (state !== 'live' && !(state === 'ended' && (kept || m.kept))) return null;

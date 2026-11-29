@@ -62,6 +62,8 @@ async function shownMoments(all, viewerId) {
   const shown = list.filter((row) => {
     const own = store.isOwn(row, viewerId);
     if (!own && !(store.canSee(row, ctx) && store.listedFor(row, viewerId) && !reported.has(row.id))) return false;
+    // Never another person's before its picture check passed or its "Share later" time came.
+    if (!own && !store.isPublished(row)) return false;
     return store.momentState(row) === 'live' || Boolean(store.meta(row).kept_post_at);
   });
   const answers = await store.serializeMoments(shown, viewerId, { keptPosts: true });

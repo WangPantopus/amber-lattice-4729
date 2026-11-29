@@ -7,6 +7,10 @@
 // logged or kept.
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+
+// A cursor is a time this server gave out (2026-11-29T08:00:00.123456+00:00). Anything else a date parser accepts
+// ("1", "a 1") is not sent on to the database, which answered it with an error.
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/;
 const logger = require('../../utils/logger');
 const parsePostGISPoint = require('../../utils/parsePostGISPoint');
 
@@ -111,6 +115,8 @@ async function shownMoments(ids, viewerId, keep, { keptEnded = false } = {}) {
   const shown = rows.filter((row) => {
     const own = store.isOwn(row, viewerId);
     if (!own && !(store.canSee(row, ctx) && store.listedFor(row, viewerId) && !reported.has(row.id))) return false;
+    // Never another person's before its picture check passed or its "Share later" time came.
+    if (!own && !store.isPublished(row)) return false;
     return keep(row, own);
   });
   const moments = await store.serializeMoments(shown, viewerId, { keptPosts: true, keptEnded });
@@ -228,7 +234,7 @@ async function atlasSearch(userId, { q, cursor = null }) {
   const { words, groups } = groupsOf(q);
   // The cursor as it was given out (a time to the microsecond): made again as a JavaScript date it lost its last three
   // digits, and "before" then skipped rows made within the same millisecond as the last one shown.
-  const before = cursor && Number.isFinite(Date.parse(cursor)) ? String(cursor) : null;
+  const before = ISO_TIME.test(String(cursor || '')) && Number.isFinite(Date.parse(cursor)) ? String(cursor) : null;
   const store = momentStore();
   const newest = { p_order: 'newest', p_limit: ATLAS_READ, p_before: before };
   const [people, places, answered] = await Promise.all([
@@ -303,9 +309,14 @@ async function atlasSearch(userId, { q, cursor = null }) {
   const more = results.length > ATLAS_PAGE || found.length >= ATLAS_READ || cards.length >= ATLAS_READ;
   // More to read though nothing of this batch may be shown (all of it hidden from this reader): the next page starts
   // after the batch, instead of the list ending there.
-  const oldestRead = [...found.map((c) => c.at), ...cards.map((row) => row.created_at)]
-    .filter((at) => Number.isFinite(Date.parse(at))).sort((a, b) => Date.parse(a) - Date.parse(b))[0] || null;
-  return { results: pageItems, next_cursor: more ? (pageItems.length ? pageItems[pageItems.length - 1].at : oldestRead) : null };
+  // From the newest point any full read stopped at (below it that read has more): stepping to the oldest row of all
+  // the reads could jump over months of one read's results because another had a single old row.
+  const oldestOf = (list, key) => list.map((r) => r[key]).filter((at) => Number.isFinite(Date.parse(at)))
+    .sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+  const stops = [[mine, 'at'], [theirs, 'at'], [near, 'at'], [answers, 'at'], [cards, 'created_at']]
+    .filter(([list]) => list.length >= ATLAS_READ).map(([list, key]) => oldestOf(list, key)).filter(Boolean);
+  const floor = stops.sort((a, b) => Date.parse(b) - Date.parse(a))[0] || null;
+  return { results: pageItems, next_cursor: more ? (pageItems.length ? pageItems[pageItems.length - 1].at : floor) : null };
 }
 
 module.exports = { askMap, atlasSearch, groupsOf, CLOSE };

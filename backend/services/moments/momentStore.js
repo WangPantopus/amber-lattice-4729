@@ -566,7 +566,7 @@ function briefOf(row, seen) {
  */
 function serializeMoment(row, { author, viewerId, seen = false, myReaction = null, links = new Map(), reactionCounts = null,
   heights = false, reinvented = false, mySignal = null, signalCounts = null, guess = null, keptEnded = false,
-  keptPosts = false, keepOffer = false, plan = null, play = null, decks = new Map(), replyCounts = new Map(), mentioned = null, retakes = null,
+  keptPosts = false, keptFaded = false, keepOffer = false, plan = null, play = null, decks = new Map(), replyCounts = new Map(), mentioned = null, retakes = null,
   unsealed = false, pinboards = null }) {
   const m = meta(row);
   const high = heights ? shownHeight(row) : null;
@@ -577,7 +577,10 @@ function serializeMoment(row, { author, viewerId, seen = false, myReaction = nul
   const showMedia = state === 'live' || (own && state !== 'ended') || (keptEnded && own && keptFilesOf(row))
     // `keptPosts` (the new routes only): a Moment its author kept as a post ("Keep this?", CONTRACT 6d) shows its
     // picture to the people who may see it after it ended.
-    || (keptPosts && Boolean(m.kept_post_at) && keptFilesOf(row) && (own || isPublished(row)));
+    || (keptPosts && Boolean(m.kept_post_at) && keptFilesOf(row) && (own || isPublished(row)))
+    // `keptFaded` (one circle's magazine only): a faded Moment its author chose to keep for that circle shows its
+    // picture to the circle's reader, while its files are still there. The caller has checked the circle and the choice.
+    || (keptFaded && keptFilesOf(row) && (own || isPublished(row)));
   const stored = m.media || null;
   const answer = {
     id: row.id,
@@ -732,7 +735,7 @@ function keptFilesOf(row) {
  * Full Moments for `viewerId` (each row already checked visible), in the given order. `keptEnded` (My Atlas only, the
  * author's own list): their kept Moments that ended keep their pictures for them.
  */
-async function serializeMoments(rows, viewerId, { keptEnded = false, keptPosts = false, unsealed = false } = {}) {
+async function serializeMoments(rows, viewerId, { keptEnded = false, keptPosts = false, keptFaded = false, unsealed = false } = {}) {
   if (!rows.length) return [];
   const ids = rows.map((r) => r.id);
   // "Want to come?" (CONTRACT 6g): the plans these Moments started, read from the start beside everything else, and
@@ -746,7 +749,8 @@ async function serializeMoments(rows, viewerId, { keptEnded = false, keptPosts =
   const [, reinvented] = await Promise.all([markOwn(rows, viewerId), reinventedOn(viewerId)]);
   const ownIds = rows.filter((r) => isOwn(r, viewerId)).map((r) => r.id);
   const linked = rows.filter((r) => momentState(r) !== 'ended' || (keptEnded && isOwn(r, viewerId) && keptFilesOf(r))
-    || (keptPosts && Boolean(meta(r).kept_post_at) && keptFilesOf(r) && (isOwn(r, viewerId) || isPublished(r))));
+    || (keptPosts && Boolean(meta(r).kept_post_at) && keptFilesOf(r) && (isOwn(r, viewerId) || isPublished(r)))
+    || (keptFaded && keptFilesOf(r) && (isOwn(r, viewerId) || isPublished(r))));
   const todayRead = Promise.all([
     authorsFor(rows),
     viewerMarks(viewerId, ids),
@@ -792,6 +796,7 @@ async function serializeMoments(rows, viewerId, { keptEnded = false, keptPosts =
     guess: guesses.get(row.id) || null,
     keptEnded,
     keptPosts,
+    keptFaded,
     keepOffer: offers.has(row.id),
     plan: plans.get(row.id) || null,
     play: plays.get(row.id) || null,

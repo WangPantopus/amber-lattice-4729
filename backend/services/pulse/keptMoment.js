@@ -21,7 +21,16 @@ async function keptMomentFor(viewerId, id) {
   if (!UUID.test(String(id || ''))) throw notFound();
   const row = await store.loadMoment(id);
   // The map's own read of kept Moments (shownKept): a live row, not archived, kept as a post that stays.
-  if (!row || row.archived_at || row.moderation_state !== 'live' || !store.meta(row).kept_post_at) throw notFound();
+  if (!row || row.archived_at || row.moderation_state !== 'live') throw notFound();
+  // Or one that has faded, whose author keeps their Moments for a circle this reader is in with them (CONTRACT 8d):
+  // the circle's magazine lists it, and its tile opened nothing ("can't be opened any more") because only a Moment
+  // kept as a post was answered here. Under a made-up name there is no author to share a circle with.
+  const keptAsPost = Boolean(store.meta(row).kept_post_at);
+  // eslint-disable-next-line global-require
+  const faded = !keptAsPost && store.hasEnded(row) && !require('../penName').isPenNameRow(row)
+    // eslint-disable-next-line global-require
+    && await require('./circles').sharesFaded(viewerId, row.user_id);
+  if (!keptAsPost && !faded) throw notFound();
   await store.markOwn([row], viewerId);
   const [ctx, reported] = await Promise.all([store.viewerContext(viewerId, [row.user_id], null, [row]), store.reportedIds(viewerId)]);
   if (!store.canSee(row, ctx) || reported.has(row.id) || !store.listedFor(row, viewerId)) throw notFound();
@@ -30,7 +39,7 @@ async function keptMomentFor(viewerId, id) {
   const point = store.displayedPoint(row);
   const key = store.meta(row).media?.thumb_key || null;
   const [moments, thumbs] = await Promise.all([
-    store.serializeMoments([row], viewerId, { keptPosts: true }),
+    store.serializeMoments([row], viewerId, { keptPosts: true, keptFaded: faded }),
     map().keptThumbs([key]),
   ]);
   const moment = moments[0];
