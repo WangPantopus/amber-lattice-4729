@@ -54,6 +54,15 @@ private extension ReinventedEndpoints {
 @MainActor
 final class ReinventedPlacesYouFollow {
     static let shared = ReinventedPlacesYouFollow()
+
+    /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
+    func signedOut() {
+        places = []
+        followed = []
+        error = nil
+        saving = false
+    }
+
     static let most = 5
 
     private(set) var places: [ReinventedFollowedPlace] = []

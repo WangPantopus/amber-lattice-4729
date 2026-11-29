@@ -142,6 +142,8 @@ final class ConvergencePrompt {
 
     var fromList: Open?
     var inViewer: Open?
+    /// The viewer `inViewer` was opened over (I-H11, `MomentTogetherSheets`).
+    @ObservationIgnored var viewer: ObjectIdentifier?
 
     /// A Moment of a piece opens the piece (switch on); anything else opens as before.
     func opens(_ moment: MomentDTO) -> Bool {
@@ -344,7 +346,10 @@ struct MomentConvergenceChip: View {
 
     var body: some View {
         if PulseReinventedFlags.shared.isOn, let sky = model.moment?.together.convergence {
-            Button { prompt.inViewer = .init(id: sky.id) } label: {
+            Button {
+                prompt.viewer = ObjectIdentifier(model)
+                prompt.inViewer = .init(id: sky.id)
+            } label: {
                 HStack(spacing: 6) {
                     Icon(sky.kind == "first_snow" ? .snowflake : .sunset, size: 15, strokeWidth: 2.2, color: .white)
                     Text(sky.tag)
@@ -366,6 +371,22 @@ struct MomentConvergenceChip: View {
                     .presentationDragIndicator(.visible)
             }
         }
+    }
+}
+
+/// A Retake, a sky piece or a pinboard opened over a viewer holds that viewer still (I-H11). When the viewer went away
+/// under its sheet (the switch went off, a sign-out, its cover closed), the sheet's "open" stayed set, and every Moment
+/// played after that stood still. Each is closed with the viewer it was opened over, and only that one: a pinboard
+/// plays its pieces in a viewer of their own over the board, and that viewer closing leaves the board open.
+@MainActor
+enum MomentTogetherSheets {
+    static func viewerGone(_ model: MomentsViewerModel) {
+        let gone = ObjectIdentifier(model)
+        if RetakePrompt.shared.viewer == gone { (RetakePrompt.shared.inViewer, RetakePrompt.shared.viewer) = (nil, nil) }
+        if ConvergencePrompt.shared.viewer == gone {
+            (ConvergencePrompt.shared.inViewer, ConvergencePrompt.shared.viewer) = (nil, nil)
+        }
+        if PinboardPrompt.shared.viewer == gone { (PinboardPrompt.shared.inViewer, PinboardPrompt.shared.viewer) = (nil, nil) }
     }
 }
 

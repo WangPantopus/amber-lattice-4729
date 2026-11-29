@@ -43,7 +43,8 @@ struct ReinventedAtlasResult: Decodable, Identifiable {
 
     private struct CardEntry: Decodable {
         struct Card: Decodable {
-            let name: String
+            /// Null for a card Pantopus AI couldn't name: read as a missing name, the whole card used to be dropped.
+            let name: String?
             let scientific: String?
         }
 
@@ -62,7 +63,7 @@ struct ReinventedAtlasResult: Decodable, Identifiable {
         case "post": thing = try .post(c.decode(FeedPostDTO.self, forKey: .post))
         case "card":
             let entry = try c.decode(CardEntry.self, forKey: .card)
-            thing = .card(name: entry.card.name, scientific: entry.card.scientific)
+            thing = .card(name: entry.card.name ?? "Not sure what this is", scientific: entry.card.scientific)
         default:
             throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "an unknown result")
         }
@@ -163,6 +164,9 @@ enum ReinventedAtlasSearchPending {
 }
 
 struct ReinventedAtlasSearch: View {
+    /// The reader's own Moment that has ended opens as its Atlas item (X-H1): a Moment kept only in My Atlas has no kept
+    /// card, so the link's reads both answer "ended" for it, while the search already holds all of it.
+    var onOpenOwn: ((MomentDTO) -> Void)?
     @State private var model = ReinventedAtlasSearchModel()
     @State private var text = ""
     @State private var guide = false
@@ -315,7 +319,12 @@ struct ReinventedAtlasSearch: View {
     private func open(_ result: ReinventedAtlasResult) {
         switch result.thing {
         case let .moment(moment):
-            DeepLinkRouter.shared.handle(path: "/moments/\(moment.id)")
+            let ended = moment.expiresAtDate.map { $0 <= Date() } ?? false
+            if ended, let onOpenOwn, moment.author.id == ReinventedPostWindowHost.viewerId {
+                onOpenOwn(moment)
+            } else {
+                DeepLinkRouter.shared.handle(path: "/moments/\(moment.id)")
+            }
         case let .post(post):
             DeepLinkRouter.shared.handle(path: "/posts/\(post.id)")
         case .card:

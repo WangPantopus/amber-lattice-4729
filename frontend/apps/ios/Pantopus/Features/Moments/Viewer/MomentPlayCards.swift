@@ -239,8 +239,10 @@ struct MomentGuessRevealCard: View {
     private func rangeGuess(_ range: MomentPlayItem.Range) -> some View {
         let unit = range.unit.map { " \($0)" } ?? ""
         let shown = value ?? item.mine?.value ?? (range.min + range.max) / 2
-        if item.mine == nil, item.open {
-            Slider(value: Binding(get: { shown }, set: { value = $0 }), in: range.min...range.max)
+        // A range that isn't one (its ends the wrong way round, equal, or not numbers) draws no slider (I-M10): the app
+        // ended on it. Such an item shows its words and nothing to move.
+        if item.mine == nil, item.open, range.min.isFinite, range.max.isFinite, range.min < range.max {
+            Slider(value: Binding(get: { min(max(shown, range.min), range.max) }, set: { value = $0 }), in: range.min...range.max)
                 .tint(.white)
                 .accessibilityIdentifier("moments.play.guess.range")
             HStack {

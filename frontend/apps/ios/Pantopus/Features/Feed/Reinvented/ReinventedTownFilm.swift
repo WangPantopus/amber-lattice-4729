@@ -56,6 +56,11 @@ private struct TownFilmBody: Encodable {
 final class ReinventedTownFilmModel {
     static let shared = ReinventedTownFilmModel()
 
+    /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
+    func signedOut() {
+        film = nil
+    }
+
     private(set) var film: TownFilmDTO?
     @ObservationIgnored private var readAt: Date?
 
@@ -71,6 +76,9 @@ final class ReinventedTownFilmModel {
             return
         }
         if let readAt, Date().timeIntervalSince(readAt) < 15 * 60 { return }
+        // Only where the phone may already be asked where it is: a card in a list never brings up the system's
+        // "Allow location?" question by itself (it did, on opening Pulse in the evening, for anyone not yet asked).
+        guard DeviceLocationProvider.shared.canLocateWithoutAsking else { return }
         guard let here = await DeviceLocationProvider.shared.requestCurrent(timeoutSeconds: 6) else { return }
         readAt = Date()
         do {
@@ -107,7 +115,9 @@ struct ReinventedTownFilmCard: View {
         let title = town.map { "Tonight in \($0)" } ?? "Tonight around you"
         let cover = film.moments.lazy.compactMap { $0.kind == .video ? $0.poster : $0.kind == .photo ? $0.media : nil }.first
         return Button {
-            onPlay(film.moments.map { MomentRingDTO(moment: $0, mine: false) })
+            // The reader's own Moments in the film are theirs in the viewer too (X-H1): "Seen by" and their own actions.
+            let me = ReinventedPostWindowHost.viewerId
+            onPlay(film.moments.map { MomentRingDTO(moment: $0, mine: me != nil && $0.author.id == me) })
         } label: {
             HStack(spacing: Spacing.s3) {
                 AsyncImage(url: cover) { image in

@@ -126,7 +126,18 @@ export function MentionPicker({
 
 /** The words with each mentioned person's "@Name" linked to their profile. */
 export function withMentions(text: string, mentions: readonly MentionPerson[] | null | undefined): ReactNode {
-  const named = (mentions || []).filter((p) => p?.name && text.includes(`@${p.name}`));
+  // "@Al" inside "@Alex" is not a mention of Al: a name counts where a letter or digit doesn't follow it. Found
+  // anywhere, it made a link of "@Al" and left "ex" after it.
+  const find = (hay: string, name: string): number => {
+    const needle = `@${name}`;
+    for (let from = 0; ; ) {
+      const at = hay.indexOf(needle, from);
+      if (at < 0) return -1;
+      if (!/^[\p{L}\p{N}_]/u.test(hay.slice(at + needle.length))) return at;
+      from = at + 1;
+    }
+  };
+  const named = (mentions || []).filter((p) => p?.name && find(text, p.name) >= 0);
   if (!named.length) return text;
   // Longest names first, so "@Ana Quinn" wins over "@Ana".
   const sorted = [...named].sort((a, b) => b.name!.length - a.name!.length);
@@ -136,7 +147,7 @@ export function withMentions(text: string, mentions: readonly MentionPerson[] | 
   while (rest) {
     let best: { at: number; p: MentionPerson } | null = null;
     for (const p of sorted) {
-      const at = rest.indexOf(`@${p.name}`);
+      const at = find(rest, p.name!);
       if (at >= 0 && (!best || at < best.at)) best = { at, p };
     }
     if (!best) {

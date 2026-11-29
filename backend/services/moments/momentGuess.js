@@ -36,14 +36,25 @@ function distanceLabel(distanceM) {
  * The guesses on these Moments as one reader sees them: Map(id → { count, mine: { distance_m, label } | null }).
  * Only ids of guess-the-spot Moments are read; others are left out.
  */
+const GUESS_PAGE = 1000;
+const GUESS_PAGES = 20;
+
 async function guessesFor(rows, viewerId) {
   const ids = (rows || []).filter(isGuess).map((row) => row.id);
   const out = new Map(ids.map((id) => [id, { count: 0, mine: null }]));
   for (let at = 0; at < ids.length; at += IDS_PER_READ) {
-    const { data, error } = await supabaseAdmin.from('MomentGuess').select('post_id, user_id, distance_m')
-      .in('post_id', ids.slice(at, at + IDS_PER_READ));
-    if (error) throw new Error(`Failed to load guesses: ${error.message}`);
-    for (const guess of data || []) {
+    // A page at a time until all are read: one read answers at most 1,000 rows, so on a busy page guesses went
+    // uncounted and a reader's own guess could be missing (their spot then stayed locked after they had guessed).
+    const data = [];
+    for (let from = 0; from < GUESS_PAGES * GUESS_PAGE; from += GUESS_PAGE) {
+      const read = await supabaseAdmin.from('MomentGuess').select('post_id, user_id, distance_m')
+        .in('post_id', ids.slice(at, at + IDS_PER_READ))
+        .order('post_id', { ascending: true }).order('user_id', { ascending: true }).range(from, from + GUESS_PAGE - 1);
+      if (read.error) throw new Error(`Failed to load guesses: ${read.error.message}`);
+      data.push(...(read.data || []));
+      if ((read.data || []).length < GUESS_PAGE) break;
+    }
+    for (const guess of data) {
       const entry = out.get(guess.post_id);
       if (!entry) continue;
       entry.count += 1;

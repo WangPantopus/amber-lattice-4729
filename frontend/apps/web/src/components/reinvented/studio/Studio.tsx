@@ -101,6 +101,7 @@ import { fontReady, TEXT_LOOKS, type TextLook } from './fonts';
 import { sampleColors } from './sampleColors';
 import { fitSpan, LOOP_FIRST_MS, LOOP_MIN_MS, loopPoster, loopsFile, type LoopSpan } from '../loop/loop';
 import { LoopPanel } from '../loop/LoopPanel';
+import { isVideoFile } from './fileKind';
 import {
   ALERT_KINDS,
   asksSomething,
@@ -141,6 +142,10 @@ interface KeptPicture {
   voiceRec: Recording | null;
   voiceWords: string;
   placeRec: Recording | null;
+  /** What was placed on this picture: its stamps, its playable items and its dots (with their whispers and outlines). */
+  stamps: PlacedStamp[];
+  play: PlayItem[];
+  dots: DotDraft[];
 }
 
 function useWide() {
@@ -427,6 +432,9 @@ export default function Studio({
   useEffect(() => () => footWatch.current?.disconnect(), []);
   // PHASE-6 K3: while an item (a stamp, a playable item, a dot, the words) is dragged, the Studio's controls fade to 30% and
   // take no touches; they come back when it is let go.
+  // The press in progress, let go when the Studio closes mid-press (its listeners are on the window).
+  const pressOff = useRef<(() => void) | null>(null);
+  useEffect(() => () => pressOff.current?.(), []);
   const onItemPress = (e: React.PointerEvent<HTMLDivElement>) => {
     const t = e.target as HTMLElement;
     const item = t.closest('.sp-layer[data-edit] .sp-stamp, .pl-item[data-edit], .dt-dot, .st-frame[data-tool="text"] .st-picture canvas');
@@ -438,13 +446,18 @@ export default function Studio({
     const move = (ev: PointerEvent) => {
       if (ev.pointerId === id && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 4) root.dataset.dragging = '';
     };
-    const end = (ev: PointerEvent) => {
-      if (ev.pointerId !== id) return;
+    const off = () => {
       delete root.dataset.dragging;
       window.removeEventListener('pointermove', move, true);
       window.removeEventListener('pointerup', end, true);
       window.removeEventListener('pointercancel', end, true);
+      pressOff.current = null;
     };
+    function end(ev: PointerEvent) {
+      if (ev.pointerId === id) off();
+    }
+    pressOff.current?.();
+    pressOff.current = off;
     window.addEventListener('pointermove', move, true);
     window.addEventListener('pointerup', end, true);
     window.addEventListener('pointercancel', end, true);
@@ -596,11 +609,18 @@ export default function Studio({
   const handedBack = useRef(false);
   const handBack = () => {
     handedBack.current = true;
-    onSwitchedOff?.(
-      mode === 'text'
-        ? { kind: 'text', text, background: bg, hours, audience }
-        : { kind: 'photo', caption: caption.trim() || null, hours, audience },
-    );
+    if (onSwitchedOff) {
+      onSwitchedOff(
+        mode === 'text'
+          ? { kind: 'text', text, background: bg, hours, audience }
+          : { kind: 'photo', caption: caption.trim() || null, hours, audience },
+      );
+      return;
+    }
+    // Opened by a screen that takes no words back (a pinboard piece, an Eyes-on answer, a Retake frame): the Studio
+    // closes itself and the switch is read again, so "Continue" and Escape always lead out instead of doing nothing.
+    void client.invalidateQueries({ queryKey: ['featureFlag', 'pulse_reinvented'] });
+    onClose();
   };
   // The app read the switch off on its own while the Studio was open (before Post), and the screen holding the Studio
   // gave way to today's: what was being made goes the same way as after a refused post, so nothing typed is lost.
@@ -712,7 +732,7 @@ export default function Studio({
   };
   const kept = stamps.filter((st) => stampValue(st.kind) != null);
   // Guess the spot takes a photo or video with a place, never at home (the answer would point at it).
-  const isVideo = !!file && (file.type.startsWith('video/') || /\.(mp4|mov|webm|m4v)$/i.test(file.name));
+  const isVideo = !!file && isVideoFile(file);
   // A post is one photo or the words. Under a made-up name a post is words only, of its own four kinds, to people
   // nearby (made-up-names contract; LEAD-2 03:03), so there the Studio offers those for the words.
   const kindsOffered =
@@ -859,8 +879,21 @@ export default function Studio({
   // recordings while the author moves between them; put back here, after the resets above, when one shows again.
   const keptPictures = useRef(new Map<File, KeptPicture>()),
     posted = useRef(new Set<File>());
+  // Moving from one picked picture to another (or on to the next after posting): what was placed on the one left stays
+  // with it. A stamp, a poll, a note on a spot, a whisper or an outline around a thing belongs to the photo it was put
+  // on; left in place it was posted on the next photo too.
+  const movedOn = useRef(false);
   useEffect(() => {
     const k = file ? keptPictures.current.get(file) : undefined;
+    const moved = movedOn.current;
+    movedOn.current = false;
+    if (moved) {
+      setStamps(k?.stamps ?? []);
+      setPicked(null);
+      setPlay(k?.play ?? []);
+      setDots(k?.dots ?? []);
+      setPickedDot(null);
+    }
     if (!k) return;
     lookFor.current = file;
     setArt(k.art);
@@ -1090,7 +1123,7 @@ export default function Studio({
   }
   function choose(items: File[], asMoments = false) {
     const valid = items.filter(
-      (f) => f.type.startsWith('image/') || f.type.startsWith('video/') || /\.(heic|heif|mov|mp4)$/i.test(f.name),
+      (f) => f.type.startsWith('image/') || isVideoFile(f) || /\.(heic|heif)$/i.test(f.name),
     );
     if (!valid.length) {
       setError('Choose a photo or video.');
@@ -1142,21 +1175,28 @@ export default function Studio({
   function browse(step: number) {
     const to = canBrowse ? nextUnposted(step) : -1;
     if (to < 0 || !file) return;
-    keptPictures.current.set(file, { art, caption, look, lookFile, blurs, trimSpan, mentioned, voiceRec, voiceWords, placeRec });
+    keptPictures.current.set(file, { art, caption, look, lookFile, blurs, trimSpan, mentioned, voiceRec, voiceWords, placeRec, stamps, play, dots });
+    movedOn.current = true;
     setIndex(to);
   }
-  // The keyboard's left and right keys do the same, unless a field or slider has them.
+  // The keyboard's left and right keys do the same, unless a field or slider has them. Listened for once while
+  // browsing is offered (it was taken off and put back on the window after every draw of the Studio); the keys call
+  // the browse of the latest draw.
+  const browseNow = useRef(browse);
+  useEffect(() => {
+    browseNow.current = browse;
+  });
   useEffect(() => {
     if (!canBrowse || tool) return;
     const onKey = (e: KeyboardEvent) => {
       const at = e.target instanceof Element ? e.target : null;
       if (e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey || at?.closest('input, textarea, select, [contenteditable="true"]')) return;
-      if (e.key === 'ArrowLeft') browse(-1);
-      else if (e.key === 'ArrowRight') browse(1);
+      if (e.key === 'ArrowLeft') browseNow.current(-1);
+      else if (e.key === 'ArrowRight') browseNow.current(1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  });
+  }, [canBrowse, tool]);
   async function deliver(job: Job, signal: AbortSignal) {
     const result = await postJob(job, signal, (s) => {
       if (mounted.current) setBusy(s);
@@ -1211,6 +1251,8 @@ export default function Studio({
     }
     const next = file && !deckOn ? nextUnposted(1) : file && index + 1 < files.length ? index + 1 : -1;
     if (next >= 0) {
+      // The picture just posted took its stamps, items and dots with it: the next one starts with its own.
+      movedOn.current = true;
       setIndex(next);
       setBusy('');
       setError(msg + (step ? ` Review step ${step.index + 1}.` : ' Review the next item.'));
@@ -1225,7 +1267,7 @@ export default function Studio({
    */
   async function composed(source: File, signal: AbortSignal): Promise<{ prepared: Awaited<ReturnType<typeof prepareMedia>>; placement: WholePlacement | null }> {
     const videoLimits = limits.data?.video || fallback;
-    if (!(source.type.startsWith('video/') || /\.(mp4|mov|webm|m4v)$/i.test(source.name))) {
+    if (!isVideoFile(source)) {
       if (!edited(art) && !itemsOff) return { prepared: await prepareMedia(source, art, videoLimits, signal, () => {}), placement: null };
       return { prepared: [{ file: await bakePhoto(source, art, backdrop) }], placement: null };
     }
@@ -1269,7 +1311,7 @@ export default function Studio({
       const kind =
         mode === 'text'
           ? 'text'
-          : file && (file.type.startsWith('video/') || /\.(mp4|mov|webm)$/i.test(file.name))
+          : file && isVideoFile(file)
             ? 'video'
             : 'photo';
       // The look's font is in before the words are drawn into the picture that is posted.
@@ -1669,6 +1711,24 @@ export default function Studio({
     setAskDeclined(false);
     setExploreOn(false);
     setDrawerOpen(false);
+    // A discarded post's request id goes with it: kept, the next post made here was sent under the same id, and the
+    // server took it for the discarded one again (the new photo landed on the old post).
+    postRequest.current = null;
+    // And what it was to be part of: a Retake or pinboard it would start, a seal, an Eyes on.
+    setStartRetake(false);
+    setRetakeTitle('');
+    setStartBoard(false);
+    setBoardPrompt('');
+    setSealWhen('none');
+    setSealAt('');
+    setEyesOn(false);
+    // And a kind's own details (a Heads-up's subject, lost or found and how to reach the author, an event's times).
+    setAlertKind('other');
+    setLostType('lost');
+    setContact('dm');
+    setPhone('');
+    setEventStart('');
+    setEventEnd('');
     setFiles([]);
     setSuggestDropped(false);
     setIndex(0);
@@ -2590,8 +2650,9 @@ export default function Studio({
                 Drag over faces of people who didn’t ask to be in it, licence plates, house numbers and mail labels. They’re blurred into the photo when you post.
               </p>
               <div className="dt-row">
-                {blurs.length > 0 && (
-                  <button type="button" className="st-chip" onClick={() => setBlurs([])}>
+                {/* The boxes of the photo on screen: with the After showing, its own (never the hidden Before's). */}
+                {(showAfter ? afterBlurs : blurs).length > 0 && (
+                  <button type="button" className="st-chip" onClick={() => (showAfter ? setAfterBlurs([]) : setBlurs([]))}>
                     Take all off
                   </button>
                 )}

@@ -180,6 +180,9 @@ struct MomentDotsOverlay: View {
                     // the card stays inside the part that shows.
                     let shown = MomentLayerScreen.shown(in: geo)
                     MomentDotCard(moment: moment, dot: open)
+                        // One card per dot (I-H13): without its own identity a tap on a second dot kept the first
+                        // dot's card and its read.
+                        .id("\(moment.id)/\(open.id)")
                         .frame(width: min(shown.width - 32, 280))
                         .fixedSize(horizontal: false, vertical: true)
                         .position(

@@ -18,6 +18,12 @@ extension ReinventedMapModel {
     /// Wider than this (degrees of latitude, about 220 km) is far out: nothing in reach fills it.
     private static let farOut = 2.0
 
+    /// The map's answer, or nil when it can't be read or is dropped because the map is moving to where things are.
+    func answer(_ data: Data, in region: MKCoordinateRegion) -> ReinventedMapResponse? {
+        guard let map = try? JSONDecoder().decode(ReinventedMapResponse.self, from: data), !opensFarOut(map, region) else { return nil }
+        return map
+    }
+
     /// The first answer of this map's life. True when it is dropped because the map is being moved to where things are
     /// (it reads again where it lands); false for every other answer.
     func opensFarOut(_ answer: ReinventedMapResponse, _ region: MKCoordinateRegion) -> Bool {

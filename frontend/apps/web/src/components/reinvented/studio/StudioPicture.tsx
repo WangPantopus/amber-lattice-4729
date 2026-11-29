@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { paintOverlay, type Artwork, type Stroke, type XY } from '@/components/moments/momentArtwork';
 import { useSpanLoop, type LoopSpan } from '../loop/loop';
+import { isVideoFile } from './fileKind';
 import { backdropCss, paintPicture, stuckTurn, turnOf, zoomRange, type Backdrop } from './whole';
 
 export type StudioTool = 'text' | 'draw' | 'resize' | null;
@@ -252,7 +253,7 @@ export default function StudioPicture({
   return (
     <div className="st-picture" ref={frame} style={backdrop ? { background: backdropCss(backdrop) } : undefined}>
       {url &&
-        (file.type.startsWith('video/') ? (
+        (isVideoFile(file) ? (
           <video
             ref={(el) => {
               media.current = el;

@@ -21,6 +21,15 @@ import UIKit
 final class ReinventedPinPictures {
     static let shared = ReinventedPinPictures()
 
+    /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
+    func signedOut() {
+        loading.values.forEach { $0.cancel() }
+        loading = [:]
+        images = [:]
+        order = []
+        failedAt = [:]
+    }
+
     private static let limit = 200
     /// A picture that didn't load isn't asked for again this soon.
     private static let retryAfter: TimeInterval = 60
@@ -31,7 +40,19 @@ final class ReinventedPinPictures {
     private var loading: [URL: Task<UIImage?, Never>] = [:]
     private var failedAt: [URL: Date] = [:]
 
-    private init() {}
+    private var warned: (any NSObjectProtocol)?
+
+    private init() {
+        // Up to 200 pictures are held: under memory pressure they go, and load again as their pins show (I-H9).
+        warned = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.images = [:]
+                self?.order = []
+            }
+        }
+    }
 
     func held(_ url: URL) -> UIImage? {
         images[url]
@@ -41,10 +62,11 @@ final class ReinventedPinPictures {
         if let image = images[url] { return image }
         if let failed = failedAt[url], Date().timeIntervalSince(failed) < Self.retryAfter { return nil }
         if let running = loading[url] { return await running.value }
-        let task = Task { [session] () -> UIImage? in
+        // Read and decoded off the main thread (I-H9): made on it, each picture was decoded there as its pin drew.
+        let task = Task.detached(priority: .utility) { [session] () -> UIImage? in
             guard let (data, response) = try? await session.data(from: url),
-                  (response as? HTTPURLResponse)?.statusCode ?? 200 < 400 else { return nil }
-            return UIImage(data: data)
+                  (response as? HTTPURLResponse)?.statusCode ?? 200 < 400, let image = UIImage(data: data) else { return nil }
+            return image.preparingForDisplay() ?? image
         }
         loading[url] = task
         let image = await task.value
@@ -132,6 +154,12 @@ struct ReinventedPinGroup: Identifiable {
 
     var count: Int {
         members.count
+    }
+
+    /// The pin in the group that matches what the map was asked, if any (I-M5): a group is lit by any of its pins.
+    /// Judged by its lead alone, a group holding the match was dimmed with everything that didn't match.
+    @MainActor var litAs: String? {
+        count > 1 ? members.first { ReinventedMapAsk.shared.words($0.id) != nil }?.id : nil
     }
 
     /// The pins nearer each other than `apart` (degrees, both ways) become groups; what never groups stays alone. Leads
@@ -332,8 +360,17 @@ struct ReinventedPicturePin: View {
     }
 
     private func load() async {
-        guard let pictureURL else { return }
-        image = await ReinventedPinPictures.shared.picture(pictureURL)
+        // The pin shows this picture or none (I-M3): with no picture now, or while another loads, the last one's stayed
+        // on a pin it no longer belonged to.
+        guard let pictureURL else {
+            image = nil
+            return
+        }
+        image = ReinventedPinPictures.shared.held(pictureURL)
+        let loaded = await ReinventedPinPictures.shared.picture(pictureURL)
+        // Another picture was asked for meanwhile: this one is no longer the pin's.
+        guard !Task.isCancelled else { return }
+        image = loaded
     }
 }
 
@@ -350,5 +387,13 @@ struct ReinventedPinCount: View {
             .background(Capsule().fill(Theme.Color.primarySolid))
             .overlay(Capsule().stroke(MomentsPalette.pinSurface, lineWidth: 1.5))
             .accessibilityHidden(true)
+    }
+}
+
+extension ReinventedMapPin {
+    /// A group's lead, lit by any pin of the group (`ReinventedPinGroup.litAs`).
+    @MainActor
+    init(lead group: ReinventedPinGroup, focused: Bool, pictures: Bool) {
+        self.init(item: group.lead, focused: focused, pictures: pictures, litAs: group.litAs)
     }
 }

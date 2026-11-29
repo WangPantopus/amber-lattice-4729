@@ -380,8 +380,9 @@ const INDEX_TIER_SCORES = [0, 5, 10, 20, 40];
  */
 async function localResultsFromIndex(candidates, viewerId) {
   const people = await checkedSearchPeople({ candidates, viewerId });
-  const results = [];
-  for (const { account, profile, tier } of people) {
+  // Made side by side, in the candidates' order: one after another, sixty candidates were sixty reads in a row. (All of
+  // them are wanted: the best are picked by score once every result is made.)
+  const made = await Promise.all(people.map(async ({ account, profile, tier }) => {
     const result = await localProfileResult(profile || {
       id: `legacy-local-${account.id}`,
       user_id: account.id,
@@ -390,10 +391,9 @@ async function localResultsFromIndex(candidates, viewerId) {
       avatar_url: account.profile_picture_url || null,
       show_neighborhood: false,
     });
-    if (!result) continue;
-    results.push({ ...result, score: INDEX_TIER_SCORES[tier] ?? 40 });
-  }
-  return results;
+    return result ? { ...result, score: INDEX_TIER_SCORES[tier] ?? 40 } : null;
+  }));
+  return made.filter(Boolean);
 }
 
 function sortResults(results) {

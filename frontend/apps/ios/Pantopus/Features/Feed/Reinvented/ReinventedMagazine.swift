@@ -100,13 +100,16 @@ final class ReinventedMagazineModel {
     }
 
     func earlier() async {
+        // One week at a time (I-M6): a second tap while a week was being read went back from the same week again, and
+        // the two reads could arrive in either order.
+        guard load != .loading else { return }
         guard let from = magazine?.week.from, weeks.count < 8, let before = Self.dayBefore(from) else { return }
         weeks.append(before)
         await read()
     }
 
     func later() async {
-        guard !weeks.isEmpty else { return }
+        guard load != .loading, !weeks.isEmpty else { return }
         weeks.removeLast()
         await read()
     }

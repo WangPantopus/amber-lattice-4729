@@ -58,6 +58,30 @@ function isPublicStorageUrl(url) {
   }
 }
 
+// Files kept in the same bucket that are never public: served only by the API, to the people they belong to (a chat's
+// files to its room, the assistant's photos to their owner, a card's photo or voice to the card's reader).
+const PRIVATE_KEY_PREFIXES = ['chat/', 'ai-chat/', 'holiday-card-media/'];
+
+/**
+ * The storage key of a public file from its URL, or null: a URL into this deployment's public storage whose key is
+ * well formed and not one of the private folders above. A post's media must be this, since the server may read the
+ * file itself (a field card shows the photo to the model): `isPublicStorageUrl` alone also passes a URL that names a
+ * private file, which would have the server read someone's chat photo on a stranger's behalf.
+ */
+function publicFileKey(url) {
+  if (!isPublicStorageUrl(url)) return null;
+  let key;
+  try {
+    key = decodeURIComponent(new URL(url).pathname.slice(new URL(getPublicUrl('')).pathname.length));
+  } catch {
+    // A stray "%" that isn't an escape.
+    return null;
+  }
+  key = key.replace(/^\/+/, '');
+  if (!key || key.includes('\\') || key.split('/').some((part) => part === '..' || part === '.')) return null;
+  return PRIVATE_KEY_PREFIXES.some((prefix) => key.startsWith(prefix)) ? null : key;
+}
+
 const S3_OBJECT_ACL = (process.env.AWS_S3_OBJECT_ACL || '').trim();
 
 function buildPutObjectParams(baseParams) {
@@ -146,14 +170,14 @@ async function removeDeletedChatFile(file) {
   return { currentObjectAbsent: true, versionHistoryVerified: false };
 }
 
-async function uploadProfilePicture(buffer, originalFilename, userId, mimeType) {
+async function uploadProfilePicture(buffer, originalFilename, userId, mimeType, opts) {
   const key = generateS3Key('profiles', originalFilename, userId);
-  return uploadToS3(buffer, key, mimeType);
+  return uploadToS3(buffer, key, mimeType, undefined, opts);
 }
 
-async function uploadGigMedia(buffer, originalFilename, userId, gigId, mimeType) {
+async function uploadGigMedia(buffer, originalFilename, userId, gigId, mimeType, opts) {
   const key = generateS3Key(`gigs/${gigId}`, originalFilename, userId);
-  return uploadToS3(buffer, key, mimeType);
+  return uploadToS3(buffer, key, mimeType, undefined, opts);
 }
 
 // Completion proof uses the existing Supabase private-bucket mechanism. The
@@ -258,7 +282,9 @@ async function completionFileCommand(name, args) {
 }
 async function createPrivateGigCompletionFile(gigId, userId, file) {
   if (![gigId, userId].every(id => typeof id === 'string' && COMPLETION_UUID.test(id))) throw completionStorageError(400);
-  const buffer = file?.buffer, mime = file?.mimetype, category = categorizeFile(mime);
+  const fsp = require('node:fs/promises');
+  const buffer = Buffer.isBuffer(file?.buffer) ? file.buffer : (file?.path ? await fsp.readFile(file.path) : null);
+  const mime = file?.mimetype, category = categorizeFile(mime);
   if (!Buffer.isBuffer(buffer) || !buffer.length || !category || buffer.length > MAX_FILE_SIZES[category]) throw completionStorageError(400);
   const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
   // Retry discovery survives an unknown upload HTTP reply without another table
@@ -383,14 +409,14 @@ async function uploadReviewMedia(buffer, originalFilename, userId, mimeType) {
   return uploadToS3(buffer, key, mimeType);
 }
 
-async function uploadListingMedia(buffer, originalFilename, userId, listingId, mimeType) {
+async function uploadListingMedia(buffer, originalFilename, userId, listingId, mimeType, opts) {
   const key = generateS3Key(`listings/${listingId}`, originalFilename, userId);
-  return uploadToS3(buffer, key, mimeType);
+  return uploadToS3(buffer, key, mimeType, undefined, opts);
 }
 
-async function uploadGeneral(buffer, originalFilename, userId, folder, mimeType) {
+async function uploadGeneral(buffer, originalFilename, userId, folder, mimeType, opts) {
   const key = generateS3Key(folder, originalFilename, userId);
-  return uploadToS3(buffer, key, mimeType);
+  return uploadToS3(buffer, key, mimeType, undefined, opts);
 }
 
 async function deleteFromS3(key, bucket = S3_BUCKET) {
@@ -464,7 +490,7 @@ function isAllowedType(mimeType) {
 }
 
 module.exports = {
-  categorizeFile, generateS3Key, generateOpaqueS3Key, getPublicUrl, isPublicStorageUrl, isAllowedType,
+  categorizeFile, generateS3Key, generateOpaqueS3Key, getPublicUrl, isPublicStorageUrl, publicFileKey, isAllowedType,
   uploadToS3, uploadProfilePicture, uploadGigMedia,
   chatFileStorageReference, chatFileObjectMetadata, removeDeletedChatFile,
   verifyGigCompletionFile, normalizeGigCompletionFile,

@@ -74,8 +74,12 @@ extension MomentsComposerModel {
             if noLocation { setNoLocation(false) }
             showHeight = false
             live.showWeather = false
-            // It floats over its area by default; a public place is pinned only when its author picks one in the drawer.
-            // Nor a stamp that says how high or how far from home.
+            // It floats over its area by default; a public place is pinned only when its author picks one in the drawer:
+            // a place picked before the switch (under their own name) doesn't come along.
+            venue = nil
+            findsPlace = false
+            pinsAtPlace = false
+            // Nor a stamp that says how high, how far from home, or what the weather is where they stand now.
             studioStamps.removeAll { MomentsStudioStamps.notUnderMadeUpName.contains($0.kind) }
         }
         error = nil

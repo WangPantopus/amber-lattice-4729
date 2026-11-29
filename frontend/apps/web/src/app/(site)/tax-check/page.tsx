@@ -7,6 +7,7 @@
 // ============================================================
 
 import type { Metadata, Viewport } from 'next';
+import LookupExplainer from '@/components/place/LookupExplainer';
 import StartFunnel from '@/components/place/StartFunnel';
 import SiteFooter from '@/components/site/SiteFooter';
 import { shareImage } from '@/lib/site/pageMetadata';
@@ -37,6 +38,7 @@ export default function TaxCheckPage() {
   return (
     <>
       <StartFunnel topic="tax" />
+      <LookupExplainer mode="tax" />
       <SiteFooter />
     </>
   );

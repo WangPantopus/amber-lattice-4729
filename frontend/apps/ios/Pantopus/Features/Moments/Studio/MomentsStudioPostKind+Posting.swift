@@ -72,7 +72,8 @@ enum StudioPostEndpoints {
 extension MomentsComposerModel {
     /// Posts the picture or the words as the kind picked. True when the composer can close.
     func postStudioKind() async -> Bool {
-        guard let kind = studioPostKind, let draft, !isPosting else { return false }
+        // As for a Moment: a hand-drawn blur box still waiting is blurred in before the photo to send is taken.
+        guard await blurWhatWaits(), let kind = studioPostKind, let draft, !isPosting else { return false }
         if let blocker = studioKindBlocker {
             error = blocker.message
             return false
@@ -261,6 +262,7 @@ enum MomentsStudioLiveClip {
         else { return nil }
         exporter.outputURL = output
         exporter.outputFileType = .mp4
+        exporter.metadataItemFilter = .forSharing()
         exporter.metadata = []
         exporter.shouldOptimizeForNetworkUse = true
         await exporter.export()

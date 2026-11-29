@@ -57,6 +57,12 @@ enum CrowdEndpoints {
 final class MomentCrowdStore {
     static let shared = MomentCrowdStore()
 
+    /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
+    func signedOut() {
+        scenes = [:]
+        asked = []
+    }
+
     struct Scene: Equatable {
         let center: String
         let moments: [MomentDTO]
@@ -65,14 +71,18 @@ final class MomentCrowdStore {
     private(set) var scenes: [String: Scene] = [:]
     @ObservationIgnored private var asked = Set<String>()
 
-    /// The scene around this photo or video, once read (three phones at least), else nil; the first call reads it.
+    /// The scene around this photo or video, once read (three phones at least), else nil. Reads nothing: a view's
+    /// body asks this, and a body must not start work or change what it reads (`ask` does, from a `.task`).
     func scene(for moment: MomentDTO) -> Scene? {
         guard PulseReinventedFlags.shared.isOn, moment.kind != .text else { return nil }
-        if !asked.contains(moment.id) {
-            asked.insert(moment.id)
-            Task { await read(moment.id) }
-        }
         return scenes[moment.id]
+    }
+
+    /// Reads the scene around this Moment, once per Moment.
+    func ask(_ moment: MomentDTO) async {
+        guard PulseReinventedFlags.shared.isOn, moment.kind != .text, !asked.contains(moment.id) else { return }
+        asked.insert(moment.id)
+        await read(moment.id)
     }
 
     func read(_ id: String) async {
@@ -88,6 +98,16 @@ struct MomentCrowdChip: View {
     @State private var open: String?
 
     var body: some View {
+        Group { chip }
+            // Read when a Moment shows (not from `body`), and the viewer let go when this row leaves the screen with the
+            // scene still open: left set, every Moment after it stayed paused.
+            .task(id: model.moment?.id) {
+                if let moment = model.moment { await MomentCrowdStore.shared.ask(moment) }
+            }
+            .onDisappear { MomentCrowdPrompt.shared.inViewer = false }
+    }
+
+    @ViewBuilder private var chip: some View {
         if let moment = model.moment, let scene = MomentCrowdStore.shared.scene(for: moment) {
             Button { open = moment.id } label: {
                 HStack(spacing: 6) {

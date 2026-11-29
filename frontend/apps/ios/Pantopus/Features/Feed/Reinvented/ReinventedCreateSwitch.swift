@@ -51,6 +51,18 @@ final class ReinventedCreateSwitch {
         postOpenings += 1
     }
 
+    /// "1 Post (stays)" in the Studio's library: the picked ones, read as the composer reads them, open the composer as
+    /// one post's photos and videos. None readable: the library shows why and stays.
+    func openPost(picked assets: [PHAsset], from model: MomentsComposerModel) async {
+        var draft = ReinventedPostDraft()
+        draft.photos = await ReinventedPostDraft.photos(of: assets)
+        guard !draft.photos.isEmpty else {
+            model.error = "Couldn't open those. Try again."
+            return
+        }
+        openPost(draft)
+    }
+
     /// The draft for the composer opening now, once.
     func take() -> ReinventedPostDraft? {
         defer { pending = nil }

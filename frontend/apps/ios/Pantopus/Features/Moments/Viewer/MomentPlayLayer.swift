@@ -18,6 +18,15 @@ import SwiftUI
 final class MomentPlayStore {
     static let shared = MomentPlayStore()
 
+    /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
+    func signedOut() {
+        answeredBy = [:]
+        wipedBy = [:]
+        swatchTried = [:]
+        answersOf = nil
+        writingOn = nil
+    }
+
     /// Per account (another account signed in on this phone starts with none of the last one's answers).
     private var answeredBy: [String: [String: [String: MomentPlayItem]]] = [:]
     private var wipedBy: [String: Set<String>] = [:]
@@ -116,7 +125,7 @@ struct MomentPlayOverlay: View {
 
     /// Cards grow with the picture, but not past this on a wide screen (an iPad, the open Duo): a phone's card
     /// drawn twice as big ran under the caption.
-    private static let largest: CGFloat = 1.4
+    static let largest: CGFloat = 1.4
     /// The name row and chips over the top of the picture, and the caption and reply box over its bottom.
     private static let topBand: CGFloat = 110
     private static let bottomBand: CGFloat = 112

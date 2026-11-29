@@ -19,9 +19,13 @@ extension MultipartUploader {
         frames: [MultipartFile]
     ) async throws -> (status: Int, body: Data) {
         let boundary = "PantopusBoundary-\(UUID().uuidString)"
-        let id = momentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? momentId
+        // Encoded once, by `appendingPathComponent` (I-H12): encoded here as well, a "%" was encoded twice.
+        let id = momentId
         let url = apiBaseURL.appendingPathComponent("/api/reinvented/moments/\(id)/motion")
-        let body = Self.buildBody(boundary: boundary, files: [clip] + frames)
+        // Put together off the main thread (I-H9): a clip and its frames are up to 15 MB of copying.
+        let body = await Task.detached(priority: .userInitiated) {
+            Self.buildBody(boundary: boundary, files: [clip] + frames)
+        }.value
         let (data, http) = try await performUpload(to: url, boundary: boundary, body: body)
         return (http.statusCode, data)
     }

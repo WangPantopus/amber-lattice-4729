@@ -3,7 +3,8 @@
 // Article, BreadcrumbList and FAQPage structured data are built from the same objects the page draws.
 
 import Link from 'next/link';
-import { dateWords, type Guide } from '@/lib/site/guides';
+import { dateWords, plainText, type Guide } from '@/lib/site/guides';
+import { ORGANIZATION_ID, WEBSITE_ID } from '@/lib/site/jsonLd';
 import { Breadcrumb, Close, Deeper, JsonLd, Kicker, Questions, Section } from '../_components/parts';
 import styles from '../_components/public.module.css';
 import { SITE_URL } from '../_lib/seo';
@@ -13,17 +14,33 @@ import r from './reading.module.css';
 
 export const guidePath = (g: Guide) => `/guides/${g.slug}`;
 
+function guideWordCount(g: Guide): number {
+  const parts: string[] = [g.h1, g.lede];
+  for (const s of g.sections) {
+    parts.push(s.h2);
+    for (const b of s.blocks) {
+      if ('p' in b) parts.push(plainText(b.p));
+      else if ('ul' in b) parts.push(...b.ul.map(plainText));
+      else if ('ol' in b) parts.push(...b.ol.map(plainText));
+    }
+  }
+  return parts.join(' ').trim().split(/\s+/).filter(Boolean).length;
+}
+
 /** Article: publisher Pantopus, the date written and the date every fact was last checked. */
 function articleLd(g: Guide) {
   const url = `${SITE_URL}${guidePath(g)}`;
-  const pantopus = { '@type': 'Organization', name: 'Pantopus', url: SITE_URL };
+  const pantopus = { '@type': 'Organization', '@id': ORGANIZATION_ID, name: 'Pantopus', url: SITE_URL };
   return {
     '@context': 'https://schema.org',
     '@type': 'Article',
     headline: g.h1,
     description: g.description,
     url,
-    mainEntityOfPage: url,
+    mainEntityOfPage: { '@type': 'WebPage', '@id': url },
+    isPartOf: { '@id': WEBSITE_ID },
+    articleSection: 'Home & Property Guides',
+    wordCount: guideWordCount(g),
     // The page's own share card lives at a hashed address Next picks at build time; this is the picture it is drawn on.
     image: { '@type': 'ImageObject', url: `${SITE_URL}/home/og-earth.jpg`, width: 1200, height: 630 },
     inLanguage: 'en-US',
@@ -31,6 +48,7 @@ function articleLd(g: Guide) {
     dateModified: g.checked,
     author: pantopus,
     publisher: { ...pantopus, logo: { '@type': 'ImageObject', url: `${SITE_URL}/icon-512.png`, width: 512, height: 512 } },
+    speakable: { '@type': 'SpeakableSpecification', cssSelector: ['h1', 'article h2', 'article p:first-of-type'] },
     ...(g.sources.length ? { citation: g.sources.map((s) => ({ '@type': 'WebPage', name: `${s.publisher}: ${s.title}`, url: s.url })) } : {}),
   };
 }

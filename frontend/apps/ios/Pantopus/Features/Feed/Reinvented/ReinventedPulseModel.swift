@@ -13,28 +13,6 @@ import CoreLocation
 import Foundation
 import Observation
 
-/// Whether the server knows the phase 1 routes. A 404 from one marks it behind; today's screens show until it is
-/// tried again a minute later.
-@Observable
-@MainActor
-final class ReinventedServer {
-    static let shared = ReinventedServer()
-    private(set) var behindUntil: Date?
-
-    var behind: Bool {
-        guard let until = behindUntil else { return false }
-        return until > Date()
-    }
-
-    func markBehind() {
-        behindUntil = Date().addingTimeInterval(60)
-    }
-
-    func clear() {
-        behindUntil = nil
-    }
-}
-
 @Observable
 @MainActor
 final class ReinventedPulseModel {
@@ -121,13 +99,10 @@ final class ReinventedPulseModel {
     /// Counts first-page reads, so a 2-second watch knows whether its read is still the one out.
     @ObservationIgnored private var readNumber = 0
     @ObservationIgnored private let api: APIClient
-    @ObservationIgnored private let viewerId: String?
-
     init(api: APIClient = .shared) {
         self.api = api
         var viewer: String?
         if case let .signedIn(user) = AuthManager.shared.state { viewer = user.id }
-        viewerId = viewer
         cards = ProfilePostCardsModel(viewerId: viewer, client: api, store: ScreenStore.store(for: api))
     }
 
@@ -140,6 +115,7 @@ final class ReinventedPulseModel {
         var retakes = Set<String>()
         var skies = Set<String>()
         var boards = Set<String>()
+        var headed = Set<Bool>() // Explore's two headings, each said once
         for (index, item) in items.enumerated() {
             if case let .moment(moment) = item.content, let retake = moment.together.retake,
                !retakes.insert(retake.startId).inserted { continue }
@@ -149,8 +125,11 @@ final class ReinventedPulseModel {
             // A pinboard is one row too (CONTRACT 8i): its newest piece in the list opens the board.
             if case let .moment(moment) = item.content, moment.together.retake == nil, moment.together.convergence == nil,
                let board = moment.together.pinboard, !boards.insert(board.startId).inserted { continue }
-            if reach == "explore", index == 0, pickedCount > 0 { rows.append(.heading("Today, elsewhere")) }
-            if reach == "explore", index == pickedCount, pickedCount > 0 { rows.append(.heading("New elsewhere")) }
+            // Each heading goes before the first row of its part that is drawn (I-M1): tied to the part's first item, it
+            // was dropped when that item was one of the rows left out above.
+            if reach == "explore", pickedCount > 0, headed.insert(index < pickedCount).inserted {
+                rows.append(.heading(index < pickedCount ? "Today, elsewhere" : "New elsewhere"))
+            }
             if let band = item.band, band != lastBand, let line = bands.first(where: { $0.band == band }) {
                 rows.append(.band(line))
                 lastBand = band
@@ -179,12 +158,6 @@ final class ReinventedPulseModel {
     /// A post's travel (CONTRACT 8f): who passed it on or carried it here, an Eyes-on Ask's window.
     func travel(of postId: String) -> ReinventedTravelDTO? {
         items.first { $0.id == postId }?.travel
-    }
-
-    /// The post whose first photo carries a stamp, playable items or dots, for its grid and viewer; nil for others.
-    func cover(of postId: String) -> PostMediaCover? {
-        guard let item = items.first(where: { $0.id == postId }), item.placed, case let .post(post) = item.content else { return nil }
-        return PostMediaCover(postId: post.id, authorId: post.userId ?? "", placed: true)
     }
 
     /// The Moment's author is the person watching.
@@ -221,6 +194,9 @@ final class ReinventedPulseModel {
     /// The map came to rest (or the sheet moved to another rest): the list follows the new area 250 ms later, dropping a
     /// read in flight; the old rows stay, dimmed, until the new ones come. An area seen this visit shows at once.
     func follow(_ next: ReinventedMapBox?) {
+        // An area worked out while the screen had no size yet (a division by nothing) is no area: followed, the read was
+        // refused as an invalid map area (I-M2).
+        if let next, ![next.south, next.west, next.north, next.east].allSatisfy(\.isFinite) { return }
         let next = reach == "around" ? next : nil
         // A read pending for another area is dropped either way (panned away and back: the list stays).
         following?.cancel()
@@ -263,7 +239,10 @@ final class ReinventedPulseModel {
     private var keepKey: String {
         let area = Self.area(box)
         let filtered = (filters ?? [:]).sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "&")
-        return "\(area)|\(chip)|\(filtered)|\(noPlace)"
+        // Whose list it is comes first: the reach, how far, and the circle. Without them a Close circle's first page
+        // was kept under the same key as Around me's and another circle's (wherever no part of the map is picked), so
+        // one's private posts were shown under another's name, and a "load more" begun for one was added to another.
+        return "\(reach)|\(miles)|\(circle?.id ?? "")|\(area)|\(chip)|\(filtered)|\(noPlace)"
     }
 
     /// The kept filters, before the first read.
@@ -302,7 +281,7 @@ final class ReinventedPulseModel {
         if cursor == nil, items.isEmpty { load = .loading }
         // A tap made while this read is out keeps its value over what the read brings.
         let revision = cards.actionRevision
-        let here = CLLocationManager().location?.coordinate
+        let here = DeviceLocationProvider.shared.lastKnown()
         if reach == "explore" { return await readExplore(cursor: cursor, at: here, revision: revision) }
         let endpoint = ReinventedEndpoints.list(
             reach: reach,
@@ -356,6 +335,8 @@ final class ReinventedPulseModel {
             ReinventedServer.shared.markBehind()
         case 403:
             await PulseReinventedFlags.shared.recheck()
+            // A refusal that isn't the switch (it is still on): said, not left as a list that loads for ever (I-M1).
+            if PulseReinventedFlags.shared.isOn, items.isEmpty { load = .failed("Couldn't load Pulse. Try again.") }
         default:
             if items.isEmpty { load = .failed("Couldn't load Pulse. Try again.") }
         }
@@ -369,8 +350,12 @@ final class ReinventedPulseModel {
     /// Explore (CONTRACT 6f): the picked ten on the first page, then newest with variety, pausing at "Keep exploring?".
     private func readExplore(cursor: String?, at here: CLLocationCoordinate2D?, revision: Int) async {
         let endpoint = ReinventedEndpoints.explore(at: here.map { ($0.latitude, $0.longitude) }, cursor: cursor)
-        guard let data = await fetch(endpoint),
-              let page = try? JSONDecoder().decode(ReinventedExploreResponse.self, from: data) else { return }
+        guard let data = await fetch(endpoint) else { return }
+        guard let page = try? JSONDecoder().decode(ReinventedExploreResponse.self, from: data) else {
+            // An answer that can't be read: said, not left loading.
+            if items.isEmpty { load = .failed("Couldn't load Pulse. Try again.") }
+            return
+        }
         ReinventedPlacesYouFollow.shared.explored(data, first: cursor == nil) // phase 4: Explore's `followed`
         let appending = cursor != nil
         let fresh = page.picked + page.items
@@ -392,7 +377,14 @@ final class ReinventedPulseModel {
     }
 
     private func show(_ page: ReinventedListResponse, appending: Bool, revision: Int) {
-        items = appending ? items + page.items : page.items
+        if appending {
+            // A row already in the list is not added again (a post that moved up between two pages comes back on the
+            // next one): two rows with one id make the list draw wrongly.
+            let have = Set(items.map(\.id))
+            items += page.items.filter { !have.contains($0.id) }
+        } else {
+            items = page.items
+        }
         stale = false
         let newArea = !appending && Self.area(box) != shownArea
         if newArea { shownArea = Self.area(box) }
@@ -477,5 +469,13 @@ extension ReinventedPulseModel {
         while keptOrder.count > 20 {
             kept[keptOrder.removeFirst()] = nil
         }
+    }
+}
+
+extension ReinventedPulseModel {
+    /// The post whose first photo carries a stamp, playable items or dots, for its grid and viewer; nil for others.
+    func cover(of postId: String) -> PostMediaCover? {
+        guard let item = items.first(where: { $0.id == postId }), item.placed, case let .post(post) = item.content else { return nil }
+        return PostMediaCover(postId: post.id, authorId: post.userId ?? "", placed: true)
     }
 }

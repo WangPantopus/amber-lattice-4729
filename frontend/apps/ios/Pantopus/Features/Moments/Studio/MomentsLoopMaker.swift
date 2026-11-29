@@ -149,7 +149,12 @@ enum MomentsLoopMaker {
     private static func append(
         _ buffer: CVPixelBuffer, at time: CMTime, to input: AVAssetWriterInput, _ adaptor: AVAssetWriterInputPixelBufferAdaptor
     ) async throws {
+        // A writer that failed never becomes ready again: after ten seconds of waiting the loop is given up, instead
+        // of waiting for good with "Making the loop…" on screen.
+        var waits = 0
         while !input.isReadyForMoreMediaData {
+            waits += 1
+            guard waits < 2000 else { throw Failure.unwritable }
             try await Task.sleep(for: .milliseconds(5))
         }
         guard adaptor.append(buffer, withPresentationTime: time) else { throw Failure.unwritable }

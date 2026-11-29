@@ -189,6 +189,18 @@ function isScheduled(row, now = Date.now()) {
 }
 
 /**
+ * Whether anyone but its author may be shown the Moment's content, ended or not: its picture check finished and passed
+ * (never one still 'uploading' or 'checking'), its "Share later" time has come, and no review holds it. The lists of
+ * Moments that stay (kept as a post, retakes, pinboards, a day, relics, lit windows) ask this, since a row is marked
+ * to stay when it is written, before any of that.
+ */
+function isPublished(row, now = Date.now()) {
+  const { state } = meta(row);
+  return row.moderation_state === 'live' && !row.archived_at
+    && state !== 'uploading' && state !== 'checking' && !isScheduled(row, now);
+}
+
+/**
  * When everyone reads that the Moment was posted: when it went live for one shared later (so apps say "Earlier today"
  * from `earlier`, and older apps the time it went live), else when it was made.
  */
@@ -313,6 +325,20 @@ function listedFor(row, viewerId) {
 // Required when used: seal.js requires this file.
 // eslint-disable-next-line global-require
 const sealedNow = (row) => Boolean(row?.post_metadata?.moment?.seal) && require('../pulse/seal').isSealed(row);
+
+/**
+ * Sealed and not open yet, read by someone other than its author (CONTRACT 8g): they get the Moment without anything
+ * it holds (seal.withoutContent), so every other read of what it holds (its items and dots, a field card, the steps'
+ * words, its replies and pins) refuses them the same way until it opens.
+ */
+function sealedFor(row, viewerId) {
+  return sealedNow(row) && !isOwn(row, viewerId) && !openedHere(row);
+}
+
+// A place relic this request's reader opened where it was left, a short while ago (services/pulse/sealOpen.js): for
+// them it is open, here and in its serialized answer, for as long as their proof lasts.
+// eslint-disable-next-line global-require
+const openedHere = (row) => require('../pulse/sealOpen').isOpenHere(row);
 
 /** Whether the viewer may see this Moment at all (blocks, mutes, audience), whatever its state. */
 function canSee(row, ctx) {
@@ -545,7 +571,7 @@ function briefOf(row, seen) {
  */
 function serializeMoment(row, { author, viewerId, seen = false, myReaction = null, links = new Map(), reactionCounts = null,
   heights = false, reinvented = false, mySignal = null, signalCounts = null, guess = null, keptEnded = false,
-  keptPosts = false, keepOffer = false, plan = null, play = null, decks = new Map(), replyCounts = new Map(), mentioned = null, retakes = null,
+  keptPosts = false, keptFaded = false, keepOffer = false, plan = null, play = null, decks = new Map(), replyCounts = new Map(), mentioned = null, retakes = null,
   unsealed = false, pinboards = null }) {
   const m = meta(row);
   const high = heights ? shownHeight(row) : null;
@@ -556,7 +582,10 @@ function serializeMoment(row, { author, viewerId, seen = false, myReaction = nul
   const showMedia = state === 'live' || (own && state !== 'ended') || (keptEnded && own && keptFilesOf(row))
     // `keptPosts` (the new routes only): a Moment its author kept as a post ("Keep this?", CONTRACT 6d) shows its
     // picture to the people who may see it after it ended.
-    || (keptPosts && Boolean(m.kept_post_at) && keptFilesOf(row));
+    || (keptPosts && Boolean(m.kept_post_at) && keptFilesOf(row) && (own || isPublished(row)))
+    // `keptFaded` (one circle's magazine only): a faded Moment its author chose to keep for that circle shows its
+    // picture to the circle's reader, while its files are still there. The caller has checked the circle and the choice.
+    || (keptFaded && keptFilesOf(row) && (own || isPublished(row)));
   const stored = m.media || null;
   const answer = {
     id: row.id,
@@ -659,14 +688,14 @@ function serializeMoment(row, { author, viewerId, seen = false, myReaction = nul
   const hideSpot = reinvented && momentGuess.isGuess(row) && !own && !guess?.mine && state !== 'ended';
   const spotted = hideSpot ? { ...momentGuess.withoutSpot(answer), plan: null } : answer;
   // Sealed and not open yet (CONTRACT 8g): nothing of what it holds, but to its author, or to a reader standing there.
-  return m.seal && !own && !unsealed && sealedNow(row) ? require('../pulse/seal').withoutContent(spotted) : spotted;
+  return m.seal && !own && !unsealed && !openedHere(row) && sealedNow(row) ? require('../pulse/seal').withoutContent(spotted) : spotted;
 }
 
 /** The author's counts by signal (Pulse, reinvented), by Moment id: [{ signal, count }]. */
 async function signalCountsFor(ids) {
   const counts = new Map(ids.map((id) => [id, []]));
   if (!ids.length) return counts;
-  const { data, error } = await supabaseAdmin.rpc('post_reaction_counts', { p_post_ids: ids });
+  const { data, error } = await require('../pulse/reactionRows').reactionRows(ids);
   if (error) throw new Error(`Failed to count reactions: ${error.message}`);
   const byPost = new Map();
   for (const row of data || []) {
@@ -680,7 +709,7 @@ async function signalCountsFor(ids) {
 async function reactionCountsFor(ids) {
   const counts = new Map(ids.map((id) => [id, []]));
   if (!ids.length) return counts;
-  const { data, error } = await supabaseAdmin.rpc('post_reaction_counts', { p_post_ids: ids });
+  const { data, error } = await require('../pulse/reactionRows').reactionRows(ids);
   if (error) throw new Error(`Failed to count reactions: ${error.message}`);
   const byPost = new Map();
   for (const row of data || []) {
@@ -711,7 +740,7 @@ function keptFilesOf(row) {
  * Full Moments for `viewerId` (each row already checked visible), in the given order. `keptEnded` (My Atlas only, the
  * author's own list): their kept Moments that ended keep their pictures for them.
  */
-async function serializeMoments(rows, viewerId, { keptEnded = false, keptPosts = false, unsealed = false } = {}) {
+async function serializeMoments(rows, viewerId, { keptEnded = false, keptPosts = false, keptFaded = false, unsealed = false } = {}) {
   if (!rows.length) return [];
   const ids = rows.map((r) => r.id);
   // "Want to come?" (CONTRACT 6g): the plans these Moments started, read from the start beside everything else, and
@@ -725,7 +754,8 @@ async function serializeMoments(rows, viewerId, { keptEnded = false, keptPosts =
   const [, reinvented] = await Promise.all([markOwn(rows, viewerId), reinventedOn(viewerId)]);
   const ownIds = rows.filter((r) => isOwn(r, viewerId)).map((r) => r.id);
   const linked = rows.filter((r) => momentState(r) !== 'ended' || (keptEnded && isOwn(r, viewerId) && keptFilesOf(r))
-    || (keptPosts && Boolean(meta(r).kept_post_at) && keptFilesOf(r)));
+    || (keptPosts && Boolean(meta(r).kept_post_at) && keptFilesOf(r) && (isOwn(r, viewerId) || isPublished(r)))
+    || (keptFaded && keptFilesOf(r) && (isOwn(r, viewerId) || isPublished(r))));
   const todayRead = Promise.all([
     authorsFor(rows),
     viewerMarks(viewerId, ids),
@@ -771,6 +801,7 @@ async function serializeMoments(rows, viewerId, { keptEnded = false, keptPosts =
     guess: guesses.get(row.id) || null,
     keptEnded,
     keptPosts,
+    keptFaded,
     keepOffer: offers.has(row.id),
     plan: plans.get(row.id) || null,
     play: plays.get(row.id) || null,
@@ -816,13 +847,19 @@ async function repliedMoments(rows) {
   if (!rooms.length) return new Set();
   const ids = rows.map((row) => row.id);
   const found = new Set();
-  for (const batch of chunks([...new Set(rooms)])) {
-    const { data, error } = await supabaseAdmin.from('ChatMessage').select('user_id, moment_id:metadata->moment->>id')
+  // Five reads at a time: one after another, a person in many chats waited for up to fifty reads in a row.
+  const batches = chunks([...new Set(rooms)]);
+  for (let at = 0; at < batches.length; at += 5) {
+    // eslint-disable-next-line no-await-in-loop
+    const reads = await Promise.all(batches.slice(at, at + 5).map((batch) => supabaseAdmin.from('ChatMessage')
+      .select('user_id, moment_id:metadata->moment->>id')
       .in('room_id', batch).gte('created_at', since).eq('deleted', false)
-      .in('metadata->moment->>id', ids).limit(1000);
-    if (error) throw new Error(`Failed to load replies: ${error.message}`);
-    for (const message of data || []) {
-      if (String(message.user_id) !== authors.get(message.moment_id)) found.add(message.moment_id);
+      .in('metadata->moment->>id', ids).limit(1000)));
+    for (const { data, error } of reads) {
+      if (error) throw new Error(`Failed to load replies: ${error.message}`);
+      for (const message of data || []) {
+        if (String(message.user_id) !== authors.get(message.moment_id)) found.add(message.moment_id);
+      }
     }
   }
   return found;
@@ -854,7 +891,8 @@ async function shownKept(viewerId, { box = null, people = null } = {}) {
   if (!rows.length) return [];
   const [ctx, reported] = await Promise.all([
     viewerContext(viewerId, rows.map((r) => r.user_id), null, rows), reportedIds(viewerId)]);
-  return rows.filter((row) => canSee(row, ctx) && !reported.has(row.id) && listedFor(row, viewerId))
+  return rows.filter((row) => canSee(row, ctx) && !reported.has(row.id) && listedFor(row, viewerId)
+    && (isOwn(row, viewerId) || isPublished(row)))
     .map((row) => ({ row, point: displayedPoint(row) }))
     .filter(({ point }) => !box || (point.latitude != null && point.latitude >= box.south && point.latitude <= box.north
       && point.longitude >= box.west && point.longitude <= box.east));
@@ -1246,15 +1284,18 @@ async function ownMoment(id, viewerId) {
  */
 async function viewersOf(row, writerId = row.user_id, { signals = false } = {}) {
   // `writerId`: the account that wrote it, when that isn't the account it is stored under (a made-up-name Moment).
-  const [views, likes, blocked] = await Promise.all([
+  const [views, blocked] = await Promise.all([
     supabaseAdmin.from('PostView').select('user_id, created_at').eq('post_id', row.id)
       .order('created_at', { ascending: false }).limit(1000),
-    supabaseAdmin.from('PostLike').select('user_id, reaction').eq('post_id', row.id),
     require('../blockService').blockedUserIds(writerId),
   ]);
-  if (views.error || likes.error) throw new Error(`Failed to load viewers: ${(views.error || likes.error).message}`);
+  if (views.error) throw new Error(`Failed to load viewers: ${views.error.message}`);
   const rows = (views.data || []).filter((v) => v.user_id !== writerId && !blocked.has(v.user_id));
   const viewerIds = rows.map((v) => v.user_id);
+  // The reactions of the viewers listed, asked by their ids: read whole with no limit, the database gave back at most
+  // 1,000 of a Moment's reactions in no order, and a listed viewer's reaction could be among those left out.
+  const likes = { data: await readInBatches(viewerIds, (batch) => supabaseAdmin.from('PostLike').select('user_id, reaction')
+    .eq('post_id', row.id).in('user_id', batch), 'reactions') };
   const replied = new Set();
   for (let at = 0; at < viewerIds.length; at += 100) {
     const { data, error } = await supabaseAdmin.from('ChatMessage').select('user_id')
@@ -1513,8 +1554,11 @@ function missingFunction(error) {
  */
 async function updateMoment(row, { moment, ...columns }, expect = {}, { same } = {}) {
   const filters = moment ? mergeFilters(expect) : null;
+  // A write that must find its keys unchanged (`same`) always takes the merged path, whatever the Moment: the plain
+  // write below can't check them, so on a Moment without `kept` the check was quietly dropped and the whole of its
+  // kept values was written back from what this call had read.
   if (filters && Object.keys(columns).every((column) => MERGED_COLUMNS.includes(column))
-    && Date.now() - mergeMissingSince > MERGE_RETRY_MS && await mergedWriteOn(row)) {
+    && Date.now() - mergeMissingSince > MERGE_RETRY_MS && (same || await mergedWriteOn(row))) {
     const { data, error } = await supabaseAdmin.rpc('moment_metadata_update', {
       p_id: row.id, p_moment: moment, p_columns: columns, p_expect: same ? { ...filters, moment_same: same } : filters,
     }).select(MOMENT_SELECT).maybeSingle();
@@ -1524,8 +1568,16 @@ async function updateMoment(row, { moment, ...columns }, expect = {}, { same } =
     mergeMissingSince = Date.now();
     logger.warn('moments.merge_update_missing', { error: error.message });
   }
+  let base = row;
+  if (same) {
+    // No merged write on this database yet: the keys are read again just before the write, and a change since then
+    // refuses it (the caller works its change out again). Not atomic, but never a write over a change already seen.
+    const fresh = await loadMoment(row.id);
+    if (!fresh || !Object.keys(same).every((key) => sameValue(meta(fresh)[key] ?? null, same[key]))) return null;
+    base = fresh;
+  }
   const next = { ...columns };
-  if (moment) next.post_metadata = { ...row.post_metadata, moment: { ...meta(row), ...moment } };
+  if (moment) next.post_metadata = { ...base.post_metadata, moment: { ...meta(base), ...moment } };
   let query = supabaseAdmin.from('Post').update(next).eq('id', row.id).eq('is_story', true);
   for (const [column, value] of Object.entries(expect)) {
     query = value === null ? query.is(column, null) : query.eq(column, value);
@@ -1634,13 +1686,32 @@ async function filesHeld(row) {
 }
 
 /**
+ * Deletes some of a Moment's files now (a sound, a whisper or the motion its author took off), unless a review holds
+ * the Moment's files (it is held, or a report on it is still open): then they stay in its folder, out of every answer,
+ * for the reviewer, and go when the folder does (purgeFiles, once the hold is over). Without this an author who was
+ * reported could delete the very sound or clip the report is about before anyone looked. A hold that can't be read
+ * keeps the files. Answers whether they were deleted.
+ */
+async function removeFilesUnlessHeld(row, bucket, keys) {
+  let held = true;
+  try { held = await filesHeld(row); } catch (error) { logger.warn('moments.hold_unreadable', { momentId: row.id, error: error.message }); }
+  if (held) {
+    logger.info('moments.files_kept_for_review', { momentId: row.id, files: keys.length });
+    return false;
+  }
+  return media.removeKeys(bucket, keys);
+}
+
+/**
  * Deletes the Moment's files unless a review holds them: the ones it recorded and anything else in its folder (an
  * upload that stopped before recording its bytes). Records purged_at. Returns true when they're gone. A text card
  * has none.
  */
 async function purgeFiles(row) {
   const m = meta(row);
-  if (m.purged_at || m.kind === 'text') return true;
+  // A text card has no files of its own; a kept one (posted with the switch on) may hold the files of pins dropped
+  // on it (a voice bubble, a cutout), which go with its folder like any other Moment's.
+  if (m.purged_at || (m.kind === 'text' && !m.kept)) return true;
   if (await filesHeld(row)) return false;
   const bucket = m.media?.bucket;
   const keys = [...new Set([...media.mediaKeys(m.media), ...await media.folderKeys(bucket, media.folderOwner(row), row.id)])];
@@ -1669,11 +1740,11 @@ async function deleteMoment(row) {
 
 module.exports = {
   KINDS, HOURS, MAX_HOURS, LONG_MAX_HOURS, validHours, storedHours, answeredEnd, BACKGROUNDS, AUDIENCES, DAILY_LIMIT, MAX_PARTS, HOUR_MS, MOMENT_SELECT,
-  fail, meta, hasEnded, momentState, isScheduled, shownAt, displayedPoint, viewerContext, canSee, loadAuthors, loadMoment,
+  fail, meta, hasEnded, momentState, isScheduled, isPublished, sealedFor, shownAt, displayedPoint, viewerContext, canSee, loadAuthors, loadMoment,
   serializeMoments, reportedIds, openMoment, openMoments, mapRings, unplacedRings, peopleRings, MAX_PEOPLE, connectionIds, unseenPeople, wentLiveAt, ownMoments, viewersOf,
   EDIT_WINDOW_MS, editableUntil,
   newMomentRow, takenAtShown, shownAltitude, markKept, heightsOn, floatOn, skyOn, reinventedOn, REINVENTED_OFF, reinventedOff, isFloating, HEIGHTS_FLAG, FLOAT_FLAG, SKY_FLAG, REINVENTED_FLAG, checkPostingRules, insertMoment, updateMoment, changeMoment, goLive, hold, holdIfReported, releaseIfReviewed,
-  filesHeld, purgeFiles, deleteMoment,
+  filesHeld, removeFilesUnlessHeld, purgeFiles, deleteMoment,
   authorKey, isOwn, markOwn, authorsFor, ownMoment, listedFor,
   // Pulse, reinvented's list (services/pulse/list.js).
   shownInBox, shownOfPeople, MAX_MAP_SPAN_DEGREES,

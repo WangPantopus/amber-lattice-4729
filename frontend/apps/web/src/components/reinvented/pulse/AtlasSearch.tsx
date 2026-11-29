@@ -20,8 +20,10 @@ interface FieldCard {
   post_id: string;
   dot_id: string;
   collected_at?: string;
-  card: { name: string; scientific?: string | null };
+  card: { name: string | null; scientific?: string | null };
   open: boolean;
+  /** What the card's post is while it opens: a Moment has no post page (its id there answers "not found"). */
+  post_kind?: 'moment' | 'post' | null;
 }
 type Result =
   | { type: 'moment'; id: string; at: string; why: string; moment: ListMoment }
@@ -213,7 +215,7 @@ export default function AtlasSearch({
                       <Link className="as-open" href={`/app/feed/post/${encodeURIComponent(r.post.id)}`}>
                         {body}
                       </Link>
-                    ) : r.card.open ? (
+                    ) : r.card.open && r.card.post_kind !== 'moment' ? (
                       <Link className="as-open" href={`/app/feed/post/${encodeURIComponent(r.card.post_id)}`}>
                         {body}
                       </Link>

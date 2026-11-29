@@ -104,7 +104,9 @@ struct ReinventedWindowsRow: View {
                     // A 16 pt gutter, scrolling from it (PHASE-6 A3).
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: Spacing.s2) {
-                            ForEach(windows) { window in
+                            // By its place in the row (I-M3): a window is told apart only by its circle and its
+                            // label, and two people in one circle may both call theirs "Home".
+                            ForEach(Array(windows.enumerated()), id: \.offset) { _, window in
                                 ReinventedWindowTile(window: window)
                             }
                         }

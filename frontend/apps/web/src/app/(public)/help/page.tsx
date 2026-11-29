@@ -35,6 +35,8 @@ const HOME = linkCards(
     { href: '/tax-check', label: 'Property tax check' },
     { href: '/guides/how-to-prove-where-you-live', label: 'Prove where you live' },
     { href: '/guides/how-to-read-a-property-record', label: 'Read a property record' },
+    { href: '/guides/how-to-check-your-homestead-exemption', label: 'Homestead exemption by state' },
+    { href: '/guides/how-to-remove-your-address-from-data-brokers', label: 'Remove address from data brokers' },
     { href: '/cards', label: 'Christmas cards' },
     { href: '/guides/how-to-send-a-christmas-card-online', label: 'Send a Christmas card online' },
     { href: '/guides', label: 'All guides' },

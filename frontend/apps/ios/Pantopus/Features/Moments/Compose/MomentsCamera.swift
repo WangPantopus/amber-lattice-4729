@@ -93,10 +93,17 @@ final class MomentsCameraController: NSObject, @unchecked Sendable {
     func takePhoto(flash: Bool) async -> UIImage? {
         await withCheckedContinuation { continuation in
             queue.async { [self] in
+                // Only a running camera with a live connection takes a photo: asked while it is interrupted (a call, the
+                // app going back, another app's camera) the system raises an exception that ends the app. A photo
+                // already being taken is answered first, so its caller is never left waiting.
+                photoContinuation?.resume(returning: nil)
+                photoContinuation = nil
+                guard session.isRunning, let connection = photoOutput.connection(with: .video), connection.isActive,
+                      connection.isEnabled else { return continuation.resume(returning: nil) }
                 photoContinuation = continuation
                 let settings = AVCapturePhotoSettings()
                 if flash, photoOutput.supportedFlashModes.contains(.on) { settings.flashMode = .on }
-                upright(photoOutput.connection(with: .video))
+                upright(connection)
                 photoOutput.capturePhoto(with: settings, delegate: self)
             }
         }
@@ -105,9 +112,15 @@ final class MomentsCameraController: NSObject, @unchecked Sendable {
     func startVideo(flash: Bool) {
         queue.async { [self] in
             guard !movieOutput.isRecording else { return }
+            // As for a photo: recording is only started on a running camera with a live connection.
+            guard session.isRunning, let connection = movieOutput.connection(with: .video), connection.isActive,
+                  connection.isEnabled else { return }
             stopRequested = false
+            // The longest a video may be now (I-M12): set once when the camera was made, it kept the length known then,
+            // before the server's limits had been read.
+            movieOutput.maxRecordedDuration = CMTime(seconds: MomentsMediaExport.maxVideoSeconds, preferredTimescale: 600)
             torch(flash)
-            upright(movieOutput.connection(with: .video))
+            upright(connection)
             let url = MomentsDraftFiles.newFile(MomentsDraftFiles.cameraPrefix)
             // Nothing removes or sweeps it while it is being written.
             MomentsDraftFiles.beginWriting(url)
@@ -144,6 +157,15 @@ extension MomentsCameraController: AVCapturePhotoCaptureDelegate, AVCaptureFileO
         let image = photo.fileDataRepresentation().flatMap(UIImage.init(data:))
         queue.async { [self] in
             photoContinuation?.resume(returning: image)
+            photoContinuation = nil
+        }
+    }
+
+    /// The capture is over, with or without a photo: one that failed before a photo was made never calls the method
+    /// above, and its caller would wait for good. (After a photo was handed over there is nobody left to answer.)
+    func photoOutput(_: AVCapturePhotoOutput, didFinishCaptureFor _: AVCaptureResolvedPhotoSettings, error _: (any Error)?) {
+        queue.async { [self] in
+            photoContinuation?.resume(returning: nil)
             photoContinuation = nil
         }
     }

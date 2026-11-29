@@ -14,6 +14,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { Post } from '@pantopus/api';
 import { get } from '@pantopus/api/client';
 import { usePulseReinvented } from '../usePulseReinvented';
+import { useServerBehind } from '../serverBehind';
 import { studioCoverMark, studioPostPicture } from './StudioPostPicture';
 
 interface Layers {
@@ -31,7 +32,9 @@ function isPhoto(post: Post | null | undefined, index: number) {
 /** What was placed on the post, read only while the server says the switch is on and the post could carry it. */
 function useLayers(post: Post | null | undefined, could: boolean) {
   // The switch is read only for a post that could have layers (LEAD-3 09:44).
-  const on = usePulseReinvented(could).data?.enabled === true;
+  // And not while the server is older than this website: the layers' route isn't there.
+  const behind = useServerBehind();
+  const on = usePulseReinvented(could).data?.enabled === true && !behind;
   const layers = useQuery({
     queryKey: ['reinvented', 'post-layers', post?.id ?? null],
     enabled: on && could,

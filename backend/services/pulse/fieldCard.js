@@ -19,13 +19,16 @@ const aiSetting = require('./aiSetting');
 
 const MODEL = resolveModel(process.env.ANTHROPIC_FIELD_CARD_MODEL, DRAFT_MODEL);
 const ENDPOINT = 'field_card';
-const PROMPT_VERSION = 'field_card_v1';
+const PROMPT_VERSION = 'field_card_v2';
 const TIMEOUT_MS = 25 * 1000;
 // The outline is widened by this share of its size on each side, so the model sees the thing and a little around it.
 const MARGIN = 0.15;
 const MAX_EDGE = 1024;
+const MAX_PHOTO_PIXELS = 100 * 1000 * 1000;
 const CAUTION = 'Never eat a wild plant or mushroom on a guess.';
-const EATABLE_KINDS = ['plant', 'berry', 'seed', 'mushroom', 'fungus'];
+// Every plant and fungus kind the model may answer, trees and flowers included: foxglove, oleander, monkshood and lily
+// of the valley are 'flower', yew and cherry laurel are 'tree'. A new botanical kind in SCHEMA belongs here too.
+const EATABLE_KINDS = ['plant', 'berry', 'seed', 'mushroom', 'fungus', 'tree', 'flower'];
 // The sources a card may link to: field guides, government and university pages. Anything else is left out.
 const SOURCE_HOSTS = [
   'plants.usda.gov', 'usda.gov', 'fs.usda.gov', 'inaturalist.org', 'www.inaturalist.org', 'en.wikipedia.org',
@@ -37,8 +40,9 @@ const SOURCE_SUFFIXES = ['.edu', '.gov'];
 // A source is asked once before a card is kept; a page that doesn't answer in time is replaced by a search on a guide.
 const SOURCE_CHECK_MS = 3000;
 const LIVING_KINDS = ['plant', 'berry', 'seed', 'mushroom', 'fungus', 'tree', 'flower', 'bird', 'animal', 'insect'];
-// Words that speak of eating, taste, safety or touching: never on a card for something one might eat (CONTRACT 7d).
-const EATING_WORDS = /\b(eat|eats|eating|eaten|edible|inedible|taste|tastes|tasty|flavou?r|cook|cooked|cooking|forag\w*|safe|safely|safety|harmless|poison\w*|toxic|toxin\w*|deadly|touch|touching|handle|handling|consum\w*|medicinal|delicious)\b/i;
+// Words that speak of eating, drinking, taste, safety, touching or using it as a remedy: never on a card for something
+// one might eat (CONTRACT 7d).
+const EATING_WORDS = /\b(eat|eats|eating|eaten|edible|inedible|taste|tastes|tasty|flavou?r\w*|cook|cooks|cooked|cooking|culinary|forag\w*|safe|safely|safety|harmless|poison\w*|toxic|toxin\w*|deadly|touch|touching|handle|handling|consum\w*|ingest\w*|swallow\w*|chew\w*|drink\w*|brew\w*|tea|teas|tincture\w*|infusion\w*|medicin\w*|medical|herbal\w*|remed\w*|cure|cures|cured|curing|heal|heals|healing|treat|treats|treating|treatment\w*|dose\w*|delicious)\b/i;
 // Field cards' own daily numbers (LEAD-3, 04:06): apart from the draft caps, so a busy day of cards never stops
 // "Write it with AI". Env with defaults in code.
 function positiveInt(value, fallback) {
@@ -71,7 +75,7 @@ Answer with:
 - why: one short sentence of what in the picture points to it ("Flat needles all around the twig and cones with three-pointed bracts."). If you can't name it, say briefly why.
 - source_title and source_url: one page a reader can open to learn more about exactly that thing: a field guide, a government or university page (USDA Plants, iNaturalist, Wikipedia, Audubon or Cornell's All About Birds, a park or wildlife agency, a university extension page). Only a page you are sure exists; otherwise null for both. Never invent a link.
 
-Never say or suggest that a plant, berry, seed or mushroom is safe to eat or to touch. Never describe people, faces, license plates, house numbers or anything that could identify a person or a home; if the thing is a person, answer name null. Write plain words for anyone.`;
+Never say or suggest that a plant, tree, flower, berry, seed or mushroom is safe to eat, to drink or to touch, and never say that one is used as food, as a tea, as medicine or as a remedy for anything. Never describe people, faces, license plates, house numbers or anything that could identify a person or a home; if the thing is a person, answer name null. Write plain words for anyone.`;
 
 function fail(status, code, message) {
   return Object.assign(new Error(message), { status, code });
@@ -115,6 +119,8 @@ async function openingSource(source, { name, scientific, kind }) {
     try {
       for (let hop = 0; hop < 4 && url; hop += 1) {
         const answer = await fetch(url, { method: 'GET', redirect: 'manual', signal: deadline, headers: { 'user-agent': 'Pantopus field card check' } });
+        // Only the status is wanted: the page itself is let go, so its connection isn't held open unread.
+        await answer.body?.cancel().catch(() => {});
         if (answer.ok) return { ...source, url };
         const next = answer.status >= 300 && answer.status < 400 ? answer.headers.get('location') : null;
         url = next ? safeSource(source.title, new URL(next, url).toString())?.url || null : null;
@@ -150,7 +156,8 @@ function safeSource(title, url) {
   try { parsed = new URL(url); } catch { return null; }
   const host = parsed.hostname.toLowerCase();
   const known = SOURCE_HOSTS.includes(host) || SOURCE_SUFFIXES.some((suffix) => host.endsWith(suffix));
-  if (parsed.protocol !== 'https:' || !known) return null;
+  // The plain address of a known site only: no other port, no name and password in it.
+  if (parsed.protocol !== 'https:' || !known || parsed.port || parsed.username || parsed.password) return null;
   return { title: String(title || host).slice(0, 120), url: parsed.toString().slice(0, 500) };
 }
 
@@ -168,11 +175,10 @@ async function photoBytes(target) {
   // What the author placed on a post sits on its first picture (the one picture of a Studio post, the cover of a post
   // with several), so a thing is read from that one, and only when it is a photo.
   const urls = row?.media_urls || [];
-  const index = 0;
-  if (!urls.length || !['image', 'live_photo', undefined, null].includes((row.media_types || [])[0])) return null;
-  if (!s3.isPublicStorageUrl(urls[index])) return null;
-  const base = new URL(s3.getPublicUrl(''));
-  const key = decodeURIComponent(new URL(urls[index]).pathname.slice(base.pathname.length));
+  const firstIsPhoto = urls.length > 0 && ['image', 'live_photo', undefined, null].includes((row.media_types || [])[0]);
+  // Only a public file: never one from a private folder of the same bucket, whatever URL the post was saved with.
+  const key = firstIsPhoto ? s3.publicFileKey(urls[0]) : null;
+  if (!key) return null;
   const { body } = await s3.getObjectStream(key);
   if (typeof body?.transformToByteArray === 'function') return Buffer.from(await body.transformToByteArray());
   const chunks = [];
@@ -182,7 +188,8 @@ async function photoBytes(target) {
 
 /** The photo cut to the dot's outline (widened by MARGIN), as a JPEG the model reads. */
 async function cutTo(bytes, box) {
-  const image = sharp(bytes).rotate();
+  // A file that claims more pixels than any phone photo isn't decoded (a small file can claim an enormous picture).
+  const image = sharp(bytes, { limitInputPixels: MAX_PHOTO_PIXELS }).rotate();
   const { width, height } = await image.metadata().then(async (meta) => {
     // rotate() swaps the sides for a photo taken on its side.
     const turned = (meta.orientation || 1) >= 5;
@@ -192,12 +199,13 @@ async function cutTo(bytes, box) {
   const y0 = Math.max(0, box.y - box.h * MARGIN);
   const x1 = Math.min(1, box.x + box.w * (1 + MARGIN));
   const y1 = Math.min(1, box.y + box.h * (1 + MARGIN));
-  const left = Math.floor(x0 * width);
-  const top = Math.floor(y0 * height);
+  // Held inside the picture: a box that starts on its last edge still cuts one pixel there, never past it.
+  const left = Math.min(Math.max(0, width - 1), Math.floor(x0 * width));
+  const top = Math.min(Math.max(0, height - 1), Math.floor(y0 * height));
   const cut = {
     left, top, width: Math.max(1, Math.min(width - left, Math.round((x1 - x0) * width))), height: Math.max(1, Math.min(height - top, Math.round((y1 - y0) * height))),
   };
-  return sharp(await image.toBuffer()).extract(cut)
+  return sharp(await image.toBuffer(), { limitInputPixels: MAX_PHOTO_PIXELS }).extract(cut)
     .resize({ width: MAX_EDGE, height: MAX_EDGE, fit: 'inside', withoutEnlargement: true })
     .jpeg({ quality: 85 }).toBuffer();
 }
@@ -272,12 +280,20 @@ async function makeCard(target, dot, viewerId) {
 }
 
 /**
- * Whether the post's author has Pantopus AI on. A made-up name's post says nothing of who wrote it here: its things were
- * checked against the author's switch when it was posted (play.parseDots), so it counts as on.
+ * Whether the post's author has Pantopus AI on. A made-up name's post is stored under Pantopus's own account, so its
+ * writer is looked up from the made-up names' owner record, here on the server only: the answer a reader gets
+ * ("the author keeps Pantopus AI off") says nothing of who that is. Its things were checked against the writer's
+ * switch when it was posted, but a writer who turned Pantopus AI off since is asked again here, like anyone else: no
+ * photo of theirs goes to the model. A writer that can't be found counts as on, as before.
  */
 async function authorAiOn(target) {
   const row = target.moment || target.row;
-  if (!row || row.identity_context_type === 'pen_name' || !row.user_id) return true;
+  if (!row || !row.user_id) return true;
+  if (row.identity_context_type === 'pen_name') {
+    // eslint-disable-next-line global-require
+    const writer = await require('../penName').owner.ownerOf('post', row.id);
+    return writer ? aiSetting.aiOnOrThrow(writer) : true;
+  }
   return aiSetting.aiOnOrThrow(row.user_id);
 }
 
@@ -322,11 +338,13 @@ async function cardFor(id, dotId, viewerId) {
   const [readerOn, authorOn] = await Promise.all([aiSetting.aiOnOrThrow(viewerId), authorAiOn(target)]);
   if (!readerOn) throw aiSetting.offError();
   if (!authorOn) throw fail(403, 'FIELD_CARD_OFF', 'The author keeps Pantopus AI off for their photos.');
+  // The reader's own daily number, read for the reader before they join a card someone else's tap is already making:
+  // read inside that shared work, one person at their limit answered "try again tomorrow" to everyone waiting on it.
+  const blocked = await cardBudget(viewerId);
+  if (blocked) throw fail(blocked.status, blocked.code, blocked.message);
   const key = `${id}:${dotId}`;
   if (!inFlight.has(key)) {
     const making = (async () => {
-      const blocked = await cardBudget(viewerId);
-      if (blocked) throw fail(blocked.status, blocked.code, blocked.message);
       const card = await makeCard(target, dot, viewerId);
       // Kept with the post; a card another tap kept meanwhile (on another server) stays.
       await play.keepWith(target, (kept) => ({ cards: { [dotId]: card, ...(kept.cards || {}) } }));
@@ -404,7 +422,7 @@ async function fieldGuide(viewerId, cursor) {
   const stepDeck = require('./deck');
   const rows = page.filter((row) => !row.value?.deck);
   const [open, decks] = await Promise.all([
-    Promise.all(rows.map((row) => play.reach(row.post_id, viewerId).then(() => true, () => false))),
+    Promise.all(rows.map((row) => play.reach(row.post_id, viewerId).then((target) => (target.moment ? 'moment' : 'post'), () => null))),
     stepDeck.savedDecks(page.filter((row) => row.value?.deck), viewerId),
   ]);
   return {
@@ -417,7 +435,9 @@ async function fieldGuide(viewerId, cursor) {
         name: row.value?.name || null, scientific: row.value?.scientific || null, why: row.value?.why || null,
         source: row.value?.source || null, caution: row.value?.caution || null, likely: true,
       },
-      open: open[index],
+      open: Boolean(open[index]),
+      // What the post is while it opens: a Moment opens in the Moment viewer, a post on its own page.
+      post_kind: open[index],
     })),
     next_cursor: (data || []).length > GUIDE_PAGE ? String(offset + GUIDE_PAGE) : null,
   };

@@ -129,7 +129,10 @@ final class MomentsFrontBackCamera: NSObject, @unchecked Sendable {
     private func take(_ position: AVCaptureDevice.Position) async -> UIImage? {
         await withCheckedContinuation { continuation in
             queue.async { [self] in
-                guard let output = outputs[position] else { return continuation.resume(returning: nil) }
+                // Only running cameras with a live connection take a photo (asked otherwise, the system raises an
+                // exception that ends the app).
+                guard session.isRunning, let output = outputs[position], let connection = output.connection(with: .video),
+                      connection.isActive, connection.isEnabled else { return continuation.resume(returning: nil) }
                 let shot = Shot()
                 shot.done = { [weak self, weak shot] image in
                     continuation.resume(returning: image)
@@ -177,12 +180,26 @@ final class MomentsFrontBackCamera: NSObject, @unchecked Sendable {
         }
     }
 
-    private final class Shot: NSObject, AVCapturePhotoCaptureDelegate {
+    private final class Shot: NSObject, AVCapturePhotoCaptureDelegate, @unchecked Sendable {
         var done: ((UIImage?) -> Void)?
+        private let lock = NSLock()
+
+        /// Answers once: with the photo, or with none when the capture ended without one.
+        private func finish(_ image: UIImage?) {
+            lock.lock()
+            let answer = done
+            done = nil
+            lock.unlock()
+            answer?(image)
+        }
 
         func photoOutput(_: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error _: (any Error)?) {
-            done?(photo.fileDataRepresentation().flatMap(UIImage.init(data:)))
-            done = nil
+            finish(photo.fileDataRepresentation().flatMap(UIImage.init(data:)))
+        }
+
+        /// A capture that failed before a photo was made calls only this: without it the shot was waited for for good.
+        func photoOutput(_: AVCapturePhotoOutput, didFinishCaptureFor _: AVCaptureResolvedPhotoSettings, error _: (any Error)?) {
+            finish(nil)
         }
     }
 }
@@ -227,6 +244,14 @@ struct MomentsStudioFrontBackEntry: View {
                     open = false
                     if let image { model.tookPhoto(image) } else { Task { await model.camera.start() } }
                 }
+            }
+            // This button, and the mode with it, went away while the mode was open (the switch was turned off): the
+            // mode never answered, so today's camera, stopped to make room for it, starts again here. Left stopped, the
+            // camera screen stayed black.
+            .onDisappear {
+                guard open else { return }
+                open = false
+                if model.wantsCamera { Task { await model.camera.start() } }
             }
         }
     }

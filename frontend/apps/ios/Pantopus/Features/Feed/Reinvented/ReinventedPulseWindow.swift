@@ -127,9 +127,14 @@ struct ReinventedPulseWindowArea: Equatable {
     func offFold(_ origin: CGPoint, wanted: CGFloat) -> CGPoint {
         var point = origin
         if let fold = verticalFold, point.x < fold.maxX, point.x + width > fold.minX {
-            point.x = point.x + width / 2 < fold.midX
-                ? max(fold.minX - Self.margin - width, Self.margin)
-                : fold.maxX + Self.margin
+            let left = max(fold.minX - Self.margin - width, Self.margin)
+            let right = fold.maxX + Self.margin
+            // The nearer screen, unless the window doesn't fit on it and does on the other (I-M2): put to the right of
+            // the hinge with no room there, it ran off the edge of the screen.
+            let fitsLeft = fold.minX - Self.margin - width >= Self.margin
+            let fitsRight = right + width <= size.width - Self.margin
+            let nearerLeft = point.x + width / 2 < fold.midX
+            point.x = (nearerLeft && (fitsLeft || !fitsRight)) || (!nearerLeft && !fitsRight && fitsLeft) ? left : right
         }
         if let fold = acrossFold, point.y < fold.maxY, point.y + height(wanted: wanted, at: point.y) > fold.minY,
            point.y + Self.shortest / 2 >= fold.midY {
@@ -164,6 +169,7 @@ struct ReinventedPulseWindowArea: Equatable {
 
     /// The part of the map's `region` that shows beside the window (`openPart`), for the list to follow.
     static func shown(_ region: MKCoordinateRegion, screen: CGSize, besides window: CGRect?) -> MKCoordinateRegion {
+        guard screen.width > 0, screen.height > 0 else { return region }
         let open = openPart(of: screen, besides: window)
         let lonSpan = region.span.longitudeDelta, latSpan = region.span.latitudeDelta
         let west = region.center.longitude - lonSpan / 2, north = region.center.latitude + latSpan / 2

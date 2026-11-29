@@ -21,7 +21,7 @@ import SwiftUI
 
 /// The post a grid of pictures belongs to, set while the switch is on by the new Pulse's list and today's post screen:
 /// the grid marks its first tile when something is placed on that photo, and its viewer draws it there.
-struct PostMediaCover: Sendable, Hashable {
+struct PostMediaCover: Hashable {
     let postId: String
     let authorId: String
     /// The list already knows something is placed (its item says so); false: the grid asks.
@@ -59,7 +59,7 @@ struct ReinventedPostCoverMark: View {
 
 /// Whether a list post carries anything placed in the Studio (its `stamps`, `play` or `dots`, sent only while the
 /// switch is on). Read from the list item's own `post`, beside today's `FeedPostDTO`.
-struct ReinventedPostPlacedDTO: Decodable, Sendable, Hashable {
+struct ReinventedPostPlacedDTO: Decodable, Hashable {
     let any: Bool
 
     private enum Keys: String, CodingKey {

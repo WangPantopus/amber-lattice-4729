@@ -31,14 +31,22 @@ struct MomentsStudioMotionClip: Equatable {
         let resources = PHAssetResource.assetResources(for: asset)
         guard let resource = resources.first(where: { $0.type == .pairedVideo })
             ?? resources.first(where: { $0.type == .fullSizePairedVideo }) else { return nil }
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("motion-\(UUID().uuidString).mov")
+        let raw = FileManager.default.temporaryDirectory.appendingPathComponent("motion-raw-\(UUID().uuidString).mov")
         let options = PHAssetResourceRequestOptions()
         options.isNetworkAccessAllowed = true
         do {
-            try await PHAssetResourceManager.default().writeData(for: resource, toFile: file, options: options)
+            try await PHAssetResourceManager.default().writeData(for: resource, toFile: raw, options: options)
         } catch {
+            // What was written before it failed doesn't stay behind.
+            try? FileManager.default.removeItem(at: raw)
             return nil
         }
+        // The clip as the camera wrote it says where it was taken and on which iPhone. It never leaves the phone that
+        // way: a copy without those is made here, and without one there is no motion (the Moment stays a still). The
+        // server removes them too, but only after the bytes have travelled.
+        let file = await withoutMetadata(raw)
+        try? FileManager.default.removeItem(at: raw)
+        guard let file else { return nil }
         let size = ((try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? Int) ?? 0
         let seconds = await (try? AVURLAsset(url: file).load(.duration).seconds) ?? 0
         guard size > 0, size <= largestBytes, seconds > 0, seconds <= longestSeconds + 0.05 else {
@@ -46,6 +54,25 @@ struct MomentsStudioMotionClip: Equatable {
             return nil
         }
         return MomentsStudioMotionClip(asset: asset.localIdentifier, file: file, seconds: seconds)
+    }
+
+    /// The clip in a new file with nothing of where or on what it was taken (its pictures and sound as they are);
+    /// nil when it couldn't be made.
+    private static func withoutMetadata(_ source: URL) async -> URL? {
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent("motion-\(UUID().uuidString).mov")
+        guard let exporter = AVAssetExportSession(asset: AVURLAsset(url: source), presetName: AVAssetExportPresetPassthrough)
+        else { return nil }
+        exporter.outputURL = output
+        exporter.outputFileType = .mov
+        // Both: the filter drops what the source carries (its place, the device), the empty list adds nothing back.
+        exporter.metadataItemFilter = .forSharing()
+        exporter.metadata = []
+        await exporter.export()
+        guard exporter.status == .completed else {
+            try? FileManager.default.removeItem(at: output)
+            return nil
+        }
+        return output
     }
 
     /// One or two JPEG frames from the clip, for the server's picture check: its first and its middle.

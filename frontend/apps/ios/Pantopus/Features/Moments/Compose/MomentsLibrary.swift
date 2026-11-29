@@ -53,10 +53,12 @@ enum MomentsLibraryLoader {
         options.resizeMode = .fast
         options.isNetworkAccessAllowed = true
         return await withCheckedContinuation { continuation in
+            let once = MomentsOnce(continuation)
             PHImageManager.default().requestImage(
                 for: asset, targetSize: CGSize(width: side, height: side), contentMode: .aspectFill, options: options
-            ) { image, _ in
-                continuation.resume(returning: image)
+            ) { image, info in
+                guard MomentsOnce<UIImage?>.isFinal(info) else { return }
+                once.resume(image)
             }
         }
     }
@@ -67,8 +69,9 @@ enum MomentsLibraryLoader {
         options.isNetworkAccessAllowed = true
         options.version = .current
         let data: Data? = await withCheckedContinuation { continuation in
+            let once = MomentsOnce(continuation)
             PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { data, _, _, _ in
-                continuation.resume(returning: data)
+                once.resume(data)
             }
         }
         return data.flatMap(UIImage.init(data:))
@@ -88,8 +91,9 @@ enum MomentsLibraryLoader {
         options.deliveryMode = .highQualityFormat
         let target = MomentsDraftFiles.newFile(MomentsDraftFiles.libraryPrefix)
         let session: AVAssetExportSession? = await withCheckedContinuation { continuation in
+            let once = MomentsOnce(continuation)
             PHImageManager.default().requestExportSession(forVideo: asset, options: options, exportPreset: preset) { session, _ in
-                continuation.resume(returning: session)
+                once.resume(session)
             }
         }
         guard let session, session.supportedFileTypes.contains(.mov) else { return nil }
@@ -120,7 +124,7 @@ struct MomentsLibraryScreen: View {
     @State private var selecting = false
     @State private var picked: [PHAsset] = []
     /// "1 Post (stays)" was tapped: the picked ones are being read for the composer.
-    @State private var readingForPost = false
+    @State private var readingPost = false
     @Environment(\.momentsDuoScreen) private var duo
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 3)
 
@@ -140,12 +144,7 @@ struct MomentsLibraryScreen: View {
             }
             if selecting, model.offersPost, (2...9).contains(picked.count) {
                 // Moment | Post (the new Pulse's +): several picked together are one Post that stays, or that many Moments.
-                ReinventedPickedChoice(
-                    count: picked.count,
-                    busy: readingForPost || opening != nil,
-                    onPost: postPicked,
-                    onMoments: usePicked
-                )
+                ReinventedPickedChoice(count: picked.count, busy: readingPost || opening != nil, onPost: postPicked, onMoments: usePicked)
             } else if selecting, !picked.isEmpty {
                 nextButton
             } else {
@@ -262,18 +261,11 @@ struct MomentsLibraryScreen: View {
 
     /// "1 Post (stays)": the picked ones open the Pulse composer as one post's photos and videos.
     private func postPicked() {
-        guard !readingForPost, opening == nil else { return }
-        readingForPost = true
-        let assets = picked
+        guard !readingPost, opening == nil else { return }
+        readingPost = true
         Task {
-            var draft = ReinventedPostDraft()
-            draft.photos = await ReinventedPostDraft.photos(of: assets)
-            readingForPost = false
-            guard !draft.photos.isEmpty else {
-                model.error = "Couldn't open those. Try again."
-                return
-            }
-            ReinventedCreateSwitch.shared.openPost(draft)
+            await ReinventedCreateSwitch.shared.openPost(picked: picked, from: model)
+            readingPost = false
         }
     }
 
@@ -475,5 +467,32 @@ private struct MomentsLibraryCell: View {
     private func label(tooLong: Bool) -> String {
         guard asset.mediaType == .video else { return "Photo" }
         return tooLong ? "Video, \(duration), too long to post" : "Video, \(duration)"
+    }
+}
+
+/// Answers a continuation once, whatever Photos does. `PHImageManager` may call its handler more than once for one
+/// request (a small picture first and the full one after, or again when a download from iCloud ends or is cancelled),
+/// and a continuation resumed twice ends the app on the spot.
+final class MomentsOnce<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Value, Never>?
+
+    init(_ continuation: CheckedContinuation<Value, Never>) {
+        self.continuation = continuation
+    }
+
+    func resume(_ value: Value) {
+        lock.lock()
+        let held = continuation
+        continuation = nil
+        lock.unlock()
+        held?.resume(returning: value)
+    }
+
+    /// Whether this call is the request's last word: not the small picture Photos hands over first while the full one
+    /// is still coming. A failed or cancelled request is final too.
+    static func isFinal(_ info: [AnyHashable: Any]?) -> Bool {
+        guard let info, (info[PHImageResultIsDegradedKey] as? Bool) == true else { return true }
+        return info[PHImageErrorKey] != nil || (info[PHImageCancelledKey] as? Bool) == true
     }
 }

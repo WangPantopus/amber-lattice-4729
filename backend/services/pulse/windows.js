@@ -60,7 +60,9 @@ async function sharedToday(readerId, userIds, now = Date.now()) {
     await store.markOwn(rows, readerId);
     const [ctx, reported] = await Promise.all([store.viewerContext(readerId, rows.map((r) => r.user_id), null, rows), store.reportedIds(readerId)]);
     for (const row of rows) {
-      if (store.isOwn(row, readerId) || (store.canSee(row, ctx) && store.listedFor(row, readerId) && !reported.has(row.id))) lit.add(String(row.user_id));
+      // A window is lit by what the reader could open: never a Moment still being checked or waiting for its time.
+      if (store.isPublished(row, now) && (store.isOwn(row, readerId)
+        || (store.canSee(row, ctx) && store.listedFor(row, readerId) && !reported.has(row.id)))) lit.add(String(row.user_id));
     }
   }
   const unlit = (posts.data || []).filter((post) => !lit.has(String(post.user_id)));

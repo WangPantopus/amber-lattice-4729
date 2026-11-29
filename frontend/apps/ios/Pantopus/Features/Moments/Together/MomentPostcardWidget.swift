@@ -76,9 +76,17 @@ enum PostcardWidgetStore {
             try? await Task.sleep(for: .seconds(early))
             guard PulseReinventedFlags.shared.isOn, MomentsComposerModel.account == account else { return }
         }
-        guard await isPlaced() else { return }
+        await readNewest(for: account)
+    }
+
+    /// Reads the newest postcard for `account` and writes it to the widget, if a widget is placed.
+    private static func readNewest(for account: String) async {
+        // Still this account after each wait below: a read begun for one account never writes the next one's widget.
+        let stillTheirs = { PulseReinventedFlags.shared.isOn && MomentsComposerModel.account == account }
+        guard await isPlaced(), stillTheirs() else { return }
         lastRead = Date()
-        guard let page: PostcardListPage = try? await APIClient.shared.request(MailboxEndpoints.list(limit: 30)) else { return }
+        guard let page: PostcardListPage = try? await APIClient.shared.request(MailboxEndpoints.list(limit: 30)),
+              stillTheirs() else { return }
         guard let newest = page.mail.first(where: { $0.subject?.hasPrefix(subjectStart) == true }) else {
             write(nil)
             return
@@ -87,6 +95,11 @@ enum PostcardWidgetStore {
         if let current = stored(), current.mailId == newest.id, current.locked == locked { return }
         // Behind the app's own lock, nothing of the letter leaves the Mail tab: no name and no picture.
         let picture = locked ? false : await picture(of: newest.id)
+        guard stillTheirs() else {
+            // The picture just fetched was the last account's.
+            if let pictureURL { try? FileManager.default.removeItem(at: pictureURL) }
+            return
+        }
         let from = locked ? "" : String(newest.subject?.dropFirst(subjectStart.count) ?? "")
         write(PostcardWidgetSnapshot(
             mailId: newest.id,
@@ -101,11 +114,12 @@ enum PostcardWidgetStore {
     /// The switch went off, the person signed out or another account signed in: the widget leaves the gallery (or
     /// draws a plain "Open Pantopus" where it was placed) and keeps nothing of theirs.
     static func clear() {
+        // The picture always goes, whatever the keys say: it is a person's private photo, in a folder the widget reads.
+        if let pictureURL { try? FileManager.default.removeItem(at: pictureURL) }
+        lastRead = nil
         guard let defaults, defaults.object(forKey: onKey) != nil || defaults.data(forKey: snapshotKey) != nil else { return }
         defaults.removeObject(forKey: onKey)
         defaults.removeObject(forKey: snapshotKey)
-        if let pictureURL { try? FileManager.default.removeItem(at: pictureURL) }
-        lastRead = nil
         WidgetCenter.shared.reloadTimelines(ofKind: kind)
     }
 
@@ -149,15 +163,17 @@ enum PostcardWidgetStore {
                   MailboxEndpoints.enclosureLink(mailId: mailId, enclosureId: enclosure.id)
               ),
               let url = URL(string: link.url),
-              let fetched = try? await URLSession.shared.data(from: url),
-              let image = UIImage(data: fetched.0),
-              let small = smaller(image).jpegData(compressionQuality: 0.8)
+              let fetched = try? await URLSession.shared.data(from: url)
         else { return false }
-        return (try? small.write(to: pictureURL, options: .atomic)) != nil
+        // Made smaller and written off the main thread (I-H9): a full-size photo was decoded, redrawn and saved on it.
+        return await Task.detached(priority: .utility) {
+            guard let image = UIImage(data: fetched.0), let small = smaller(image).jpegData(compressionQuality: 0.8) else { return false }
+            return (try? small.write(to: pictureURL, options: .atomic)) != nil
+        }.value
     }
 
     /// A widget draws in little memory: at most 700 points on the longest side.
-    private static func smaller(_ image: UIImage) -> UIImage {
+    private nonisolated static func smaller(_ image: UIImage) -> UIImage {
         let side = max(image.size.width, image.size.height)
         guard side > 700 else { return image }
         let scale = 700 / side

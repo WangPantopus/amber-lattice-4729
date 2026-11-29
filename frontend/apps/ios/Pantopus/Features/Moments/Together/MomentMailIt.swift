@@ -79,7 +79,7 @@ enum MomentMailIt {
             let prompt = MomentMailItPrompt.shared
             prompt.shown = false
             prompt.moment = moment
-            // Only the new Pulse presents the form: if it isn't on screen, the Moment must not surface later.
+            // The app's root presents the form: if it couldn't (another sheet is up), the Moment must not surface later.
             try? await Task.sleep(for: .seconds(3))
             if !prompt.shown, prompt.moment?.id == moment.id { prompt.moment = nil }
         }
@@ -113,7 +113,8 @@ struct MomentMailItHost: ViewModifier {
 
     func body(content: Content) -> some View {
         content.sheet(item: $prompt.moment) { moment in
-            MomentMailItForm(moment: moment) { prompt.moment = nil }
+            // Closes its own form only: "Mailed" closes it a moment later, and by then another Moment's form may be open.
+            MomentMailItForm(moment: moment) { if prompt.moment?.id == moment.id { prompt.moment = nil } }
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }

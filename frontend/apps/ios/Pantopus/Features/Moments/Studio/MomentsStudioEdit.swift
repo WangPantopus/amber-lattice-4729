@@ -70,9 +70,11 @@ final class MomentsStudioEditModel {
         captionChanged || stampsChanged || audience != moment.audience
     }
 
-    /// A Moment with no location goes only to connections; one at a place may go to either.
+    /// A Moment with no location goes only to connections; one at a place may go to either. Under a made-up name it
+    /// goes to people nearby only (I-M13): Friends was offered, and the save was then refused.
     var audiences: [MomentAudience] {
-        moment.noLocation ? [.connections] : [.nearby, .connections]
+        if moment.noLocation { return [.connections] }
+        return moment.author.madeUpName ? [.nearby] : [.nearby, .connections]
     }
 
     /// The stamps an edit may place, in the tray's order.
@@ -334,7 +336,13 @@ struct MomentsStudioEdit: View {
             .focused($writing)
             .shadow(color: .black.opacity(0.6), radius: 3, x: 0, y: 1)
             .onChange(of: model.caption) { _, text in
-                if text.count > 100 { model.caption = String(text.prefix(100)) }
+                // A caption is one paragraph, as in the Studio (I-M13): Return closes the keyboard, no new line.
+                if text.contains("\n") {
+                    model.caption = text.replacingOccurrences(of: "\n", with: "")
+                    writing = false
+                } else if text.count > 100 {
+                    model.caption = String(text.prefix(100))
+                }
             }
             .accessibilityLabel("Caption")
             .accessibilityIdentifier("moments.edit.caption")

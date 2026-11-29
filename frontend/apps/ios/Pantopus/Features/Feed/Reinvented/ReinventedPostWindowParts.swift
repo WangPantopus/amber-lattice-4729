@@ -28,8 +28,8 @@ struct ReinventedPostWindowViewer: View, Equatable {
             stopsOnDisappear: true,
             presentation: .card,
             onShowPlace: onShowPlace,
-            onHideAuthor: { _ in },
-            onShowAuthor: { _ in },
+            onHideAuthor: { _ in ReinventedViewerPresenter.shared.authorChanged() },
+            onShowAuthor: { _ in ReinventedViewerPresenter.shared.authorChanged() },
             onClose: onClose
         )
         // Another Moment opened in the window is a viewer of its own, started from its beginning.

@@ -21,6 +21,12 @@ final class MomentsGuessSpots {
     var spots: [MomentGuessSpotDTO] = []
     private(set) var daily: MomentDailySpotDTO?
 
+    /// The account signed out (or another signed in): the last one's spots, and today's spot with what they guessed, go.
+    func signedOut() {
+        spots = []
+        daily = nil
+    }
+
     /// Today's spot first, then the rest as the server listed them (newest first).
     var ordered: [MomentGuessSpotDTO] {
         let dailyId = daily?.momentId

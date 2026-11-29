@@ -22,6 +22,8 @@ final class ReinventedAtlasModel {
     private(set) var loadingMore = false
     @ObservationIgnored private var cursor: String?
     @ObservationIgnored private var hasMore = false
+    /// Counts reads from the top.
+    @ObservationIgnored private var reads = 0
 
     /// The kept Moments by day, newest first.
     var days: [(day: String, moments: [MomentDTO])] {
@@ -35,6 +37,7 @@ final class ReinventedAtlasModel {
 
     func load() async {
         if moments.isEmpty { phase = .loading }
+        reads += 1
         await read(cursor: nil)
     }
 
@@ -46,8 +49,12 @@ final class ReinventedAtlasModel {
     }
 
     private func read(cursor: String?) async {
+        let number = reads
         do {
             let page: ReinventedAtlasPage = try await APIClient.shared.request(ReinventedEndpoints.atlas(cursor: cursor))
+            // A next page asked before the list was read again from the top (I-M6): its answer belongs to the list
+            // that was, and its cursor would send the new list past rows it never showed.
+            guard number == reads else { return }
             moments = cursor == nil ? page.moments : moments + page.moments.filter { new in !moments.contains { $0.id == new.id } }
             self.cursor = page.nextCursor
             hasMore = page.nextCursor != nil
@@ -164,7 +171,7 @@ struct ReinventedAtlasView: View {
 
     private var loaded: some View {
         LazyVStack(alignment: .leading, spacing: Spacing.s3) {
-            ReinventedAtlasSearch() // phase 4: Atlas search (CONTRACT 9b)
+            ReinventedAtlasSearch(onOpenOwn: onOpen) // phase 4: Atlas search (CONTRACT 9b)
             Text("My Atlas: every Moment you take is kept here for you alone, after it fades for everyone else.")
                 .pulseFont(13)
                 .foregroundStyle(Theme.Color.appTextSecondary)

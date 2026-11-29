@@ -144,6 +144,8 @@ struct ReinventedCirclesView: View {
 struct ReinventedCircleInviteRow: View {
     let circle: ReinventedCircleDTO
     @State private var keep = false
+    /// This invite was the one answered (I-M7): the model's one problem line is its, not every invite's.
+    @State private var answered = false
     private let model = ReinventedCirclesModel.shared
 
     var body: some View {
@@ -169,15 +171,17 @@ struct ReinventedCircleInviteRow: View {
             HStack(spacing: Spacing.s2) {
                 Spacer(minLength: 0)
                 ReinventedCircleButton("No thanks", busy: model.busy) {
+                    answered = true
                     Task { await model.send(ReinventedCirclesEndpoints.leave(circle.id)) }
                 }
                 .accessibilityIdentifier("reinventedCircles.invite.no")
                 ReinventedCircleButton("Join", strong: true, busy: model.busy) {
+                    answered = true
                     Task { await model.send(ReinventedCirclesEndpoints.join(circle.id, keepFaded: keep)) }
                 }
                 .accessibilityIdentifier("reinventedCircles.invite.join")
             }
-            if let problem = model.problem { ReinventedCircleProblem(problem) }
+            if answered, let problem = model.problem { ReinventedCircleProblem(problem) }
         }
         .padding(Spacing.s3)
         .background(RoundedRectangle(cornerRadius: Radii.lg).fill(Theme.Color.primary50))

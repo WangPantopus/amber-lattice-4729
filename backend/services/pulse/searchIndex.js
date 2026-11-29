@@ -33,9 +33,14 @@ const NOBODY = '00000000-0000-0000-0000-000000000000';
 
 const POST_SELECT = 'id, user_id, content, title, location_name, post_type, latitude, longitude, location_precision, '
   + 'post_metadata, effective_latitude, effective_longitude, geocode_place_id, geocode_accuracy, created_at, updated_at, '
-  + 'expires_at, archived_at, moderation_state, distribution_targets, origin, is_story, identity_context_type, post_as';
+  + 'expires_at, archived_at, moderation_state, distribution_targets, origin, is_story, identity_context_type, post_as, '
+  + 'audience, visibility';
 
 const TITLES = { sunset: 'sunset sky', first_snow: 'first snow' };
+// The job's name on its lock row, where the catch-up's place is kept.
+const JOB = 'pulseSearchIndex';
+// eslint-disable-next-line global-require
+const jobLock = () => require('../../jobs/jobLock');
 
 const strings = (...values) => values.filter((v) => typeof v === 'string' && v.trim()).map((v) => v.trim());
 
@@ -88,6 +93,9 @@ function momentEntry(row, now = Date.now()) {
   const store = momentStore();
   const m = store.meta(row);
   if (row.archived_at || row.moderation_state !== 'live' || m.deleted_for_good_at) return null;
+  // Not before its picture check passed and its "Share later" time came: a kept Moment still 'uploading' or 'checking'
+  // reads as 'ended' once its time is up (the end is looked at first), and was listed as an ended kept one.
+  if (!store.isPublished(row, now)) return null;
   const state = store.momentState(row, now);
   const kept = Boolean(m.kept_post_at);
   if (state !== 'live' && !(state === 'ended' && (kept || m.kept))) return null;
@@ -114,7 +122,9 @@ function momentEntry(row, now = Date.now()) {
     at: store.shownAt(row),
     made_at: row.created_at,
     stays: kept,
-    ends_at: kept ? null : store.answeredEnd(row),
+    // Its real end time, which never changes. (The end the apps are told, answeredEnd, is recomputed from the clock for
+    // a Moment longer than 48 hours, so it differed on every run and such a Moment was rewritten every two minutes.)
+    ends_at: kept ? null : row.story_expires_at,
   };
   return { ...entry, source_key: keyOf(entry) };
 }
@@ -124,6 +134,8 @@ function postEntry(row, studio, now = Date.now()) {
   if (row.archived_at || row.moderation_state !== 'live' || row.is_story) return null;
   if (!Array.isArray(row.distribution_targets) || !row.distribution_targets.includes('place')) return null;
   if (row.origin === 'curator') return null;
+  // A post for a household, or a private one, is nobody's to search, whatever distribution an older row still carries.
+  if (row.audience === 'household' || row.visibility === 'private') return null;
   if (row.expires_at && Date.parse(row.expires_at) <= now) return null;
   const point = feedService().displayedPoint(row, NOBODY) || { latitude: null, longitude: null };
   // eslint-disable-next-line global-require
@@ -220,39 +232,56 @@ async function write({ put, drop }) {
 }
 
 /**
- * One run of the job (CONTRACT 9a): new rows since the newest indexed, the rows that change with time or later writes,
+ * One run of the job (CONTRACT 9a): the rows made since its kept place, the rows that change with time or later writes,
  * and a rolling refresh of the rows indexed longest ago (which also removes what was deleted or held). With the switch
  * off for everyone it does nothing at all: no read but the cached flag's.
  */
 async function fill(now = Date.now()) {
   if (!(await strands().onForAnyone())) return null;
-  const { data: newest, error } = await supabaseAdmin.from('PulseSearch').select('made_at').order('made_at', { ascending: false }).limit(1);
-  if (error) throw new Error(`Failed to read the search index: ${error.message}`);
-  const since = newest?.[0]?.made_at || new Date(now - FIRST_FILL_DAYS * DAY_MS).toISOString();
+  const store = momentStore();
+  // How far the catch-up has read, per kind, kept between runs with the job's lock row (jobs/jobLock.js). It moves on
+  // by what was read, listed or not. It used to be the newest row in the index, for both kinds at once: indexing any
+  // recent post put it at "now", so older rows a catch-up hadn't reached were never read again, and 500 rows in a row
+  // that aren't listed (ended Moments nobody kept) held it in place for good.
+  const kept = await jobLock().readState(JOB);
+  const start = new Date(now - FIRST_FILL_DAYS * DAY_MS).toISOString();
+  const validAt = (value) => (typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : start);
+  const cursor = { moments: validAt(kept?.moments), posts: validAt(kept?.posts) };
   const recent = new Date(now - RECENT_MOMENT_HOURS * HOUR_MS).toISOString();
   const edited = new Date(now - 10 * 60 * 1000).toISOString();
-  const store = momentStore();
-  const [fresh, changing, sealed, edits, oldest] = await Promise.all([
-    readPosts((q) => q.gt('created_at', since).order('created_at', { ascending: true }).limit(BATCH)),
-    supabaseAdmin.from('Post').select(store.MOMENT_SELECT).eq('is_story', true).gte('created_at', recent)
-      .order('created_at', { ascending: false }).limit(BATCH),
-    supabaseAdmin.from('Post').select(store.MOMENT_SELECT).eq('is_story', true)
-      .not('post_metadata->moment->>seal', 'is', null).order('created_at', { ascending: false }).limit(BATCH),
+  const nowIso = new Date(now).toISOString();
+  const dayAgo = new Date(now - DAY_MS).toISOString();
+  const sealedSelect = () => supabaseAdmin.from('Post').select(store.MOMENT_SELECT).eq('is_story', true);
+  const [freshMoments, freshPosts, changing, sealed, opening, opened, edits, oldest] = await Promise.all([
+    // From the row the last run ended on (read again, so rows made in the same instant aren't missed).
+    sealedSelect().gte('created_at', cursor.moments).order('created_at', { ascending: true }).limit(BATCH),
+    supabaseAdmin.from('Post').select(POST_SELECT).not('is_story', 'is', true)
+      .gte('created_at', cursor.posts).order('created_at', { ascending: true }).limit(BATCH),
+    sealedSelect().gte('created_at', recent).order('created_at', { ascending: false }).limit(BATCH),
+    sealedSelect().not('post_metadata->moment->>seal', 'is', null).order('created_at', { ascending: false }).limit(BATCH),
+    // The relics that opened in the last day, however old they are: one sealed for years was never among the newest
+    // 500 sealed rows, so it stayed out of search after it opened. By its date, or by when rain opened it.
+    sealedSelect().gte('post_metadata->moment->seal->>at', dayAgo).lte('post_metadata->moment->seal->>at', nowIso).limit(BATCH),
+    sealedSelect().gte('post_metadata->moment->seal->>opened_at', dayAgo).limit(BATCH),
     supabaseAdmin.from('Post').select(POST_SELECT).not('is_story', 'is', true).gte('updated_at', edited).limit(BATCH),
     supabaseAdmin.from('PulseSearch').select('post_id').order('indexed_at', { ascending: true }).limit(BATCH),
   ]);
-  for (const read of [changing, sealed, edits, oldest]) {
+  for (const read of [freshMoments, freshPosts, changing, sealed, opening, opened, edits, oldest]) {
     if (read.error) throw new Error(`Failed to load rows to index: ${read.error.message}`);
   }
   const oldIds = (oldest.data || []).map((r) => r.post_id);
   const refreshed = await byIds(oldIds, (chunk) => readPosts((q) => q.in('id', chunk)));
   // A row the rolling refresh asked for that is gone from Post was removed by the cascade already.
+  const asMoments = (read) => (read.data || []).map((r) => ({ ...r, is_story: true }));
   const rows = new Map();
-  for (const row of [...fresh, ...(changing.data || []).map((r) => ({ ...r, is_story: true })),
-    ...(sealed.data || []).map((r) => ({ ...r, is_story: true })), ...(edits.data || []), ...refreshed]) {
+  for (const row of [...asMoments(freshMoments), ...(freshPosts.data || []), ...asMoments(changing), ...asMoments(sealed),
+    ...asMoments(opening), ...asMoments(opened), ...(edits.data || []), ...refreshed]) {
     rows.set(row.id, row);
   }
   const done = await write(await entriesFor([...rows.values()], now));
+  // Only after the write: a run that failed reads the same rows again.
+  const lastOf = (read, was) => ((read.data || []).length ? read.data[read.data.length - 1].created_at : was);
+  await jobLock().writeState(JOB, { moments: lastOf(freshMoments, cursor.moments), posts: lastOf(freshPosts, cursor.posts) });
   return { read: rows.size, ...done };
 }
 

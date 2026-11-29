@@ -190,6 +190,9 @@ struct MomentFogLayer: View {
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { drag in
+                            // A finger that barely moved wipes nothing new (I-M10): counted, a finger held still
+                            // lifted the whole fog by itself.
+                            if let last = wipes.last, hypot(drag.location.x - last.x, drag.location.y - last.y) < 12 { return }
                             wipes.append(drag.location)
                             // Most of it wiped: the fog lifts for good on this screen.
                             if Double(wipes.count) * 68 * 68 > Double(geo.size.width * geo.size.height) * 0.45 {

@@ -1,14 +1,30 @@
 // /llms.txt — what Pantopus is and its public pages, in plain text for AI assistants (the llms.txt convention: a title,
-// a one-line summary, then lists of links). Written from the homepage's words. The pillar and guide pages come from
-// their lists in src/lib/site, so a page listed there appears here at the next build.
+// a one-line summary, then lists of links). Written from the homepage's words, with real descriptions pulled from
+// src/lib/site/guides, src/lib/site/topics and the pillar definitions.
 import { ANDROID_PLAY_STORE_URL, IOS_APP_STORE_URL } from '@pantopus/utils';
 import { isLaunchCutPath } from '@/lib/featureFlags';
 import { GUIDE_PAGES } from '@/lib/site/guidePages';
+import { GUIDES } from '@/lib/site/guides';
 import { PILLAR_PAGES } from '@/lib/site/pillarPages';
+import { TOPICS } from '@/lib/site/topics';
 
 export const dynamic = 'force-static';
 
 const SITE_URL = 'https://pantopus.com';
+
+const PILLAR_NOTES: Record<string, string> = {
+  '/place': 'Free public property records, FEMA flood zone, wildfire, seismic, radon, water and civic districts for any U.S. address.',
+  '/today': 'The sky over your house, local weather and air quality, shared household tasks, pickup reminders and local headlines.',
+  '/pulse': 'Local questions, recommendations, events, deals and good news from verified residents as a list or map, with no crime alerts.',
+  '/moments': 'Short photo, video and text posts pinned on a map where they happened, lasting 1 to 48 hours.',
+  '/mail': 'A digital home mailbox delivered at 7:00 a.m. local time, with stamped letters, bills and hand-sealed Christmas cards.',
+  '/plans': 'Group plans with friends, family and people nearby: find a date, share a bring list, invite by link; exact spot shows after yes.',
+  '/support-train': 'Organize meals, takeout and groceries one day at a time for a household after a new baby, surgery or loss.',
+  '/chat': 'Direct and group messages with real people, plan chats, Support Train chats and messages to verified homes on your block.',
+};
+
+const TOPIC_NOTES = new Map(TOPICS.map((t) => [t.path, t.description]));
+const GUIDE_NOTES = new Map(GUIDES.map((g) => [`/guides/${g.slug}`, g.description]));
 
 const SITE_PAGES: [string, string, string][] = [
   ['/', 'Home', 'What Pantopus is: one app for the place where your life actually happens.'],
@@ -21,6 +37,8 @@ const SITE_PAGES: [string, string, string][] = [
   ['/help', 'Help', 'Where to find an answer: your account, your home, each part of the app, and how to reach support.'],
   ['/register', 'Sign up', 'Create a free account. It asks for no card.'],
   ['/login', 'Sign in', 'Sign in to Pantopus on the web.'],
+  ['/verify-claim', 'Verify a residency claim', 'Check a Pantopus residency claim code live against the holder’s current address verification.'],
+  ['/verify-residency', 'Verify a residency letter', 'Confirm a verification code printed on a Pantopus residency letter is genuine and active.'],
   ['/about', 'About Pantopus', 'The Verified home, each part of the app, who it is for and how to reach the company.'],
   ['/about/data-sources', 'Data sources', 'The publishers of the public files behind address and property records.'],
   ['/contact', 'Contact', 'Support, business and privacy email addresses.'],
@@ -30,12 +48,17 @@ const SITE_PAGES: [string, string, string][] = [
   ['/delete-account', 'Delete your account', 'How to delete a Pantopus account in the app or on the web, and what is deleted or kept.'],
 ];
 
+function noteForGuidePage(path: string, fallback?: string): string | undefined {
+  if (path === '/guides') return 'All plain Pantopus guides on property records, home safety, taxes, meals, tasks, plans and address privacy.';
+  return TOPIC_NOTES.get(path) ?? GUIDE_NOTES.get(path) ?? fallback;
+}
+
 function body(): string {
   const link = (path: string, label: string, note?: string) => `- [${label}](${SITE_URL}${path === '/' ? '' : path})${note ? `: ${note}` : ''}`;
   const lines = [
     '# Pantopus',
     '',
-    '> Pantopus is one app for the place where your life actually happens. Every account starts at a real home, so the people, the mail and the news around you are real. Free on iPhone and Android.',
+    '> Pantopus (Pantopus, Inc., pantopus.com) is one app for the place where your life actually happens. Every account starts at a real home, so the people, the mail and the news around you are real. Free on iPhone, Android and the web.',
     '',
     'Pantopus starts with your home.',
     '',
@@ -51,7 +74,7 @@ function body(): string {
     '- Support Train: organize meals and help for a household after a new baby, a surgery or a loss.',
     '- Plans: make plans with friends, family and the people nearby; the exact spot shows once the host says yes.',
     '- Moments: short photo and video posts pinned where they happened, gone in a day or two.',
-    '- Messages: direct and group chats, a plan\'s chat and a Support Train\'s group chat.',
+    "- Messages: direct and group chats, a plan's chat and a Support Train's group chat.",
     '- Pantopus AI: one assistant that knows your place, your day, your mail and your plans; nothing happens without your yes.',
     '',
     '## Pages',
@@ -59,9 +82,19 @@ function body(): string {
     // A switched-off feature's pages redirect home, so they are left out (as in the sitemap).
     ...SITE_PAGES.filter(([path]) => !isLaunchCutPath(path)).map(([path, label, note]) => link(path, label, note)),
   ];
-  if (PILLAR_PAGES.length) lines.push('', '## Parts of the app', '', ...PILLAR_PAGES.map((page) => link(page.path, page.label, page.share?.line)));
-  if (GUIDE_PAGES.length) lines.push('', '## Guides', '', ...GUIDE_PAGES.map((page) => link(page.path, page.label, page.share?.line)));
+  if (PILLAR_PAGES.length) {
+    lines.push('', '## Parts of the app', '', ...PILLAR_PAGES.map((page) => link(page.path, page.label, PILLAR_NOTES[page.path] ?? page.share?.line)));
+  }
+  if (GUIDE_PAGES.length) {
+    lines.push('', '## Topics and guides', '', ...GUIDE_PAGES.map((page) => link(page.path, page.label, noteForGuidePage(page.path, page.share?.line))));
+  }
   lines.push(
+    '',
+    '## Full reference and feeds',
+    '',
+    `- [Complete guide and FAQ reference (llms-full.txt)](${SITE_URL}/llms-full.txt): Full structured overview of Pantopus, pricing, topics, guides, FAQs and cited official sources.`,
+    `- [Guides RSS feed](${SITE_URL}/guides/feed.xml): RSS 2.0 feed of Pantopus guides.`,
+    `- [XML Sitemap](${SITE_URL}/sitemap.xml): Complete index of public pages, county and city property-record pages and cards.`,
     '',
     '## Apps',
     '',
@@ -73,5 +106,10 @@ function body(): string {
 }
 
 export function GET() {
-  return new Response(body(), { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+  return new Response(body(), {
+    headers: {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'public, max-age=3600, s-maxage=86400',
+    },
+  });
 }

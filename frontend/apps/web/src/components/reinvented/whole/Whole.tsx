@@ -68,8 +68,11 @@ export function WholeBackdrop({ moment }: { moment: Moment }) {
   useEffect(() => {
     let live = true;
     if (given) setColours(given);
-    else if (whole && still) void ownColours(still).then((c) => live && setColours(c));
-    else setColours(null);
+    else if (whole && still) {
+      // None until this picture's own are read: the Moment before it left its colours behind this one meanwhile.
+      setColours(null);
+      void ownColours(still).then((c) => live && setColours(c));
+    } else setColours(null);
     return () => {
       live = false;
     };

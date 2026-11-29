@@ -32,6 +32,8 @@ struct HolidayCardLookStep: View {
     /// they open it (a sealed card's seal lifted).
     private let envelope: MailPieceModel
     private let openedEnvelope: MailPieceModel
+    /// A card that goes right away comes with no morning mail: its row has no 7 a.m. to say.
+    private let comesRightAway: Bool
 
     @State private var showBack = false
     /// A long note's first leaf: 0 on the back, 1 lifted by Read on (plan Part 9).
@@ -65,10 +67,12 @@ struct HolidayCardLookStep: View {
             opened: false
         )
         // Their mail comes at 7 a.m. where they live: the line their Mailbox
-        // shows that morning, never turned into this phone's time.
+        // shows that morning, never turned into this phone's time. Right away,
+        // there is no morning mail: only what the card is.
         let sealed = preview.piece.item.card?.sealed == true
+        comesRightAway = viewModel.arrival == .now
         envelope = shut.with(meta: MailPieceMeta(
-            parts: ["7:00 a.m.", HolidayCardWords.kindName(preview.piece.item.card?.thankYou)] +
+            parts: (comesRightAway ? [] : ["7:00 a.m."]) + [HolidayCardWords.kindName(preview.piece.item.card?.thankYou)] +
                 (sealed ? ["Opens Christmas morning"] : []),
             due: nil,
             dueIsSettled: false
@@ -393,7 +397,7 @@ struct HolidayCardLookStep: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(showsLine ? envelope.spokenWithArrival : envelope.accessibilityLabel)
+            .accessibilityLabel(showsLine && !comesRightAway ? envelope.spokenWithArrival : envelope.accessibilityLabel)
             more()
         }
         .padding(.horizontal, 14)

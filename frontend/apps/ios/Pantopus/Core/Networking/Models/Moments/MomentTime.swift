@@ -11,20 +11,27 @@ import Foundation
 
 /// ISO 8601 times from the Moments API, with or without fractional seconds.
 enum MomentTime {
+    /// Made once (I-M11): a Moment's times are read every time a list or a viewer draws, and each read made two
+    /// formatters of its own. An ISO 8601 formatter may be used from any thread.
+    private static let fractional: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+
+    private static let plain: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter
+    }()
+
     static func parse(_ raw: String?) -> Date? {
         guard let raw, !raw.isEmpty else { return nil }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: raw) { return date }
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        return plain.date(from: raw)
+        return fractional.date(from: raw) ?? plain.date(from: raw)
     }
 
     static func string(_ date: Date) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.string(from: date)
+        fractional.string(from: date)
     }
 
     /// A photo or video taken more than a day before it's posted says when (contract v3.3, the server's rule too).

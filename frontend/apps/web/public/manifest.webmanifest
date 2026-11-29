@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Pantopus",
   "short_name": "Pantopus",
-  "description": "Public records, local risks, and who's verified nearby - free, no account. Look up any U.S. address, then save your place to get daily updates.",
+  "description": "Real life, connected. A social network that starts at a real home: free property records for any U.S. address, your household's day, mail, plans and stories.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

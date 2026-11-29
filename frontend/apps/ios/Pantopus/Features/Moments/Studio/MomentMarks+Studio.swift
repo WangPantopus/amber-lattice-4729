@@ -180,6 +180,9 @@ struct MomentsStudioTools {
     /// See the picture first (`MomentsStudioWhole`): fingers on the first screen move the picture through Resize's
     /// editor, open without its screen.
     var adjusting = false
+    /// Text opened on a picture still whole as taken, and put it onto its canvas for that (I-H13): closed with no words
+    /// on the picture, it goes back as taken, so a Live Photo keeps its motion.
+    var canvasForText = false
     /// The picture the marks are on, small, to read its colors from: made when Text or Draw opens in the Studio.
     var picture: MomentsStudioSample?
     /// Behind the subject: Vision is lifting it now, or found none in this picture.

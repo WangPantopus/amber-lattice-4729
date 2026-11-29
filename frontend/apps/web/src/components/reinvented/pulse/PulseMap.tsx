@@ -404,6 +404,8 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
   const [rested, setRested] = useState(0);
   const elements = useRef(new Map<string, HTMLElement>());
   const fitted = useRef<string | null>(null);
+  // The map the fit above was made on.
+  const fittedOn = useRef<unknown>(null);
   const latest = useRef({ onPick, onBox, selected, onMoving });
   latest.current = { onPick, onBox, selected, onMoving };
   const insets = useRef<Cover>({ top: 0, bottom: 0, left: 0, right: 0 });
@@ -535,12 +537,17 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
   }, [view]);
 
   // Back to a view the person left: shown once each time one is given (Back, or leaving Explore), and no fit while it is.
+  // Once per map too: when the 3D map can't start and the flat one takes over, that one is a new map still on its first
+  // view (the whole country), so the kept view is shown on it as well.
   const restored = useRef<MapView | null>(null);
+  const restoredOn = useRef<unknown>(null);
   useEffect(() => {
     if (!map || !restore) return;
     fitted.current = fitKey;
-    if (restored.current === restore) return;
+    fittedOn.current = map;
+    if (restored.current === restore && restoredOn.current === map) return;
     restored.current = restore;
+    restoredOn.current = map;
     const cover = (insets.current = coveredInsets(ref.current));
     // The kept point back in the middle of the part left open now; the re-centre after the sheet settles pans only what changes.
     // The map's middle is worked out from the kept point in the map's own world pixels and shown once, so neither the view's
@@ -556,10 +563,12 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
 
   // The first view: the list's points (or home), once per fresh list.
   useEffect(() => {
-    if (!map || restore || fitted.current === fitKey) return;
+    // Fitted once per list on this map: the flat map that takes over from a failed 3D one is fitted again.
+    if (!map || restore || (fitted.current === fitKey && fittedOn.current === map)) return;
     const points = listItems.map(itemPoint).filter((p): p is Point => !!p);
     if (!points.length && !fallback && !listItems.length) return;
     fitted.current = fitKey;
+    fittedOn.current = map;
     const cover = (insets.current = coveredInsets(ref.current));
     if (points.length) {
       map.fit(points, { top: 40 + Math.round(cover.top), bottom: 40 + Math.round(cover.bottom), side: 40, left: Math.round(cover.left), right: Math.round(cover.right) }, 14);
@@ -744,8 +753,25 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
       const best = nearest(at);
       return best ? tapOn(best.s) : stop();
     };
-    const off = map.onPointer(hear, stop, tap);
+    // Once a frame at most: every pixel the mouse crossed measured the way to every sound on the map again.
+    let waiting: Spot | null = null,
+      frame = 0;
+    const hearSoon = (at: Spot) => {
+      waiting = at;
+      if (!frame)
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          if (waiting) hear(waiting);
+        });
+      return undefined;
+    };
+    const leave = () => {
+      waiting = null;
+      return stop();
+    };
+    const off = map.onPointer(hearSoon, leave, tap);
     return () => {
+      cancelAnimationFrame(frame);
       off();
       stop();
     };

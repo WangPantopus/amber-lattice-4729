@@ -5,13 +5,16 @@
  */
 
 const logger = require('../utils/logger');
+const { withJobLock } = require('./jobLock');
 const seal = require('../services/pulse/seal');
 const strands = require('../services/pulse/strands');
 
 async function pulseSeals() {
   if (!(await strands.onForAnyone())) return;
-  const opened = await seal.openWithRain();
-  if (opened) logger.info('[pulseSeals] done', { opened });
+  await withJobLock('pulseSeals', 25 * 60, async () => {
+    const opened = await seal.openWithRain();
+    if (opened) logger.info('[pulseSeals] done', { opened });
+  });
 }
 
 module.exports = pulseSeals;

@@ -72,17 +72,22 @@ async function shownFor(rows, viewerId, listOf) {
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 
+// A cursor is a time this server gave out (2026-11-29T08:00:00.123456+00:00). Anything else a date parser accepts
+// ("1", "a 1") is not sent on to the database, which answered it with an error.
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/;
+
 const PAGE = 20;
 const READ = 200;
 const without = (list, id) => (Array.isArray(list) ? list.filter((x) => String(x) !== String(id)) : list);
 
 /**
  * GET /mentions for `viewerId`: the Moments and Studio posts that mention them and that they may see now, newest first.
- * A Moment through canSee, listedFor and reports, live or kept; a post as their Place map shows it.
+ * A Moment through canSee, listedFor and reports, live or kept; a post as its own page would let them read it.
  */
 async function mentionsOf(viewerId, cursor = null) {
   const store = momentStore();
-  const before = cursor && Number.isFinite(Date.parse(cursor)) ? new Date(cursor).toISOString() : null;
+  // The cursor as it was given out (a row's own created_at, to the microsecond), never made again as a date.
+  const before = ISO_TIME.test(String(cursor || '')) && Number.isFinite(Date.parse(cursor)) ? String(cursor) : null;
   const has = JSON.stringify([String(viewerId)]);
   let moments = supabaseAdmin.from('Post').select(store.MOMENT_SELECT).eq('is_story', true).is('archived_at', null)
     .eq('moderation_state', 'live').filter('post_metadata->moment->mentions', 'cs', has).order('created_at', { ascending: false }).limit(READ);
@@ -100,20 +105,37 @@ async function mentionsOf(viewerId, cursor = null) {
   if (rows.length) {
     await store.markOwn(rows, viewerId);
     const [ctx, reported] = await Promise.all([store.viewerContext(viewerId, rows.map((r) => r.user_id), null, rows), store.reportedIds(viewerId)]);
+    // Never another person's Moment before its picture check passed or its "Share later" time came (a kept one is
+    // marked to stay when it is written, before either).
     const shown = rows.filter((row) => store.canSee(row, ctx) && store.listedFor(row, viewerId) && !reported.has(row.id)
+      && (store.isOwn(row, viewerId) || store.isPublished(row))
       && (store.momentState(row) === 'live' || Boolean(store.meta(row).kept_post_at)));
     shownMoments = (await store.serializeMoments(shown, viewerId, { keptPosts: true })).filter(Boolean);
   }
   const postIds = (p.data || []).map((r) => r.post_id);
   // eslint-disable-next-line global-require
-  const shownPosts = postIds.length ? await require('../feedService').getPlaceMapPostsByIds({ userId: viewerId, ids: postIds }) : [];
+  // Every post that mentions them and that they may read: one shared with connections only, or with no pin, as well.
+  const shownPosts = postIds.length ? await require('../feedService').getReadablePostsByIds({ userId: viewerId, ids: postIds }) : [];
+  // Ordered and paged by each row's own created_at, the column the next page is read by. (A Moment shared later
+  // answers the time it went live as its `created_at`; paging by that read it a second time on the next page.)
+  const madeAt = new Map([...rows.map((r) => [r.id, r.created_at]), ...(p.data || []).map((r) => [r.post_id, r.created_at])]);
   const all = [
     ...shownMoments.map((moment) => ({ type: 'moment', id: moment.id, at: moment.created_at, moment })),
     ...shownPosts.map(({ distance_meters: _d, ...post }) => ({ type: 'post', id: post.id, at: post.created_at, post })),
-  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  const page = all.slice(0, PAGE);
-  const more = all.length > PAGE || rows.length >= READ || postIds.length >= READ;
-  return { mentions: page, next_cursor: more && page.length ? page[page.length - 1].at : null };
+  ].map((item) => ({ item, made: madeAt.get(item.id) || item.at }))
+    .sort((a, b) => Date.parse(b.made) - Date.parse(a.made));
+  // A read that came back full stopped at its oldest row, with more below it unread. Nothing older than that row may
+  // be shown or stepped past from the other read yet, or what lies between would be skipped for good. With both reads
+  // full, the newer of the two stopping points is the floor.
+  const oldestOf = (list) => list.map((r) => r.created_at).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+  const stops = [rows.length >= READ ? oldestOf(rows) : null, postIds.length >= READ ? oldestOf(p.data || []) : null].filter(Boolean);
+  const floor = stops.sort((a, b) => Date.parse(b) - Date.parse(a))[0] || null;
+  const safe = floor ? all.filter(({ made }) => Date.parse(made) >= Date.parse(floor)) : all;
+  const page = safe.slice(0, PAGE);
+  // The next page starts after the last one shown; with nothing left above the floor, at the floor (also when a whole
+  // batch was hidden from this reader, so the list goes on instead of ending there).
+  const next = safe.length > PAGE ? page[page.length - 1].made : floor;
+  return { mentions: page.map(({ item }) => item), next_cursor: next || null };
 }
 
 /** DELETE /mentions/:id: takes `viewerId`'s own mention off a Moment or a Studio post, and only theirs. Says nothing either way. */

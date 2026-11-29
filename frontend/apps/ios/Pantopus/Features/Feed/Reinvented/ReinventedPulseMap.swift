@@ -211,8 +211,7 @@ final class ReinventedMapModel {
               !Task.isCancelled else { return }
         switch response.response.statusCode {
         case 200..<300:
-            guard let map = try? JSONDecoder().decode(ReinventedMapResponse.self, from: response.data),
-                  !opensFarOut(map, region) else { return } // far out with filters and nothing to show (`ReinventedMapStart`)
+            guard let map = answer(response.data, in: region) else { return }
             items = map.rings.filter { !$0.noLocation }.map(Item.ring) + map.marks.map(Item.mark)
                 + map.kept.map(Item.kept) + map.tickets.map(Item.ticket)
             arrangeDeck()
@@ -327,7 +326,7 @@ struct ReinventedPulseMap: View {
 
     @ViewBuilder
     private func pin(_ group: ReinventedPinGroup) -> some View {
-        let drawn = ReinventedMapPin(item: group.lead, focused: model.focused == group.id, pictures: model.picturing.contains(group.id))
+        let drawn = ReinventedMapPin(lead: group, focused: model.focused == group.id, pictures: model.picturing.contains(group.id))
         if group.count > 1 {
             drawn
                 .overlay(alignment: .topTrailing) { ReinventedPinCount(count: group.count).offset(x: 6, y: -6) }
@@ -349,6 +348,7 @@ struct ReinventedMapPin: View {
     let focused: Bool
     /// PHASE-6 L: false beyond the 40 pins nearest the map's middle (a post's or kept Moment's face only).
     var pictures = true
+    var litAs: String? // its group's pin that matches what the map was asked (`ReinventedPinGroup.litAs`)
 
     var body: some View {
         Group {
@@ -367,7 +367,7 @@ struct ReinventedMapPin: View {
             }
         }
         .scaleEffect(focused ? 1.18 : 1, anchor: .bottom)
-        .reinventedLit(item.id) // phase 4: lit or dimmed while the map shows what it was asked
+        .reinventedLit(litAs ?? item.id) // phase 4: lit or dimmed while the map shows what it was asked
         .animation(.spring(response: 0.3), value: focused)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("reinventedPulse.pin.\(item.id)")

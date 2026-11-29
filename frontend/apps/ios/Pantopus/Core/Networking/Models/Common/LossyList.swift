@@ -21,8 +21,10 @@ struct LossyList<Element: Decodable & Sendable>: Decodable {
         while !container.isAtEnd {
             if let item = try? container.decode(Element.self) {
                 items.append(item)
-            } else {
-                _ = try? container.decode(SkippedValue.self)
+            } else if (try? container.decode(SkippedValue.self)) == nil {
+                // An entry that can't be stepped past (a `null` on an older system's decoder throws without moving
+                // on): the list ends here, never a loop that reads the same entry forever.
+                break
             }
         }
         self.items = items

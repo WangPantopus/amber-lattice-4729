@@ -209,7 +209,10 @@ export default function StampLayer({
                   dy = e.clientY - d.center.y;
                 const span = Math.hypot(dx, dy) / b.width;
                 const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
-                put({ ...d.start, scale: clampScale((d.start.scale * span) / d.span), rotation: clampTurn(d.start.rotation + angle - d.angle) });
+                // A press that began on the stamp's own middle has no first distance to measure by (it would divide by
+                // zero): the size stays, and only the turn follows.
+                const scale = d.span > 0 ? clampScale((d.start.scale * span) / d.span) : d.start.scale;
+                put({ ...d.start, scale, rotation: clampTurn(d.start.rotation + angle - d.angle) });
               }
             }}
             onLostPointerCapture={() => {

@@ -120,9 +120,12 @@ final class MomentsSubject: Equatable, @unchecked Sendable {
         }.cgImage
     }
 
+    /// One context for every lift (a context is safe to share between threads, and costly to make).
+    private static let context = CIContext(options: [.cacheIntermediates: false])
+
     static func cgImage(_ buffer: CVPixelBuffer) -> CGImage? {
         let image = CIImage(cvPixelBuffer: buffer)
-        return CIContext(options: [.cacheIntermediates: false]).createCGImage(image, from: image.extent)
+        return context.createCGImage(image, from: image.extent)
     }
 }
 

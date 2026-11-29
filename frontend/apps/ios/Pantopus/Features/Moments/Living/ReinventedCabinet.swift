@@ -290,6 +290,14 @@ private struct ReinventedPosterView: View {
 
 /// The poster itself: the year, the numbers, and twelve months.
 private struct ReinventedPosterArt: View {
+    /// January to December as the poster's twelve months are (I-L6), in the reader's language: taken from the reader's
+    /// own calendar, a phone set to another calendar (Hebrew, Islamic) named its own months over them.
+    private static let monthNames: [String] = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = .current
+        return calendar.shortMonthSymbols
+    }()
+
     let poster: ReinventedPosterDTO
     /// On the screen the months show their pictures; in the shared picture each is its colour and its month.
     let pictures: Bool
@@ -317,7 +325,7 @@ private struct ReinventedPosterArt: View {
                             ReinventedAtlasPicture(moment: moment, large: false)
                         }
                         // On a dark chip, so it reads over a month's picture too.
-                        Text(Calendar.current.shortMonthSymbols[month - 1])
+                        Text(Self.monthNames[month - 1])
                             .pulseFont(10, weight: .bold)
                             .foregroundStyle(.white)
                             .padding(.horizontal, 4)

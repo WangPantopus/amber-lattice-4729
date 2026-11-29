@@ -17,6 +17,8 @@ const sound = require('./sound');
 
 const KINDS = ['reaction', 'voice', 'cutout'];
 const MAX_CUTOUT_BYTES = 2 * 1024 * 1024;
+// A phone camera's largest photo is 48 megapixels; a cutout claiming more is not decoded.
+const MAX_CUTOUT_PIXELS = 64 * 1000 * 1000;
 // Caps (LEAD-3): so one person cannot cover someone's picture.
 const MAX_PINS = 200;
 const MAX_PINS_EACH = 5;
@@ -44,8 +46,10 @@ function ownDigest(buffer) {
 }
 
 function spotOf(fields) {
-  const x = Number(fields.x);
-  const y = Number(fields.y);
+  // A spot that wasn't sent is no spot: Number('') and Number(null) are 0, which would pin it to the top left corner.
+  const sent = (value) => (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '') ? Number(value) : NaN);
+  const x = sent(fields.x);
+  const y = sent(fields.y);
   if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) throw fail(400, 'PIN_INVALID', 'Send the spot as x and y, 0 to 1 across and down the picture.');
   return { x: Math.round(x * 10000) / 10000, y: Math.round(y * 10000) / 10000 };
 }
@@ -63,6 +67,25 @@ async function checkCaps(row, userId) {
   if (mine >= MAX_PINS_EACH) throw fail(409, 'PIN_LIMIT', `You can drop up to ${MAX_PINS_EACH} pins on one Moment. Remove one to drop another.`);
 }
 
+/**
+ * Asked once the pin is in: the cap it went over because others were dropped at the same moment, or null. Each of two
+ * drops at once counted the pins before either was kept, and both went in: a sixth of one person's, or a 201st. The
+ * earliest stay; a later one is taken back by its own request. A count that can't be read leaves the pin.
+ */
+async function wentOver(row, userId, replyId) {
+  const { data, error } = await supabaseAdmin.from('PostPin')
+    .select('reply_id, reply:PostComment!inner(user_id, is_deleted, moderation_state)')
+    .eq('post_id', row.id).eq('reply.is_deleted', false).neq('reply.moderation_state', 'removed')
+    .order('created_at', { ascending: true }).order('reply_id', { ascending: true }).limit(MAX_PINS + 50);
+  if (error) return null;
+  const pins = data || [];
+  const at = pins.findIndex((pin) => pin.reply_id === replyId);
+  if (at === -1) return null;
+  if (at >= MAX_PINS) return 'PINS_FULL';
+  const mineBefore = pins.slice(0, at).filter((pin) => String(pin.reply.user_id) === String(userId)).length;
+  return mineBefore >= MAX_PINS_EACH ? 'PIN_LIMIT' : null;
+}
+
 async function setDetail(replyId, detail) {
   const { error } = await supabaseAdmin.from('PostPin').update({ detail }).eq('reply_id', replyId);
   if (error) throw new Error(`Failed to update the pin: ${error.message}`);
@@ -75,6 +98,11 @@ async function setDetail(replyId, detail) {
 async function removeFileOf(pin) {
   const detail = pin?.detail || {};
   if (!FILE_KINDS.includes(pin?.kind) || !detail.key || detail.file_removed_at) return true;
+  // A report on this reply that nobody has decided yet keeps its file for the reviewer: its writer can take the pin
+  // down, but not the voice or cutout the report is about. The sweep deletes it once the report is closed.
+  const { count, error } = await supabaseAdmin.from('PostReport').select('id', { count: 'exact', head: true })
+    .eq('comment_id', pin.reply_id).in('status', ['pending', 'reviewed']);
+  if (error || count > 0) return false;
   if (!(await media.removeKeys(detail.bucket, [detail.key]))) return false;
   await setDetail(pin.reply_id, { ...detail, file_removed_at: new Date().toISOString() });
   return true;
@@ -142,14 +170,16 @@ async function create(id, user, fields, file) {
   let png = null;
   if (kind === 'reaction') {
     const signal = typeof fields.signal === 'string' ? fields.signal : null;
-    const emoji = signal ? SIGNAL_EMOJI[signal] : (POST_REACTION_EMOJIS.includes(fields.emoji) ? fields.emoji : null);
+    // One of the five signals by its own name only: "toString" or "constructor" is on every object, and is no signal.
+    const known = signal && Object.hasOwn(SIGNAL_EMOJI, signal);
+    const emoji = signal ? (known ? SIGNAL_EMOJI[signal] : null) : (POST_REACTION_EMOJIS.includes(fields.emoji) ? fields.emoji : null);
     if (!emoji) throw fail(400, 'PIN_INVALID', 'Send one of the emoji or one of the five signals.');
     detail = { emoji, ...(signal ? { signal } : {}) };
     words = emoji;
   } else {
     const bucket = await media.privateBucket(store.meta(row).media?.bucket);
     if (kind === 'voice') {
-      const facts = sound.checkShortVoice(file, fields.duration_ms);
+      const facts = await sound.cleanShortVoice(file, fields.duration_ms);
       const said = typeof fields.text === 'string' ? fields.text.trim().slice(0, 200) : '';
       const key = media.keyFor(media.folderOwner(row), row.id, 'pin-voice', ownDigest(file.buffer), facts.ext);
       await media.put(bucket, key, file.buffer, facts.type);
@@ -161,7 +191,8 @@ async function create(id, user, fields, file) {
       if (file.buffer.length > MAX_CUTOUT_BYTES) throw fail(413, 'MEDIA_TOO_LARGE', 'This cutout is too large to post.');
       // A cutout is a picture: it is read (and re-encoded) so nothing but an image is stored.
       try {
-        png = await sharp(file.buffer).rotate().resize({ width: 1024, height: 1024, fit: 'inside', withoutEnlargement: true }).png().toBuffer();
+        // A small file can still claim an enormous picture (a "pixel bomb"): one beyond a phone camera's largest isn't read.
+        png = await sharp(file.buffer, { limitInputPixels: MAX_CUTOUT_PIXELS }).rotate().resize({ width: 1024, height: 1024, fit: 'inside', withoutEnlargement: true }).png().toBuffer();
       } catch {
         throw fail(400, 'PIN_INVALID', 'This cutout could not be read.');
       }
@@ -184,6 +215,14 @@ async function create(id, user, fields, file) {
     await supabaseAdmin.from('PostComment').delete().eq('id', reply.id);
     if (detail.key) await media.removeKeys(detail.bucket, [detail.key]);
     throw new Error(`Failed to keep the pin: ${pinError.message}`);
+  }
+  const over = await wentOver(row, user.id, reply.id);
+  if (over) {
+    await supabaseAdmin.from('PostComment').delete().eq('id', reply.id);
+    if (detail.key) await media.removeKeys(detail.bucket, [detail.key]);
+    throw over === 'PINS_FULL'
+      ? fail(409, 'PINS_FULL', 'This picture has all the pins it can hold.')
+      : fail(409, 'PIN_LIMIT', `You can drop up to ${MAX_PINS_EACH} pins on one Moment. Remove one to drop another.`);
   }
   logger.info('moments.pin_added', { momentId: row.id, kind });
   if (png) {
@@ -216,7 +255,12 @@ async function pinsOf(row, viewerId, only = null) {
     && !hidden.has(String(pin.reply.user_id)));
   const [authors, links] = await Promise.all([
     store.loadAuthors(shown.map((pin) => pin.reply.user_id)),
-    media.signedLinks(undefined, shown.map((pin) => pin.detail?.key).filter(Boolean)),
+    // Each file from the bucket it was kept in (a pin keeps its own): asked of the default one, a pin kept elsewhere
+    // would get no link.
+    Promise.all([...new Set(shown.filter((pin) => pin.detail?.key).map((pin) => pin.detail.bucket || undefined))]
+      .map((bucket) => media.signedLinks(bucket, shown.filter((pin) => pin.detail?.key && (pin.detail.bucket || undefined) === bucket)
+        .map((pin) => pin.detail.key))))
+      .then((maps) => new Map(maps.flatMap((map) => [...map]))),
   ]);
   return shown.map((pin) => {
     const mine = String(pin.reply.user_id) === String(viewerId);
