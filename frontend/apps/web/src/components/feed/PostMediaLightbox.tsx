@@ -82,6 +82,21 @@ export default function PostMediaLightbox({
     return () => document.removeEventListener('keydown', handler);
   }, [isOpen, count, onClose, step]);
 
+  // Pulse, reinvented: a picture drawn with what was placed on it (`over`) keeps its keys inside its layers (a dot, a
+  // poll), so Escape is caught on its way down and closes the viewer from anywhere in it. Today's viewer is unchanged.
+  const layered = !!over;
+  useEffect(() => {
+    if (!isOpen || !layered) return;
+    const handler = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    };
+    document.addEventListener('keydown', handler, true);
+    return () => document.removeEventListener('keydown', handler, true);
+  }, [isOpen, layered, onClose]);
+
   // This viewer owns the lock. A second lock in its parent can restore
   // "hidden" after this one closes, leaving the feed unable to scroll.
   useEffect(() => {

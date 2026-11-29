@@ -55,8 +55,9 @@ export default function PostLayersBar({
   const any = !!held && held.counts.stamps + held.counts.play + held.counts.dots > 0;
   return (
     <div className="px-4 pb-2" data-testid="postLayersBar">
-      <div className="flex flex-wrap items-center gap-x-1 gap-y-1" role="group" aria-label="Add to the first photo">
-        <span className="mr-1 text-xs text-app-muted">{files.length > 1 ? 'On the first photo' : 'On the photo'}</span>
+      <p className="text-xs text-app-muted">{files.length > 1 ? 'On the first photo' : 'On the photo'}</p>
+      {/* Each button is 44 px tall to the finger, the drawn pill smaller; rows that wrap at phone width never overlap. */}
+      <div className="flex flex-wrap items-center gap-x-0.5" role="group" aria-label="Add to the first photo">
         {BUTTONS.map(({ tool, label, add, Icon, one, many, count }) => {
           const n = held?.counts[count] ?? 0;
           return (
@@ -66,12 +67,18 @@ export default function PostLayersBar({
               disabled={disabled}
               onClick={() => setOpen(tool)}
               aria-label={n ? `${label}: ${countWords(n, one, many)} on the photo. Change` : add}
-              className={`relative inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition before:absolute before:inset-x-0 before:-inset-y-2 before:content-[''] disabled:opacity-50 ${
-                n ? 'bg-primary-50 text-primary-700 dark:bg-primary-500/15 dark:text-primary-200' : 'text-app-muted hover-bg-app hover:text-app'
-              }`}
+              className="group inline-flex h-11 items-center disabled:opacity-50"
             >
-              <Icon className="h-4 w-4" aria-hidden />
-              {n ? `${label} · ${n}` : `+ ${label}`}
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition ${
+                  n
+                    ? 'bg-primary-50 text-primary-700 dark:bg-primary-500/15 dark:text-primary-200'
+                    : 'text-app-muted group-hover:bg-surface-muted group-hover:text-app'
+                }`}
+              >
+                <Icon className="h-4 w-4" aria-hidden />
+                {n ? `${label} · ${n}` : `+ ${label}`}
+              </span>
             </button>
           );
         })}
@@ -80,7 +87,7 @@ export default function PostLayersBar({
             type="button"
             disabled={disabled}
             onClick={() => onChange(null)}
-            className="relative ml-auto rounded-lg px-2 py-1.5 text-xs font-medium text-app-muted underline-offset-2 transition before:absolute before:inset-x-0 before:-inset-y-2 before:content-[''] hover:text-app hover:underline disabled:opacity-50"
+            className="ml-auto inline-flex h-11 items-center px-2 text-xs font-medium text-app-muted underline-offset-2 transition hover:text-app hover:underline disabled:opacity-50"
           >
             Remove all
           </button>
@@ -89,10 +96,10 @@ export default function PostLayersBar({
       {asking && (
         <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100">
           <span className="min-w-0 flex-1 basis-48">What you placed is on the first photo. Removing that photo removes it too.</span>
-          <button type="button" onClick={onKeepPhoto} className="rounded-lg border border-current/30 px-3 py-1.5 font-semibold">
+          <button type="button" onClick={onKeepPhoto} className="min-h-11 rounded-lg border border-current/30 px-3 py-1.5 font-semibold">
             Keep the photo
           </button>
-          <button type="button" onClick={onRemovePhoto} className="rounded-lg bg-amber-600 px-3 py-1.5 font-semibold text-white dark:bg-amber-500 dark:text-black">
+          <button type="button" onClick={onRemovePhoto} className="min-h-11 rounded-lg bg-amber-600 px-3 py-1.5 font-semibold text-white dark:bg-amber-500 dark:text-black">
             Remove both
           </button>
         </div>
