@@ -34,10 +34,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -225,7 +227,10 @@ internal fun MomentsStudioStep(
         val wholeLive = preview.placement
         // The canvas fits between the status bar and the bottom bar, which never covers it (PHASE-6 K1).
         var barHeight by remember { mutableIntStateOf(0) }
-        val room = StudioRoom(top = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat(), bottom = barHeight.toFloat())
+        val density = LocalDensity.current
+        val room = StudioRoom(top = WindowInsets.statusBars.getTop(density).toFloat(), bottom = barHeight.toFloat())
+        var footerHeight by remember { mutableIntStateOf(0) }
+        val railBottom = if (WindowInsets.ime.getBottom(density) > 0) with(density) { footerHeight.toDp() } else 0.dp
         StudioPictureAndLayers(
             whole = whole,
             state = state,
@@ -281,7 +286,9 @@ internal fun MomentsStudioStep(
                     .align(Alignment.TopEnd)
                     .fadesWhileAnItemMoves()
                     .statusBarsPadding()
-                    .padding(end = Spacing.s4, top = 11.dp),
+                    // Keep every tool reachable above the caption while the keyboard is open.
+                    .padding(end = Spacing.s4, top = 11.dp, bottom = railBottom)
+                    .verticalScroll(rememberScrollState()),
         )
         // The items on the picture: over the X and the tools, so an item under one gets the touch (PHASE-6 K3), and under
         // the caption and the bar.
@@ -311,6 +318,7 @@ internal fun MomentsStudioStep(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
+                    .onSizeChanged { footerHeight = it.height }
                     // The caption and the bar ride above the keyboard while the caption is typed (the bar pads itself for
                     // the navigation bar, so its color reaches the bottom edge).
                     .windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets.navigationBars)),
