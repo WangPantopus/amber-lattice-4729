@@ -9,15 +9,20 @@ import android.media.MediaPlayer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -33,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -41,6 +47,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,9 +61,12 @@ import app.pantopus.android.data.moments.sound.MomentSoundDto
 import app.pantopus.android.data.moments.sound.MomentSoundEncoder
 import app.pantopus.android.data.moments.sound.MomentSoundRecorder
 import app.pantopus.android.data.moments.sound.MomentSoundSamples
+import app.pantopus.android.data.moments.sound.MomentSoundWordDto
+import app.pantopus.android.data.moments.sound.MomentVoiceWords
 import app.pantopus.android.data.moments.sound.MomentsStudioRecording
 import app.pantopus.android.data.moments.sound.MomentsStudioSounds
 import app.pantopus.android.data.pulse.PulseReinventedFeature
+import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.moments.studio.RailTool
 import app.pantopus.android.ui.screens.pennames.PenNameChoiceViewModel
 import app.pantopus.android.ui.theme.PantopusColors
@@ -76,9 +86,10 @@ import java.util.UUID
 import javax.inject.Inject
 
 /*
- * "Pulse, reinvented" phase 2, sound in the Studio (PHASE-2 piece 10; CONTRACT 7e), as the iPhone's
- * `MomentsStudioSound.swift`: "Sound" on the rail records three seconds of place sound, heard once when the Moment
- * opens, and "Clean the wind" makes a cleaned copy on the phone, marked as cleaned. It goes up after the Moment is made
+ * "Pulse, reinvented" phase 2, sound in the Studio (PHASE-2 pieces 4 and 10; CONTRACT 7e), as the iPhone's
+ * `MomentsStudioSound.swift`: "Sound" on the rail records Voice Spark (the person's own voice, up to a minute, with their
+ * words heard on the phone or typed, lit as they are said) or three seconds of place sound, one of the two, heard once
+ * when the Moment opens; "Clean the wind" makes a cleaned copy on the phone, marked as cleaned. It goes up after the Moment is made
  * (`MomentsStudioSounds`). Not offered under a made-up name: a voice tells who someone is. Mood tracks and song stickers
  * wait for the founder's word: no button for them. With the switch off the Studio isn't shown at all.
  */
@@ -86,8 +97,12 @@ import javax.inject.Inject
 /** What the Sound sheet shows. */
 data class StudioSoundUi(
     val recording: Boolean = false,
-    /** What is being recorded or written: null for place sound, else the whisper dot's id. */
+    /** What is being recorded or written: null for place sound or the voice, else the whisper dot's id. */
     val dot: String? = null,
+    /** The voice (Voice Spark) is what is being recorded, heard or written. */
+    val voice: Boolean = false,
+    /** The phone is turning the voice into words. */
+    val hearing: Boolean = false,
     val elapsedMs: Long = 0,
     /** Writing the sound, or cleaning the wind from it. */
     val working: Boolean = false,
@@ -117,29 +132,38 @@ class MomentsStudioSoundViewModel
             }
         }
 
-        /** Three seconds of the microphone, written as an .m4a, kept for the Moment being made: place sound, or [dot]'s whisper. */
+        /**
+         * The microphone, written as an .m4a, kept for the Moment being made: three seconds of place sound or of [dot]'s
+         * whisper, or up to a minute of the person's [voice] with the words the phone heard in it.
+         */
         fun record(
             context: Context,
             dot: String? = null,
+            voice: Boolean = false,
         ) {
             if (_ui.value.recording || _ui.value.working) return
             val app = context.applicationContext
-            val next = MomentSoundRecorder(MomentSoundDto.SHORT_MS)
+            val next = MomentSoundRecorder(if (voice) MomentSoundDto.VOICE_MS else MomentSoundDto.SHORT_MS)
             recorder = next
-            _ui.value = StudioSoundUi(recording = true, dot = dot)
+            _ui.value = StudioSoundUi(recording = true, dot = dot, voice = voice)
             viewModelScope.launch {
                 val heard = withContext(Dispatchers.IO) { next.record { ms -> _ui.update { it.copy(elapsedMs = ms) } } }
                 recorder = null
                 if (heard == null) {
-                    _ui.value = StudioSoundUi(dot = dot, error = "Your phone's microphone couldn't record. Try again.")
+                    _ui.value = StudioSoundUi(dot = dot, voice = voice, error = "Your phone's microphone couldn't record. Try again.")
                     return@launch
                 }
-                _ui.value = StudioSoundUi(working = true, dot = dot)
-                val kept = withContext(Dispatchers.IO) { write(app, heard, heard, cleaned = false) }
+                _ui.value = StudioSoundUi(working = true, hearing = voice, dot = dot, voice = voice)
+                val words = if (voice) MomentVoiceWords.hear(app, heard) else null
+                val kept = withContext(Dispatchers.IO) { write(app, heard, heard, cleaned = false, words) }
                 val failed = "Your sound couldn't be saved on your phone. Try again.".takeIf { kept == null }
-                _ui.value = StudioSoundUi(dot = dot, error = failed)
+                _ui.value = StudioSoundUi(dot = dot, voice = voice, error = failed)
                 if (kept == null) return@launch
-                if (dot == null) MomentsStudioSounds.setPlace(app, kept) else MomentsStudioSounds.setWhisper(app, dot, kept)
+                when {
+                    voice -> MomentsStudioSounds.setVoice(app, kept)
+                    dot == null -> MomentsStudioSounds.setPlace(app, kept)
+                    else -> MomentsStudioSounds.setWhisper(app, dot, kept)
+                }
             }
         }
 
@@ -147,31 +171,40 @@ class MomentsStudioSoundViewModel
             recorder?.stop()
         }
 
-        /** "Clean the wind" on the kept sound, or, on a cleaned one, the sound back as it was heard. */
-        fun toggleWind(context: Context) {
-            val kept = MomentsStudioSounds.place.value ?: return
+        /** "Clean the wind" on the kept place sound (or [voice]), or, on a cleaned one, the sound back as it was heard. */
+        fun toggleWind(
+            context: Context,
+            voice: Boolean = false,
+        ) {
+            val kept = (if (voice) MomentsStudioSounds.voice.value else MomentsStudioSounds.place.value) ?: return
             if (_ui.value.working) return
             val app = context.applicationContext
-            _ui.value = StudioSoundUi(working = true)
+            _ui.value = StudioSoundUi(working = true, voice = voice)
             viewModelScope.launch {
                 val next =
                     withContext(Dispatchers.IO) {
                         if (kept.cleaned) {
-                            write(app, kept.heard, kept.heard, cleaned = false)
+                            write(app, kept.heard, kept.heard, cleaned = false, kept.words)
                         } else {
-                            write(app, MomentSoundCleaner.clean(kept.heard), kept.heard, cleaned = true)
+                            write(app, MomentSoundCleaner.clean(kept.heard), kept.heard, cleaned = true, kept.words)
                         }
                     }
-                _ui.value = StudioSoundUi(error = "The wind couldn't be cleaned on your phone.".takeIf { next == null })
-                if (next != null) MomentsStudioSounds.setPlace(app, next)
+                _ui.value = StudioSoundUi(voice = voice, error = "The wind couldn't be cleaned on your phone.".takeIf { next == null })
+                if (next == null) return@launch
+                if (voice) MomentsStudioSounds.setVoice(app, next) else MomentsStudioSounds.setPlace(app, next)
             }
         }
 
         fun remove(
             context: Context,
             dot: String? = null,
+            voice: Boolean = false,
         ) {
-            if (dot == null) MomentsStudioSounds.setPlace(context, null) else MomentsStudioSounds.setWhisper(context, dot, null)
+            when {
+                voice -> MomentsStudioSounds.setVoice(context, null)
+                dot == null -> MomentsStudioSounds.setPlace(context, null)
+                else -> MomentsStudioSounds.setWhisper(context, dot, null)
+            }
             _ui.value = StudioSoundUi()
         }
 
@@ -180,10 +213,11 @@ class MomentsStudioSoundViewModel
             samples: MomentSoundSamples,
             heard: MomentSoundSamples,
             cleaned: Boolean,
+            words: List<MomentSoundWordDto>? = null,
         ): MomentsStudioRecording? {
             val file = File(context.cacheDir, "moment-sound-${UUID.randomUUID()}.m4a")
             if (!MomentSoundEncoder.write(samples, file)) return null
-            return MomentsStudioRecording(file, samples.durationMs, cleaned, heard)
+            return MomentsStudioRecording(file, samples.durationMs, cleaned, heard, words)
         }
 
         /** The compose screen is gone: a sound nobody posted goes with it. */
@@ -206,11 +240,22 @@ fun MomentsStudioSoundTool(
     val on by viewModel.on.collectAsStateWithLifecycle()
     val postAs by penNames.postAs.collectAsStateWithLifecycle()
     val kept by MomentsStudioSounds.place.collectAsStateWithLifecycle()
+    val voice by MomentsStudioSounds.voice.collectAsStateWithLifecycle()
     var open by rememberSaveable { mutableStateOf(false) }
     if (!on || postAs?.isMadeUp == true) return
     RailTool(
-        label = if (kept != null) "Sound · ${seconds(kept?.durationMs ?: 0)}" else "Sound",
-        spoken = if (kept != null) "Sound: place sound kept. Opens it" else "Sound: record three seconds of where you are",
+        label =
+            when {
+                voice != null -> "Voice · ${seconds(voice?.durationMs ?: 0)}"
+                kept != null -> "Sound · ${seconds(kept?.durationMs ?: 0)}"
+                else -> "Sound"
+            },
+        spoken =
+            when {
+                voice != null -> "Sound: your voice kept. Opens it"
+                kept != null -> "Sound: place sound kept. Opens it"
+                else -> "Sound: record your voice, or three seconds of where you are"
+            },
         enabled = enabled,
         tag = "sound",
         onClick = { open = true },
@@ -229,16 +274,21 @@ private fun StudioSoundSheet(
     val context = LocalContext.current
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val kept by MomentsStudioSounds.place.collectAsStateWithLifecycle()
+    val voice by MomentsStudioSounds.voice.collectAsStateWithLifecycle()
+    val voiceWords by MomentsStudioSounds.voiceWords.collectAsStateWithLifecycle()
     var denied by remember { mutableStateOf(false) }
+    // What the microphone was asked for: the voice, or place sound.
+    var forVoice by remember { mutableStateOf(false) }
     val ask =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             denied = !granted
-            if (granted) viewModel.record(context)
+            if (granted) viewModel.record(context, voice = forVoice)
         }
-    val record = {
+    val recordFor = { wantsVoice: Boolean ->
+        forVoice = wantsVoice
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             denied = false
-            viewModel.record(context)
+            viewModel.record(context, voice = wantsVoice)
         } else {
             ask.launch(Manifest.permission.RECORD_AUDIO)
         }
@@ -248,6 +298,7 @@ private fun StudioSoundSheet(
             viewModel.stop()
             onDone()
         },
+        modifier = Modifier.sheetKeyboardRules(),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = PantopusColors.studioBar,
     ) {
@@ -255,19 +306,35 @@ private fun StudioSoundSheet(
             modifier =
                 Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(start = Spacing.s4, end = Spacing.s4, bottom = Spacing.s5)
                     .testTag("moments.studio.sound"),
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
             Text("Sound", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
+            Text(
+                "A Moment carries your voice or its place sound, one of the two.",
+                color = Color.White.copy(alpha = 0.75f),
+                fontSize = 12.sp,
+            )
+            Text("Your voice", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Up to a minute, with your words lit as you say them.",
+                color = Color.White.copy(alpha = 0.75f),
+                fontSize = 12.sp,
+            )
+            VoiceControls(ui, voice, viewModel) { recordFor(true) }
+            voice?.takeIf { !(ui.voice && (ui.recording || ui.hearing)) }?.let { taken ->
+                VoiceWordsField(voiceWords, heard = taken.words != null, onChange = MomentsStudioSounds::setVoiceWords)
+            }
             Text("Place sound", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Text(
                 "Three seconds of where you are, heard once when your Moment opens.",
                 color = Color.White.copy(alpha = 0.75f),
                 fontSize = 12.sp,
             )
-            PlaceSoundControls(ui, kept, viewModel, record)
+            PlaceSoundControls(ui, kept, viewModel) { recordFor(false) }
             val note =
                 when {
                     denied -> "Pantopus needs the microphone to record sound. You can allow it in your phone's settings."
@@ -299,7 +366,7 @@ private fun PlaceSoundControls(
     val context = LocalContext.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         when {
-            ui.recording && ui.dot == null ->
+            ui.recording && ui.dot == null && !ui.voice ->
                 SoundChip(
                     words = "Stop · ${seconds(ui.elapsedMs)} / ${seconds(MomentSoundDto.SHORT_MS)}",
                     icon = PantopusIcon.Square,
@@ -331,24 +398,149 @@ private fun PlaceSoundControls(
         }
     }
     kept?.takeIf { !ui.recording }?.let { sound ->
-        SoundChip(
-            words =
-                when {
-                    ui.working -> "Cleaning the wind…"
-                    sound.cleaned -> "Wind cleaned · your sound says so"
-                    else -> "Clean the wind"
-                },
-            icon = PantopusIcon.Wind,
-            on = sound.cleaned,
-            enabled = !ui.working,
-            tag = "moments.studio.sound.wind",
-            spoken =
-                if (sound.cleaned) {
-                    "Wind cleaned. Tap to put the sound back as it was."
-                } else {
-                    "Clean the wind from this sound, on your phone"
-                },
-            onClick = { viewModel.toggleWind(context) },
+        WindChip(sound, ui, cleaning = ui.working && !ui.voice, tag = "moments.studio.sound.wind") { viewModel.toggleWind(context) }
+    }
+}
+
+/** The voice's record, stop and "hearing your words"; then hear it, take it off and "Clean the wind" on what was kept. */
+@Composable
+private fun VoiceControls(
+    ui: StudioSoundUi,
+    kept: MomentsStudioRecording?,
+    viewModel: MomentsStudioSoundViewModel,
+    record: () -> Unit,
+) {
+    val context = LocalContext.current
+    val busy = ui.voice && (ui.recording || ui.hearing)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        when {
+            ui.voice && ui.recording ->
+                SoundChip(
+                    words = "Stop · ${seconds(ui.elapsedMs)} / ${seconds(MomentSoundDto.VOICE_MS)}",
+                    icon = PantopusIcon.Square,
+                    on = true,
+                    tag = "moments.studio.sound.voice",
+                    onClick = viewModel::stop,
+                )
+            ui.voice && ui.hearing ->
+                SoundChip(
+                    words = "Hearing your words…",
+                    icon = PantopusIcon.Mic,
+                    on = false,
+                    enabled = false,
+                    tag = "moments.studio.sound.voice",
+                    onClick = {},
+                )
+            else ->
+                SoundChip(
+                    words = if (kept == null) "Record your voice" else "Record again",
+                    icon = PantopusIcon.Mic,
+                    on = false,
+                    enabled = !ui.working && !ui.recording,
+                    tag = "moments.studio.sound.voice",
+                    spoken = if (kept == null) "Record your voice, up to a minute" else "Record your voice again",
+                    onClick = record,
+                )
+        }
+        kept?.takeIf { !busy }?.let { sound ->
+            PlayChip(sound.file, sound.durationMs, "Play your voice")
+            SoundChip(
+                words = "",
+                icon = PantopusIcon.X,
+                on = false,
+                enabled = !ui.working,
+                tag = "moments.studio.sound.voice.off",
+                spoken = "Take your voice off",
+                onClick = { viewModel.remove(context, voice = true) },
+            )
+        }
+    }
+    kept?.takeIf { !busy }?.let { sound ->
+        WindChip(sound, ui, cleaning = ui.working && ui.voice, tag = "moments.studio.sound.voice.wind") {
+            viewModel.toggleWind(context, voice = true)
+        }
+    }
+}
+
+/** "Clean the wind" on a kept sound, or, on a cleaned one, the sound put back as it was. */
+@Composable
+private fun WindChip(
+    sound: MomentsStudioRecording,
+    ui: StudioSoundUi,
+    cleaning: Boolean,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    SoundChip(
+        words =
+            when {
+                cleaning -> "Cleaning the wind…"
+                sound.cleaned -> "Wind cleaned · your sound says so"
+                else -> "Clean the wind"
+            },
+        icon = PantopusIcon.Wind,
+        on = sound.cleaned,
+        enabled = !ui.working,
+        tag = tag,
+        spoken =
+            if (sound.cleaned) {
+                "Wind cleaned. Tap to put the sound back as it was."
+            } else {
+                "Clean the wind from this sound, on your phone"
+            },
+        onClick = onClick,
+    )
+}
+
+/**
+ * The voice's words as readers will see them lit: as the phone heard them, to fix; or, where the phone couldn't hear
+ * words, typed by the person. Words typed or changed are spread evenly over the voice.
+ */
+@Composable
+private fun VoiceWordsField(
+    words: String,
+    heard: Boolean,
+    onChange: (String) -> Unit,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    val placeholder = "Your words, as you said them"
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+        BasicTextField(
+            value = words,
+            onValueChange = onChange,
+            minLines = 2,
+            maxLines = 5,
+            textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+            cursorBrush = SolidColor(Color.White),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .testTag("moments.studio.sound.words")
+                    .semantics { contentDescription = placeholder },
+            decorationBox = { field ->
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 44.dp)
+                            .clip(shape)
+                            .background(PantopusColors.studioPillFill)
+                            .border(1.dp, PantopusColors.studioPillOutline, shape)
+                            .padding(12.dp),
+                ) {
+                    if (words.isEmpty()) Text(placeholder, color = PantopusColors.studioPillSecondary, fontSize = 14.sp)
+                    field()
+                }
+            },
+        )
+        Text(
+            if (heard) {
+                "Your phone heard these words. Fix anything it got wrong."
+            } else {
+                "Your phone couldn't turn this into words. Type what you said; it shows as you speak."
+            },
+            color = PantopusColors.studioPillSecondary,
+            fontSize = 12.sp,
         )
     }
 }

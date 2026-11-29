@@ -19,7 +19,7 @@ import retrofit2.http.Path
 import javax.inject.Singleton
 
 /*
- * "Pulse, reinvented" phase 2, sound (PHASE-2 piece 10; CONTRACT 7e): place sound and a dot's voice whisper are media
+ * "Pulse, reinvented" phase 2, sound (PHASE-2 pieces 4 and 10; CONTRACT 7e): Voice Spark, place sound and a dot's voice whisper are media
  * like a Moment's video. They go up after the Moment is made (`POST /api/reinvented/moments/:id/sound`), only while the
  * switch is on for the author and never under a made-up name. Every Moment answer to a reader whose switch is on adds
  * `sound`; with the switch off the server sends no such key and today's screens show the plain picture.
@@ -44,6 +44,9 @@ data class MomentSoundDto(
 
         /** Place sound and a whisper: up to 3.5 seconds (the server's limit); the Studio records three. */
         const val SHORT_MS = 3_000L
+
+        /** A voice (Voice Spark): up to a minute. */
+        const val VOICE_MS = 60_000L
     }
 }
 
@@ -66,6 +69,8 @@ interface MomentSoundApi {
         @Part("duration_ms") durationMs: RequestBody,
         @Part("cleaned") cleaned: RequestBody? = null,
         @Part("dot") dot: RequestBody? = null,
+        /** For a voice (Voice Spark): its words with their times, as JSON (`MomentVoiceWords.json`). */
+        @Part("words") words: RequestBody? = null,
     ): MomentEnvelope
 }
 

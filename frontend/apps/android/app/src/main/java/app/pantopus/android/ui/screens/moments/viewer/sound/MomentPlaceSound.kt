@@ -47,6 +47,10 @@ import app.pantopus.android.ui.theme.PantopusIconImage
 fun MomentPlaceSound(moment: MomentDto?) {
     // A photo's only: a video Moment keeps its own sound exactly as today.
     if (moment?.kind == "video") return
+    if (moment?.sound?.kind == MomentSoundDto.VOICE) {
+        MomentVoiceSpark(moment)
+        return
+    }
     val sound = moment?.sound?.takeIf { it.kind == MomentSoundDto.PLACE && !it.url.isNullOrBlank() } ?: return
     val url = sound.url ?: return
     var player by remember(moment.id) { mutableStateOf<MediaPlayer?>(null) }
@@ -143,4 +147,4 @@ private fun PlaceSoundPill(
 }
 
 /** Below the viewer's header and its row of chips (place, weather). */
-private val PILL_TOP = 108.dp
+internal val PILL_TOP = 108.dp
