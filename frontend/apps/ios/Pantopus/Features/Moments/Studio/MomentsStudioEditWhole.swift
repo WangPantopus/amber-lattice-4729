@@ -1,0 +1,87 @@
+//
+//  MomentsStudioEditWhole.swift
+//  Pantopus
+//
+//  "Pulse, reinvented" phase 5, piece A in the 15-minute edit (`MomentsStudioEdit`): a Moment its author posted `whole`
+//  opens in the edit as readers see it (`MomentWholePicture`, `MomentWholeVideo`), never cut: a photo fitted by its own
+//  shape on its backdrop, a placed video on its 9:16 canvas. Its stamps sit on that same frame, so a stamp near a wide
+//  photo's side stays in view and in reach. Any other Moment is drawn as before (filling the screen). The edit opens only
+//  while the switch is on.
+//
+
+import SwiftUI
+import UIKit
+
+enum MomentsStudioEditWhole {
+    /// Drawn whole: a photo marked `whole`, or a video marked `whole` with its place on the canvas (as the viewer draws
+    /// them); never a before and after or a text card.
+    static func shows(_ moment: MomentDTO) -> Bool {
+        guard moment.layers.whole, moment.layers.beforeAfter == nil else { return false }
+        switch moment.kind {
+        case .photo: return true
+        case .video: return placement(of: moment) != nil
+        case .text: return false
+        }
+    }
+
+    /// The frame the picture is drawn in and the stamps sit on, in `full`: whole, as large as fits; else today's fill.
+    static func frame(of moment: MomentDTO, picture: CGSize?, in full: CGSize) -> CGRect {
+        guard let picture else { return CGRect(origin: .zero, size: full) }
+        guard shows(moment) else { return MomentMarks.fill(picture, in: full) }
+        let shape = placement(of: moment) == nil ? picture.width / max(picture.height, 1) : MomentPlacement.canvas
+        return MomentWholeVideo.fit(shape, in: full)
+    }
+
+    /// A video's place on its canvas, as the viewer reads it.
+    static func placement(of moment: MomentDTO) -> MomentPlacement? {
+        guard moment.kind == .video else { return nil }
+        return moment.layers.placement.map {
+            MomentPlacement(width: CGFloat($0.width), center: CGPoint(x: $0.x, y: $0.y), turn: CGFloat($0.turn))
+        }
+    }
+}
+
+/// The picture of a whole Moment in the edit: its backdrop across the screen, the picture (or the placed video's
+/// poster on its canvas) in `frame`.
+struct MomentsStudioEditPicture: View {
+    let moment: MomentDTO
+    let image: UIImage
+    let frame: CGRect
+    let full: CGSize
+    /// The picture's own two colours, read once, when the Moment carries none.
+    @State private var ownBackdrop: MomentPlacement.Backdrop?
+
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Color(uiColor: colors.top), Color(uiColor: colors.bottom)], startPoint: .top, endPoint: .bottom)
+                .accessibilityHidden(true)
+            picture
+                .frame(width: frame.width, height: frame.height)
+                .clipped()
+                .position(x: frame.midX, y: frame.midY)
+        }
+        .frame(width: full.width, height: full.height)
+        .task(id: moment.id) {
+            guard moment.layers.backdrop == nil else { return }
+            ownBackdrop = MomentPlacementDrawing.backdrop(of: image)
+        }
+    }
+
+    @ViewBuilder private var picture: some View {
+        if let placement = MomentsStudioEditWhole.placement(of: moment) {
+            MomentPlacedCanvas(aspect: image.size.width / max(image.size.height, 1), placement: placement, backdrop: colors) {
+                Image(uiImage: image).resizable().scaledToFill()
+            }
+        } else {
+            Image(uiImage: image).resizable().scaledToFit()
+        }
+    }
+
+    private var colors: MomentPlacement.Backdrop {
+        if let sent = moment.layers.backdrop,
+           let top = MomentSwatchLayer.color(sent.top), let bottom = MomentSwatchLayer.color(sent.bottom) {
+            return MomentPlacement.Backdrop(top: UIColor(top), bottom: UIColor(bottom))
+        }
+        return ownBackdrop ?? .dark
+    }
+}
