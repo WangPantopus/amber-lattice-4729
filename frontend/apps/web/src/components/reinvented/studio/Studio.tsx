@@ -282,6 +282,7 @@ export default function Studio({
   // A caption that came with the first picture (a chat's draft, or the Post composer's words): each new picture starts
   // with an empty caption, so it is handed to the first one as it loads.
   const draftCaption = useRef(draft?.kind === 'photo' ? draft.caption || '' : started.files.length ? started.words : '');
+  const handedCaption = useRef<{ file: File; words: string } | null>(null);
   const [hours, setHours] = useState<Hours>(draft?.hours ?? 24),
     [audience, setAudience] = useState<Audience>(draft?.audience ?? startWith?.audience ?? 'nearby'),
     [postAs, setPostAs] = useState<PostAs>('personal'),
@@ -532,8 +533,13 @@ export default function Studio({
     setLookFile(null);
     setLookThumbs(null);
     setTool(null);
-    setCaption(file ? draftCaption.current : '');
-    if (file) draftCaption.current = '';
+    // The caption that came with the first picture stays that picture's own (kept by the file, so the effect running
+    // twice in development, or coming back to that picture, hands it the same words).
+    if (file && draftCaption.current) {
+      handedCaption.current = { file, words: draftCaption.current };
+      draftCaption.current = '';
+    }
+    setCaption(file && handedCaption.current?.file === file ? handedCaption.current.words : '');
     setVenue('');
     setHeight(false);
     setWeather(false);

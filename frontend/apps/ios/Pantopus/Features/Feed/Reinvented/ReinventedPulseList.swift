@@ -79,15 +79,16 @@ struct ReinventedPulseList: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.s3) {
                 Color.clear.frame(height: 0).id(Self.top)
-                // "Alive right now" is Moments: with only other kinds picked (Posts, the original Pulse), it steps aside.
-                if let strip, !strip.isEmpty, model.reach != "explore",
-                   ReinventedPulseFilterStore.shared.filters.showsMoments {
+                // "Alive right now" is Moments: with only other kinds picked (Posts, the original Pulse), it steps aside,
+                // and so do the day's own photos and the town's film of Moments.
+                let momentsShow = ReinventedPulseFilterStore.shared.filters.showsMoments
+                if let strip, !strip.isEmpty, model.reach != "explore", momentsShow {
                     ReinventedAliveStrip(strip: strip, onOpenMoment: onOpenMoment, onOpenRing: onOpenRing)
                 }
                 // Your day (CONTRACT 8k): in the evening, the person's own photos of the day, private until they share.
-                if model.reach == "around", model.chip == "all" { YourDayCard() }
+                if model.reach == "around", model.chip == "all", momentsShow { YourDayCard() }
                 // Tonight in <town> (CONTRACT 8k): in the evening, on Around me's whole list, read once the list has come.
-                if model.reach == "around", model.chip == "all" { ReinventedTownFilmCard(onPlay: onOpenRun) }
+                if model.reach == "around", model.chip == "all", momentsShow { ReinventedTownFilmCard(onPlay: onOpenRun) }
                 // Eyes on near you (CONTRACT 8f): read only once the Ask chip is picked.
                 if model.chip == "ask" { EyesOnNearSection(viewer: model.viewer) }
                 // Relics near you (CONTRACT 8g): read only once the Spots chip is picked.

@@ -96,7 +96,8 @@ extension MomentsComposerModel {
 }
 
 /// The new Pulse's +. A tap opens the Studio at once (a Moment, it fades in 24 hours); a long press opens today's Pulse
-/// composer (a Post, it stays). Not a `Button`: its tap would also fire as a long press lets go.
+/// composer (a Post, it stays). Not a `Button`: its tap would also fire as a long press lets go. One gesture decides:
+/// the long press first, and the tap only when the finger left before it.
 struct ReinventedAddButton: View {
     /// In the sheet's header at full (PHASE-6 A4), still 44 pt to the finger.
     var small = false
@@ -108,11 +109,14 @@ struct ReinventedAddButton: View {
             .shadow(color: .black.opacity(small ? 0 : 0.25), radius: 6, y: 3)
             .frame(width: small ? 44 : 58, height: small ? 44 : 58)
             .contentShape(Circle())
-            .onTapGesture { ReinventedCreateSwitch.shared.openMoment() }
-            .onLongPressGesture(minimumDuration: 0.4) {
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                ReinventedCreateSwitch.shared.openPost()
-            }
+            .gesture(
+                LongPressGesture(minimumDuration: 0.4)
+                    .onEnded { _ in
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        ReinventedCreateSwitch.shared.openPost()
+                    }
+                    .exclusively(before: TapGesture().onEnded { ReinventedCreateSwitch.shared.openMoment() })
+            )
             .accessibilityElement()
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel("Add a Moment")
