@@ -223,6 +223,11 @@ struct HolidayCardTakenOut: View {
                         .resizable()
                         .scaledToFill()
                         .clipped()
+                        // Filled about 140 pt past the row's top and bottom and clipped only where it's drawn: untouchable,
+                        // so it no longer takes the taps meant for what lies above or below (the next row in Mail, the
+                        // ✕ and "See their profile" of the envelope sheet), as the envelope row's paper since November 15.
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
             }
             .mailPaper(
