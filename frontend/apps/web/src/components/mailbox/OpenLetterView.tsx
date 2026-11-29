@@ -146,7 +146,7 @@ export function LinkPageSummary({ letter }: { letter: LinkPageLetter }) {
           <Mail size={24} strokeWidth={2} className="text-app-text-secondary" />
         </span>
         <div className="min-w-0">
-          <p className="text-[12px] font-semibold tracking-[0.08em] uppercase text-app-text-muted">{card ? 'A Christmas card for you' : 'A letter for you'}</p>
+          <p className="text-[12px] font-semibold tracking-[0.08em] uppercase text-app-text-muted">{card ? `A ${cardKindName(card)} for you` : 'A letter for you'}</p>
           <h1 className="text-[19px] font-bold text-app-text -tracking-[0.01em] mt-0.5 break-words">From {letter.senderName}</h1>
           {letter.senderVerified && (
             <p className="inline-flex items-center gap-1.5 rounded-full bg-app-success-light px-2.5 py-1 mt-2 text-[12px] font-semibold text-app-success">
