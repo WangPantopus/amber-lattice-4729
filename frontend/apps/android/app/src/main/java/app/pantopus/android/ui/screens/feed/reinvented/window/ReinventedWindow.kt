@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.ui.screens.feed.reinvented.ReinventedMapViewModel
 import app.pantopus.android.ui.screens.feed.reinvented.ReinventedPulseActions
 import app.pantopus.android.ui.screens.moments.studio.MomentsStudioGateViewModel
 import app.pantopus.android.ui.screens.moments.viewer.MomentsViewerScreen
@@ -129,6 +130,18 @@ fun BoxScope.ReinventedPostWindowHost(avoid: DpRect) {
         }
     }
     val content by ReinventedWindow.content
+    // PHASE-6 L, as the full-screen viewer's return does (#5393): a Moment's window closed, the map reads again, so a ring
+    // seen there turns grey and its group is led by its next unseen picture; one read per window closed.
+    val map: ReinventedMapViewModel = hiltViewModel()
+    val watched = remember { WindowWatched() }
+    LaunchedEffect(content) {
+        if (content is ReinventedWindow.Content.Moment) {
+            watched.since = true
+        } else if (watched.since) {
+            watched.since = false
+            map.refresh()
+        }
+    }
     BoxWithConstraints(modifier = Modifier.matchParentSize()) {
         val size = maxWidth to maxHeight
         when (val shown = content) {
@@ -136,6 +149,11 @@ fun BoxScope.ReinventedPostWindowHost(avoid: DpRect) {
             null -> Unit
         }
     }
+}
+
+/** Whether a Moment's window was open since the map last read again (a plain flag: nothing is drawn from it). */
+private class WindowWatched {
+    var since = false
 }
 
 /** A Moment's window: today's viewer at 9:16 under a top bar that moves the window. */
