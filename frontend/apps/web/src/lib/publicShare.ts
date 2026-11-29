@@ -64,6 +64,10 @@ export type PublicCardDesigns = {
     kind?: 'thank_you' }[];
   /** With digital stamps on: the free cards an account starts with. Absent: sending is free, one card a day. */
   free_cards?: number;
+  /** True while the card round of November 28 is on (CARD_IMPROVEMENTS); absent while it's off. */
+  improved?: boolean;
+  /** While the round is on with digital stamps: how many cards with a photo or voice greeting are free. Absent: none. */
+  media_free_limit?: number;
   /** The shelves and a page per collection (server key card_shelves). Absent: today's pages. */
   shelves?: boolean;
   /** The order "One from each collection" draws the collections in (SPEC E2); absent: the collections' order. */
