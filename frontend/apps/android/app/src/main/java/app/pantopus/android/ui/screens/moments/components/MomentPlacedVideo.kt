@@ -17,9 +17,12 @@ import app.pantopus.android.data.api.models.moments.MomentDto
 import app.pantopus.android.ui.screens.moments.compose.marks.MomentPlacement
 import kotlin.math.roundToInt
 
-/** The smallest and largest width a placed video takes on the canvas, as a share of its width (CONTRACT 10c). */
+/**
+ * The smallest and largest width a placed video takes on the canvas, as a share of its width (CONTRACT 10c, 0.25 to 32
+ * since 11-28: a video wider than the canvas has a cover wider than it, and Resize zooms to four times cover).
+ */
 private const val PLACED_WIDTH_MIN = 0.25f
-private const val PLACED_WIDTH_MAX = 4f
+private const val PLACED_WIDTH_MAX = 32f
 private const val PLACED_TURN_MAX = 180f
 
 /**
