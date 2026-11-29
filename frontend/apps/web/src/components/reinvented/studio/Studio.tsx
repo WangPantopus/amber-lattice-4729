@@ -140,6 +140,10 @@ interface KeptPicture {
   voiceRec: Recording | null;
   voiceWords: string;
   placeRec: Recording | null;
+  /** What was placed on this picture: its stamps, its playable items and its dots (with their whispers and outlines). */
+  stamps: PlacedStamp[];
+  play: PlayItem[];
+  dots: DotDraft[];
 }
 
 function useWide() {
@@ -834,8 +838,21 @@ export default function Studio({
   // recordings while the author moves between them; put back here, after the resets above, when one shows again.
   const keptPictures = useRef(new Map<File, KeptPicture>()),
     posted = useRef(new Set<File>());
+  // Moving from one picked picture to another (or on to the next after posting): what was placed on the one left stays
+  // with it. A stamp, a poll, a note on a spot, a whisper or an outline around a thing belongs to the photo it was put
+  // on; left in place it was posted on the next photo too.
+  const movedOn = useRef(false);
   useEffect(() => {
     const k = file ? keptPictures.current.get(file) : undefined;
+    const moved = movedOn.current;
+    movedOn.current = false;
+    if (moved) {
+      setStamps(k?.stamps ?? []);
+      setPicked(null);
+      setPlay(k?.play ?? []);
+      setDots(k?.dots ?? []);
+      setPickedDot(null);
+    }
     if (!k) return;
     lookFor.current = file;
     setArt(k.art);
@@ -1110,7 +1127,8 @@ export default function Studio({
   function browse(step: number) {
     const to = canBrowse ? nextUnposted(step) : -1;
     if (to < 0 || !file) return;
-    keptPictures.current.set(file, { art, caption, look, lookFile, blurs, trimSpan, mentioned, voiceRec, voiceWords, placeRec });
+    keptPictures.current.set(file, { art, caption, look, lookFile, blurs, trimSpan, mentioned, voiceRec, voiceWords, placeRec, stamps, play, dots });
+    movedOn.current = true;
     setIndex(to);
   }
   // The keyboard's left and right keys do the same, unless a field or slider has them.
@@ -1179,6 +1197,8 @@ export default function Studio({
     }
     const next = file && !deckOn ? nextUnposted(1) : file && index + 1 < files.length ? index + 1 : -1;
     if (next >= 0) {
+      // The picture just posted took its stamps, items and dots with it: the next one starts with its own.
+      movedOn.current = true;
       setIndex(next);
       setBusy('');
       setError(msg + (step ? ` Review step ${step.index + 1}.` : ' Review the next item.'));
@@ -1617,6 +1637,24 @@ export default function Studio({
     setAskDeclined(false);
     setExploreOn(false);
     setDrawerOpen(false);
+    // A discarded post's request id goes with it: kept, the next post made here was sent under the same id, and the
+    // server took it for the discarded one again (the new photo landed on the old post).
+    postRequest.current = null;
+    // And what it was to be part of: a Retake or pinboard it would start, a seal, an Eyes on.
+    setStartRetake(false);
+    setRetakeTitle('');
+    setStartBoard(false);
+    setBoardPrompt('');
+    setSealWhen('none');
+    setSealAt('');
+    setEyesOn(false);
+    // And a kind's own details (a Heads-up's subject, lost or found and how to reach the author, an event's times).
+    setAlertKind('other');
+    setLostType('lost');
+    setContact('dm');
+    setPhone('');
+    setEventStart('');
+    setEventEnd('');
     setFiles([]);
     setSuggestDropped(false);
     setIndex(0);
@@ -2532,8 +2570,9 @@ export default function Studio({
                 Drag over faces of people who didn’t ask to be in it, licence plates, house numbers and mail labels. They’re blurred into the photo when you post.
               </p>
               <div className="dt-row">
-                {blurs.length > 0 && (
-                  <button type="button" className="st-chip" onClick={() => setBlurs([])}>
+                {/* The boxes of the photo on screen: with the After showing, its own (never the hidden Before's). */}
+                {(showAfter ? afterBlurs : blurs).length > 0 && (
+                  <button type="button" className="st-chip" onClick={() => (showAfter ? setAfterBlurs([]) : setBlurs([]))}>
                     Take all off
                   </button>
                 )}

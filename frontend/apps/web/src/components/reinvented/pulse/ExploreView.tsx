@@ -113,7 +113,8 @@ export default function ExploreView({ followed = [], places, followOf, picked, i
           <ol className="rp-items">{items.map(card)}</ol>
         </section>
       )}
-      {picked.length === 0 && items.length === 0 && !loading && (
+      {/* Empty only when nothing at all is shown, the followed places' cards included. */}
+      {followed.length === 0 && picked.length === 0 && items.length === 0 && !loading && (
         <div className="rp-empty">
           <Compass size={28} aria-hidden />
           <p>Nothing from elsewhere right now. Moments and posts show here when their makers choose “Also show in Explore”.</p>
@@ -131,7 +132,7 @@ export default function ExploreView({ followed = [], places, followOf, picked, i
           </button>
         </div>
       ) : (
-        (picked.length > 0 || items.length > 0) && <p className="rp-end">That’s everything from elsewhere for now.</p>
+        (followed.length > 0 || picked.length > 0 || items.length > 0) && <p className="rp-end">That’s everything from elsewhere for now.</p>
       )}
     </div>
   );

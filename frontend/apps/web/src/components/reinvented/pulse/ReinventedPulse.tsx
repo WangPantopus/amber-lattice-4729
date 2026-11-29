@@ -492,7 +492,17 @@ export default function ReinventedPulse() {
       // The same post in Explore (a Studio post shown anywhere): the same card, so the same answer.
       const inExplore = <T extends ExploreItem>(it: T): T => (it.type === 'post' && it.post.id === id ? { ...it, post: { ...it.post, ...patch(it.post) } } : it);
       client.setQueriesData<ExploreData>({ queryKey: ['reinvented', 'explore'] }, (old) =>
-        old && { ...old, pages: old.pages.map((pg) => ({ ...pg, picked: pg.picked && pg.picked.map(inExplore), items: pg.items.map(inExplore) })) },
+        // Every part of an Explore page: the picked, the rest, and "From places you follow" (left out before, so a
+        // reaction or a save on one of its cards never showed).
+        old && {
+          ...old,
+          pages: old.pages.map((pg) => ({
+            ...pg,
+            picked: pg.picked && pg.picked.map(inExplore),
+            followed: pg.followed && pg.followed.map(inExplore),
+            items: pg.items.map(inExplore),
+          })),
+        },
       );
     },
     [client],
@@ -505,7 +515,12 @@ export default function ReinventedPulse() {
       client.setQueriesData<ExploreData>({ queryKey: ['reinvented', 'explore'] }, (old) =>
         old && {
           ...old,
-          pages: old.pages.map((pg) => ({ ...pg, picked: pg.picked && pg.picked.filter((it) => it.id !== id), items: pg.items.filter((it) => it.id !== id) })),
+          pages: old.pages.map((pg) => ({
+            ...pg,
+            picked: pg.picked && pg.picked.filter((it) => it.id !== id),
+            followed: pg.followed && pg.followed.filter((it) => it.id !== id),
+            items: pg.items.filter((it) => it.id !== id),
+          })),
         },
       );
     },

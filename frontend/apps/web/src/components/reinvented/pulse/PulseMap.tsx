@@ -396,6 +396,8 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
   const [rested, setRested] = useState(0);
   const elements = useRef(new Map<string, HTMLElement>());
   const fitted = useRef<string | null>(null);
+  // The map the fit above was made on.
+  const fittedOn = useRef<unknown>(null);
   const latest = useRef({ onPick, onBox, selected, onMoving });
   latest.current = { onPick, onBox, selected, onMoving };
   const insets = useRef<Cover>({ top: 0, bottom: 0, left: 0, right: 0 });
@@ -527,12 +529,15 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
   }, [view]);
 
   // Back to a view the person left: shown once, and no fit while it is given.
-  const restored = useRef(false);
+  // Once per map: when the 3D map can't start and the flat one takes over, that one is a new map still on its first
+  // view (the whole country), so the kept view is shown on it too. Remembered as "shown at all", it never was.
+  const restored = useRef<unknown>(null);
   useEffect(() => {
     if (!map || !restore) return;
     fitted.current = fitKey;
-    if (restored.current) return;
-    restored.current = true;
+    fittedOn.current = map;
+    if (restored.current === map) return;
+    restored.current = map;
     const cover = (insets.current = coveredInsets(ref.current));
     // The kept point back in the middle of the part left open now; the re-centre after the sheet settles pans only what changes.
     // The map's middle is worked out from the kept point in the map's own world pixels and shown once, so neither the view's
@@ -548,10 +553,12 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
 
   // The first view: the list's points (or home), once per fresh list.
   useEffect(() => {
-    if (!map || restore || fitted.current === fitKey) return;
+    // Fitted once per list on this map: the flat map that takes over from a failed 3D one is fitted again.
+    if (!map || restore || (fitted.current === fitKey && fittedOn.current === map)) return;
     const points = listItems.map(itemPoint).filter((p): p is Point => !!p);
     if (!points.length && !fallback && !listItems.length) return;
     fitted.current = fitKey;
+    fittedOn.current = map;
     const cover = (insets.current = coveredInsets(ref.current));
     if (points.length) {
       map.fit(points, { top: 40 + Math.round(cover.top), bottom: 40 + Math.round(cover.bottom), side: 40, left: Math.round(cover.left), right: Math.round(cover.right) }, 14);
