@@ -135,8 +135,17 @@ extension ReinventedPostDraft {
         var draft = ReinventedPostDraft()
         draft.toConnections = model.audience == .connections
         draft.underMadeUpName = model.postsUnderMadeUpName
-        if let venue = model.venue {
+        if let venue = model.pickedVenue {
             draft.place = PostPlaceTag(name: venue.name, latitude: venue.latitude, longitude: venue.longitude, placeId: venue.placeId)
+        } else if let name = model.skyPlaceName, let pin = model.pin {
+            // "Pin it at a place" with the place that names the spot (no venue picked): the same public place.
+            let key = model.sky?.place?.key
+            draft.place = PostPlaceTag(
+                name: name,
+                latitude: pin.latitude,
+                longitude: pin.longitude,
+                placeId: key?.hasPrefix("osm:") == true ? key : nil
+            )
         }
         switch model.draft {
         case let .photo(image):
@@ -197,9 +206,10 @@ struct ReinventedMomentPostCapsule: View {
                 .accessibilityHint("Opens the post composer: up to 9 photos and videos, a title and room to write.")
                 .accessibilityIdentifier("reinventedCreate.post")
         }
-        .padding(4)
-        .background(Capsule().fill(Color.black.opacity(0.6)))
-        .overlay(Capsule().stroke(Color.white.opacity(0.2), lineWidth: 1))
+        .padding(.horizontal, 4)
+        // The capsule is drawn 42 pt tall; each side is 44 pt to the finger.
+        .background(Capsule().fill(Color.black.opacity(0.6)).frame(height: 42))
+        .overlay(Capsule().stroke(Color.white.opacity(0.2), lineWidth: 1).frame(height: 42))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reinventedCreate.switch")
     }
@@ -216,7 +226,8 @@ struct ReinventedMomentPostCapsule: View {
         .padding(.horizontal, Spacing.s4)
         .frame(height: 34)
         .background(Capsule().fill(lit ? Color.white : Color.clear))
-        .contentShape(Capsule())
+        .frame(height: 44)
+        .contentShape(Rectangle())
     }
 }
 
@@ -234,10 +245,10 @@ struct ReinventedPostMomentBar: View {
             side("Post", "stays", lit: true)
                 .accessibilityAddTraits(.isSelected)
         }
-        .padding(2)
-        .background(Capsule().fill(Theme.Color.appSurfaceRaised))
+        .padding(.horizontal, 2)
+        // The bar is drawn 34 pt tall; each side is 44 pt to the finger.
+        .background(Capsule().fill(Theme.Color.appSurfaceRaised).frame(height: 34))
         .frame(maxWidth: .infinity)
-        .padding(.vertical, Spacing.s1)
         .background(Theme.Color.appBg)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reinventedCreate.switch")
@@ -247,17 +258,17 @@ struct ReinventedPostMomentBar: View {
         HStack(spacing: 4) {
             Text(title)
                 .font(.system(size: 13, weight: lit ? .bold : .semibold))
-                .foregroundStyle(lit ? Theme.Color.appText : Theme.Color.appTextSecondary)
+                .foregroundStyle(lit ? Color.white : Theme.Color.appTextSecondary)
             Text("· \(second)")
                 .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(Theme.Color.appTextSecondary)
+                .foregroundStyle(lit ? Color.white.opacity(0.8) : Theme.Color.appTextSecondary)
         }
         .padding(.horizontal, Spacing.s3)
         .frame(height: 30)
-        .background(Capsule().fill(lit ? Theme.Color.appSurface : Color.clear))
-        .shadow(color: .black.opacity(lit ? 0.12 : 0), radius: 1.5, y: 1)
-        .frame(minHeight: 36)
-        .contentShape(Capsule())
+        // The side that is on is filled, so it shows in dark mode too.
+        .background(Capsule().fill(lit ? Theme.Color.primarySolid : Color.clear))
+        .frame(height: 44)
+        .contentShape(Rectangle())
     }
 }
 

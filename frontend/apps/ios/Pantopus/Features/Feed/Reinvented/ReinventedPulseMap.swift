@@ -211,7 +211,8 @@ final class ReinventedMapModel {
               !Task.isCancelled else { return }
         switch response.response.statusCode {
         case 200..<300:
-            guard let map = try? JSONDecoder().decode(ReinventedMapResponse.self, from: response.data) else { return }
+            guard let map = try? JSONDecoder().decode(ReinventedMapResponse.self, from: response.data),
+                  !opensFarOut(map, region) else { return } // far out with filters and nothing to show (`ReinventedMapStart`)
             items = map.rings.filter { !$0.noLocation }.map(Item.ring) + map.marks.map(Item.mark)
                 + map.kept.map(Item.kept) + map.tickets.map(Item.ticket)
             arrangeDeck()

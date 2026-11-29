@@ -218,8 +218,9 @@ struct ReinventedAtlasShelfPill: View {
             side("Moments", lit: !showsPosts, id: "moments") { showsPosts = false }
             side("Posts", lit: showsPosts, id: "posts") { showsPosts = true }
         }
-        .padding(2)
-        .background(Capsule().fill(Theme.Color.appSurfaceRaised))
+        .padding(.horizontal, 2)
+        // Drawn 32 pt tall; each side is 44 pt to the finger.
+        .background(Capsule().fill(Theme.Color.appSurfaceRaised).frame(height: 32))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Your Atlas shows")
     }
@@ -228,11 +229,11 @@ struct ReinventedAtlasShelfPill: View {
         Button(action: tap) {
             Text(title)
                 .pulseFont(sized: 12, weight: .semibold)
-                .foregroundStyle(lit ? Theme.Color.appText : Theme.Color.appTextSecondary)
+                .foregroundStyle(lit ? Color.white : Theme.Color.appTextSecondary)
                 .padding(.horizontal, Spacing.s3)
                 .frame(height: 28)
-                .background(Capsule().fill(lit ? Theme.Color.appSurface : Color.clear))
-                .shadow(color: .black.opacity(lit ? 0.12 : 0), radius: 1.5, y: 1)
+                // The side that is on is filled, so it shows in dark mode too.
+                .background(Capsule().fill(lit ? Theme.Color.primarySolid : Color.clear))
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }

@@ -1612,7 +1612,9 @@ export default function Studio({
   const postOffered = !!onPost && !retakeOf && !eyesOnFor && !pinboardOf;
   /** The person chose Post: the pictures (as picked, before the Studio's edits), the words, a picked place, the audience. */
   function toPost(pictures: File[] = mode === 'media' ? files : []) {
-    const at = placement === 'place' && pickedVenue ? { latitude: pickedVenue.center.lat, longitude: pickedVenue.center.lng } : null;
+    // Pinned at a place: the venue picked, or the place that names the spot (its pin is where the picture was taken).
+    const at =
+      placement !== 'place' ? null : pickedVenue ? { latitude: pickedVenue.center.lat, longitude: pickedVenue.center.lng } : point;
     handle.current?.abort();
     onPost?.({
       content: words.trim(),
