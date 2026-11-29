@@ -223,6 +223,8 @@ struct MomentsStudioTools {
     var motion: MomentsStudioMotionClip?
     var motionFor: String?
     var keepsMotion = true
+    /// "Make it a loop" on a Live Photo (`MomentsStudioLiveLoop`): the still it came from, while no loop is on.
+    var liveStill: MomentsStudioLiveStill?
     /// Anywhere on the canvas (`MomentsStudioAnywhere`, PHASE-6 F2): a stamp or an item is under a finger now (the
     /// controls fade and take no touches).
     var dragging = false
