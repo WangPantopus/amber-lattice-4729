@@ -14,6 +14,7 @@
 //  while `pulse_reinvented` is on: the screen that draws it is the new Pulse's.
 //
 
+import CoreLocation
 import SwiftUI
 
 /// What the window over the map shows, while the Pulse screen is wide enough for one: a Moment playing, a post (words, a
@@ -272,9 +273,14 @@ struct ReinventedPostWindowHost: View {
         if let onRoute { onRoute(.editPost(postId: id)) } else { onOpenPost(id) }
     }
 
+    /// The place under the name: today's viewer closes (its own way) and the map comes in on the spot: the Moment's pin
+    /// when it stands alone, else the ring's own place.
     private func showPlace(_ ring: MomentRingDTO) {
-        guard let id = ring.moments.first?.id else { return }
-        map.light(map.pin(ofMoment: id))
+        if let id = ring.moments.first?.id, let pin = map.pin(ofMoment: id) {
+            map.light(pin)
+        } else {
+            map.fly(to: CLLocationCoordinate2D(latitude: ring.latitude, longitude: ring.longitude))
+        }
     }
 
     /// Where the list floats on a big screen (PHASE-6 E), for the window to open beside it.
