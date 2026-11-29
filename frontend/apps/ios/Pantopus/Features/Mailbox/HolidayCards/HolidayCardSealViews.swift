@@ -81,7 +81,8 @@ struct HolidayCardSealStep: View {
                 store: viewModel.stamps,
                 design: design.id,
                 count: recipient.entries?.count ?? 1,
-                media: viewModel.mediaSpendsBoughtStamp
+                media: viewModel.mediaSpendsBoughtStamp,
+                mediaCards: recipient.entries.map { viewModel.mediaBoughtCards($0.count) } ?? 0
             )
             .padding(.top, Spacing.s3)
         }
