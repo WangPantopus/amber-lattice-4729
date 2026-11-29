@@ -134,7 +134,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 import app.pantopus.android.data.api.models.moments.MomentAuthorDto
 import app.pantopus.android.data.api.models.moments.MomentDto
 import app.pantopus.android.data.api.models.moments.MomentViewerDto
@@ -171,6 +170,7 @@ import app.pantopus.android.ui.screens.moments.components.MomentWholeFrame
 import app.pantopus.android.ui.screens.moments.components.StageKeyboardResize
 import app.pantopus.android.ui.screens.moments.components.StudioLoopPlayback
 import app.pantopus.android.ui.screens.moments.components.momentCardGradient
+import app.pantopus.android.ui.screens.moments.components.momentPlayerView
 import app.pantopus.android.ui.screens.moments.components.rememberMomentImage
 import app.pantopus.android.ui.screens.moments.studio.MomentsStudioEdit
 import app.pantopus.android.ui.screens.moments.studio.editableNow
@@ -676,9 +676,10 @@ fun MomentsViewerScreen(
                             // "Pulse, reinvented": a whole Moment fits on its backdrop, never cut (PHASE-5 A).
                             MomentWholeFrame(load.moment, on = studio) {
                                 // A placed video at its author's place on the canvas (CONTRACT 10c).
-                                MomentPlacedStage(load.moment, on = studio) {
+                                MomentPlacedStage(load.moment, on = studio) { placedVideo ->
                                     MomentStage(
                                         moment = load.moment,
+                                        placedVideo = placedVideo,
                                         player = player,
                                         videoStarted = videoStarted,
                                         // A card's words give way to the quick reactions and the reply, as the caption does.
@@ -1087,6 +1088,7 @@ fun MomentsViewerScreen(
 @Composable
 private fun MomentStage(
     moment: MomentDto,
+    placedVideo: Boolean,
     player: ExoPlayer,
     videoStarted: Boolean,
     wordsHidden: Boolean,
@@ -1111,7 +1113,7 @@ private fun MomentStage(
                 }
                 AndroidView(
                     factory = { context ->
-                        PlayerView(context).apply {
+                        momentPlayerView(context, placedVideo).apply {
                             useController = false
                             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                             setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)

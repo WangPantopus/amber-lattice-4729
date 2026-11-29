@@ -1,11 +1,14 @@
 package app.pantopus.android.ui.screens.moments.components
 
+import android.content.Context
+import android.view.LayoutInflater
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
@@ -13,6 +16,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.media3.ui.PlayerView
+import app.pantopus.android.R
 import app.pantopus.android.data.api.models.moments.MomentDto
 import app.pantopus.android.ui.screens.moments.compose.marks.MomentPlacement
 import kotlin.math.roundToInt
@@ -73,32 +78,56 @@ fun MomentDto.laidOutSize(): IntSize? =
 fun MomentPlacedStage(
     moment: MomentDto,
     on: Boolean,
-    content: @Composable () -> Unit,
+    content: @Composable (placedVideo: Boolean) -> Unit,
 ) {
     // Off (the switch) nothing is read: today's stage, as it was.
     val placed = if (on) moment.videoPlacement() else null
     val videoWidth = moment.width ?: 0
     val videoHeight = moment.height ?: 0
     if (placed == null || videoWidth <= 0 || videoHeight <= 0) {
-        content()
+        content(false)
         return
     }
-    BoxWithConstraints(modifier = Modifier.fillMaxSize().clipToBounds().testTag("moments.viewer.placedVideo")) {
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxSize().clipToBounds().testTag("moments.viewer.placedVideo"),
+        contentAlignment = AbsoluteAlignment.TopLeft,
+    ) {
         val canvasWidth = constraints.maxWidth.toFloat()
         val canvasHeight = constraints.maxHeight.toFloat()
+        if (canvasWidth == 0f || canvasHeight == 0f) return@BoxWithConstraints
         val shownWidth = placed.width * canvasWidth
         val shownHeight = shownWidth * videoHeight / videoWidth
+        // Keep the decoded surface within the viewport even when the authored picture is many canvases wide.
+        val scale = maxOf(1f, shownWidth / canvasWidth, shownHeight / canvasHeight)
+        val surfaceWidth = shownWidth / scale
+        val surfaceHeight = shownHeight / scale
         val density = LocalDensity.current
         Box(
             modifier =
                 Modifier
-                    .offset {
+                    .absoluteOffset {
                         IntOffset(
-                            (placed.x * canvasWidth - shownWidth / 2).roundToInt(),
-                            (placed.y * canvasHeight - shownHeight / 2).roundToInt(),
+                            (placed.x * canvasWidth - surfaceWidth / 2).roundToInt(),
+                            (placed.y * canvasHeight - surfaceHeight / 2).roundToInt(),
                         )
-                    }.size(with(density) { shownWidth.toDp() }, with(density) { shownHeight.toDp() })
-                    .graphicsLayer { rotationZ = placed.turn },
-        ) { content() }
+                    }.size(with(density) { surfaceWidth.toDp() }, with(density) { surfaceHeight.toDp() })
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        rotationZ = placed.turn
+                    },
+        ) { content(true) }
     }
 }
+
+/** The placed picture rotates and clips with its canvas, including frames played after its poster. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+fun momentPlayerView(
+    context: Context,
+    placedVideo: Boolean,
+): PlayerView =
+    if (placedVideo) {
+        LayoutInflater.from(context).inflate(R.layout.moment_placed_video_player, null) as PlayerView
+    } else {
+        PlayerView(context)
+    }
