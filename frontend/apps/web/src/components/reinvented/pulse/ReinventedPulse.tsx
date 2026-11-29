@@ -69,6 +69,8 @@ const RelicsNear = dynamic(() => import('../seal/RelicsNear'), { ssr: false });
 
 /** The board's width from which the list is a floating panel at the left of the map (PHASE-6 E). */
 const WIDE_PX = 700;
+/** From this window width the list is a window that moves over the map (PHASE-6 M, the web from 1,024 px). */
+const FLOAT_PX = 1024;
 /** Where the sheet stops at full: under the top line (8 px from the top, 44 px high, 8 px of air); under the filter pill too. */
 const TOP_LINE_PX = 60;
 const PILL_PX = 34;
@@ -207,15 +209,42 @@ export default function ReinventedPulse() {
   // sheet first while the board's width is measured (LEAD-8's look, 10:3x: the panel came after 1.5 s); 64 px is the app's
   // folded side bar.
   const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.innerWidth - 64 >= WIDE_PX);
+  const [floatWide, setFloatWide] = useState(() => typeof window !== 'undefined' && window.innerWidth >= FLOAT_PX);
+  // The list window moved, sized or put away: the map reads what it covers again (PHASE-6 M).
+  const [coverKey, setCoverKey] = useState(0);
+  const placed = useCallback(() => setCoverKey((k) => k + 1), []);
   useLayoutEffect(() => {
     const el = board.current;
     if (!el) return undefined;
-    const read = () => setWide(el.clientWidth >= WIDE_PX);
+    const read = () => {
+      setWide(el.clientWidth >= WIDE_PX);
+      setFloatWide(window.innerWidth >= FLOAT_PX);
+    };
     read();
     const watch = new ResizeObserver(read);
     watch.observe(el);
-    return () => watch.disconnect();
+    window.addEventListener('resize', read);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener('resize', read);
+    };
   }, []);
+  const floating = wide && floatWide;
+  // L puts the list window away and brings it back (PHASE-6 N), unless the keys are someone's typing.
+  useEffect(() => {
+    if (!floating) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || (e.key !== 'l' && e.key !== 'L')) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return;
+      if (document.querySelector('[role="dialog"], dialog[open]')) return;
+      e.preventDefault();
+      setFolded((f) => !f);
+      window.setTimeout(placed, 0);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [floating, placed]);
   // The rail fades while the map moves: set on the board itself, so nothing is rendered again for it.
   const onMoving = useCallback((moving: boolean) => {
     const el = board.current;
@@ -945,6 +974,11 @@ export default function ReinventedPulse() {
 
   const whenWord = time === 'live' ? 'Now' : MAP_TIME_WORDS[time];
   // The sheet's one line: how many are listed here, and when.
+  // The put-away list window's tab shows the count (PHASE-6 N).
+  const tabCount =
+    following && typeof first?.count === 'number'
+      ? `${first.count}${first.count_more ? '+' : ''}`
+      : `${shown.length}${hasNextPage ? '+' : ''}`;
   const sheetLine =
     view === 'atlas'
       ? 'My Atlas · your kept Moments'
@@ -1161,6 +1195,10 @@ export default function ReinventedPulse() {
         wide={wide}
         folded={folded}
         onFold={setFolded}
+        float={floating}
+        storeKey={account ?? undefined}
+        onPlaced={placed}
+        count={tabCount}
         topInset={topInset}
         line={sheetLine}
         tools={
@@ -1434,7 +1472,8 @@ export default function ReinventedPulse() {
           listItems={reach === 'explore' ? exploreListItems : first?.items ?? []}
           fitKey={fitKey}
           fallback={fallback}
-          layoutKey={`${wide}|${wide ? folded : rest}|${topInset}`}
+          layoutKey={`${wide}|${floating}|${wide ? folded : rest}|${topInset}`}
+          coverKey={floating ? String(coverKey) : undefined}
           flyTo={fly}
           selected={selected}
           onBox={onBox}
