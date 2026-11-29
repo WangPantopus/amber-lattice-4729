@@ -34,10 +34,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -226,6 +228,7 @@ internal fun MomentsStudioStep(
         // The canvas fits between the status bar and the bottom bar, which never covers it (PHASE-6 K1).
         var barHeight by remember { mutableIntStateOf(0) }
         val room = StudioRoom(top = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat(), bottom = barHeight.toFloat())
+        var footerHeightPx by remember { mutableIntStateOf(0) }
         StudioPictureAndLayers(
             whole = whole,
             state = state,
@@ -266,6 +269,7 @@ internal fun MomentsStudioStep(
         // Text, Draw and Resize change a photo or a video; Stamps and Play reads the spot, so it needs a place (a text
         // card has only Stamps and Play).
         StudioRail(
+            footerHeightPx = footerHeightPx,
             enabled = !state.posting,
             // Before and after takes stamps only: its words and drawings are drawn in.
             media = state.media.takeIf { pair == null },
@@ -311,6 +315,7 @@ internal fun MomentsStudioStep(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
+                    .onSizeChanged { footerHeightPx = it.height }
                     // The caption and the bar ride above the keyboard while the caption is typed (the bar pads itself for
                     // the navigation bar, so its color reaches the bottom edge).
                     .windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets.navigationBars)),
@@ -552,6 +557,7 @@ private fun StudioClose(
  */
 @Composable
 private fun StudioRail(
+    footerHeightPx: Int,
     enabled: Boolean,
     media: MomentMediaFile?,
     onOpen: (MomentMarksTool) -> Unit,
@@ -560,8 +566,11 @@ private fun StudioRail(
     modifier: Modifier = Modifier,
 ) {
     if (media == null && onStamps == null && onIlluminate == null) return
+    val density = LocalDensity.current
+    val bottom = if (WindowInsets.ime.getBottom(density) > 0) with(density) { footerHeightPx.toDp() } else 0.dp
     Column(
-        modifier = modifier.semantics { contentDescription = "Tools" },
+        // Keep every tool reachable above the caption while the keyboard is open.
+        modifier = modifier.padding(bottom = bottom).verticalScroll(rememberScrollState()).semantics { contentDescription = "Tools" },
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
@@ -723,7 +732,9 @@ internal fun StudioCaption(
     onCaption: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val style = TextStyle(color = Color.White, fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, shadow = OnPicture)
+    // Typed at the size and weight readers get it in the viewer (16, medium, scaling with the person's text size: LEAD-10's
+    // rule for F4), so the author sees what will be read; the shadow keeps it readable on the picture without the viewer's pill.
+    val style = TextStyle(color = Color.White, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, shadow = OnPicture)
     // The words with the cursor; a change from outside (a mention picked) puts the cursor at the end, after the name.
     var field by remember { mutableStateOf(TextFieldValue(caption, TextRange(caption.length))) }
     var seen by remember { mutableStateOf(caption) }
