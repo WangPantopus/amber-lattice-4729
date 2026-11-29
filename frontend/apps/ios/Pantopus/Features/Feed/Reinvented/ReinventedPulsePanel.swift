@@ -73,6 +73,8 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
     /// Put away at the right edge (else the left).
     @State private var awayRight = false
     private let place = ReinventedPulseWindowPlace.shared
+    /// Made with the panel, so it hears the keyboard's first show.
+    private let keyboard = ReinventedPulseKeyboard.shared
 
     private var area: ReinventedPulseWindowArea {
         ReinventedPulseWindowArea(size: size, top: top, hinge: fold)
@@ -158,6 +160,8 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
 
     /// The window's frame at rest, for the list that follows the map and for a post's window to open beside it.
     private func report(in area: ReinventedPulseWindowArea) {
+        // The keyboard shortens the room for a while: the window rests where it was (the list keeps its place).
+        guard !keyboard.up else { return }
         let origin = restOrigin(in: area)
         let height = restHeight(in: area)
         place.rested(folded
