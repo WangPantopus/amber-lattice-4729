@@ -88,12 +88,19 @@ export default function CrowdView({ id, onClose }: { id: string; onClose(): void
 /** Over a photo or video Moment in the viewer: "Seen from 4 phones" when others caught the same scene. */
 export function CrowdChip({ moment }: { moment: Moment }) {
   const [open, setOpen] = useState(false);
+  // Closed (Escape, ✕, a click outside), the focus goes back to the chip (the last walk: it fell to the page).
+  const chip = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    setOpen(false);
+    setTimeout(() => chip.current?.focus({ preventScroll: true }), 0);
+  };
   const crowd = useCrowd(moment.kind === 'photo' || moment.kind === 'video' ? moment.id : null);
   const n = crowd.data?.crowd?.moments?.length || 0;
   if (n < 3) return null;
   return (
     <>
       <button
+        ref={chip}
         type="button"
         className="cw-chip"
         onPointerDown={(e) => e.stopPropagation()}
@@ -105,7 +112,7 @@ export function CrowdChip({ moment }: { moment: Moment }) {
       >
         Seen from {n} phones
       </button>
-      {open && <CrowdView id={moment.id} onClose={() => setOpen(false)} />}
+      {open && <CrowdView id={moment.id} onClose={close} />}
     </>
   );
 }
