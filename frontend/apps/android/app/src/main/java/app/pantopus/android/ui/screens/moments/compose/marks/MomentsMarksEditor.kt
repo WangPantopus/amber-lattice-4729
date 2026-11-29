@@ -277,7 +277,7 @@ internal fun MomentsMarksEditor(
     val cancel = { if (editing.changed) asksDiscard = true else onClose(false) }
     // "Pulse, reinvented"'s Studio: how tall its tools stand with the keyboard down, so its canvas sits above them (K1).
     var toolsHeight by remember { mutableStateOf(0) }
-    val keyboardDown = WindowInsets.ime.getBottom(LocalDensity.current) == 0
+    val keyboardDown = studio && WindowInsets.ime.getBottom(LocalDensity.current) == 0
     BackHandler(onBack = cancel)
     Box(
         modifier =
