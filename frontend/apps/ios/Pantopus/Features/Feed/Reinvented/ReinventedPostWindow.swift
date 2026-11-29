@@ -123,6 +123,8 @@ struct ReinventedPostWindowHost: View {
     static let gap: CGFloat = 12
     /// The rail of round buttons at the map's right edge: the window opens clear of it.
     static let rail: CGFloat = 56
+    /// The column of words, signals and replies (`ReinventedPostWindowColumn`).
+    static let column: CGFloat = 360
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -147,11 +149,22 @@ struct ReinventedPostWindowHost: View {
 
     private func window(_ session: MomentsWatchSession, size frame: CGSize) -> some View {
         let shape = RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous)
+        let layout = self.layout
         return VStack(spacing: Spacing.s0) {
             topBar(width: frame.width)
-            ReinventedPostWindowViewer(session: session, scheme: colorScheme) { model.close() }
-                .equatable()
-                .frame(width: frame.width, height: frame.height - Self.bar)
+            if layout.beside {
+                HStack(spacing: Spacing.s0) {
+                    viewer(session, card: layout.card)
+                    ReinventedPostWindowColumn(session: session)
+                        .frame(width: Self.column, height: layout.card.height)
+                }
+            } else {
+                // Upright, or on one screen of the open Duo: the column under the picture, in the same window.
+                viewer(session, card: layout.card)
+                    .frame(width: frame.width)
+                ReinventedPostWindowColumn(session: session)
+                    .frame(width: frame.width, height: layout.column)
+            }
         }
         .frame(width: frame.width, height: frame.height)
         .background(shape.fill(Color.black))
@@ -162,6 +175,12 @@ struct ReinventedPostWindowHost: View {
         .background { keys(session) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reinventedPulse.window")
+    }
+
+    private func viewer(_ session: MomentsWatchSession, card: CGSize) -> some View {
+        ReinventedPostWindowViewer(session: session, scheme: colorScheme) { model.close() }
+            .equatable()
+            .frame(width: card.width, height: card.height)
     }
 
     /// The grabber on the window's dark top bar.
@@ -225,13 +244,36 @@ struct ReinventedPostWindowHost: View {
 
     // MARK: - Where it goes
 
-    /// The window's size: the viewer's card at 9:16 above its reply band, as tall as the screen allows.
-    private var windowSize: CGSize {
+    /// How the window is laid out: its size, the viewer's card in it, and the column beside the card or under it.
+    private struct Layout {
+        var size: CGSize
+        var card: CGSize
+        var beside: Bool
+        /// Under the card: the column's height.
+        var column: CGFloat
+    }
+
+    /// The viewer's card at 9:16 above its reply band, as tall as the screen allows; the column of 360 pt beside it
+    /// where the room is wider than tall and has the width, else under it (an iPad upright, one screen of the Duo).
+    private var layout: Layout {
         let room = halves.window
         let height = max(min(room.height - 2 * Self.margin, Self.tallest), 320)
         let card = height - Self.bar
         let width = max((card - Self.replyBand) * 9 / 16, 200)
-        return CGSize(width: min(width, room.width - 2 * Self.gap), height: height)
+        if room.width >= room.height, width + Self.column + 2 * Self.gap <= room.width - Self.rail {
+            let size = CGSize(width: width + Self.column, height: height)
+            return Layout(size: size, card: CGSize(width: width, height: card), beside: true, column: 0)
+        }
+        let column = max(height * 0.36, 260)
+        let under = card - column
+        let underWidth = max((under - Self.replyBand) * 9 / 16, 180)
+        let windowWidth = min(max(underWidth, Self.column), room.width - 2 * Self.gap)
+        return Layout(
+            size: CGSize(width: windowWidth, height: height),
+            card: CGSize(width: min(underWidth, windowWidth), height: under),
+            beside: false,
+            column: column
+        )
     }
 
     /// The open Duo's fold in this view's own points (the screen's, less the safe area's corner), nil on other screens.
@@ -272,7 +314,7 @@ struct ReinventedPostWindowHost: View {
     /// The window where the person moved it: its top bar never leaves the screen and at least 120 pt of it stays in view;
     /// on the open Duo a window dropped across the fold settles on the nearer screen.
     private func place(moved: CGSize) -> CGRect {
-        let window = windowSize
+        let window = layout.size
         let start = home(window).origin
         var x = start.x + moved.width
         var y = start.y + moved.height
