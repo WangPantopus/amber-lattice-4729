@@ -71,9 +71,8 @@ struct MomentsStudioStage: View {
                     openLoop: openLoop,
                     openSound: openSound
                 )
-                // Drawing blur boxes by hand: the rail steps aside for the bar with Done.
-                .opacity(blurByHand ? 0 : 1)
-                .allowsHitTesting(!blurByHand)
+                // Drawing blur boxes by hand: the rail steps aside for the bar with Done; typing, it gives up its room too.
+                .studioRailAside(hidden: blurByHand || writing, collapsed: writing)
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s2)
