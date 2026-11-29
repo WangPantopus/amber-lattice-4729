@@ -252,7 +252,14 @@ private fun SaveSteps(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val saved = deck.id in ui.saved
     if (saved) {
-        Pill("Open", PantopusIcon.BookOpen, filled = false, tag = "moments.viewer.deck.guide", spoken = "Open your field guide", onClick = onOpenGuide)
+        Pill(
+            "Open",
+            PantopusIcon.BookOpen,
+            filled = false,
+            tag = "moments.viewer.deck.guide",
+            spoken = "Open your field guide",
+            onClick = onOpenGuide,
+        )
     }
     Pill(
         words = if (saved) "Steps saved" else "Save the steps",
@@ -288,7 +295,7 @@ private fun Pill(
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             modifier =
                 Modifier
-                    .clip(RoundedCornerShape(50))
+                    .clip(RoundedCornerShape(percent = PILL_PERCENT))
                     .background(if (filled) PantopusColors.primary600 else PantopusColors.studioPillFill)
                     .padding(horizontal = 11.dp, vertical = 6.dp),
         ) {
@@ -314,7 +321,7 @@ private fun StepBars(
                 .height(28.dp)
                 .pointerInput(steps, showing) {
                     detectHorizontalDragGestures { change, _ ->
-                        val share = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 0.999f)
+                        val share = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, LAST_SHARE)
                         val id = steps[(share * steps.size).toInt()]
                         if (id != showing && plays(id)) onOpen(id)
                     }
@@ -340,7 +347,7 @@ private fun StepBars(
                             if (id == showing) stateDescription = "Showing"
                         }.testTag("moments.viewer.deck.bar.${place + 1}"),
             ) {
-                Spacer(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)).background(fill))
+                Spacer(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(percent = PILL_PERCENT)).background(fill))
             }
         }
     }
@@ -413,3 +420,9 @@ private fun SavedDeckRow(
 
 /** The viewer's hold reason for a step (MomentLayerHold). */
 private const val HOLD = "deck"
+
+/** A pill's round ends. */
+private const val PILL_PERCENT = 50
+
+/** Where a drag past the last bar still opens the last step. */
+private const val LAST_SHARE = 0.999f

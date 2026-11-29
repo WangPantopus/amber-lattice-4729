@@ -70,13 +70,21 @@ object StudioDeck {
      * first step marks the deck started, so the ones after it may follow (the server refuses a later step otherwise).
      */
     fun fields(state: MomentsComposeUiState): Map<String, Any> {
-        if (TogetherStudio.owner?.switchOn != true || !TogetherStudio.staged.value) return emptyMap()
-        val chosen = deck.value ?: return emptyMap()
+        val chosen = deck.value?.takeIf { sendsFor(it, state) } ?: return emptyMap()
         val step = step(state) ?: return emptyMap()
-        if (chosen.count != state.pickedTogether || !fits(state) || state.videoParts > 1) return emptyMap()
-        if (step != 1 && !chosen.started) return emptyMap()
         if (step == 1 && !chosen.started) deck.value = chosen.copy(started = true)
         return mapOf("deck" to mapOf("id" to chosen.id, "index" to step, "count" to chosen.count))
+    }
+
+    /** [chosen] goes with the Moment the Studio on screen is making now (switch on), as its first step or after it. */
+    private fun sendsFor(
+        chosen: Deck,
+        state: MomentsComposeUiState,
+    ): Boolean {
+        val staged = TogetherStudio.owner?.switchOn == true && TogetherStudio.staged.value
+        val these = chosen.count == state.pickedTogether && fits(state) && state.videoParts <= 1
+        val step = step(state) ?: return false
+        return staged && these && (step == 1 || chosen.started)
     }
 
     /** At most four steps (CONTRACT 7g). */
@@ -102,7 +110,8 @@ fun MomentsStudioDeckRow(state: MomentsComposeUiState) {
     val chosen by StudioDeck.deck
     val step = StudioDeck.step(state) ?: return
     val first = step == 1
-    if (!(StudioDeck.offers(state) || (chosen != null && !first && StudioDeck.fits(state)))) return
+    val later = chosen != null && !first && StudioDeck.fits(state)
+    if (!StudioDeck.offers(state) && !later) return
     val on = chosen != null && (first || chosen?.started == true)
     val title = if (first) "Post these ${state.pickedTogether} as steps" else "Step $step of ${state.pickedTogether}"
     val line =

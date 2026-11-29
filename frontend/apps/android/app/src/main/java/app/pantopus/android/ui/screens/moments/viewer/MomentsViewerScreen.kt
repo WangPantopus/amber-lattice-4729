@@ -167,12 +167,12 @@ import app.pantopus.android.ui.screens.moments.components.MomentStampsOverlay
 import app.pantopus.android.ui.screens.moments.components.MomentVerifiedCheck
 import app.pantopus.android.ui.screens.moments.components.MomentViewerSignals
 import app.pantopus.android.ui.screens.moments.components.MomentWholeFrame
-import app.pantopus.android.ui.screens.moments.deck.MomentDeckStrip
 import app.pantopus.android.ui.screens.moments.components.StageKeyboardResize
 import app.pantopus.android.ui.screens.moments.components.StudioLoopPlayback
 import app.pantopus.android.ui.screens.moments.components.momentCardGradient
 import app.pantopus.android.ui.screens.moments.components.momentPlayerView
 import app.pantopus.android.ui.screens.moments.components.rememberMomentImage
+import app.pantopus.android.ui.screens.moments.deck.MomentDeckStrip
 import app.pantopus.android.ui.screens.moments.studio.MomentsStudioEdit
 import app.pantopus.android.ui.screens.moments.studio.editableNow
 import app.pantopus.android.ui.theme.PantopusColors
