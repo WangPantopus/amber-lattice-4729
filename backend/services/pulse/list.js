@@ -190,7 +190,7 @@ function boxAround(latitude, longitude, meters) {
  * part's Moments, already newest first, as items). A Moment is taken only once the posts read so far reach down to
  * it, so no post newer than it can still be missing. Returns the items and where the part goes on.
  */
-async function partPage({ readPosts, moments, posts: postCursor, mark, room }) {
+async function partPage({ readPosts, moments, posts: postCursor, mark, room, pinsLead = false }) {
   let cursor = postCursor;
   let momentMark = mark;
   const taken = [];
@@ -203,9 +203,11 @@ async function partPage({ readPosts, moments, posts: postCursor, mark, room }) {
       postItems = read.posts.map((post) => ({
         type: 'post',
         // A global pin (a Pantopus-wide notice, first page only) and a pinned post (Close circle lists them first, as
-        // today's Connections does) lead the part.
+        // today's Connections does) lead the part. In Close circle (`pinsLead`) the feed reads every pinned post before
+        // any other, on a later page too: one that didn't fit the first page still leads there. Given its own time on
+        // page two, it was sorted in among the Moments and posts of that page, or shown again.
         key: {
-          at: post.is_global_pin || (post.is_pinned && !cursor) ? Number.MAX_SAFE_INTEGER
+          at: post.is_global_pin || (post.is_pinned && (!cursor || pinsLead)) ? Number.MAX_SAFE_INTEGER
             : micros(read.reachedAt?.get(post.id) || post.created_at),
           id: post.id,
         },
@@ -404,6 +406,7 @@ async function listFor(userId, {
     studioByPeople?.catch(() => {});
     const part = await partPage({
       readPosts: readPostsEarly, moments: await sortedRead, posts: firstCursor, mark: from?.mark ?? null, room: limit,
+      pinsLead: true,
     });
     if (chipsFromReads) chipsRead = chipsFromPage(chipContext, seen, complete);
     return answer({
