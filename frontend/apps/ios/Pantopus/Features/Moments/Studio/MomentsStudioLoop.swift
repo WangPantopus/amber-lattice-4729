@@ -195,6 +195,10 @@ struct MomentsStudioLoopSheet: View {
                 }
                 .disabled(making)
                 .accessibilityIdentifier("moments.studio.loop.off")
+            } else if model.marking.studio?.liveStill != nil {
+                button("Keep the photo", on: false) { onDone() }
+                    .disabled(making)
+                    .accessibilityIdentifier("moments.studio.loop.photo")
             }
             Spacer(minLength: 0)
         }
@@ -251,12 +255,13 @@ struct MomentsStudioLoopSheet: View {
 extension View {
     /// The Studio's Loop sheet over the stage, dark like its other sheets.
     func studioLoopSheet(model: MomentsComposerModel, isPresented: Binding<Bool>) -> some View {
-        sheet(isPresented: isPresented) {
+        // Closed with no loop on a Live Photo's motion: back to the photo (`MomentsStudioLiveLoop`).
+        sheet(isPresented: isPresented, onDismiss: { model.studioBackToLiveStill() }, content: {
             MomentsStudioLoopSheet(model: model) { isPresented.wrappedValue = false }
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
                 .environment(\.colorScheme, .dark)
-        }
+        })
     }
 }

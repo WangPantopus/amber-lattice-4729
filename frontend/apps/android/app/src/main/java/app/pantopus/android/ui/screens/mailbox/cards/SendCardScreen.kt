@@ -186,6 +186,15 @@ fun SendCardScreen(
     // "Send this card to someone else" (plan Part 6): the same picture and signature, from Who it's for.
     // From a photo card it opens the studio, empty (cards-next 4.2).
     var studioOpen by rememberSaveable { mutableStateOf(false) }
+    // A photo card without its photo ("Send this card to someone else" from Sent, or a draft whose photo is gone): the
+    // studio opens empty while photo cards are offered, else Pick a card (cards-next 4.2), as the web.
+    val photoless = season != null && form.design == PhotoFront.DESIGN && form.photoFront == null
+    LaunchedEffect(photoless) {
+        if (photoless) {
+            viewModel.dropPhotoCard()
+            if (season?.photoCardDesign() != null) studioOpen = true
+        }
+    }
     val sendAgain = {
         val photoCard = form.design == PhotoFront.DESIGN
         viewModel.startAnotherCard(samePicture = true)
@@ -589,7 +598,18 @@ private fun Steps(
     when (form.step) {
         SendCardStep.To -> {
             // The card already chosen, with "Change" (Wave 3.1).
-            if (cards.improved) design?.let { PickedCardLine(it, onChange = viewModel::changeCard) }
+            if (cards.improved) {
+                design?.let {
+                    // A photo card shows its own photo and caption, or "Your photo card" (cards-next 4.2), as the web.
+                    val front = form.sentFront
+                    PickedCardLine(
+                        it,
+                        onChange = viewModel::changeCard,
+                        photo = form.photo?.local.takeIf { front != null },
+                        caption = front?.let { f -> f.caption?.takeIf { c -> c.isNotBlank() } ?: "Your photo card" } ?: it.caption,
+                    )
+                }
+            }
             if (cards.improved && form.byLink) {
                 LinkNameForm(form, viewModel)
             } else {

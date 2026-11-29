@@ -98,6 +98,9 @@ internal object PhotoFront {
         return Path().apply { addRoundRect(box, floatArrayOf(rx, ry, rx, ry, foot, foot, foot, foot), Path.Direction.CW) }
     }
 
+    /** "Tap to view Maya’s photo"; "Tap to view their photo" without a name. */
+    fun veilWords(first: String): String = if (first.isBlank()) "Tap to view their photo" else "Tap to view $first’s photo"
+
     /** A covered photo (cards-next 4.2): the box plain, with "Tap to view Maya's photo" on a soft pill, as the web. */
     fun drawVeil(
         canvas: Canvas,

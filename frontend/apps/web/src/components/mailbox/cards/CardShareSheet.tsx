@@ -16,6 +16,7 @@ import { createPortal } from 'react-dom';
 import * as api from '@pantopus/api';
 import { APP_WEB_URL } from '@pantopus/utils';
 import { firstNameOf } from './cardArt';
+import { cardKindName, isThankYouCard } from './cardKind';
 import { drawSharePicture, drawShareSet, type ShareDetails, type ShareFormat } from './sharePicture';
 import styles from './CardShareSheet.module.css';
 
@@ -98,9 +99,11 @@ export default function CardShareSheet({
   // A travelling card's link is its journey's page (travelling card Part 7).
   const journey = !card.sealed ? details.travel?.journey ?? null : null;
   const link = journey ? `${APP_WEB_URL}/cards/journey/${journey}` : cardPageLink(slug, card.sealed, inviteCode);
+  // A thank-you card (Wave 5) is called one; a Christmas card's words are as they were.
+  const kind = cardKindName(card);
   const words = mine
-    ? { subject: 'A Christmas card I sent', body: `I sent this Christmas card on Pantopus. You can send one too: ${link}` }
-    : { subject: 'Look what came in the mail', body: `I got this Christmas card on Pantopus. You can send one too: ${link}` };
+    ? { subject: `A ${kind} I sent`, body: `I sent this ${kind} on Pantopus. You can send one too: ${link}` }
+    : { subject: 'Look what came in the mail', body: `I got this ${kind} on Pantopus. You can send one too: ${link}` };
 
   // Shared links credit the person who shared them; without a code the link still works.
   useEffect(() => {
@@ -138,15 +141,17 @@ export default function CardShareSheet({
     return () => { made.forEach((item) => URL.revokeObjectURL(item.url)); };
   }, []);
 
-  // Whether this picture has a video (the server says so only while card_share_video is on). A sealed card never does.
+  // Whether this picture has a video (the server says so only while card_share_video is on). A sealed card never does,
+  // nor a thank-you card (Wave 5).
+  const thanks = isThankYouCard(card);
   useEffect(() => {
-    if (card.sealed) return undefined;
+    if (card.sealed || thanks) return undefined;
     let live = true;
     api.mailbox.getHolidayCardShareVideo(card.design)
       .then((answer) => { if (live && answer.url) setFilm({ src: answer.url, file: null, url: null, failed: false }); })
       .catch(() => {});
     return () => { live = false; };
-  }, [card.design, card.sealed]);
+  }, [card.design, card.sealed, thanks]);
 
   // The file is fetched once Video is chosen, so a button can hand it to the phone's share sheet straight from the press.
   const filmSrc = film?.src;

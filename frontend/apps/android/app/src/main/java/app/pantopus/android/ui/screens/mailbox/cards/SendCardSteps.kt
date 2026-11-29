@@ -1004,7 +1004,10 @@ internal fun WriteStep(
             // A note picked there lands on the back, face up.
             CardNoteHelpRow(noteHelp, design.id, to, message, limit, onOpen = { focusManager.clearFocus() }, onPicked = { showBack = true })
         }
-        MediaUnderTheNote(design, to, fromName, photo, photos, voice, voices, buyStamp, mediaWords) { focusManager.clearFocus() }
+        // A photo card's photo is its front (cards-next 4.2): no photo row under its note, as the web.
+        MediaUnderTheNote(design, to, fromName, photo, photos.takeIf { front == null }, voice, voices, buyStamp, mediaWords) {
+            focusManager.clearFocus()
+        }
         if (canSign) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = Spacing.s2),

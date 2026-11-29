@@ -77,6 +77,12 @@ struct MomentsStudioRail: View {
                         .opacity(model.studioKeepsMotion ? 1 : 0.5)
                 } action: { model.toggleStudioMotion() }
             }
+            if let openLoop, model.offersLiveLoop {
+                // "Make it a loop" (phase 5 C): the Live Photo's own motion becomes the loop; Loop opens on it.
+                tool("Make it a loop", id: "moments.studio.rail.liveLoop") {
+                    Icon(.repeat2, size: 19, strokeWidth: 2.2, color: .white)
+                } action: { Task { if await model.studioLiveToVideo() { openLoop() } } }
+            }
             if let openBlur, model.offersBlur {
                 tool("Blur", id: "moments.studio.rail.blur") {
                     Icon(.eyeOff, size: 19, strokeWidth: 2.2, color: .white)

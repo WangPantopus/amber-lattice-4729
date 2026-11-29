@@ -598,7 +598,8 @@ private fun sceneWords(
     if (card.sealed) return if (postmarks.isEmpty()) sealedWords else "$sealedWords.$postmarks"
     val envelopeWords = "${card.kind} from $name"
     if (step != TableStep.Out && step != TableStep.Pulling) return if (postmarks.isEmpty()) envelopeWords else "$envelopeWords.$postmarks"
-    val caption = card.caption.ifBlank { "A Christmas picture" }
+    // A photo card is read by its own caption (cards-next 4.2).
+    val caption = (card.front?.let { it.caption.orEmpty() } ?: card.caption).ifBlank { "A Christmas picture" }
     val sentence = if (caption.last() in ".!?") caption else "$caption."
     return "Card from $name: $sentence On the back: ${card.note}"
 }

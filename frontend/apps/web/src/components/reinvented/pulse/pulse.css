@@ -2173,3 +2173,147 @@
 .rp-filter-chips button:disabled {
   opacity: 0.45;
 }
+
+/* PHASE-6 M (the web from 1,024 px): the list is a window on the map. PulseSheet sets its place and height inline; its header
+   is the handle (only the header: the list inside scrolls freely), a handle at its bottom makes it shorter, and put away it is
+   a 28 px tab with the count at the nearer edge. */
+.rp-sheet[data-wide][data-float] {
+  right: auto;
+  bottom: auto;
+  max-height: calc(100% - 24px);
+  border-radius: 16px;
+  box-shadow: 0 10px 34px #0e29353d;
+  transition: box-shadow 0.15s ease;
+}
+.rp-sheet[data-wide][data-float][data-dragging] {
+  box-shadow: 0 18px 48px #0e293552;
+}
+.rp-sheet[data-float] .rp-sheet-head {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.rp-sheet[data-float][data-dragging] .rp-sheet-head {
+  cursor: grabbing;
+}
+.rp-win-size {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 72px;
+  height: 18px;
+  transform: translateX(-50%);
+  cursor: ns-resize;
+  touch-action: none;
+}
+.rp-win-size::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 7px;
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--rp-glass-line);
+  transform: translateX(-50%);
+}
+/* 44 px to the pointer. */
+.rp-win-size::after {
+  content: '';
+  position: absolute;
+  inset: -14px -4px -12px;
+}
+.rp-win-size:focus-visible::before {
+  background: var(--rp-ink);
+}
+.rp-sheet[data-float][data-side='right'] > .rp-fold {
+  right: auto;
+  left: -14px;
+}
+.rp-sheet[data-wide][data-float][data-folded] {
+  top: 50% !important;
+  width: 28px;
+  height: auto !important;
+  min-height: 56px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  transform: translateY(-50%);
+}
+.rp-sheet[data-wide][data-float][data-folded][data-side='left'] {
+  left: 0 !important;
+}
+.rp-sheet[data-wide][data-float][data-folded][data-side='right'] {
+  left: auto !important;
+  right: 0;
+}
+.rp-sheet[data-float][data-folded] > .rp-fold {
+  position: static;
+  display: grid;
+  gap: 2px;
+  width: 28px;
+  height: auto;
+  min-height: 56px;
+  padding: 6px 0;
+  transform: none;
+}
+.rp-sheet[data-float][data-folded][data-side='left'] > .rp-fold {
+  border-left: 0;
+  border-radius: 0 14px 14px 0;
+}
+.rp-sheet[data-float][data-folded][data-side='right'] > .rp-fold {
+  border-right: 0;
+  border-radius: 14px 0 0 14px;
+}
+.rp-fold-count {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--rp-ink);
+}
+.rp-sheet[data-float][data-folded] > :not(.rp-fold) {
+  display: none;
+}
+
+/* PHASE-6 N (the web from 1,024 px): the Filters come in as a card floating at the map's right, under the top line and
+   beside the rail, with its own scroll; a click outside it, its ✕, Escape, the rail's button or F put it away. */
+.rp-filter-scrim[data-float] {
+  position: absolute;
+  z-index: 900;
+  background: transparent;
+}
+.rp-filter-sheet[data-float] {
+  position: absolute;
+  z-index: 901;
+  top: 64px;
+  right: 56px;
+  bottom: auto;
+  left: auto;
+  width: 360px;
+  max-width: calc(100% - 80px);
+  max-height: calc(100% - 76px);
+  padding: 16px;
+  border: 1px solid var(--rp-glass-line);
+  border-radius: 16px;
+  box-shadow: 0 10px 34px #0e29353d;
+  transform: none;
+  animation: rp-filter-in 0.18s ease-out;
+}
+@keyframes rp-filter-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rp-filter-sheet[data-float] {
+    animation: none;
+  }
+}

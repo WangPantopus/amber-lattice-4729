@@ -395,7 +395,11 @@ internal fun CardPictureSide(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(3.dp)
-    val caption = card.caption?.takeIf { it.isNotBlank() }?.let { if (it.last() in ".!?") it else "$it." } ?: "A Christmas picture."
+    // A photo card is read by its own caption (cards-next 4.2).
+    val caption =
+        (card.front?.let { it.caption.orEmpty() } ?: card.caption.orEmpty())
+            .takeIf { it.isNotBlank() }
+            ?.let { if (it.last() in ".!?") it else "$it." } ?: "A Christmas picture."
     HolidayCardFront(
         design = card.design,
         caption = card.caption,
