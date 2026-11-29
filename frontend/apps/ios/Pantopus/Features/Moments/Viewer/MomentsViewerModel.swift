@@ -87,7 +87,7 @@ final class MomentsViewerModel {
         self.onWatched = onWatched
         momentIndex = startIndex(in: ringIndex)
         video.onProgress = { [weak self] fraction in self?.progress = fraction }
-        video.onEnd = { [weak self] in self?.next() }
+        video.onEnd = { [weak self] in self?.advance() }
     }
 
     // MARK: - Playing
@@ -122,6 +122,16 @@ final class MomentsViewerModel {
         } else {
             nextRing()
         }
+    }
+
+    /// The timer, a video's end, a Moment that could not play: the next one. In the new Pulse's window (`restsAtEnd`) the
+    /// run stays with the person opened: past their last Moment it rests there, and only the reader moves on.
+    private func advance() {
+        if restsAtEnd, let ring, nextIndex(in: ring, after: momentIndex) == nil {
+            clock?.cancel()
+            return
+        }
+        next()
     }
 
     /// Tap left: the one before, else the start of this one.
@@ -287,7 +297,7 @@ final class MomentsViewerModel {
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(1.2))
             guard let self, started, brief?.id == id else { return }
-            next()
+            advance()
         }
     }
 
@@ -307,7 +317,7 @@ final class MomentsViewerModel {
                 guard let self, !Task.isCancelled else { return }
                 progress = min(1, progress + 0.05 / seconds)
                 if progress >= 1 {
-                    next()
+                    advance()
                     return
                 }
             }
