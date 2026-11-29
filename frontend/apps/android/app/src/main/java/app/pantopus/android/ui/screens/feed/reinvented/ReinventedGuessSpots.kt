@@ -23,9 +23,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.pantopus.android.data.api.models.moments.MomentDailySpotDto
 import app.pantopus.android.data.api.models.moments.MomentGuessSpotDto
 import app.pantopus.android.ui.screens.feed.reinvented.after.keepsSheetStill
 import app.pantopus.android.ui.screens.moments.MomentOpenHolder
@@ -61,6 +57,7 @@ import coil.compose.AsyncImage
 @Composable
 internal fun ReinventedGuessSpotsChip(
     map: ReinventedMapState,
+    onOpen: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: ReinventedGuessSpotsViewModel = hiltViewModel(),
 ) {
@@ -71,7 +68,6 @@ internal fun ReinventedGuessSpotsChip(
     val dailyId = daily?.momentId
     val count = spots.size + if (dailyId != null && spots.none { it.momentId == dailyId }) 1 else 0
     if (count == 0) return
-    var open by remember { mutableStateOf(false) }
     Row(
         modifier =
             modifier
@@ -79,7 +75,7 @@ internal fun ReinventedGuessSpotsChip(
                 .clip(RoundedCornerShape(18.dp))
                 .background(PantopusColors.appSurface)
                 .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(18.dp))
-                .clickable(role = Role.Button) { open = true }
+                .clickable(role = Role.Button, onClick = onOpen)
                 .padding(horizontal = 12.dp)
                 .testTag("reinventedPulse.guessSpots")
                 .clearAndSetSemantics {
@@ -92,22 +88,20 @@ internal fun ReinventedGuessSpotsChip(
         PantopusIconImage(icon = PantopusIcon.MapPin, contentDescription = null, size = 16.dp, tint = PantopusColors.primary600)
         Text(text = "Guess the spot · $count", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
     }
-    if (open) {
-        GuessSpotsList(spots, daily, onDismiss = { open = false }) { id ->
-            open = false
-            MomentOpenHolder.current?.invoke(id) {}
-        }
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun GuessSpotsList(
+internal fun ReinventedGuessSpotsSheet(
     spots: List<MomentGuessSpotDto>,
-    daily: MomentDailySpotDto?,
     onDismiss: () -> Unit,
-    onOpen: (String) -> Unit,
+    viewModel: ReinventedGuessSpotsViewModel = hiltViewModel(),
 ) {
+    val daily = viewModel.daily.collectAsStateWithLifecycle().value
+    val onOpen: (String) -> Unit = { id ->
+        onDismiss()
+        MomentOpenHolder.current?.invoke(id) {}
+    }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = PantopusColors.appSurface) {
         // PHASE-6 G: the sheet moves only by its handle; a long list scrolls inside it.
         Column(
