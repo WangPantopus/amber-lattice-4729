@@ -1335,7 +1335,14 @@ internal fun arrivalOptions(
                 personOnly?.let { only -> got.filter { it in only }.ifEmpty { only } } ?: got
             }
         // A list's one choice, by the sender's clock; each card is checked by its own person's on Look it over.
-        is CardRecipient.Several -> if (to.entries.any { it is CardRecipient.Person }) arrivals.person else byEmail
+        // A person on a list has no "now" (the server sends it with the next morning mail), so it isn't offered there
+        // (a thank-you card's choices carry one, cards-next Wave 5).
+        is CardRecipient.Several ->
+            if (to.entries.any { it is CardRecipient.Person }) {
+                arrivals.person.filter { it != "now" }.ifEmpty { arrivals.person }
+            } else {
+                byEmail
+            }
         is CardRecipient.Email -> byEmail
         else -> arrivals.link ?: arrivals.email
     }
