@@ -285,7 +285,13 @@ export default function ReinventedPulse() {
     // The old rows stay, dimmed, until the new area's are there: no spinner and no empty flash between two areas. Each
     // area's answer is kept for the visit (the cache, by the rounded box; well over the last 20 areas): an area seen
     // before shows its kept rows at once and refreshes quietly behind them (PHASE-6 H).
-    placeholderData: keepPreviousData,
+    // Only rows of the same list: the same account, reach and circle (the key's places 2, 3 and 8). Moving the map or a
+    // filter keeps the rows; changing who the list is of does not, or people's "Around me" posts stayed on screen
+    // under a Close circle's name (and one account's under another's) while the new list loaded.
+    placeholderData: (previous, previousQuery) => {
+      const was = previousQuery?.queryKey;
+      return was && was[2] === account && was[3] === reach && was[8] === circleId ? keepPreviousData(previous) : undefined;
+    },
     staleTime: 30_000,
     gcTime: 30 * 60_000,
     retry: (count, error) => !isSwitchedOff(error) && count < 1,
@@ -294,6 +300,13 @@ export default function ReinventedPulse() {
   // an answer, or on a failure (offline included), they stop being dimmed and the sheet's header says "Couldn't refresh ·
   // Try again".
   const lastGood = useRef<InfiniteData<ListPage, unknown> | undefined>(undefined);
+  // Kept for one list only (the account, the reach and the circle it is of): another list starts with none.
+  const listOf = `${account ?? ''}|${reach}|${circleId ?? ''}`;
+  const lastGoodOf = useRef(listOf);
+  if (lastGoodOf.current !== listOf) {
+    lastGoodOf.current = listOf;
+    lastGood.current = undefined;
+  }
   if (list.data && !list.isPlaceholderData) lastGood.current = list.data;
   // A read of this area out (not the next page of it, which has its own "Loading more…").
   const waiting = (list.isFetching && !list.isFetchingNextPage) || list.isPaused;
@@ -523,6 +536,35 @@ export default function ReinventedPulse() {
           })),
         },
       );
+    },
+    [client],
+  );
+  // A person muted or blocked from the viewer: everything of theirs leaves the list and Explore at once, and the list,
+  // the map and the strip are read again without them. (Only the one Moment left before; their other posts, Moments,
+  // pins and rings stayed on screen until something else made the page read again.)
+  const dropAuthor = useCallback(
+    (author: string) => {
+      const theirs = (it: { type: string; moment?: { author?: { id?: string } | null }; post?: unknown }) => {
+        if (it.type === 'moment') return it.moment?.author?.id === author;
+        const post = it.post as { user_id?: string; creator?: { id?: string } | null } | undefined;
+        return it.type === 'post' && (post?.user_id === author || post?.creator?.id === author);
+      };
+      client.setQueriesData<ListData>({ queryKey: ['reinvented', 'list'] }, (old) =>
+        old && { ...old, pages: old.pages.map((pg) => ({ ...pg, items: pg.items.filter((it) => !theirs(it)) })) },
+      );
+      client.setQueriesData<ExploreData>({ queryKey: ['reinvented', 'explore'] }, (old) =>
+        old && {
+          ...old,
+          pages: old.pages.map((pg) => ({
+            ...pg,
+            picked: pg.picked && pg.picked.filter((it) => !theirs(it)),
+            followed: pg.followed && pg.followed.filter((it) => !theirs(it)),
+            items: pg.items.filter((it) => !theirs(it)),
+          })),
+        },
+      );
+      void client.invalidateQueries({ queryKey: ['reinvented'] });
+      void client.invalidateQueries({ queryKey: ['moments'] });
     },
     [client],
   );
@@ -1825,9 +1867,11 @@ export default function ReinventedPulse() {
             }}
             onSeen={() => undefined}
             onWatchedPlace={() => undefined}
-            onRemove={(id) => {
+            onRemove={(id, author) => {
               setViewing(null);
               dropItem(id);
+              // Muted or blocked (not a delete): the rest of that person's goes too.
+              if (author) dropAuthor(author);
               if (boardBack.current) setBoardOpen(boardBack.current);
               boardBack.current = null;
             }}

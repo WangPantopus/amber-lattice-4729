@@ -404,6 +404,9 @@ export default function Studio({
   useEffect(() => () => footWatch.current?.disconnect(), []);
   // PHASE-6 K3: while an item (a stamp, a playable item, a dot, the words) is dragged, the Studio's controls fade to 30% and
   // take no touches; they come back when it is let go.
+  // The press in progress, let go when the Studio closes mid-press (its listeners are on the window).
+  const pressOff = useRef<(() => void) | null>(null);
+  useEffect(() => () => pressOff.current?.(), []);
   const onItemPress = (e: React.PointerEvent<HTMLDivElement>) => {
     const t = e.target as HTMLElement;
     const item = t.closest('.sp-layer[data-edit] .sp-stamp, .pl-item[data-edit], .dt-dot, .st-frame[data-tool="text"] .st-picture canvas');
@@ -415,13 +418,18 @@ export default function Studio({
     const move = (ev: PointerEvent) => {
       if (ev.pointerId === id && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 4) root.dataset.dragging = '';
     };
-    const end = (ev: PointerEvent) => {
-      if (ev.pointerId !== id) return;
+    const off = () => {
       delete root.dataset.dragging;
       window.removeEventListener('pointermove', move, true);
       window.removeEventListener('pointerup', end, true);
       window.removeEventListener('pointercancel', end, true);
+      pressOff.current = null;
     };
+    function end(ev: PointerEvent) {
+      if (ev.pointerId === id) off();
+    }
+    pressOff.current?.();
+    pressOff.current = off;
     window.addEventListener('pointermove', move, true);
     window.addEventListener('pointerup', end, true);
     window.addEventListener('pointercancel', end, true);

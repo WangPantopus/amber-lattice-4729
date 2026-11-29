@@ -161,12 +161,20 @@ export function useRecorder(kind: SoundKind) {
 export function timedWords(text: string, ms: number): { w: string; start_ms: number; end_ms: number }[] {
   const words = text.trim().split(/\s+/).filter(Boolean).slice(0, 200);
   const total = words.reduce((n, w) => n + w.length + 1, 0);
-  let at = 0;
+  const length = Math.max(0, Math.round(ms));
+  // Each word's times come from where it starts and ends in the whole text, held inside the recording and never
+  // going backwards. (Adding up each word's own rounded length drifted past the end of the recording, and a word
+  // could start after it ended: the server then refused the voice, "words need their times, in order, inside the sound".)
+  let before = 0;
+  let last = 0;
   return words.map((w) => {
-    const span = total ? Math.round(((w.length + 1) / total) * ms) : 0;
-    const word = { w, start_ms: at, end_ms: Math.min(ms, at + span) };
-    at += span;
-    return word;
+    const from = total ? Math.round((before / total) * length) : 0;
+    before += w.length + 1;
+    const to = total ? Math.round((before / total) * length) : 0;
+    const start = Math.min(length, Math.max(last, from));
+    const end = Math.min(length, Math.max(start, to));
+    last = start;
+    return { w, start_ms: start, end_ms: end };
   });
 }
 

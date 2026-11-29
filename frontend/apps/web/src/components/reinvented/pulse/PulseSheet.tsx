@@ -391,6 +391,9 @@ export default function PulseSheet({
     window.addEventListener('pointercancel', up);
     follow.current = stop;
   };
+  // The sizing drag in progress, let go when the sheet leaves the page mid-drag (its listeners are on the window).
+  const sizing = useRef<(() => void) | null>(null);
+  useEffect(() => () => sizing.current?.(), []);
   // Its height: the handle at its bottom drags it shorter (to its header and three rows) or back; a double click: full.
   const onSizeDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     const from = win.current,
@@ -409,14 +412,20 @@ export default function PulseSheet({
     };
     const up = (ev: PointerEvent) => {
       if (ev.pointerId !== id) return;
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
+      off();
       const board = el.parentElement;
       const h = h0 + ev.clientY - y0;
       // Dragged down to the bottom: it runs to the bottom again.
       placeWin(board && from.y + h >= board.clientHeight - WIN_MARGIN - 4 ? { ...from, h: null } : { ...from, h });
     };
+    const off = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      sizing.current = null;
+    };
+    sizing.current?.();
+    sizing.current = off;
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
