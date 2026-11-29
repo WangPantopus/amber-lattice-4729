@@ -71,7 +71,10 @@ enum MomentsQuoteLifter {
             guard let cgImage = image.cgImage else { return [] }
             let request = VNRecognizeTextRequest()
             request.recognitionLevel = .accurate
-            try? VNImageRequestHandler(cgImage: cgImage, options: [:]).perform([request])
+            // The way up the photo is shown (I-M10): read as its pixels lie, a photo taken upright (most are stored
+            // on their side) had its words looked for sideways, and few were found.
+            let turned = MomentsBlurFinder.orientation(image)
+            try? VNImageRequestHandler(cgImage: cgImage, orientation: turned, options: [:]).perform([request])
             return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.filter { $0.count > 2 }
         }.value
     }
@@ -163,6 +166,11 @@ private struct MomentsStudioPlacedPlay: View {
 
     var body: some View {
         let picked = model.marking.studio?.pickedPlay == item.id
+        // A card is drawn the size readers will see it against the picture (I-H13): the viewer lays it 268 points wide
+        // and sizes it by the picture's width (`MomentPlayOverlay`). Laid 250 wide at a fixed 0.86 here, it was about a
+        // quarter larger once posted, and its lines broke differently.
+        let shown: CGFloat = item.kind == .movingWords
+            ? 0.86 : CGFloat(item.scale) * min(min(frame.width, screen.width) / 402, MomentPlayOverlay.largest)
         VStack(spacing: Spacing.s1) {
             if picked {
                 Button { model.removeStudioPlay(item.id) } label: {
@@ -183,14 +191,14 @@ private struct MomentsStudioPlacedPlay: View {
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white, lineWidth: picked ? 2 : 0))
             } else {
                 MomentPlayCard(moment: nil, item: item, preview: true)
-                    .frame(width: 250)
+                    .frame(width: 268)
                     .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white, lineWidth: picked ? 2 : 0))
             }
         }
         // The card is drawn as readers see it, with its own touches off (`preview`): the whole item takes the finger.
         .contentShape(Rectangle())
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = CGSize(width: $0.width * 0.86, height: $0.height * 0.86) }
-        .scaleEffect(0.86)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = CGSize(width: $0.width * shown, height: $0.height * shown) }
+        .scaleEffect(shown)
         .position(
             x: (model.studioWholeOffered
                 ? frame.minX + item.x * frame.width

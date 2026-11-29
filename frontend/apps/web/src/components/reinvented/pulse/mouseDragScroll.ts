@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 
 /**
  * A mouse drags a sideways row (the alive strip, the circles' windows) as a finger does (LEAD-7's look, 08:39: a sideways
@@ -10,6 +10,10 @@ import { useRef, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactP
 export function useMouseDragScroll<T extends HTMLElement>() {
   const row = useRef<T>(null);
   const dragged = useRef(false);
+  // The drag in progress, let go: called when it ends, and when the row leaves the page mid-drag (its listeners are on
+  // the window, and would otherwise stay there holding the row).
+  const letGo = useRef<(() => void) | null>(null);
+  useEffect(() => () => letGo.current?.(), []);
   const onPointerDown = (e: ReactPointerEvent<T>) => {
     const el = row.current;
     if (e.pointerType !== 'mouse' || e.button !== 0 || !el || el.scrollWidth <= el.clientWidth) return;
@@ -28,12 +32,21 @@ export function useMouseDragScroll<T extends HTMLElement>() {
         el.scrollLeft = left0 - dx;
       }
     };
-    const end = (ev: PointerEvent) => {
-      if (ev.pointerId !== id) return;
+    const off = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', end);
       window.removeEventListener('pointercancel', end);
+      letGo.current = null;
     };
+    function end(ev: PointerEvent) {
+      if (ev.pointerId !== id) return;
+      off();
+      // The click that ends a drag inside the row comes right after this and is swallowed below. Let go outside the
+      // row there is no click, so the mark is cleared here: left set, it swallowed the next real click or key press.
+      if (dragged.current) setTimeout(() => (dragged.current = false), 0);
+    }
+    letGo.current?.();
+    letGo.current = off;
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', end);
     window.addEventListener('pointercancel', end);

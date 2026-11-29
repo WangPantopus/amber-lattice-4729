@@ -85,7 +85,11 @@ function repliesOf(row, counts) {
 
 async function openFor(id, viewerId, liveOnly = true) {
   if (!UUID.test(String(id || ''))) throw fail(404, 'MOMENT_NOT_FOUND', 'This Moment could not be found.');
-  return momentStore().openMoment(id, viewerId, { liveOnly });
+  const store = momentStore();
+  const row = await store.openMoment(id, viewerId, { liveOnly });
+  // Another person's sealed Moment that hasn't opened: no replies or pins to read or leave yet (CONTRACT 8g).
+  if (store.sealedFor(row, viewerId)) throw fail(404, 'MOMENT_NOT_FOUND', 'This Moment could not be found.');
+  return row;
 }
 
 /** GET /moments/:id/replies — the replies this reader may see, oldest first. */
@@ -94,11 +98,16 @@ async function list(id, viewerId, cursor) {
   const row = await openFor(id, viewerId);
   if (!(await shownNow(row))) return { replies: [], next_cursor: null };
   const offset = Math.max(0, Number.parseInt(cursor || '0', 10) || 0);
-  const [{ data, error }, hidden] = await Promise.all([
-    supabaseAdmin.from('PostComment').select('id, user_id, comment, created_at, moderation_state')
-      .eq('post_id', row.id).eq('is_deleted', false).order('created_at', { ascending: true }).range(offset, offset + PAGE),
-    play().hiddenPeople(viewerId),
-  ]);
+  // What this reader may see is chosen by the read itself (live replies and their own, never a hidden person's), so a
+  // page is a full page and the next one starts where it ended. Chosen after the read, a page came back short or
+  // empty with more still to come.
+  const hidden = await play().hiddenPeople(viewerId);
+  const UUID_ONLY = /^[0-9a-f-]{36}$/i;
+  const hiddenIds = [...hidden].map(String).filter((id) => UUID_ONLY.test(id) && id !== String(viewerId));
+  let query = supabaseAdmin.from('PostComment').select('id, user_id, comment, created_at, moderation_state')
+    .eq('post_id', row.id).eq('is_deleted', false).or(`moderation_state.eq.live,user_id.eq.${viewerId}`);
+  if (hiddenIds.length) query = query.not('user_id', 'in', `(${hiddenIds.join(',')})`);
+  const { data, error } = await query.order('created_at', { ascending: true }).order('id', { ascending: true }).range(offset, offset + PAGE);
   if (error) throw new Error(`Failed to load the replies: ${error.message}`);
   const own = store.isOwn(row, viewerId);
   const page = (data || []).slice(0, PAGE).filter((reply) => (reply.moderation_state === 'live' || String(reply.user_id) === String(viewerId))

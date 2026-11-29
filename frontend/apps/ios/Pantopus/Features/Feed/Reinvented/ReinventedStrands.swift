@@ -93,10 +93,11 @@ final class ReinventedStrandsModel {
     private(set) var groups: [ReinventedStrandGroupDTO] = []
     private(set) var nextCursor: String?
     private(set) var loadingMore = false
-    @ObservationIgnored private var marked: Set<String> = []
+    /// The new ones this visit has seen (I-M6): counted out of "N new" at once, without waiting for the next read.
+    private var marked: Set<String> = []
 
     var unseenCount: Int {
-        groups.filter(\.unseen).reduce(0) { $0 + $1.itemIds.count }
+        groups.filter(\.unseen).reduce(0) { $0 + $1.itemIds.filter { !marked.contains($0) }.count }
     }
 
     func load() async {

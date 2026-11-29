@@ -25,7 +25,7 @@ import SoundLayer, { hasSound, holdsForSound } from '../sound/SoundLayer';
 import type { PlayItem } from '../play/playTypes';
 import BeforeAfter, { beforeAfterOf } from '../play/BeforeAfter';
 import { DeckBar } from '../deck/StepDeck';
-import { SealCover } from '../seal/Seal';
+import { SealCover, shownUnsealed } from '../seal/Seal';
 import { CrowdChip } from '../crowd/Crowd';
 import { withMentions, type MentionPerson } from '../mentions/Mentions';
 import { holdsForReplies, RepliesOverPicture, RepliesShownEntry } from '../replies/Replies';
@@ -229,4 +229,5 @@ export const studioViewer = {
   seenMark: (v: Viewer) => <SeenMark viewer={v} />,
   caption: (m: Moment) => withMentions(m.caption || '', (m as Moment & { mentions?: MentionPerson[] }).mentions),
   loops: (m: Moment) => !!loopOf(m),
+  shown: shownUnsealed,
 };

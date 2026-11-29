@@ -14,6 +14,12 @@ import Observation
 final class MomentsStudioAI {
     static let shared = MomentsStudioAI()
 
+    /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
+    func signedOut() {
+        on = nil
+        account = nil
+    }
+
     /// Nil until read (or when it couldn't be read).
     private(set) var on: Bool?
     private var account: String?
@@ -37,6 +43,9 @@ final class MomentsStudioAI {
             return nil
         }
         on = choices.pantopusAI
+        // The choice is this account's (I-L2): left unsaid, the next read took it for another account's, dropped it and
+        // asked the server again.
+        account = MomentsComposerModel.account
         return on
     }
 }

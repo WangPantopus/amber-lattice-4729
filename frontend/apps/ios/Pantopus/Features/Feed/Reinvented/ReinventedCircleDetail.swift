@@ -43,6 +43,10 @@ struct ReinventedCircleDetail: View {
             model.problem = nil
             name = model.circle(circleId)?.name ?? ""
         }
+        // Opened before its circle was read (a link): the name field fills in when it is (I-M7), unless typed in already.
+        .onChange(of: model.circle(circleId)?.name) { _, read in
+            if name.isEmpty, let read { name = read }
+        }
         .alert(
             confirming == .end ? "End this circle?" : "Leave this circle?",
             isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),

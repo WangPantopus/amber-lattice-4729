@@ -49,6 +49,15 @@ function idsOf(value, { min = 0 } = {}) {
   return ids;
 }
 
+/** Of these account ids, the ones that still exist, as a set of strings. */
+async function existingAccounts(ids) {
+  const wanted = [...new Set((ids || []).map(String))];
+  if (!wanted.length) return new Set();
+  const { data, error } = await supabaseAdmin.from('User').select('id').in('id', wanted);
+  if (error) throw new Error(`Failed to read the circle's people: ${error.message}`);
+  return new Set((data || []).map((row) => String(row.id)));
+}
+
 /** Of `ids`, the owner's accepted connections not blocked either way (others are dropped). */
 async function askable(ownerId, ids) {
   const [connections, blocked] = await Promise.all([momentStore().connectionIds(ownerId), blockService.blockedUserIds(ownerId)]);
@@ -138,7 +147,9 @@ function shapeOf(circle, viewerId, { authors, hidden, seen, tz }) {
   return {
     id: circle.id,
     name: circle.name,
-    owner: authors.get(String(circle.owner_id)) || null,
+    // Its owner too is left out for a reader who blocked or muted them, or whom they blocked.
+    owner: String(circle.owner_id) !== String(viewerId) && hidden.has(String(circle.owner_id))
+      ? null : authors.get(String(circle.owner_id)) || null,
     members: shown.map((m) => ({ person: authors.get(String(m.user_id)) || null, state: m.state })),
     mine: String(circle.owner_id) === String(viewerId),
     my_state: me?.state || null,
@@ -198,6 +209,9 @@ async function join(userId, id, body = {}) {
   const me = memberOf(circle, userId);
   if (!me) throw notFound();
   if (me.state === 'in') return one(circle, userId);
+  // Still someone the owner could invite today: a connection, with no block either way. An invitation made before a
+  // block or an unfriending no longer lets them in (the same answer as a circle that isn't there).
+  if (!(await askable(circle.owner_id, [String(userId).toLowerCase()])).length) throw notFound();
   if ((await countsFor(userId)).in >= MAX_IN) throw fail(409, 'CIRCLE_LIMIT', `You can be in up to ${MAX_IN} circles.`);
   const members = circle.members.map((m) => (String(m.user_id) === String(userId)
     ? { ...m, state: 'in', at: new Date().toISOString(), keep_faded: body?.keep_faded === true } : m));
@@ -214,7 +228,8 @@ async function setMine(userId, id, body = {}) {
   // eslint-disable-next-line global-require
   const window = hasWindow ? await require('./windows').windowOf(userId, body.window) : undefined;
   const circle = await load(id);
-  if (!memberOf(circle, userId)) throw notFound();
+  // A member who is in: someone only invited keeps nothing for a circle they haven't joined, and shows it no window.
+  if (!inside(circle, userId)) throw notFound();
   const members = circle.members.map((m) => {
     if (String(m.user_id) !== String(userId)) return m;
     const next = { ...m, ...(hasKeep ? { keep_faded: body.keep_faded } : {}) };
@@ -230,14 +245,19 @@ async function setMine(userId, id, body = {}) {
 async function leave(userId, id) {
   const circle = await load(id);
   if (!memberOf(circle, userId)) throw notFound();
-  const members = circle.members.filter((m) => String(m.user_id) !== String(userId));
+  // Without the person leaving, and without anyone whose account is gone: a deleted account stays in the list, and
+  // handing the circle to one failed (the owner must be an account), so the owner could never leave.
+  const others = circle.members.filter((m) => String(m.user_id) !== String(userId));
+  const there = await existingAccounts(others.map((m) => m.user_id));
+  const members = others.filter((m) => there.has(String(m.user_id)));
   const stillIn = members.filter((m) => m.state === 'in');
   if (stillIn.length < 2 && !members.some((m) => m.state === 'invited' && stillIn.length === 1)) {
     const { error } = await supabaseAdmin.from('Circle').delete().eq('id', circle.id);
     if (error) throw new Error(`Failed to end the circle: ${error.message}`);
     return null;
   }
-  const owner = String(circle.owner_id) === String(userId)
+  // Handed on when the owner leaves, and also when the owner is no longer among its people.
+  const owner = String(circle.owner_id) === String(userId) || !there.has(String(circle.owner_id))
     ? [...stillIn].sort((a, b) => String(a.at).localeCompare(String(b.at)))[0].user_id : circle.owner_id;
   const ordered = [...members.filter((m) => String(m.user_id) === String(owner)), ...members.filter((m) => String(m.user_id) !== String(owner))];
   await save(circle, { members: ordered, owner_id: owner });
@@ -253,6 +273,8 @@ async function change(userId, id, body) {
   let members = circle.members.filter((m) => !remove.has(String(m.user_id)));
   const add = (await askable(userId, idsOf(body?.add))).filter((aid) => !members.some((m) => String(m.user_id) === aid));
   if (members.length + add.length > MAX_OTHERS + 1) throw fail(400, 'CIRCLE_INVALID', 'A circle holds up to 8 people.');
+  // A circle is its owner and at least one more person (in or invited); with nobody else left, it is ended instead.
+  if (members.length + add.length < 2) throw fail(400, 'CIRCLE_INVALID', 'A circle needs at least one more person. End it instead.');
   members = [...members, ...add.map((aid) => ({ user_id: aid, state: 'invited', at: new Date().toISOString() }))];
   return one(await save(circle, { name, members }), userId);
 }
@@ -306,7 +328,35 @@ async function fadedFor(viewerId, authorIds, fromIso, toIso) {
   if (!rows.length) return [];
   const [ctx, reported] = await Promise.all([store.viewerContext(viewerId, rows.map((r) => r.user_id), null, rows), store.reportedIds(viewerId)]);
   // listedFor: a sealed Moment that hasn't opened (CONTRACT 8g) is in no magazine but its author's, though its day ended.
-  return rows.filter((row) => store.canSee(row, ctx) && !reported.has(row.id) && store.listedFor(row, viewerId));
+  // Never one that didn't get to be live (its check still running or failed to finish, its "Share later" time not come).
+  return rows.filter((row) => store.canSee(row, ctx) && !reported.has(row.id) && store.listedFor(row, viewerId)
+    && (store.isOwn(row, viewerId) || store.isPublished(row)));
+}
+
+/**
+ * Whether `viewerId` and `authorId` are both in a circle for which the author chose "Keep my Moments in this circle's
+ * magazine after they fade": the one case where an ended Moment that isn't kept as a post is still the viewer's to
+ * open (from that magazine). One read.
+ */
+async function sharesFaded(viewerId, authorId) {
+  if (!viewerId || !authorId || String(viewerId) === String(authorId)) return false;
+  const { data, error } = await supabaseAdmin.from('Circle').select('members')
+    .contains('member_ids', [viewerId, authorId]).limit(50);
+  if (error) throw new Error(`Failed to read circles: ${error.message}`);
+  return (data || []).some((circle) => inside(circle, viewerId)
+    && (circle.members || []).some((m) => String(m.user_id) === String(authorId) && m.state === 'in' && m.keep_faded));
+}
+
+/**
+ * Whether `userId` chose "Keep my Moments in this circle's magazine after they fade" in a circle they are in: their own
+ * faded Moment is then listed in that magazine, for them as for its other members. One read.
+ */
+async function keepsFaded(userId) {
+  if (!userId) return false;
+  const { data, error } = await supabaseAdmin.from('Circle').select('members').contains('member_ids', [userId]).limit(50);
+  if (error) throw new Error(`Failed to read circles: ${error.message}`);
+  return (data || []).some((circle) => (circle.members || [])
+    .some((m) => String(m.user_id) === String(userId) && m.state === 'in' && m.keep_faded));
 }
 
 /** GET /circles/:id/magazine?week= — the circle's week, laid out, for a member who is in. */
@@ -342,18 +392,28 @@ async function magazine(userId, id, week = null, tz = null) {
     .map(async (post) => ((await canReadPost(post, userId).catch(() => false)) ? post : null)));
   const byId = new Map();
   for (const row of [...live, ...kept].map((entry) => entry.row || entry).concat(faded)) byId.set(row.id, row);
-  const momentRows = [...byId.values()].filter((row) => row.created_at >= fromIso && row.created_at < toIso && !penName.isPenNameRow(row));
+  // By the instants, not the text: the database writes "+00:00" and the week's ends are written ".000Z", which compare
+  // wrongly as text at a whole second.
+  const fromMs = Date.parse(fromIso);
+  const toMs = Date.parse(toIso);
+  const momentRows = [...byId.values()].filter((row) => {
+    const at = Date.parse(row.created_at);
+    return at >= fromMs && at < toMs && !penName.isPenNameRow(row);
+  });
   // eslint-disable-next-line global-require
   const media = require('../moments/momentMedia');
-  const thumbKey = (row) => (store.meta(row).purged_at ? null : store.meta(row).media?.thumb_key || store.meta(row).media?.key || null);
-  const [links, counts] = await Promise.all([
-    media.signedLinks(undefined, momentRows.map(thumbKey).filter(Boolean)),
-    momentRows.length ? supabaseAdmin.from('Post').select('id, like_count, comment_count').in('id', momentRows.map((r) => r.id))
-      : Promise.resolve({ data: [] }),
-  ]);
+  // A picture for the tile: the thumbnail, else a video's poster or a photo itself (never the video file).
+  const thumbKey = (row) => {
+    const m = store.meta(row);
+    if (m.purged_at) return null;
+    return m.media?.thumb_key || (m.kind === 'video' ? m.media?.poster_key : m.media?.key) || null;
+  };
+  const counts = momentRows.length
+    ? await supabaseAdmin.from('Post').select('id, like_count, comment_count').in('id', momentRows.map((r) => r.id))
+    : { data: [] };
   const score = new Map((counts.data || []).map((r) => [r.id, (r.like_count || 0) + (r.comment_count || 0)]));
   const authors = await store.loadAuthors([...readable.filter(Boolean).map((p) => p.user_id), ...momentRows.map((r) => r.user_id)]);
-  const items = [
+  const picked = [
     ...readable.filter(Boolean).map((post) => ({
       type: 'post', id: post.id, author: authors.get(String(post.user_id)) || null, at: post.created_at,
       caption: String(post.content || '').slice(0, 140) || null,
@@ -362,12 +422,15 @@ async function magazine(userId, id, week = null, tz = null) {
     })),
     ...momentRows.map((row) => ({
       type: 'moment', id: row.id, author: authors.get(String(row.user_id)) || null, at: row.created_at,
-      caption: String(row.content || '').slice(0, 140) || null, thumb_url: links.get(thumbKey(row)) || null,
+      caption: String(row.content || '').slice(0, 140) || null, thumb_key: thumbKey(row),
       ended: store.momentState(row) === 'ended',
       score: score.get(row.id) || 0,
     })),
-  ].sort((a, b) => (b.score - a.score) || String(b.at).localeCompare(String(a.at))).slice(0, MAX_ITEMS)
-    .map(({ score: _score, ...item }) => item);
+  ].sort((a, b) => (b.score - a.score) || (Date.parse(b.at) - Date.parse(a.at))).slice(0, MAX_ITEMS);
+  // Links only for the tiles the magazine shows (it signed every Moment of the week before choosing its 24).
+  const links = await media.signedLinks(undefined, picked.map((item) => item.thumb_key).filter(Boolean));
+  const items = picked.map(({ score: _score, thumb_key: key, ...item }) => (item.type === 'moment'
+    ? { ...item, thumb_url: (key && links.get(key)) || null } : item));
   const tally = new Map();
   for (const item of items) {
     const key = String(item.author?.id || '');
@@ -383,4 +446,4 @@ async function magazine(userId, id, week = null, tz = null) {
   };
 }
 
-module.exports = { list, create, join, setMine, leave, change, remove, peopleFor, magazine, weekOf, MAX_OTHERS };
+module.exports = { list, create, join, setMine, leave, change, remove, peopleFor, magazine, sharesFaded, keepsFaded, weekOf, MAX_OTHERS };

@@ -53,10 +53,12 @@ enum MomentsLibraryLoader {
         options.resizeMode = .fast
         options.isNetworkAccessAllowed = true
         return await withCheckedContinuation { continuation in
+            let once = MomentsOnce(continuation)
             PHImageManager.default().requestImage(
                 for: asset, targetSize: CGSize(width: side, height: side), contentMode: .aspectFill, options: options
-            ) { image, _ in
-                continuation.resume(returning: image)
+            ) { image, info in
+                guard MomentsOnce<UIImage?>.isFinal(info) else { return }
+                once.resume(image)
             }
         }
     }
@@ -67,8 +69,9 @@ enum MomentsLibraryLoader {
         options.isNetworkAccessAllowed = true
         options.version = .current
         let data: Data? = await withCheckedContinuation { continuation in
+            let once = MomentsOnce(continuation)
             PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { data, _, _, _ in
-                continuation.resume(returning: data)
+                once.resume(data)
             }
         }
         return data.flatMap(UIImage.init(data:))
@@ -88,8 +91,9 @@ enum MomentsLibraryLoader {
         options.deliveryMode = .highQualityFormat
         let target = MomentsDraftFiles.newFile(MomentsDraftFiles.libraryPrefix)
         let session: AVAssetExportSession? = await withCheckedContinuation { continuation in
+            let once = MomentsOnce(continuation)
             PHImageManager.default().requestExportSession(forVideo: asset, options: options, exportPreset: preset) { session, _ in
-                continuation.resume(returning: session)
+                once.resume(session)
             }
         }
         guard let session, session.supportedFileTypes.contains(.mov) else { return nil }
@@ -443,5 +447,32 @@ private struct MomentsLibraryCell: View {
     private func label(tooLong: Bool) -> String {
         guard asset.mediaType == .video else { return "Photo" }
         return tooLong ? "Video, \(duration), too long to post" : "Video, \(duration)"
+    }
+}
+
+/// Answers a continuation once, whatever Photos does. `PHImageManager` may call its handler more than once for one
+/// request (a small picture first and the full one after, or again when a download from iCloud ends or is cancelled),
+/// and a continuation resumed twice ends the app on the spot.
+final class MomentsOnce<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Value, Never>?
+
+    init(_ continuation: CheckedContinuation<Value, Never>) {
+        self.continuation = continuation
+    }
+
+    func resume(_ value: Value) {
+        lock.lock()
+        let held = continuation
+        continuation = nil
+        lock.unlock()
+        held?.resume(returning: value)
+    }
+
+    /// Whether this call is the request's last word: not the small picture Photos hands over first while the full one
+    /// is still coming. A failed or cancelled request is final too.
+    static func isFinal(_ info: [AnyHashable: Any]?) -> Bool {
+        guard let info, (info[PHImageResultIsDegradedKey] as? Bool) == true else { return true }
+        return info[PHImageErrorKey] != nil || (info[PHImageCancelledKey] as? Bool) == true
     }
 }

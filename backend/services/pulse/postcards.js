@@ -23,6 +23,9 @@ const momentStore = () => require('../moments/momentStore');
 // eslint-disable-next-line global-require
 const letters = () => require('../pantopusLetters');
 
+const CIRCLE_PAGE = 1000;
+const CIRCLE_PAGES = 50;
+
 function fail(status, code, message) {
   return Object.assign(new Error(message), { status, code });
 }
@@ -108,12 +111,19 @@ async function sendMorning(now = Date.now(), { force = false } = {}) {
   // eslint-disable-next-line global-require
   if (!require('../../utils/featureFlags').isLaunchFeatureEnabled('mailbox')) return 0;
   const store = momentStore();
-  const { data: circles, error } = await supabaseAdmin.from('Circle').select('members').limit(5000);
-  if (error) throw new Error(`Failed to read circles: ${error.message}`);
+  // Every circle, a page at a time (a single read stops at the server's row cap, so later circles got no mail).
+  const circles = [];
+  for (let from = 0; from < CIRCLE_PAGES * CIRCLE_PAGE; from += CIRCLE_PAGE) {
+    const { data, error } = await supabaseAdmin.from('Circle').select('members')
+      .order('id', { ascending: true }).range(from, from + CIRCLE_PAGE - 1);
+    if (error) throw new Error(`Failed to read circles: ${error.message}`);
+    circles.push(...(data || []));
+    if ((data || []).length < CIRCLE_PAGE) break;
+  }
   // Each person in a circle, and the people in their circles who chose, for that circle, "Keep my Moments for this
   // circle after they fade: its weekly magazine and morning postcards" (LEAD-3 07:34; off by default).
   const close = new Map();
-  for (const circle of circles || []) {
+  for (const circle of circles) {
     const inside = (circle.members || []).filter((m) => m.state === 'in');
     for (const person of inside) {
       const set = close.get(String(person.user_id)) || new Set();
@@ -130,7 +140,9 @@ async function sendMorning(now = Date.now(), { force = false } = {}) {
         .lte('story_expires_at', new Date(now).toISOString()).is('archived_at', null).eq('moderation_state', 'live')
         .order('story_expires_at', { ascending: false }).limit(50);
       if (rowError) throw new Error(rowError.message);
-      const candidates = (rows || []).filter((row) => !notMailable(row) && !store.meta(row).at_home && !store.meta(row).purged_at);
+      // Only a Moment that got to be live for others (its picture check passed, its "Share later" time came).
+      const candidates = (rows || []).filter((row) => !notMailable(row) && store.isPublished(row, now)
+        && !store.meta(row).at_home && !store.meta(row).purged_at);
       if (!candidates.length) continue;
       const [ctx, views, authors, reported] = await Promise.all([
         store.viewerContext(reader, candidates.map((r) => r.user_id), null, candidates),
@@ -139,6 +151,8 @@ async function sendMorning(now = Date.now(), { force = false } = {}) {
         // A Moment the reader reported is hidden from them everywhere (the store's reads); never mailed to them either.
         store.reportedIds(reader),
       ]);
+      // What the reader opened couldn't be read: nothing this morning, rather than mail of Moments they already saw.
+      if (views.error) throw new Error(`Failed to read what was opened: ${views.error.message}`);
       const opened = new Set((views.data || []).map((v) => v.post_id));
       // Could see it while it was live: the audience and mutes as then, not its having ended.
       const missed = candidates.filter((row) => !opened.has(row.id) && !reported.has(row.id) && store.canSee(row, ctx)).slice(0, PER_MORNING);
@@ -147,7 +161,10 @@ async function sendMorning(now = Date.now(), { force = false } = {}) {
       const round = (await require('../mailDelivery').deliveryFor({ recipient_user_id: reader }, { now: new Date(now) })).delivered_at;
       for (const row of missed) {
         const name = authors.get(String(row.user_id))?.name || 'Someone';
-        const result = await letters().sendSafe(`morning:${reader}:${row.id}`, {
+        const letterKey = `morning:${reader}:${row.id}`;
+        // Sent on an earlier run: nothing to do, and the picture isn't copied into mail storage a second time.
+        if (await letters().wasMade(letterKey)) continue;
+        const result = await letters().sendSafe(letterKey, {
           recipient_user_id: reader, from_user: { id: row.user_id, name }, delivered_at: round, ...(await postcardOf(row, name)),
         });
         if (result?.created) sent += 1;

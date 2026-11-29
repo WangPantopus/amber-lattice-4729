@@ -69,9 +69,14 @@ export function useSpanLoop(video: HTMLVideoElement | null, span: LoopSpan | nul
     const wrap = () => {
       if (video.readyState >= 1 && !video.seeking && (video.currentTime >= end || video.currentTime < start - 0.25)) toStart();
     };
+    // Only while it plays: a paused video's time doesn't move, and looking at it 60 to 120 times a second for as long
+    // as it sat paused (the viewer held, the Studio open on another tool) kept the page busy for nothing.
     const check = () => {
       wrap();
-      frame = requestAnimationFrame(check);
+      frame = video.paused ? 0 : requestAnimationFrame(check);
+    };
+    const watch = () => {
+      if (!frame) frame = requestAnimationFrame(check);
     };
     const ended = () => {
       toStart();
@@ -81,12 +86,16 @@ export function useSpanLoop(video: HTMLVideoElement | null, span: LoopSpan | nul
     else video.addEventListener('loadedmetadata', toStart, { once: true });
     video.addEventListener('ended', ended);
     video.addEventListener('timeupdate', wrap);
-    frame = requestAnimationFrame(check);
+    video.addEventListener('play', watch);
+    video.addEventListener('playing', watch);
+    if (!video.paused) watch();
     return () => {
       cancelAnimationFrame(frame);
       video.removeEventListener('loadedmetadata', toStart);
       video.removeEventListener('ended', ended);
       video.removeEventListener('timeupdate', wrap);
+      video.removeEventListener('play', watch);
+      video.removeEventListener('playing', watch);
     };
   }, [video, from, to]);
 }

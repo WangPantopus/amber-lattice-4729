@@ -249,6 +249,9 @@ enum StudioPlayAPI {
         do {
             response = try await APIClient.shared.requestDataResponse(endpoint, includingForbidden: true, includingNotFound: true)
         } catch {
+            // Let go by its caller (the card closed, another read took its place): that is not "You're offline" (I-M8),
+            // which is what a failure with no status is read as.
+            if Task.isCancelled || error is CancellationError { throw CancellationError() }
             throw StudioPlayFailure(status: 0, code: nil, words: nil)
         }
         let status = response.response.statusCode

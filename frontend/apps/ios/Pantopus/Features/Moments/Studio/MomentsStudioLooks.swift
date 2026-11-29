@@ -205,14 +205,19 @@ extension MomentsComposerModel {
         let partners = stripPartners
         guard !partners.isEmpty, case let .photo(first) = draft else { return }
         var photos = [marking.base ?? first]
+        // Only the photos that are in the strip leave the queue (I-M9): one that couldn't be read (still in iCloud) was
+        // taken out with the rest, so it was neither in the strip nor posted after it.
+        var took: [PHAsset] = []
         for asset in partners {
-            if let image = await MomentsLibraryLoader.image(for: asset) { photos.append(image) }
+            guard let image = await MomentsLibraryLoader.image(for: asset) else { continue }
+            photos.append(image)
+            took.append(asset)
         }
         guard photos.count > 1 else { return }
-        let used = Set(partners.map(\.localIdentifier))
+        let used = Set(took.map(\.localIdentifier))
         waiting.removeAll { used.contains($0.localIdentifier) }
         // "2 of 3" counts Moments: the strip is one of them.
-        pickedTogether = waiting.isEmpty ? 0 : pickedTogether - partners.count
+        pickedTogether = waiting.isEmpty ? 0 : pickedTogether - took.count
         let strip = MomentsPhotostrip.draw(photos)
         if marking.studio == nil { marking.studio = MomentsStudioTools() }
         marking.studio?.look = .original

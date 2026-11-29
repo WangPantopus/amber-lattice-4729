@@ -7,6 +7,10 @@
 // logged or kept.
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+
+// A cursor is a time this server gave out (2026-11-29T08:00:00.123456+00:00). Anything else a date parser accepts
+// ("1", "a 1") is not sent on to the database, which answered it with an error.
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/;
 const logger = require('../../utils/logger');
 const parsePostGISPoint = require('../../utils/parsePostGISPoint');
 
@@ -83,7 +87,16 @@ function groupsOf(q) {
 }
 
 async function candidates(viewerId, groups, filters) {
-  const { data, error } = await supabaseAdmin.rpc('pulse_search_candidates', { p_viewer: viewerId, p_groups: groups, ...filters });
+  // With a window (`p_since`, Ask the map's Today and This week), the function that applies it before the best are
+  // picked. A database that doesn't have it yet (the migration not run) answers as before: the window is applied
+  // afterwards, by the caller.
+  if (filters.p_since) {
+    const since = await supabaseAdmin.rpc('pulse_search_candidates_since', { p_viewer: viewerId, p_groups: groups, ...filters });
+    if (!since.error) return since.data || [];
+    if (!['PGRST202', '42883'].includes(since.error.code)) throw new Error(`Failed to search (${since.error.code || 'db'})`);
+  }
+  const { p_since: _since, ...rest } = filters;
+  const { data, error } = await supabaseAdmin.rpc('pulse_search_candidates', { p_viewer: viewerId, p_groups: groups, ...rest });
   // The database's own message may repeat the words asked: only its code is kept.
   if (error) throw new Error(`Failed to search (${error.code || 'db'})`);
   return data || [];
@@ -111,6 +124,8 @@ async function shownMoments(ids, viewerId, keep, { keptEnded = false } = {}) {
   const shown = rows.filter((row) => {
     const own = store.isOwn(row, viewerId);
     if (!own && !(store.canSee(row, ctx) && store.listedFor(row, viewerId) && !reported.has(row.id))) return false;
+    // Never another person's before its picture check passed or its "Share later" time came.
+    if (!own && !store.isPublished(row)) return false;
     return keep(row, own);
   });
   const moments = await store.serializeMoments(shown, viewerId, { keptPosts: true, keptEnded });
@@ -118,9 +133,12 @@ async function shownMoments(ids, viewerId, keep, { keptEnded = false } = {}) {
 }
 
 /** These posts as the reader's Place map shows them (its own chain, by id), by id. */
-async function shownPosts(ids, viewerId) {
+async function shownPosts(ids, viewerId, { anywhere = false } = {}) {
   if (!ids.length) return new Map();
-  const posts = await feedService().getPlaceMapPostsByIds({ userId: viewerId, ids });
+  // The map's ask wants what the Place map shows; Atlas search is a list (`anywhere`): a post with no pin belongs in it.
+  const posts = anywhere
+    ? await feedService().getReadablePostsByIds({ userId: viewerId, ids })
+    : await feedService().getPlaceMapPostsByIds({ userId: viewerId, ids });
   return new Map(posts.map((post) => {
     const { distance_meters: _distance, ...shown } = post;
     return [post.id, shown];
@@ -141,8 +159,10 @@ async function askMap(user, { q, box, time = 'live' }) {
   const back = map.BACK.includes(time);
   const found = await candidates(userId, groups, {
     p_south: box.south, p_west: box.west, p_north: box.north, p_east: box.east, p_order: 'matched', p_limit: MAP_LIMIT + 1,
+    // Today and This week: only what was shown inside the window is a candidate. Picked from all time first, the 200
+    // best could all be older than the window, and the ask answered nothing though today's posts matched.
+    p_since: since == null ? null : new Date(since).toISOString(),
   });
-  const more = found.length > MAP_LIMIT;
   const page = found.slice(0, MAP_LIMIT);
   const store = momentStore();
   const recent = (at) => since == null || Date.parse(at) >= since;
@@ -167,7 +187,9 @@ async function askMap(user, { q, box, time = 'live' }) {
     matches: page.filter((c) => shownIds.has(c.post_id)).map((c) => ({
       type: c.kind, id: c.post_id, words: (c.groups || []).map((i) => words[i - 1]).filter(Boolean),
     })),
-    more,
+    // "More than these": said only beside matches this reader is shown. Counted from the candidates alone, an ask
+    // whose every match is hidden from the reader still answered "more", which told them something is there.
+    more: found.length > MAP_LIMIT && shownIds.size > 0,
   };
 }
 
@@ -226,7 +248,9 @@ async function guideMatches(userId, words, before) {
  */
 async function atlasSearch(userId, { q, cursor = null }) {
   const { words, groups } = groupsOf(q);
-  const before = cursor && Number.isFinite(Date.parse(cursor)) ? new Date(cursor).toISOString() : null;
+  // The cursor as it was given out (a time to the microsecond): made again as a JavaScript date it lost its last three
+  // digits, and "before" then skipped rows made within the same millisecond as the last one shown.
+  const before = ISO_TIME.test(String(cursor || '')) && Number.isFinite(Date.parse(cursor)) ? String(cursor) : null;
   const store = momentStore();
   const newest = { p_order: 'newest', p_limit: ATLAS_READ, p_before: before };
   const [people, places, answered] = await Promise.all([
@@ -236,14 +260,16 @@ async function atlasSearch(userId, { q, cursor = null }) {
       .order('created_at', { ascending: false }).limit(500)
       .then(({ data, error }) => (error ? [] : [...new Set((data || []).map((r) => r.post_id))])),
   ]);
-  const [mine, theirs, near, answers, cards] = await Promise.all([
+  const [mine, theirs, nearLists, answers, cards] = await Promise.all([
     candidates(userId, groups, { ...newest, p_user_ids: [userId] }),
     people.length ? candidates(userId, groups, { ...newest, p_user_ids: people.slice(0, 1000) }) : [],
     Promise.all(places.map((place) => candidates(userId, groups, { ...newest, ...boxAround(place, PLACE_MILES) })
-      .then((rows) => rows.map((row) => ({ ...row, why: place.label }))))).then((lists) => lists.flat()),
+      .then((rows) => rows.map((row) => ({ ...row, why: place.label }))))),
     answered.length ? candidates(userId, groups, { ...newest, p_post_ids: answered }) : [],
     guideMatches(userId, words, before),
   ]);
+  // Each followed place is a read of its own (it stops at its own oldest row): kept apart for the stopping points below.
+  const near = nearLists.flat();
   // One entry per post, the reason in this order: yours, you answered, someone you know, near your place.
   const byId = new Map();
   const add = (rows, why) => {
@@ -261,9 +287,12 @@ async function atlasSearch(userId, { q, cursor = null }) {
   };
   const [moments, posts, openCards] = await Promise.all([
     shownMoments(found.filter((c) => c.kind === 'moment').map((c) => c.post_id), userId, keep, { keptEnded: true }),
-    shownPosts(found.filter((c) => c.kind === 'post').map((c) => c.post_id), userId),
+    shownPosts(found.filter((c) => c.kind === 'post').map((c) => c.post_id), userId, { anywhere: true }),
     // eslint-disable-next-line global-require
-    Promise.all(cards.map((row) => require('./play').reach(row.post_id, userId).then(() => true, () => false))),
+    // Whether each card's post still opens for this reader, and what it is: a Moment opens in the Moment viewer, a
+    // post on its own page, and the two ids look alike.
+    Promise.all(cards.map((row) => require('./play').reach(row.post_id, userId)
+      .then((target) => (target.moment ? 'moment' : 'post'), () => null))),
   ]);
   const momentById = new Map(moments.map(({ row, moment }) => [row.id, moment]));
   const results = [];
@@ -289,13 +318,29 @@ async function atlasSearch(userId, { q, cursor = null }) {
         name: row.value?.name || null, scientific: row.value?.scientific || null, why: row.value?.why || null,
         source: row.value?.source || null, caution: row.value?.caution || null, likely: true,
       },
-      open: openCards[i],
+      open: Boolean(openCards[i]),
+      post_kind: openCards[i],
     },
   }));
   results.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  const pageItems = results.slice(0, ATLAS_PAGE);
-  const more = results.length > ATLAS_PAGE || found.length >= ATLAS_READ || cards.length >= ATLAS_READ;
-  return { results: pageItems, next_cursor: more && pageItems.length ? pageItems[pageItems.length - 1].at : null };
+  // A read that came back full stopped at its oldest row, with more below it unread. Nothing older than that row may be
+  // shown, or stepped past, from another read yet: what lies between would be skipped for good (one read of 60 hidden
+  // rows from an hour ago, beside a single result of six months ago, sent the next page to six months ago). The newest
+  // of the stopping points is the floor, as in mentions. Each followed place stops on its own: laid end to end, places
+  // with a few rows each looked like one full read, or gave another place's oldest row as the stopping point. The
+  // reads put together and cut to the newest 60 stop at the last of those too.
+  const oldestOf = (list, key) => list.map((r) => r[key]).filter((at) => Number.isFinite(Date.parse(at)))
+    .sort((x, y) => Date.parse(x) - Date.parse(y))[0];
+  const stops = [[mine, 'at'], [theirs, 'at'], ...nearLists.map((list) => [list, 'at']), [answers, 'at'], [cards, 'created_at']]
+    .filter(([list]) => list.length >= ATLAS_READ).map(([list, key]) => oldestOf(list, key)).filter(Boolean);
+  if (byId.size > ATLAS_READ && found.length) stops.push(found[found.length - 1].at);
+  const floor = stops.sort((x, y) => Date.parse(y) - Date.parse(x))[0] || null;
+  const safe = floor ? results.filter((r) => Date.parse(r.at) >= Date.parse(floor)) : results;
+  const pageItems = safe.slice(0, ATLAS_PAGE);
+  // The next page starts after the last one shown; with nothing left above the floor, at the floor (also when a whole
+  // batch was hidden from this reader, so the list goes on instead of ending there).
+  const next = safe.length > ATLAS_PAGE ? pageItems[pageItems.length - 1].at : floor;
+  return { results: pageItems, next_cursor: next || null };
 }
 
 module.exports = { askMap, atlasSearch, groupsOf, CLOSE };

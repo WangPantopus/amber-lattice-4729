@@ -53,7 +53,7 @@ async function visible(rows, viewerId) {
   const [ctx, reported] = await Promise.all([store.viewerContext(viewerId, standing.map((r) => r.user_id), null, standing), store.reportedIds(viewerId)]);
   // Listed as lists show them (listedFor): never another's unopened relic or live guess spot (CONTRACT 8g, 5b).
   return standing.filter((row) => store.isOwn(row, viewerId)
-    || (store.canSee(row, ctx) && store.listedFor(row, viewerId) && !reported.has(row.id)));
+    || (store.isPublished(row) && store.canSee(row, ctx) && store.listedFor(row, viewerId) && !reported.has(row.id)));
 }
 
 async function loadStart(id) {
@@ -105,10 +105,12 @@ async function summariesFor(rows, viewerId) {
     piecesOf(startIds),
   ]);
   for (const row of more) known.set(row.id, row);
-  const shown = new Set((await visible(pieces, viewerId)).map((r) => r.id));
+  // The start too: one its author deleted, a review holds, or this reader may not see (a block, its audience) gives no
+  // summary, so its prompt never reaches them through someone's piece.
+  const shown = new Set((await visible([...known.values(), ...pieces], viewerId)).map((r) => r.id));
   for (const row of rows) {
     const start = known.get(startOf(row));
-    if (!start) continue;
+    if (!start || !shown.has(start.id)) continue;
     out.set(row.id, {
       start_id: start.id,
       prompt: store.meta(start).pinboard.prompt,
@@ -178,8 +180,13 @@ async function crowdOf(id, viewerId) {
   if (!UUID.test(String(id || ''))) throw fail(404, 'MOMENT_NOT_FOUND', 'This Moment could not be found.');
   const center = await store.loadMoment(id);
   if (!center || !(await visible([center], viewerId)).length) throw fail(404, 'MOMENT_NOT_FOUND', 'This Moment could not be found.');
-  if (!liveScene(center)) return { crowd: null };
-  const at = Date.parse(store.meta(center).taken_at || center.created_at);
+  // A scene is of Moments that are up now: one that ended is in no scene, as its centre or as a part (their captions,
+  // authors and places would otherwise stay readable here after they ended).
+  const upNow = (row) => store.momentState(row) === 'live';
+  if (!liveScene(center) || !upNow(center)) return { crowd: null };
+  const taken = Date.parse(store.meta(center).taken_at || '');
+  const at = Number.isFinite(taken) ? taken : Date.parse(center.created_at);
+  if (!Number.isFinite(at)) return { crowd: null };
   const point = store.displayedPoint(center);
   const pad = 0.003;
   const { data, error } = await supabaseAdmin.from('Post').select(store.MOMENT_SELECT).eq('is_story', true)
@@ -187,10 +194,11 @@ async function crowdOf(id, viewerId) {
     .gte('latitude', point.latitude - pad).lte('latitude', point.latitude + pad)
     .gte('longitude', point.longitude - pad * 1.5).lte('longitude', point.longitude + pad * 1.5).limit(200);
   if (error) throw new Error(`Failed to load the scene: ${error.message}`);
-  const near = (data || []).filter((row) => liveScene(row)
+  const near = (data || []).filter((row) => liveScene(row) && upNow(row)
     && haversineMeters(point.latitude, point.longitude, store.displayedPoint(row).latitude, store.displayedPoint(row).longitude) <= CROWD_M);
   const rows = await visible(near, viewerId);
-  if (rows.length < CROWD_MIN) return { crowd: null };
+  // A crowd is several people, not one person's several photos.
+  if (new Set(rows.map((row) => String(row.user_id))).size < CROWD_MIN) return { crowd: null };
   const points = rows.map((row) => store.displayedPoint(row));
   const middle = { latitude: points.reduce((a, p) => a + p.latitude, 0) / points.length, longitude: points.reduce((a, p) => a + p.longitude, 0) / points.length };
   const ordered = rows.map((row, i) => ({ row, b: bearing(middle, points[i]) })).sort((a, b) => a.b - b.b).map((x) => x.row);

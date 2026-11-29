@@ -50,12 +50,15 @@ final class PulseReinventedFlags {
     /// off. `force` skips the 30-second reuse.
     func refresh(account newAccount: String?, force: Bool = false) async {
         guard let newAccount else {
-            account = nil
-            lastChecked = nil
-            apply(false)
+            signedOut()
             return
         }
         if newAccount != account {
+            // The last account's check, if one is still out, is not this account's: let go, so this one makes its own.
+            // (Waited on instead, its answer was thrown away for being the other account's, and this account was never
+            // asked: it stayed on whatever the phone had kept.)
+            inFlight?.cancel()
+            inFlight = nil
             account = newAccount
             lastChecked = nil
             apply(defaults.bool(forKey: Self.key(newAccount)))
@@ -68,7 +71,16 @@ final class PulseReinventedFlags {
         let task = Task { await check(account: newAccount) }
         inFlight = task
         await task.value
+        if inFlight == task { inFlight = nil }
+    }
+
+    /// Nobody is signed in: the switch is off, and no check of the last account's is left running.
+    func signedOut() {
+        inFlight?.cancel()
         inFlight = nil
+        account = nil
+        lastChecked = nil
+        apply(false)
     }
 
     private func check(account checked: String) async {

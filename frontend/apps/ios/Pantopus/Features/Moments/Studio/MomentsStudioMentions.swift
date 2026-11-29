@@ -91,11 +91,23 @@ extension MomentsComposerModel {
         if marking.studio?.mentioned.contains(person) == false { marking.studio?.mentioned.append(person) }
     }
 
+    /// Whether "@Name" stands in `caption` as a whole name: not as the start of a longer one ("@Al" inside "@Alex").
+    static func names(_ name: String, in caption: String) -> Bool {
+        var from = caption.startIndex
+        while let found = caption.range(of: "@\(name)", range: from..<caption.endIndex) {
+            if found.upperBound == caption.endIndex { return true }
+            let next = caption[found.upperBound]
+            if !(next.isLetter || next.isNumber) { return true }
+            from = found.upperBound
+        }
+        return false
+    }
+
     /// The ids that go out: the people picked whose "@Name" is still in `caption`, in the order picked, up to five.
     func studioMentions(in caption: String) -> [String]? {
         guard offersMentions, let picked = marking.studio?.mentioned, !picked.isEmpty else { return nil }
         var ids: [String] = []
-        for person in picked where caption.contains("@\(person.name)") && !ids.contains(person.id) {
+        for person in picked where Self.names(person.name, in: caption) && !ids.contains(person.id) {
             ids.append(person.id)
         }
         return ids.isEmpty ? nil : Array(ids.prefix(Self.mentionLimit))

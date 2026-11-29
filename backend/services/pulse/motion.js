@@ -41,15 +41,21 @@ async function checkFrames(row, frameFiles, store) {
       throw error;
     }
     if (frame.mimetype !== 'image/jpeg') throw invalid('The motion clip\'s frames are JPEG pictures.');
-    pictures.push(await media.checkImage(frame.buffer));
+    // The frame as the picture check reads it: decoded and written again as a small JPEG, with nothing of the file it
+    // came from. One that can't be read is refused (it used to go to the check as nothing at all).
+    const picture = await media.checkImage(frame.buffer);
+    if (!picture) throw invalid('A frame of the motion clip could not be read.');
+    pictures.push(picture);
   }
+  // Kept for a later check as exactly those pictures, never the bytes the app sent.
+  const cleaned = pictures.map((picture) => Buffer.from(picture, 'base64'));
   // Required when used: momentCheck requires momentStore, which requires this file.
   // eslint-disable-next-line global-require
   const result = await require('../moments/momentCheck').checkPictures(pictures, { madeUpName: penName.isPenNameRow(row) });
   if (result.status === 'flagged' || (result.status === 'unchecked' && penName.isPenNameRow(row))) {
     throw store.fail(422, 'MOTION_REFUSED', "This motion can't be shown with the photo.");
   }
-  return result.status;
+  return { status: result.status, frames: cleaned };
 }
 
 /**
@@ -81,7 +87,7 @@ async function upload(id, user, { file = null, frames = [] } = {}) {
     if (m.motion.upload_sha256 === digest) return row;
     throw store.fail(409, 'MOTION_EXISTS', 'This Moment already has its motion. Take it off first.');
   }
-  const checked = await checkFrames(row, frames, store);
+  const { status: checked, frames: checkedFrames } = await checkFrames(row, frames, store);
   try {
     await removeVideoMetadata(file.buffer);
   } catch (error) {
@@ -91,12 +97,33 @@ async function upload(id, user, { file = null, frames = [] } = {}) {
   const bucket = await media.privateBucket(m.media?.bucket);
   const key = media.keyFor(media.folderOwner(row), row.id, 'motion', digest, TYPES[type]);
   await media.put(bucket, key, file.buffer, type);
-  const stored = { key, bucket, content_type: type, duration_ms: durationMs, upload_sha256: digest, check: checked };
+  // The picture check couldn't run (no answer from the model just then): the clip stays with its author only, and
+  // its frames are kept beside it so the housekeeping job can check it again (recheckUnchecked). Without them a clip
+  // that met one outage stayed hidden from everyone else for good.
+  const frameKeys = [];
+  if (checked === 'unchecked') {
+    for (const [index, buffer] of checkedFrames.entries()) {
+      const frameKey = media.keyFor(media.folderOwner(row), row.id, `motion-frame-${index + 1}`, media.sha256(buffer), 'jpg');
+      await media.put(bucket, frameKey, buffer, 'image/jpeg');
+      frameKeys.push(frameKey);
+    }
+  }
+  const stored = {
+    key, bucket, content_type: type, duration_ms: durationMs, upload_sha256: digest, check: checked,
+    ...(frameKeys.length ? { frame_keys: frameKeys, check_attempts: 1 } : {}),
+  };
   // Written against the Moment as it is then, so a sound or a mark saved at the same moment keeps its part.
   // (A change worked out as nothing leaves the row as it is: another clip got there first.)
   const updated = await store.changeMoment(row, (now) => (now.motion?.key ? null : { motion: stored }), { archived_at: null });
-  if (!updated) throw store.fail(410, 'MOMENT_ENDED', 'This Moment has ended.');
+  // Not kept (the Moment ended meanwhile, or another clip got there first): the files just stored go again.
+  const dropStored = () => media.removeKeys(bucket, [key, ...frameKeys])
+    .catch((error) => logger.warn('moments.motion_orphan_left', { momentId: id, error: error.message }));
+  if (!updated) {
+    await dropStored();
+    throw store.fail(410, 'MOMENT_ENDED', 'This Moment has ended.');
+  }
   if (store.meta(updated).motion?.upload_sha256 !== digest) {
+    await dropStored();
     throw store.fail(409, 'MOTION_EXISTS', 'This Moment already has its motion. Take it off first.');
   }
   logger.info('moments.motion_added', { momentId: id, duration_ms: durationMs, bytes: file.buffer.length });
@@ -112,7 +139,65 @@ async function remove(id, user) {
   const m = store.meta(row);
   if (!m.motion?.key) throw store.fail(404, 'MOMENT_NOT_FOUND', 'This Moment has no motion.');
   await store.updateMoment(row, { moment: { motion: null } });
-  await media.removeKeys(m.motion.bucket, [m.motion.key]).catch((error) => logger.warn('moments.motion_remove_failed', { error: error.message }));
+  // Its file goes now, unless a review holds the Moment's files (a report still open): then it waits for the reviewer.
+  // The frames kept for a check still to come go with the clip.
+  const frameKeys = Array.isArray(m.motion.frame_keys) ? m.motion.frame_keys.filter(media.isMomentKey) : [];
+  await store.removeFilesUnlessHeld(row, m.motion.bucket, [m.motion.key, ...frameKeys]).catch((error) => logger.warn('moments.motion_remove_failed', { error: error.message }));
+}
+
+const RECHECK_BATCH = 25;
+
+/**
+ * Housekeeping (jobs/momentsCleanup.js): the clips whose picture check couldn't run are checked again from their kept
+ * frames. Passed: the clip shows to everyone who sees the photo. Flagged: it stays with its author only. Still no
+ * answer: tried again next run, up to momentCheck.MAX_ATTEMPTS times. The frames go once it is decided. Answers how
+ * many were decided.
+ */
+async function recheckUnchecked() {
+  const store = momentStore();
+  // Required when used: momentCheck requires momentStore, which requires this file.
+  // eslint-disable-next-line global-require
+  const momentCheck = require('../moments/momentCheck');
+  // eslint-disable-next-line global-require
+  const supabaseAdmin = require('../../config/supabaseAdmin');
+  const { data, error } = await supabaseAdmin.from('Post').select(store.MOMENT_SELECT).eq('is_story', true)
+    .is('archived_at', null).gt('story_expires_at', new Date().toISOString())
+    .eq('post_metadata->moment->motion->>check', 'unchecked')
+    .not('post_metadata->moment->motion->frame_keys', 'is', null)
+    .order('created_at', { ascending: true }).limit(RECHECK_BATCH);
+  if (error) throw new Error(`Failed to load unchecked motion: ${error.message}`);
+  let decided = 0;
+  for (const row of data || []) {
+    const motion = store.meta(row).motion;
+    const keys = Array.isArray(motion?.frame_keys) ? motion.frame_keys.filter(media.isMomentKey) : [];
+    const attempts = (Number(motion?.check_attempts) || 1) + 1;
+    let status = 'unchecked';
+    try {
+      const pictures = [];
+      for (const frameKey of keys) pictures.push(await media.checkImage(await media.download(motion.bucket, frameKey)));
+      if (pictures.length) {
+        ({ status } = await momentCheck.checkPictures(pictures, { madeUpName: penName.isPenNameRow(row) }));
+      }
+    } catch (checkError) {
+      logger.warn('moments.motion_recheck_failed', { momentId: row.id, error: checkError.message });
+    }
+    const settled = status === 'passed' || status === 'flagged';
+    // Out of tries with no answer: the frames go, and the clip stays with its author only.
+    const givenUp = !settled && attempts >= momentCheck.MAX_ATTEMPTS;
+    const updated = await store.changeMoment(row, (now) => {
+      if (now.motion?.key !== motion.key) return null;
+      const { frame_keys: _frames, ...rest } = now.motion;
+      return { motion: { ...(settled || givenUp ? rest : now.motion), check: status, check_attempts: attempts } };
+    }, { archived_at: null }).catch((changeError) => {
+      logger.warn('moments.motion_recheck_not_kept', { momentId: row.id, error: changeError.message });
+      return null;
+    });
+    if (updated && (settled || givenUp)) {
+      await media.removeKeys(motion.bucket, keys).catch(() => {});
+      if (settled) decided += 1;
+    }
+  }
+  return decided;
 }
 
 /** The motion clip's stored key, for signing beside the photo's. */
@@ -131,4 +216,4 @@ function motionOf(m, links, show, own = false) {
   return { url: show ? links.get(motion.key) || null : null, duration_ms: motion.duration_ms ?? null };
 }
 
-module.exports = { upload, remove, motionKeys, motionOf, MAX_BYTES, MAX_MS, TYPES };
+module.exports = { upload, remove, recheckUnchecked, motionKeys, motionOf, MAX_BYTES, MAX_MS, TYPES };

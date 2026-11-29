@@ -49,14 +49,36 @@ final class MomentDepthTilt {
     /// Degrees of tilt that move the planes all the way.
     private static let fullTilt = 18.0
 
+    /// The app left the front, or came back to it (I-H8). The motion sensor and the frame meter ran on in the
+    /// background, and the long gap between the last frame before and the first after counted as slow frames: depth
+    /// then stayed flat for the rest of the run. Both stop while the app is away and start fresh when it is back.
+    @ObservationIgnored private var away: [any NSObjectProtocol] = []
+
+    private init() {
+        let center = NotificationCenter.default
+        away = [
+            center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.stopAll() }
+            },
+            center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.resume() }
+            }
+        ]
+    }
+
+    private func resume() {
+        guard showing > 0, !tooSlow, meter == nil else { return }
+        resting = nil
+        startMotion()
+        meter = MomentDepthMeter { [weak self] report in self?.measured(report) }
+    }
+
     /// A photo with depth came on screen.
     func begin() {
         guard !tooSlow else { return }
         showing += 1
-        guard showing == 1 else { return }
-        resting = nil
-        startMotion()
-        meter = MomentDepthMeter { [weak self] report in self?.measured(report) }
+        guard showing == 1, UIApplication.shared.applicationState == .active else { return }
+        resume()
     }
 
     /// It left the screen.
@@ -191,9 +213,33 @@ final class MomentDepthMeter: NSObject {
 @MainActor
 final class MomentDepthSubjects {
     static let shared = MomentDepthSubjects()
+
+    /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
+    func signedOut() {
+        lifted = [:]
+        order = []
+        lifting.values.forEach { $0.cancel() }
+        lifting = [:]
+    }
+
     private var lifted: [String: UIImage] = [:]
     private var order: [String] = []
-    private var lifting: Set<String> = []
+    /// The lifts under way: a second ask for the same photo waits for the first (I-H8). It used to be answered "none",
+    /// so a photo shown twice at once (the viewer and its window) kept one of them flat.
+    private var lifting: [String: Task<UIImage?, Never>] = [:]
+    private var warned: (any NSObjectProtocol)?
+
+    private init() {
+        // Up to three full-size cut-outs are held; under memory pressure they go, and are lifted again when next shown.
+        warned = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.lifted = [:]
+                self?.order = []
+            }
+        }
+    }
 
     func subject(for id: String) -> UIImage? {
         lifted[id]
@@ -202,10 +248,14 @@ final class MomentDepthSubjects {
     /// Lifts the subject once per Moment, off the main thread; nothing when Vision finds none.
     func lift(_ image: UIImage, id: String) async -> UIImage? {
         if let held = lifted[id] { return held }
-        guard !lifting.contains(id) else { return nil }
-        lifting.insert(id)
-        defer { lifting.remove(id) }
-        guard let subject = await MomentsSubject.lift(image, placement: nil, backdrop: nil)?.image else { return nil }
+        if let running = lifting[id] { return await running.value }
+        let task = Task { await MomentsSubject.lift(image, placement: nil, backdrop: nil)?.image }
+        lifting[id] = task
+        let subject = await task.value
+        // Signed out meanwhile (the lift was let go): nothing of it is kept.
+        guard lifting[id] == task else { return nil }
+        lifting[id] = nil
+        guard let subject else { return nil }
         lifted[id] = subject
         order.append(id)
         if order.count > 3 { lifted[order.removeFirst()] = nil }

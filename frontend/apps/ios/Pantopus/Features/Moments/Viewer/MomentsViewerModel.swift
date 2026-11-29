@@ -105,6 +105,11 @@ final class MomentsViewerModel {
         clock?.cancel()
         loading?.cancel()
         readingAhead?.cancel()
+        // A voice, a whisper or a voice pin stops with the viewer (I-H7); asked before the video lets go, so the phone's
+        // sound is given back once.
+        MomentSoundPlayer.shared.quietOthers(than: nil)
+        MomentPinsStore.shared.quiet()
+        MomentTogetherSheets.viewerGone(self)
         video.stopAll()
     }
 
@@ -189,6 +194,8 @@ final class MomentsViewerModel {
         image = nil
         poster = nil
         reactionPop = nil
+        MomentSoundPlayer.shared.quietOthers(than: brief?.id)
+        MomentPinsStore.shared.quiet()
         guard let brief else { return close() }
         // A Moment never plays after its end time, whatever was read earlier.
         if let end = brief.expiresAtDate, end <= Date() {

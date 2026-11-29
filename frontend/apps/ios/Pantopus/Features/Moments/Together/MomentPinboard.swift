@@ -126,6 +126,8 @@ final class PinboardPrompt {
 
     var fromList: Open?
     var inViewer: Open?
+    /// The viewer `inViewer` was opened over (I-H11, `MomentTogetherSheets`).
+    @ObservationIgnored var viewer: ObjectIdentifier?
     /// The viewer playing a piece of a board: it plays on although a board may be open under it, and shows no pinboard
     /// chip (the board is where it came from). Kept until that viewer has gone: a chip drawn again on a viewer that is
     /// leaving would bind the open board and close it as it went.
@@ -294,8 +296,10 @@ struct MomentPinboardView: View {
                     session: session,
                     systemScheme: colorScheme,
                     stopsOnDisappear: true,
-                    onHideAuthor: { _ in },
-                    onShowAuthor: { _ in },
+                    // Muting or blocking from here used to change nothing on the screen behind: the person's posts, Moments
+                    // and pins stayed until something else made it read again.
+                    onHideAuthor: { _ in ReinventedViewerPresenter.shared.authorChanged() },
+                    onShowAuthor: { _ in ReinventedViewerPresenter.shared.authorChanged() },
                     onClose: { prompt.closeOverBoard() }
                 )
                 .presentationDetents([.large])
@@ -430,7 +434,10 @@ struct MomentPinboardChip: View {
 
     var body: some View {
         if PulseReinventedFlags.shared.isOn, let board = model.moment?.together.pinboard, !prompt.isPiece(model) {
-            Button { prompt.inViewer = .init(id: board.startId) } label: {
+            Button {
+                prompt.viewer = ObjectIdentifier(model)
+                prompt.inViewer = .init(id: board.startId)
+            } label: {
                 HStack(spacing: 6) {
                     Icon(.layoutGrid, size: 15, strokeWidth: 2.2, color: .white)
                     Text(board.tag)

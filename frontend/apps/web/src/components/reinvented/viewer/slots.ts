@@ -22,4 +22,6 @@ export interface StudioViewerSlots {
   caption?(m: Moment): ReactNode;
   /** True for a loop (§7j): the video plays only its span, over and over, muted, on a photo's timer. */
   loops?(m: Moment): boolean;
+  /** The Moment as shown, when that differs from what was last read (a place relic the reader opened, §8g). */
+  shown?(m: Moment): Moment;
 }

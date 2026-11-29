@@ -126,10 +126,11 @@ struct MomentDotCard: View {
         }
     }
 
-    /// A link a tap may open: https or http only, never another scheme.
+    /// A link a tap may open: https only (what a dot's link is kept as), to a named site. Never plain http, another
+    /// scheme, or an address with no site in it ("https:///path").
     static func openable(_ typed: String?) -> URL? {
-        guard let typed, let url = URL(string: typed), let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
-              url.host() != nil else { return nil }
+        guard let typed, let url = URL(string: typed), url.scheme?.lowercased() == "https",
+              let host = url.host(), !host.isEmpty else { return nil }
         return url
     }
 

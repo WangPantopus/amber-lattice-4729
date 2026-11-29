@@ -29,6 +29,8 @@ extension MomentsComposerModel {
     func setStudioVoice(_ recording: MomentsStudioRecording?) {
         if marking.studio == nil { marking.studio = MomentsStudioTools() }
         let before = marking.studio?.voice
+        MomentsStudioTakes.drop(before, keeping: recording)
+        if recording != nil { MomentsStudioTakes.drop(marking.studio?.place) }
         marking.studio?.voice = recording
         // The same take with the wind cleaned (or put back) keeps the words already typed for it.
         let sameTake = recording.map { new in before.map { new.original == $0.file || $0.original == new.file } ?? false } ?? false
@@ -38,6 +40,8 @@ extension MomentsComposerModel {
 
     func setStudioPlace(_ recording: MomentsStudioRecording?) {
         if marking.studio == nil { marking.studio = MomentsStudioTools() }
+        MomentsStudioTakes.drop(marking.studio?.place, keeping: recording)
+        if recording != nil { MomentsStudioTakes.drop(marking.studio?.voice) }
         marking.studio?.place = recording
         if recording != nil {
             marking.studio?.voice = nil
@@ -46,7 +50,19 @@ extension MomentsComposerModel {
     }
 
     func setWhisper(_ recording: MomentsStudioRecording?, dot: String) {
+        MomentsStudioTakes.drop(marking.studio?.whispers[dot], keeping: recording)
         marking.studio?.whispers[dot] = recording
+    }
+
+    /// The composer closed without posting, or the Studio handed the draft back to today's composer: the sounds and the
+    /// Live Photo's clip it held go with it (I-H4). What is going up now is left to its send.
+    func dropStudioFiles() {
+        guard let tools = marking.studio else { return }
+        MomentsStudioTakes.drop(tools.voice)
+        MomentsStudioTakes.drop(tools.place)
+        tools.whispers.values.forEach { MomentsStudioTakes.drop($0) }
+        if let clip = tools.motion { try? FileManager.default.removeItem(at: clip.file) }
+        marking.studio?.motion = nil
     }
 
     /// The voice's words as they go out: as heard, or, once the person changed them, spread over the voice.
@@ -68,7 +84,12 @@ extension MomentsComposerModel {
             sends.append(MomentsSoundSend(kind: "whisper", recording: whisper, dot: dot))
         }
         guard !sends.isEmpty else { return }
+        // Theirs until they are up: the draft may let these takes go meanwhile (the next picture of several, the Studio
+        // closing), and that never removes a file a send has yet to read.
+        let files = sends.flatMap { [$0.recording.file, $0.recording.original].compactMap { $0 } }
+        MomentsStudioTakes.sending.formUnion(files)
         Task { @MainActor in
+            defer { MomentsStudioTakes.sending.subtract(files) }
             var refused: [(what: String, why: String)] = []
             for send in sends {
                 if let why = await send.upload(momentId: moment.id) { refused.append((send.what, why)) }
@@ -78,6 +99,23 @@ extension MomentsComposerModel {
                 let title = refused.count == 1 ? "\(first.what) wasn't added" : "Some of your sound wasn't added"
                 await MomentsSoundRefusalAlert.show(title, refused.count == 1 ? first.why : refused.map(\.why).joined(separator: "\n"))
             }
+        }
+    }
+}
+
+/// The files of the Studio's sound takes (I-H4). A take that leaves the draft (recorded again, taken off, its dot
+/// removed, its picture let go) takes its file with it; before, each stayed in the temporary folder for good.
+@MainActor
+enum MomentsStudioTakes {
+    /// Files a send is still to read; the send removes them itself.
+    static var sending: Set<URL> = []
+
+    /// Removes `old`'s files, but for those `new` still uses (the same take with its wind cleaned, or put back).
+    static func drop(_ old: MomentsStudioRecording?, keeping new: MomentsStudioRecording? = nil) {
+        guard let old else { return }
+        let kept = Set([new?.file, new?.original].compactMap { $0 }).union(sending)
+        for file in [old.file, old.original].compactMap({ $0 }) where !kept.contains(file) {
+            try? FileManager.default.removeItem(at: file)
         }
     }
 }
@@ -193,6 +231,11 @@ struct MomentsStudioSoundSheet: View {
         .accessibilityIdentifier("moments.studio.sound")
         // What is inside scrolls at every rest; the sheet moves only by its grabber (PHASE-6 G).
         .presentationContentInteraction(.scrolls)
+        // Closed (a swipe down included): a recording in progress is let go, and what was playing stops.
+        .onDisappear {
+            recorder.cancel()
+            MomentSoundPlayer.shared.stop()
+        }
     }
 
     private var words: some View {

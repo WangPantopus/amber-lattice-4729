@@ -39,17 +39,22 @@ function keptPart(value, { kind, source, takenAt, shareAt, atHome, floating, sho
   return { heading: { v: 1, deg: (Math.round(deg / STEP_DEG) * STEP_DEG) % 360 } };
 }
 
+// How many of the newest Moments are paired.
+const MAX_RAYS = 150;
+// A degree of longitude narrows to nothing at the poles: held to a hundredth, so nothing is divided by zero there.
+const across = (latitude) => Math.max(0.01, Math.cos((latitude * Math.PI) / 180));
+
 // Flat metres around a point (small distances only).
 function toXY(origin, p) {
   return {
-    x: (p.longitude - origin.longitude) * M_PER_DEG * Math.cos((origin.latitude * Math.PI) / 180),
+    x: (p.longitude - origin.longitude) * M_PER_DEG * across(origin.latitude),
     y: (p.latitude - origin.latitude) * M_PER_DEG,
   };
 }
 function toLatLng(origin, xy) {
   return {
     latitude: origin.latitude + xy.y / M_PER_DEG,
-    longitude: origin.longitude + xy.x / (M_PER_DEG * Math.cos((origin.latitude * Math.PI) / 180)),
+    longitude: origin.longitude + xy.x / (M_PER_DEG * across(origin.latitude)),
   };
 }
 const dirOf = (deg) => ({ x: Math.sin((deg * Math.PI) / 180), y: Math.cos((deg * Math.PI) / 180) });
@@ -91,11 +96,13 @@ async function beamsIn(user, box, now = Date.now()) {
   const [ctx, reported] = await Promise.all([store.viewerContext(userId, rows.map((r) => r.user_id), null, rows), store.reportedIds(userId)]);
   const shown = rows.filter((row) => store.isOwn(row, userId) || (store.canSee(row, ctx) && store.listedFor(row, userId) && !reported.has(row.id)));
   if (shown.length < MIN_MOMENTS) return { beams: [] };
-  const answers = await store.serializeMoments(shown, userId);
   const origin = { latitude: (box.south + box.north) / 2, longitude: (box.west + box.east) / 2 };
-  const rays = shown.map((row, i) => {
-    const m = answers[i];
-    if (!m || m.latitude == null || m.longitude == null) return null;
+  // Only each Moment's shown point is needed (the one every answer gives, store.displayedPoint): making the whole
+  // answers for it signed every picture's links for a read that draws lines. The newest MAX_RAYS, so the pairing below
+  // stays a short piece of work however busy the box is.
+  const rays = shown.slice(0, MAX_RAYS).map((row) => {
+    const m = store.displayedPoint(row);
+    if (m.latitude == null || m.longitude == null) return null;
     return {
       id: row.id, person: String(store.authorKey(row)), at: Date.parse(store.shownAt(row)),
       point: { latitude: m.latitude, longitude: m.longitude }, p: toXY(origin, m), d: dirOf(store.meta(row).heading.deg),

@@ -38,6 +38,9 @@ enum MomentsTrimMaker {
         else { throw Failure.unwritable }
         exporter.outputURL = output
         exporter.outputFileType = .mov
+        // An empty list alone adds nothing but keeps what the video already carries (its place, the device): the filter
+        // takes those out.
+        exporter.metadataItemFilter = .forSharing()
         exporter.metadata = []
         exporter.timeRange = CMTimeRange(
             start: CMTime(seconds: start, preferredTimescale: 600),

@@ -5,13 +5,17 @@
  */
 
 const logger = require('../utils/logger');
+const { withJobLock } = require('./jobLock');
 const postcards = require('../services/pulse/postcards');
 const strands = require('../services/pulse/strands');
 
 async function pulseMorningMail() {
   if (!(await strands.onForAnyone())) return;
-  const sent = await postcards.sendMorning();
-  if (sent) logger.info('[pulseMorningMail] done', { sent });
+  // One server at a time: two sending at once would write the same morning's mail twice over.
+  await withJobLock('pulseMorningMail', 55 * 60, async () => {
+    const sent = await postcards.sendMorning();
+    if (sent) logger.info('[pulseMorningMail] done', { sent });
+  });
 }
 
 module.exports = pulseMorningMail;

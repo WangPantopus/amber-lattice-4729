@@ -72,6 +72,18 @@ final class ReinventedTownSound {
     private(set) var quiet = false
     @ObservationIgnored private var player: AVPlayer?
     @ObservationIgnored private var reading: Task<Void, Never>?
+    /// The sound playing reached its end: it starts again, for as long as the map stays on it (I-H7).
+    @ObservationIgnored private var ended: (any NSObjectProtocol)?
+    @ObservationIgnored private var left: (any NSObjectProtocol)?
+
+    private init() {
+        // Left the app: iOS stops the sound, so listening ends with it instead of the button saying it still hears.
+        left = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.stop() }
+        }
+    }
 
     var headphones: Bool {
         AVAudioSession.sharedInstance().currentRoute.outputs.contains { output in
@@ -91,10 +103,19 @@ final class ReinventedTownSound {
     }
 
     func stop() {
+        let was = listening
         reading?.cancel()
+        hush()
+        (listening, playing, quiet) = (false, nil, false)
+        // The phone's sound goes back to whatever played before Listen (music, a podcast): it was never given back.
+        if was { MomentsVoiceAudio.end() }
+    }
+
+    private func hush() {
         player?.pause()
         player = nil
-        (listening, playing, quiet) = (false, nil, false)
+        if let ended { NotificationCenter.default.removeObserver(ended) }
+        ended = nil
     }
 
     /// The map moved (its answer came): plays the sound nearest its middle, if it isn't the one playing.
@@ -111,7 +132,7 @@ final class ReinventedTownSound {
             }
             quiet = nearest == nil
             guard let nearest else {
-                player?.pause()
+                hush()
                 playing = nil
                 return
             }
@@ -119,8 +140,16 @@ final class ReinventedTownSound {
             playing = nearest.momentId
             let next = AVPlayer(url: nearest.url)
             next.actionAtItemEnd = .none
-            player?.pause()
+            hush()
             player = next
+            // A place sound is a few seconds long: it plays round again while the map stays on it, as the line under
+            // Listen says ("Hearing the place nearest the middle").
+            ended = NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemDidPlayToEndTime, object: next.currentItem, queue: .main
+            ) { [weak next] _ in
+                next?.seek(to: .zero)
+                next?.play()
+            }
             next.play()
         }
     }

@@ -108,6 +108,13 @@ struct PostSignals: Hashable {
 final class PostSignalStore {
     static let shared = PostSignalStore()
 
+    /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
+    func signedOut() {
+        given = [:]
+        pending = []
+        failed = [:]
+    }
+
     private struct Given {
         let base: PostSignals
         let shown: PostSignals

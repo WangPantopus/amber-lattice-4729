@@ -38,6 +38,7 @@ async function soundsIn(user, box, { time = 'live' } = {}) {
   const shown = rows.filter((row) => {
     const own = store.isOwn(row, userId);
     if (!own && !(store.canSee(row, ctx) && store.listedFor(row, userId) && !reported.has(row.id))) return false;
+    if (!own && !store.isPublished(row)) return false;
     if (since != null && Date.parse(store.shownAt(row)) < since) return false;
     const state = store.momentState(row);
     const kept = Boolean(store.meta(row).kept_post_at);

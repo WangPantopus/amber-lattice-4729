@@ -22,6 +22,15 @@ public final class DeviceLocationProvider: NSObject, LocationProviding, CLLocati
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
     }
 
+    /// The phone's last fix, however old, when location is allowed: for a read that only wants "about here" (the new
+    /// Pulse's list, strip and constellations, Guess the spot's first view). Never asks, never starts a fix. These
+    /// reads each made a location manager of their own to ask it this (I-H9, I-L4).
+    public func lastKnown() -> CLLocationCoordinate2D? {
+        guard isAuthorized, !accessRefused, let location = manager.location,
+              CLLocationCoordinate2DIsValid(location.coordinate) else { return nil }
+        return location.coordinate
+    }
+
     public func cachedCoordinate() -> UserCoordinate? {
         guard isAuthorized, !accessRefused else { cached = nil
             return nil

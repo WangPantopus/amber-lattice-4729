@@ -125,6 +125,11 @@ struct MomentsQuickSignals: View {
 final class MomentSignalStore {
     static let shared = MomentSignalStore()
 
+    /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
+    func signedOut() {
+        given = [:]
+    }
+
     /// The signal given to a Moment in this run; "" when it was taken back.
     private(set) var given: [String: String] = [:]
 

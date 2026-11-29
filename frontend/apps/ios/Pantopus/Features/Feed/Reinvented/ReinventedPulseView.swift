@@ -125,10 +125,14 @@ struct ReinventedPulseView: View {
         // The viewer closed: what was watched is seen now, so the map reads again (its rings turn grey, and a group's
         // picture moves on to its next unseen one: PHASE-6 L).
         .onChange(of: ReinventedViewerPresenter.shared.closings) { _, _ in map.reread() }
+        .modifier(ReinventedAuthorChanges { // muted, blocked or shown again from a viewer: read without (or with) them
+            map.reread()
+            await model.refresh()
+            await strip.read()
+        })
         .modifier(MomentRetakeListSheet())
         .modifier(MomentConvergenceListSheet())
         .modifier(MomentPinboardListSheet())
-        .modifier(MomentMailItHost())
     }
 
     /// One camera (PHASE-1 §2.11): + opens the Studio. Its "+ Ask / Kind" comes with that piece.
@@ -243,14 +247,8 @@ struct ReinventedPulseView: View {
         guard let id = MomentsNavigator.shared.pending else { return }
         MomentsNavigator.shared.pending = nil
         Task {
-            do {
-                let moment = try await MomentsAPI.send(MomentsEndpoints.moment(id: id), as: MomentEnvelope.self).moment
-                open(moment)
-            } catch {
-                let failure = error as? MomentsFailure
-                linkNote = failure == .ended || failure == .notFound ? "This Moment has ended." : failure?.message
-                    ?? "Couldn't open that Moment."
-            }
+            let linked = await ReinventedLinkedMoment.read(id)
+            if let moment = linked.moment { open(moment) } else { linkNote = linked.note }
         }
     }
 
@@ -389,7 +387,7 @@ extension ReinventedPulseView {
         }
         // The map is drawn under the status bar and the tab bar too: what shows is between the top line and the sheet.
         let inset = geo.safeAreaInsets
-        let whole = geo.size.height + inset.top + inset.bottom
+        let whole = max(geo.size.height + inset.top + inset.bottom, 1)
         let top = (inset.top + topHeight) / whole
         let bottom = (inset.top + ReinventedPulseSheet<EmptyView, EmptyView, EmptyView>.top(
             of: height, in: geo.size.height, fullTop: topHeight

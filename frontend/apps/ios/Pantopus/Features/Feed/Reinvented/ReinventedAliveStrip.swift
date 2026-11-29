@@ -23,7 +23,7 @@ final class ReinventedStripModel {
     }
 
     func read() async {
-        let here = CLLocationManager().location?.coordinate
+        let here = DeviceLocationProvider.shared.lastKnown()
         let endpoint = ReinventedEndpoints.strip(at: here.map { ($0.latitude, $0.longitude) })
         guard let response = try? await api.requestDataResponse(endpoint, includingForbidden: true, includingNotFound: true),
               (200..<300).contains(response.response.statusCode) else { return }

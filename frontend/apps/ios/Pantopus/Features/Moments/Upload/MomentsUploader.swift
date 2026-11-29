@@ -114,8 +114,12 @@ final class MomentsUploader {
 
     /// Sends the file with retries, then waits for the Moment to go live.
     private func carry(_ id: String) async {
-        let background = UIApplication.shared.beginBackgroundTask(withName: "Moment upload")
-        defer { UIApplication.shared.endBackgroundTask(background) }
+        // The system gives a short time to finish in the background and says when it is up: the time is handed back
+        // then. With nothing answering that call, the system ends the app instead (the upload itself goes on from the
+        // outbox the next time the app is open).
+        let hold = MomentsBackgroundHold()
+        hold.id = UIApplication.shared.beginBackgroundTask(withName: "Moment upload") { hold.end() }
+        defer { hold.end() }
         var attempt = 0
         while !Task.isCancelled {
             do {
@@ -480,5 +484,17 @@ extension MomentsUploader {
         cardEndsClosed(card, answer: MomentsBackgroundUpload.shared.takeFinished(id)?.body, succeeded: true)
         removeFiles(id)
         finished += 1
+    }
+}
+
+/// One stretch of background time, handed back once: when the work ends, or when the system says the time is up.
+@MainActor
+final class MomentsBackgroundHold {
+    var id = UIBackgroundTaskIdentifier.invalid
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }

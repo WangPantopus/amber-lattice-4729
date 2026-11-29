@@ -111,7 +111,8 @@ export default function MomentViewer(props: Props) {
     refetchOnWindowFocus: 'always',
     refetchInterval: 30_000,
   });
-  const detail = query.isError ? undefined : query.data?.moment;
+  const read = query.isError ? undefined : query.data?.moment;
+  const detail = read && (props.studio?.shown?.(read) ?? read);
   const ended = !!detail && (detail.state === 'ended' || Date.parse(detail.expires_at) <= now);
   const moment = ended ? undefined : detail;
   const { onWatchedPlace } = props;
@@ -180,12 +181,16 @@ export default function MomentViewer(props: Props) {
       last = at;
       setProgress(Math.min(elapsed.current / 6000, 1));
       if (elapsed.current >= 6000) {
+        // A dot, a pin, the replies or a voice opened in this last moment holds the Moment. The layers keep that in
+        // flags of their own, which this screen reads only when it next draws: asked here too, so the Moment never
+        // moves on (and closes the panel just opened) between the tap and that draw.
+        if (moment && props.studio?.holds(moment, account)) return;
         clearInterval(timer);
         step(1);
       }
     }, 70);
     return () => clearInterval(timer);
-  }, [present, halt, step, moment?.kind, moment?.state, loop]);
+  }, [present, halt, step, moment?.kind, moment?.state, loop]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (

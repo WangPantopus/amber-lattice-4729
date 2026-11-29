@@ -314,8 +314,10 @@ extension MomentsStudioPlayMaker {
         var item = MomentPlayItem(id: model.playId(.guess), kind: .guess)
         item.prompt = first
         if byNumber {
-            guard let low = Double(trimmed(1)), let high = Double(trimmed(2)), let answer = Double(trimmed(4)), low < high,
-                  (low...high).contains(answer) else { return nil }
+            // Numbers a person can guess between (I-M10): "inf" and "nan" read as numbers too, and made a range no
+            // slider can draw.
+            guard let low = Double(trimmed(1)), let high = Double(trimmed(2)), let answer = Double(trimmed(4)),
+                  low.isFinite, high.isFinite, answer.isFinite, low < high, (low...high).contains(answer) else { return nil }
             item.range = MomentPlayItem.Range(min: low, max: high, unit: trimmed(3).isEmpty ? nil : trimmed(3))
             item.answer = answer
             return item

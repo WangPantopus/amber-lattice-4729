@@ -174,18 +174,7 @@ struct MomentsStudioStage: View {
                 .environment(\.colorScheme, .dark)
         }
         .studioLoopSheet(model: model, isPresented: $showsLoop)
-        .sheet(isPresented: $showsBlur) {
-            MomentsStudioBlurSheet(model: model) {
-                showsBlur = false
-                blurByHand = true
-            } onDone: {
-                showsBlur = false
-            }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-            .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
-            .environment(\.colorScheme, .dark)
-        }
+        .modifier(MomentsStudioBlurSheetHost(model: model, shows: $showsBlur, byHand: $blurByHand))
         // A video's size, read as soon as it's in the Studio: its dots, stamps and items sit on the frame readers see.
         .studioReadsVideoSize(model)
         // The photo is looked at for what to blur as soon as it's in the Studio, on the phone itself.
@@ -208,6 +197,11 @@ struct MomentsStudioStage: View {
         .task { await PenNameStore.shared.load() }
         .task(id: MadeUpCheckKey(on: model.postsUnderMadeUpName, pin: model.pin)) { await checkMadeUpPlace() }
         // Shown once: kept for this screen, and remembered for the next.
+        // A kind no longer offered (a made-up name picked, say): it is a Moment again, with its words. Watched here, not
+        // on the caption (I-H13): a text card has no caption field, so its kind stayed picked under a made-up name.
+        .onChange(of: model.studioPostKind == nil) { _, gone in
+            if gone { model.clearStudioKind() }
+        }
         .onChange(of: MomentsStudioBar.showsHomeArea(model), initial: true) { _, shows in
             guard shows, !homeAreaExplained else { return }
             explainedNow = true
@@ -300,10 +294,6 @@ struct MomentsStudioStage: View {
             guard typed.contains("\n") else { return }
             model.studioPost.words = typed.replacingOccurrences(of: "\n", with: "")
             writing = false
-        }
-        // A kind no longer offered (a made-up name picked for a photo, say): it is a Moment again, with its words.
-        .onChange(of: model.studioPostKind == nil) { _, gone in
-            if gone { model.clearStudioKind() }
         }
         .accessibilityLabel(model.studioPostKind == nil ? "Caption" : "What it's about")
         .accessibilityIdentifier("moments.studio.caption")

@@ -114,6 +114,7 @@ extension MomentsComposerModel {
 
     func removeStudioDot(_ id: String) {
         marking.studio?.dots.removeAll { $0.id == id }
+        MomentsStudioTakes.drop(marking.studio?.whispers[id])
         marking.studio?.whispers[id] = nil
         // Read before the write (an exclusivity fault otherwise: the write holds `marking.studio` open).
         let next = studioDotDrafts.last?.id
@@ -266,6 +267,10 @@ extension MomentsComposerModel {
         (tools.dots, tools.pickedDot) = ([], nil)
         (tools.play, tools.pickedPlay) = ([], nil)
         (tools.cutouts, tools.pickedCutout) = ([], nil)
+        // Their recordings go with them (I-H4), but for any still going up for the picture just posted.
+        MomentsStudioTakes.drop(tools.voice)
+        MomentsStudioTakes.drop(tools.place)
+        tools.whispers.values.forEach { MomentsStudioTakes.drop($0) }
         (tools.voice, tools.voiceWords, tools.place, tools.whispers) = (nil, "", nil, [:])
         (tools.blur, tools.pair) = (nil, nil)
         (tools.look, tools.lookOriginal, tools.lookResult) = (.original, nil, nil)

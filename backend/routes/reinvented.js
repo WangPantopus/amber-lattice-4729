@@ -23,6 +23,8 @@ const { contentCreationLimiter } = require('../middleware/rateLimiter');
 const router = express.Router();
 
 router.use(verifyToken);
+// A place relic the reader opened where it was left (X-Relic-Open): open for them in this request.
+router.use(require('../services/pulse/sealOpen').middleware);
 router.use(async (req, res, next) => {
   if (await store.reinventedOn(req.user)) return next();
   const off = store.reinventedOff();
@@ -343,7 +345,7 @@ router.post('/dots/:id/:dot/collect', contentCreationLimiter, async (req, res) =
 /** DELETE /dots/:id/:dot/collect — lets it go. */
 router.delete('/dots/:id/:dot/collect', async (req, res) => {
   try {
-    if (!/^[0-9a-f-]{36}$/i.test(req.params.id) || !/^[a-z0-9_-]{1,38}$/.test(req.params.dot)) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id) || !/^[a-z0-9_-]{1,38}$/.test(req.params.dot)) {
       return res.status(404).json({ error: 'This could not be found.', code: 'PLAY_NOT_FOUND' });
     }
     await fieldCard.letGo(req.params.id, req.params.dot, req.user.id);
@@ -621,7 +623,7 @@ router.post('/moments/:id/pins', contentCreationLimiter, (req, res, next) => pin
   if (!error) return next();
   if (error.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'This file is too large to post.', code: 'MEDIA_TOO_LARGE' });
   return res.status(400).json({ error: 'Send the pin as kind, x, y and, for a voice or a cutout, "file".', code: 'PIN_INVALID' });
-}), async (req, res) => {
+}), require('../services/pulse/sealOpen').resume, async (req, res) => {
   try {
     res.status(201).json(await pins.create(req.params.id, req.user, req.body || {}, req.file || null));
   } catch (error) {
@@ -982,7 +984,9 @@ router.get('/sounds', async (req, res) => {
   try {
     const { error, value } = mapSchema.validate(req.query || {}, { abortEarly: true, stripUnknown: true });
     if (error) return res.status(400).json({ error: error.details[0].message.replace(/"/g, ''), code: 'SOUNDS_INVALID' });
-    const { time, zoom: _zoom, ...box } = value;
+    // The map's filters ride along on the map's own query (the apps send one set of parameters for both): place sounds
+    // are none of the kinds they pick, so they are set aside here, by name, and never reach the read as part of the box.
+    const { time, zoom: _zoom, kinds: _k, when: _w, from: _f, state: _s, since: _si, ...box } = value;
     if (box.south >= box.north || box.west >= box.east) {
       return res.status(400).json({ error: 'Send a map area with south < north and west < east.', code: 'SOUNDS_INVALID' });
     }

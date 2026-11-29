@@ -62,6 +62,11 @@ final class ReinventedMapAsk {
 
     static let shared = ReinventedMapAsk()
 
+    /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
+    func signedOut() {
+        clear()
+    }
+
     private(set) var lit: Lit?
     private(set) var asking = false
     private(set) var error: String?
@@ -87,7 +92,15 @@ final class ReinventedMapAsk {
     /// Asks for the map's box and time as last answered, and lights the pins of `items` that match.
     func ask(_ text: String, items: [ReinventedMapModel.Item]) {
         let q = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
-        guard q.count >= 2, let region = ReinventedLivingMap.shared.region else { return }
+        // Said, not passed over (I-M5): Search on one letter, or before the map had answered once, did nothing at all.
+        guard q.count >= 2 else {
+            if !q.isEmpty { error = "Ask with at least two letters." }
+            return
+        }
+        guard let region = ReinventedLivingMap.shared.region else {
+            error = "The map is still loading. Try again in a moment."
+            return
+        }
         let box = ReinventedMapBox(region) // inside the world, as the map's own read
         let body = ReinventedMapAskBody(
             q: q,

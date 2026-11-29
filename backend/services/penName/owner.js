@@ -69,7 +69,10 @@ async function mine(ownerId, kind, ids) {
   }
 }
 
-/** The account that wrote a row, or null. Only for a notice to that account, a block check, or staff. */
+/**
+ * The account that wrote a row, or null. Only for a notice to that account, a block check, staff, or to honour that
+ * account's own choice on the server (its Pantopus AI switch before a photo of theirs goes to the model).
+ */
 async function ownerOf(kind, contentId) {
   if (!contentId) return null;
   return (await call('pen_name_owner', { p_kind: kind, p_content_id: contentId })) || null;

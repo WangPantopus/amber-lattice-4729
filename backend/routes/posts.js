@@ -399,7 +399,8 @@ const OUTSIDE_MEDIA_ERROR = 'Attach photos and videos by uploading them.';
 function hasOutsideMedia(body, attached = []) {
   const kept = new Set(attached.flat().filter(Boolean));
   return ['mediaUrls', 'mediaThumbnails', 'mediaLiveUrls'].some((field) => (body[field] || [])
-    .some((url) => url && !kept.has(url) && !s3.isPublicStorageUrl(url)));
+    // A public upload: never a file from a private folder of the same storage (a chat's, the assistant's, a card's).
+    .some((url) => url && !kept.has(url) && !s3.publicFileKey(url)));
 }
 
 const updatePostSchema = Joi.object({
@@ -1109,7 +1110,22 @@ function eventRangeError(start, end) {
   return null;
 }
 
-router.post('/', verifyToken, validate(createPostSchema), async (req, res) => {
+/**
+ * Passing on a Heads-up (CONTRACT 8f): the pass is the passer's own words over the original, which stays the Heads-up.
+ * The apps send the original's kind with the pass, and a Heads-up needs its own alert type, so every pass of one was
+ * refused before it was looked at. The pass is posted as a local update; the quoted Heads-up carries the alert.
+ */
+function passOfHeadsUp(req, _res, next) {
+  if (req.body && req.body.studio?.passed_on === true && req.body.postType === 'alert') {
+    req.body.postType = 'local_update';
+    for (const key of ['safetyAlertKind', 'safetyHappenedAt', 'safetyHappenedEnd', 'safetyBehaviorDescription', 'behaviorDescription']) {
+      delete req.body[key];
+    }
+  }
+  next();
+}
+
+router.post('/', verifyToken, passOfHeadsUp, validate(createPostSchema), async (req, res) => {
   try {
     const dateError = eventRangeError(req.body.eventDate, req.body.eventEndDate);
     if (dateError) return res.status(400).json({ error: dateError, code: 'INVALID_EVENT_DATES' });
@@ -3528,6 +3544,11 @@ router.patch('/:id', verifyToken, validate(updatePostSchema), async (req, res) =
       .select(`*, creator:user_id (${SAFE_CREATOR_SELECT}), home:home_id (id, address, city)`).single();
 
     if (error) { logger.error('Error updating post', { error: error.message, postId: id }); return res.status(500).json({ error: 'Failed to update post' }); }
+    // A Studio post's kept part follows the edit: its home rule when the post moved, its dots and cards when the
+    // picture they were on is gone. The edit stands if this fails.
+    // eslint-disable-next-line global-require
+    await require('../services/pulse/postStudio').afterEdit({ userId: existing.user_id, before: existing, post })
+      .catch((studioError) => logger.warn('posts.studio_after_edit_failed', { postId: id, error: studioError.message }));
     const responsePost = await serializePostForViewer({
       ...post,
       media_urls: normalizeMediaUrls(post.media_urls),
@@ -3933,7 +3954,10 @@ router.post('/:id/like', verifyToken, async (req, res) => {
     // Each emoji's count after this change, so the apps show it at once. A failed read leaves `reactions` out and the
     // apps keep what they showed; the next read of the post has it.
     const summaries = await loadReactionSummaries([{ id, like_count: data.likeCount }]);
-    if (bySignal) {
+    // With the new Pulse on for this person the answer says the signal and the signals' counts too, whichever way the
+    // reaction was sent (as a Moment's reaction answers): sent as an emoji, it left them out, and the app's signal
+    // counts stayed as they were until the post was read again.
+    if (bySignal || await reinventedFor(userId)) {
       // `reaction` and `reactions` stay emoji, as every other answer says them; `signal` and `signals` beside them.
       const signalCounts = await loadSignalSummaries([{ id, like_count: data.likeCount }]);
       return res.json({

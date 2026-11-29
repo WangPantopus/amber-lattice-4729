@@ -158,6 +158,60 @@ struct MomentsStudioBlurSheet: View {
     }
 }
 
+/// Where the photo lies inside the blur layer: its middle, its size before turning, and its turn (degrees clockwise).
+/// A spot's box is kept in the photo's own frame (0 to 1 across the file as taken), because that is the picture Vision
+/// looks at and the one the blur is drawn into. On the first screen the layer is the photo's own box; once the photo is
+/// placed on the canvas (moved, sized, turned, or Fill) the layer is the canvas, and a box has to be carried through the
+/// placement both ways, or it would be drawn, and blurred, somewhere else than what the person boxed.
+struct MomentsStudioBlurFrame {
+    let center: CGPoint
+    let size: CGSize
+    let turn: CGFloat
+
+    @MainActor init(model: MomentsComposerModel, picture: CGSize?, layer: CGSize) {
+        if let placement = model.studioShownPlacement, let aspect = model.studioPictureAspect {
+            center = placement.pictureCenter(on: layer)
+            size = placement.pictureSize(aspect: aspect, on: layer)
+            turn = placement.turn
+        } else {
+            let frame = picture.map { MomentMarks.fill($0, in: layer) } ?? CGRect(origin: .zero, size: layer)
+            center = CGPoint(x: frame.midX, y: frame.midY)
+            size = frame.size
+            turn = 0
+        }
+    }
+
+    /// A point on the photo (0 to 1 from its top left) as a point in the layer.
+    func point(_ share: CGPoint) -> CGPoint {
+        let x = (share.x - 0.5) * size.width
+        let y = (share.y - 0.5) * size.height
+        let angle = turn * .pi / 180
+        return CGPoint(x: center.x + x * cos(angle) - y * sin(angle), y: center.y + x * sin(angle) + y * cos(angle))
+    }
+
+    /// A point in the layer as a point on the photo, held to the photo.
+    func share(_ point: CGPoint) -> CGPoint {
+        let dx = point.x - center.x
+        let dy = point.y - center.y
+        let angle = turn * .pi / 180
+        let x = (dx * cos(angle) + dy * sin(angle)) / max(size.width, 1) + 0.5
+        let y = (-dx * sin(angle) + dy * cos(angle)) / max(size.height, 1) + 0.5
+        return CGPoint(x: min(max(x, 0), 1), y: min(max(y, 0), 1))
+    }
+
+    /// The box two points in the layer span on the photo.
+    func box(from start: CGPoint, to end: CGPoint) -> CGRect {
+        let first = share(start)
+        let second = share(end)
+        return CGRect(
+            x: min(first.x, second.x),
+            y: min(first.y, second.y),
+            width: abs(first.x - second.x),
+            height: abs(first.y - second.y)
+        )
+    }
+}
+
 /// The spots on the picture while blurring: those to blur shaded, those left dashed; by hand, a drag draws a box.
 struct MomentsStudioBlurLayer: View {
     let model: MomentsComposerModel
@@ -170,7 +224,7 @@ struct MomentsStudioBlurLayer: View {
     var body: some View {
         if let state = model.studioBlur, byHand || state.blurred == nil {
             GeometryReader { geo in
-                let frame = picture.map { MomentMarks.fill($0, in: geo.size) } ?? CGRect(origin: .zero, size: geo.size)
+                let frame = MomentsStudioBlurFrame(model: model, picture: picture, layer: geo.size)
                 ZStack(alignment: .topLeading) {
                     if byHand {
                         Color.clear
@@ -208,13 +262,9 @@ struct MomentsStudioBlurLayer: View {
         .background(Capsule().fill(Color.black.opacity(0.62)))
     }
 
-    private func box(_ share: CGRect, in frame: CGRect, on: Bool) -> some View {
-        let rect = CGRect(
-            x: frame.minX + share.minX * frame.width,
-            y: frame.minY + share.minY * frame.height,
-            width: share.width * frame.width,
-            height: share.height * frame.height
-        )
+    /// A box on the photo, drawn where the photo shows it: sized by the photo, turned with it.
+    private func box(_ share: CGRect, in frame: MomentsStudioBlurFrame, on: Bool) -> some View {
+        let middle = frame.point(CGPoint(x: share.midX, y: share.midY))
         return RoundedRectangle(cornerRadius: 8, style: .continuous)
             .fill(on ? Color.white.opacity(0.35) : Color.clear)
             .background(on ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Color.clear), in: RoundedRectangle(cornerRadius: 8))
@@ -222,28 +272,44 @@ struct MomentsStudioBlurLayer: View {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .stroke(Color.white, style: StrokeStyle(lineWidth: 2, dash: on ? [] : [6, 4]))
             )
-            .frame(width: rect.width, height: rect.height)
-            .position(x: rect.midX, y: rect.midY)
+            .frame(width: share.width * frame.size.width, height: share.height * frame.size.height)
+            .rotationEffect(.degrees(frame.turn))
+            .position(x: middle.x, y: middle.y)
             .allowsHitTesting(false)
     }
 
-    private func drawGesture(_ frame: CGRect) -> some Gesture {
+    private func drawGesture(_ frame: MomentsStudioBlurFrame) -> some Gesture {
         DragGesture(minimumDistance: 6)
-            .onChanged { value in drawing = share(from: value.startLocation, to: value.location, in: frame) }
+            .onChanged { value in drawing = frame.box(from: value.startLocation, to: value.location) }
             .onEnded { value in
-                model.addBlurBox(share(from: value.startLocation, to: value.location, in: frame))
+                model.addBlurBox(frame.box(from: value.startLocation, to: value.location))
                 drawing = nil
             }
     }
+}
 
-    private func share(from start: CGPoint, to end: CGPoint, in frame: CGRect) -> CGRect {
-        func clamp(_ value: CGFloat) -> CGFloat {
-            min(max(value, 0), 1)
+/// The Blur sheet on the Studio's stage, and what its closing does.
+struct MomentsStudioBlurSheetHost: ViewModifier {
+    let model: MomentsComposerModel
+    @Binding var shows: Bool
+    @Binding var byHand: Bool
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: $shows) {
+            // Closed by a swipe with a hand-drawn box not blurred in yet: it is blurred in (never while going to draw one).
+            guard !byHand else { return }
+            Task { await model.blurWhatWaits() }
+        } content: {
+            MomentsStudioBlurSheet(model: model) {
+                shows = false
+                byHand = true
+            } onDone: {
+                shows = false
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+            .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
+            .environment(\.colorScheme, .dark)
         }
-        let x0 = clamp((min(start.x, end.x) - frame.minX) / max(frame.width, 1))
-        let y0 = clamp((min(start.y, end.y) - frame.minY) / max(frame.height, 1))
-        let x1 = clamp((max(start.x, end.x) - frame.minX) / max(frame.width, 1))
-        let y1 = clamp((max(start.y, end.y) - frame.minY) / max(frame.height, 1))
-        return CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
     }
 }

@@ -5,12 +5,37 @@
 // steps over ended neighbours (the board's other pieces are read when one is tapped). A piece the read can't place
 // (offline, slow, a 404) goes to the viewer as before.
 
+import { onTokenChange } from '@pantopus/api';
 import { readKept, type MapKept } from '../pulse/listApi';
 
 /** The kept item (live or ended), null for a 404, undefined while unknown (a failed or slow read). */
 export type PieceNow = MapKept | null | undefined;
 
-const known = new Map<string, MapKept | null>();
+// Kept for a few minutes only: an answer carries signed picture links that run out, a "not there" can become there,
+// and what one account may see is not what the next one signed in on this tab may. (Kept for as long as the tab was
+// open, it handed one account's kept Moments to another and showed pictures whose links had expired.)
+const KEEP_MS = 5 * 60_000;
+const kept = new Map<string, { value: MapKept | null; at: number }>();
+const known = {
+  has(id: string): boolean {
+    const entry = kept.get(id);
+    if (entry && Date.now() - entry.at > KEEP_MS) kept.delete(id);
+    return kept.has(id);
+  },
+  get(id: string): MapKept | null | undefined {
+    return this.has(id) ? kept.get(id)?.value : undefined;
+  },
+  set(id: string, value: MapKept | null) {
+    kept.set(id, { value, at: Date.now() });
+  },
+  clear() {
+    kept.clear();
+  },
+};
+if (typeof window !== 'undefined') {
+  // Another account signed in or out (this tab or another): nothing read for the last one is kept.
+  onTokenChange(() => known.clear());
+}
 // One read at a time per piece: a tap and the board's read of its other pieces share it.
 const asking = new Map<string, Promise<PieceNow>>();
 const WAIT_MS = 1500;

@@ -256,6 +256,8 @@ struct MomentFieldCardView: View {
         defer { busy = false }
         do {
             if let answer = try await work() { card = answer }
+        } catch is CancellationError {
+            // Let go (the card closed, another read took its place): nothing to say.
         } catch let failure as StudioPlayFailure {
             problem = Self.refusal(failure.code) ?? failure.message("Couldn't do that. Try again.")
         } catch {

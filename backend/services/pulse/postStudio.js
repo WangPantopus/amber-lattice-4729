@@ -96,7 +96,10 @@ async function studioFor({ userId, row, parsed, underPenName = false }) {
       atHome, showArea: row.location_precision !== 'exact_place', unplaced: !placed, floating: false,
     }),
   });
-  const explore = parsed.explore && placed && !atHome && !underPenName && EXPLORE_TYPES.includes(row.post_type);
+  // Explore is for what anyone near may read on the Place map: never a post kept from Place, for a household or private.
+  const toPlace = Array.isArray(row.distribution_targets) && row.distribution_targets.includes('place')
+    && row.audience !== 'household' && row.visibility !== 'private';
+  const explore = parsed.explore && placed && !atHome && !underPenName && toPlace && EXPLORE_TYPES.includes(row.post_type);
   // Mentions (CONTRACT 7h): the author's connections who may read the post as it will be stored (today's read rule),
   // not blocked either way; none under a made-up name.
   const mentioned = parsed.mentions?.length
@@ -125,6 +128,49 @@ async function studioFor({ userId, row, parsed, underPenName = false }) {
 async function save(postId, studio) {
   const { error } = await supabaseAdmin.from('PostStudio').insert({ post_id: postId, studio });
   if (error) throw new Error(`Failed to keep the post's stamps: ${error.message}`);
+}
+
+const firstMedia = (row) => {
+  const urls = Array.isArray(row?.media_urls) ? row.media_urls : [];
+  const first = urls[0];
+  return first == null ? null : String(typeof first === 'object' ? first.url || first.key || JSON.stringify(first) : first);
+};
+
+/**
+ * The post was edited (PATCH /api/posts/:id): its Studio part follows where the edit changed what that part stands on.
+ * Before, it was written once and never looked at again, so
+ * - a post moved onto its author's home kept `guard.at_home: false`, and its stamps (the place's name, the weather
+ *   there) and its place in Explore went on as if it were anywhere else. The home rule only ever tightens here: moved
+ *   onto a home it holds from then on, and a post no longer placed is marked so;
+ * - a post whose first picture was taken off or replaced kept the dots placed on that picture, and the field cards
+ *   that name what was in it.
+ * A failure is the caller's to log: the edit stands.
+ */
+async function afterEdit({ userId, before, post }) {
+  const moved = before.latitude !== post.latitude || before.longitude !== post.longitude
+    || before.location_precision !== post.location_precision;
+  const pictureChanged = firstMedia(before) !== firstMedia(post);
+  if (!moved && !pictureChanged) return;
+  const { data, error } = await supabaseAdmin.from('PostStudio').select('studio').eq('post_id', post.id).maybeSingle();
+  if (error) throw new Error(`Failed to read the post's kept value: ${error.message}`);
+  if (!data) return;
+  const placed = Boolean(displayedPoint(post));
+  const atHome = moved && placed
+    ? await momentPlace.isAtHome(userId, post.latitude, post.longitude, { onFailure: true })
+    : false;
+  await changeStudio(post.id, data.studio, (kept) => {
+    const set = {};
+    if (moved) {
+      const guard = { ...(kept.guard || {}), at_home: Boolean(kept.guard?.at_home) || atHome, placed };
+      if (!sameValue(guard, kept.guard || {})) set.guard = guard;
+      if ((guard.at_home || !placed) && kept.explore) set.explore = null;
+    }
+    if (pictureChanged) {
+      if (kept.dots) set.dots = null;
+      if (kept.cards) set.cards = null;
+    }
+    return set;
+  });
 }
 
 function sameValue(a, b) {
@@ -297,6 +343,9 @@ async function stampsInBox({ south, west, north, east }) {
   const { data, error } = await supabaseAdmin.from('PostStudio').select('post_id, studio, post:Post!inner(latitude, longitude)')
     .gte('post.latitude', south - pad).lte('post.latitude', north + pad)
     .gte('post.longitude', west - pad).lte('post.longitude', east + pad)
+    // The newest first: with no order, a box holding more than 1,000 Studio posts gave back any 1,000 of them, and a
+    // new post's stamps could be among the ones left out.
+    .order('created_at', { ascending: false })
     .limit(1000);
   if (error) throw new Error(`Failed to load the posts' stamps: ${error.message}`);
   return new Map((data || []).map((row) => [row.post_id, shownOf(row.studio)]));
@@ -308,4 +357,4 @@ function withStamps(posts, stamps) {
   return posts.map((post) => (stamps.has(post.id) ? { ...post, stamps: stamps.get(post.id) } : post));
 }
 
-module.exports = { parse, studioFor, save, changeStudio, shownOf, stampsFor, readerParts, partsInBox, partsByPeople, stampsInBox, withStamps, EXPLORE_TYPES };
+module.exports = { parse, studioFor, save, afterEdit, changeStudio, shownOf, stampsFor, readerParts, partsInBox, partsByPeople, stampsInBox, withStamps, EXPLORE_TYPES };

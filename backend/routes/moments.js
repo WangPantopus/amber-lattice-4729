@@ -59,6 +59,9 @@ router.use((req, res, next) => {
   momentNotify.rememberApp(req.user.id);
   next();
 });
+// A place relic the reader opened where it was left (X-Relic-Open): open for them in this request, so its own read
+// answers it whole and a private reply to it goes through.
+router.use(require('../services/pulse/sealOpen').middleware);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // How long the upload's answer waits for the picture check; past it the answer says `checking` and the check finishes
@@ -143,7 +146,9 @@ router.post('/place-preview', actionLimiter, async (req, res) => {
     }).and('latitude', 'longitude'), req.body);
     const placed = at.latitude != null;
     const sky = await store.skyOn(req.user);
-    const studioAsked = req.body?.stamps !== undefined;
+    // Asked for only by `stamps: true` (the Studio's sheet). `stamps: false` is today's sheet, as when it isn't sent:
+    // read as asked, it answered 403 with the switch off and made the stamps' reads with it on.
+    const studioAsked = req.body?.stamps === true;
     const studio = studioAsked && await store.reinventedOn(req.user);
     if (studioAsked && !studio) throw store.reinventedOff();
     // A failed home read answers at home, as POST / will treat it: the sheet then offers what the post will do (only the
@@ -935,6 +940,8 @@ router.post('/:id/reply', actionLimiter, async (req, res) => {
   try {
     const { text } = parseBody(Joi.object({ text: Joi.string().trim().min(1).max(1000).required() }), req.body);
     const row = await othersMoment(req);
+    // A sealed Moment that hasn't opened holds nothing to reply to yet (CONTRACT 8g).
+    if (store.sealedFor(row, req.user.id)) throw store.fail(404, 'MOMENT_NOT_FOUND', 'This Moment could not be found.');
     // A reply is a direct chat message to the Moment's author, and a made-up name has no chats: reactions only.
     if (penName.isPenNameRow(row)) {
       throw store.fail(403, 'MOMENT_REPLY_UNAVAILABLE', 'A Moment under a made-up name takes reactions, not replies.');
@@ -1021,21 +1028,33 @@ router.patch('/:id', reinventedOnly, actionLimiter, async (req, res) => {
       const refusal = await penName.gate.wordsRefusal([changes.caption]);
       if (refusal) throw store.fail(refusal.status, refusal.code, refusal.message);
     }
+    // The mentions to keep after the edit: the list sent; none when `mentions: null` was sent (the caption no longer
+    // names anyone); and when only the audience changed, the ones it already had, checked again for the new audience.
+    const audienceChanged = Boolean(changes.audience) && changes.audience !== row.audience;
+    let keptMentions = mentionIds;
+    if (!keptMentions && changes.mentions === null) keptMentions = [];
+    if (!keptMentions && audienceChanged && Array.isArray(m.mentions) && m.mentions.length) keptMentions = m.mentions.map(String);
+    // Narrowed to connections: it leaves Explore and loses its Live beam's heading, which are for Moments that go to
+    // people nearby (posting keeps neither for a connections Moment).
+    const narrowed = audienceChanged && changes.audience === 'connections';
     const updated = await store.updateMoment(row, {
       ...(changes.caption !== undefined ? { content: changes.caption || '' } : {}),
       ...(changes.audience ? { audience: changes.audience } : {}),
       moment: {
         ...(stamps !== undefined ? { stamps } : {}),
         // Mentions (CONTRACT 7h): the whole new list, kept by the same rules as on posting, for who sees it after the edit.
-        ...(mentionIds ? {
-          mentions: await mentions.keep(mentionIds, req.user.id, {
+        ...(keptMentions ? {
+          mentions: await mentions.keep(keptMentions, req.user.id, {
             penName: underPenName,
             maySee: (person) => mentions.maySeeMoment({ ...row, audience: changes.audience || row.audience }, person),
           }),
         } : {}),
+        ...(narrowed && m.explore ? { explore: false } : {}),
+        ...(narrowed && m.heading ? { heading: null } : {}),
         edited_at: new Date().toISOString(),
       },
-    }, { archived_at: null });
+      // Only while no review holds it: one held between the read above and this write keeps what the reviewer sees.
+    }, { archived_at: null, moderation_state: 'live' });
     if (!updated) throw store.fail(410, 'MOMENT_ENDED', 'This Moment has ended.');
     logger.info('moments.edited', { momentId: id, caption: changes.caption !== undefined, audience: changes.audience || null,
       ...(stamps !== undefined ? { stamps: stamps.length } : {}) });
