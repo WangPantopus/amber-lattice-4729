@@ -24,6 +24,10 @@ struct ReinventedPulseView: View {
     }
 
     let onOpenPost: (String) -> Void
+    /// A post's window (PHASE-6 §8 O) opens a profile or Edit on the Pulse tab's stack; without them, a profile goes by
+    /// its link and Edit by the post's own screen.
+    var onOpenProfile: ((String) -> Void)?
+    var onEditPost: ((String) -> Void)?
 
     @State private var model = ReinventedPulseModel()
     @State private var map = ReinventedMapModel()
@@ -64,7 +68,9 @@ struct ReinventedPulseView: View {
                     wide: sideBySide,
                     size: geo.size,
                     // Where the list window rests (PHASE-6 §8 M); nil while it is put away.
-                    besides: folded ? nil : ReinventedPulseWindowPlace.shared.frame
+                    besides: folded ? nil : ReinventedPulseWindowPlace.shared.frame,
+                    onOpenProfile: onOpenProfile,
+                    onEditPost: onEditPost ?? onOpenPost
                 ) { map.reread() }
             }
             // The list follows what the map shows (PHASE-6 B): when the map rests, the sheet moves, or Atlas closes.
@@ -221,7 +227,7 @@ struct ReinventedPulseView: View {
         if PinboardPrompt.shared.opens(moment) { return }
         // Ended for everyone, it is here only because it was kept (LEAD-9 13:3x): the viewer would say "ended".
         if let end = moment.expiresAtDate, end <= Date() {
-            keptItem = moment
+            if !postWindow.open(kept: moment) { keptItem = moment }
             return
         }
         let ring = MomentRingDTO(moment: moment, mine: model.isMine(moment))
@@ -260,7 +266,7 @@ struct ReinventedPulseView: View {
         case let .ring(ring):
             watch(ring)
         case let .mark(mark):
-            onOpenPost(mark.post.id)
+            if !postWindow.open(post: mark.post.id) { onOpenPost(mark.post.id) }
         case let .kept(kept):
             if inAtlas { atlasItem = kept.moment } else { open(kept.moment) }
         case let .ticket(ticket):
@@ -453,6 +459,8 @@ extension ReinventedPulseView {
     /// A post opened from the list: following the map, its pin is flown to as well.
     private func openPost(_ id: String) {
         if model.box != nil { map.light(map.pin(ofPost: id)) }
+        // 700 pt wide or more (PHASE-6 §8 O): in its own window over the map; else today's post screen on the stack.
+        if postWindow.open(post: id) { return }
         onOpenPost(id)
     }
 
