@@ -42,8 +42,9 @@ struct ReinventedPostWindowColumn: View {
             }
         }
         .background(Theme.Color.appBg)
-        // Another Moment in the viewer: its own replies.
-        .task(id: model.moment?.id) { await readReplies() }
+        // Another Moment in the viewer: its own replies. And the same Moment once its replies are shown, or no longer
+        // (I-M6): watched by the Moment alone, the column kept what it had read before the change.
+        .task(id: "\(model.moment?.id ?? "")|\(model.shownReplies != nil)") { await readReplies() }
         .confirmationDialog(
             "Why are you reporting this reply?",
             isPresented: Binding(get: { reporting != nil }, set: { if !$0 { reporting = nil } }),

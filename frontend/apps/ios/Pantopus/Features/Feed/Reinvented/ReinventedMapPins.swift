@@ -156,6 +156,12 @@ struct ReinventedPinGroup: Identifiable {
         members.count
     }
 
+    /// The pin in the group that matches what the map was asked, if any (I-M5): a group is lit by any of its pins.
+    /// Judged by its lead alone, a group holding the match was dimmed with everything that didn't match.
+    @MainActor var litAs: String? {
+        count > 1 ? members.first { ReinventedMapAsk.shared.words($0.id) != nil }?.id : nil
+    }
+
     /// The pins nearer each other than `apart` (degrees, both ways) become groups; what never groups stays alone. Leads
     /// are chosen first (a picture, then unseen, then newest), so each group is drawn with its newest unseen picture.
     static func make(
@@ -354,8 +360,17 @@ struct ReinventedPicturePin: View {
     }
 
     private func load() async {
-        guard let pictureURL else { return }
-        image = await ReinventedPinPictures.shared.picture(pictureURL)
+        // The pin shows this picture or none (I-M3): with no picture now, or while another loads, the last one's stayed
+        // on a pin it no longer belonged to.
+        guard let pictureURL else {
+            image = nil
+            return
+        }
+        image = ReinventedPinPictures.shared.held(pictureURL)
+        let loaded = await ReinventedPinPictures.shared.picture(pictureURL)
+        // Another picture was asked for meanwhile: this one is no longer the pin's.
+        guard !Task.isCancelled else { return }
+        image = loaded
     }
 }
 
@@ -372,5 +387,13 @@ struct ReinventedPinCount: View {
             .background(Capsule().fill(Theme.Color.primarySolid))
             .overlay(Capsule().stroke(MomentsPalette.pinSurface, lineWidth: 1.5))
             .accessibilityHidden(true)
+    }
+}
+
+extension ReinventedMapPin {
+    /// A group's lead, lit by any pin of the group (`ReinventedPinGroup.litAs`).
+    @MainActor
+    init(lead group: ReinventedPinGroup, focused: Bool, pictures: Bool) {
+        self.init(item: group.lead, focused: focused, pictures: pictures, litAs: group.litAs)
     }
 }

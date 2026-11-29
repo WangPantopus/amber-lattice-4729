@@ -143,3 +143,40 @@ enum ReinventedLinkedMoment {
         }
     }
 }
+
+/// Whether the server knows the phase 1 routes. A 404 from one marks it behind; today's screens show until it is
+/// tried again a minute later.
+@Observable
+@MainActor
+final class ReinventedServer {
+    static let shared = ReinventedServer()
+    private(set) var behindUntil: Date?
+
+    var behind: Bool {
+        guard let until = behindUntil else { return false }
+        return until > Date()
+    }
+
+    func markBehind() {
+        let until = Date().addingTimeInterval(60)
+        behindUntil = until
+        // `behind` compares with the clock, which nothing watches: when the minute was up no screen drew again, and
+        // today's Pulse stayed until something else changed (I-M1). The minute's end is written, so they do.
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(60))
+            guard let self, behindUntil == until else { return }
+            behindUntil = nil
+        }
+    }
+
+    func clear() {
+        behindUntil = nil
+    }
+}
+
+extension ReinventedPulseModel {
+    /// The signed-in person now (I-M1): read when asked, not kept from when the model was made.
+    var viewerId: String? {
+        ReinventedPostWindowHost.viewerId
+    }
+}
