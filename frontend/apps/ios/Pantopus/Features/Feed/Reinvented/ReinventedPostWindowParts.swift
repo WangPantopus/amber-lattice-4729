@@ -55,3 +55,39 @@ struct ReinventedPostWindowChrome<Handle: View>: ViewModifier {
             .accessibilityIdentifier("reinventedPulse.window")
     }
 }
+
+/// The map behind the window, dimmed 10% (it takes no touches: the map keeps every pan, pinch and turn).
+struct ReinventedPostWindowDim: View {
+    let model: ReinventedPostWindowModel
+
+    var body: some View {
+        if model.isOpen {
+            Color.black.opacity(0.1)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .transition(.opacity)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+extension View {
+    /// On the map: a tap outside the window closes it. Attached only while the window is open, so with no window the
+    /// map's touches are exactly as before.
+    @MainActor
+    func reinventedPostWindowTaps(_ model: ReinventedPostWindowModel) -> some View {
+        gesture(TapGesture().onEnded { model.tappedMap() }, including: model.isOpen ? .all : .subviews)
+    }
+}
+
+extension CGSize {
+    static func + (lhs: CGSize, rhs: CGSize) -> CGSize {
+        CGSize(width: lhs.width + rhs.width, height: lhs.height + rhs.height)
+    }
+}
+
+extension CGPoint {
+    static func - (lhs: CGPoint, rhs: CGPoint) -> CGSize {
+        CGSize(width: lhs.x - rhs.x, height: lhs.y - rhs.y)
+    }
+}

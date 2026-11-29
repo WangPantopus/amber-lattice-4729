@@ -27,6 +27,11 @@ final class ReinventedPostWindowModel {
     private(set) var watching: MomentsWatchSession?
     private(set) var post: String?
     private(set) var kept: MomentDTO?
+    /// A pinboard (its first Moment's id): its pieces play in the window and close back to it.
+    private(set) var board: String?
+    /// What a Moment playing in the window was opened from inside it (a face in a post, a board's piece): its close
+    /// shows that again.
+    private var back: (post: String?, board: String?)?
     /// Where the person moved the window from where it opens; back home when it closes.
     fileprivate(set) var moved: CGSize = .zero
     /// When something on the map was last tapped open (a pin, a row): a tap on the map that arrives with it is that
@@ -57,15 +62,41 @@ final class ReinventedPostWindowModel {
         return true
     }
 
+    /// A pinboard in the window when the screen is wide (`PinboardPrompt.opens`); false on the phone's shape (its sheet).
+    func open(board startId: String) -> Bool {
+        guard wide else { return false }
+        clear()
+        board = startId
+        return true
+    }
+
+    /// A Moment opened from inside the window (a ringed face in its post, a piece of its board) plays in it; closing it
+    /// shows the post or the board again.
+    func play(_ session: MomentsWatchSession) {
+        let from = (post: post, board: board)
+        guard open(session) else { return }
+        if from.post != nil || from.board != nil { back = from }
+    }
+
+    /// The viewer closed itself (its ✕, a swipe down, past the last person): back to what it was opened from, if any.
+    func closeMoment() {
+        guard let back else { return close() }
+        clear()
+        post = back.post
+        board = back.board
+        Task { await MomentsTabDot.shared.reread() }
+    }
+
     /// Something shows in the window.
     var isOpen: Bool {
-        watching != nil || post != nil || kept != nil
+        watching != nil || post != nil || kept != nil || board != nil
     }
 
     /// What shows, as one key: the window animates in and out on it, and the map reads again when it goes.
     var showing: String? {
         if let watching { return "moment-\(watching.id)" }
         if let post { return "post-\(post)" }
+        if let board { return "board-\(board)" }
         return kept.map { "kept-\($0.id)" }
     }
 
@@ -76,6 +107,8 @@ final class ReinventedPostWindowModel {
         watching = nil
         post = nil
         kept = nil
+        board = nil
+        back = nil
     }
 
     /// A pin was tapped (it may only light the pin): the same touch reaching the map does not close the window.
@@ -111,30 +144,6 @@ final class ReinventedPostWindowModel {
         self.watching = nil
         close()
         if let watching { ReinventedViewerPresenter.shared.watching = watching }
-    }
-}
-
-/// The map behind the window, dimmed 10% (it takes no touches: the map keeps every pan, pinch and turn).
-struct ReinventedPostWindowDim: View {
-    let model: ReinventedPostWindowModel
-
-    var body: some View {
-        if model.isOpen {
-            Color.black.opacity(0.1)
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
-                .transition(.opacity)
-                .accessibilityHidden(true)
-        }
-    }
-}
-
-extension View {
-    /// On the map: a tap outside the window closes it. Attached only while the window is open, so with no window the
-    /// map's touches are exactly as before.
-    @MainActor
-    func reinventedPostWindowTaps(_ model: ReinventedPostWindowModel) -> some View {
-        gesture(TapGesture().onEnded { model.tappedMap() }, including: model.isOpen ? .all : .subviews)
     }
 }
 
@@ -198,6 +207,9 @@ struct ReinventedPostWindowHost: View {
         .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.86), value: model.showing)
         .readsMomentsDuoScreen($duo)
         .onChange(of: wide, initial: true) { _, wide in model.became(wide: wide) }
+        // A pinboard opened from the list, and its pieces, show in this window while it is on screen.
+        .onAppear { PinboardPrompt.shared.window = model }
+        .onDisappear { if PinboardPrompt.shared.window === model { PinboardPrompt.shared.window = nil } }
         .onChange(of: model.showing) { old, new in
             if old != nil, new == nil { map.reread() }
         }
@@ -244,6 +256,11 @@ struct ReinventedPostWindowHost: View {
                     )
                     // Another post opened in the window is a screen of its own, read from its start.
                     .id(post)
+                    // A ringed face in it plays its Moments here, not over the whole screen.
+                    .reinventedPostWindowRings(model)
+                } else if let board = model.board {
+                    MomentPinboardView(id: board) { opened in leave { PinboardPrompt.shared.addPiece(to: opened) } }
+                        .id(board)
                 } else if let kept = model.kept {
                     ReinventedKeptItem(moment: kept) { model.close() }
                         .id(kept.id)
@@ -304,7 +321,7 @@ struct ReinventedPostWindowHost: View {
     }
 
     private func viewer(_ session: MomentsWatchSession, card: CGSize) -> some View {
-        ReinventedPostWindowViewer(session: session, scheme: colorScheme, onShowPlace: showPlace) { model.close() }
+        ReinventedPostWindowViewer(session: session, scheme: colorScheme, onShowPlace: showPlace) { model.closeMoment() }
             .equatable()
             .frame(width: card.width, height: card.height)
     }
@@ -479,17 +496,5 @@ struct ReinventedPostWindowHost: View {
             }
         }
         return frame
-    }
-}
-
-private extension CGSize {
-    static func + (lhs: CGSize, rhs: CGSize) -> CGSize {
-        CGSize(width: lhs.width + rhs.width, height: lhs.height + rhs.height)
-    }
-}
-
-private extension CGPoint {
-    static func - (lhs: CGPoint, rhs: CGPoint) -> CGSize {
-        CGSize(width: lhs.x - rhs.x, height: lhs.y - rhs.y)
     }
 }
