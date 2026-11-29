@@ -82,7 +82,8 @@ const without = (list, id) => (Array.isArray(list) ? list.filter((x) => String(x
  */
 async function mentionsOf(viewerId, cursor = null) {
   const store = momentStore();
-  const before = cursor && Number.isFinite(Date.parse(cursor)) ? new Date(cursor).toISOString() : null;
+  // The cursor as it was given out (a row's own created_at, to the microsecond), never made again as a date.
+  const before = cursor && Number.isFinite(Date.parse(cursor)) ? String(cursor) : null;
   const has = JSON.stringify([String(viewerId)]);
   let moments = supabaseAdmin.from('Post').select(store.MOMENT_SELECT).eq('is_story', true).is('archived_at', null)
     .eq('moderation_state', 'live').filter('post_metadata->moment->mentions', 'cs', has).order('created_at', { ascending: false }).limit(READ);
@@ -107,13 +108,22 @@ async function mentionsOf(viewerId, cursor = null) {
   const postIds = (p.data || []).map((r) => r.post_id);
   // eslint-disable-next-line global-require
   const shownPosts = postIds.length ? await require('../feedService').getPlaceMapPostsByIds({ userId: viewerId, ids: postIds }) : [];
+  // Ordered and paged by each row's own created_at, the column the next page is read by. (A Moment shared later
+  // answers the time it went live as its `created_at`; paging by that read it a second time on the next page.)
+  const madeAt = new Map([...rows.map((r) => [r.id, r.created_at]), ...(p.data || []).map((r) => [r.post_id, r.created_at])]);
   const all = [
     ...shownMoments.map((moment) => ({ type: 'moment', id: moment.id, at: moment.created_at, moment })),
     ...shownPosts.map(({ distance_meters: _d, ...post }) => ({ type: 'post', id: post.id, at: post.created_at, post })),
-  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  ].map((item) => ({ item, made: madeAt.get(item.id) || item.at }))
+    .sort((a, b) => Date.parse(b.made) - Date.parse(a.made));
   const page = all.slice(0, PAGE);
   const more = all.length > PAGE || rows.length >= READ || postIds.length >= READ;
-  return { mentions: page, next_cursor: more && page.length ? page[page.length - 1].at : null };
+  // More to read though nothing of this batch may be shown: the next page starts after the batch.
+  const oldestRead = [...madeAt.values()].sort((a, b) => Date.parse(a) - Date.parse(b))[0] || null;
+  return {
+    mentions: page.map(({ item }) => item),
+    next_cursor: more ? (page.length ? page[page.length - 1].made : oldestRead) : null,
+  };
 }
 
 /** DELETE /mentions/:id: takes `viewerId`'s own mention off a Moment or a Studio post, and only theirs. Says nothing either way. */

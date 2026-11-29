@@ -226,7 +226,9 @@ async function guideMatches(userId, words, before) {
  */
 async function atlasSearch(userId, { q, cursor = null }) {
   const { words, groups } = groupsOf(q);
-  const before = cursor && Number.isFinite(Date.parse(cursor)) ? new Date(cursor).toISOString() : null;
+  // The cursor as it was given out (a time to the microsecond): made again as a JavaScript date it lost its last three
+  // digits, and "before" then skipped rows made within the same millisecond as the last one shown.
+  const before = cursor && Number.isFinite(Date.parse(cursor)) ? String(cursor) : null;
   const store = momentStore();
   const newest = { p_order: 'newest', p_limit: ATLAS_READ, p_before: before };
   const [people, places, answered] = await Promise.all([
@@ -299,7 +301,11 @@ async function atlasSearch(userId, { q, cursor = null }) {
   results.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   const pageItems = results.slice(0, ATLAS_PAGE);
   const more = results.length > ATLAS_PAGE || found.length >= ATLAS_READ || cards.length >= ATLAS_READ;
-  return { results: pageItems, next_cursor: more && pageItems.length ? pageItems[pageItems.length - 1].at : null };
+  // More to read though nothing of this batch may be shown (all of it hidden from this reader): the next page starts
+  // after the batch, instead of the list ending there.
+  const oldestRead = [...found.map((c) => c.at), ...cards.map((row) => row.created_at)]
+    .filter((at) => Number.isFinite(Date.parse(at))).sort((a, b) => Date.parse(a) - Date.parse(b))[0] || null;
+  return { results: pageItems, next_cursor: more ? (pageItems.length ? pageItems[pageItems.length - 1].at : oldestRead) : null };
 }
 
 module.exports = { askMap, atlasSearch, groupsOf, CLOSE };
