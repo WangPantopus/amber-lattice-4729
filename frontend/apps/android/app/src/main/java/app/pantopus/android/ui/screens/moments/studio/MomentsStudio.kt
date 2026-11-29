@@ -94,6 +94,7 @@ import app.pantopus.android.ui.screens.moments.compose.MomentsPostFullMap
 import app.pantopus.android.ui.screens.moments.compose.MomentsPostSheet
 import app.pantopus.android.ui.screens.moments.compose.MomentsSkyActions
 import app.pantopus.android.ui.screens.moments.compose.VideoStill
+import app.pantopus.android.ui.screens.moments.compose.marks.MomentCutout
 import app.pantopus.android.ui.screens.moments.compose.marks.MomentLook
 import app.pantopus.android.ui.screens.moments.compose.marks.MomentMarksTool
 import app.pantopus.android.ui.screens.moments.compose.marks.MomentPlacement
@@ -163,6 +164,7 @@ internal fun MomentsStudioStep(
     // Cutouts (step 4): a long press on the photo lifts one; "Your cutouts" in the tray places one.
     onLiftCutout: (Float, Float) -> Unit = { _, _ -> },
     onPlaceCutout: (File) -> Unit = {},
+    onMoveCutout: (MomentCutout, IntSize) -> Unit = { _, _ -> },
     // Mentions (step 5, CONTRACT 7h): a person picked after "@" in the caption.
     onMention: (StudioMention) -> Unit = {},
     // Before and after (step 5, CONTRACT 7g): make one from the next photo picked, its two words, take it apart.
@@ -220,6 +222,12 @@ internal fun MomentsStudioStep(
         // A photo shows whole, on its own colours (PHASE-5 A); a video, a text card and before and after as before.
         val whole = rememberStudioWhole(state, lookPicture, read = onTrayOpen, onWhole = onWhole)
         val wholeLive = remember { mutableStateOf<MomentPlacement?>(null) }
+        val cutoutLive = remember { mutableStateOf<MomentCutout?>(null) }
+        var pendingCutout by remember { mutableStateOf<Int?>(null) }
+        LaunchedEffect(state.media, state.notice) {
+            pendingCutout = null
+            if (state.notice != null) cutoutLive.value = null
+        }
         // The canvas fits between the status bar and the bottom bar, which never covers it (PHASE-6 K1).
         var barHeight by remember { mutableIntStateOf(0) }
         val room = StudioRoom(top = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat(), bottom = barHeight.toFloat())
@@ -227,6 +235,7 @@ internal fun MomentsStudioStep(
             whole = whole,
             state = state,
             live = wholeLive,
+            cutout = cutoutLive.value ?: state.marks.cutouts.firstOrNull { it.id == pendingCutout },
             onPlace = onPlaceWhole,
             room = room,
             picture = { if (pair != null) StudioBeforeAfterPicture(pair) else StudioPicture(state) },
@@ -283,6 +292,20 @@ internal fun MomentsStudioStep(
         // The items on the picture: over the X and the tools, so an item under one gets the touch (PHASE-6 K3), and under
         // the caption and the bar.
         StudioItemsOver(whole, state, room) {
+            if (whole != null && state.media is MomentMediaFile.Photo && !state.posting) {
+                StudioCutoutHandles(
+                    cutouts = state.marks.cutouts,
+                    moving = cutoutLive.value,
+                    onMoving = { cutoutLive.value = it },
+                    onDone = {
+                        // A mark crossing the photo can already be in canvas coordinates before the JPEG is ready.
+                        cutoutLive.value = null
+                        pendingCutout = it.id
+                        onMoveCutout(it, whole.size)
+                    },
+                    onCancel = { cutoutLive.value = null },
+                )
+            }
             // A swatch slider's part of the photo (CONTRACT 7g), under the stamps and items.
             StudioSwatchBoxLayer(state.items, rememberStudioPicture(state), enabled = !state.posting, onItems = onItems) { id ->
                 playItem = id

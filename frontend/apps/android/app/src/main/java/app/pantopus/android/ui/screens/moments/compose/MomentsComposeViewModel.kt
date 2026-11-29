@@ -79,6 +79,8 @@ import app.pantopus.android.ui.screens.moments.studio.sentWhole
 import app.pantopus.android.ui.screens.moments.studio.stampElevation
 import app.pantopus.android.ui.screens.moments.studio.studioPair
 import app.pantopus.android.ui.screens.moments.studio.studioTrimmedParts
+import app.pantopus.android.ui.screens.moments.studio.itemsBeyond
+import app.pantopus.android.ui.screens.moments.studio.wholeFit
 import app.pantopus.android.ui.screens.moments.studio.wholeMoved
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -1217,6 +1219,25 @@ class MomentsComposeViewModel
                 val now = _state.value
                 val id = (now.marks.cutouts.maxOfOrNull { it.id } ?: 0) + 1
                 redrawStudio(now.marks.copy(cutouts = now.marks.cutouts + MomentCutout(id, image, 0.5f, 0.5f, CUTOUT_PLACED_WIDTH)))
+            }
+        }
+
+        /** Commit the finished gesture through the same photo export as lifting and placing a cutout. */
+        fun moveStudioCutout(
+            cutout: MomentCutout,
+            picture: IntSize,
+        ) {
+            val now = _state.value
+            if (!now.whole || now.media !is MomentMediaFile.Photo || now.posting || now.marking != null) return
+            val saved = now.marks.cutouts.firstOrNull { it.id == cutout.id } ?: return
+            if (saved.image !== cutout.image) return
+            val marks = now.marks.copy(cutouts = now.marks.cutouts.map { if (it.id == cutout.id) cutout else it })
+            val next = now.copy(marks = marks)
+            if (now.placement == null && next.itemsBeyond(picture.shape)) {
+                _state.value = next
+                placeWhole(wholeFit(picture.shape), picture)
+            } else {
+                redrawStudio(marks)
             }
         }
 

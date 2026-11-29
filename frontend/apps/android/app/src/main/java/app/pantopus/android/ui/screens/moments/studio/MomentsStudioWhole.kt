@@ -65,6 +65,8 @@ import app.pantopus.android.ui.screens.moments.compose.marks.MomentPlacedStill
 import app.pantopus.android.ui.screens.moments.compose.marks.MomentPlacement
 import app.pantopus.android.ui.screens.moments.compose.marks.MomentPlacementPainter
 import app.pantopus.android.ui.screens.moments.compose.marks.detectPlacementGestures
+import app.pantopus.android.ui.screens.moments.compose.marks.inStep
+import app.pantopus.android.ui.screens.moments.studio.blur.MomentBlurPainter
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Spacing
 import coil.compose.AsyncImage
@@ -95,7 +97,14 @@ internal fun MomentsComposeUiState.itemsBeyond(shape: Float): Boolean {
     val inY = if (placement == null) 0.0..1.0 else box.top.toDouble()..(box.top + box.height).toDouble()
     val words = marks.labels.map { it.x.toDouble() to it.y.toDouble() }
     val points = stamps.map { it.x to it.y } + dots.map { it.x to it.y } + items.map { it.x to it.y } + words
-    return points.any { (x, y) -> x !in inX || y !in inY }
+    val frameShape = if (placement == null) shape else MomentPlacement.CANVAS_SHAPE
+    val cutoutOutside = marks.cutouts.any { cutout ->
+        val (halfX, heightInWidths) = cutout.rotatedHalfSize(1f)
+        val halfY = heightInWidths * frameShape
+        cutout.x - halfX < inX.start || cutout.x + halfX > inX.endInclusive ||
+            cutout.y - halfY < inY.start || cutout.y + halfY > inY.endInclusive
+    }
+    return cutoutOutside || points.any { (x, y) -> x !in inX || y !in inY }
 }
 
 /**
@@ -205,12 +214,13 @@ internal fun rememberStudioWhole(
     val asCame by lookPicture.collectAsStateWithLifecycle()
     LaunchedEffect(photo?.file) { if (photo != null) read() }
     val look = state.marks.look
-    val view by produceState<StudioWholeView?>(null, asCame, look) {
+    val blur = state.marks.blur
+    val view by produceState<StudioWholeView?>(null, asCame, look, blur) {
         val picture = asCame
         value =
             picture?.let {
                 withContext(Dispatchers.Default) {
-                    val looked = MomentLooks.applied(it, look)
+                    val looked = MomentLooks.applied(MomentBlurPainter.applied(it, blur), look)
                     StudioWholeView(it, looked, MomentPlacementPainter.backdrop(looked))
                 }
             }
@@ -254,6 +264,7 @@ internal fun StudioPictureAndLayers(
     whole: StudioWholeView?,
     state: MomentsComposeUiState,
     live: MutableState<MomentPlacement?>,
+    cutout: MomentCutout?,
     onPlace: (MomentPlacement?, IntSize) -> Unit,
     room: StudioRoom,
     picture: @Composable () -> Unit,
@@ -263,7 +274,7 @@ internal fun StudioPictureAndLayers(
         picture()
         layers()
     } else {
-        StudioWholeStage(state, whole, live, onPlace, room, layers)
+        StudioWholeStage(state, whole, live, cutout, onPlace, room, layers)
     }
 }
 
@@ -364,6 +375,7 @@ internal fun StudioWholeStage(
     state: MomentsComposeUiState,
     view: StudioWholeView,
     live: MutableState<MomentPlacement?>,
+    cutout: MomentCutout?,
     onPlace: (MomentPlacement?, IntSize) -> Unit,
     room: StudioRoom,
     layers: @Composable () -> Unit,
@@ -404,23 +416,26 @@ internal fun StudioWholeStage(
         // The layers lie over the photo as the view model holds it: whole as taken, or on the canvas.
         WholeCanvasTouch(state, view, live, onPlace, canvas) {
             val moving = live.value
-            if (moving != null) {
-                val marks = if (state.placement == null) state.marks.onWholeCanvas(view.shape, back = false) else state.marks
-                MomentPlacedStill(view.looked, moving, marks, "Your photo", Modifier.fillMaxSize())
+            if (moving != null || cutout != null) {
+                val marks = state.marks.inStep(state.placement)
+                val shown = if (cutout == null) marks else marks.copy(cutouts = marks.cutouts.map { if (it.id == cutout.id) cutout else it })
+                val canvasMarks = if (state.placement == null) shown.onWholeCanvas(view.shape, back = false) else shown
+                val placed = moving ?: state.placement ?: wholeFit(view.shape)
+                MomentPlacedStill(view.looked, placed, canvasMarks, "Your photo", Modifier.fillMaxSize())
             }
-        }
-        // The items on the photo may go anywhere on the canvas, in shares of the photo's own frame.
-        val reach = studioReach(canvas, pictureBox, KEEP_ON_CANVAS_DP * LocalDensity.current.density)
-        AtRect(pictureBox) {
-            if (live.value == null && !video) {
-                AsyncImage(
-                    model = photo,
-                    contentDescription = "Your photo",
-                    contentScale = ContentScale.FillBounds,
-                    modifier = Modifier.fillMaxSize(),
-                )
+            // The long press and the canvas transform must see the same pointer stream on the photo.
+            val reach = studioReach(canvas, pictureBox, KEEP_ON_CANVAS_DP * LocalDensity.current.density)
+            AtRect(pictureBox.translate(-canvas.topLeft)) {
+                if (moving == null && cutout == null && !video) {
+                    AsyncImage(
+                        model = photo,
+                        contentDescription = "Your photo",
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                CompositionLocalProvider(LocalStudioReach provides reach) { layers() }
             }
-            CompositionLocalProvider(LocalStudioReach provides reach) { layers() }
         }
     }
 }
