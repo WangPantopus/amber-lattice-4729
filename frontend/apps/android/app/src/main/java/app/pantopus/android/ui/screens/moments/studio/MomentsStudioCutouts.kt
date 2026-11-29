@@ -109,10 +109,9 @@ internal fun StudioCutoutPress(
                         val ended =
                             withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                                 do {
-                                    val changes = awaitPointerEvent().changes
-                                    val finger = changes.singleOrNull() ?: break
-                                    if (!finger.pressed || finger.isConsumed) break
-                                } while ((finger.position - down.position).getDistance() <= viewConfiguration.touchSlop)
+                                    val finger = awaitPointerEvent().changes.singleOrNull() ?: break
+                                    val withinSlop = (finger.position - down.position).getDistance() <= viewConfiguration.touchSlop
+                                } while (finger.pressed && !finger.isConsumed && withinSlop)
                                 true
                             }
                         if (ended == null) {
