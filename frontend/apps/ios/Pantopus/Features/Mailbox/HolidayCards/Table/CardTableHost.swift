@@ -277,7 +277,12 @@ private struct MailCardTablePage: View {
                 }
             }
             .fullScreenCover(item: $joined) { pair in
-                CardTableJoinedPage(pair: pair, closeLabel: "Back to the card") { joined = nil }
+                CardTableJoinedPage(
+                    pair: pair,
+                    cardIsYours: false,
+                    photoUncovered: !model.photoFrontVeiled,
+                    closeLabel: "Back to the card"
+                ) { joined = nil }
             }
             .modifier(CardTableTravelReader(viewModel: viewModel, model: model))
     }

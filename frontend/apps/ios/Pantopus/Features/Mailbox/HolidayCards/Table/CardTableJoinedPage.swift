@@ -13,6 +13,10 @@ import SwiftUI
 /// set-down sound and one tap you can feel.
 struct CardTableJoinedPage: View {
     let pair: CardReplyPair
+    /// The card is the reader's own (its photo opens from Sent), not one they received (from their Mailbox).
+    let cardIsYours: Bool
+    /// A received photo card's photo this reader uncovered on its table: a stranger's photo stays covered until then.
+    var photoUncovered = false
     /// What ✕ says it does.
     var closeLabel = "Back to the Mailbox"
     /// The ⋯ menu: the Vault, Shred, Report and Block on a reply received (none on your own).
@@ -42,6 +46,46 @@ struct CardTableJoinedPage: View {
 
     private var reply: CardReplyCard? {
         pair.reply.cardReply
+    }
+
+    /// A photo card (cards-next 4.2): the sender's photo in its frame with its line, from the read's `front` and
+    /// `photo`, as the table and Sent draw it. A stranger's photo the reader hasn't uncovered keeps its place empty.
+    private var photoFront: CardPhotoFrontSpec? {
+        guard let card, !card.sealed else { return nil }
+        let id = pair.card.id
+        let own = cardIsYours
+        return CardPhotoFrontSpec(
+            front: card.front,
+            photo: card.photo,
+            covered: !own && !photoUncovered && card.photo?.covered == true
+        ) { own ? .sent(cardId: id, fileId: $0.fileId) : .piece(mailId: id, fileId: $0.fileId) }
+    }
+
+    /// What VoiceOver says of the card: its caption, or a photo card's own line.
+    private var cardWords: String {
+        let first = HolidayCardWords.firstName(pair.card.fromName)
+        if let photoFront {
+            let line = photoFront.caption.isEmpty ? "" : ", \(photoFront.caption)"
+            return "Card from \(first): a photo card\(line)."
+        }
+        return "Card from \(first): \(HolidayCardWords.captionSentence(card?.caption))"
+    }
+
+    /// The card's picture side: a photo card's photo in its frame, or the design.
+    @ViewBuilder
+    private func cardFace(_ card: MailCard) -> some View {
+        if let photoFront {
+            CardPhotoFrontPage(spec: photoFront, year: card.year, mailedOn: day)
+        } else {
+            CardTableFrontPage(
+                design: card.design,
+                caption: card.caption,
+                paper: card.paper,
+                year: card.year,
+                mailedOn: day,
+                strip: card.thankYou?.strip
+            )
+        }
     }
 
     var body: some View {
@@ -152,22 +196,13 @@ struct CardTableJoinedPage: View {
         ZStack(alignment: .top) {
             if let card {
                 Button { replyInFront = false } label: {
-                    CardTableFrontPage(
-                        design: card.design,
-                        caption: card.caption,
-                        paper: card.paper,
-                        year: card.year,
-                        mailedOn: day,
-                        strip: card.thankYou?.strip
-                    )
-                    .frame(width: width, height: width * 1.2)
-                    .shadow(color: .black.opacity(0.42), radius: 8, x: 2, y: 6)
+                    cardFace(card)
+                        .frame(width: width, height: width * 1.2)
+                        .shadow(color: .black.opacity(0.42), radius: 8, x: 2, y: 6)
                 }
                 .buttonStyle(.plain)
                 .zIndex(replyInFront ? 0 : 1)
-                .accessibilityLabel(
-                    "Card from \(HolidayCardWords.firstName(pair.card.fromName)): \(HolidayCardWords.captionSentence(card.caption))"
-                )
+                .accessibilityLabel(cardWords)
                 .accessibilityHint("Brings the card to the front")
                 .accessibilityIdentifier("cardJoinedCard")
             }
@@ -205,21 +240,12 @@ struct CardTableJoinedPage: View {
         return HStack(spacing: 0) {
             Group {
                 if let card {
-                    CardTableFrontPage(
-                        design: card.design,
-                        caption: card.caption,
-                        paper: card.paper,
-                        year: card.year,
-                        mailedOn: day,
-                        strip: card.thankYou?.strip
-                    )
-                    .frame(width: width, height: width * 1.2)
-                    .shadow(color: .black.opacity(0.42), radius: 8, x: 2, y: 6)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(
-                        "Card from \(HolidayCardWords.firstName(pair.card.fromName)): \(HolidayCardWords.captionSentence(card.caption))"
-                    )
-                    .accessibilityIdentifier("cardJoinedCard")
+                    cardFace(card)
+                        .frame(width: width, height: width * 1.2)
+                        .shadow(color: .black.opacity(0.42), radius: 8, x: 2, y: 6)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(cardWords)
+                        .accessibilityIdentifier("cardJoinedCard")
                 }
             }
             .frame(width: hingeX)
