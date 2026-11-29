@@ -68,6 +68,7 @@ import app.pantopus.android.ui.screens.moments.studio.StudioMention
 import app.pantopus.android.ui.screens.moments.studio.StudioMotion
 import app.pantopus.android.ui.screens.moments.studio.StudioPair
 import app.pantopus.android.ui.screens.moments.studio.holdsStudioChoices
+import app.pantopus.android.ui.screens.moments.studio.loop.sentLoop
 import app.pantopus.android.ui.screens.moments.studio.sentBackdrop
 import app.pantopus.android.ui.screens.moments.studio.sentDots
 import app.pantopus.android.ui.screens.moments.studio.sentGuess
@@ -1055,6 +1056,20 @@ class MomentsComposeViewModel
         /** "Pulse, reinvented"'s Studio: its playable items as they are now (added, moved, turned, removed). */
         fun setItems(items: List<MomentPlayItemDto>) = _state.update { it.copy(items = items) }
 
+        /**
+         * "Pulse, reinvented"'s Studio (CONTRACT 7j): [video] takes the place of the video on the sheet, as Loop made it or
+         * put it back.
+         */
+        fun useStudioVideo(video: MomentMediaFile.Video) {
+            val current = _state.value
+            val busy = current.posting || current.done || current.marking != null
+            if (busy || current.media !is MomentMediaFile.Video) return
+            // What was made ready for the video on the sheet goes while that video keeps its own file (Loop holds it).
+            dropPreparation()
+            _state.update { it.copy(media = video) }
+            prepare(video)
+        }
+
         /** "Pulse, reinvented"'s Studio (PHASE-5 A): the photo shows and posts whole, on [backdrop]'s two colours. */
         fun setWhole(backdrop: MomentPlacementPainter.Backdrop) =
             _state.update { if (it.media is MomentMediaFile.Photo) it.copy(whole = true, wholeBackdrop = backdrop) else it }
@@ -1387,6 +1402,7 @@ class MomentsComposeViewModel
                         heading = current.livingHeading(pulse.on.value, usable, now),
                         whole = current.sentWhole,
                         backdrop = current.sentBackdrop,
+                        loop = current.sentLoop,
                     )
                 if (publish(body, current, videos, usable.latitude to usable.longitude, retried)) {
                     saveChoices(current)
@@ -1581,6 +1597,7 @@ class MomentsComposeViewModel
                         dots = current.sentDots,
                         whole = current.sentWhole,
                         backdrop = current.sentBackdrop,
+                        loop = current.sentLoop,
                     )
                 if (publish(body, current, videos, pinned = null, retried = true)) {
                     choices.edit().putInt("$accountId.hours", current.hours).apply()

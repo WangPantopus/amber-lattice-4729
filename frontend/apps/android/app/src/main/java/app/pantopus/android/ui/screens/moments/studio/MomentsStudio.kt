@@ -582,6 +582,8 @@ private fun StudioRail(
         }
         // Sound (phase 2, CONTRACT 7e): place sound on a photo; the tool draws itself only with the switch on, under one's own name.
         if (media is MomentMediaFile.Photo) app.pantopus.android.ui.screens.moments.studio.sound.MomentsStudioSoundTool(enabled)
+        // Loop (phase 0 step 5, CONTRACT 7j): a short part of a video over and over; the tool draws itself only with the switch on.
+        if (media is MomentMediaFile.Video) app.pantopus.android.ui.screens.moments.studio.loop.MomentsStudioLoopTool(media, enabled)
         if (media != null) {
             MarksTool(MomentMarksTool.Draw, media, enabled, onOpen)
             if (media is MomentMediaFile.Photo) app.pantopus.android.ui.screens.moments.studio.blur.MomentsStudioBlurTool(enabled)
