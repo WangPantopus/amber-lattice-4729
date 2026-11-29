@@ -3,6 +3,7 @@
 import { useState, type ComponentProps } from 'react';
 import dynamic from 'next/dynamic';
 import type { MomentChatDraft } from '@pantopus/types';
+import type { FeedComposerDraft } from '@/lib/feedComposerEvents';
 import MomentComposer from '@/components/moments/MomentComposer';
 import { usePulseReinvented } from './usePulseReinvented';
 import { useRereadSwitch } from './switchOff';
@@ -20,8 +21,14 @@ const Studio = dynamic(() => import('./studio/Studio'), { ssr: false });
  */
 export default function MomentComposerEntry({
   onHandBack,
+  onPost,
+  startWith,
   ...props
 }: ComponentProps<typeof MomentComposer> & {
+  /** The new Pulse's "+" (Moment | Post): the Studio shows the way to a Post that stays, and hands it what it holds. */
+  onPost?(draft: FeedComposerDraft): void;
+  /** Came from the Pulse composer ("Moment · 24h"): the pictures and words it held, for the Studio. */
+  startWith?: FeedComposerDraft | null;
   /**
    * The new Pulse's "+" (handBack.ts): where the words go when the switch is found off, since today's composer can't
    * open inside the new Pulse as it gives way. True when they were taken; otherwise today's composer opens here.
@@ -37,6 +44,8 @@ export default function MomentComposerEntry({
   return studio ? (
     <Studio
       {...props}
+      onPost={onPost}
+      startWith={startWith}
       onSwitchedOff={(words) => {
         void (async () => {
           if (onHandBack && (await onHandBack(words))) return;

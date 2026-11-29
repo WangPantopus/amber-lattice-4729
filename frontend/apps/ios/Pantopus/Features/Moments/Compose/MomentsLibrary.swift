@@ -123,6 +123,8 @@ struct MomentsLibraryScreen: View {
     /// "Select" is on: a tap picks or drops one, in the order they'll post.
     @State private var selecting = false
     @State private var picked: [PHAsset] = []
+    /// "1 Post (stays)" was tapped: the picked ones are being read for the composer.
+    @State private var readingPost = false
     @Environment(\.momentsDuoScreen) private var duo
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 3)
 
@@ -140,7 +142,10 @@ struct MomentsLibraryScreen: View {
                     .background(Capsule().fill(Theme.Color.errorSolid.opacity(0.9)))
                     .padding(.vertical, Spacing.s2)
             }
-            if selecting, !picked.isEmpty {
+            if selecting, model.offersPost, (2...9).contains(picked.count) {
+                // Moment | Post (the new Pulse's +): several picked together are one Post that stays, or that many Moments.
+                ReinventedPickedChoice(count: picked.count, busy: readingPost || opening != nil, onPost: postPicked, onMoments: usePicked)
+            } else if selecting, !picked.isEmpty {
                 nextButton
             } else {
                 MomentsModeTabs(model: model)
@@ -244,14 +249,29 @@ struct MomentsLibraryScreen: View {
     }
 
     /// "Next · 3": on to the first one's Post sheet.
+    /// The picked ones go on as Moments, in the order picked (Next).
+    private func usePicked() {
+        guard opening == nil, let first = picked.first else { return }
+        opening = first.localIdentifier
+        Task {
+            await model.use(assets: picked)
+            opening = nil
+        }
+    }
+
+    /// "1 Post (stays)": the picked ones open the Pulse composer as one post's photos and videos.
+    private func postPicked() {
+        guard !readingPost, opening == nil else { return }
+        readingPost = true
+        Task {
+            await ReinventedCreateSwitch.shared.openPost(picked: picked, from: model)
+            readingPost = false
+        }
+    }
+
     private var nextButton: some View {
         Button {
-            guard opening == nil, let first = picked.first else { return }
-            opening = first.localIdentifier
-            Task {
-                await model.use(assets: picked)
-                opening = nil
-            }
+            usePicked()
         } label: {
             ZStack {
                 Text("Next · \(picked.count)")

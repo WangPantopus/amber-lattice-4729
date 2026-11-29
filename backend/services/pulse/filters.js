@@ -9,7 +9,8 @@
 const { DateTime } = require('luxon');
 const { SYSTEM_ACCOUNT_ID } = require('../penName/owner');
 
-const KINDS = ['live', 'learn', 'spots', 'ask', 'plans', 'sports'];
+// `posts` (the original Pulse beside Moments): every post that stays, whatever its type, and no Moment or plan ticket.
+const KINDS = ['live', 'posts', 'learn', 'spots', 'ask', 'plans', 'sports'];
 const WHENS = ['now', 'today', 'tonight', 'weekend'];
 const FROMS = ['everyone', 'connections'];
 const STATES = ['unanswered', 'room'];

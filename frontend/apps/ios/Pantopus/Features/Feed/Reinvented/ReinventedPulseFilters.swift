@@ -24,7 +24,16 @@ struct ReinventedPulseFilters: Codable, Equatable {
     var fresh = false
 
     static let none = ReinventedPulseFilters()
-    static let kinds = ["live", "learn", "spots", "ask", "plans", "sports"]
+    /// `posts` is the original Pulse beside Moments: every post that stays, and no Moment.
+    static let kinds = ["live", "posts", "ask", "spots", "learn", "plans", "sports"]
+    /// Moments (they fade) and Posts (they stay) lead What, side by side, whatever was used most.
+    static let leadKinds = ["live", "posts"]
+
+    /// Whether Moments can be in what the filters show (no kind picked, or Moments among them): the "Alive right now"
+    /// strip shows only then.
+    var showsMoments: Bool {
+        kinds.isEmpty || kinds.contains("live")
+    }
 }
 
 @Observable
@@ -83,8 +92,9 @@ final class ReinventedPulseFilterStore {
 
     /// The kinds, most used first (the person's own taps), the brief's order among equals and until there is a count.
     var kindsByUse: [String] {
-        let order = ReinventedPulseFilters.kinds
-        return order.sorted { first, second in
+        let lead = ReinventedPulseFilters.leadKinds
+        let order = ReinventedPulseFilters.kinds.filter { !lead.contains($0) }
+        return lead + order.sorted { first, second in
             let firstTaps = kindTaps[first] ?? 0
             let secondTaps = kindTaps[second] ?? 0
             if firstTaps != secondTaps { return firstTaps > secondTaps }
@@ -149,6 +159,7 @@ final class ReinventedPulseFilterStore {
     static func kindTitle(_ kind: String) -> String {
         switch kind {
         case "live": "Moments"
+        case "posts": "Posts"
         case "learn": "Learn"
         case "spots": "Spots"
         case "ask": "Ask"
@@ -278,6 +289,7 @@ struct ReinventedPulseFiltersSheet: View {
                         "what",
                         whatOrder,
                         title: ReinventedPulseFilterStore.kindTitle,
+                        hint: kindHint,
                         on: picked.kinds.contains
                     ) { kind in
                         if !picked.kinds.contains(kind) { store.tapped(kind: kind) }
@@ -342,10 +354,20 @@ struct ReinventedPulseFiltersSheet: View {
         }
     }
 
+    /// The quiet second word in a What chip: Moments fade, Posts stay.
+    private func kindHint(_ kind: String) -> String? {
+        switch kind {
+        case "live": "fade"
+        case "posts": "stay"
+        default: nil
+        }
+    }
+
     private func chips(
         _ group: String,
         _ keys: [String],
         title: @escaping (String) -> String,
+        hint: @escaping (String) -> String? = { _ in nil },
         on: @escaping (String) -> Bool,
         tap: @escaping (String) -> Void
     ) -> some View {
@@ -353,18 +375,27 @@ struct ReinventedPulseFiltersSheet: View {
             HStack(spacing: Spacing.s2) {
                 ForEach(keys, id: \.self) { key in
                     let lit = on(key)
+                    let second = hint(key)
                     Button { tap(key) } label: {
-                        Text(title(key))
-                            .pulseFont(sized: 13, weight: .semibold)
-                            .foregroundStyle(lit ? Color.white : Theme.Color.appText)
-                            .padding(.horizontal, Spacing.s3)
-                            .frame(height: 28)
-                            .background(Capsule().fill(lit ? Theme.Color.primarySolid : Theme.Color.appSurface))
-                            .overlay(Capsule().stroke(lit ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
+                        HStack(spacing: Spacing.s1) {
+                            Text(title(key))
+                                .pulseFont(sized: 13, weight: .semibold)
+                                .foregroundStyle(lit ? Color.white : Theme.Color.appText)
+                            if let second {
+                                Text(second)
+                                    .pulseFont(sized: 11)
+                                    .foregroundStyle(lit ? Color.white.opacity(0.75) : Theme.Color.appTextSecondary)
+                            }
+                        }
+                        .padding(.horizontal, Spacing.s3)
+                        .frame(height: 28)
+                        .background(Capsule().fill(lit ? Theme.Color.primarySolid : Theme.Color.appSurface))
+                        .overlay(Capsule().stroke(lit ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(second.map { "\(title(key)), they \($0)" } ?? title(key))
                     .accessibilityAddTraits(lit ? [.isButton, .isSelected] : .isButton)
                     .accessibilityIdentifier("reinventedPulse.filters.\(group).\(key)")
                 }
