@@ -672,7 +672,7 @@ extension AuthManager {
         // And the Moments this account had waiting to be shared later, the guess spots it was shown, a sound still
         // playing, and a viewer left open.
         MomentsScheduled.shared.moments = []
-        MomentsGuessSpots.shared.spots = []
+        MomentsGuessSpots.shared.signedOut()
         MomentSoundPlayer.shared.stop()
         ReinventedViewerPresenter.shared.close()
         // And the files opened from its chats, with the copies of photos it sent the assistant,

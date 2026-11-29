@@ -317,11 +317,11 @@ struct MomentsStudioBar: View {
             .padding(.horizontal, 18)
             .frame(minHeight: 44)
             .background(Capsule().fill(Theme.Color.primarySolid))
-            .opacity(model.canPost && !blocksPost ? 1 : 0.5)
+            .opacity(model.canPost && !blocksPost && !model.studioBlurring ? 1 : 0.5)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .disabled(!model.canPost || blocksPost)
+        .disabled(!model.canPost || blocksPost || model.studioBlurring)
         .accessibilityLabel(model.postLabel)
         .accessibilityIdentifier("moments.studio.post")
     }

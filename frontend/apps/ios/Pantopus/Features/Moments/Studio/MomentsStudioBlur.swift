@@ -63,6 +63,9 @@ struct MomentsStudioBlurState {
     var blurred: UIImage?
     /// The spots drawn into `blurred`.
     var baked: Set<UUID> = []
+    /// A blur being drawn now: a second ask waits for it instead of drawing the same photo again beside it (the sheet
+    /// closing starts one, and Post asks at once), and Post is off until it is done.
+    var running: Task<Bool, Never>?
 
     /// A box the person drew by hand to blur that isn't in the photo yet: their own choice, still only on the screen.
     var handBoxWaits: Bool {
@@ -110,9 +113,31 @@ extension MomentsComposerModel {
         marking.studio?.blur?.spots.append(MomentsStudioBlurSpot(kind: .hand, box: box, blur: true))
     }
 
-    /// Draws the chosen spots blurred into the photo (from the photo before any blur).
+    /// A blur is being drawn into the photo now.
+    var studioBlurring: Bool {
+        studioBlur?.running != nil
+    }
+
+    /// Draws the chosen spots blurred into the photo (from the photo before any blur). One at a time: asked while one
+    /// is being drawn, it waits for that one, and draws again only if what is chosen changed meanwhile.
     @discardableResult
     func applyBlur() async -> Bool {
+        if let running = studioBlur?.running {
+            let done = await running.value
+            // Done, whichever of the two askers is told first: the next ask below never waits on a finished blur.
+            if marking.studio?.blur?.running == running { marking.studio?.blur?.running = nil }
+            guard done, let state = studioBlur, Set(state.spots.filter(\.blur).map(\.id)) != state.baked else { return done }
+            return await applyBlur()
+        }
+        guard studioBlur != nil, !isPosting else { return false }
+        let task = Task { @MainActor in await self.drawBlur() }
+        marking.studio?.blur?.running = task
+        let done = await task.value
+        if marking.studio?.blur?.running == task { marking.studio?.blur?.running = nil }
+        return done
+    }
+
+    private func drawBlur() async -> Bool {
         guard let state = studioBlur, !isPosting else { return false }
         let chosen = state.spots.filter(\.blur)
         let boxes = chosen.map(\.box)
