@@ -509,7 +509,8 @@ private fun WholeCanvasTouch(
                         onEnd = { live.value?.let { place(it) } },
                     )
                 }.semantics {
-                    contentDescription = "Your photo. Drag to move it, pinch to size it, twist to turn it."
+                    val subject = if (state.media is MomentMediaFile.Video) "Your video" else "Your photo"
+                    contentDescription = "$subject. Drag to move it, pinch to size it, twist to turn it."
                     customActions =
                         listOf(
                             CustomAccessibilityAction("Make it bigger") {

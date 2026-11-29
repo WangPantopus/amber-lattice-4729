@@ -1174,9 +1174,9 @@ class MomentsComposeViewModel
             )
         }
 
-        /** "Pulse, reinvented"'s Studio tray: the photo as it came, read for the film looks' small copies ([marksPicture]). */
+        /** The Studio uses the original photo or the video's first frame for its whole preview and film looks. */
         fun readLookPicture() {
-            val media = _state.value.media as? MomentMediaFile.Photo ?: return
+            val media = _state.value.media ?: return
             marksKeeper.read(media) {}
         }
 
