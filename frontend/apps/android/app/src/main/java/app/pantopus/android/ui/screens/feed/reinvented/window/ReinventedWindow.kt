@@ -235,13 +235,16 @@ private fun BoxScope.MomentWindow(
         )
         // Inside the window the viewer pads for no system bar: the window sits clear of them.
         Box(modifier = Modifier.fillMaxWidth().height(pictureHeight).consumeWindowInsets(WindowInsets.safeDrawing)) {
-            key(seq) {
-                MomentsViewerScreen(
-                    onClose = ReinventedWindow::close,
-                    onOpenProfile = links.onOpenMomentAuthor,
-                    studio = studio,
-                    viewModel = viewer,
-                )
+            // Inside the window the viewer's clock rests on the person's last Moment ([nextByItself]).
+            CompositionLocalProvider(LocalMomentWindow provides true) {
+                key(seq) {
+                    MomentsViewerScreen(
+                        onClose = ReinventedWindow::close,
+                        onOpenProfile = links.onOpenMomentAuthor,
+                        studio = studio,
+                        viewModel = viewer,
+                    )
+                }
             }
         }
     }
