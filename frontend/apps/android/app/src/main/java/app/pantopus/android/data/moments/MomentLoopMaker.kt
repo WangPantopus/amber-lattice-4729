@@ -68,6 +68,10 @@ object MomentLoopMaker {
     /** The way back is read in pieces this many frames long, so only a few frames are held at a time. */
     private const val PIECE_FRAMES = 12
     private const val DRAIN_TIMEOUT_US = 10_000L
+    private const val FASTEST_FPS = 60
+    private const val SLACK_MS = 10L
+    private const val QUARTER_TURN = 90
+    private const val THREE_QUARTERS = 270
     private const val US_PER_MS = 1_000L
     private const val US_PER_SECOND = 1_000_000.0
 
@@ -75,6 +79,8 @@ object MomentLoopMaker {
     class Failure(
         message: String,
     ) : Exception(message)
+
+    private fun failed(why: String): Nothing = throw Failure(why)
 
     /**
      * Writes [lengthMs] of the video at [source] from [startMs] to a new file, silent, and with [bounce] played back again
@@ -89,24 +95,22 @@ object MomentLoopMaker {
         bounce: Boolean,
     ): MomentLoopFile {
         val duration = MomentMedia.videoDurationMs(source)
-        if (duration < SHORTEST_MS) throw Failure("too short")
+        if (duration < SHORTEST_MS) failed("too short")
         val from = startMs.coerceIn(0L, max(duration - SHORTEST_MS, 0L))
         val span = min(min(max(lengthMs, SHORTEST_MS), if (bounce) LONGEST_BOUNCE_MS else LONGEST_MS), duration - from)
-        if (span < SHORTEST_MS - 10) throw Failure("too short")
+        if (span < SHORTEST_MS - SLACK_MS) failed("too short")
         val forward = clip(context, source, from, span)
         if (!bounce) return MomentLoopFile(forward, MomentMedia.videoDurationMs(forward).takeIf { it > 0 } ?: span)
-        return try {
-            val back = MomentMedia.newFile(context, "mp4")
-            try {
-                val written = withContext(Dispatchers.IO) { forwardAndBack(forward, back) }
-                MomentLoopFile(back, written)
-            } catch (failure: Throwable) {
-                back.delete()
-                throw failure
-            }
+        val back = MomentMedia.newFile(context, "mp4")
+        var written: Long? = null
+        try {
+            written = withContext(Dispatchers.IO) { forwardAndBack(forward, back) }
         } finally {
             forward.delete()
+            // Not finished (it failed or was no longer wanted): the half-written file goes too.
+            if (written == null) back.delete()
         }
+        return MomentLoopFile(back, written ?: failed("not written"))
     }
 
     /** The span with no sound, upright at about 720p, as today's export writes a video (Media3's Transformer). */
@@ -189,14 +193,14 @@ object MomentLoopMaker {
         val frames = ClipFrames(forward)
         try {
             val count = frames.count
-            if (count < 2) throw Failure("no frames")
+            if (count < 2) failed("no frames")
             val order = (0 until count) + (count - 2 downTo 1)
-            val first = frames.read(0, 1).firstOrNull() ?: throw Failure("no frames")
+            val first = frames.read(0, 1).firstOrNull() ?: failed("no frames")
             val width = first.width and 1.inv()
             val height = first.height and 1.inv()
             first.recycle()
             val frameUs = (frames.durationUs / count).coerceAtLeast(1L)
-            val fps = (US_PER_SECOND / frameUs).roundToInt().coerceIn(1, 60)
+            val fps = (US_PER_SECOND / frameUs).roundToInt().coerceIn(1, FASTEST_FPS)
             Encoder(out, width, height, fps, frames.orientationHint(width, height)).use { encoder ->
                 coroutineScope {
                     val drained = async(Dispatchers.IO) { encoder.drain(frameUs) { isActive } }
@@ -213,7 +217,7 @@ object MomentLoopMaker {
                                 val firstIndex = max(1, last - PIECE_FRAMES + 1)
                                 frames.read(firstIndex, last - firstIndex + 1).asReversed()
                             }
-                        if (piece.isEmpty()) throw Failure("unreadable frame")
+                        if (piece.isEmpty()) failed("unreadable frame")
                         piece.forEach { frame ->
                             encoder.draw(frame)
                             frame.recycle()
@@ -270,7 +274,11 @@ object MomentLoopMaker {
         fun orientationHint(
             width: Int,
             height: Int,
-        ): Int = if ((rotation == 90 || rotation == 270) && width == (rawWidth and 1.inv()) && width > height) rotation else 0
+        ): Int {
+            val sideways = rotation == QUARTER_TURN || rotation == THREE_QUARTERS
+            val asStored = width == (rawWidth and 1.inv()) && width > height
+            return if (sideways && asStored) rotation else 0
+        }
 
         fun release() = runCatching { retriever.release() }
     }
@@ -283,14 +291,14 @@ object MomentLoopMaker {
         fps: Int,
         orientation: Int,
     ) : AutoCloseable {
-        private val codec = MediaCodec.createEncoderByType(MimeTypes.VIDEO_H264)
+        private val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
         private val muxer = MediaMuxer(out.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         private val surface: android.view.Surface
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
 
         init {
             val format =
-                MediaFormat.createVideoFormat(MimeTypes.VIDEO_H264, width, height).apply {
+                MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
                     setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
                     setInteger(MediaFormat.KEY_BIT_RATE, BITRATE)
                     setInteger(MediaFormat.KEY_FRAME_RATE, fps)
@@ -333,8 +341,8 @@ object MomentLoopMaker {
                     }
                     at >= 0 -> {
                         val buffer = codec.getOutputBuffer(at)
-                        val config = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
-                        if (buffer != null && !config && info.size > 0 && track >= 0) {
+                        val frame = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0
+                        if (buffer != null && frame && track >= 0) {
                             info.presentationTimeUs = written * frameUs
                             muxer.writeSampleData(track, buffer, info)
                             written++

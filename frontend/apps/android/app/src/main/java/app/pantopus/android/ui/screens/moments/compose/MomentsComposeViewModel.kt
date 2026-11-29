@@ -1062,7 +1062,8 @@ class MomentsComposeViewModel
          */
         fun useStudioVideo(video: MomentMediaFile.Video) {
             val current = _state.value
-            if (current.posting || current.done || current.marking != null || current.media !is MomentMediaFile.Video) return
+            val busy = current.posting || current.done || current.marking != null
+            if (busy || current.media !is MomentMediaFile.Video) return
             // What was made ready for the video on the sheet goes while that video keeps its own file (Loop holds it).
             dropPreparation()
             _state.update { it.copy(media = video) }

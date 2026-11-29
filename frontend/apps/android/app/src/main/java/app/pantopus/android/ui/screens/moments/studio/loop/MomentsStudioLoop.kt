@@ -180,6 +180,7 @@ class StudioLoopViewModel
         }
 
         /** Makes the loop and puts it in the video's place, keeping the marks and the Studio's other tools. */
+        @Suppress("TooGenericExceptionCaught") // Whatever stops the loop being made, the video stays as it was and the sheet says so.
         fun make(
             compose: MomentsComposeViewModel,
             startMs: Long,
@@ -323,16 +324,6 @@ private fun StudioLoopSheet(
     val seconds = source?.durationMs ?: 0L
     val fits = source != null && seconds >= MomentLoopMaker.SHORTEST_MS && MomentMedia.parts(seconds, state.limits).size == 1
     val loopOn = made?.takeIf { it.file == (state.media as? MomentMediaFile.Video)?.file }
-    // Opening it again shows the loop that's on; the first time, the first three seconds (or all of a shorter video).
-    var start by remember(source?.file) { mutableFloatStateOf((loopOn?.startMs ?: 0L).toFloat()) }
-    var length by remember(source?.file) { mutableFloatStateOf((loopOn?.lengthMs ?: minOf(FIRST_MS, seconds)).toFloat()) }
-    var bounce by remember(source?.file) { mutableStateOf(loopOn?.bounce ?: false) }
-    val longest =
-        minOf(
-            (if (bounce) MomentLoopMaker.LONGEST_BOUNCE_MS else MomentLoopMaker.LONGEST_MS).toFloat(),
-            maxOf(seconds - start, MomentLoopMaker.SHORTEST_MS.toFloat()),
-        )
-    LaunchedEffect(bounce, start, longest) { if (length > longest) length = longest }
     ModalBottomSheet(
         onDismissRequest = onDone,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -363,31 +354,16 @@ private fun StudioLoopSheet(
                         color = Color.White,
                         fontSize = 13.sp,
                     )
-                else -> {
-                    loopOn?.let { LoopPreview(it.file) }
-                    LoopSlider(
-                        title = "Starts at",
-                        value = start,
-                        range = 0f..maxOf(seconds - MomentLoopMaker.SHORTEST_MS, 0L).toFloat().coerceAtLeast(STEP_MS),
-                        enabled = !making,
-                        tag = "moments.studio.loop.start",
-                    ) { start = it }
-                    LoopSlider(
-                        title = "Lasts",
-                        value = length.coerceIn(MomentLoopMaker.SHORTEST_MS.toFloat(), longest),
-                        range = MomentLoopMaker.SHORTEST_MS.toFloat()..maxOf(longest, MomentLoopMaker.SHORTEST_MS + STEP_MS),
-                        enabled = !making,
-                        tag = "moments.studio.loop.length",
-                    ) { length = it }
-                    BounceRow(bounce, enabled = !making) { bounce = it }
-                    LoopActions(
+                else ->
+                    LoopControls(
+                        source = source.file,
+                        seconds = seconds,
+                        loopOn = loopOn,
                         making = making,
-                        loopOn = loopOn != null,
-                        onMake = { loop.make(compose, start.toLong(), minOf(length, longest).toLong(), bounce) },
+                        onMake = { start, length, bounce -> loop.make(compose, start, length, bounce) },
                         onOff = { loop.takeOff(compose) },
                         onDone = onDone,
                     )
-                }
             }
             if (failed) {
                 Text(
@@ -399,6 +375,50 @@ private fun StudioLoopSheet(
             }
         }
     }
+}
+
+/** Where the part starts, how long it lasts, Bounce, and making it; the loop that's on plays above them. */
+@Composable
+private fun LoopControls(
+    source: File,
+    seconds: Long,
+    loopOn: StudioLoopMade?,
+    making: Boolean,
+    onMake: (startMs: Long, lengthMs: Long, bounce: Boolean) -> Unit,
+    onOff: () -> Unit,
+    onDone: () -> Unit,
+) {
+    // Opening it again shows the loop that's on; the first time, the first three seconds (or all of a shorter video).
+    var start by remember(source) { mutableFloatStateOf((loopOn?.startMs ?: 0L).toFloat()) }
+    var length by remember(source) { mutableFloatStateOf((loopOn?.lengthMs ?: minOf(FIRST_MS, seconds)).toFloat()) }
+    var bounce by remember(source) { mutableStateOf(loopOn?.bounce ?: false) }
+    val shortest = MomentLoopMaker.SHORTEST_MS.toFloat()
+    val most = if (bounce) MomentLoopMaker.LONGEST_BOUNCE_MS else MomentLoopMaker.LONGEST_MS
+    val longest = minOf(most.toFloat(), maxOf(seconds - start, shortest))
+    LaunchedEffect(bounce, start, longest) { if (length > longest) length = longest }
+    loopOn?.let { LoopPreview(it.file) }
+    LoopSlider(
+        title = "Starts at",
+        value = start,
+        range = 0f..maxOf(seconds - MomentLoopMaker.SHORTEST_MS, 0L).toFloat().coerceAtLeast(STEP_MS),
+        enabled = !making,
+        tag = "moments.studio.loop.start",
+    ) { start = it }
+    LoopSlider(
+        title = "Lasts",
+        value = length.coerceIn(shortest, longest),
+        range = shortest..maxOf(longest, shortest + STEP_MS),
+        enabled = !making,
+        tag = "moments.studio.loop.length",
+    ) { length = it }
+    BounceRow(bounce, enabled = !making) { bounce = it }
+    LoopActions(
+        making = making,
+        loopOn = loopOn != null,
+        onMake = { onMake(start.toLong(), minOf(length, longest).toLong(), bounce) },
+        onOff = onOff,
+        onDone = onDone,
+    )
 }
 
 /** The loop as made, playing over and over without sound, so the author sees it move (the Studio shows a video's still). */
