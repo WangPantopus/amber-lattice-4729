@@ -160,8 +160,10 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
                 .accessibilityHidden(folded)
                 // Laid out at its rest height only: while the bottom handle is dragged the window's edge moves over it,
                 // and the list is laid out again once, when it is let go.
-                .frame(height: max(atRest - ReinventedPulseWindowArea.header - ReinventedPulseWindowArea.footer, 0),
-                       alignment: .top)
+                .frame(
+                    height: max(atRest - ReinventedPulseWindowArea.header - ReinventedPulseWindowArea.footer, 0),
+                    alignment: .top
+                )
             Spacer(minLength: 0)
         }
         .frame(width: area.width, height: shownHeight(in: area), alignment: .top)
@@ -277,8 +279,10 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
                     }
                     .onEnded { value in
                         guard stretching else { return }
-                        var height = min(max(restHeight(in: area) + value.translation.height, ReinventedPulseWindowArea.shortest),
-                                         area.fullHeight)
+                        var height = min(
+                            max(restHeight(in: area) + value.translation.height, ReinventedPulseWindowArea.shortest),
+                            area.fullHeight
+                        )
                         if area.fullHeight - height < ReinventedPulseWindowArea.snap { height = area.fullHeight }
                         rest(at: restOrigin(in: area), height: height, in: area)
                     }

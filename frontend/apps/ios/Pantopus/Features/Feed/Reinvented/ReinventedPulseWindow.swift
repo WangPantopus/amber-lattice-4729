@@ -107,7 +107,7 @@ struct ReinventedPulseWindowArea: Equatable {
             CGRect(x: 0, y: 0, width: window.minX, height: screen.height),
             CGRect(x: window.maxX, y: 0, width: screen.width - window.maxX, height: screen.height),
             CGRect(x: 0, y: 0, width: screen.width, height: window.minY),
-            CGRect(x: 0, y: window.maxY, width: screen.width, height: screen.height - window.maxY),
+            CGRect(x: 0, y: window.maxY, width: screen.width, height: screen.height - window.maxY)
         ].map { $0.intersection(whole) }.filter { !$0.isNull && !$0.isEmpty }
         return bands.max { $0.width * $0.height < $1.width * $1.height } ?? whole
     }

@@ -376,8 +376,10 @@ extension ReinventedPulseView {
             // The window covers part of the map, wherever it was left (PHASE-6 §8 M): what shows is the largest open band
             // beside it. The map runs under the safe area's insets too.
             let inset = geo.safeAreaInsets
-            let screen = CGSize(width: geo.size.width + inset.leading + inset.trailing,
-                                height: geo.size.height + inset.top + inset.bottom)
+            let screen = CGSize(
+                width: geo.size.width + inset.leading + inset.trailing,
+                height: geo.size.height + inset.top + inset.bottom
+            )
             let window = ReinventedPulseWindowPlace.shared.frame?.offsetBy(dx: inset.leading, dy: inset.top)
             let open = ReinventedPulseWindowArea.openPart(of: screen, besides: window)
             let lonSpan = region.span.longitudeDelta, latSpan = region.span.latitudeDelta
