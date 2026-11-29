@@ -753,8 +753,25 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
       const best = nearest(at);
       return best ? tapOn(best.s) : stop();
     };
-    const off = map.onPointer(hear, stop, tap);
+    // Once a frame at most: every pixel the mouse crossed measured the way to every sound on the map again.
+    let waiting: Spot | null = null,
+      frame = 0;
+    const hearSoon = (at: Spot) => {
+      waiting = at;
+      if (!frame)
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          if (waiting) hear(waiting);
+        });
+      return undefined;
+    };
+    const leave = () => {
+      waiting = null;
+      return stop();
+    };
+    const off = map.onPointer(hearSoon, leave, tap);
     return () => {
+      cancelAnimationFrame(frame);
       off();
       stop();
     };

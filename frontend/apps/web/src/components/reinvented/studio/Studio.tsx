@@ -100,6 +100,7 @@ import { fontReady, TEXT_LOOKS, type TextLook } from './fonts';
 import { sampleColors } from './sampleColors';
 import { fitSpan, LOOP_FIRST_MS, LOOP_MIN_MS, loopPoster, loopsFile, type LoopSpan } from '../loop/loop';
 import { LoopPanel } from '../loop/LoopPanel';
+import { isVideoFile } from './fileKind';
 import {
   ALERT_KINDS,
   asksSomething,
@@ -699,7 +700,7 @@ export default function Studio({
   };
   const kept = stamps.filter((st) => stampValue(st.kind) != null);
   // Guess the spot takes a photo or video with a place, never at home (the answer would point at it).
-  const isVideo = !!file && (file.type.startsWith('video/') || /\.(mp4|mov|webm|m4v)$/i.test(file.name));
+  const isVideo = !!file && isVideoFile(file);
   // A post is one photo or the words. Under a made-up name a post is words only, of its own four kinds, to people
   // nearby (made-up-names contract; LEAD-2 03:03), so there the Studio offers those for the words.
   const kindsOffered =
@@ -1090,7 +1091,7 @@ export default function Studio({
   }
   function choose(items: File[]) {
     const valid = items.filter(
-      (f) => f.type.startsWith('image/') || f.type.startsWith('video/') || /\.(heic|heif|mov|mp4)$/i.test(f.name),
+      (f) => f.type.startsWith('image/') || isVideoFile(f) || /\.(heic|heif)$/i.test(f.name),
     );
     if (!valid.length) {
       setError('Choose a photo or video.');
@@ -1139,18 +1140,24 @@ export default function Studio({
     movedOn.current = true;
     setIndex(to);
   }
-  // The keyboard's left and right keys do the same, unless a field or slider has them.
+  // The keyboard's left and right keys do the same, unless a field or slider has them. Listened for once while
+  // browsing is offered (it was taken off and put back on the window after every draw of the Studio); the keys call
+  // the browse of the latest draw.
+  const browseNow = useRef(browse);
+  useEffect(() => {
+    browseNow.current = browse;
+  });
   useEffect(() => {
     if (!canBrowse || tool) return;
     const onKey = (e: KeyboardEvent) => {
       const at = e.target instanceof Element ? e.target : null;
       if (e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey || at?.closest('input, textarea, select, [contenteditable="true"]')) return;
-      if (e.key === 'ArrowLeft') browse(-1);
-      else if (e.key === 'ArrowRight') browse(1);
+      if (e.key === 'ArrowLeft') browseNow.current(-1);
+      else if (e.key === 'ArrowRight') browseNow.current(1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  });
+  }, [canBrowse, tool]);
   async function deliver(job: Job, signal: AbortSignal) {
     const result = await postJob(job, signal, (s) => {
       if (mounted.current) setBusy(s);
@@ -1221,7 +1228,7 @@ export default function Studio({
    */
   async function composed(source: File, signal: AbortSignal): Promise<{ prepared: Awaited<ReturnType<typeof prepareMedia>>; placement: WholePlacement | null }> {
     const videoLimits = limits.data?.video || fallback;
-    if (!(source.type.startsWith('video/') || /\.(mp4|mov|webm|m4v)$/i.test(source.name))) {
+    if (!isVideoFile(source)) {
       if (!edited(art) && !itemsOff) return { prepared: await prepareMedia(source, art, videoLimits, signal, () => {}), placement: null };
       return { prepared: [{ file: await bakePhoto(source, art, backdrop) }], placement: null };
     }
@@ -1265,7 +1272,7 @@ export default function Studio({
       const kind =
         mode === 'text'
           ? 'text'
-          : file && (file.type.startsWith('video/') || /\.(mp4|mov|webm)$/i.test(file.name))
+          : file && isVideoFile(file)
             ? 'video'
             : 'photo';
       // The look's font is in before the words are drawn into the picture that is posted.

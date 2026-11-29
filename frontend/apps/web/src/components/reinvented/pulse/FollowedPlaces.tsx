@@ -4,7 +4,7 @@
 // whose Explore items come into Explore. They are the reader's own choice, private: nobody is ever told or shown what
 // someone follows. A place is picked with today's address search, or followed straight from an Explore item's place.
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MapPin, Plus, X } from 'lucide-react';
 import { del, get, post } from '@pantopus/api/client';
@@ -41,17 +41,21 @@ function messageOf(e: unknown): string {
 export function useFollow(account: string) {
   const client = useQueryClient();
   const reread = useRereadSwitch();
-  return async (place: { label: string; latitude: number; longitude: number }): Promise<string> => {
-    try {
-      await post('/api/reinvented/places', { label: place.label.trim().slice(0, 60), latitude: place.latitude, longitude: place.longitude });
-      await client.invalidateQueries({ queryKey: ['reinvented', 'places', account] });
-      void client.invalidateQueries({ queryKey: ['reinvented', 'explore'] });
-      return '';
-    } catch (e) {
-      if (isSwitchedOff(e)) void reread();
-      return messageOf(e);
-    }
-  };
+  // The same function from one draw to the next (it was made anew each time, so whatever depended on it ran again).
+  return useCallback(
+    async (place: { label: string; latitude: number; longitude: number }): Promise<string> => {
+      try {
+        await post('/api/reinvented/places', { label: place.label.trim().slice(0, 60), latitude: place.latitude, longitude: place.longitude });
+        await client.invalidateQueries({ queryKey: ['reinvented', 'places', account] });
+        void client.invalidateQueries({ queryKey: ['reinvented', 'explore'] });
+        return '';
+      } catch (e) {
+        if (isSwitchedOff(e)) void reread();
+        return messageOf(e);
+      }
+    },
+    [account, client, reread],
+  );
 }
 
 export default function FollowedPlaces({ account, near }: { account: string; near: { lat: number; lng: number } | null }) {
