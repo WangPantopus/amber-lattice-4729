@@ -674,7 +674,7 @@ async function loadReactionSummaries(posts) {
   const summaries = new Map();
   const ids = posts.filter((post) => Number(post.like_count) > 0).map((post) => post.id);
   if (!ids.length) return summaries;
-  const { data, error } = await supabaseAdmin.rpc('post_reaction_counts', { p_post_ids: ids });
+  const { data, error } = await require('./pulse/reactionRows').reactionRows(ids);
   if (error) {
     logger.warn('Post reaction counts unavailable', { error: error.message, posts: ids.length });
     return summaries;
@@ -694,7 +694,7 @@ async function loadSignalSummaries(posts) {
   const summaries = new Map();
   const ids = posts.filter((post) => Number(post.like_count) > 0).map((post) => post.id);
   if (!ids.length) return summaries;
-  const { data, error } = await supabaseAdmin.rpc('post_reaction_counts', { p_post_ids: ids });
+  const { data, error } = await require('./pulse/reactionRows').reactionRows(ids);
   if (error) {
     logger.warn('Post signal counts unavailable', { error: error.message, posts: ids.length });
     return summaries;

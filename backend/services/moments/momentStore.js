@@ -687,7 +687,7 @@ function serializeMoment(row, { author, viewerId, seen = false, myReaction = nul
 async function signalCountsFor(ids) {
   const counts = new Map(ids.map((id) => [id, []]));
   if (!ids.length) return counts;
-  const { data, error } = await supabaseAdmin.rpc('post_reaction_counts', { p_post_ids: ids });
+  const { data, error } = await require('../pulse/reactionRows').reactionRows(ids);
   if (error) throw new Error(`Failed to count reactions: ${error.message}`);
   const byPost = new Map();
   for (const row of data || []) {
@@ -701,7 +701,7 @@ async function signalCountsFor(ids) {
 async function reactionCountsFor(ids) {
   const counts = new Map(ids.map((id) => [id, []]));
   if (!ids.length) return counts;
-  const { data, error } = await supabaseAdmin.rpc('post_reaction_counts', { p_post_ids: ids });
+  const { data, error } = await require('../pulse/reactionRows').reactionRows(ids);
   if (error) throw new Error(`Failed to count reactions: ${error.message}`);
   const byPost = new Map();
   for (const row of data || []) {
