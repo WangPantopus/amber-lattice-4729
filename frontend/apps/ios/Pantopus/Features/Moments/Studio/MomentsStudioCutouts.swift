@@ -463,7 +463,7 @@ private struct MomentsStudioPlacedCutout: View {
         RotateGesture(minimumAngleDelta: .zero)
             .updating($turn) { value, state, _ in state = value.rotation }
             .onEnded { value in
-                update { $0.turn = (($0.turn + value.rotation.degrees + 180).truncatingRemainder(dividingBy: 360)) - 180 }
+                update { $0.turn = Double(MomentPlacement.normalized(CGFloat($0.turn + value.rotation.degrees))) }
             }
     }
 

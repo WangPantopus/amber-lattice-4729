@@ -123,7 +123,7 @@ struct MomentPlayOverlay: View {
 
     /// Cards grow with the picture, but not past this on a wide screen (an iPad, the open Duo): a phone's card
     /// drawn twice as big ran under the caption.
-    private static let largest: CGFloat = 1.4
+    static let largest: CGFloat = 1.4
     /// The name row and chips over the top of the picture, and the caption and reply box over its bottom.
     private static let topBand: CGFloat = 110
     private static let bottomBand: CGFloat = 112

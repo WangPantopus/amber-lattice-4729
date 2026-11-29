@@ -283,14 +283,15 @@ struct MomentsStudioBar: View {
     private var postButton: some View {
         Button {
             Keyboard.close()
-            // Cutouts become part of the picture before it goes up.
-            model.drawInStudioCutouts()
             // A post (CONTRACT 6d): a detail it still needs opens the drawer at it, with the reason.
             if let blocker = model.studioKindBlocker {
                 model.error = blocker.message
                 if blocker.inDrawer { openDrawer() }
                 return
             }
+            // Cutouts become part of the picture before it goes up; only once the post may go (I-H13): drawn in before
+            // the check, a post sent back for a missing detail had cutouts that could no longer be moved or taken off.
+            model.drawInStudioCutouts()
             Task {
                 if model.studioPostKind != nil {
                     if await model.postStudioKind() { onPosted() }

@@ -45,7 +45,12 @@ extension MomentsMarking {
     /// exactly: marks can't change in Resize, and the arithmetic back isn't exact (nor does it undo a label the canvas's
     /// box held in).
     func place(_ next: MomentPlacement) {
-        let placed = next.isCover(aspect: pictureAspect) ? nil : next
+        // The Studio's own pinch keeps the picture on its canvas (I-H13): at cover it fills the canvas and stays placed.
+        // Counted "as taken" for that one step, the marks were moved to the picture's coordinates, its labels held to
+        // the picture's box, and all of it moved back by the Studio: a label near an edge came back somewhere else.
+        let onCanvas = studio?.adjusting == true && editingPlacement != nil
+        let cover = next.isCover(aspect: pictureAspect)
+        let placed = cover ? (onCanvas ? MomentPlacement.cover(aspect: pictureAspect) : nil) : next
         guard (placed == nil) != (editingPlacement == nil) else {
             editingPlacement = placed
             return

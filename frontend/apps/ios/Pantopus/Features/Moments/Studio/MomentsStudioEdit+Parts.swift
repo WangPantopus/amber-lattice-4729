@@ -128,7 +128,9 @@ struct MomentsStudioEditStamp: View {
         RotateGesture(minimumAngleDelta: .zero)
             .updating($turn) { value, state, _ in state = value.rotation }
             .onEnded { value in
-                update { $0.rotation = (($0.rotation + value.rotation.degrees + 180).truncatingRemainder(dividingBy: 360)) - 180 }
+                // Kept within a half turn either way (I-H13): the remainder alone keeps a minus sign, so a turn to the
+                // left came out as far as -540, which the server refuses when the edit is saved.
+                update { $0.rotation = Double(MomentPlacement.normalized(CGFloat($0.rotation + value.rotation.degrees))) }
             }
     }
 
