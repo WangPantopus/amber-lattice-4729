@@ -283,12 +283,6 @@ struct ReinventedPostWindowHost: View {
         }
     }
 
-    /// Where the list floats on a big screen (PHASE-6 E), for the window to open beside it.
-    static func listWindow(in size: CGSize) -> CGRect {
-        let width = ReinventedPulseColumns.panelWidth(in: size.width)
-        return CGRect(x: ReinventedPulseColumns.margin, y: 0, width: width, height: size.height)
-    }
-
     /// The signed-in person, for today's post screen (its own actions read it).
     private static var viewerId: String? {
         if case let .signedIn(user) = AuthManager.shared.state { return user.id }

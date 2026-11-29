@@ -24,8 +24,7 @@ struct ReinventedPulseView: View {
     }
 
     let onOpenPost: (String) -> Void
-    /// A post's window (PHASE-6 §8 O) opens a profile or Edit on the Pulse tab's stack; without it, a profile goes by its
-    /// link and Edit by the post's own screen.
+    /// A post's window (PHASE-6 §8 O) opens a profile or Edit on the Pulse tab's stack (`ReinventedPostWindow`).
     var onRoute: ((PulseRoute) -> Void)?
 
     @State private var model = ReinventedPulseModel()
@@ -254,8 +253,7 @@ struct ReinventedPulseView: View {
     /// list follows the map (PHASE-6 B), a first tap lights the pin and scrolls the list to its row (raising the sheet
     /// from its peek); a tap on the lit pin opens it.
     private func open(_ item: ReinventedMapModel.Item) {
-        // A pin's tap reaches the map under it too: it never closes the post's window (PHASE-6 §8 O).
-        postWindow.noteTap()
+        postWindow.noteTap() // the same tap reaches the map: it never closes the post's window (PHASE-6 §8 O)
         if model.box != nil, map.focused != item.id, let row = rowId(of: item) {
             map.focused = item.id
             model.scrollTarget = row
@@ -459,8 +457,7 @@ extension ReinventedPulseView {
     /// A post opened from the list: following the map, its pin is flown to as well.
     private func openPost(_ id: String) {
         if model.box != nil { map.light(map.pin(ofPost: id)) }
-        // 700 pt wide or more (PHASE-6 §8 O): in its own window over the map; else today's post screen on the stack.
-        if postWindow.open(post: id) { return }
+        if postWindow.open(post: id) { return } // 700 pt wide or more: its own window over the map (PHASE-6 §8 O)
         onOpenPost(id)
     }
 
