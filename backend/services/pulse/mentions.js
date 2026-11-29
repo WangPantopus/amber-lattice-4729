@@ -82,7 +82,7 @@ const without = (list, id) => (Array.isArray(list) ? list.filter((x) => String(x
 
 /**
  * GET /mentions for `viewerId`: the Moments and Studio posts that mention them and that they may see now, newest first.
- * A Moment through canSee, listedFor and reports, live or kept; a post as their Place map shows it.
+ * A Moment through canSee, listedFor and reports, live or kept; a post as its own page would let them read it.
  */
 async function mentionsOf(viewerId, cursor = null) {
   const store = momentStore();
@@ -114,7 +114,8 @@ async function mentionsOf(viewerId, cursor = null) {
   }
   const postIds = (p.data || []).map((r) => r.post_id);
   // eslint-disable-next-line global-require
-  const shownPosts = postIds.length ? await require('../feedService').getPlaceMapPostsByIds({ userId: viewerId, ids: postIds }) : [];
+  // Every post that mentions them and that they may read: one shared with connections only, or with no pin, as well.
+  const shownPosts = postIds.length ? await require('../feedService').getReadablePostsByIds({ userId: viewerId, ids: postIds }) : [];
   // Ordered and paged by each row's own created_at, the column the next page is read by. (A Moment shared later
   // answers the time it went live as its `created_at`; paging by that read it a second time on the next page.)
   const madeAt = new Map([...rows.map((r) => [r.id, r.created_at]), ...(p.data || []).map((r) => [r.post_id, r.created_at])]);

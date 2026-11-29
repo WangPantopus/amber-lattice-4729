@@ -87,7 +87,16 @@ function groupsOf(q) {
 }
 
 async function candidates(viewerId, groups, filters) {
-  const { data, error } = await supabaseAdmin.rpc('pulse_search_candidates', { p_viewer: viewerId, p_groups: groups, ...filters });
+  // With a window (`p_since`, Ask the map's Today and This week), the function that applies it before the best are
+  // picked. A database that doesn't have it yet (the migration not run) answers as before: the window is applied
+  // afterwards, by the caller.
+  if (filters.p_since) {
+    const since = await supabaseAdmin.rpc('pulse_search_candidates_since', { p_viewer: viewerId, p_groups: groups, ...filters });
+    if (!since.error) return since.data || [];
+    if (!['PGRST202', '42883'].includes(since.error.code)) throw new Error(`Failed to search (${since.error.code || 'db'})`);
+  }
+  const { p_since: _since, ...rest } = filters;
+  const { data, error } = await supabaseAdmin.rpc('pulse_search_candidates', { p_viewer: viewerId, p_groups: groups, ...rest });
   // The database's own message may repeat the words asked: only its code is kept.
   if (error) throw new Error(`Failed to search (${error.code || 'db'})`);
   return data || [];
@@ -124,9 +133,12 @@ async function shownMoments(ids, viewerId, keep, { keptEnded = false } = {}) {
 }
 
 /** These posts as the reader's Place map shows them (its own chain, by id), by id. */
-async function shownPosts(ids, viewerId) {
+async function shownPosts(ids, viewerId, { anywhere = false } = {}) {
   if (!ids.length) return new Map();
-  const posts = await feedService().getPlaceMapPostsByIds({ userId: viewerId, ids });
+  // The map's ask wants what the Place map shows; Atlas search is a list (`anywhere`): a post with no pin belongs in it.
+  const posts = anywhere
+    ? await feedService().getReadablePostsByIds({ userId: viewerId, ids })
+    : await feedService().getPlaceMapPostsByIds({ userId: viewerId, ids });
   return new Map(posts.map((post) => {
     const { distance_meters: _distance, ...shown } = post;
     return [post.id, shown];
@@ -147,8 +159,10 @@ async function askMap(user, { q, box, time = 'live' }) {
   const back = map.BACK.includes(time);
   const found = await candidates(userId, groups, {
     p_south: box.south, p_west: box.west, p_north: box.north, p_east: box.east, p_order: 'matched', p_limit: MAP_LIMIT + 1,
+    // Today and This week: only what was shown inside the window is a candidate. Picked from all time first, the 200
+    // best could all be older than the window, and the ask answered nothing though today's posts matched.
+    p_since: since == null ? null : new Date(since).toISOString(),
   });
-  const more = found.length > MAP_LIMIT;
   const page = found.slice(0, MAP_LIMIT);
   const store = momentStore();
   const recent = (at) => since == null || Date.parse(at) >= since;
@@ -173,7 +187,9 @@ async function askMap(user, { q, box, time = 'live' }) {
     matches: page.filter((c) => shownIds.has(c.post_id)).map((c) => ({
       type: c.kind, id: c.post_id, words: (c.groups || []).map((i) => words[i - 1]).filter(Boolean),
     })),
-    more,
+    // "More than these": said only beside matches this reader is shown. Counted from the candidates alone, an ask
+    // whose every match is hidden from the reader still answered "more", which told them something is there.
+    more: found.length > MAP_LIMIT && shownIds.size > 0,
   };
 }
 
@@ -271,7 +287,7 @@ async function atlasSearch(userId, { q, cursor = null }) {
   };
   const [moments, posts, openCards] = await Promise.all([
     shownMoments(found.filter((c) => c.kind === 'moment').map((c) => c.post_id), userId, keep, { keptEnded: true }),
-    shownPosts(found.filter((c) => c.kind === 'post').map((c) => c.post_id), userId),
+    shownPosts(found.filter((c) => c.kind === 'post').map((c) => c.post_id), userId, { anywhere: true }),
     // eslint-disable-next-line global-require
     // Whether each card's post still opens for this reader, and what it is: a Moment opens in the Moment viewer, a
     // post on its own page, and the two ids look alike.
