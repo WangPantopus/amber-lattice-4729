@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +64,7 @@ import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardBack
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardFlip
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardFront
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardTimes
+import app.pantopus.android.ui.screens.mailbox.cards.LocalCardStrip
 import app.pantopus.android.ui.screens.mailbox.cards.SEND_THIS_CARD_AGAIN
 import app.pantopus.android.ui.screens.mailbox.cards.TakeBackDialog
 import app.pantopus.android.ui.screens.mailbox.cards.canSendAnother
@@ -342,8 +344,11 @@ private fun SentCardPage(
         sentLetterCard(card)?.let { face ->
             val from = card.envelope?.from?.takeIf { it.isNotBlank() } ?: "You"
             PageSection("The card you sent") {
-                BothSides(face, from, first)
-                if (LaunchFeatures.cardTable) TheWayTheyDid(card, face, from)
+                // A thank-you card prints its strip under its picture and on its back, both sides and the note side (Wave 5).
+                CompositionLocalProvider(LocalCardStrip provides face.strip) {
+                    BothSides(face, from, first)
+                    if (LaunchFeatures.cardTable) TheWayTheyDid(card, face, from)
+                }
             }
         }
     }
@@ -804,6 +809,10 @@ private fun sentLetterCard(card: SentCard): MailLetterCard? {
         voice = face.voice?.let { CardGreetingVoice.sent(card.id, it) },
         mood = face.mood,
         front = face.front,
+        // A thank-you card (cards-next Wave 5): its name, the strip under its picture and its cream envelope.
+        name = face.name.takeIf { face.isThankYou },
+        strip = face.strip.takeIf { face.isThankYou },
+        cream = face.isThankYou && face.envelope == "cream",
     )
 }
 

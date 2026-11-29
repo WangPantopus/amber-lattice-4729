@@ -457,13 +457,16 @@ object MailSentWords {
             stamp = card.card?.let { MailStamp.forCard(it.number, it.design.orEmpty()) } ?: MailStamp.forPiece(card.id),
             note = null,
             meta = "",
-            accessibilityLabel = "${if (card.kind == "letter") "Letter" else "Christmas card"} from $from to $to, $state.",
+            accessibilityLabel = "${if (card.kind == "letter") "Letter" else kindTitle(card)} from $from to $to, $state.",
             // A reply this person wrote (plan Part 3): the card it answers, with "You wrote back" across it.
             card =
                 card.cardReply?.let { MailPieceCard(it.design, sealed = false, caption = it.caption, paper = it.paper, replyFrom = "You") }
-                    ?: if (card.kind == "letter") null else MailPieceCard(design = design, sealed = card.sealed),
+                    ?: if (card.kind == "letter") null else MailPieceCard(design = design, sealed = card.sealed, name = card.name),
         )
     }
+
+    /** "Christmas card", or a thank-you card's name as a title ("Thank-you card"; cards-next Wave 5). */
+    private fun kindTitle(card: SentCard): String = card.name?.replaceFirstChar { it.uppercase() } ?: "Christmas card"
 }
 
 /**

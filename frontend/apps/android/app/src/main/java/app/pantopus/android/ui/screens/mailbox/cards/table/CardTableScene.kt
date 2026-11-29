@@ -559,7 +559,7 @@ private fun drawAddressSide(
         1.15f,
         -0.8f,
         width * 0.6f,
-        if (card.letter) PantopusColors.tablePen else PantopusColors.tableEnvelopeFrom,
+        if (card.letter || card.cream) PantopusColors.tablePen else PantopusColors.tableEnvelopeFrom,
         paints,
     )
     card.to?.takeIf { it.isNotBlank() && reveal.name > 0f }?.let { to ->
@@ -576,7 +576,7 @@ private fun drawAddressSide(
             1.1f,
             -1.6f,
             width * 0.78f,
-            if (card.letter) PantopusColors.tablePen else PantopusColors.tableEnvelopeTo,
+            if (card.letter || card.cream) PantopusColors.tablePen else PantopusColors.tableEnvelopeTo,
             paints,
         )
         canvas.restoreToCount(saved)
@@ -608,8 +608,8 @@ private fun drawAddressSide(
         paints.text.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
         paints.text.textSize = size
         paints.text.letterSpacing = 0.2f
-        // A letter says so in its seal's red (plan Part 10).
-        paints.text.color = (if (card.letter) PantopusColors.cardWax else PantopusColors.tableGold).toArgb()
+        // A letter says so in its seal's red (plan Part 10), as a thank-you card on the cream envelope does (Wave 5).
+        paints.text.color = (if (card.letter || card.cream) PantopusColors.cardWax else PantopusColors.tableGold).toArgb()
         val baseline = height * (1f - 0.054f) - size * 0.2f
         val label = if (card.letter) "A LETTER FOR YOU" else card.name?.uppercase() ?: "CHRISTMAS CARD"
         canvas.drawText(label, width * 0.068f - size * 0.1f, baseline, paints.text)

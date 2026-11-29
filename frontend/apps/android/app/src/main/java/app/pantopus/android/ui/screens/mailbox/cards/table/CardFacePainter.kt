@@ -32,6 +32,7 @@ import app.pantopus.android.R
 import app.pantopus.android.data.api.models.mailbox.CardSignature
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardArt
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardTimes
+import app.pantopus.android.ui.screens.mailbox.cards.backFoot
 import app.pantopus.android.ui.theme.PantopusColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -218,7 +219,7 @@ internal class CardFacePainter(
         // On two leaves the card's own back is the second leaf: the rest of the note, then FROM and the foot (plan Part 9).
         drawNote(canvas, u, face, if (twoLeaves(face, u)) NotePart.Second else NotePart.Whole)
         drawFrom(canvas, u, face.from, face.signature?.takeIf { it.drawable })
-        drawFoot(canvas, u, face.year)
+        drawFoot(canvas, u, face.year, face.strip)
         drawGrain(canvas, width, u, grain)
         drawEdges(canvas, width, u)
         canvas.restoreToCount(restore)
@@ -593,11 +594,12 @@ internal class CardFacePainter(
         canvas: Canvas,
         u: Float,
         year: Int,
+        strip: String?,
     ) {
         val size = u * 1.9f
         textStyle(Typeface.SERIF, size, PantopusColors.tableFootInk, spacing = 0.3f)
         text.textAlign = Paint.Align.CENTER
-        canvas.drawText("PANTOPUS POST · CHRISTMAS $year", u * 50f, boxBaseline(u * 114.9f, size), text)
+        canvas.drawText(backFoot(strip, year), u * 50f, boxBaseline(u * 114.9f, size), text)
     }
 
     /** The paper's grain multiplied over the whole face; its tile is 60% of the card wide. */

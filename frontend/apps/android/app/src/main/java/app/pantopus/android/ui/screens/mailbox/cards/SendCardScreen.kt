@@ -26,6 +26,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -63,7 +64,9 @@ import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
 import app.pantopus.android.data.api.models.mailbox.SentHolidayCard
 import app.pantopus.android.data.api.models.mailbox.StampBalance
 import app.pantopus.android.data.api.models.mailbox.forSending
+import app.pantopus.android.data.api.models.mailbox.thankYouName
 import app.pantopus.android.data.api.models.mailbox.thankYouNow
+import app.pantopus.android.data.api.models.mailbox.thankYouStrip
 import app.pantopus.android.data.api.models.mailbox.v2.MailCardFront
 import app.pantopus.android.sharein.ShareInCardPhotoNote
 import app.pantopus.android.ui.components.Shimmer
@@ -189,245 +192,248 @@ fun SendCardScreen(
         if (photoCard) studioOpen = true
     }
     // Above the keyboard: the steps and what's pinned under them (step 1's button on with a list).
-    Column(modifier = Modifier.fillMaxSize().background(PantopusColors.cardDesk).imePadding().testTag("sendCard")) {
-        StepHeader(
-            title = if (collectionOpen) "All collections" else page.title(form),
-            step = form.step.takeIf { page == SendCardPage.Steps },
-            onBack = back,
-            order = stepOrder(season?.improved == true),
-        )
-        // On the shelves the stamps left sit on the "To" line instead.
-        if (!shelves) {
-            StampChip(
-                stamps?.balance,
-                onOpen = getStamps,
-                modifier = Modifier.padding(horizontal = Spacing.s4, vertical = Spacing.s1),
+    // A thank-you design prints "THANK YOU, 2026" under its picture and on its back (cards-next Wave 5), as the web.
+    CompositionLocalProvider(LocalCardStrip provides season?.thankYouStrip(form.design)) {
+        Column(modifier = Modifier.fillMaxSize().background(PantopusColors.cardDesk).imePadding().testTag("sendCard")) {
+            StepHeader(
+                title = if (collectionOpen) "All collections" else page.title(form),
+                step = form.step.takeIf { page == SendCardPage.Steps },
+                onBack = back,
+                order = stepOrder(season?.improved == true),
             )
-        }
-        // A photo shared to Mail from another app waits for "Write on the back".
-        ShareInCardPhotoNote()
-        // "Make a photo card" under the heading (cards-next 4.2), while `photo_card` is offered; the catalog is untouched.
-        val onPick = onSteps && form.step == SendCardStep.Pick
-        if (onPick && !collectionOpen && season?.photoCardDesign() != null) {
-            PhotoCardPill(
-                onClick = { studioOpen = true },
-                modifier = Modifier.padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s1, bottom = Spacing.s1),
-            )
-        }
-        Box(modifier = Modifier.weight(1f)) {
-            if (shelves && season != null) {
-                PickShelves(
-                    cards = season,
-                    chosen = form.design,
-                    to = form.to,
-                    stamps = stamps?.balance,
-                    onStamps = getStamps,
-                    open = openCollection,
-                    onOpen = { openCollection = it },
-                    onLarge = { largeDesign = it },
+            // On the shelves the stamps left sit on the "To" line instead.
+            if (!shelves) {
+                StampChip(
+                    stamps?.balance,
+                    onOpen = getStamps,
+                    modifier = Modifier.padding(horizontal = Spacing.s4, vertical = Spacing.s1),
                 )
-            } else {
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .verticalScroll(scroll)
-                            .padding(bottom = if ((pinsOver || sealTo != null) && LaunchFeatures.cardTable) 0.dp else Spacing.s6),
-                ) {
-                    when (page) {
-                        SendCardPage.Reading -> {
-                            val failed = load as? SendCardLoad.Failed
-                            if (failed != null) LoadProblem(failed.message, onRetry = viewModel::reload) else LoadingDesk()
+            }
+            // A photo shared to Mail from another app waits for "Write on the back".
+            ShareInCardPhotoNote()
+            // "Make a photo card" under the heading (cards-next 4.2), while `photo_card` is offered; the catalog is untouched.
+            val onPick = onSteps && form.step == SendCardStep.Pick
+            if (onPick && !collectionOpen && season?.photoCardDesign() != null) {
+                PhotoCardPill(
+                    onClick = { studioOpen = true },
+                    modifier = Modifier.padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s1, bottom = Spacing.s1),
+                )
+            }
+            Box(modifier = Modifier.weight(1f)) {
+                if (shelves && season != null) {
+                    PickShelves(
+                        cards = season,
+                        chosen = form.design,
+                        to = form.to,
+                        stamps = stamps?.balance,
+                        onStamps = getStamps,
+                        open = openCollection,
+                        onOpen = { openCollection = it },
+                        onLarge = { largeDesign = it },
+                    )
+                } else {
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .verticalScroll(scroll)
+                                .padding(bottom = if ((pinsOver || sealTo != null) && LaunchFeatures.cardTable) 0.dp else Spacing.s6),
+                    ) {
+                        when (page) {
+                            SendCardPage.Reading -> {
+                                val failed = load as? SendCardLoad.Failed
+                                if (failed != null) LoadProblem(failed.message, onRetry = viewModel::reload) else LoadingDesk()
+                            }
+                            SendCardPage.Today ->
+                                season?.todaysCard?.let { today ->
+                                    SentCardSection(
+                                        today,
+                                        season,
+                                        "Today’s card",
+                                        form,
+                                        onTakeBack = { confirmTakeBack = true },
+                                        onClose = onClose,
+                                        fromName = fromName,
+                                    )
+                                }
+                            SendCardPage.Closed -> DoneForTheYear(onClose)
+                            SendCardPage.Steps, SendCardPage.Sent ->
+                                season?.let {
+                                    Steps(
+                                        cards = it,
+                                        form = form,
+                                        fromName = fromName,
+                                        viewModel = viewModel,
+                                        onClose = onClose,
+                                        onTakeBack = { confirmTakeBack = true },
+                                        onSeeInSent = onSeeInSent,
+                                        stamps = stamps?.balance,
+                                        onStampsForMedia = getStampsForMedia,
+                                        onTakeBackFromList = { listTakeBack = it },
+                                        onLarge = { largeDesign = it },
+                                        endRoom = with(density) { pinnedHeight.toDp() }.takeIf { pinsOver || sealTo != null } ?: 0.dp,
+                                        onSendAgain = sendAgain.takeIf { season.canSendAnother(stamps?.balance) },
+                                    )
+                                }
                         }
-                        SendCardPage.Today ->
-                            season?.todaysCard?.let { today ->
-                                SentCardSection(
-                                    today,
-                                    season,
-                                    "Today’s card",
-                                    form,
-                                    onTakeBack = { confirmTakeBack = true },
-                                    onClose = onClose,
-                                    fromName = fromName,
-                                )
-                            }
-                        SendCardPage.Closed -> DoneForTheYear(onClose)
-                        SendCardPage.Steps, SendCardPage.Sent ->
-                            season?.let {
-                                Steps(
-                                    cards = it,
-                                    form = form,
-                                    fromName = fromName,
-                                    viewModel = viewModel,
-                                    onClose = onClose,
-                                    onTakeBack = { confirmTakeBack = true },
-                                    onSeeInSent = onSeeInSent,
-                                    stamps = stamps?.balance,
-                                    onStampsForMedia = getStampsForMedia,
-                                    onTakeBackFromList = { listTakeBack = it },
-                                    onLarge = { largeDesign = it },
-                                    endRoom = with(density) { pinnedHeight.toDp() }.takeIf { pinsOver || sealTo != null } ?: 0.dp,
-                                    onSendAgain = sendAgain.takeIf { season.canSendAnother(stamps?.balance) },
-                                )
-                            }
                     }
                 }
-            }
-            val pinned = Modifier.align(Alignment.BottomCenter).onSizeChanged { pinnedHeight = it.height }
-            if (pinsOver && listLook != null) {
-                ListLookFooter(
-                    form = form,
-                    look = listLook,
-                    stamps = stamps?.balance,
-                    onSend = { sealing = true },
-                    onGetStamps = { viewModel.getStampsForList(stamps?.balance?.available ?: 0) },
-                    ground = lookGround,
-                    modifier = pinned,
-                )
-            } else if (pinsOver) {
-                LookFooter(
-                    form = form,
-                    onSend = { sealing = true },
-                    byLink = form.to is CardRecipient.Link,
-                    stamps = stamps?.balance,
-                    onGetStamps = getStamps,
-                    ground = lookGround,
-                    modifier = pinned,
-                )
-            } else if (sealTo != null) {
-                SealFooter(
-                    to = sealTo,
-                    form = form,
-                    stamps = stamps?.balance,
-                    sealingNow = sealFromStep4,
-                    onSend = viewModel::send,
-                    onSealNow = {
-                        sealFromStep4 = true
-                        viewModel.look()
-                    },
-                    onLook = {
-                        sealFromStep4 = false
-                        viewModel.look()
-                    },
-                    onGetStamps = getStamps,
-                    ground = lookGround,
-                    modifier = pinned,
-                )
-            }
-        }
-        val listGrowing = onSteps && viewModel.maxRecipients > 1 && form.listed.isNotEmpty()
-        if (form.step == SendCardStep.To && listGrowing) {
-            ListContinueBar(form, onContinue = viewModel::continueWithList)
-        } else if (shelves && season != null) {
-            // The shelves' bar shows only once a card is chosen; the rack is the same.
-            val nextLabel = pickNextLabel(season.improved, form)
-            ShelvesBar(season, form.design, onLarge = { largeDesign = it }, onNext = viewModel::next, nextLabel = nextLabel)
-            PickRack(
-                season,
-                large = largeDesign,
-                onLarge = { largeDesign = it },
-                onChoose = viewModel::chooseDesign,
-                onNext = viewModel::next,
-                nextLabel = nextLabel,
-            )
-        } else if (onSteps && form.step == SendCardStep.Pick && season != null) {
-            PickBar(
-                cards = season,
-                chosen = form.design,
-                large = largeDesign,
-                onLarge = { largeDesign = it },
-                onChoose = viewModel::chooseDesign,
-                onNext = viewModel::next,
-                nextLabel = pickNextLabel(season.improved, form),
-            )
-        }
-    }
-    // The table stays while the card is looked over and sent; anything else (step 4 saying why) puts it away.
-    LaunchedEffect(form.step) {
-        if (form.step != SendCardStep.Look && form.step != SendCardStep.Sent) sealing = false
-    }
-    // Step 4's "Seal and send" once its check is answered: the table, or the reason on step 4. A list with a card that
-    // won't go, or too few stamps for it, opens Look it over instead, which shows each person's line (plan 5.1).
-    LaunchedEffect(form.step, form.previewing) {
-        if (!sealFromStep4 || form.previewing) return@LaunchedEffect
-        when (form.step) {
-            SendCardStep.Look -> {
-                val list = form.listPreview
-                val stampsLeft = stamps?.balance?.available ?: list?.needed ?: 0
-                val listGoes = list == null || (list.recipients.all { it.status == "ready" } && list.needed <= stampsLeft)
-                if (listGoes) sealing = true else sealFromStep4 = false
-            }
-            SendCardStep.Seal -> sealFromStep4 = false
-            else -> Unit
-        }
-    }
-    val sealable = form.step == SendCardStep.Look || form.step == SendCardStep.Sent
-    if (sealing && season != null && sealable) {
-        SealByHand(
-            cards = season,
-            form = form,
-            fromName = fromName,
-            onSeal = { if (viewModel.form.value.to is CardRecipient.Several) viewModel.sendList() else viewModel.send() },
-            // Back from a table reached from step 4 returns there; from Look it over, to Look it over.
-            onBack = {
-                sealing = false
-                if (sealFromStep4) {
-                    sealFromStep4 = false
-                    viewModel.back()
+                val pinned = Modifier.align(Alignment.BottomCenter).onSizeChanged { pinnedHeight = it.height }
+                if (pinsOver && listLook != null) {
+                    ListLookFooter(
+                        form = form,
+                        look = listLook,
+                        stamps = stamps?.balance,
+                        onSend = { sealing = true },
+                        onGetStamps = { viewModel.getStampsForList(stamps?.balance?.available ?: 0) },
+                        ground = lookGround,
+                        modifier = pinned,
+                    )
+                } else if (pinsOver) {
+                    LookFooter(
+                        form = form,
+                        onSend = { sealing = true },
+                        byLink = form.to is CardRecipient.Link,
+                        stamps = stamps?.balance,
+                        onGetStamps = getStamps,
+                        ground = lookGround,
+                        modifier = pinned,
+                    )
+                } else if (sealTo != null) {
+                    SealFooter(
+                        to = sealTo,
+                        form = form,
+                        stamps = stamps?.balance,
+                        sealingNow = sealFromStep4,
+                        onSend = viewModel::send,
+                        onSealNow = {
+                            sealFromStep4 = true
+                            viewModel.look()
+                        },
+                        onLook = {
+                            sealFromStep4 = false
+                            viewModel.look()
+                        },
+                        onGetStamps = getStamps,
+                        ground = lookGround,
+                        modifier = pinned,
+                    )
                 }
-            },
-            // Done (or ✕) once it's sent: back to the Mailbox.
-            onFinished = {
-                sealing = false
-                onClose()
-            },
-            onTakeBack = {
-                sealing = false
-                confirmTakeBack = true
-            },
-            onSendAgain =
-                {
+            }
+            val listGrowing = onSteps && viewModel.maxRecipients > 1 && form.listed.isNotEmpty()
+            if (form.step == SendCardStep.To && listGrowing) {
+                ListContinueBar(form, onContinue = viewModel::continueWithList)
+            } else if (shelves && season != null) {
+                // The shelves' bar shows only once a card is chosen; the rack is the same.
+                val nextLabel = pickNextLabel(season.improved, form)
+                ShelvesBar(season, form.design, onLarge = { largeDesign = it }, onNext = viewModel::next, nextLabel = nextLabel)
+                PickRack(
+                    season,
+                    large = largeDesign,
+                    onLarge = { largeDesign = it },
+                    onChoose = viewModel::chooseDesign,
+                    onNext = viewModel::next,
+                    nextLabel = nextLabel,
+                )
+            } else if (onSteps && form.step == SendCardStep.Pick && season != null) {
+                PickBar(
+                    cards = season,
+                    chosen = form.design,
+                    large = largeDesign,
+                    onLarge = { largeDesign = it },
+                    onChoose = viewModel::chooseDesign,
+                    onNext = viewModel::next,
+                    nextLabel = pickNextLabel(season.improved, form),
+                )
+            }
+        }
+        // The table stays while the card is looked over and sent; anything else (step 4 saying why) puts it away.
+        LaunchedEffect(form.step) {
+            if (form.step != SendCardStep.Look && form.step != SendCardStep.Sent) sealing = false
+        }
+        // Step 4's "Seal and send" once its check is answered: the table, or the reason on step 4. A list with a card that
+        // won't go, or too few stamps for it, opens Look it over instead, which shows each person's line (plan 5.1).
+        LaunchedEffect(form.step, form.previewing) {
+            if (!sealFromStep4 || form.previewing) return@LaunchedEffect
+            when (form.step) {
+                SendCardStep.Look -> {
+                    val list = form.listPreview
+                    val stampsLeft = stamps?.balance?.available ?: list?.needed ?: 0
+                    val listGoes = list == null || (list.recipients.all { it.status == "ready" } && list.needed <= stampsLeft)
+                    if (listGoes) sealing = true else sealFromStep4 = false
+                }
+                SendCardStep.Seal -> sealFromStep4 = false
+                else -> Unit
+            }
+        }
+        val sealable = form.step == SendCardStep.Look || form.step == SendCardStep.Sent
+        if (sealing && season != null && sealable) {
+            SealByHand(
+                cards = season,
+                form = form,
+                fromName = fromName,
+                onSeal = { if (viewModel.form.value.to is CardRecipient.Several) viewModel.sendList() else viewModel.send() },
+                // Back from a table reached from step 4 returns there; from Look it over, to Look it over.
+                onBack = {
                     sealing = false
-                    sendAgain()
-                }.takeIf { season.canSendAnother(stamps?.balance) },
-        )
-    }
-    if (stamps != null && showsStampBooks) {
-        StampBooksSheet(
-            stamps,
-            onDismiss = {
-                showsStampBooks = false
-                stampsForMedia = false
-                viewModel.clearStampShort()
-            },
-            short = stampShort,
-            forMedia = stampsForMedia,
-        )
-    }
-    listTakeBack?.let { card ->
-        TakeBackDialog(
-            byEmail = card.byEmail,
-            postage = true,
-            notEmailedYet = card.emailSendAt != null,
-            onTakeBack = {
-                listTakeBack = null
-                viewModel.takeBackFromList(card)
-            },
-            onKeep = { listTakeBack = null },
-        )
-    }
-    if (confirmTakeBack) {
-        TakeBackDialog(
-            byEmail = (form.sent ?: season?.todaysCard)?.byEmail == true,
-            byLink = (form.sent ?: season?.todaysCard)?.byLink == true,
-            postage = season?.postageEnabled == true,
-            notEmailedYet = (form.sent ?: season?.todaysCard)?.emailSendAt != null,
-            onTakeBack = {
-                confirmTakeBack = false
-                viewModel.takeBack()
-            },
-            onKeep = { confirmTakeBack = false },
-        )
+                    if (sealFromStep4) {
+                        sealFromStep4 = false
+                        viewModel.back()
+                    }
+                },
+                // Done (or ✕) once it's sent: back to the Mailbox.
+                onFinished = {
+                    sealing = false
+                    onClose()
+                },
+                onTakeBack = {
+                    sealing = false
+                    confirmTakeBack = true
+                },
+                onSendAgain =
+                    {
+                        sealing = false
+                        sendAgain()
+                    }.takeIf { season.canSendAnother(stamps?.balance) },
+            )
+        }
+        if (stamps != null && showsStampBooks) {
+            StampBooksSheet(
+                stamps,
+                onDismiss = {
+                    showsStampBooks = false
+                    stampsForMedia = false
+                    viewModel.clearStampShort()
+                },
+                short = stampShort,
+                forMedia = stampsForMedia,
+            )
+        }
+        listTakeBack?.let { card ->
+            TakeBackDialog(
+                byEmail = card.byEmail,
+                postage = true,
+                notEmailedYet = card.emailSendAt != null,
+                onTakeBack = {
+                    listTakeBack = null
+                    viewModel.takeBackFromList(card)
+                },
+                onKeep = { listTakeBack = null },
+            )
+        }
+        if (confirmTakeBack) {
+            TakeBackDialog(
+                byEmail = (form.sent ?: season?.todaysCard)?.byEmail == true,
+                byLink = (form.sent ?: season?.todaysCard)?.byLink == true,
+                postage = season?.postageEnabled == true,
+                notEmailedYet = (form.sent ?: season?.todaysCard)?.emailSendAt != null,
+                onTakeBack = {
+                    confirmTakeBack = false
+                    viewModel.takeBack()
+                },
+                onKeep = { confirmTakeBack = false },
+            )
+        }
     }
     // "Where does it start?" (travelling card plan Part 2): asked once, for a travelling card from someone with no town.
     val askTown by viewModel.town.askTown.collectAsStateWithLifecycle()
@@ -584,7 +590,12 @@ private fun Steps(
         SendCardStep.To -> {
             // The card already chosen, with "Change" (Wave 3.1).
             if (cards.improved) design?.let { PickedCardLine(it, onChange = viewModel::changeCard) }
-            if (cards.improved && form.byLink) LinkNameForm(form, viewModel) else ToStep(form, viewModel, improved = cards.improved)
+            if (cards.improved && form.byLink) {
+                LinkNameForm(form, viewModel)
+            } else {
+                // A thank-you card is called so in the email form's line (cards-next Wave 5).
+                ToStep(form, viewModel, improved = cards.improved, cardName = cards.thankYouName(form.design) ?: CHRISTMAS_CARD)
+            }
         }
         SendCardStep.Pick ->
             PickStep(

@@ -50,8 +50,12 @@ internal fun LinkPageOnTable(
     page: HolidayCardPreviewLinkPage,
     /** Opened as a guest (the card improvements): open and read it right there, or save it, as the web's page says. */
     guest: Boolean = false,
+    /** A thank-you card's name ("thank-you card"; cards-next Wave 5): said in place of Christmas card. */
+    name: String? = null,
+    /** Its cream linen envelope with the red seal (cards-next Wave 5), as a letter's. */
+    cream: Boolean = false,
 ) {
-    val art = rememberCardTableArt()
+    val art = rememberCardTableArt(letter = cream)
     val shape = RoundedCornerShape(16.dp)
     val cloth =
         remember {
@@ -106,7 +110,7 @@ internal fun LinkPageOnTable(
             }
         }
         Text(
-            "A Christmas card for you.",
+            "A ${name ?: "Christmas card"} for you.",
             fontFamily = FontFamily.Serif,
             fontStyle = FontStyle.Italic,
             fontSize = 19.sp,

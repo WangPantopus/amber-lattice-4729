@@ -200,7 +200,7 @@ private fun PersonLook(
                 "The seal lifts at 7 a.m. where $first lives. The card slides out of the envelope picture side up."
             } else {
                 // "Ivy M." ends the sentence itself.
-                "A Christmas card from ${from.removeSuffix(".")}. It slides out of the envelope picture side up."
+                "A ${card.name ?: CHRISTMAS_CARD} from ${from.removeSuffix(".")}. It slides out of the envelope picture side up."
             },
             fontSize = 15.sp,
             lineHeight = 22.sp,
@@ -239,11 +239,11 @@ private fun EmailLook(
         }
     }
     preview.linkPage?.let { page ->
-        LookSection("The page its link opens", horizontal = Spacing.s3) { LinkPagePicture(page, zone, guest && page.guestOpen) }
+        LookSection("The page its link opens", horizontal = Spacing.s3) { LinkPagePicture(page, zone, guest && page.guestOpen, card) }
     }
     val envelope = lookEnvelope(preview, to.email, card)
     val state = if (sealed) "sealed until Christmas morning" else "in its envelope"
-    val spoken = "Christmas card from $from to ${to.email}, $state."
+    val spoken = "${card.kindTitle} from $from to ${to.email}, $state."
     LookSection("After they join with that address", horizontal = Spacing.s3) {
         MailboxFrame("In their Mailbox") {
             Box(modifier = Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken }) { MailPiece(envelope) }
@@ -275,11 +275,11 @@ private fun LinkLook(
     guest: Boolean = false,
 ) {
     preview.linkPage?.let { page ->
-        LookSection("The page your link opens", horizontal = Spacing.s3) { LinkPagePicture(page, zone, guest && page.guestOpen) }
+        LookSection("The page your link opens", horizontal = Spacing.s3) { LinkPagePicture(page, zone, guest && page.guestOpen, card) }
     }
     val envelope = lookEnvelope(preview, linkName ?: "Their name", card)
     val state = if (sealed) "sealed until Christmas morning" else "in its envelope"
-    val spoken = "Christmas card from $from, $state."
+    val spoken = "${card.kindTitle} from $from, $state."
     LookSection("After they join", horizontal = Spacing.s3) {
         MailboxFrame("In their Mailbox") {
             Box(modifier = Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken }) { MailPiece(envelope) }
@@ -656,8 +656,11 @@ private fun LinkPagePicture(
     zone: ZoneId,
     /** Opened as a guest (the card improvements, with `link_page.guest_open`): open and read it there, or save it. */
     guest: Boolean = false,
+    /** The card it's for: a thank-you card's name and cream envelope (cards-next Wave 5). */
+    card: MailLetterCard? = null,
 ) {
-    if (LaunchFeatures.cardTable) return LinkPageOnTable(page, guest = guest)
+    if (LaunchFeatures.cardTable) return LinkPageOnTable(page, guest = guest, name = card?.name, cream = card?.cream == true)
+    val forYou = "A ${card?.name ?: CHRISTMAS_CARD} for you"
     val shape = RoundedCornerShape(16.dp)
     Column(
         modifier =
@@ -678,13 +681,13 @@ private fun LinkPagePicture(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "A Christmas card for you".uppercase(),
+                    forYou.uppercase(),
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.08.em,
                     color = PantopusColors.appTextMuted,
-                    modifier = Modifier.clearAndSetSemantics { contentDescription = "A Christmas card for you" },
+                    modifier = Modifier.clearAndSetSemantics { contentDescription = forYou },
                 )
                 Text(
                     "From ${page.senderName}",
@@ -733,7 +736,13 @@ private fun LinkPagePicture(
                     .border(1.dp, PantopusColors.appBorderSubtle, inner)
                     .padding(14.dp),
         ) {
-            Text("A Christmas card", fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
+            Text(
+                "A ${card?.name ?: CHRISTMAS_CARD}",
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = PantopusColors.appText,
+            )
             Text(
                 (if (page.sealed) "It’s sealed until Christmas morning. " else "") + "You’ll see the card once it’s in your mailbox.",
                 fontSize = 14.sp,
@@ -908,6 +917,9 @@ internal val HolidayCardPreview.sealed: Boolean
     get() = piece.card?.sealed == true || piece.card?.arrival == "sealed_christmas"
 
 /** The card as the page they open it on shows it: its picture and printing, the postmark, and the note on its back. */
+/** "Christmas card", or a thank-you card's name as a title ("Thank-you card"; cards-next Wave 5). */
+private val MailLetterCard.kindTitle: String get() = (name ?: CHRISTMAS_CARD).replaceFirstChar { it.uppercase() }
+
 internal fun lookCard(
     preview: HolidayCardPreview,
     design: HolidayCardDesign,
@@ -937,6 +949,10 @@ internal fun lookCard(
         voice = card?.voice?.let { CardGreetingVoice.own(it) },
         mood = card?.mood ?: design.mood,
         front = card?.front,
+        // A thank-you card (cards-next Wave 5): its name, strip and cream envelope, as it will arrive.
+        name = card?.name?.takeIf { card.isThankYou },
+        strip = card?.strip?.takeIf { card.isThankYou },
+        cream = card?.isThankYou == true && card.envelope == "cream",
     )
 }
 

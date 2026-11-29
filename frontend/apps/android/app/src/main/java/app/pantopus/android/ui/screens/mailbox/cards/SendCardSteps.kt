@@ -104,6 +104,8 @@ import app.pantopus.android.data.api.models.mailbox.HolidayCardCollection
 import app.pantopus.android.data.api.models.mailbox.HolidayCardDesign
 import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
 import app.pantopus.android.data.api.models.mailbox.StampBalance
+import app.pantopus.android.data.api.models.mailbox.thankYouName
+import app.pantopus.android.data.api.models.mailbox.thankYouStrip
 import app.pantopus.android.data.api.models.mailbox.v2.MailCardFront
 import app.pantopus.android.sharein.ShareInCardPhoto
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
@@ -134,8 +136,10 @@ internal fun ToStep(
     viewModel: SendCardViewModel,
     /** The card improvements are on: "Send it by link" asks for the name on its envelope first (Wave 3.2, [LinkNameForm]). */
     improved: Boolean = false,
+    /** What the card is called: a thank-you card's name (cards-next Wave 5). */
+    cardName: String = CHRISTMAS_CARD,
 ) {
-    if (form.byEmail) return EmailForm(form, viewModel, improved)
+    if (form.byEmail) return EmailForm(form, viewModel, improved, cardName)
     val query by viewModel.query.collectAsStateWithLifecycle()
     val search by viewModel.search.collectAsStateWithLifecycle()
     // One card can go to a list (digital stamps on): people and addresses are added, then "Continue".
@@ -313,8 +317,9 @@ internal fun People(
 private fun EmailForm(
     form: SendCardForm,
     viewModel: SendCardViewModel,
-    /** The card improvements are on: they can read it before joining ([GUEST_EMAIL_LINE]). */
+    /** The card improvements are on: they can read it before joining ([guestEmailLine]). */
     improved: Boolean = false,
+    cardName: String = CHRISTMAS_CARD,
 ) {
     val valid = SendCardViewModel.EMAIL.matches(form.email.trim())
     val many = viewModel.maxRecipients > 1
@@ -357,9 +362,9 @@ private fun EmailForm(
         )
         Text(
             if (improved) {
-                GUEST_EMAIL_LINE
+                guestEmailLine(cardName)
             } else {
-                "They get an email saying you sent them a Christmas card. They join Pantopus with this address to open it. " +
+                "They get an email saying you sent them a $cardName. They join Pantopus with this address to open it. " +
                     "The email never shows your note."
             },
             fontSize = 14.sp,
@@ -614,23 +619,26 @@ internal fun PickRack(
 ) {
     cards.designOf(large)?.let { design ->
         val collection = cards.collections.firstOrNull { design.id in it.designs }
-        CardRack(
-            designs = collection?.designs?.mapNotNull { cards.designOf(it) } ?: cards.designs,
-            start = design.id,
-            collection = collection?.name,
-            year = cards.year,
-            onSeen = onChoose,
-            onClose = { seen ->
-                onChoose(seen)
-                onLarge(null)
-            },
-            onWrite = { seen ->
-                onChoose(seen)
-                onLarge(null)
-                onNext()
-            },
-            writeLabel = nextLabel,
-        )
+        // A thank-you collection prints its strip on each card (cards-next Wave 5).
+        CompositionLocalProvider(LocalCardStrip provides cards.thankYouStrip(design.id)) {
+            CardRack(
+                designs = collection?.designs?.mapNotNull { cards.designOf(it) } ?: cards.designs,
+                start = design.id,
+                collection = collection?.name,
+                year = cards.year,
+                onSeen = onChoose,
+                onClose = { seen ->
+                    onChoose(seen)
+                    onLarge(null)
+                },
+                onWrite = { seen ->
+                    onChoose(seen)
+                    onLarge(null)
+                    onNext()
+                },
+                writeLabel = nextLabel,
+            )
+        }
     }
 }
 
@@ -1132,7 +1140,9 @@ internal fun SealStep(
     Column(modifier = Modifier.padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s3)) {
         Box(modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s2).rotate(1f)) {
             val linkName = envelopeName(form.linkName).takeIf { cards.improved }
-            MailPiece(envelopePreview(design, fromName, to, sealed = form.arrival == "sealed_christmas", linkName = linkName))
+            // A thank-you card's cream envelope with its name (cards-next Wave 5).
+            val name = cards.thankYouName(design.id)
+            MailPiece(envelopePreview(design, fromName, to, sealed = form.arrival == "sealed_christmas", linkName = linkName, name = name))
         }
         if (to is CardRecipient.Several) {
             Text(
@@ -1574,6 +1584,8 @@ private fun envelopePreview(
     sealed: Boolean,
     /** A link's name on its envelope (the card improvements, Wave 3.2); none: the envelope has no name. */
     linkName: String? = null,
+    /** A thank-you card's name: its cream envelope says so (cards-next Wave 5). */
+    name: String? = null,
 ): MailPieceModel =
     MailPieceModel(
         id = "preview-${design.id}",
@@ -1593,8 +1605,9 @@ private fun envelopePreview(
         note = null,
         meta = "",
         accessibilityLabel =
-            "Christmas card from $fromName to ${to.label}" + if (sealed) ", sealed until Christmas morning." else ", in its envelope.",
-        card = MailPieceCard(design = design.id, sealed = sealed),
+            "${(name ?: CHRISTMAS_CARD).replaceFirstChar { it.uppercase() }} from $fromName to ${to.label}" +
+                if (sealed) ", sealed until Christmas morning." else ", in its envelope.",
+        card = MailPieceCard(design = design.id, sealed = sealed, name = name),
     )
 
 /** "Not on Pantopus yet?" with the card table (plan 11.6), as before without it. */

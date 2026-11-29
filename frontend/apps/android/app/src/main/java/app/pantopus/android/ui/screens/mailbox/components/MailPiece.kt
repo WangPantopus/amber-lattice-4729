@@ -224,6 +224,8 @@ private fun CardTakenOut(
     val cardShape = RoundedCornerShape(2.dp)
     val who = (card.sentTo ?: piece.from).trim().substringBefore(' ').ifEmpty { if (card.sentTo != null) "them" else "Someone" }
     val done = if (card.sentTo != null) "Delivered" else "Opened"
+    // A thank-you card (cards-next Wave 5): its cream linen envelope, in the letter's inks, as the web draws it.
+    val cream = card.name != null
     Box(modifier = Modifier.fillMaxWidth()) {
         Box(
             modifier =
@@ -233,26 +235,26 @@ private fun CardTakenOut(
                     .height(150.dp)
                     .shadow(3.dp, envelopeShape)
                     .clip(envelopeShape)
-                    .background(PantopusColors.cardEnvelope)
-                    .drawBehind { rowArt?.let { drawCardRowPaper(it) } },
+                    .background(if (cream) PantopusColors.cardCreamEnvelope else PantopusColors.cardEnvelope)
+                    .drawBehind { rowArt?.let { drawCardRowPaper(it, cream) } },
         ) {
             Column(modifier = Modifier.padding(start = 158.dp, end = 12.dp, top = 18.dp)) {
                 Text(
                     "${if (card.sentTo != null) "To" else "From"} $who",
-                    style = takenOutWhoStyle,
+                    style = if (cream) takenOutWhoStyle.copy(color = PantopusColors.cardCreamEnvelopeInk) else takenOutWhoStyle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    card.caption?.takeIf { it.isNotBlank() } ?: "A Christmas card",
-                    style = takenOutCaptionStyle,
+                    card.caption?.takeIf { it.isNotBlank() } ?: "A ${card.name ?: "Christmas card"}",
+                    style = if (cream) takenOutCaptionStyle.copy(color = PantopusColors.cardCreamEnvelopeCaption) else takenOutCaptionStyle,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 4.dp),
                 )
                 Text(
                     listOf(piece.postmarkDay, done).filter { it.isNotBlank() }.joinToString(" · ").uppercase(Locale.US),
-                    style = takenOutDayStyle,
+                    style = if (cream) takenOutDayStyle.copy(color = PantopusColors.cardWax) else takenOutDayStyle,
                     maxLines = 1,
                     modifier = Modifier.padding(top = 8.dp),
                 )
@@ -404,8 +406,9 @@ private fun ChristmasEnvelope(
     // A thank-you card (cards-next Wave 5) comes in the cream linen envelope, in dark ink, with its own name on it.
     val look = EnvelopeLook.of(card)
     val ink = handwriting.copy(color = look.ink)
-    // With the table, the row is the same size and layout on the real red paper, with the real stamp, postmark and seal.
-    val rowArt = if (LaunchFeatures.cardTable && look.redPaper) rememberCardRowArt() else null
+    // With the table, the row is the same size and layout on the real red paper (a thank-you card's cream linen one),
+    // with the real stamp, postmark and seal.
+    val rowArt = if (LaunchFeatures.cardTable) rememberCardRowArt() else null
     Box(
         modifier =
             Modifier
@@ -416,7 +419,7 @@ private fun ChristmasEnvelope(
                 .background(look.paper)
                 .drawBehind {
                     if (rowArt != null) {
-                        drawCardRowPaper(rowArt)
+                        drawCardRowPaper(rowArt, cream = !look.redPaper)
                     } else if (!LaunchFeatures.cardTable) {
                         with(HolidayCardArt) { paperGrain(PantopusColors.cardEnvelopeGrain, step = 6.dp.toPx(), dot = 2.dp.toPx()) }
                     }
@@ -431,7 +434,7 @@ private fun ChristmasEnvelope(
         Box(modifier = Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp)) {
             val postmarked = piece.postmarkDay.isNotEmpty() || piece.postmarkTown != null
             if (rowArt != null) {
-                CardRowPostage(rowArt, piece, postmarked)
+                CardRowPostage(rowArt, piece, postmarked, ink = look.postmarkInk)
             } else if (!LaunchFeatures.cardTable) {
                 Postage(piece, stampWhenUnmarked = true, postmarked = postmarked)
             }
@@ -474,6 +477,7 @@ private data class EnvelopeLook(
     val address: androidx.compose.ui.graphics.Color,
     val label: String,
     val labelColor: androidx.compose.ui.graphics.Color,
+    val postmarkInk: androidx.compose.ui.graphics.Color = PantopusColors.tablePostmarkCream,
 ) {
     companion object {
         fun of(card: MailPieceCard): EnvelopeLook =
@@ -485,6 +489,7 @@ private data class EnvelopeLook(
                     address = PantopusColors.cardCaptionInk,
                     label = it.uppercase(),
                     labelColor = PantopusColors.cardWax,
+                    postmarkInk = PantopusColors.cardCreamEnvelopeInk,
                 )
             } ?: EnvelopeLook(
                 redPaper = true,

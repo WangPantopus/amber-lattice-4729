@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +21,7 @@ import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.mailbox.HolidayCardsRepository
 import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardTimes
+import app.pantopus.android.ui.screens.mailbox.cards.LocalCardStrip
 import app.pantopus.android.ui.screens.mailbox.cards.WelcomeOnTable
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardOnTable
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardPassOnViewModel
@@ -132,14 +134,17 @@ internal fun HolidayCardTablePage(
         next = next,
         reply = reply,
         overlay = {
-            ReplyOverlay(
-                card = onTable,
-                myName = letter.toName.orEmpty(),
-                state = replyState,
-                replies = replies,
-                showsJoined = showsJoined,
-                onCloseJoined = { showsJoined = false },
-            )
+            // The reply sheet's card back prints a thank-you card's strip too (cards-next Wave 5).
+            CompositionLocalProvider(LocalCardStrip provides card.strip) {
+                ReplyOverlay(
+                    card = onTable,
+                    myName = letter.toName.orEmpty(),
+                    state = replyState,
+                    replies = replies,
+                    showsJoined = showsJoined,
+                    onCloseJoined = { showsJoined = false },
+                )
+            }
             if (passOnButton != null) PassOnOverlay(card = onTable, myName = letter.toName.orEmpty(), model = passOn)
         },
         passOn = passOnButton,

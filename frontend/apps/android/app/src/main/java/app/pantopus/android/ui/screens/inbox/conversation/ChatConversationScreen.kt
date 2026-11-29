@@ -273,6 +273,8 @@ fun ChatConversationScreen(
     // cards are open and the send flow could pick them by name.
     val cardsOpen by christmasCards.open.collectAsStateWithLifecycle()
     val cardGoesTo by christmasCards.sendableTo.collectAsStateWithLifecycle()
+    // Once only thank-you cards are open (cards-next Wave 5), the row says so in the server's words.
+    val thankYouOnly by christmasCards.thankYouOnly.collectAsStateWithLifecycle()
     val cardPersonId =
         (args.mode as? ChatThreadMode.Person)?.otherUserId?.takeIf {
             it.isNotBlank() && onSendCard != null && cardsOpen && chrome.mode == ChatConversationMode.Dm &&
@@ -946,6 +948,7 @@ fun ChatConversationScreen(
         if (showDetailsSheet) {
             ConversationDetailsSheet(
                 counterpartyName = activeCounterparty.displayName,
+                sendCardWords = thankYouOnly?.entry ?: "Send a Christmas card",
                 onSendCard =
                     sendCardTo?.let { userId ->
                         {
@@ -4381,6 +4384,8 @@ private fun SendLimitNoticeBanner(
 @Composable
 private fun ConversationDetailsSheet(
     counterpartyName: String,
+    /** The card row's words: "Send a Christmas card", or thank-you cards' entry once only they are open (Wave 5). */
+    sendCardWords: String,
     /** "Send a Christmas card", the menu's first row (it has no profile row: the header opens the profile). */
     onSendCard: (() -> Unit)?,
     topics: List<ChatConversationTopic>,
@@ -4427,7 +4432,7 @@ private fun ConversationDetailsSheet(
                 ) {
                     ChristmasEnvelopeIcon(size = 20.dp)
                     Text(
-                        text = "Send a Christmas card",
+                        text = sendCardWords,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = PantopusColors.appText,

@@ -147,7 +147,7 @@ object MailPieceMapper {
         cameToday: Boolean,
     ): String? =
         row.card?.let { cardLabel(it, from, row.viewed, whenWords, cameToday) }
-            ?: row.cardReply?.let { replyLabel(from, whenWords) }
+            ?: row.cardReply?.let { replyLabel(from, whenWords, it.cardName) }
 
     /** A reply to a Christmas card (plan Part 3), as the row draws it: the card it answers, with who wrote back. */
     private fun replyCard(
@@ -155,13 +155,14 @@ object MailPieceMapper {
         from: String,
     ): MailPieceCard = MailPieceCard(design = reply.design, sealed = false, caption = reply.caption, paper = reply.paper, replyFrom = from)
 
-    /** One sentence for a screen reader: "Maya wrote back to your Christmas card, today". */
+    /** One sentence for a screen reader: "Maya wrote back to your Christmas card, today" (or thank-you card, Wave 5). */
     private fun replyLabel(
         from: String,
         whenWords: String?,
+        cardName: String,
     ): String {
         val first = from.trim().substringBefore(' ').ifEmpty { "Someone" }
-        return listOfNotNull("$first wrote back to your Christmas card", whenWords).joinToString(", ")
+        return listOfNotNull("$first wrote back to your $cardName", whenWords).joinToString(", ")
     }
 
     /** A Christmas card's stamp goes with its picture, so the one its sender looked over is the one that comes. */

@@ -93,6 +93,12 @@ fun HolidayCardsResponse.forSending(): HolidayCardsResponse {
 /** A thank-you design while thank-you cards are open (Wave 5): no travel switch, its own strip and envelope. */
 fun HolidayCardsResponse.isThankYouDesign(id: String?): Boolean = thankYouNow?.designs?.any { it.id == id } == true
 
+/** What a thank-you design prints under its picture while thank-you cards are open ("THANK YOU, 2026"); else null. */
+fun HolidayCardsResponse.thankYouStrip(id: String?): String? = thankYouNow?.takeIf { isThankYouDesign(id) }?.strip
+
+/** What a thank-you design is called while thank-you cards are open ("thank-you card"); else null. */
+fun HolidayCardsResponse.thankYouName(id: String?): String? = thankYouNow?.takeIf { isThankYouDesign(id) }?.name
+
 /**
  * `thank_you` on `GET /api/mailbox/cards`: [only] once Christmas cards are closed (the entry reads [entry] and Pick a
  * card shows these collections alone), what to call one, the strip a card sent now prints, its envelope, and the
@@ -819,8 +825,6 @@ data class SentCardResponse(
 data class SentCard(
     val id: String,
     val kind: String? = null,
-    /** A thank-you card's name ("thank-you card"; cards-next Wave 5); null for a Christmas card. */
-    val name: String? = null,
     val subject: String? = null,
     @Json(name = "sent_at") val sentAt: String? = null,
     /** Their name when it was sent; by email the masked address, or the name of whoever claimed it. */
@@ -860,7 +864,10 @@ data class SentCard(
     @Json(name = "card_reply") val cardReply: CardReplyFace? = null,
     /** A card that travels (the server's switch `card_travel`): its journey, towns, miles and the town it's in now. */
     val travel: SentCardTravel? = null,
-)
+) {
+    /** A thank-you card's name ("thank-you card"; cards-next Wave 5), from its [card]; null for a Christmas card. */
+    val name: String? get() = card?.name?.takeIf { card.isThankYou }
+}
 
 /** `POST /api/mailbox/cards/:id/email-again`: the card's email went this time. */
 @JsonClass(generateAdapter = true)
@@ -900,7 +907,17 @@ data class SentCardFace(
     val voice: CardVoice? = null,
     /** A photo card's front (cards-next 4.2): its own photo drawn in this frame. */
     val front: app.pantopus.android.data.api.models.mailbox.v2.MailCardFront? = null,
-)
+    /**
+     * A thank-you card (cards-next Wave 5): `kind: thank_you`, what to call it, what's printed under its picture (the
+     * Sent page only) and its envelope (`cream`). A Christmas card has none of these.
+     */
+    val kind: String? = null,
+    val name: String? = null,
+    val strip: String? = null,
+    val envelope: String? = null,
+) {
+    val isThankYou: Boolean get() = kind == "thank_you"
+}
 
 /**
  * One step of a sent card's trail: `sealed`, `picked_up`, `delivered`, `opens`, `emailed`, `joined` or `returned`, when

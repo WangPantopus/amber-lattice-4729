@@ -14,10 +14,13 @@ import java.time.ZoneId
 /** Who it's for, under "Send it by link". */
 internal const val GUEST_LINK_LINE = "Text it, or paste it anywhere. They can open it right away, and save it to keep it."
 
-/** The email form, under the address. */
-internal const val GUEST_EMAIL_LINE =
-    "They get an email saying you sent them a Christmas card. They can open and read it right away — no account needed — " +
+/** The email form, under the address; [cardName] is a thank-you card's name (cards-next Wave 5). */
+internal fun guestEmailLine(cardName: String = CHRISTMAS_CARD): String =
+    "They get an email saying you sent them a $cardName. They can open and read it right away — no account needed — " +
         "and join free anytime to keep it or write back. The email never shows your note."
+
+/** What a card is called unless the server names it (a thank-you card's `name`, cards-next Wave 5). */
+internal const val CHRISTMAS_CARD = "Christmas card"
 
 private const val OPENS_IN_BROWSER = "They can open and read it right in their browser."
 

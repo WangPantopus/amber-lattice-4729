@@ -742,7 +742,7 @@ private suspend fun runAction(
         when (action) {
             ShareAction.Instagram -> sendTo(context, uri, INSTAGRAM, "Share this card")
             ShareAction.Facebook -> sendTo(context, uri, FACEBOOK, "Share this card")
-            ShareAction.Email -> composeEmail(context, uri, mine, link)
+            ShareAction.Email -> composeEmail(context, uri, mine, link, card.name ?: "Christmas card")
             else -> sendTo(context, uri, null, "Share this card")
         }
         ""
@@ -816,11 +816,13 @@ private fun composeEmail(
     uri: Uri,
     mine: Boolean,
     link: String,
+    /** What the card is called: a thank-you card's name (cards-next Wave 5). */
+    kind: String,
 ) {
     val send =
         picturesIntent(uri).apply {
-            putExtra(Intent.EXTRA_SUBJECT, if (mine) "A Christmas card I sent" else "Look what came in the mail")
-            val opening = if (mine) "I sent this Christmas card on Pantopus." else "I got this Christmas card on Pantopus."
+            putExtra(Intent.EXTRA_SUBJECT, if (mine) "A $kind I sent" else "Look what came in the mail")
+            val opening = if (mine) "I sent this $kind on Pantopus." else "I got this $kind on Pantopus."
             putExtra(Intent.EXTRA_TEXT, "$opening You can send one too: $link")
         }
     // Each mail app by name: a chooser with a mailto selector finds no apps at all on recent Android.
