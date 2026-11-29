@@ -15,7 +15,18 @@ const MAX_H = 860;
 /** A fling down on the top bar this fast (px per ms) closes the window. */
 const FLING = 0.9;
 
-export default function PostWindow({ label, onClose, children }: { label: string; onClose(): void; children: ReactNode }) {
+export default function PostWindow({
+  label,
+  onClose,
+  kind = 'moment',
+  children,
+}: {
+  label: string;
+  onClose(): void;
+  /** A Moment: today's docked viewer, its picture 9:16 as tall as fits. A post: 520 px wide, as tall as its content. */
+  kind?: 'moment' | 'post';
+  children: ReactNode;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const at = useRef<{ x: number; y: number } | null>(null);
@@ -49,6 +60,11 @@ export default function PostWindow({ label, onClose, children }: { label: string
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const size = () => {
       const H = board.clientHeight;
+      if (kind === 'post') {
+        el.style.width = `${Math.min(520, board.clientWidth - 2 * MARGIN)}px`;
+        el.style.maxHeight = `${H - 4 * MARGIN}px`;
+        return;
+      }
       const h = Math.min(MAX_H, H - 2 * MARGIN);
       el.style.height = `${h}px`;
       el.style.width = `${Math.round(((h - BAR) * 9) / 16)}px`;
@@ -68,8 +84,8 @@ export default function PostWindow({ label, onClose, children }: { label: string
       else if (left >= MARGIN) x = left;
     }
     draw(keepOn(x, y));
-    // Today's viewer takes its arrow keys inside its dock: the focus goes there.
-    el.querySelector<HTMLElement>('.mo-viewer-dock')?.focus({ preventScroll: true });
+    // Today's viewer takes its arrow keys inside its dock: the focus goes there (a post's: its own body).
+    el.querySelector<HTMLElement>('.mo-viewer-dock, .rp-postwin-body')?.focus({ preventScroll: true });
     board.dataset.postwin = '';
     const watch = new ResizeObserver(() => {
       size();
@@ -82,7 +98,7 @@ export default function PostWindow({ label, onClose, children }: { label: string
       const back = opener.current;
       if (back?.isConnected) back.focus({ preventScroll: true });
     };
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- a window keeps its kind while open
 
   // A click on the map outside it closes it (a drag of the map does not).
   useEffect(() => {
@@ -134,13 +150,19 @@ export default function PostWindow({ label, onClose, children }: { label: string
   };
 
   return (
-    <div ref={box} className="mo-board rp-postwin" role="dialog" aria-label={label}>
+    <div ref={box} className={kind === 'post' ? 'rp-postwin' : 'mo-board rp-postwin'} data-kind={kind} role="dialog" aria-label={label}>
       <div className="rp-postwin-bar" onPointerDown={onBarDown} title="Drag to move · fling down to close">
         <span aria-hidden />
       </div>
-      <aside className="mo-viewer-dock rp-postwin-dock" aria-label={label} tabIndex={-1}>
-        {children}
-      </aside>
+      {kind === 'post' ? (
+        <div className="rp-postwin-body" tabIndex={-1}>
+          {children}
+        </div>
+      ) : (
+        <aside className="mo-viewer-dock rp-postwin-dock" aria-label={label} tabIndex={-1}>
+          {children}
+        </aside>
+      )}
     </div>
   );
 }

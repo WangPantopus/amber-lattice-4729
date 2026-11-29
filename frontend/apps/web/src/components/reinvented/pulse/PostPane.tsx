@@ -1,0 +1,120 @@
+'use client';
+
+// A post opened on the map in its own window (PHASE-6 O, the web from 1,024 px), where a narrower screen opens the post's own
+// page: today's post card (through the list's own PostRow, so its reactions, Repost, Send and More are the list's) and today's
+// comment thread under it, read and written as the post's page does (today's usePostDetail and the same three calls). Today's
+// files are used unedited; the post's own page stays for a link opened directly, and its "open" goes there.
+
+import { useRef, useState, type ComponentProps } from 'react';
+import { useRouter } from 'next/navigation';
+import * as api from '@pantopus/api';
+import type { Post } from '@pantopus/api';
+import { CommentThread } from '@/components/feed';
+import { usePostDetail } from '@/hooks/usePostDetail';
+import PostRow from './PostRow';
+import { itemPoint } from './PulseMap';
+import type { Point } from './listApi';
+
+type CardProps = ComponentProps<typeof PostRow>['card'];
+
+export default function PostPane({
+  id,
+  listed,
+  card,
+  account,
+  onPlace,
+  showToast,
+}: {
+  id: string;
+  /** The post as the list holds it (its card's answers patch the list); the post's own read fills in the rest. */
+  listed: Post | null;
+  card: CardProps;
+  account: string | null;
+  onPlace(p: Point): void;
+  showToast(message: string): void;
+}) {
+  const router = useRouter();
+  const { post: read, comments, setPost, setComments, postQuery, commentsQuery, unavailable, commentsFailed } = usePostDetail(id, { seed: listed });
+  const post = listed ?? read;
+  const [posting, setPosting] = useState(false);
+  const thread = useRef<HTMLDivElement>(null);
+
+  if (!post) return <p className="rp-postpane-note">{unavailable ? 'This post isn’t available.' : 'Opening the post…'}</p>;
+
+  const add = async ({ text, parentId, files = [], clientRequestId, postAs }: { text: string; parentId?: string; files?: File[]; clientRequestId: string; postAs?: 'pen_name' }) => {
+    setPosting(true);
+    try {
+      const res = await api.posts.addComment(id, { comment: text, parentCommentId: parentId, clientRequestId, ...(postAs ? { postAs } : {}) });
+      let next = res.comment;
+      let uploadFailed = false;
+      if (files.length > 0) {
+        try {
+          const up = await api.upload.uploadCommentMedia(next.id, files);
+          next = { ...next, attachments: up.attachments || [] };
+        } catch {
+          uploadFailed = true;
+        }
+      }
+      const already = comments.some((c) => c.id === next.id);
+      setComments((prev) => (prev.some((c) => c.id === next.id) ? prev.map((c) => (c.id === next.id ? next : c)) : [...prev, next]));
+      if (!already) setPost((p: Post | null) => (p ? { ...p, comment_count: (p.comment_count || 0) + 1 } : p));
+      void postQuery.refetch();
+      showToast(uploadFailed ? 'Comment posted; images not confirmed. Send to retry or Clear to discard draft.' : 'Comment posted');
+      return !uploadFailed;
+    } catch (err) {
+      showToast(err instanceof Error && err.message ? err.message : 'Failed to add comment');
+      return false;
+    } finally {
+      setPosting(false);
+    }
+  };
+  const remove = async (commentId: string, deletedIds: ReadonlySet<string>) => {
+    try {
+      await api.posts.deleteComment(id, commentId);
+      setComments((prev) => prev.filter((c) => !deletedIds.has(c.id)));
+      setPost((p: Post | null) => (p ? { ...p, comment_count: Math.max(0, (p.comment_count || deletedIds.size) - deletedIds.size) } : p));
+      void postQuery.refetch();
+      void commentsQuery.refetch();
+      showToast('Comment deleted');
+    } catch {
+      showToast('Failed to delete comment');
+    }
+  };
+  const like = async (commentId: string) => {
+    try {
+      const c = comments.find((x) => x.id === commentId);
+      const res = await api.posts.toggleCommentLike(id, commentId, !(c?.userHasLiked ?? false));
+      setComments((prev) => prev.map((x) => (x.id === commentId ? { ...x, userHasLiked: res.liked, like_count: res.likeCount } : x)));
+    } catch {
+      showToast('Couldn’t update your like. Please try again.');
+    }
+  };
+
+  return (
+    <div className="rp-postpane">
+      <PostRow
+        post={post}
+        point={itemPoint({ type: 'post', id: post.id, band: null, post })}
+        onPlace={onPlace}
+        card={{
+          ...card,
+          // In the window the thread is right here; "open" goes to the post's own page.
+          onComment: () => thread.current?.querySelector<HTMLElement>('textarea, [contenteditable="true"]')?.focus(),
+          onOpenDetail: () => router.push(`/app/feed/post/${encodeURIComponent(post.id)}`),
+        }}
+      />
+      <div ref={thread} className="rp-postpane-thread">
+        <CommentThread
+          comments={comments}
+          onAddComment={add}
+          onDeleteComment={remove}
+          onLikeComment={like}
+          currentUserId={account ?? undefined}
+          isPosting={posting}
+          post={post}
+          emptyText={commentsFailed || commentsQuery.isPending ? null : undefined}
+        />
+      </div>
+    </div>
+  );
+}

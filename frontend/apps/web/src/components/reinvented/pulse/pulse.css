@@ -2366,3 +2366,39 @@
 .rp-board[data-postwin] .rp-map-layer {
   filter: brightness(0.9);
 }
+/* PHASE-6 O, a post: today's card and today's comment thread in a 520 px window, as tall as its content, its own scroll. */
+.rp-board .rp-postwin[data-kind='post'] {
+  position: absolute;
+  z-index: 950;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--rp-glass-line);
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  box-shadow: 0 18px 50px #0e29355c;
+}
+.rp-postwin[data-kind='post'] .rp-postwin-bar > span {
+  background: var(--rp-glass-line);
+}
+.rp-postwin-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.rp-postwin-body:focus {
+  outline: none;
+}
+.rp-postpane {
+  display: grid;
+  gap: 8px;
+  padding: 0 12px 16px;
+}
+.rp-postpane-note {
+  margin: 0;
+  padding: 24px 16px;
+  color: var(--rp-muted);
+  font-size: 14px;
+}

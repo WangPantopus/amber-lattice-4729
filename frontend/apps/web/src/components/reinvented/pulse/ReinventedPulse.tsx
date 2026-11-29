@@ -35,6 +35,7 @@ import AtlasView, { AtlasItem, dropFromAtlas } from './AtlasView';
 import AliveStrip from './AliveStrip';
 import KeptCard from './KeptCard';
 import PostWindow from './PostWindow';
+import PostPane from './PostPane';
 import { endedPiece, knownEnded, nextShown, pieceNow, readPieces } from '../pinboard/pieceState';
 import { useLinkedMoment, useLinkedSky } from './momentLinks';
 import { useHandBackToMoments } from '../handBack';
@@ -553,13 +554,24 @@ export default function ReinventedPulse() {
     },
     [view, reach, rest, circle, miles],
   );
+  // From 1,024 px a post opens in a window on the map (PHASE-6 O); narrower, its own page as before.
+  const [postWin, setPostWin] = useState<string | null>(null);
   const openPost = useCallback(
     (id: string) => {
+      if (floating) {
+        setViewing(null);
+        setPostWin(id);
+        return;
+      }
       saveBack(`post:${id}`);
       router.push(`/app/feed/post/${encodeURIComponent(id)}`);
     },
-    [router, saveBack],
+    [router, saveBack, floating],
   );
+  // One window at a time: a Moment opened closes a post's window.
+  useEffect(() => {
+    if (viewing) setPostWin(null);
+  }, [viewing]);
   const openPlan = useCallback(
     (id: string) => {
       saveBack();
@@ -1628,6 +1640,11 @@ export default function ReinventedPulse() {
             setToast('Deleted for good.');
           }}
         />
+      )}
+      {postWin && floating && (
+        <PostWindow kind="post" label="Post" onClose={() => setPostWin(null)}>
+          <PostPane key={postWin} id={postWin} listed={postOf(postWin) ?? null} card={card} account={account} onPlace={flyTo} showToast={setToast} />
+        </PostWindow>
       )}
       {viewing && account && (
         <DeckNav.Provider value={selectStep}>
