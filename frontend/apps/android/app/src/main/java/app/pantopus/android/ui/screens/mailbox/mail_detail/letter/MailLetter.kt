@@ -72,6 +72,8 @@ data class MailLetterCard(
     val daysUntilOpen: Int? = null,
     /** The whole verse printed on a Christmas with Jesus Christ picture: "Read the verse" on the table. */
     val verse: String? = null,
+    /** A museum painting's artist, date and museum: "The picture" in the card's info, once it isn't sealed. */
+    val credit: String? = null,
     /** Signed beside FROM (plan 8.2): the server keeps it until Christmas morning while it's sealed, like the note. */
     val signature: CardSignature? = null,
     /** The card's own photo (memories plan step 4): null while it's sealed and for a card without one. */
@@ -216,6 +218,7 @@ data class MailLetter(
                 table = card.table,
                 daysUntilOpen = HolidayCardTimes.daysUntil(card.sealedUntil, zone, now).takeIf { card.sealed },
                 verse = card.verse?.takeIf { !card.sealed && it.isNotBlank() },
+                credit = card.credit?.trim()?.takeIf { !card.sealed && it.isNotEmpty() },
                 signature = card.signature?.takeIf { !card.sealed && it.drawable },
                 // Its own photo, read through this piece's route (memories plan); covered as the server says.
                 photo = card.photo?.takeIf { !card.sealed }?.let { CardPrintPhoto.received(detail.id, it) },

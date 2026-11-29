@@ -154,7 +154,11 @@ private fun RackContent(
         val verseHeight = { design: HolidayCardDesign ->
             design.verse?.takeIf { it.isNotBlank() }?.let { measure(it, rackVerseStyle) + 10.dp } ?: 0.dp
         }
-        val captionHeight = { design: HolidayCardDesign -> measure(design.caption.ifBlank { " " }, rackCaptionStyle) }
+        // A museum painting's credit, one quiet line under the caption, is measured with it.
+        val captionHeight = { design: HolidayCardDesign ->
+            measure(design.caption.ifBlank { " " }, rackCaptionStyle) +
+                (design.creditLine?.let { measure(it, rackCreditStyle) + 10.dp } ?: 0.dp)
+        }
         val textReserve = designs.maxOf { verseHeight(it) + captionHeight(it) }
         // Only the references ("John 3:16 (KJV)"), for a verse collection on a short screen.
         val referenceReserve = designs.maxOf { captionHeight(it) }
@@ -410,9 +414,22 @@ private fun RackWords(
                         .fillMaxWidth()
                         .clearAndSetSemantics {
                             liveRegion = LiveRegionMode.Polite
-                            contentDescription = "${sentence(design.caption)} ${page + 1} of ${designs.size}."
+                            contentDescription =
+                                listOfNotNull(
+                                    sentence(design.caption),
+                                    design.creditLine?.let { sentence(it.replace(" · ", ", ")) },
+                                    "${page + 1} of ${designs.size}.",
+                                ).joinToString(" ")
                         }.testTag("cardRackCaption"),
             )
+            // A museum painting's artist, date and museum, quietly, never on the card itself (heard with the caption).
+            design.creditLine?.let { credit ->
+                Text(
+                    credit,
+                    style = rackCreditStyle,
+                    modifier = Modifier.widthIn(max = 560.dp).clearAndSetSemantics {}.testTag("cardRackCredit"),
+                )
+            }
         }
     }
 }
@@ -456,6 +473,10 @@ private fun RackActions(
     }
 }
 
+/** A museum painting's credit line, when its picture has one. */
+private val HolidayCardDesign.creditLine: String?
+    get() = credit?.trim()?.takeIf { it.isNotEmpty() }
+
 /** Words read as a sentence: they keep their own last mark ("One more run?"), or get a full stop. */
 private fun sentence(words: String): String = words.trim().let { if (it.isEmpty() || it.last() in ".?!…") it else "$it." }
 
@@ -480,6 +501,16 @@ private val rackVerseStyle =
         color = PantopusColors.tableCream,
         textAlign = TextAlign.Center,
         shadow = rackShadow,
+    )
+
+/** A museum painting's credit under its caption: a quiet serif line, as the web and iPhone set it. */
+private val rackCreditStyle =
+    TextStyle(
+        fontFamily = FontFamily.Serif,
+        fontSize = 13.sp,
+        lineHeight = 1.35.em,
+        color = PantopusColors.tableCreamSoft,
+        textAlign = TextAlign.Center,
     )
 
 /** A card's caption written in the pen under it. */
