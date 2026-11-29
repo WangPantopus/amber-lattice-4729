@@ -88,14 +88,20 @@ fun MomentDepthWindow(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val wanted = on && moment.kind == "photo" && moment.beforeAfter == null && !stillByChoice(context)
-    var slow by remember(moment.id) { mutableStateOf(false) }
-    if (!wanted || slow) {
+    // Decided once per photo: from here on the picture keeps this one call site, so nothing under it is ever rebuilt.
+    val wanted =
+        remember(moment.id, on) {
+            on && moment.kind == "photo" && moment.beforeAfter == null && !stillByChoice(context)
+        }
+    if (!wanted) {
         content()
         return
     }
-    val tilt = rememberTilt(context, moment.id)
-    rememberFrameMeter(moment.id) { slow = true }
+    // Going flat (slow frames) only stills the layers and stops the reading; the stage, a motion clip and an open poll,
+    // dot or fog keep their state (STUDIO-AND-20, #5335).
+    var flat by remember(moment.id) { mutableStateOf(false) }
+    val tilt = rememberTilt(context, moment.id, active = !flat)
+    rememberFrameMeter(moment.id, active = !flat) { flat = true }
     val depth = remember(tilt) { MomentDepth(tilt) }
     CompositionLocalProvider(LocalMomentDepth provides depth) {
         Box(
@@ -104,12 +110,14 @@ fun MomentDepthWindow(
                     .fillMaxSize()
                     .then(if (clip) Modifier.clipToBounds() else Modifier)
                     .graphicsLayer {
+                        // Flat: the identity (the tilt is read as zero there too, so the notes sit on the photo).
                         val t = tilt.value
                         val reach = MomentDepthPlane.Photo.atFull.toPx()
+                        val scale = if (flat) 1f else PHOTO_SCALE
                         translationX = t.x * reach
                         translationY = t.y * reach
-                        scaleX = PHOTO_SCALE
-                        scaleY = PHOTO_SCALE
+                        scaleX = scale
+                        scaleY = scale
                     }.testTag("moments.viewer.depth"),
         ) {
             content()
@@ -142,10 +150,16 @@ private fun stillByChoice(context: Context): Boolean {
 private fun rememberTilt(
     context: Context,
     key: String,
+    active: Boolean,
 ): State<Offset> {
     val tilt = remember(key) { mutableStateOf(Offset.Zero) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(key, lifecycle) {
+    DisposableEffect(key, lifecycle, active) {
+        if (!active) {
+            // Flat: nothing is read, and the planes sit where the photo is.
+            tilt.value = Offset.Zero
+            return@DisposableEffect onDispose {}
+        }
         val sensors = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         val sensor = sensors?.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         val reader = if (sensors != null && sensor != null) sensors to sensor else null
@@ -202,11 +216,13 @@ private fun rememberTilt(
 @Composable
 private fun rememberFrameMeter(
     key: String,
+    active: Boolean,
     onSlow: () -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(key, lifecycle) {
+    DisposableEffect(key, lifecycle, active) {
+        if (!active) return@DisposableEffect onDispose {}
         @Suppress("DEPRECATION")
         val rate = (context.getSystemService(Context.WINDOW_SERVICE) as? android.view.WindowManager)?.defaultDisplay?.refreshRate ?: 60f
         val frameNs = (1_000_000_000L / rate.coerceAtLeast(1f)).toLong()
@@ -224,15 +240,7 @@ private fun rememberFrameMeter(
                     if (windowStart == 0L) windowStart = now
                     last = now
                     if (now - windowStart >= REPORT_NS && gaps.isNotEmpty()) {
-                        val mean = gaps.average()
-                        val late = gaps.count { it > frameNs * 3 / 2 }.toFloat() / gaps.size
-                        val sorted = gaps.sorted()
-                        val slowest = sorted[(sorted.size * 95 / 100).coerceAtMost(sorted.size - 1)]
-                        Log.i(
-                            TAG,
-                            "frames=${gaps.size} mean=${"%.1f".format(mean / 1e6)}ms p95=${"%.1f".format(slowest / 1e6)}ms " +
-                                "late=${(late * 100).toInt()}% frame=${"%.1f".format(frameNs / 1e6)}ms report=${reports + 1}",
-                        )
+                        val (mean, late) = frameReport(gaps, frameNs, reports + 1)
                         reports += 1
                         val slow = reports > 1 && (mean > frameNs * SLOW_MEAN || late > SLOW_LATE)
                         if (slow && MomentStandIn.active) {
@@ -279,6 +287,24 @@ private fun rememberFrameMeter(
             choreographer.removeFrameCallback(callback)
         }
     }
+}
+
+/** Logs one report of [gaps] (ns between frames) against a [frameNs] frame; answers the mean gap and the late share. */
+private fun frameReport(
+    gaps: List<Long>,
+    frameNs: Long,
+    number: Int,
+): Pair<Double, Float> {
+    val mean = gaps.average()
+    val late = gaps.count { it > frameNs * 3 / 2 }.toFloat() / gaps.size
+    val sorted = gaps.sorted()
+    val slowest = sorted[(sorted.size * 95 / 100).coerceAtMost(sorted.size - 1)]
+    Log.i(
+        TAG,
+        "frames=${gaps.size} mean=${"%.1f".format(mean / 1e6)}ms p95=${"%.1f".format(slowest / 1e6)}ms " +
+            "late=${(late * 100).toInt()}% frame=${"%.1f".format(frameNs / 1e6)}ms report=$number",
+    )
+    return mean to late
 }
 
 private const val TAG = "depthWindows"
