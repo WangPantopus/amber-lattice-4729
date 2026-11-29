@@ -65,6 +65,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -75,6 +77,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -413,6 +416,7 @@ private fun StudioPlacedStamp(
     // The whole stage's reach (PHASE-6 F): a stamp may go anywhere on the canvas, not held to the part every phone shows.
     val reachNow by rememberUpdatedState(LocalStudioReach.current)
     val isPicked by rememberUpdatedState(picked)
+    val targets = remember { StampTapTargets() }
     var measured by remember { mutableStateOf(IntSize.Zero) }
     val remove = {
         onStamps(stamps.filterNot { it.kind == latest.kind })
@@ -429,13 +433,15 @@ private fun StudioPlacedStamp(
                     if (!enabled) {
                         Modifier
                     } else {
-                        Modifier.stampGestures(placement.kind, onTap = { onPick(if (isPicked) null else latest.kind) }) { pan, zoom, turn ->
-                            val now = latest
-                            val moved =
-                                reachNow?.let { now.movedFree(pan.x, pan.y, zoom, turn, measured, onFrame, it) }
-                                    ?: now.moved(pan.x, pan.y, zoom, turn, measured, onFrame, inside)
-                            onStamps(stamps.map { if (it.kind == now.kind) moved else it })
-                            onPick(now.kind)
+                        Modifier.pointerInput(placement.kind) {
+                            detectTransformGestures { _, pan, zoom, turn ->
+                                val now = latest
+                                val moved =
+                                    reachNow?.let { now.movedFree(pan.x, pan.y, zoom, turn, measured, onFrame, it) }
+                                        ?: now.moved(pan.x, pan.y, zoom, turn, measured, onFrame, inside)
+                                onStamps(stamps.map { if (it.kind == now.kind) moved else it })
+                                onPick(now.kind)
+                            }
                         }
                     },
                 ).graphicsLayer { rotationZ = placement.rotation.toFloat() }
@@ -471,10 +477,17 @@ private fun StudioPlacedStamp(
                 // Picking a stamp must not move its drawing. Only the stamp sets this box's size.
                 if (picked) {
                     Box(Modifier.matchParentSize().wrapContentSize(Alignment.TopEnd, unbounded = true)) {
-                        StampRemoveButton(onClick = remove, touch = touch)
+                        StampRemoveButton(remove = remove, touch = touch, targets = targets)
                     }
                 }
             }
+        }
+        if (enabled) {
+            Box(
+                Modifier.matchParentSize().stampTaps(targets, placement.kind) { point ->
+                    if (isPicked && targets.isRemove(point)) remove() else onPick(if (isPicked) null else latest.kind)
+                },
+            )
         }
     }
 }
@@ -485,16 +498,25 @@ private fun StudioPlacedStamp(
  */
 @Composable
 private fun StampRemoveButton(
-    onClick: () -> Unit,
+    remove: () -> Unit,
     touch: Dp,
+    targets: StampTapTargets,
 ) {
     Box(
         modifier =
             Modifier
                 .size(max(touch, 24.dp))
-                .clickable(role = Role.Button, onClick = onClick)
+                .onGloballyPositioned { targets.remove = it }
+                .clickable(role = Role.Button, onClick = remove)
                 .testTag("moments.studio.stamp.remove")
-                .clearAndSetSemantics { contentDescription = "Take it off" },
+                .clearAndSetSemantics {
+                    contentDescription = "Take it off"
+                    role = Role.Button
+                    onClick {
+                        remove()
+                        true
+                    }
+                },
         contentAlignment = Alignment.TopEnd,
     ) {
         Box(
@@ -511,14 +533,27 @@ private fun StampRemoveButton(
     }
 }
 
-/** Drag, pinch and turn a stamp (one gesture), and tap it to pick it or let it go. */
-private fun Modifier.stampGestures(
-    key: String,
-    onTap: () -> Unit,
-    onChange: (pan: Offset, zoom: Float, turn: Float) -> Unit,
+/** Both fingers stay on the stamp when a pinch starts over its removal control. */
+private fun Modifier.stampTaps(
+    targets: StampTapTargets,
+    kind: String,
+    tap: (Offset) -> Unit,
 ): Modifier =
-    pointerInput(key) { detectTransformGestures { _, pan, zoom, turn -> onChange(pan, zoom, turn) } }
-        .pointerInput(key) { detectTapGestures { onTap() } }
+    onGloballyPositioned { targets.stamp = it }
+        .pointerInput(kind) { studioSingleTap(tap) }
+
+/** Locates the drawn removal control in the stamp's tap layer, including after a rotation. */
+private class StampTapTargets {
+    var stamp: LayoutCoordinates? = null
+    var remove: LayoutCoordinates? = null
+
+    fun isRemove(point: Offset): Boolean {
+        val source = stamp?.takeIf { it.isAttached } ?: return false
+        val target = remove?.takeIf { it.isAttached } ?: return false
+        val local = target.localPositionOf(source, point)
+        return Rect(0f, 0f, target.size.width.toFloat(), target.size.height.toFloat()).contains(local)
+    }
+}
 
 /** A picked stamp's dashed frame. */
 private fun Modifier.pickedFrame(): Modifier =

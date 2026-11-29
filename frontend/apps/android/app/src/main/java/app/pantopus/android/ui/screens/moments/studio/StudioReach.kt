@@ -7,8 +7,10 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import kotlin.math.min
@@ -114,3 +116,19 @@ internal fun Modifier.studioItemDrag(): Modifier =
             }
         }
     }
+
+/** A tap uses one unconsumed finger that stays within touch slop until it lifts. */
+internal suspend fun PointerInputScope.studioSingleTap(onTap: (Offset) -> Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        var tap = true
+        do {
+            val changes = awaitPointerEvent(PointerEventPass.Final).changes
+            val finger = changes.singleOrNull()
+            if (finger == null || finger.isConsumed || (finger.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                tap = false
+            }
+        } while (changes.any { it.pressed })
+        if (tap) onTap(down.position)
+    }
+}

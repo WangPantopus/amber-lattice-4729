@@ -4,8 +4,6 @@ package app.pantopus.android.ui.screens.moments.studio
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,8 +19,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -135,7 +131,7 @@ internal fun StudioSwatchBoxLayer(
                         }
                     }.pointerInput(swatch.id, enabled) {
                         if (!enabled) return@pointerInput
-                        swatchTaps { onOpen(swatch.id) }
+                        studioSingleTap { onOpen(swatch.id) }
                     }.semantics {
                         contentDescription = "Swatch slider's part of the photo. Opens it. Drag to move it."
                         if (enabled) {
@@ -146,22 +142,6 @@ internal fun StudioSwatchBoxLayer(
                         }
                     },
         ) { SwatchBoxDrawing(swatch, width, height, shape) }
-    }
-}
-
-/** The colour form opens only after one finger taps. A pinch ending inside a small box must leave the form closed. */
-private suspend fun PointerInputScope.swatchTaps(open: () -> Unit) {
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false)
-        var tap = true
-        do {
-            val changes = awaitPointerEvent(PointerEventPass.Final).changes
-            val finger = changes.singleOrNull()
-            if (finger == null || finger.isConsumed || (finger.position - down.position).getDistance() > viewConfiguration.touchSlop) {
-                tap = false
-            }
-        } while (changes.any { it.pressed })
-        if (tap) open()
     }
 }
 
