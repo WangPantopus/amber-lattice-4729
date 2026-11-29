@@ -20,7 +20,9 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -48,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.moments.MomentDto
 import app.pantopus.android.data.api.models.reinvented.ReinventedKeptDto
 import app.pantopus.android.ui.components.EmptyState
+import app.pantopus.android.ui.screens.feed.reinvented.after.keepsSheetStill
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.Radii
@@ -179,8 +182,16 @@ internal fun ReinventedAtlasItem(
         containerColor = PantopusColors.appBg,
         modifier = Modifier.testTag("reinventedPulse.atlasItem"),
     ) {
+        // PHASE-6 G: the sheet moves only by its handle; what is inside scrolls (a short screen, a long caption).
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s5).padding(bottom = Spacing.s5).navigationBarsPadding(),
+            modifier =
+                Modifier
+                    .keepsSheetStill()
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = Spacing.s5)
+                    .padding(bottom = Spacing.s5)
+                    .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
             MomentPicture(moment, Modifier.fillMaxWidth().height(320.dp).clip(RoundedCornerShape(Radii.lg)))

@@ -518,6 +518,8 @@ private fun ReinventedPulseLayout(
     list: @Composable (Modifier, Boolean) -> Unit,
 ) {
     val pulseMap by mapModel.state.collectAsStateWithLifecycle()
+    // The phone and wide layouts host the same list under different map controls.
+    var guessSpotsOpen by rememberSaveable { mutableStateOf(false) }
     // In My Atlas the map's pins are the person's own kept Moments.
     val mapState = if (atlas.on) pulseMap.copy(items = atlas.pins, deck = atlas.pins, atlas = true) else pulseMap
     val flight by mapModel.flight.collectAsStateWithLifecycle()
@@ -589,11 +591,14 @@ private fun ReinventedPulseLayout(
                         onOpen = open,
                     )
                 },
-                mapExtras = { chip -> if (!atlas.on) ReinventedGuessSpotsChip(mapState, chip) },
+                mapExtras = { chip ->
+                    if (!atlas.on) ReinventedGuessSpotsChip(mapState, onOpen = { guessSpotsOpen = true }, modifier = chip)
+                },
                 add = { modifier -> AddButton(onAdd, modifier) },
                 onAdd = onAdd,
                 list = list,
             )
+        if (guessSpotsOpen) ReinventedGuessSpotsSheet(mapState.guessSpots, onDismiss = { guessSpotsOpen = false })
         ReinventedFiltersHost(tools, mapState.time, mapModel)
         val followState by followModel.state.collectAsStateWithLifecycle()
         val noPlace by filtersModel.noPlace.collectAsStateWithLifecycle()
