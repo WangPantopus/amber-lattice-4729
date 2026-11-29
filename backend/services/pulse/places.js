@@ -21,8 +21,10 @@ function fail(status, code, message) {
 const round = (v) => Math.round(v * 100) / 100;
 
 function cleanPlace(place) {
-  const latitude = Number(place?.latitude);
-  const longitude = Number(place?.longitude);
+  // A place sent without its point is no place: Number(null) and Number('') are 0, a spot in the sea.
+  const sent = (value) => (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '') ? Number(value) : NaN);
+  const latitude = sent(place?.latitude);
+  const longitude = sent(place?.longitude);
   const label = typeof place?.label === 'string' ? place.label.trim().replace(/\s+/g, ' ') : '';
   if (!label || !Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null;
   return { id: typeof place.id === 'string' ? place.id : null, label: label.slice(0, 60), latitude: round(latitude), longitude: round(longitude) };

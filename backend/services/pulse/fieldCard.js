@@ -24,6 +24,7 @@ const TIMEOUT_MS = 25 * 1000;
 // The outline is widened by this share of its size on each side, so the model sees the thing and a little around it.
 const MARGIN = 0.15;
 const MAX_EDGE = 1024;
+const MAX_PHOTO_PIXELS = 100 * 1000 * 1000;
 const CAUTION = 'Never eat a wild plant or mushroom on a guess.';
 // Every plant and fungus kind the model may answer, trees and flowers included: foxglove, oleander, monkshood and lily
 // of the valley are 'flower', yew and cherry laurel are 'tree'. A new botanical kind in SCHEMA belongs here too.
@@ -185,7 +186,8 @@ async function photoBytes(target) {
 
 /** The photo cut to the dot's outline (widened by MARGIN), as a JPEG the model reads. */
 async function cutTo(bytes, box) {
-  const image = sharp(bytes).rotate();
+  // A file that claims more pixels than any phone photo isn't decoded (a small file can claim an enormous picture).
+  const image = sharp(bytes, { limitInputPixels: MAX_PHOTO_PIXELS }).rotate();
   const { width, height } = await image.metadata().then(async (meta) => {
     // rotate() swaps the sides for a photo taken on its side.
     const turned = (meta.orientation || 1) >= 5;
@@ -195,12 +197,13 @@ async function cutTo(bytes, box) {
   const y0 = Math.max(0, box.y - box.h * MARGIN);
   const x1 = Math.min(1, box.x + box.w * (1 + MARGIN));
   const y1 = Math.min(1, box.y + box.h * (1 + MARGIN));
-  const left = Math.floor(x0 * width);
-  const top = Math.floor(y0 * height);
+  // Held inside the picture: a box that starts on its last edge still cuts one pixel there, never past it.
+  const left = Math.min(Math.max(0, width - 1), Math.floor(x0 * width));
+  const top = Math.min(Math.max(0, height - 1), Math.floor(y0 * height));
   const cut = {
     left, top, width: Math.max(1, Math.min(width - left, Math.round((x1 - x0) * width))), height: Math.max(1, Math.min(height - top, Math.round((y1 - y0) * height))),
   };
-  return sharp(await image.toBuffer()).extract(cut)
+  return sharp(await image.toBuffer(), { limitInputPixels: MAX_PHOTO_PIXELS }).extract(cut)
     .resize({ width: MAX_EDGE, height: MAX_EDGE, fit: 'inside', withoutEnlargement: true })
     .jpeg({ quality: 85 }).toBuffer();
 }

@@ -200,7 +200,9 @@ const DOT_SCHEMAS = {
   thing: Joi.object({
     ...dotPlace,
     kind: Joi.string(),
-    box: Joi.object({ x: unit.required(), y: unit.required(), w: unit.greater(0).required(), h: unit.greater(0).required() }).required(),
+    // A box inside the picture, at least a hundredth of it each way: one that starts on the far edge, or is a sliver
+    // that rounds to nothing, has no pixels for a field card to be made from.
+    box: Joi.object({ x: unit.less(1).required(), y: unit.less(1).required(), w: unit.min(0.01).required(), h: unit.min(0.01).required() }).required(),
     label: Joi.string().trim().max(40).allow('', null),
   }),
 };

@@ -17,6 +17,8 @@ const sound = require('./sound');
 
 const KINDS = ['reaction', 'voice', 'cutout'];
 const MAX_CUTOUT_BYTES = 2 * 1024 * 1024;
+// A phone camera's largest photo is 48 megapixels; a cutout claiming more is not decoded.
+const MAX_CUTOUT_PIXELS = 64 * 1000 * 1000;
 // Caps (LEAD-3): so one person cannot cover someone's picture.
 const MAX_PINS = 200;
 const MAX_PINS_EACH = 5;
@@ -44,8 +46,10 @@ function ownDigest(buffer) {
 }
 
 function spotOf(fields) {
-  const x = Number(fields.x);
-  const y = Number(fields.y);
+  // A spot that wasn't sent is no spot: Number('') and Number(null) are 0, which would pin it to the top left corner.
+  const sent = (value) => (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '') ? Number(value) : NaN);
+  const x = sent(fields.x);
+  const y = sent(fields.y);
   if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) throw fail(400, 'PIN_INVALID', 'Send the spot as x and y, 0 to 1 across and down the picture.');
   return { x: Math.round(x * 10000) / 10000, y: Math.round(y * 10000) / 10000 };
 }
@@ -142,14 +146,16 @@ async function create(id, user, fields, file) {
   let png = null;
   if (kind === 'reaction') {
     const signal = typeof fields.signal === 'string' ? fields.signal : null;
-    const emoji = signal ? SIGNAL_EMOJI[signal] : (POST_REACTION_EMOJIS.includes(fields.emoji) ? fields.emoji : null);
+    // One of the five signals by its own name only: "toString" or "constructor" is on every object, and is no signal.
+    const known = signal && Object.hasOwn(SIGNAL_EMOJI, signal);
+    const emoji = signal ? (known ? SIGNAL_EMOJI[signal] : null) : (POST_REACTION_EMOJIS.includes(fields.emoji) ? fields.emoji : null);
     if (!emoji) throw fail(400, 'PIN_INVALID', 'Send one of the emoji or one of the five signals.');
     detail = { emoji, ...(signal ? { signal } : {}) };
     words = emoji;
   } else {
     const bucket = await media.privateBucket(store.meta(row).media?.bucket);
     if (kind === 'voice') {
-      const facts = sound.checkShortVoice(file, fields.duration_ms);
+      const facts = await sound.cleanShortVoice(file, fields.duration_ms);
       const said = typeof fields.text === 'string' ? fields.text.trim().slice(0, 200) : '';
       const key = media.keyFor(media.folderOwner(row), row.id, 'pin-voice', ownDigest(file.buffer), facts.ext);
       await media.put(bucket, key, file.buffer, facts.type);
@@ -161,7 +167,8 @@ async function create(id, user, fields, file) {
       if (file.buffer.length > MAX_CUTOUT_BYTES) throw fail(413, 'MEDIA_TOO_LARGE', 'This cutout is too large to post.');
       // A cutout is a picture: it is read (and re-encoded) so nothing but an image is stored.
       try {
-        png = await sharp(file.buffer).rotate().resize({ width: 1024, height: 1024, fit: 'inside', withoutEnlargement: true }).png().toBuffer();
+        // A small file can still claim an enormous picture (a "pixel bomb"): one beyond a phone camera's largest isn't read.
+        png = await sharp(file.buffer, { limitInputPixels: MAX_CUTOUT_PIXELS }).rotate().resize({ width: 1024, height: 1024, fit: 'inside', withoutEnlargement: true }).png().toBuffer();
       } catch {
         throw fail(400, 'PIN_INVALID', 'This cutout could not be read.');
       }
