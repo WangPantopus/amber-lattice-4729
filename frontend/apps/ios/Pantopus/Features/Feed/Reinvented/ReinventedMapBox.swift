@@ -35,4 +35,22 @@ struct ReinventedMapBox: Equatable {
             east = wrappedEast
         }
     }
+
+    /// Two places within about ten metres of each other: a map already there does not move.
+    static func near(_ one: CLLocationCoordinate2D, _ other: CLLocationCoordinate2D) -> Bool {
+        abs(one.latitude - other.latitude) < 1e-4 && abs(one.longitude - other.longitude) < 1e-4
+    }
+
+    /// Where the map's middle goes so that `coordinate` lands in this box's middle, this box being the part of `region`
+    /// that shows (above the phone's sheet, beside the list window) at the same span: a tapped row's pin is flown into
+    /// the part the list follows (PHASE-6 B), not under the sheet. A box as wide as the world: the coordinate itself.
+    func centre(putting coordinate: CLLocationCoordinate2D, in region: MKCoordinateRegion) -> CLLocationCoordinate2D {
+        guard east - west < 360 else { return coordinate }
+        let latitude = coordinate.latitude + region.center.latitude - (south + north) / 2
+        let longitude = coordinate.longitude + region.center.longitude - (west + east) / 2
+        return CLLocationCoordinate2D(
+            latitude: min(max(latitude, -85), 85),
+            longitude: longitude - 360 * ((longitude + 180) / 360).rounded(.down)
+        )
+    }
 }
