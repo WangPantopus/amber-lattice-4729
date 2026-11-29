@@ -132,11 +132,13 @@ final class ReinventedMapModel {
         }
     }
 
-    /// A row of the list tapped while it follows the map (PHASE-6 B): its pin lights and the map flies to it.
-    func light(_ pin: Item?) {
-        guard let pin else { return }
+    /// A row of the list tapped while it follows the map (PHASE-6 B): its pin lights and the map flies to it (true: one).
+    @discardableResult
+    func light(_ pin: Item?) -> Bool {
+        guard let pin else { return false }
         focused = pin.id
         fly(to: pin.coordinate)
+        return true
     }
 
     func moved(to region: MKCoordinateRegion) {

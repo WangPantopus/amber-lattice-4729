@@ -99,6 +99,10 @@ final class ReinventedPulseModel {
     /// down in the old area never shows an empty stretch past the new one's end.
     private(set) var areasShown = 0
     @ObservationIgnored private var shownArea: String?
+    /// A row tapped while the list follows the map (PHASE-6 B, §8 O): the map flies to its pin, and that area's first page
+    /// shows the row instead of the list's top, so the next row is still under the finger. Good for 3 s, the fly's rest.
+    @ObservationIgnored private var tapped: (row: String, at: Date)?
+    @ObservationIgnored private var keepInView: String?
     let cards: ProfilePostCardsModel
 
     @ObservationIgnored private var items: [ReinventedListItemDTO] = []
@@ -203,10 +207,17 @@ final class ReinventedPulseModel {
         loadingMore = false
     }
 
+    /// A row was tapped and the map flies to its pin (PHASE-6 B): the new area's first page keeps that row in view.
+    func flying(toRow row: String) {
+        tapped = (row, Date())
+    }
+
     /// The map came to rest (or the sheet moved to another rest): the list follows the new area 250 ms later, dropping a
     /// read in flight; the old rows stay, dimmed, until the new ones come. An area seen this visit shows at once.
     func follow(_ next: ReinventedMapBox?) {
         let next = reach == "around" ? next : nil
+        let row = tapped.flatMap { Date().timeIntervalSince($0.at) < 3 ? $0.row : nil }
+        tapped = nil
         // A read pending for another area is dropped either way (panned away and back: the list stays).
         following?.cancel()
         // The same area to ~10 m (the map nudged by a location update, the sheet back at the same rest): the list stays
@@ -216,6 +227,7 @@ final class ReinventedPulseModel {
             try? await Task.sleep(for: .milliseconds(250))
             guard let self, !Task.isCancelled else { return }
             box = next
+            keepInView = row
             if let hit = kept[keepKey] {
                 // An area seen before: its kept rows at once, refreshed quietly behind them (no dimming).
                 reading?.cancel()
@@ -381,7 +393,9 @@ final class ReinventedPulseModel {
         stale = false
         if !appending, Self.area(box) != shownArea {
             shownArea = Self.area(box)
-            areasShown += 1
+            // The tapped row's new area keeps it in view; any other new area goes back to the top.
+            if let row = keepInView, items.contains(where: { row.hasSuffix("-\($0.id)") }) { scrollTarget = row } else { areasShown += 1 }
+            keepInView = nil
         }
         if !appending {
             bands = page.bands
