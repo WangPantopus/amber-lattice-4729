@@ -626,6 +626,7 @@ private fun ReinventedPulseLayout(
     val mapState = if (atlas.on) pulseMap.copy(items = atlas.pins, deck = atlas.pins, atlas = true) else pulseMap
     val flight by mapModel.flight.collectAsStateWithLifecycle()
     val camera = rememberReinventedCamera()
+    ReinventedMapBackFromExplore(state.reach, camera, pulseMap.center)
     // PHASE-6 A1, A2 and PHASE-5 B: the lens, Ask the map and Listen, the filters and the rail.
     val tools =
         rememberPhoneTools(
@@ -833,7 +834,8 @@ private fun BoxScope.ReinventedOverMap(
     Box(Modifier.matchParentSize().then(placed))
     val sheet = rememberReinventedSheet(height, onHeight, header, full, half)
     val settled = sheet.settledValue
-    // The map keeps its middle above the part the sheet covers once it rests (never re-laid while it moves).
+    // The map keeps its middle in the part neither the top line nor the sheet covers once it rests (never re-laid while it
+    // moves), so a pin or a place the map glides to ends in the clear part (decided at 22:55 for the three apps).
     val covered =
         with(density) { full - reinventedSheetTop(settled, header.toPx(), full.toPx(), REINVENTED_SHEET_PEEK.toPx(), half).toDp() }
     // The map as tall as the window under the box's top, whatever today's tab bar does: it is never resized while a list
@@ -842,7 +844,8 @@ private fun BoxScope.ReinventedOverMap(
     Box(Modifier.matchParentSize().then(placedBelow))
     val mapHeight = below?.let { with(density) { it.toDp() } }?.coerceAtLeast(full) ?: full
     Box(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).height(mapHeight)) {
-        parts.map(PaddingValues(bottom = covered + (mapHeight - full)))
+        // The top line's share stops at half of what the sheet leaves (at List the sheet covers the map: never a padding as tall).
+        parts.map(PaddingValues(top = minOf(header, (full - covered) / 2), bottom = covered + (mapHeight - full)))
     }
     // What the map shows uncovered, between the top line and the sheet once it rests: the list follows it there.
     LaunchedEffect(headerPx, covered, full, width) {

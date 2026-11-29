@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import app.pantopus.android.R
 import app.pantopus.android.data.pulse.ReinventedBox
+import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.ui.screens.feed.living.LivingBeamsLayer
 import app.pantopus.android.ui.screens.feed.living.LivingLight
 import app.pantopus.android.ui.screens.feed.living.LivingPin
@@ -88,6 +89,7 @@ import kotlin.math.roundToInt
 
 /** The zoom the map opens at: a town and what's around it (also where a place searched in the lens is shown). */
 internal const val OPEN_ZOOM = 12.5f
+private const val BACK_MS = 600
 
 /**
  * The one map (PHASE-1 §2 piece 7, flat first: board B4): a ring is a Moment (today's ring pin), a mark on the ground is
@@ -157,8 +159,39 @@ internal fun ReinventedPulseMap(
 
 /** Where the map starts before it knows the place: the whole country, until the place comes. */
 @Composable
-internal fun rememberReinventedCamera(): CameraPositionState =
-    rememberCameraPositionState { position = CameraPosition.fromLatLngZoom(LatLng(39.5, -98.35), 3.5f) }
+internal fun rememberReinventedCamera(): CameraPositionState = rememberCameraPositionState { position = START }
+
+private val START = CameraPosition.fromLatLngZoom(LatLng(39.5, -98.35), 3.5f)
+
+/**
+ * Leaving Explore (for Around me, Close circle or a circle) brings the map back to where it was before Explore, or to
+ * [home] (the phone's place, else the home) when that is not known (decided at 22:55 for the three apps: Explore can fly
+ * the map far away, and Around me's list follows the map).
+ */
+@Composable
+internal fun ReinventedMapBackFromExplore(
+    reach: String,
+    camera: CameraPositionState,
+    home: ReinventedPoint?,
+) {
+    val explore = reach == ReinventedPulseViewModel.EXPLORE
+    var before by rememberSaveable { mutableStateOf<CameraPosition?>(null) }
+    var inExplore by rememberSaveable { mutableStateOf(explore) }
+    LaunchedEffect(explore) {
+        if (explore == inExplore) return@LaunchedEffect
+        inExplore = explore
+        if (explore) {
+            // The starting view is not a place the person was looking at.
+            before = camera.position.takeUnless { it == START }
+            return@LaunchedEffect
+        }
+        val back =
+            before?.let(CameraUpdateFactory::newCameraPosition)
+                ?: home?.let { CameraUpdateFactory.newLatLngZoom(LatLng(it.latitude, it.longitude), OPEN_ZOOM) }
+        before = null
+        if (back != null) camera.animate(back, BACK_MS)
+    }
+}
 
 /**
  * The pins over the map, each standing on its point, moved with the camera without recomposing. Pins that would overlap
