@@ -36,6 +36,11 @@ enum HolidayCardWords {
         format(iso, "EEEE, MMMM d", calendar: calendar)
     }
 
+    /// "Jan 15".
+    static func shortMonthDay(_ iso: String?, calendar: Calendar = .current) -> String {
+        format(iso, "MMM d", calendar: calendar)
+    }
+
     /// "January 15".
     static func monthDay(_ iso: String?, calendar: Calendar = .current) -> String {
         format(iso, "MMMM d", calendar: calendar)

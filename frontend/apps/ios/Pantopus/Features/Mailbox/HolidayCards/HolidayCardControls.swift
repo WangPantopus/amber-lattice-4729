@@ -131,7 +131,7 @@ struct HolidayCardRow: View {
             if phase == .active, cards.postageEnabled { Task { await stamps.refresh() } }
         }
         .sheet(isPresented: $showsStampBooks) {
-            StampBooksSheet(store: stamps)
+            StampBooksSheet(store: stamps, season: StampSeasonWords(cards))
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
                 .task { await stamps.recover()

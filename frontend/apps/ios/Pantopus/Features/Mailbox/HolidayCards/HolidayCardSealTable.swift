@@ -272,9 +272,14 @@ struct CardTableSendPage: View {
             get: { viewModel.showsStampBooks && viewModel.sealsAtTable },
             set: { viewModel.showsStampBooks = $0 }
         )) {
-            StampBooksSheet(store: viewModel.stamps, short: viewModel.stampShort, forMedia: viewModel.stampsForMedia)
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
+            StampBooksSheet(
+                store: viewModel.stamps,
+                short: viewModel.stampShort,
+                forMedia: viewModel.stampsForMedia,
+                season: StampSeasonWords(viewModel.cards)
+            )
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
         }
         // Its own question: the Sent page under the table asks with the flow's.
         .sheet(isPresented: Binding(get: { model.linkShareText != nil }, set: { if !$0 { model.linkShareText = nil } })) {

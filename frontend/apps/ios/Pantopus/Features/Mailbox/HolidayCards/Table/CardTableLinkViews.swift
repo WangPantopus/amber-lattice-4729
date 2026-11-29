@@ -122,7 +122,8 @@ struct CardTableSentShareButton: View {
         HolidayCardPaperButton(title: "Share", isLoading: isLoading, fullWidth: true) {
             Task {
                 isLoading = true
-                let art = await CardTableArt.load()
+                // A thank-you card's picture lies on its cream linen envelope (Wave 5), as on the table.
+                let art = await CardTableArt.load(letter: content.thankYou?.cream == true)
                 let picture = await CardTablePicture.load(content.design)
                 isLoading = false
                 ready = Ready(art: art, picture: picture)

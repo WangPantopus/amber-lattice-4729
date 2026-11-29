@@ -135,7 +135,14 @@ struct CardTableReplySheet: View {
     /// The back's drawing: ruled lines, the pen, FROM and the signature, with "Dear {first name}," faint on the first
     /// line until the writing starts.
     private var sheet: some View {
-        HolidayCardBack(paper: content.paper, fromName: content.toName, year: content.year, signature: signature, noteText: text) { width in
+        HolidayCardBack(
+            paper: content.paper,
+            fromName: content.toName,
+            year: content.year,
+            signature: signature,
+            noteText: text,
+            strip: content.thankYou?.strip
+        ) { width in
             HolidayCardNoteText(
                 text: $text,
                 cardWidth: width,

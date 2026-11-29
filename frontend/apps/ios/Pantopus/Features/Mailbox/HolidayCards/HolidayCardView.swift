@@ -161,7 +161,8 @@ struct HolidayCardView: View {
                 fromName: from,
                 year: card.card.year,
                 signature: card.card.signature,
-                noteText: card.note
+                noteText: card.note,
+                strip: card.card.thankYou?.strip
             ) { width in
                 HolidayCardReadNote(text: card.note, number: card.card.number, cardWidth: width)
             }

@@ -235,6 +235,13 @@ struct CardTableShareScene: View {
         .offset(x: x, y: y)
     }
 
+    /// The seal on the shut envelope: gold, also on a thank-you card's cream one (the web's share picture); the
+    /// letter set the table loads for it carries the letter's red seal.
+    private var seal: UIImage {
+        guard content.thankYou != nil else { return art.wax }
+        return CardTableArt.file("wax-gold") ?? art.wax
+    }
+
     /// The shut envelope, its flap and a large seal.
     private func shutEnvelope(width: CGFloat, x: CGFloat, y: CGFloat, rotation: Double, sealWidth: CGFloat) -> some View {
         let height = width * 1392 / 1200
@@ -243,7 +250,7 @@ struct CardTableShareScene: View {
             Image(uiImage: art.pocket).resizable().frame(width: width, height: height)
             Image(uiImage: art.flapShadow).resizable().frame(width: width, height: height)
             Image(uiImage: art.flapOut).resizable().frame(width: width, height: depth)
-            Image(uiImage: art.wax)
+            Image(uiImage: seal)
                 .resizable()
                 .frame(width: sealWidth, height: sealWidth * 546 / 540)
                 .offset(x: (width - sealWidth) / 2, y: depth * 0.96 - sealWidth * 0.5)
@@ -280,7 +287,8 @@ struct CardTableShareScene: View {
                 year: content.year,
                 number: content.number,
                 signature: content.signature,
-                grainOpacity: 0.7
+                grainOpacity: 0.7,
+                strip: content.thankYou?.strip
             )
         }
     }

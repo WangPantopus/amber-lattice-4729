@@ -156,9 +156,14 @@ struct HolidayCardFlowView: View {
             get: { viewModel.showsStampBooks && !viewModel.sealsAtTable },
             set: { viewModel.showsStampBooks = $0 }
         )) {
-            StampBooksSheet(store: viewModel.stamps, short: viewModel.stampShort, forMedia: viewModel.stampsForMedia)
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
+            StampBooksSheet(
+                store: viewModel.stamps,
+                short: viewModel.stampShort,
+                forMedia: viewModel.stampsForMedia,
+                season: StampSeasonWords(viewModel.cards)
+            )
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
         }
         // Stamps bought (or spent elsewhere): whether a photo and greeting can go, read again without leaving the step.
         .onChange(of: viewModel.stamps.balance?.paidRemaining) { old, _ in

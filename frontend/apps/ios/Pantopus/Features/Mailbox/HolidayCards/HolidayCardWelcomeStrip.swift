@@ -72,6 +72,8 @@ struct HolidayCardWelcomeStrip: View {
     private func line(_ count: Int?) -> String {
         let stay = "Your cards stay here all season."
         guard let count else { return "\(stay) Send one back whenever you like." }
+        // None left (founder, 2026-11-28 evening): only that the cards stay.
+        if count == 0 { return stay }
         let free = (stamps?.paidRemaining ?? 0) > 0 ? "" : "free "
         let noun = count == 1 ? "stamp" : "stamps"
         return "\(stay) You have \(count) \(free)\(noun) ready whenever you want to send one back."

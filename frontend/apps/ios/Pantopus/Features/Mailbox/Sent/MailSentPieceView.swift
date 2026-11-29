@@ -265,7 +265,14 @@ struct MailSentPieceView: View {
         .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
         .shadow(color: MailPaper.cardShadow.opacity(0.28), radius: 15, x: 0, y: 14)
         func backFace(_ leaf: CardTableLeaf) -> some View {
-            HolidayCardBack(paper: piece.card.paper, fromName: from, year: piece.card.year, noteText: note, leaf: leaf) { width in
+            HolidayCardBack(
+                paper: piece.card.paper,
+                fromName: from,
+                year: piece.card.year,
+                noteText: note,
+                leaf: leaf,
+                strip: piece.card.thankYou?.strip
+            ) { width in
                 HolidayCardReadNote(text: note, number: piece.card.number, cardWidth: width, leaf: leaf)
             }
             .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))

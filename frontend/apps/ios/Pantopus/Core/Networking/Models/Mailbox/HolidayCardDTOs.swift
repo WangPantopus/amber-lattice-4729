@@ -234,6 +234,7 @@ public struct HolidayCardThankYouSpec: Decodable, Sendable, Hashable {
         let slug: String?
         let table: String?
         let mood: String?
+        let credit: String?
     }
 
     public init(from decoder: any Decoder) throws {
@@ -257,7 +258,8 @@ public struct HolidayCardThankYouSpec: Decodable, Sendable, Hashable {
                 slug: $0.slug,
                 table: $0.table,
                 verse: nil,
-                mood: $0.mood
+                mood: $0.mood,
+                credit: $0.credit
             )
         }
         let arrivals = try? c.decodeIfPresent([String: [String]].self, forKey: .arrivals)
@@ -575,6 +577,9 @@ public struct HolidayCardDesign: Decodable, Sendable, Hashable, Identifiable {
     /// The table it opens on, named by the server (card shelves A4): `reverence`, `santa` or `nostalgia`; nil from
     /// older servers, where `CardTableMood` goes by the number.
     public let mood: String?
+    /// A museum painting's artist, date and museum in one line ("Gerard van Honthorst, 1622 · Wallraf-Richartz-Museum");
+    /// shown quietly beside the card, never printed on it. Nil for every other picture.
+    public var credit: String?
 }
 
 /// A collection of the season's pictures ("Christmas with Friends"): who
@@ -1137,10 +1142,12 @@ public struct MailCard: Decodable, Sendable, Hashable {
     public let thankYou: CardThankYou?
     /// "Send a thank-you card" on an opened Christmas card someone received (Wave 5); nil otherwise.
     public let sendThankYou: CardSendThankYou?
+    /// A museum painting's credit line (`HolidayCardDesign.credit`), for the card's info; nil for every other card.
+    public let credit: String?
 
     private enum CodingKeys: String, CodingKey {
         case design, number, caption, paper, height, holiday, year, arrival, sealed, slug, table, verse, signature
-        case photo, voice, travel, mood, front
+        case photo, voice, travel, mood, front, credit
         case sendThankYou = "send_thank_you"
         case sealedUntil = "sealed_until"
         case joinedFor = "joined_for"
@@ -1170,6 +1177,7 @@ public struct MailCard: Decodable, Sendable, Hashable {
         front = nil
         thankYou = reply.thankYou
         sendThankYou = nil
+        credit = nil
     }
 
     /// A card not sent yet, as its envelope is drawn while it's being sealed (a thank-you card's on the cream one).
@@ -1196,6 +1204,7 @@ public struct MailCard: Decodable, Sendable, Hashable {
         front = nil
         self.thankYou = thankYou
         sendThankYou = nil
+        credit = design.credit
     }
 
     private init(copying card: MailCard, sealed: Bool) {
@@ -1221,6 +1230,7 @@ public struct MailCard: Decodable, Sendable, Hashable {
         front = card.front
         thankYou = card.thankYou
         sendThankYou = card.sendThankYou
+        credit = card.credit
     }
 
     /// The same card on the morning its seal lifts.
@@ -1252,6 +1262,7 @@ public struct MailCard: Decodable, Sendable, Hashable {
         front = sealed ? nil : try? c.decodeIfPresent(CardFront.self, forKey: .front)
         thankYou = CardThankYou.read(decoder)
         sendThankYou = try? c.decodeIfPresent(CardSendThankYou.self, forKey: .sendThankYou)
+        credit = try? c.decodeIfPresent(String.self, forKey: .credit)
     }
 }
 
