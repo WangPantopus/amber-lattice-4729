@@ -209,7 +209,9 @@ export default function SentPieceView({ id }: { id: string }) {
       {sharing && card.design ? (
         <CardShareSheet
           details={{
-            card: { design: card.design, number: card.number, caption: card.caption, paper: card.paper ?? '#f7eee0', table: card.table, year: card.year ?? new Date(piece.sent_at).getFullYear(), sealed: piece.sealed },
+            card: { design: card.design, number: card.number, caption: card.caption, paper: card.paper ?? '#f7eee0', table: card.table, year: card.year ?? new Date(piece.sent_at).getFullYear(), sealed: piece.sealed,
+              // A thank-you card (Wave 5): its strip and cream envelope in the pictures, and no share video.
+              ...(card.kind === 'thank_you' ? { kind: card.kind, name: card.name, strip: card.strip, envelope: card.envelope } : {}) },
             note: piece.note,
             fromName: piece.envelope.from,
             mailedOn: piece.envelope.postmarked_on || piece.sent_at,
