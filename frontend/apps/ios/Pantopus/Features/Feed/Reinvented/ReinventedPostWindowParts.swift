@@ -1,0 +1,57 @@
+//
+//  ReinventedPostWindowParts.swift
+//  Pantopus
+//
+//  "Pulse, reinvented" phase 6 (PHASE-6 §8 O): the window over the map's parts (`ReinventedPostWindow.swift`): today's
+//  viewer in its card form inside it, and the window's rounded frame, shadow and handle.
+//
+
+import SwiftUI
+
+/// Today's viewer in its card form, inside the window. Equatable by the watching it plays, so moving the window never
+/// builds the viewer again (PHASE-6 D: nothing rebuilds under a moving finger).
+struct ReinventedPostWindowViewer: View, Equatable {
+    let session: MomentsWatchSession
+    let scheme: ColorScheme
+    /// The place under the name, tapped: the map behind flies to the Moment's pin; the window stays.
+    let onShowPlace: @MainActor (MomentRingDTO) -> Void
+    let onClose: @MainActor () -> Void
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.session === rhs.session && lhs.scheme == rhs.scheme
+    }
+
+    var body: some View {
+        MomentsViewer(
+            session: session,
+            systemScheme: scheme,
+            stopsOnDisappear: true,
+            presentation: .card,
+            onShowPlace: onShowPlace,
+            onHideAuthor: { _ in },
+            onShowAuthor: { _ in },
+            onClose: onClose
+        )
+        // Another Moment opened in the window is a viewer of its own, started from its beginning.
+        .id(session.id)
+    }
+}
+
+/// The window's rounded frame, shadow, the top bar's handle over it, and its name for VoiceOver and the tools.
+struct ReinventedPostWindowChrome<Handle: View>: ViewModifier {
+    let size: CGSize
+    let handle: Handle
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous)
+        content
+            .frame(width: size.width, height: size.height)
+            .background(shape.fill(Color.black))
+            .clipShape(shape)
+            .shadow(color: .black.opacity(0.32), radius: 22, x: 0, y: 12)
+            .shadow(color: .black.opacity(0.16), radius: 4, x: 0, y: 2)
+            .overlay(alignment: .top) { handle }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("reinventedPulse.window")
+    }
+}
