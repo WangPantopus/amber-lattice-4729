@@ -4,7 +4,7 @@
 // light up while the rest dim. The words and the map's own box go in a POST body, never in an address, and are never
 // kept. The server answers only what this reader's map already shows for the time in view; the map lights those.
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Search, UserRoundSearch, X } from 'lucide-react';
 import type { Ring } from '@pantopus/api/endpoints/moments';
 import { post } from '@pantopus/api/client';
@@ -67,13 +67,22 @@ export default function AskTheMap({
   const [text, setText] = useState(lit?.q ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // The ask in flight, and the time it was made for: an answer that comes back after the time row changed is for
+  // another view, and lighting its pins put the wrong time's matches on the map.
+  const asking = useRef(0);
+  const view = String(time);
+  const viewNow = useRef(view);
+  viewNow.current = view;
   async function ask() {
     const q = text.trim().slice(0, 100);
     if (busy || !box || q.length < 2) return;
     setBusy(true);
     setError('');
+    const mine = ++asking.current;
+    const askedFor = view;
     try {
       const answer = await post<{ matches: Match[]; more: boolean }>('/api/reinvented/map/ask', { q, ...box, time });
+      if (mine !== asking.current || viewNow.current !== askedFor) return;
       onLit({ q, pins: pinKeys(answer.matches || [], data), more: !!answer.more });
     } catch (e) {
       if (isSwitchedOff(e)) void reread();

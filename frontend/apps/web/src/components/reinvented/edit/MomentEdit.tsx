@@ -164,6 +164,8 @@ export default function MomentEdit({
       );
       void client.invalidateQueries({ queryKey: ['moments', 'map', account] });
       void client.invalidateQueries({ queryKey: ['moments', 'mine', account] });
+      // And the new Pulse's own reads (its list, map and strip), which showed the Moment as it was before the edit.
+      void client.invalidateQueries({ queryKey: ['reinvented'] });
       afterEdit(moment.id, 'Moment updated');
       onClose();
     } catch (e) {

@@ -7,7 +7,7 @@
 // recipient's own mail settings all hold. It looks like any letter with a photo. It is drawn inside the viewer's
 // options sheet, because on a phone the viewer is a modal dialog.
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Mail } from 'lucide-react';
 import * as api from '@pantopus/api';
 import { post } from '@pantopus/api/client';
@@ -69,6 +69,13 @@ function MailItForm({ moment, account, close, onCancel }: { moment: MailMoment; 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [sent, setSent] = useState('');
+  const closing = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (closing.current != null) window.clearTimeout(closing.current);
+    },
+    [],
+  );
   const toName = to === account ? 'your' : `${people.data?.find((p) => p.id === to)?.name || 'their'}’s`;
 
   async function send() {
@@ -96,7 +103,8 @@ function MailItForm({ moment, account, close, onCancel }: { moment: MailMoment; 
         tracking: { source: 'pulse_mail_it_web' },
       });
       setSent(`Mailed. It’s in ${toName} Mail.`);
-      window.setTimeout(close, 1600);
+      // Kept, so it is dropped if this closes first: left running it closed whatever sheet had opened since.
+      closing.current = window.setTimeout(close, 1600);
     } catch (e) {
       if (isSwitchedOff(e)) void reread();
       setError(messageOf(e));
