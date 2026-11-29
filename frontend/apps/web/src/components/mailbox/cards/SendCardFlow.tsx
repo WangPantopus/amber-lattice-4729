@@ -2122,7 +2122,14 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
   // page, Send this card again) starts at Who it's for; arriving with a person chosen, at Pick a card, then Write.
   // Without `improved`: Who it's for → Pick a card → Write, as before.
   const steps = improved ? STEPS_PICK_FIRST : STEPS;
-  const designArrival = Boolean(chosenDesign && data?.designs.some((d) => d.id === chosenDesign));
+  // Thank-you cards (Wave 5, `thank_you` on the read while `improved`): their collections after every Christmas one on
+  // Pick a card, or alone once `only`; their designs are never in `designs`. Words and dates come from the read.
+  const thankYou = improved ? data?.thank_you ?? null : null;
+  // A picture that can go now, as the read says: a Christmas one while Christmas cards are open, a thank-you one while
+  // its collection is (Wave 5). Without `improved` there are no thank-you cards and this is `designs` while open.
+  const canSendDesign = (id: string | null | undefined) => Boolean(id && data
+    && ((data.open && data.designs.some((d) => d.id === id)) || thankYou?.designs.some((d) => d.id === id)));
+  const designArrival = Boolean(chosenDesign && canSendDesign(chosenDesign));
   const start: Step = improved && !designArrival ? 'pick' : 'to';
   const first = firstState ?? start;
   const step: Step = stepState ?? first;
@@ -2130,12 +2137,10 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
   const restart = (at: Step) => { setFirstState(at); setStep(at); };
   /** On to Write on the back, remembering where from (its Back goes there). */
   const toWrite = (from: 'pick' | 'to') => { setWriteFrom(from); setStep('write'); };
-  // A photo card (Wave 4.2, `photo_card` on the read while `improved`): its design is never in `designs`.
-  const photoCard = improved ? data?.photo_card ?? null : null;
+  // A photo card (Wave 4.2, `photo_card` on the read while `improved`): its design is never in `designs`. It is a
+  // Christmas card, so it is offered only while the read says Christmas cards are open.
+  const photoCard = improved && data?.open ? data.photo_card ?? null : null;
   const isPhotoCard = Boolean(photoCard && designId === photoCard.design);
-  // Thank-you cards (Wave 5, `thank_you` on the read while `improved`): their collections after every Christmas one on
-  // Pick a card, or alone once `only`; their designs are never in `designs`. Words and dates come from the read.
-  const thankYou = improved ? data?.thank_you ?? null : null;
   const isThankYou = Boolean(thankYou && designId && thankYou.designs.some((d) => d.id === designId));
   const catalogDesigns = useMemo(() => (!data ? [] : thankYou?.only ? thankYou.designs : [...data.designs, ...(thankYou?.designs ?? [])]), [data, thankYou]);
   const catalogCollections = useMemo(() => (!data ? [] : thankYou?.only ? thankYou.collections : [...(data.collections ?? []), ...(thankYou?.collections ?? [])]), [data, thankYou]);
@@ -2281,10 +2286,11 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
     if (choseOnce.current || !launchFeatures.cardTable || !data) return;
     choseOnce.current = true;
     const person = chosenPersonFor(chosenPerson);
-    if (!person || !data.open) return;
+    // While a card can go: a Christmas one, or a thank-you one ("Send a thank-you card", Wave 5, also after Christmas).
+    if (!person || (!data.open && !thankYou)) return;
     setTo({ kind: 'person', userId: person.userId, name: person.name });
     if (!(today && !data.postage_enabled)) setStep('pick');
-  }, [data, chosenPerson, today]);
+  }, [data, chosenPerson, today, thankYou]);
 
   // The card being written comes back after a reload of this tab (memories plan step 4, "Drafts"): who it's for, the
   // picture, the note and signature, the uploaded photo and greeting, the arrival and the request ID, so a retry after
@@ -2306,22 +2312,25 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
     const saved = launchFeatures.cardTable ? data.signature?.saved ?? null : null;
     if (saved) setSignature(saved);
     // "Send this card again" from a photo card (?again=christmas-2026-photo): its photo went with it; the studio opens empty.
-    if (chosenDesign && data.improved && data.photo_card && chosenDesign === data.photo_card.design) {
+    if (chosenDesign && data.improved && data.open && data.photo_card && chosenDesign === data.photo_card.design) {
       setDesignId(null);
       setStudioOpen(true);
       return;
     }
     if (chosenPerson || chosenDesign) return;
     const draft = readCardDraft(me.id);
-    if (!draft || !data.open) return;
+    // While a card can go (Christmas cards, or a thank-you card's collection: Wave 5).
+    if (!draft || (!data.open && !thankYou)) return;
     if (draft.to) {
       // A link's envelope name is kept only while `improved` (Wave 3.2).
       setTo(!improved && draft.to.kind === 'link' ? { kind: 'link' } : draft.to);
       setListed(draft.to.kind === 'list' ? draft.to.entries : draft.to.kind === 'link' ? [] : [draft.to]);
     }
     // A photo card (Wave 4.2) comes back with its photo and front, while the read still offers photo cards.
-    const photoCardHere = Boolean(data.improved && data.photo_card && draft.designId === data.photo_card.design && draft.photo && draft.front);
-    const designHere = Boolean(draft.designId && (data.designs.some((d) => d.id === draft.designId) || photoCardHere));
+    const photoCardHere = Boolean(data.improved && data.open && data.photo_card && draft.designId === data.photo_card.design && draft.photo && draft.front);
+    // Its picture comes back while it can still go: a Christmas one while they're open, a thank-you one while its
+    // collection is open (Wave 5). Otherwise the draft comes back at Pick a card with its person and note.
+    const designHere = Boolean(draft.designId && (canSendDesign(draft.designId) || photoCardHere));
     if (photoCardHere) setFront(draft.front ?? null);
     if (designHere) setDesignId(draft.designId);
     setMessage(draft.message.slice(0, data.message_limit));
@@ -2782,6 +2791,8 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
     const card: TableCard | null = piece?.card ?? (design ? {
       design: design.id, number: design.number, caption: design.caption, paper: design.paper, table: design.table ?? null,
       mood: design.mood ?? null, year: data.year, sealed: false, signature,
+      // A thank-you card (Wave 5): its name, strip and cream envelope, as the server's look gives them.
+      ...(isThankYou && thankYou ? { kind: 'thank_you' as const, name: thankYou.name, strip: thankYou.strip, envelope: thankYou.envelope } : {}),
     } : null);
     if (!card) return;
     setLinkSaid(null);
@@ -3291,7 +3302,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
           overlay={sealShare && sent ? (
             <CardShareSheet
               details={{ card: { ...sealing.card, sealed: sent.arrival === 'sealed_christmas' }, note: sealing.note, fromName: sealing.fromName, mailedOn: sent.sent_at, signature: sealing.card.signature ?? null }}
-              slug={data.designs.find((d) => d.id === sealing.card.design)?.slug}
+              slug={allDesigns.find((d) => d.id === sealing.card.design)?.slug}
               mine
               onClose={() => setSealShare(false)}
             />
