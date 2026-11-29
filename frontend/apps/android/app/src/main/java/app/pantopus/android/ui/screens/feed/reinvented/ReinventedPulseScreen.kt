@@ -125,6 +125,8 @@ fun ReinventedPulseScreen(
     filtersModel: ReinventedFiltersViewModel = hiltViewModel(),
     followModel: ReinventedFollowViewModel = hiltViewModel(),
 ) {
+    @Suppress("NAME_SHADOWING") // PHASE-6 O: on a wide window a tapped Moment opens in its own window over the map.
+    val actions = app.pantopus.android.ui.screens.feed.reinvented.window.rememberWindowed(actions)
     // PHASE-5 B: the filters kept for this person, carried by the list's and the map's first reads.
     ReadsFiltered(filtersModel, viewModel, mapModel, followModel)
     val state by viewModel.state.collectAsStateWithLifecycle()
