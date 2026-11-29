@@ -175,7 +175,7 @@ struct ReinventedPostWindowHost: View {
     static let column: CGFloat = 360
     /// A post with words only, a plan, a Heads-up, a kept card: a window this wide (PHASE-6 §8 O).
     static let postWidth: CGFloat = 520
-    /// The narrowest phone today's viewer is drawn for: its card in the window is at least this wide upright.
+    /// The narrowest phone today's viewer is drawn for: its card in the window is at least this wide.
     static let phone: CGFloat = 375
 
     var body: some View {
@@ -390,13 +390,14 @@ struct ReinventedPostWindowHost: View {
         var column: CGFloat
     }
 
-    /// The viewer's card at 9:16 above its reply band, as tall as the screen allows; the column of 360 pt beside it
-    /// where the room is wider than tall and has the width, else under it (an iPad upright, one screen of the Duo).
+    /// The viewer's card at 9:16 above its reply band, as tall as the screen allows, and a phone wide at least (a short
+    /// room: an iPad mini on its side); the column of 360 pt beside it where the room is wider than tall and has the
+    /// width, else under it (an iPad upright, one screen of the Duo).
     private var layout: Layout {
         let room = halves.window
         let height = max(min(room.height - 2 * Self.margin, Self.tallest), 320)
         let card = height - Self.bar
-        let width = max((card - Self.replyBand) * 9 / 16, 200)
+        let width = max((card - Self.replyBand) * 9 / 16, Self.phone)
         if room.width >= room.height, width + Self.column + 2 * Self.gap <= room.width - Self.rail {
             let size = CGSize(width: width + Self.column, height: height)
             return Layout(size: size, card: CGSize(width: width, height: card), beside: true, column: 0)
