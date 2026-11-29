@@ -45,6 +45,8 @@ export interface Pad {
   bottom: number;
   side: number;
   left?: number;
+  /** More room on the right: a list window moved there (PHASE-6 M). */
+  right?: number;
 }
 
 export interface MapEngine {
@@ -134,7 +136,7 @@ export function openFlat(el: HTMLElement, tiles: (missing: boolean) => void): Ma
       map.fitBounds(L.latLngBounds(points.map((p) => [p.latitude, p.longitude] as L.LatLngTuple)), {
         maxZoom,
         paddingTopLeft: [pad.side + (pad.left ?? 0), pad.top],
-        paddingBottomRight: [pad.side, pad.bottom],
+        paddingBottomRight: [pad.side + (pad.right ?? 0), pad.bottom],
         animate: false,
       }),
     show: (p, zoom) => map.setView([p.latitude, p.longitude], zoom, { animate: false }),
@@ -300,9 +302,9 @@ export async function openGlobe(el: HTMLElement, failed: () => void, firstLight:
     const h = Math.max(0, c.clientHeight - 40),
       w = Math.max(0, c.clientWidth - 40);
     const k = pad.top + pad.bottom > h && pad.top + pad.bottom > 0 ? h / (pad.top + pad.bottom) : 1;
-    const want = pad.side * 2 + (pad.left ?? 0);
+    const want = pad.side * 2 + (pad.left ?? 0) + (pad.right ?? 0);
     const j = want > w && want > 0 ? w / want : 1;
-    return { top: pad.top * k, bottom: pad.bottom * k, left: (pad.side + (pad.left ?? 0)) * j, right: pad.side * j };
+    return { top: pad.top * k, bottom: pad.bottom * k, left: (pad.side + (pad.left ?? 0)) * j, right: (pad.side + (pad.right ?? 0)) * j };
   };
   return {
     kind: 'globe',
