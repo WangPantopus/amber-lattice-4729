@@ -1,6 +1,7 @@
-import type { Metadata } from 'next';
 import Link from 'next/link';
 import { LayoutDashboard } from 'lucide-react';
+import { breadcrumbLd, jsonLd } from '@/lib/site/jsonLd';
+import { publicPageMetadata } from '@/lib/site/pageMetadata';
 import SiteFooter from '@/components/site/SiteFooter';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -11,17 +12,22 @@ import SiteFooter from '@/components/site/SiteFooter';
 // frontend/apps/web/src/app/(site)/delete-account/page.tsx
 // ─────────────────────────────────────────────────────────────────────────────
 
-export const metadata: Metadata = {
+export const metadata = publicPageMetadata({
+  path: '/delete-account',
   title: 'Delete your Pantopus account',
-  description: 'How to delete your Pantopus account in the app or on the web, and what is deleted or kept.',
-  alternates: { canonical: 'https://pantopus.com/delete-account' },
-};
+  description:
+    'How to delete your Pantopus account yourself in the iPhone or Android app or on the web, what needs to finish first, and what data is deleted or kept.',
+});
 
 const SUPPORT_EMAIL = 'support@pantopus.com';
 
 export default function DeleteAccountPage() {
   return (
     <div className="min-h-screen bg-app-surface">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: jsonLd(breadcrumbLd([{ name: 'Delete account', path: '/delete-account' }])) }}
+      />
       <SiteNav />
 
       <main>

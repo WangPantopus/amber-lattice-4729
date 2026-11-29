@@ -2,7 +2,7 @@ import type { plans } from '@pantopus/api';
 import { cache } from 'react';
 import type { Metadata } from 'next';
 import type { CardJourneyGoal } from '@pantopus/api';
-import { ANDROID_PLAY_STORE_URL, API_BASE_URL, APP_NAME, APP_WEB_URL, IOS_APP_STORE_APP_ID, IOS_APP_STORE_URL, chosenUsername } from '@pantopus/utils';
+import { ANDROID_PLAY_STORE_URL, API_BASE_URL, APP_NAME, IOS_APP_STORE_APP_ID, IOS_APP_STORE_URL, chosenUsername } from '@pantopus/utils';
 
 const API_BASE = API_BASE_URL.replace(/\/+$/, '');
 
@@ -475,6 +475,8 @@ export function summarizeText(value: unknown, max = 160, fallback = ''): string 
   return `${text.slice(0, Math.max(0, max - 1)).trimEnd()}…`;
 }
 
+const CANONICAL_SITE_URL = 'https://pantopus.com';
+
 export function buildShareMetadata(opts: {
   title: string;
   description: string;
@@ -490,7 +492,7 @@ export function buildShareMetadata(opts: {
    */
   smartBanner?: boolean;
 }): Metadata {
-  const url = `${APP_WEB_URL}${opts.path}`;
+  const url = `${CANONICAL_SITE_URL}${opts.path}`;
   const imageList =
     opts.images && opts.images.length > 0 ? opts.images : opts.image ? [opts.image] : [];
   const primaryImage = imageList[0];
@@ -504,6 +506,7 @@ export function buildShareMetadata(opts: {
     : null;
 
   return {
+    metadataBase: new URL(CANONICAL_SITE_URL),
     title: `${opts.title} | ${APP_NAME}`,
     description: opts.description,
     alternates: {

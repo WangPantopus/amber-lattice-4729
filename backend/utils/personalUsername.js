@@ -24,6 +24,7 @@ const PERSONAL_RESERVED_USERNAMES = new Set([
   'local', 'me', 'you', 'user', 'users', 'www', 'root', 'null', 'undefined', 'system', 'staff', 'official',
   'moderator', 'everyone', 'anonymous', 'neighbor', 'neighbors', 'household', 'place', 'today', 'nearby',
   'moments', 'plans', 'guides', 'download', 'pricing', 'faq', 'get', 'open',
+  'signin', 'robots', 'sitemap', 'llms', 'manifest',
 ]);
 
 function buildGeneratedUsername(bytes = 6) {

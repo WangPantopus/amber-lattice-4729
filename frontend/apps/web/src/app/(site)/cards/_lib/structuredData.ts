@@ -1,19 +1,19 @@
 // ============================================================
 // Structured data for the Christmas card pages (SEO build, SPEC §5): what search engines read about /cards, each
 // collection and each card. Data only: the pages print it in a <script type="application/ld+json"> and draw nothing
-// new. Built from the same answer the page draws (fetchPublicCardDesigns), at the same address the page's canonical
-// link uses (APP_WEB_URL), so it never names a card or a collection the page doesn't show.
+// new. Built from the same answer the page draws (fetchPublicCardDesigns), at the canonical address every page's
+// canonical link and the sitemap use (https://pantopus.com), so it never names a card or a collection the page doesn't show.
 // ============================================================
 
-import { APP_WEB_URL } from '@pantopus/utils';
+import { ORGANIZATION_ID, SITE_URL } from '@/lib/site/jsonLd';
 import type { PublicCardDesigns } from '@/lib/publicShare';
 
 type Design = PublicCardDesigns['designs'][number] & { kind?: 'thank_you' };
 type Collection = NonNullable<PublicCardDesigns['collections']>[number];
 
-const abs = (path: string) => `${APP_WEB_URL}${path}`;
+const abs = (path: string) => `${SITE_URL}${path}`;
 
-const PUBLISHER = { '@type': 'Organization', name: 'Pantopus', url: abs('/') };
+const PUBLISHER = { '@type': 'Organization', '@id': ORGANIZATION_ID, name: 'Pantopus', url: SITE_URL };
 
 /** JSON for a <script type="application/ld+json">, with `<` escaped so no caption can close the script. */
 export function cardsJsonLd(data: unknown): string {
@@ -81,7 +81,7 @@ export function cardTrailLd(steps: { name: string; path: string }[], rootName = 
       '@type': 'ListItem',
       position: i + 1,
       name: step.name,
-      item: step.path === '/' ? APP_WEB_URL : abs(step.path),
+      item: step.path === '/' ? SITE_URL : abs(step.path),
     })),
   };
 }

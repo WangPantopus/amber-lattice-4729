@@ -9,7 +9,7 @@
 import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
-import { APP_WEB_URL } from '@pantopus/utils';
+import { SITE_URL } from '@/lib/site/jsonLd';
 import { tableEdge } from '@/components/mailbox/cards/cardArt';
 import { PublicCardPage, PublicCardsTrouble } from '@/components/mailbox/cards/PublicCards';
 import { cardsStoreLink, fetchPublicCardDesigns, getStoreDownloadCta, openThankYou, publicShelvesOn, shareRefFrom, storePlatform } from '@/lib/publicShare';
@@ -42,7 +42,7 @@ async function designFor(slug: string) {
 export async function generateMetadata({ params }: CardPageProps): Promise<Metadata> {
   const { slug } = await params;
   const { design, collection, twin } = await designFor(slug);
-  if (!design) return { metadataBase: new URL(APP_WEB_URL), title: 'Christmas cards on Pantopus', robots: { index: false, follow: true } };
+  if (!design) return { metadataBase: new URL(SITE_URL), title: 'Christmas cards on Pantopus', robots: { index: false, follow: true } };
   // A caption ends with a full stop, or a question mark; the First Christmas ones end with their verse's reference.
   const sentence = /[.!?]$/.test(design.caption) ? design.caption : `${design.caption}.`;
   const kind = design.kind === 'thank_you' ? 'thank-you card' : 'Christmas card';
@@ -51,7 +51,7 @@ export async function generateMetadata({ params }: CardPageProps): Promise<Metad
   const url = `/cards/${design.slug}`;
   const image = { url: `/holiday-cards/share/${design.id}-link.jpg`, width: 1200, height: 630, alt: `A ${kind}: ${design.caption}` };
   return {
-    metadataBase: new URL(APP_WEB_URL),
+    metadataBase: new URL(SITE_URL),
     title,
     description,
     alternates: { canonical: url },

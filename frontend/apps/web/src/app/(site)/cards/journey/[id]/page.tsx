@@ -6,7 +6,7 @@
 
 import type { Metadata, Viewport } from 'next';
 import { notFound } from 'next/navigation';
-import { APP_WEB_URL } from '@pantopus/utils';
+import { SITE_URL } from '@/lib/site/jsonLd';
 import JourneyPage, { JourneyTrouble } from '@/components/mailbox/cards/JourneyPage';
 import { fetchCardJourney } from '@/lib/cardJourney';
 
@@ -20,12 +20,12 @@ export async function generateMetadata({ params }: JourneyPageProps): Promise<Me
   const { id } = await params;
   const { data } = UUID.test(id) ? await fetchCardJourney(id) : { data: null };
   const title = 'This card’s journey';
-  if (!data) return { metadataBase: new URL(APP_WEB_URL), title, robots: { index: false, follow: false } };
+  if (!data) return { metadataBase: new URL(SITE_URL), title, robots: { index: false, follow: false } };
   const description = `${data.miles.toLocaleString('en-US')} miles, ${data.towns} ${data.towns === 1 ? 'town' : 'towns'}, ${data.states} of ${data.states_of} states. A Christmas card passed from home to home on Pantopus.`;
   const url = `/cards/journey/${id}`;
   const image = { url: `/api/og/journey?id=${id}`, width: 1200, height: 630, alt: 'A map of the United States with a Christmas card’s route' };
   return {
-    metadataBase: new URL(APP_WEB_URL),
+    metadataBase: new URL(SITE_URL),
     title,
     description,
     robots: { index: false, follow: false },

@@ -8,14 +8,17 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { shareImage } from '@/lib/site/pageMetadata';
 import { Breadcrumb, SiteFooter, SiteNav } from './_components/Chrome';
-import { SITE_URL, guideIndex, statePath } from './_lib/guide';
+import { HelpfulGuides } from './_components/CountyParts';
+import { SITE_URL, collectionItemListLd, guideIndex, jsonLd, statePath } from './_lib/guide';
 
 export const dynamic = 'force-dynamic';
 
 const TITLE = 'Property records by state and county';
 const DESCRIPTION =
   "Find each county's own property offices, the federal hazard ratings for the area and a lookup for any U.S. home, with every source named.";
+const OG_IMAGE = shareImage('/property-records');
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -23,13 +26,19 @@ export const metadata: Metadata = {
   description: DESCRIPTION,
   alternates: { canonical: '/property-records' },
   robots: { index: true, follow: true },
-  openGraph: { type: 'website', url: '/property-records', siteName: 'Pantopus', title: TITLE, description: DESCRIPTION },
-  twitter: { card: 'summary', title: TITLE, description: DESCRIPTION },
+  openGraph: { type: 'website', url: '/property-records', siteName: 'Pantopus', title: TITLE, description: DESCRIPTION, images: [OG_IMAGE] },
+  twitter: { card: 'summary_large_image', title: TITLE, description: DESCRIPTION, images: [OG_IMAGE.url] },
 };
 
 export default async function PropertyRecordsIndex() {
   const index = await guideIndex();
   if (!index?.states.length) notFound();
+  const listLd = collectionItemListLd({
+    name: TITLE,
+    description: DESCRIPTION,
+    path: '/property-records',
+    items: index.states.map((state) => ({ name: `${state.name} property records`, path: statePath(state.slug) })),
+  });
   return (
     <div className="min-h-screen bg-app-surface">
       <SiteNav />
@@ -57,6 +66,8 @@ export default async function PropertyRecordsIndex() {
             </li>
           ))}
         </ul>
+        <HelpfulGuides hasTax hasFlood hasRadon />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(listLd) }} />
       </main>
       <SiteFooter />
     </div>

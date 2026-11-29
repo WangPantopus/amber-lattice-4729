@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { LayoutDashboard } from 'lucide-react';
+import { jsonLd, webPageLd } from '@/lib/site/jsonLd';
 import { publicPageMetadata } from '@/lib/site/pageMetadata';
 import SiteFooter from '@/components/site/SiteFooter';
 
@@ -19,6 +20,22 @@ export const metadata = publicPageMetadata({
 export default function ContactPage() {
   return (
     <div className="min-h-screen bg-app-surface">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: jsonLd(
+            webPageLd({
+              type: 'ContactPage',
+              path: '/contact',
+              name: 'Contact Pantopus: support, business, privacy',
+              description:
+                'Write to Pantopus about your account, a business question or your privacy, at support, business or privacy@pantopus.com. We reply in 1 to 2 business days.',
+              breadcrumb: [{ name: 'Contact', path: '/contact' }],
+              mainEntityOrg: true,
+            }),
+          ),
+        }}
+      />
       <SiteNav />
 
       <main>
@@ -117,7 +134,7 @@ export default function ContactPage() {
                 },
               ].map(({ href, label, detail, icon }) => (
                 <Link
-                  key={href}
+                  key={label}
                   href={href}
                   className="flex items-center gap-4 bg-app-surface border border-app-border-subtle rounded-xl p-5 hover:border-primary-200 dark:hover:border-primary-700 hover:shadow-sm transition group"
                 >

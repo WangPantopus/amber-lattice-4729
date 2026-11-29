@@ -11,7 +11,7 @@
 import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
-import { APP_WEB_URL } from '@pantopus/utils';
+import { SITE_URL } from '@/lib/site/jsonLd';
 import { PublicCardsTrouble, PublicCollectionPage } from '@/components/mailbox/cards/PublicCards';
 import { cardsStoreLink, fetchPublicCardDesigns, getStoreDownloadCta, openThankYou, publicShelvesOn, shareRefFrom, storePlatform } from '@/lib/publicShare';
 import type { PublicCardsStore } from '@/components/mailbox/cards/PublicCards';
@@ -38,7 +38,7 @@ async function collectionFor(slug: string) {
 export async function generateMetadata({ params }: CollectionPageProps): Promise<Metadata> {
   const { slug } = await params;
   const { data, collection, designs, thanks } = await collectionFor(slug);
-  if (!data || !collection) return { metadataBase: new URL(APP_WEB_URL), title: 'Christmas cards on Pantopus', robots: { index: false, follow: true } };
+  if (!data || !collection) return { metadataBase: new URL(SITE_URL), title: 'Christmas cards on Pantopus', robots: { index: false, follow: true } };
   const kinds = thanks ? 'thank-you cards' : 'Christmas cards';
   const title = `${collection.name}: ${kinds} on Pantopus`;
   const description = collectionDescription(collection, thanks);
@@ -46,7 +46,7 @@ export async function generateMetadata({ params }: CollectionPageProps): Promise
   const pick = designs.find((d) => d.id === collection.pick) ?? designs.find((d) => d.id === collection.designs[0]);
   const image = pick ? { url: `/holiday-cards/share/${pick.id}-link.jpg`, width: 1200, height: 630, alt: `A ${thanks ? 'thank-you card' : 'Christmas card'}: ${pick.caption}` } : null;
   return {
-    metadataBase: new URL(APP_WEB_URL),
+    metadataBase: new URL(SITE_URL),
     title,
     description,
     alternates: { canonical: url },

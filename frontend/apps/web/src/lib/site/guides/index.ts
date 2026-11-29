@@ -1,4 +1,4 @@
-// The ten guides, in the order /guides lists them. Each file holds one guide's words; types.ts says what a guide is.
+// The guides, in the order /guides lists them. Each file holds one guide's words; types.ts says what a guide is.
 
 import type { Guide } from './types';
 import { organizeMeals } from './organize-meals';
@@ -6,7 +6,9 @@ import { beforeBuying } from './before-buying';
 import { floodZone } from './flood-zone';
 import { radonZone } from './radon-zone';
 import { taxAppeal } from './tax-appeal';
+import { homesteadExemption } from './homestead-exemption';
 import { propertyRecord } from './property-record';
+import { removeAddressDataBrokers } from './remove-address-data-brokers';
 import { householdTasks } from './household-tasks';
 import { getTogether } from './get-together';
 import { christmasCard } from './christmas-card';
@@ -20,7 +22,9 @@ export const GUIDES: Guide[] = [
   floodZone,
   radonZone,
   taxAppeal,
+  homesteadExemption,
   propertyRecord,
+  removeAddressDataBrokers,
   householdTasks,
   getTogether,
   christmasCard,

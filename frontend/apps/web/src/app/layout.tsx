@@ -9,19 +9,28 @@ import './globals.css';
 // each map that doesn't use it), so it loads with a map instead of blocking every page's first paint.
 
 export const metadata: Metadata = {
+  metadataBase: new URL('https://pantopus.com'),
   // Mirrors the wedge copy on /start, which is the canonical promise. This
   // is only the inherited default — /start and the other routes that carry
   // their own generateMetadata still win.
   title: SITE_TITLE,
   description:
     "Public records, local risks, and who's verified nearby - free, no account. Look up any U.S. address, then save your place to get daily updates.",
-  // public/favicon.ico is the fallback for clients that probe the document
-  // root and ignore the SVG; it needs no entry here. The Apple touch icon
-  // DOES — iOS Safari would otherwise find it only by root-probing, which
-  // is a convention, not a declaration.
+  // Declare ICO, SVG and Google-friendly 48px-multiple PNG icons explicitly so
+  // Search, browsers and link unfurlers always find a crisp mark.
   icons: {
-    icon: '/favicon.svg',
+    icon: [
+      { url: '/favicon.ico', sizes: '32x32' },
+      { url: '/favicon.svg', type: 'image/svg+xml' },
+      { url: '/icon-192.png', type: 'image/png', sizes: '192x192' },
+      { url: '/icon-512.png', type: 'image/png', sizes: '512x512' },
+    ],
     apple: '/apple-touch-icon.png',
+  },
+  alternates: {
+    types: {
+      'application/rss+xml': [{ url: 'https://pantopus.com/guides/feed.xml', title: 'Pantopus Guides' }],
+    },
   },
   manifest: '/manifest.webmanifest',
 };

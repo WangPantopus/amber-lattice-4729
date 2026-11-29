@@ -24,6 +24,9 @@ import OpenInAppButton from '@/components/public-share/OpenInAppButton';
 import JustInstalledHint from '@/components/public-share/JustInstalledHint';
 import StoreLink from '@/components/public-share/StoreLink';
 import { authPageHref } from '@/lib/auth-utils';
+import { jsonLd } from '@/lib/site/jsonLd';
+
+const SITE_URL = 'https://pantopus.com';
 
 const STORY_TOPICS: Record<string, string> = {
   events: 'Events', kids: 'Kids & schools', sports: 'Sports', government: 'Government', business: 'Business',
@@ -75,6 +78,7 @@ export async function generateMetadata({
         : result.status === 404
           ? 'This Pantopus post could not be found.'
           : 'This post could not be loaded. Please try again.',
+      robots: { index: false, follow: false },
     };
   }
 
@@ -195,9 +199,25 @@ export default async function PublicPostPage({
     ref_task_id: post.ref_task_id ?? null,
     ref_listing_id: post.ref_listing_id ?? null,
   };
+  const canonicalUrl = `${SITE_URL}${buildCanonicalPathForPost(shareRef)}`;
+  const postHeadline = story?.headline || post.title || summarizeText(post.content, 80, 'Post on Pantopus');
+  const postLd = {
+    '@context': 'https://schema.org',
+    '@type': 'SocialMediaPosting',
+    url: canonicalUrl,
+    mainEntityOfPage: canonicalUrl,
+    headline: postHeadline,
+    ...(post.content ? { articleBody: summarizeText(story ? (story.summary || story.headline) : post.content, 500) } : {}),
+    ...(post.created_at ? { datePublished: post.created_at } : {}),
+    ...(image ? { image } : {}),
+    author: { '@type': story?.outlet ? 'Organization' : 'Person', name: story?.outlet || creatorName },
+    ...(location ? { contentLocation: { '@type': 'Place', name: location } } : {}),
+    publisher: { '@id': `${SITE_URL}/#organization` },
+  };
 
   return (
     <main className="min-h-screen bg-app text-app">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(postLd) }} />
       <div className="mx-auto flex min-h-screen w-full max-w-4xl flex-col px-4 py-10 sm:px-6 lg:px-8">
         <div className="mb-8 flex items-center justify-between gap-4">
           <Link href="/" className="text-sm font-semibold text-app hover:opacity-80">
@@ -265,7 +285,9 @@ export default async function PublicPostPage({
                 <h1 className="text-3xl font-semibold tracking-tight text-app sm:text-4xl">
                   {post.title}
                 </h1>
-              ) : null}
+              ) : (
+                <h1 className="sr-only">{postHeadline}</h1>
+              )}
               <p className="mt-3 text-base leading-7 text-app-text-secondary whitespace-pre-wrap break-words">
                 {post.content || ''}
               </p>
