@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -277,7 +278,6 @@ internal fun MomentsMarksEditor(
     val cancel = { if (editing.changed) asksDiscard = true else onClose(false) }
     // "Pulse, reinvented"'s Studio: how tall its tools stand with the keyboard down, so its canvas sits above them (K1).
     var toolsHeight by remember { mutableStateOf(0) }
-    val keyboardDown = studio && WindowInsets.ime.getBottom(LocalDensity.current) == 0
     BackHandler(onBack = cancel)
     Box(
         modifier =
@@ -322,7 +322,7 @@ internal fun MomentsMarksEditor(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(start = Spacing.s4, end = Spacing.s4, bottom = Spacing.s6)
-                .then(if (studio) Modifier.onSizeChanged { if (keyboardDown) toolsHeight = it.height } else Modifier)
+                .measuredInStudio(studio) { toolsHeight = it }
         when (editing.tool) {
             MomentMarksTool.Text -> {
                 val density = LocalDensity.current
@@ -932,6 +932,23 @@ internal fun Inks(
         }
     }
 }
+
+/**
+ * "Pulse, reinvented"'s Studio (PHASE-6 I, K1): the tools' height, kept while the keyboard is down, so the Studio's canvas
+ * sits above them. Off the Studio ([studio] false) it is this modifier as it was, and no keyboard inset is read.
+ */
+private fun Modifier.measuredInStudio(
+    studio: Boolean,
+    onHeight: (Int) -> Unit,
+): Modifier =
+    if (!studio) {
+        this
+    } else {
+        composed {
+            val keyboardDown = WindowInsets.ime.getBottom(LocalDensity.current) == 0
+            onSizeChanged { if (keyboardDown) onHeight(it.height) }
+        }
+    }
 
 /** "Pulse, reinvented"'s Studio: how much of a label stays on its canvas (PHASE-6 F2, I). */
 private val STUDIO_KEEP_ON = 24.dp
