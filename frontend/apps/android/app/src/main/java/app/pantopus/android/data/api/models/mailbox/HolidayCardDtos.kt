@@ -87,6 +87,8 @@ fun HolidayCardsResponse.forSending(): HolidayCardsResponse {
         designs = designs + thanks.designs,
         collections = if (thanks.only) thanks.collections else collections + thanks.collections,
         opening = if (thanks.only) ids else opening + ids,
+        // The photo card prints CHRISTMAS and goes only while Christmas cards do (the server refuses it after): none then.
+        photoCard = photoCard.takeIf { !thanks.only },
     )
 }
 

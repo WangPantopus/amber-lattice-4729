@@ -118,7 +118,7 @@ fun HolidayCardRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
-        Fan(today?.design?.let(::listOf) ?: HolidayCardArt.fan, cards)
+        Fan(today?.design?.let(::listOf) ?: entryFan(cards), cards)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 title,
@@ -161,7 +161,8 @@ private fun HolidayStampPromotion(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s3)) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
                 Text(
-                    "CHRISTMAS CARDS",
+                    // Once only thank-you cards are open, "THANK-YOU CARDS" (cards-next Wave 5), as the iPhone.
+                    cards.thankYouNow?.takeIf { it.only }?.plural?.uppercase() ?: "CHRISTMAS CARDS",
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                     fontWeight = FontWeight.Bold,
@@ -177,7 +178,7 @@ private fun HolidayStampPromotion(
                     color = PantopusColors.cardTextStrong,
                 )
             }
-            Fan(HolidayCardArt.fan, cards)
+            Fan(entryFan(cards), cards)
         }
         Text(
             "Pick a festive design, add your words, and send a digital card they can keep.",
@@ -259,6 +260,15 @@ private fun todayLine(
         }
     }
 
+/**
+ * The entry's fan: three Christmas pictures, or once only thank-you cards are open (cards-next Wave 5) the thank-you
+ * collections' own (their picks first), as the web.
+ */
+private fun entryFan(cards: HolidayCardsResponse): List<String> {
+    val thanks = cards.thankYouNow?.takeIf { it.only } ?: return HolidayCardArt.fan
+    return (thanks.collections.mapNotNull { it.pick } + thanks.designs.map { it.id }).distinct().take(3)
+}
+
 /** Three pictures fanned out, or today's card on its own, tilted; each its paper at its shape while it loads. */
 @Composable
 private fun Fan(
@@ -269,7 +279,7 @@ private fun Fan(
         designs.forEachIndexed { index, design ->
             val single = designs.size == 1
             val shape = RoundedCornerShape(2.dp)
-            val known = cards.designOf(design)
+            val known = cards.designOf(design) ?: cards.thankYouNow?.designs?.firstOrNull { it.id == design }
             AsyncImage(
                 model = HolidayCardArt.picture(design, thumb = true),
                 contentDescription = null,
