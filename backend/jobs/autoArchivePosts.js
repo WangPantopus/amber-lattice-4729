@@ -127,7 +127,11 @@ async function autoArchivePosts() {
   // 2) Stories (24h)
   totalArchived += await endMatching('stories', (query) => query
     .eq('is_story', true)
-    .lt('story_expires_at', nowIso));
+    .lt('story_expires_at', nowIso)
+    // Pulse, reinvented: never a Moment this build keeps after its end (`moment.kept`: My Atlas's private copy of one
+    // posted with the switch on; `kept_post_at`: kept as a post that stays). Every read of a Moment checks its end itself.
+    .or('post_metadata->moment->>kept.is.null,post_metadata->moment->>kept.neq.true')
+    .is('post_metadata->moment->>kept_post_at', null));
 
   // 3) Events 24h after they end (their end time, else their start time)
   const eventCutoff = new Date(now - DAY_MS).toISOString();
