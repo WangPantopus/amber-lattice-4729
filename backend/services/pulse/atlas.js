@@ -21,7 +21,8 @@ function fail(status, code, message) {
 // Kept, never deleted (today's Delete or Delete for good both archive it) and never removed by moderation.
 const keptOnly = (query) => query.eq('is_story', true)
   .eq('post_metadata->moment->>kept', 'true')
-  .is('archived_at', null);
+  .is('archived_at', null)
+  .neq('moderation_state', 'removed');
 
 function encodeCursor(row) {
   return Buffer.from(JSON.stringify({ v: 1, at: row.created_at, id: row.id })).toString('base64url');
@@ -124,7 +125,11 @@ async function deleteForGood(userId, id) {
     throw fail(409, 'MOMENT_HELD', 'This Moment is being reviewed. You can delete it for good once the review is done.');
   }
   const purged = await store.loadMoment(id) || current;
-  await store.updateMoment(purged, { moment: { media: null, deleted_for_good_at: new Date().toISOString() } });
+  // Nothing of it stays on the row: its picture keys, and with them its voice (the words heard in it too), its
+  // whispers and its motion, whose files went with the folder.
+  await store.updateMoment(purged, {
+    moment: { media: null, sound: null, whispers: null, motion: null, deleted_for_good_at: new Date().toISOString() },
+  });
 }
 
 module.exports = { atlasFor, deleteForGood };

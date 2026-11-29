@@ -176,16 +176,29 @@ async function savedDecks(rows, viewerId) {
   const store = momentStore();
   const firstIds = rows.map((row) => row.post_id);
   if (!firstIds.length) return [];
-  const { data, error } = await supabaseAdmin.from('Post').select('id, archived_at, archive_reason, post_metadata').in('id', firstIds);
+  const { data, error } = await supabaseAdmin.from('Post').select(store.MOMENT_SELECT).in('id', firstIds);
   if (error) throw new Error(`Failed to read the saved decks: ${error.message}`);
   const firsts = new Map((data || []).map((row) => [row.id, row]));
-  const live = new Set((await openSteps(firstIds, viewerId)).map((row) => row.id));
-  return rows.filter((row) => firsts.has(row.post_id) && !deletedByAuthor(firsts.get(row.post_id))).map((row) => ({
+  const found = [...firsts.values()];
+  await store.markOwn(found, viewerId);
+  const [open, ctx, reported] = await Promise.all([
+    openSteps(firstIds, viewerId),
+    store.viewerContext(viewerId, found.map((row) => row.user_id), null, found),
+    store.reportedIds(viewerId),
+  ]);
+  const live = new Set(open.map((row) => row.id));
+  // A deck a moderator removed leaves the field guide, as one its author deleted does.
+  const gone = (row) => deletedByAuthor(row) || row.archive_reason === 'moderation' || row.moderation_state === 'removed';
+  // Kept by its author, and still this reader's to see (not held, not across a block or a mute, not reported by them).
+  const keptOpen = (row) => Boolean(store.meta(row).kept_post_at) && !row.archived_at && row.moderation_state === 'live'
+    && (store.isOwn(row, viewerId)
+      || (store.isPublished(row) && store.canSee(row, ctx) && store.listedFor(row, viewerId) && !reported.has(row.id)));
+  return rows.filter((row) => firsts.has(row.post_id) && !gone(firsts.get(row.post_id))).map((row) => ({
     deck_id: row.value?.deck || null,
     first_moment_id: row.post_id,
     saved_at: row.created_at,
     steps: Array.isArray(row.value?.steps) ? row.value.steps : [],
-    open: live.has(row.post_id) || Boolean(firsts.get(row.post_id)?.post_metadata?.moment?.kept_post_at),
+    open: live.has(row.post_id) || keptOpen(firsts.get(row.post_id)),
   }));
 }
 

@@ -75,7 +75,7 @@ async function numbersOf(userId, range = null) {
     rows(own, 'Moments'),
     count(within(supabaseAdmin.from('PostAnswer').select('post_id', { count: 'exact', head: true }).eq('user_id', userId)
       .eq('kind', 'collect').is('value->deck', null)), 'field cards'),
-    rows(within(supabaseAdmin.from('PostComment').select('post_id, identity_context_type, post:Post!inner(post_type)')
+    rows(within(supabaseAdmin.from('PostComment').select('post_id, identity_context_type, post:Post!inner(post_type, user_id)')
       .eq('user_id', userId).eq('is_deleted', false).eq('moderation_state', 'live').eq('post.post_type', 'ask_local'))
       .limit(MAX_ROWS), 'replies to Asks'),
     count(within(supabaseAdmin.from('PostStrand').select('id', { count: 'exact', head: true }).eq('source_user_id', userId)
@@ -86,6 +86,8 @@ async function numbersOf(userId, range = null) {
   let eyes = 0;
   let canvases = 0;
   const store = momentStore();
+  // The Moments the numbers count: the poster chooses its pictures from these alone, and `since` is the first of them.
+  const counted = [];
   // A number never tells what the person didn't show (LEAD-3 08:44): Moments at home are left out of every count, and
   // the highest point comes only from a height the person showed (the Moment's own height, or a placed elevation stamp).
   for (const row of moments) {
@@ -95,6 +97,9 @@ async function numbersOf(userId, range = null) {
     // eslint-disable-next-line global-require
     if (m.at_home || (m.seal && require('./seal').isSealed(row))) continue;
     if (row.moderation_state !== 'live' || (m.guess && !store.hasEnded(row))) continue;
+    // Nor one that never got to be live (its picture check still running or not passed).
+    if (m.state === 'uploading' || m.state === 'checking') continue;
+    counted.push(row);
     const floating = Boolean(row.post_metadata?.area);
     if (row.latitude != null && row.longitude != null && !floating) {
       places.add(m.venue_id ? `v:${m.venue_id}` : `${Math.floor(row.latitude * 100)}:${Math.floor(row.longitude * 100)}`);
@@ -108,7 +113,10 @@ async function numbersOf(userId, range = null) {
     if (m.eyes_on_for) eyes += 1;
     if (m.retake?.of || m.pinboard?.of) canvases += 1;
   }
-  const askedReplies = new Set(replies.filter((r) => r.identity_context_type !== 'pen_name').map((r) => r.post_id));
+  // Other people's Asks only: answering under one's own Ask helps nobody else.
+  const askedReplies = new Set(replies
+    .filter((r) => r.identity_context_type !== 'pen_name' && String(r.post?.user_id || '') !== String(userId))
+    .map((r) => r.post_id));
   return {
     numbers: {
       places_stood: places.size,
@@ -118,8 +126,9 @@ async function numbersOf(userId, range = null) {
       strands_sparked: strands,
       canvases,
     },
-    since: moments.length ? dayOf(moments[0].created_at) : null,
-    moments,
+    since: counted.length ? dayOf(counted[0].created_at) : null,
+    // Never one at home, sealed, a live guess spot, held, removed or not yet live: they are in no number, so in no poster.
+    moments: counted,
   };
 }
 

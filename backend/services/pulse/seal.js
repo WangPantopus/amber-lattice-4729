@@ -65,6 +65,9 @@ function isSealed(row, now = Date.now()) {
   return !(seal.opens === 'date' && Date.parse(seal.at) <= now);
 }
 
+const RAIN_PAGE = 100;
+const RAIN_PAGES = 10;
+
 function hintOf(seal) {
   if (seal.opens === 'date') return `Opens on ${DateTime.fromISO(seal.at).setZone(ZONE).toFormat('LLL d, yyyy')}`;
   if (seal.opens === 'place') return 'Opens when you stand here';
@@ -164,23 +167,43 @@ async function near(viewerId, body) {
  */
 async function openWithRain(now = Date.now()) {
   const store = momentStore();
-  const { data, error } = await supabaseAdmin.from('Post').select(store.MOMENT_SELECT).eq('is_story', true)
-    .eq('post_metadata->moment->seal->>opens', 'rain').is('post_metadata->moment->seal->>opened_at', null)
-    .is('archived_at', null).order('created_at', { ascending: true }).limit(100);
-  if (error) throw new Error(`Failed to load rain relics: ${error.message}`);
   // eslint-disable-next-line global-require
   const weather = require('../moments/momentWeather');
+  // One weather read per place this run (about 10 km), however many relics wait there.
+  const skies = new Map();
+  const skyAt = (latitude, longitude) => {
+    const cell = `${Math.round(latitude * 10)}:${Math.round(longitude * 10)}`;
+    if (!skies.has(cell)) skies.set(cell, weather.weatherAt(latitude, longitude).catch(() => null));
+    return skies.get(cell);
+  };
   let opened = 0;
-  for (const row of data || []) {
-    try {
-      const waited = now - Date.parse(row.created_at) >= RAIN_WAIT_MS;
-      const read = waited ? null : await weather.weatherAt(row.latitude, row.longitude);
-      if (!waited && !RAIN_KINDS.has(read?.kind)) continue;
-      const updated = await store.updateMoment(row, { moment: { seal: { ...sealOf(row), opened_at: new Date(now).toISOString() } } });
-      if (updated) opened += 1;
-    } catch (rainError) {
-      logger.warn('[pulseSeals] rain check failed', { momentId: row.id, error: rainError.message });
+  // Every waiting relic, a page at a time, oldest first: reading only the oldest 100 left every later relic unread for
+  // as long as those 100 sat in dry places. A relic that stays shut stays in the read, so the next page starts past it.
+  let offset = 0;
+  for (let page = 0; page < RAIN_PAGES; page += 1) {
+    const { data, error } = await supabaseAdmin.from('Post').select(store.MOMENT_SELECT).eq('is_story', true)
+      .eq('post_metadata->moment->seal->>opens', 'rain').is('post_metadata->moment->seal->>opened_at', null)
+      // Never one a review holds or removed: it opens for nobody.
+      .is('archived_at', null).eq('moderation_state', 'live')
+      .order('created_at', { ascending: true }).order('id', { ascending: true }).range(offset, offset + RAIN_PAGE - 1);
+    if (error) throw new Error(`Failed to load rain relics: ${error.message}`);
+    const rows = data || [];
+    let openedHere = 0;
+    for (const row of rows) {
+      // One relic's failure (a weather read, a write) never stops the rest.
+      try {
+        const waited = now - Date.parse(row.created_at) >= RAIN_WAIT_MS;
+        const read = waited ? null : await skyAt(row.latitude, row.longitude);
+        if (!waited && !RAIN_KINDS.has(read?.kind)) continue;
+        const updated = await store.updateMoment(row, { moment: { seal: { ...sealOf(row), opened_at: new Date(now).toISOString() } } });
+        if (updated) openedHere += 1;
+      } catch (rainError) {
+        logger.warn('[pulseSeals] rain check failed', { momentId: row.id, error: rainError.message });
+      }
     }
+    opened += openedHere;
+    if (rows.length < RAIN_PAGE) break;
+    offset += rows.length - openedHere;
   }
   return opened;
 }
