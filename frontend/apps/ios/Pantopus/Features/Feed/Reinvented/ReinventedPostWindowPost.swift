@@ -4,7 +4,7 @@
 //
 //  "Pulse, reinvented" phase 6 (PHASE-6 §8 O; LEAD-11's GO of 22:09): in the window over the map a post with pictures
 //  or a video opens as a Moment does: its media at 9:16 on black, as tall as fits, a pager when there are several (a
-//  swipe, or ← and →), and beside it (on its side) or under it (upright) a 360 pt column that is today's post screen
+//  swipe), and beside it (on its side) or under it (upright) a 360 pt column that is today's post screen
 //  (who, when, the words, the signals, Reply and the replies, Repost, Send, More), unedited but for its media, which
 //  it leaves out here so nothing shows twice. A post with words only, a plan, a Heads-up without a picture keeps the
 //  520 pt window. Only drawn while `pulse_reinvented` is on: the screen that draws it is the new Pulse's.
@@ -87,7 +87,6 @@ private struct ReinventedPostWindowMedia: View {
             }
             .tabViewStyle(.page(indexDisplayMode: items.count > 1 ? .always : .never))
         }
-        .background { keys }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reinventedPulse.window.media")
     }
@@ -123,19 +122,6 @@ private struct ReinventedPostWindowMedia: View {
                 showsReplayButton: true
             )
         }
-    }
-
-    /// ← and → page through the media (an iPad with a keyboard).
-    private var keys: some View {
-        ZStack {
-            Button("Previous picture") { if selection > 0 { selection -= 1 } }
-                .keyboardShortcut(.leftArrow, modifiers: [])
-            Button("Next picture") { if selection + 1 < items.count { selection += 1 } }
-                .keyboardShortcut(.rightArrow, modifiers: [])
-        }
-        .opacity(0)
-        .frame(width: 1, height: 1)
-        .accessibilityHidden(true)
     }
 }
 
