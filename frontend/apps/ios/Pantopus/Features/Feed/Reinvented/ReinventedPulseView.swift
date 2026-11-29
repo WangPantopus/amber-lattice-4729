@@ -24,10 +24,9 @@ struct ReinventedPulseView: View {
     }
 
     let onOpenPost: (String) -> Void
-    /// A post's window (PHASE-6 §8 O) opens a profile or Edit on the Pulse tab's stack; without them, a profile goes by
-    /// its link and Edit by the post's own screen.
-    var onOpenProfile: ((String) -> Void)?
-    var onEditPost: ((String) -> Void)?
+    /// A post's window (PHASE-6 §8 O) opens a profile or Edit on the Pulse tab's stack; without it, a profile goes by its
+    /// link and Edit by the post's own screen.
+    var onRoute: ((PulseRoute) -> Void)?
 
     @State private var model = ReinventedPulseModel()
     @State private var map = ReinventedMapModel()
@@ -69,8 +68,8 @@ struct ReinventedPulseView: View {
                     size: geo.size,
                     // Where the list window rests (PHASE-6 §8 M); nil while it is put away.
                     besides: folded ? nil : ReinventedPulseWindowPlace.shared.frame,
-                    onOpenProfile: onOpenProfile,
-                    onEditPost: onEditPost ?? onOpenPost
+                    onRoute: onRoute,
+                    onOpenPost: onOpenPost
                 ) { map.reread() }
             }
             // The list follows what the map shows (PHASE-6 B): when the map rests, the sheet moves, or Atlas closes.

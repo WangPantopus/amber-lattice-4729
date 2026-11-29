@@ -144,10 +144,10 @@ struct ReinventedPostWindowHost: View {
     let wide: Bool
     let size: CGSize
     let besides: CGRect?
-    /// Today's post screen's own ways out of the window (a profile, Edit), on the Pulse tab's stack; without a profile
-    /// opener, a profile goes by its link.
-    let onOpenProfile: ((String) -> Void)?
-    let onEditPost: (String) -> Void
+    /// Today's post screen's own ways out of the window (a profile, Edit), on the Pulse tab's stack; without it, a
+    /// profile goes by its link and Edit by the post's own screen.
+    let onRoute: ((PulseRoute) -> Void)?
+    let onOpenPost: (String) -> Void
     /// The window closed: what was watched is seen now, so the map reads again.
     let onClosed: () -> Void
     @Environment(\.colorScheme) private var colorScheme
@@ -234,7 +234,7 @@ struct ReinventedPostWindowHost: View {
                         currentUserId: Self.viewerId,
                         onBack: { model.close() },
                         onOpenProfile: { id in leave { profile(id) } },
-                        onEdit: { id in leave { onEditPost(id) } },
+                        onEdit: { id in leave { edit(id) } },
                         onOpenBusiness: { key in leave { DeepLinkRouter.shared.handle(path: "/business/\(key)") } },
                         onOpenPost: { id in _ = model.open(post: id) }
                     )
@@ -264,7 +264,11 @@ struct ReinventedPostWindowHost: View {
     }
 
     private func profile(_ id: String) {
-        if let onOpenProfile { onOpenProfile(id) } else { DeepLinkRouter.shared.handle(path: "/u/\(id)") }
+        if let onRoute { onRoute(.publicProfile(userId: id)) } else { DeepLinkRouter.shared.handle(path: "/u/\(id)") }
+    }
+
+    private func edit(_ id: String) {
+        if let onRoute { onRoute(.editPost(postId: id)) } else { onOpenPost(id) }
     }
 
     /// Where the list floats on a big screen (PHASE-6 E), for the window to open beside it.
