@@ -65,6 +65,9 @@ export interface MapEngine {
   spot(p: Point): Spot | null;
   /** The place at a pixel of the map (the view kept for Back is the middle of the part left open: round 16). */
   pointAt(x: number, y: number): Point;
+  /** The place `dx`, `dy` pixels from `p` at `zoom`, in the map's own world pixels, whatever is in view now: Back works out
+   *  the map's middle from the kept point by it and shows it once, so no pixel rounding of the view comes between (round 19). */
+  beside(p: Point, zoom: number, dx: number, dy: number): Point;
   /** `left`: more room on the left (the floating list panel on a wide screen), beside `side` on both sides. */
   fit(points: Point[], pad: Pad, maxZoom: number): void;
   show(p: Point, zoom: number): void;
@@ -136,6 +139,10 @@ export function openFlat(el: HTMLElement, tiles: (missing: boolean) => void): Ma
     spot: (p) => map.latLngToContainerPoint([p.latitude, p.longitude]),
     pointAt: (x, y) => {
       const ll = map.containerPointToLatLng([x, y]);
+      return { latitude: ll.lat, longitude: ll.lng };
+    },
+    beside: (p, zoom, dx, dy) => {
+      const ll = map.unproject(map.project([p.latitude, p.longitude], zoom).add([dx, dy]), zoom);
       return { latitude: ll.lat, longitude: ll.lng };
     },
     fit: (points, pad, maxZoom) =>
@@ -337,6 +344,13 @@ export async function openGlobe(el: HTMLElement, failed: () => void, firstLight:
     },
     pointAt: (x, y) => {
       const ll = map.unproject([x, y]);
+      return { latitude: ll.lat, longitude: ll.lng };
+    },
+    // The board's zoom is Mapbox's plus one (see `show`): a world of 256 · 2^zoom pixels, as on the flat map.
+    beside: (p, zoom, dx, dy) => {
+      const world = 256 * 2 ** zoom;
+      const m = gl.MercatorCoordinate.fromLngLat(lngLat(p));
+      const ll = new gl.MercatorCoordinate(m.x + dx / world, m.y + dy / world).toLngLat();
       return { latitude: ll.lat, longitude: ll.lng };
     },
     spot: (p) => {
