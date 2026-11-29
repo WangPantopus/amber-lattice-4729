@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -129,8 +130,11 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import javax.inject.Inject
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 /*
  * The stamps on the Studio's picture ("Pulse, reinvented" phase 0 step 3, boards B2 and B5), as on iPhone
@@ -451,19 +455,24 @@ private fun StudioPlacedStamp(
                 },
         contentAlignment = Alignment.Center,
     ) {
-        // The drawing's own size, for the 24 dp kept on the canvas (K2), not the touch box around it.
-        Box(modifier = Modifier.onSizeChanged { measured = it }) {
-            StampSized(placement.scale, frame.width) {
-                // 44 dp to the finger in this stamp's own (scaled) dp.
-                val touch = STUDIO_ITEM_TOUCH * (outer.density / LocalDensity.current.density)
-                Box {
-                    MomentStampView(
-                        kind = placement.kind,
-                        value = value,
-                        wet = wet,
-                        modifier = Modifier.padding(8.dp).then(if (picked) Modifier.pickedFrame() else Modifier),
-                    )
-                    if (picked) StampRemoveButton(onClick = remove, touch = touch, modifier = Modifier.align(Alignment.TopEnd))
+        StampSized(placement.scale, frame.width) {
+            val touch = STUDIO_ITEM_TOUCH * (outer.density / LocalDensity.current.density)
+            Box {
+                MomentStampView(
+                    kind = placement.kind,
+                    value = value,
+                    wet = wet,
+                    modifier =
+                        Modifier
+                            .padding(8.dp)
+                            .onSizeChanged { measured = it }
+                            .then(if (picked) Modifier.pickedFrame() else Modifier),
+                )
+                // Picking a stamp must not move its drawing. Only the stamp sets this box's size.
+                if (picked) {
+                    Box(Modifier.matchParentSize().wrapContentSize(Alignment.TopEnd, unbounded = true)) {
+                        StampRemoveButton(onClick = remove, touch = touch)
+                    }
                 }
             }
         }
@@ -478,11 +487,10 @@ private fun StudioPlacedStamp(
 private fun StampRemoveButton(
     onClick: () -> Unit,
     touch: Dp,
-    modifier: Modifier = Modifier,
 ) {
     Box(
         modifier =
-            modifier
+            Modifier
                 .size(max(touch, 24.dp))
                 .clickable(role = Role.Button, onClick = onClick)
                 .testTag("moments.studio.stamp.remove")
@@ -545,9 +553,14 @@ private fun MomentStampPlacement.movedFree(
     var degrees = rotation + turn
     while (degrees > 180) degrees -= 360
     while (degrees < -180) degrees += 360
+    val radians = Math.toRadians(degrees)
+    val across = abs(cos(radians))
+    val down = abs(sin(radians))
+    val halfWidth = (measured.width * across + measured.height * down) * grown / 2
+    val halfHeight = (measured.width * down + measured.height * across) * grown / 2
     return copy(
-        x = reach.x(x + panX / max(frame.width, 1f), measured.width * grown / 2 / max(frame.width, 1f)),
-        y = reach.y(y + panY / max(frame.height, 1f), measured.height * grown / 2 / max(frame.height, 1f)),
+        x = reach.x(x + panX / max(frame.width, 1f), halfWidth / max(frame.width, 1f)),
+        y = reach.y(y + panY / max(frame.height, 1f), halfHeight / max(frame.height, 1f)),
         scale = sized,
         rotation = degrees,
     )
