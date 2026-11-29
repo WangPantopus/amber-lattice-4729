@@ -15,6 +15,9 @@ import SwiftUI
 /// Full-screen, horizontally paged gallery over a post's media.
 public struct MediaViewerView: View {
     private let items: [PostMediaItem]
+    /// "Pulse, reinvented": the post whose first photo carries what its author placed in the Studio, drawn over that
+    /// photo here (`ReinventedPostLayersOverlay`). Nil everywhere else: today's viewer.
+    private let cover: PostMediaCover?
     @State private var selection: Int
     /// How far the media has been pulled down: past a short pull the viewer
     /// closes (founder request 2026-10-29). 0 at rest.
@@ -32,7 +35,12 @@ public struct MediaViewerView: View {
     }
 
     public init(items: [PostMediaItem], startIndex: Int = 0) {
+        self.init(items: items, startIndex: startIndex, cover: nil)
+    }
+
+    init(items: [PostMediaItem], startIndex: Int, cover: PostMediaCover?) {
         self.items = items
+        self.cover = cover
         _selection = State(initialValue: min(max(0, startIndex), max(0, items.count - 1)))
     }
 
@@ -45,7 +53,7 @@ public struct MediaViewerView: View {
 
             TabView(selection: $selection) {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    slide(item, isActive: index == selection)
+                    slide(item, isActive: index == selection, first: index == 0)
                         .tag(index)
                 }
             }
@@ -131,10 +139,10 @@ public struct MediaViewerView: View {
     }
 
     @ViewBuilder
-    private func slide(_ item: PostMediaItem, isActive: Bool) -> some View {
+    private func slide(_ item: PostMediaItem, isActive: Bool, first: Bool) -> some View {
         switch item.kind {
         case .image:
-            viewerImage(item.url)
+            viewerImage(item.url, layers: first ? cover : nil)
         case .document:
             PostPDFSlide(url: item.url)
         case .video:
@@ -152,11 +160,19 @@ public struct MediaViewerView: View {
         }
     }
 
-    private func viewerImage(_ url: URL) -> some View {
+    private func viewerImage(_ url: URL, layers: PostMediaCover? = nil) -> some View {
         CachedAsyncImage(url: url, keepsOnDisk: false) { phase in
             switch phase {
             case let .success(image):
-                image.resizable().scaledToFit()
+                image
+                    .resizable()
+                    .scaledToFit()
+                    // Over the photo's own frame: what its author placed on it ("Pulse, reinvented"; nil: nothing).
+                    .overlay {
+                        if let layers {
+                            ReinventedPostLayersOverlay(postId: layers.postId, authorId: layers.authorId)
+                        }
+                    }
             case .failure:
                 Icon(.alertCircle, size: 32, color: Theme.Color.appTextMuted)
             case .empty:

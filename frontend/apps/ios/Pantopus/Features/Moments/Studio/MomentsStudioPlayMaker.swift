@@ -62,7 +62,8 @@ struct MomentsStudioPlayMaker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            Text(model.offersGuess ? "More to play" : "Play")
+            // "More" only under the tray's Guess the spot, which a Post's first photo does not offer.
+            Text(model.offersGuess && model.marking.studio?.onPostPhoto != true ? "More to play" : "Play")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)

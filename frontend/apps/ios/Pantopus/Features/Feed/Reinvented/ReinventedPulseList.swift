@@ -304,6 +304,8 @@ struct ReinventedPulseList: View {
                 ),
                 onReply: reply
             )
+            // Something is placed on the first photo: its tile is marked, and today's viewer draws it there.
+            .environment(\.postMediaCover, model.cover(of: postId))
             if let travel = model.travel(of: postId) {
                 ReinventedPassItOn(postId: postId, travel: travel, viewer: model.viewer)
             }

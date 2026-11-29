@@ -415,6 +415,11 @@ public final class PulseComposeViewModel {
     /// as the LAST step of the request build so it wins over the flow
     /// target's location fields.
     public private(set) var selectedPlaceTag: PostPlaceTag?
+    /// "Pulse, reinvented": what the Stamp, Play and Illuminate bar placed on the first photo (`ReinventedPostLayers`).
+    /// Set only on the composer the new Pulse's + opened; nil everywhere else, and then this composer is today's.
+    var postLayers: ReinventedPostLayers?
+    /// The post went out without them because the switch had gone off: the toast says so.
+    @ObservationIgnored private var postLayersLeftOff = false
 
     /// Toast surfaced by the view for errors + validation hints.
     public var toast: ToastMessage?
@@ -966,6 +971,26 @@ public final class PulseComposeViewModel {
         }
     }
 
+    /// The new post, with what the Stamp, Play and Illuminate bar placed on its first photo when there is any (`studio`,
+    /// beside today's body). Refused (the switch may have gone off while the composer was open, 403
+    /// `PULSE_REINVENTED_OFF`): the switch is read again and the post goes once more as today's, without them; every
+    /// photo and the words go as they are.
+    private func createPost(_ request: PostCreateRequest) async throws -> PostCreateResponse {
+        if let layers = postLayersNow, let studio = layers.fields() {
+            do {
+                return try await api.request(ReinventedPostLayersBody(base: request, studio: studio).endpoint)
+            } catch APIError.forbidden {
+                await PulseReinventedFlags.shared.recheck()
+                // Anything else that refuses the post refuses it again below, with its own words.
+                if !PulseReinventedFlags.shared.isOn {
+                    layers.drop()
+                    postLayersLeftOff = true
+                }
+            }
+        }
+        return try await api.request(PostsEndpoints.createPost(body: request))
+    }
+
     /// Send the create or update body. Returns true on success.
     @discardableResult
     public func submit() async -> Bool { // swiftlint:disable:this cyclomatic_complexity
@@ -1020,9 +1045,7 @@ public final class PulseComposeViewModel {
             } else {
                 var request = buildRequest()
                 request.clientRequestId = createCommandId
-                let response: PostCreateResponse = try await api.request(
-                    PostsEndpoints.createPost(body: request)
-                )
+                let response: PostCreateResponse = try await createPost(request)
                 postId = response.postId
                 createdVisibility = request.visibility
                 postedToConnections = request.visibility == "connections"
@@ -1064,11 +1087,18 @@ public final class PulseComposeViewModel {
                     return false
                 }
             }
+            postLayers?.drop()
             state = .success(postId: postId)
             toast = ToastMessage(
                 text: isEditing ? "Saved" : (postedToConnections ? "Posted to your connections" : "Posted"),
                 kind: .success
             )
+            if postLayersLeftOff {
+                toast = ToastMessage(
+                    text: "Posted. The stamp, poll and dots were left off: the new Pulse isn't on for you right now.",
+                    kind: .success
+                )
+            }
             shouldDismiss = true
             PulsePostsRefresh.notifyPostsDidChange(postId: postId)
             Analytics.track(.formPulseComposeSubmit(intent: activeIntent.rawValue, result: .success))

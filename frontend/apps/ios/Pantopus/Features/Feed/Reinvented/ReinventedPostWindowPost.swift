@@ -24,6 +24,8 @@ extension EnvironmentValues {
 /// place (and what is typed in it) when its media arrives.
 struct ReinventedPostWindowPost<Post: View>: View {
     let media: [PostMediaItem]?
+    /// The post and its author, for what was placed on its first photo (`ReinventedPostLayersOverlay`).
+    var layersOf: (post: String, author: String)?
     let beside: Bool
     let card: CGSize
     let column: CGSize
@@ -33,7 +35,7 @@ struct ReinventedPostWindowPost<Post: View>: View {
         let stack = beside ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
         stack {
             if let media {
-                ReinventedPostWindowMedia(items: media)
+                ReinventedPostWindowMedia(items: media, layersOf: layersOf)
                     .frame(width: card.width, height: card.height)
             }
             post
@@ -46,7 +48,12 @@ struct ReinventedPostWindowPost<Post: View>: View {
 extension ReinventedPostWindowHost {
     /// A post's window: with media, the media where a Moment's card goes and the post screen beside it (360 pt) or under
     /// it, the window then as large as a Moment's; without, the post screen filling the 520 pt window.
-    func postWindow(media: [PostMediaItem]?, frame: CGSize, @ViewBuilder post: () -> some View) -> some View {
+    func postWindow(
+        media: [PostMediaItem]?,
+        layersOf: (post: String, author: String)? = nil,
+        frame: CGSize,
+        @ViewBuilder post: () -> some View
+    ) -> some View {
         let laid = layout
         let card = laid.beside ? laid.card : CGSize(width: frame.width, height: laid.card.height)
         let column = if media == nil {
@@ -56,7 +63,14 @@ extension ReinventedPostWindowHost {
         } else {
             CGSize(width: frame.width, height: laid.column)
         }
-        return ReinventedPostWindowPost(media: media, beside: media != nil && laid.beside, card: card, column: column, post: post)
+        return ReinventedPostWindowPost(
+            media: media,
+            layersOf: layersOf,
+            beside: media != nil && laid.beside,
+            card: card,
+            column: column,
+            post: post
+        )
     }
 }
 
@@ -69,11 +83,18 @@ extension PulsePostDetailViewModel {
         else { return nil }
         return content.media
     }
+
+    /// The post's author, once it is read (for what was placed on its first photo).
+    var windowAuthorId: String? {
+        guard case let .loaded(content) = state else { return nil }
+        return content.post.userId
+    }
 }
 
 /// The post's media on black, each shown whole; a pager when there are several.
 private struct ReinventedPostWindowMedia: View {
     let items: [PostMediaItem]
+    var layersOf: (post: String, author: String)?
     @State private var selection = 0
 
     var body: some View {
@@ -81,7 +102,7 @@ private struct ReinventedPostWindowMedia: View {
             Color.black
             TabView(selection: $selection) {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    slide(item, isActive: index == selection)
+                    slide(item, isActive: index == selection, first: index == 0)
                         .tag(index)
                 }
             }
@@ -92,13 +113,22 @@ private struct ReinventedPostWindowMedia: View {
     }
 
     @ViewBuilder
-    private func slide(_ item: PostMediaItem, isActive: Bool) -> some View {
+    private func slide(_ item: PostMediaItem, isActive: Bool, first: Bool) -> some View {
         switch item.kind {
         case .image, .document:
             CachedAsyncImage(url: item.url, keepsOnDisk: false) { phase in
                 switch phase {
                 case let .success(image):
-                    image.resizable().scaledToFit()
+                    image
+                        .resizable()
+                        .scaledToFit()
+                        // What the author placed belongs to the post's first photo, shown whole here: the overlay is
+                        // that photo's own frame. No other picture carries it.
+                        .overlay {
+                            if first, item.kind == .image, let layersOf {
+                                ReinventedPostLayersOverlay(postId: layersOf.post, authorId: layersOf.author)
+                            }
+                        }
                 case .failure:
                     Icon(.alertCircle, size: 32, color: Theme.Color.appTextMuted)
                 case .empty:

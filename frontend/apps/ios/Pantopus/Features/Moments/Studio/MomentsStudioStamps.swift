@@ -31,12 +31,19 @@ final class MomentsStudioStamps {
     @ObservationIgnored var safeBox = CGRect(x: 0, y: 0, width: 1, height: 1)
     @ObservationIgnored var startScale: Double = 1
     @ObservationIgnored private var readAt: CLLocationCoordinate2D?
+    /// The stamps go on a Post's first photo (`ReinventedPostLayers`): a photo from the album, shown whole wherever
+    /// it carries them. So the whole picture may hold a stamp, and none says "now" (weather, sunset) or how high.
+    @ObservationIgnored var onPostPhoto = false
+
+    /// What only the app's own camera, here and now, may stamp.
+    static let onlyNow: Set<MomentStampKind> = [.weather, .sunset, .elevation]
 
     /// The tray's stamps, in its order: the ones the server gave a value for here, and the elevation from the phone's
     /// own reading where a height may show. Under a made-up name, none that says how high or how far from home.
     func offered(for model: MomentsComposerModel) -> [MomentStampKind] {
         MomentStampKind.allCases.filter { kind in
             values[kind] != nil && !(model.postsUnderMadeUpName && Self.notUnderMadeUpName.contains(kind))
+                && !(onPostPhoto && Self.onlyNow.contains(kind))
         }
     }
 
@@ -59,6 +66,15 @@ final class MomentsStudioStamps {
             // The elevation is the phone's own reading (the server rounds it on posting).
             if model.place?.canShowHeight == true, let feet = model.heightFeet {
                 read[.elevation] = MomentStampValue(label: "\(feet) ft")
+            }
+            // On a Post's first photo the postmark says where and when, never the weather now (the server keeps none).
+            if onPostPhoto, let mark = read[.postmark] {
+                read[.postmark] = MomentStampValue(
+                    place: mark.place,
+                    dateLabel: mark.dateLabel,
+                    timeLabel: mark.timeLabel,
+                    label: mark.label
+                )
             }
             values = read
             readAt = pin
@@ -97,7 +113,7 @@ final class MomentsStudioStamps {
 
     /// The layer measured the picture: where stamps may sit, and the size that is natural on this screen.
     func measured(aspect: CGFloat, pictureWidth: CGFloat, screenWidth: CGFloat) {
-        safeBox = MomentMarks.safeBox(aspect: aspect)
+        safeBox = onPostPhoto ? CGRect(x: 0, y: 0, width: 1, height: 1) : MomentMarks.safeBox(aspect: aspect)
         startScale = min(max(Double(screenWidth / max(pictureWidth, 1)), 0.25), 4)
     }
 }

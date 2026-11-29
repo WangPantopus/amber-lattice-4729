@@ -215,6 +215,9 @@ struct MomentsStudioTools {
     /// Playable items made in the tray's Play maker (`MomentsStudioPlay`), and the one picked on the picture.
     var play: [MomentPlayItem] = []
     var pickedPlay: String?
+    /// The tools are open on a Post's first photo, from the Post composer's bar (`ReinventedPostLayers`): the photo
+    /// goes out as it is, so nothing leaves the picture's own box, and only stamps, playable items and dots are made.
+    var onPostPhoto = false
     /// Loop (`MomentsStudioLoop`, CONTRACT 7j): the loop made from the video, and the video it was made from.
     var loop: MomentsStudioLoopMade?
     /// Trim (`MomentsStudioTrim`, PHASE-5 A2): the part of the video that goes out, and the video it was cut from.

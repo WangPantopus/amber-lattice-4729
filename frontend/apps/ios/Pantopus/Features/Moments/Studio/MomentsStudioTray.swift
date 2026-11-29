@@ -66,20 +66,24 @@ struct MomentsStudioTray: View {
                     }
                 }
             }
-            if model.offersLooks, model.studioPair == nil {
-                MomentsStudioLooksRow(model: model)
-            }
-            if !model.stripPartners.isEmpty, model.studioPair == nil {
-                MomentsStudioStripRow(model: model, onDone: onDone)
-            }
-            if model.offersBeforeAfter || model.studioPair != nil {
-                MomentsStudioBeforeAfterRow(model: model, onDone: onDone)
-            }
-            if model.studioCutoutSurface != nil {
-                MomentsStudioYourCutouts(model: model, onPlaced: onDone)
-            }
-            if model.offersGuess {
-                MomentsStudioGuessRow(model: model)
+            // On a Post's first photo (`onPostPhoto`) the photo goes out as it is: nothing that redraws it, and no
+            // Guess the spot (a Moment's own).
+            if model.marking.studio?.onPostPhoto != true {
+                if model.offersLooks, model.studioPair == nil {
+                    MomentsStudioLooksRow(model: model)
+                }
+                if !model.stripPartners.isEmpty, model.studioPair == nil {
+                    MomentsStudioStripRow(model: model, onDone: onDone)
+                }
+                if model.offersBeforeAfter || model.studioPair != nil {
+                    MomentsStudioBeforeAfterRow(model: model, onDone: onDone)
+                }
+                if model.studioCutoutSurface != nil {
+                    MomentsStudioYourCutouts(model: model, onPlaced: onDone)
+                }
+                if model.offersGuess {
+                    MomentsStudioGuessRow(model: model)
+                }
             }
             // Phase 2's playable items (`MomentsStudioPlayMaker`).
             MomentsStudioPlayMaker(model: model, onDone: onDone)
