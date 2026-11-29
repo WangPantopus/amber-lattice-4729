@@ -28,6 +28,14 @@ extension HolidayCardFlowViewModel {
         carriesMedia && (!improved || cards?.media?.boughtStamp != nil)
     }
 
+    /// Of `count` cards on a list, those whose photo or greeting spends a bought stamp: with the switch on, the ones past
+    /// the free photo cards left (free ones first, as the server counts them); 0 for cards without one.
+    func mediaBoughtCards(_ count: Int) -> Int {
+        guard carriesMedia else { return 0 }
+        guard improved else { return count }
+        return max(0, count - (cards?.media?.freeAllowance?.remaining ?? 0))
+    }
+
     /// The card's photo or greeting needs a bought stamp and none is left: Look it over and the seal open the stamp
     /// books instead.
     var mediaNeedsBoughtStamp: Bool {

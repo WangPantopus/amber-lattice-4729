@@ -188,6 +188,9 @@ struct StampPostageLine: View {
     var count = 1
     /// The card carries a photo or greeting: it goes only with a bought stamp, even while free cards are left.
     var media = false
+    /// The cards on a list whose photo or greeting goes only with a bought stamp (cards-next Wave 2: past the free
+    /// photo cards); 0 for a card without one.
+    var mediaCards = 0
 
     var body: some View {
         if let balance = store.balance {
@@ -223,11 +226,16 @@ struct StampPostageLine: View {
     }
 
     private func isShort(_ balance: StampBalance) -> Bool {
-        balance.available < count || (media && balance.paidRemaining < 1)
+        balance.available < count || ((media || mediaCards > 0) && balance.paidRemaining < max(1, boughtForMedia))
+    }
+
+    /// Of `count`, the cards that spend a bought stamp for their photo or greeting.
+    private var boughtForMedia: Int {
+        min(count, max(0, mediaCards))
     }
 
     private func line(_ balance: StampBalance) -> String {
-        if media {
+        if media || mediaCards > 0 {
             let paid = max(0, balance.paidRemaining)
             if paid == 0 { return HolidayCardMediaRow.needsStampLine }
             return "1 bought stamp, for the photo or greeting (\(plural(paid - 1, "bought stamp")) left after this)."
@@ -241,7 +249,12 @@ struct StampPostageLine: View {
     /// What the list's cards cost: free cards first, then stamps; or how many they need.
     private func listLine(_ balance: StampBalance) -> String {
         if balance.available < count { return "\(count) cards need \(plural(count, "stamp")). You have \(have(balance))." }
-        let free = min(balance.freeRemaining, count)
+        let bought = boughtForMedia
+        if bought > max(0, balance.paidRemaining) {
+            return "\(count) cards need \(plural(bought, "bought stamp")) for the photo or greeting. You have \(have(balance))."
+        }
+        // A card whose photo or greeting needs a bought stamp takes one; the others take free cards first.
+        let free = min(balance.freeRemaining, count - bought)
         let paid = count - free
         let left = balance.available - count
         if free > 0,
