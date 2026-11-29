@@ -175,6 +175,10 @@ struct MomentsStudioStage: View {
         }
         .studioLoopSheet(model: model, isPresented: $showsLoop)
         .sheet(isPresented: $showsBlur) {
+            // Closed by a swipe with a hand-drawn box not blurred in yet: it is blurred in (never while going to draw one).
+            guard !blurByHand else { return }
+            Task { await model.blurWhatWaits() }
+        } content: {
             MomentsStudioBlurSheet(model: model) {
                 showsBlur = false
                 blurByHand = true

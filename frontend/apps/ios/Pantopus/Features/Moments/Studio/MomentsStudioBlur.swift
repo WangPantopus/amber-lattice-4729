@@ -61,6 +61,13 @@ struct MomentsStudioBlurState {
     var searching = true
     /// The photo the blur made, and the one it was made from.
     var blurred: UIImage?
+    /// The spots drawn into `blurred`.
+    var baked: Set<UUID> = []
+
+    /// A box the person drew by hand to blur that isn't in the photo yet: their own choice, still only on the screen.
+    var handBoxWaits: Bool {
+        spots.contains { $0.kind == .hand && $0.blur && !(blurred != nil && baked.contains($0.id)) }
+    }
 }
 
 extension MomentsComposerModel {
@@ -106,12 +113,14 @@ extension MomentsComposerModel {
     /// Draws the chosen spots blurred into the photo (from the photo before any blur).
     func applyBlur() async {
         guard let state = studioBlur, !isPosting else { return }
-        let boxes = state.spots.filter(\.blur).map(\.box)
+        let chosen = state.spots.filter(\.blur)
+        let boxes = chosen.map(\.box)
         guard !boxes.isEmpty else { return undoBlur() }
         let original = state.photo
         let made = await Task.detached(priority: .userInitiated) { MomentsBlurFinder.blur(original, boxes) }.value
         guard studioBlur?.photo === original else { return }
         marking.studio?.blur?.blurred = made
+        marking.studio?.blur?.baked = Set(chosen.map(\.id))
         use(marked: made, marking.marks, placement: marking.placement)
         // The blurred photo is the same photo: its spots go on holding (`studioBlur`).
     }
@@ -120,7 +129,16 @@ extension MomentsComposerModel {
     func undoBlur() {
         guard let state = studioBlur, let blurred = state.blurred, case let .photo(image) = draft, image === blurred else { return }
         marking.studio?.blur?.blurred = nil
+        marking.studio?.blur?.baked = []
         use(marked: state.photo, marking.marks, placement: marking.placement)
+    }
+
+    /// The Blur sheet closed without "Blur them into the photo" (a swipe down): a box the person drew by hand is blurred
+    /// in all the same, with everything else the sheet showed as "Blur". They boxed it to hide it; a photo that went up
+    /// with the box only ever on the screen would show exactly what they meant to cover.
+    func blurWhatWaits() async {
+        guard studioBlur?.handBoxWaits == true else { return }
+        await applyBlur()
     }
 }
 
@@ -164,35 +182,53 @@ enum MomentsBlurFinder {
         return nil
     }
 
-    /// The photo with each box blurred hard (its own size and look otherwise).
+    /// One context for every blur: making one costs as much as a blur does.
+    private static let context = CIContext(options: [.cacheIntermediates: false])
+
+    /// The photo with each box blurred hard (its own size and look otherwise). Only the boxes are blurred, each from
+    /// its own surroundings: blurring the whole photo to cut the boxes out of it held three copies of a 48 MP photo at
+    /// once (about 580 MB), which the system ends the app for.
     static func blur(_ image: UIImage, _ boxes: [CGRect]) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = image.scale
         format.opaque = true
         let size = image.size
-        let context = CIContext()
+        guard size.width > 0, size.height > 0, let source = image.cgImage else { return image }
+        // The photo upright, in its own pixels (never a second drawn copy of it).
+        let input = CIImage(cgImage: source).oriented(orientation(image))
+        let extent = input.extent
+        let radius = max(extent.width, extent.height) / 40
+        let clamped = input.clampedToExtent()
         return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
             image.draw(in: CGRect(origin: .zero, size: size))
-            guard let drawn = renderer.currentImage.cgImage else { return }
-            let input = CIImage(cgImage: drawn)
-            let radius = max(input.extent.width, input.extent.height) / 40
-            let filter = CIFilter.gaussianBlur()
-            filter.inputImage = input.clampedToExtent()
-            filter.radius = Float(radius)
-            guard let output = filter.outputImage?.cropped(to: input.extent),
-                  let soft = context.createCGImage(output, from: input.extent) else { return }
-            let softImage = UIImage(cgImage: soft, scale: image.scale, orientation: .up)
             for box in boxes {
+                let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
+                let share = box.standardized.intersection(whole)
+                guard !share.isNull, share.width > 0, share.height > 0 else { continue }
+                // Core Image counts up from the bottom left; the box is from the top left.
+                let pixels = CGRect(
+                    x: extent.minX + share.minX * extent.width,
+                    y: extent.minY + (1 - share.maxY) * extent.height,
+                    width: share.width * extent.width,
+                    height: share.height * extent.height
+                ).integral.intersection(extent)
+                guard !pixels.isNull, pixels.width >= 1, pixels.height >= 1 else { continue }
+                let filter = CIFilter.gaussianBlur()
+                // Blurred from the box and a little around it, so its edges are as soft as its middle.
+                filter.inputImage = clamped.cropped(to: pixels.insetBy(dx: -radius * 3, dy: -radius * 3))
+                filter.radius = Float(radius)
+                guard let output = filter.outputImage?.cropped(to: pixels),
+                      let soft = context.createCGImage(output, from: pixels) else { continue }
                 let rect = CGRect(
-                    x: box.minX * size.width,
-                    y: box.minY * size.height,
-                    width: box.width * size.width,
-                    height: box.height * size.height
+                    x: share.minX * size.width,
+                    y: share.minY * size.height,
+                    width: share.width * size.width,
+                    height: share.height * size.height
                 )
                 renderer.cgContext.saveGState()
                 renderer.cgContext.addPath(UIBezierPath(roundedRect: rect, cornerRadius: min(rect.width, rect.height) * 0.2).cgPath)
                 renderer.cgContext.clip()
-                softImage.draw(in: CGRect(origin: .zero, size: size))
+                UIImage(cgImage: soft, scale: image.scale, orientation: .up).draw(in: rect)
                 renderer.cgContext.restoreGState()
             }
         }
