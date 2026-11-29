@@ -27,6 +27,13 @@ const FLING_SPEED = 0.9;
 const FLING_DY = 60;
 const FLING_MS = 350;
 
+interface Opened {
+  opener: HTMLElement | null;
+  openedBy: { row: string | null; pin: string | null; label: string | null } | null;
+}
+/** What opened the outermost window now open (a window opened from inside it takes it over). */
+let outerOpened: Opened | null = null;
+
 /** How many windows dim the map now (one at a time as a rule; a count so a closing one never undims another). */
 function dim(board: HTMLElement, by: number) {
   const n = Math.max(0, (Number(board.dataset.postwin) || 0) + by);
@@ -56,10 +63,13 @@ export default function PostWindow({
   // What opened it, read once as the window is first drawn, before any effect of its own has moved the focus (in development
   // React runs each effect twice, and the second read saw the window's own dock: round 21, the focus went to the page). By
   // its row, pin or name too, since the element itself may be drawn again while the window is open.
-  const [{ opener, openedBy }] = useState(() => {
+  // A window opened from inside another one (a board's piece, the board again after it) takes over what opened that one, so
+  // the focus goes back to the board's row at the end (the last walk: it went to the list's "No place").
+  const [{ opener, openedBy }] = useState((): Opened => {
     const a = typeof document === 'undefined' ? null : document.activeElement;
-    const o = a instanceof HTMLElement && a !== document.body && !a.closest('.rp-postwin') ? a : null;
-    return {
+    if (a instanceof HTMLElement && a.closest('.rp-postwin')) return outerOpened ?? { opener: null, openedBy: null };
+    const o = a instanceof HTMLElement && a !== document.body ? a : null;
+    outerOpened = {
       opener: o,
       openedBy: o
         ? {
@@ -70,6 +80,7 @@ export default function PostWindow({
           }
         : null,
     };
+    return outerOpened;
   });
   const at = useRef<{ x: number; y: number } | null>(null);
   const closeRef = useRef(onClose);
@@ -205,8 +216,9 @@ export default function PostWindow({
         return at;
       };
       setTimeout(() => {
-        // Still open (in development React runs the effect again on the same window): nothing to give back.
-        if (el.isConnected) return;
+        // Still open (in development React runs the effect again on the same window), or another window took over (a board's
+        // piece, the board after it): that window has the focus, nothing to give back yet.
+        if (el.isConnected || document.querySelector('.rp-postwin')) return;
         const at = back();
         setTimeout(() => {
           const now = document.activeElement;

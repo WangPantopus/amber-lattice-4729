@@ -5,7 +5,7 @@
 // people around them by today's rules, and it says who carried it. Today's screens and the apps in the stores see an
 // ordinary quote post. An Eyes-on Ask asks a place a question that people there now answer with a Live photo.
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Send } from 'lucide-react';
 import type { Post } from '@pantopus/api';
 import { posts as postsApi } from '@pantopus/api';
@@ -62,6 +62,16 @@ export function PassItOn({ post }: { post: Post }) {
     [busy, setBusy] = useState(''),
     [error, setError] = useState(''),
     [done, setDone] = useState(false);
+  // The focus follows the panel: into its words when it opens, back to "Pass it on" when it closes (the last walk: it fell to
+  // the page both ways, with the post's window still open).
+  const words$ = useRef<HTMLTextAreaElement>(null),
+    opener = useRef<HTMLButtonElement>(null),
+    was = useRef(false);
+  useEffect(() => {
+    if (open) words$.current?.focus({ preventScroll: true });
+    else if (was.current) opener.current?.focus({ preventScroll: true });
+    was.current = open;
+  }, [open]);
   // Never one's own post, a pass itself, or a post under a made-up name (the server refuses those too).
   if (!account || p.user_id === account || p.passed_on || p.post_as === 'pen_name') return null;
   async function send() {
@@ -110,7 +120,7 @@ export function PassItOn({ post }: { post: Post }) {
     <div className="po-panel">
       <p className="po-title">Pass it on from where you are</p>
       <p className="po-note">It goes to people around you now, with your words, and says you carried it.</p>
-      <textarea value={words} maxLength={500} rows={2} placeholder="Why it’s worth passing on" aria-label="Your words" onChange={(e) => setWords(e.target.value)} />
+      <textarea ref={words$} value={words} maxLength={500} rows={2} placeholder="Why it’s worth passing on" aria-label="Your words" onChange={(e) => setWords(e.target.value)} />
       {error && (
         <p className="po-error" role="alert">
           {error}
@@ -126,7 +136,7 @@ export function PassItOn({ post }: { post: Post }) {
       </div>
     </div>
   ) : (
-    <button type="button" className="rp-place-button" onClick={() => setOpen(true)}>
+    <button ref={opener} type="button" className="rp-place-button" onClick={() => setOpen(true)}>
       <Send size={15} aria-hidden />
       Pass it on
     </button>
