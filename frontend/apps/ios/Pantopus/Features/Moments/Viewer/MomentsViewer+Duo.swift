@@ -174,6 +174,7 @@ extension MomentsViewer {
                     compact: isReplying,
                     showsButtons: headerButtons,
                     onBack: isCard ? onBack : nil,
+                    onPlace: model.restsAtEnd ? placeAction : nil,
                     onAuthor: authorAction,
                     onSound: { model.muted.toggle() },
                     onMore: { showsMenu = true },
