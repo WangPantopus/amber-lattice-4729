@@ -37,6 +37,9 @@ final class MomentsViewerModel {
     private(set) var isSaving = false
     /// The viewer is done: the view dismisses.
     private(set) var isClosed = false
+    /// "Pulse, reinvented": in the window over the map the run never closes by itself; past its last Moment it rests
+    /// there, the bar full, until the reader closes it. Today's screens never set it.
+    var restsAtEnd = false
     var muted = false {
         didSet { video.isMuted = muted }
     }
@@ -134,7 +137,10 @@ final class MomentsViewerModel {
 
     /// Swipe left: the next ring nearby.
     func nextRing() {
-        guard ringIndex + 1 < rings.count else { return close() }
+        guard ringIndex + 1 < rings.count else {
+            if restsAtEnd { clock?.cancel() } else { close() }
+            return
+        }
         playRing(at: ringIndex + 1)
     }
 
