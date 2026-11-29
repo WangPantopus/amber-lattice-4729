@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { LayoutDashboard } from 'lucide-react';
+import { breadcrumbLd, jsonLd } from '@/lib/site/jsonLd';
 import { publicPageMetadata } from '@/lib/site/pageMetadata';
 import SiteFooter from '@/components/site/SiteFooter';
 
@@ -19,6 +20,10 @@ export const metadata = publicPageMetadata({
 export default function PrivacyPage() {
   return (
     <div className="min-h-screen bg-app-surface">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: jsonLd(breadcrumbLd([{ name: 'Privacy', path: '/privacy' }])) }}
+      />
       <SiteNav />
 
       <main>

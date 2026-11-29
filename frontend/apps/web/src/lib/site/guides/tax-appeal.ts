@@ -85,6 +85,7 @@ export const taxAppeal: Guide = {
   },
   related: [
     { href: '/tax-check', label: 'The property tax check' },
+    { href: '/guides/how-to-check-your-homestead-exemption', label: 'Homestead exemption by state' },
     { href: '/guides/how-to-read-a-property-record', label: 'How to read a property record' },
     { href: '/property-records', label: 'Property records by county' },
     { href: '/home-buying', label: 'Buying a home' },

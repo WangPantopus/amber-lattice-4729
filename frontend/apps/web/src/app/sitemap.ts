@@ -18,6 +18,7 @@ const SITE_URL = 'https://pantopus.com';
 // Public pages anyone can read, signed in or not (robots.ts keeps the private paths out).
 const PUBLIC_PAGES = [
   '/', '/start', '/tax-check', '/cards', '/download', '/pricing', '/help', '/register', '/login',
+  '/verify-claim', '/verify-residency',
   '/about', '/about/data-sources', '/contact', '/privacy', '/terms', '/child-safety', '/delete-account',
 ];
 

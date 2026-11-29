@@ -173,6 +173,36 @@ const createNextConfig = (phase) => ({
           { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
         ],
       },
+      // Defense-in-depth noindex header for signed-in, token and utility routes
+      // (robots.txt blocks crawling, and X-Robots-Tag prevents external links from
+      // getting bare URLs indexed). Bare /verify-claim and /verify-residency stay indexable.
+      ...[
+        '/app/:path*',
+        '/auth/:path*',
+        '/dev/:path*',
+        '/guest/:path*',
+        '/invite/:path*',
+        '/join/:path*',
+        '/shared/:path*',
+        '/session/:path*',
+        '/unlisted',
+        '/plan-link/:path*',
+        '/plan-invitation/:path*',
+        '/plans/unsubscribe',
+        '/fridge-card/:path*',
+        '/no-mail/:path*',
+        '/cards/journey/:path*',
+        '/start/record',
+        '/identity-check/:path*',
+        '/verify-claim/:code',
+        '/verify-residency/:code',
+        '/book/o/:path*',
+        '/booking/:path*',
+        '/support-trains/:path*',
+      ].map((source) => ({
+        source,
+        headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
+      })),
       {
         source: '/.well-known/apple-app-site-association',
         headers: [{ key: 'Content-Type', value: 'application/json' }],

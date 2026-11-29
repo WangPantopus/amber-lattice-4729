@@ -66,7 +66,12 @@ export const metadata: Metadata = {
   metadataBase: new URL('https://pantopus.com'),
   title: TITLE,
   description: DESCRIPTION,
-  alternates: { canonical: '/' },
+  alternates: {
+    canonical: '/',
+    types: {
+      'application/rss+xml': [{ url: 'https://pantopus.com/guides/feed.xml', title: 'Pantopus Guides' }],
+    },
+  },
   robots: { index: true, follow: true },
   openGraph: {
     type: 'website',

@@ -11,7 +11,10 @@ import { fetchSignedOutProfilePage } from '@/lib/server/profilePage';
 import { isProfilePage } from '@/components/profile/sources/contract';
 import { pageSays, pictureVersion, signedOutCopy } from '@/components/profile/sources/share';
 import { buildUserProfilePath, buildUserProfileShareUrl } from '@pantopus/utils';
+import { jsonLd } from '@/lib/site/jsonLd';
 import PublicProfileClient from './PublicProfileClient';
+
+const SITE_URL = 'https://pantopus.com';
 
 /** The profile with sources as a signed-out visitor gets it, or null (the key is off, or no page came back). */
 async function signedOutPage(username: string) {
@@ -38,10 +41,11 @@ export async function generateMetadata({
   if (!profile) {
     // Only a 404 means there is no such profile. Any other failure is
     // temporary, so the tab title must not claim the profile doesn't exist.
-    if (result.status !== 404) return { title: 'Pantopus' };
+    if (result.status !== 404) return { title: 'Pantopus', robots: { index: false, follow: false } };
     return {
       title: 'Profile Not Found | Pantopus',
       description: 'This Pantopus profile could not be found.',
+      robots: { index: false, follow: false },
     };
   }
 
@@ -93,8 +97,39 @@ export default async function PublicProfilePage({
   // With the page, the signed-out copy carries only what the page always shows (who it is), so nothing a part keeps
   // off rides along in the page's source.
   const initialProfile = page && result.data ? signedOutCopy(result.data) : result.data;
+  const isListedPersonal =
+    Boolean(page && page.listed === true && result.data) &&
+    (result.data.accountType ?? result.data.account_type) !== 'business';
+  const listedLd = isListedPersonal && page
+    ? (() => {
+        const name = page.header.name.trim() || displayNameForUser(result.data);
+        const handle = page.header.username || normalizedUsername;
+        const url = `${SITE_URL}${buildUserProfilePath(handle)}`;
+        const says = pageSays(page);
+        return {
+          '@context': 'https://schema.org',
+          '@type': 'ProfilePage',
+          url,
+          mainEntity: {
+            '@type': 'Person',
+            name,
+            ...(handle ? { alternateName: `@${handle}` } : {}),
+            url,
+            ...(says ? { description: summarizeText(says, 240) } : {}),
+          },
+          isPartOf: { '@id': `${SITE_URL}/#website` },
+        };
+      })()
+    : null;
+
+  if (!listedLd) {
+    return <PublicProfileClient username={normalizedUsername} initialProfile={initialProfile} initialPage={page} />;
+  }
 
   return (
-    <PublicProfileClient username={normalizedUsername} initialProfile={initialProfile} initialPage={page} />
+    <>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(listedLd) }} />
+      <PublicProfileClient username={normalizedUsername} initialProfile={initialProfile} initialPage={page} />
+    </>
   );
 }

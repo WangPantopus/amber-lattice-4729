@@ -5,6 +5,7 @@
 
 import { cache } from 'react';
 import { API_BASE_URL } from '@pantopus/utils';
+import { ORGANIZATION_ID, WEBSITE_ID } from '@/lib/site/jsonLd';
 
 /** The address search engines are given for every page (the site's other pages use it too). */
 export const SITE_URL = 'https://pantopus.com';
@@ -138,16 +139,108 @@ export function jsonLd(data: unknown): string {
   return JSON.stringify(data).replace(/</g, '\\u003c');
 }
 
-/** The breadcrumb's structured data: Property records › State › County. */
+/** The breadcrumb's structured data: Pantopus › Property records › State › County. */
 export function breadcrumbLd(items: { name: string; path: string }[]) {
+  const full = [{ name: 'Pantopus', path: '/' }, ...items];
   return {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
-    itemListElement: items.map((item, i) => ({
+    itemListElement: full.map((item, i) => ({
       '@type': 'ListItem',
       position: i + 1,
       name: item.name,
-      item: `${SITE_URL}${item.path}`,
+      item: item.path === '/' ? SITE_URL : `${SITE_URL}${item.path}`,
     })),
   };
+}
+
+/** CollectionPage + ItemList for /property-records and /property-records/<state>. */
+export function collectionItemListLd({
+  name,
+  description,
+  path,
+  items,
+}: {
+  name: string;
+  description: string;
+  path: string;
+  items: { name: string; path: string }[];
+}) {
+  const url = `${SITE_URL}${path}`;
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'CollectionPage',
+    url,
+    name,
+    description,
+    inLanguage: 'en-US',
+    isPartOf: { '@id': WEBSITE_ID },
+    publisher: { '@id': ORGANIZATION_ID },
+    mainEntity: {
+      '@type': 'ItemList',
+      numberOfItems: items.length,
+      itemListElement: items.map((item, i) => ({
+        '@type': 'ListItem',
+        position: i + 1,
+        name: item.name,
+        url: `${SITE_URL}${item.path}`,
+      })),
+    },
+  };
+}
+
+/** WebPage + AdministrativeArea for a county or city property-records page. */
+export function placeWebPageLd({
+  path,
+  name,
+  description,
+  placeName,
+  built,
+}: {
+  path: string;
+  name: string;
+  description: string;
+  placeName: string;
+  built?: string | null;
+}) {
+  const url = `${SITE_URL}${path}`;
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    url,
+    name,
+    description,
+    inLanguage: 'en-US',
+    ...(built ? { dateModified: built } : {}),
+    about: { '@type': 'AdministrativeArea', name: placeName },
+    isPartOf: { '@id': WEBSITE_ID },
+    publisher: { '@id': ORGANIZATION_ID },
+  };
+}
+
+/** Unique, fact-rich meta description for a county page (~140–160 chars) built from real county data. */
+export function countyMetaDescription(page: GuideCountyPage): string {
+  const { county, state } = page;
+  const place = county.name === state.name ? county.name : `${county.name}, ${state.abbr}`;
+  const details: string[] = [];
+  if (page.town_records) details.push('town property offices');
+  else if (page.offices.rows.length) details.push('official assessor, tax & deed offices');
+  if (page.homes?.median_value) details.push(`median home ${dollars(page.homes.median_value)}`);
+  if (page.radon?.zone) details.push(`EPA radon Zone ${page.radon.zone}`);
+  if (page.flood_cost?.median) details.push(`flood insurance ${dollars(page.flood_cost.median)}/yr`);
+  else if (page.hazards) details.push('FEMA hazard ratings');
+  const body = details.length
+    ? `${place} property records: ${details.slice(0, 3).join(', ')}, plus free U.S. address lookup with every source named.`
+    : `${place}: official property offices and what public records say about homes there, with every source named.`;
+  return body.length <= 165 ? body : `${place} property records: ${details.slice(0, 2).join(', ')} and free address lookup, with sources named.`;
+}
+
+/** Unique, fact-rich meta description for a city page (~140–160 chars) built from real city data. */
+export function cityMetaDescription(page: GuideCityPage): string {
+  const place = `${page.city.name}, ${page.state.abbr}`;
+  const details: string[] = ['official building permit and zoning offices'];
+  if (page.homes?.median_value) details.push(`median home ${dollars(page.homes.median_value)}`);
+  if (page.homes?.median_year_built) details.push(`median year built ${page.homes.median_year_built}`);
+  const body = `${place} property records: ${details.join(', ')}, plus ${page.county.name} links and a free address lookup.`;
+  return body.length <= 165 ? body : `${place} property records: building permits, zoning offices and Census home figures, plus free address lookup.`;
 }

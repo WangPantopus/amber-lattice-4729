@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { LayoutDashboard } from 'lucide-react';
 import credits from './credits.json';
+import { jsonLd, webPageLd } from '@/lib/site/jsonLd';
 import { publicPageMetadata } from '@/lib/site/pageMetadata';
 import SiteFooter from '@/components/site/SiteFooter';
 
@@ -33,6 +34,23 @@ export const metadata = publicPageMetadata({
 export default function DataSourcesPage() {
   return (
     <div className="min-h-screen bg-app-surface">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: jsonLd(
+            webPageLd({
+              path: '/about/data-sources',
+              name: 'Data sources for address and property records',
+              description:
+                "The public files behind Pantopus's address and property records: who publishes each one, the license it comes under, and the credit each publisher asks for.",
+              breadcrumb: [
+                { name: 'About', path: '/about' },
+                { name: 'Data sources', path: '/about/data-sources' },
+              ],
+            }),
+          ),
+        }}
+      />
       <SiteNav />
 
       <main>

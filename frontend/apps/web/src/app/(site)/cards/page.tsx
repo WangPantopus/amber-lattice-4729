@@ -8,12 +8,12 @@
 import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
-import { APP_WEB_URL } from '@pantopus/utils';
+import { SITE_URL } from '@/lib/site/jsonLd';
 import { PublicCardsPage, PublicCardsTrouble, PublicShelvesPage } from '@/components/mailbox/cards/PublicCards';
 import CardsGoal from '@/components/mailbox/cards/CardsGoal';
 import { cardsStoreLink, fetchCardJourneyGoal, fetchPublicCardDesigns, getStoreDownloadCta, openThankYou, publicShelvesOn, shareRefFrom, storePlatform } from '@/lib/publicShare';
 import type { PublicCardsStore } from '@/components/mailbox/cards/PublicCards';
-import { cardListLd, cardsInPageOrder, cardsJsonLd } from './_lib/structuredData';
+import { cardListLd, cardTrailLd, cardsInPageOrder, cardsJsonLd } from './_lib/structuredData';
 
 // Rendered on every request. A build or a first visit that met the server with
 // cards off (or down) would otherwise be saved as a fixed "not found" page, and
@@ -38,7 +38,7 @@ export async function generateMetadata(): Promise<Metadata> {
       } It arrives with their morning mail.`
     : DESCRIPTION;
   return {
-    metadataBase: new URL(APP_WEB_URL),
+    metadataBase: new URL(SITE_URL),
     title: { absolute: PAGE_TITLE },
     description,
     alternates: { canonical: '/cards' },
@@ -65,14 +65,20 @@ export default async function AllCardsPage({ searchParams }: { searchParams: Pro
   const thanks = openThankYou(data);
   const designs = [...data.designs, ...thanks.designs];
   const collections = [...(data.collections ?? []), ...thanks.collections];
-  // For search engines, every card the page shows, in its order (data only; nothing drawn).
+  // For search engines, every card the page shows, in its order, plus its breadcrumb (data only; nothing drawn).
   const list = (
-    <script
-      type="application/ld+json"
-      dangerouslySetInnerHTML={{
-        __html: cardsJsonLd(cardListLd({ name: TITLE, path: '/cards', designs: cardsInPageOrder(designs, collections, shelves) })),
-      }}
-    />
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: cardsJsonLd(cardListLd({ name: TITLE, path: '/cards', designs: cardsInPageOrder(designs, collections, shelves) })),
+        }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: cardsJsonLd(cardTrailLd([])) }}
+      />
+    </>
   );
   // The shelves (server key card_shelves, card shelves SPEC Part D); without them, today's page.
   if (shelves) {

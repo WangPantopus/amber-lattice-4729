@@ -23,7 +23,12 @@ export function publicPageMetadata({ path, title, description }: { path: string;
     metadataBase: new URL(SITE_URL),
     title: { absolute: fullTitle },
     description,
-    alternates: { canonical: path },
+    alternates: {
+      canonical: path,
+      types: {
+        'application/rss+xml': [{ url: `${SITE_URL}/guides/feed.xml`, title: 'Pantopus Guides' }],
+      },
+    },
     robots: { index: true, follow: true },
     openGraph: { type: 'website', url: path, siteName: 'Pantopus', title: fullTitle, description, images: [image] },
     twitter: { card: 'summary_large_image', title: fullTitle, description, images: [image.url] },

@@ -1,0 +1,104 @@
+// /llms-full.txt — full structured Markdown reference for AI assistants and answer engines.
+// Companion to /llms.txt: summarizes Pantopus, pricing, verification/privacy guarantees, every topic page,
+// and every guide with its questions and cited official sources. Built statically from src/lib/site data.
+import { ANDROID_PLAY_STORE_URL, IOS_APP_STORE_URL } from '@pantopus/utils';
+import { isLaunchCutPath } from '@/lib/featureFlags';
+import { GUIDES, plainText } from '@/lib/site/guides';
+import { TOPICS } from '@/lib/site/topics';
+
+export const dynamic = 'force-static';
+
+const SITE_URL = 'https://pantopus.com';
+const CARDS_ON = !isLaunchCutPath('/cards');
+
+function body(): string {
+  const lines: string[] = [
+    '# Pantopus — Complete Reference',
+    '',
+    '> Pantopus (Pantopus, Inc., https://pantopus.com) is a home-anchored social network, U.S. property-record lookup, household manager, digital mailbox and local planning app, free on iPhone, Android and the web.',
+    '',
+    '## Overview & Identity',
+    '',
+    '- Company: Pantopus, Inc.',
+    `- Website: ${SITE_URL}`,
+    `- iOS App Store: ${IOS_APP_STORE_URL}`,
+    `- Google Play: ${ANDROID_PLAY_STORE_URL}`,
+    '- Support: support@pantopus.com · Business: business@pantopus.com · Privacy: privacy@pantopus.com',
+    '- Coverage: Address lookup and federal hazard/water/Civic/Census data cover the entire United States; county-level parcel records expand county by county at https://pantopus.com/property-records.',
+    '',
+    '## Verification & Privacy Rules',
+    '',
+    '- Four ways to verify a home: a code on a mailed postcard, a utility bill or lease, landlord confirmation, or a fast check (phone number, being at home, or an on-the-spot bill check).',
+    '- Others see a first name and a street, at most. House numbers and unit numbers are never publicly displayed.',
+    '- Addresses are never sold and never used for ads.',
+    '- Looking up any U.S. address on /start or /tax-check requires no account and notifies nobody at that address.',
+    '- Pulse refuses crime and suspicious-person alerts by rule.',
+    '',
+    '## Pricing',
+    '',
+    '- Free: the iPhone and Android apps, creating an account (no credit card required), looking up any U.S. address, letters between verified homes, and organizing or helping with a Support Train.',
+    ...(CARDS_ON
+      ? [
+          '- Christmas cards: every account starts with 7 free stamps (first 7 cards are free). Additional stamps on the web are sold in books of 5 ($2.99), 20 ($7.99) or 50 ($14.99).',
+        ]
+      : []),
+    '',
+    '## Topics',
+    '',
+  ];
+
+  for (const t of TOPICS) {
+    lines.push(`### ${t.label} (${SITE_URL}${t.path})`, '', t.lede, '');
+    for (const q of t.questions) {
+      lines.push(`- **${q.q}** ${q.a}`);
+    }
+    lines.push('');
+  }
+
+  lines.push('## Guides', '');
+
+  for (const g of GUIDES) {
+    lines.push(
+      `### ${g.h1} (${SITE_URL}/guides/${g.slug})`,
+      '',
+      `Written: ${g.written} · Facts last checked: ${g.checked}`,
+      '',
+      g.lede,
+      '',
+    );
+    for (const s of g.sections) {
+      lines.push(`#### ${s.h2}`);
+      for (const b of s.blocks) {
+        if ('p' in b) lines.push(plainText(b.p));
+        else if ('ul' in b) lines.push(...b.ul.map((item) => `- ${plainText(item)}`));
+        else if ('ol' in b) lines.push(...b.ol.map((item, idx) => `${idx + 1}. ${plainText(item)}`));
+      }
+      lines.push('');
+    }
+    if (g.questions.length) {
+      lines.push('#### Frequently Asked Questions');
+      for (const q of g.questions) {
+        lines.push(`- **${q.q}** ${q.a}`);
+      }
+      lines.push('');
+    }
+    if (g.sources.length) {
+      lines.push('#### Sources');
+      for (const src of g.sources) {
+        lines.push(`- ${src.publisher}: ${src.title} (${src.url}, read ${src.read})`);
+      }
+      lines.push('');
+    }
+  }
+
+  return lines.join('\n');
+}
+
+export function GET() {
+  return new Response(body(), {
+    headers: {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'public, max-age=3600, s-maxage=86400',
+    },
+  });
+}

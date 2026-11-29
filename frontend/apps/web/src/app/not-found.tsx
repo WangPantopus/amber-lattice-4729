@@ -1,3 +1,10 @@
+import type { Metadata } from 'next';
+
+export const metadata: Metadata = {
+  title: 'Page not found | Pantopus',
+  robots: { index: false, follow: false },
+};
+
 // Every 404 (an unknown profile name, post or address) gets the profile page's "not found" look and a
 // way back. "/" takes signed-in people to their Place and everyone else to the landing page.
 export default function NotFound() {
