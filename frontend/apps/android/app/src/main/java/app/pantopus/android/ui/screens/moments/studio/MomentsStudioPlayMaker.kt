@@ -86,6 +86,7 @@ internal val STUDIO_PLAY_KINDS =
         Triple(MomentPlayKinds.GUESS, "Guess and reveal", "Others take one guess, then see the answer and how everyone did."),
         Triple(MomentPlayKinds.BOARD, "Where do you stand", "A board with two axes; others put their face where they stand."),
         Triple(MomentPlayKinds.COUNTDOWN, "Countdown", "Count down to a time, up to 30 days ahead."),
+        Triple(MomentPlayKinds.QUOTE, "Quote", "Words lifted from a page, a sign or a whiteboard."),
     )
 
 /** The kinds made here for a photo only (CONTRACT 7g): one of each on a post. */
@@ -108,6 +109,7 @@ internal fun MomentPlayItemDto.sentCard(now: Instant = Instant.now()): MomentPla
         MomentPlayKinds.GUESS -> sentGuess()
         MomentPlayKinds.BOARD -> sentBoard()
         MomentPlayKinds.COUNTDOWN -> sentCountdown(now)
+        MomentPlayKinds.QUOTE -> sentQuote()
         else -> null
     }?.takeIf { it.card }
 
@@ -253,6 +255,7 @@ internal fun StudioPlayPanel(
                     MomentPlayKinds.BOARD -> BoardForm(item, items, onItems, onDone)
                     MomentPlayKinds.FOG -> FogForm(items, onItems, onDone)
                     MomentPlayKinds.SWATCH -> SwatchForm(items, onItems, onDone)
+                    MomentPlayKinds.QUOTE -> StudioQuoteForm(item, items, onItems, onDone)
                 }
             }
         }
@@ -429,7 +432,7 @@ private fun CountdownForm(
 }
 
 @Composable
-private fun SaveRow(
+internal fun SaveRow(
     item: MomentPlayItemDto?,
     ready: Boolean,
     items: List<MomentPlayItemDto>,
@@ -526,7 +529,7 @@ internal fun newPlayItem(
 }
 
 @Composable
-private fun Heading(
+internal fun Heading(
     name: String,
     line: String,
 ) {
@@ -537,7 +540,7 @@ private fun Heading(
 }
 
 @Composable
-private fun Field(
+internal fun Field(
     value: String,
     placeholder: String,
     tag: String,

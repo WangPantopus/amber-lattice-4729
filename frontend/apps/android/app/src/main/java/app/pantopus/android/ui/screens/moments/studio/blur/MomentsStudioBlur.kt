@@ -178,6 +178,43 @@ internal object MomentBlurFinder {
     private const val PREFS = "moments_studio_blur"
     private const val MODEL_KEPT = "text_model_on_phone"
 
+    /**
+     * Every line of words in [picture], top to bottom, for lifting a quote (rows 28 and 29: a book page, a sign, a whiteboard).
+     * Read on the phone by the same text model, fetched now if it isn't here (the person asked for it); nothing is sent.
+     * Empty when the model can't be had; a debug build on an emulator gets stand-in lines ([MomentStandIn]).
+     */
+    suspend fun allLines(
+        context: Context,
+        picture: Bitmap,
+    ): List<String> =
+        withContext(Dispatchers.Default) {
+            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            val small = scaled(picture)
+            try {
+                when (ready(context.applicationContext, recognizer, fetch = true)) {
+                    true -> keepModel(context)
+                    else -> return@withContext if (MomentStandIn.active) STAND_IN_LINES else emptyList()
+                }
+                recognizer.process(InputImage.fromBitmap(small, 0)).await()
+                    .textBlocks.flatMap { it.lines }
+                    .sortedBy { it.boundingBox?.top ?: 0 }
+                    .map { it.text.trim() }
+                    .filter { it.length > 2 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                timber.log.Timber.tag("Moments").w(failure, "couldn't read the photo's lines")
+                emptyList()
+            } finally {
+                recognizer.close()
+                if (small !== picture) small.recycle()
+            }
+        }
+
+    /** Debug builds on an emulator only: lines to lift when the text model can't be fetched there. Never on a phone. */
+    private val STAND_IN_LINES =
+        listOf("Stand-in words read from the photo", "for trying the quote on an emulator")
+
     /** What a line of text is, if it's something to blur (the iPhone's rules). */
     internal fun kind(words: String): MomentBlurKind? {
         val trimmed = words.trim()
