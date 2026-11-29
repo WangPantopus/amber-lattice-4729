@@ -339,6 +339,15 @@ interface Cover {
  * How far the top line over the map, the sheet over its bottom (a phone's width) and the floating panel over its left (a
  * wide screen, PHASE-6 E) reach into it, in pixels: the map counts only the part left open.
  */
+/** The phone sheet's top at the rest it is sliding to: its rect, less the slide's transform now, plus the one it is heading to. */
+function settledTop(sheet: HTMLElement, r: DOMRect): number {
+  const to = /translate3d\(\s*0(?:px)?,\s*(-?[\d.]+)px/.exec(sheet.style.transform);
+  if (!to) return r.top;
+  const now = getComputedStyle(sheet).transform;
+  const at = now && now !== 'none' ? new DOMMatrixReadOnly(now).m42 : 0;
+  return r.top - at + parseFloat(to[1]);
+}
+
 function coveredInsets(mapEl: HTMLElement | null): Cover {
   const board = mapEl?.closest('.rp-board');
   if (!mapEl || !board) return { top: 0, bottom: 0, left: 0 };
@@ -355,7 +364,11 @@ function coveredInsets(mapEl: HTMLElement | null): Cover {
     const r = sheet.getBoundingClientRect();
     if (sheet.dataset.wide !== undefined) {
       if (overlaps(r)) left = Math.max(0, Math.min(m.width, r.right - m.left));
-    } else if (overlaps(r) && r.top < m.bottom) bottom = Math.max(0, Math.min(m.height, m.bottom - r.top));
+    } else {
+      // Where the sheet is going, not where its slide has got to (round 16: a first view worked out mid-slide was 171 px off).
+      const top = settledTop(sheet, r);
+      if (overlaps(r) && top < m.bottom) bottom = Math.max(0, Math.min(m.height, m.bottom - top));
+    }
   }
   return { top, bottom, left };
 }
@@ -380,6 +393,7 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
   // is never taken mid-move, never while the sheet covers the map, and never shifted by the sheet's height.
   const lastView = useRef<MapView | null>(null);
   const keepView = useRef<(() => void) | null>(null);
+  const viewNow = useRef<(() => MapView | null) | null>(null);
   const [tilesMissing, setTilesMissing] = useState(!MAP_PUBLIC_TOKEN);
 
   useEffect(() => {
@@ -417,6 +431,22 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
       light();
       // The box in view, once the map has its first view; the map reads it again after each move.
       m.onMoveStart(() => latest.current.onMoving?.(true));
+      // The middle of the part left open, by the same whole-pixel offset the way back pans by (a half pixel lost each trip
+      // crept the kept view about 1 px south per trip: round 16).
+      const openMiddle = (cover: Cover): Point | null => {
+        const c = m.spot(m.center());
+        if (!c) return null;
+        return m.pointAt(c.x - Math.round(-cover.left / 2), c.y - Math.round((cover.bottom - cover.top) / 2));
+      };
+      // Leaving before any rest qualified (a slow first load, the sheet still sliding in): the view now, for the sheet's
+      // settled cover, rather than none (round 16: `view: null` brought the list back at its top).
+      viewNow.current = () => {
+        const cover = coveredInsets(el),
+          r = el.getBoundingClientRect();
+        if (r.width - cover.left < 80 || r.height - cover.top - cover.bottom < 80) return null;
+        const p = openMiddle(cover);
+        return p ? { center: p, zoom: m.zoom(), open: true } : null;
+      };
       const keep = () => {
         const cover = coveredInsets(el),
           r = el.getBoundingClientRect(),
@@ -427,9 +457,8 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
         if (sheet?.getAnimations?.().some((a) => a.playState === 'running')) return;
         if (Math.abs(cover.top - was.top) > 2 || Math.abs(cover.bottom - was.bottom) > 2 || Math.abs(cover.left - was.left) > 2) return;
         if (r.width - cover.left >= 80 && r.height - cover.top - cover.bottom >= 80) {
-          const b = m.openBox({ ...cover, right: 0 });
-          if (b.west <= b.east)
-            lastView.current = { center: { latitude: (b.south + b.north) / 2, longitude: (b.west + b.east) / 2 }, zoom: m.zoom(), open: true };
+          const p = openMiddle(cover);
+          if (p) lastView.current = { center: p, zoom: m.zoom(), open: true };
         }
       };
       keepView.current = keep;
@@ -470,7 +499,7 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
   // The page can read the view now (to come Back to it).
   useEffect(() => {
     if (!view) return undefined;
-    view.current = () => lastView.current;
+    view.current = () => lastView.current ?? viewNow.current?.() ?? null;
     return () => {
       view.current = null;
     };
@@ -486,7 +515,7 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
     const cover = (insets.current = coveredInsets(ref.current));
     map.show(restore.center, restore.zoom);
     // The kept point back in the middle of the part left open now; the re-centre after the sheet settles pans only what changes.
-    if (restore.open) map.panBy(-cover.left / 2, (cover.bottom - cover.top) / 2);
+    if (restore.open) map.panBy(Math.round(-cover.left / 2), Math.round((cover.bottom - cover.top) / 2));
     map.settle();
   }, [map, restore, fitKey]);
 
