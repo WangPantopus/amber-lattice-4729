@@ -35,7 +35,8 @@ struct MailReplyPage: View {
     }
 
     var body: some View {
-        CardTableJoinedPage(pair: pair, menuItems: menuItems, toast: note ?? viewModel.toast, onClose: onClose)
+        // A reply in the Mailbox answers this reader's own card.
+        CardTableJoinedPage(pair: pair, cardIsYours: true, menuItems: menuItems, toast: note ?? viewModel.toast, onClose: onClose)
             .modifier(MailVaultFolderPickers(viewModel: viewModel))
             .confirmationDialog(
                 "Shred this?",

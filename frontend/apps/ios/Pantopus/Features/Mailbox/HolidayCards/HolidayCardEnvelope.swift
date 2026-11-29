@@ -251,13 +251,17 @@ struct HolidayCardTakenOut: View {
             .foregroundStyle(MailPaper.tablePenInk)
             .lineLimit(1)
             .minimumScaleFactor(0.7)
+            // The pen at its own size in a 26 pt line from 106 pt down, as the web lays it, so the slip stays under the
+            // day beside the card.
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(height: 26)
             .padding(.horizontal, 14)
-            .padding(.vertical, 6)
+            .padding(.vertical, 4)
             .background(MailPaper.letter, in: RoundedRectangle(cornerRadius: 2, style: .continuous))
             .shadow(color: .black.opacity(0.3), radius: 3, x: 0, y: 2)
             .rotationEffect(.degrees(-2))
             .padding(.leading, 6)
-            .padding(.bottom, 16)
+            .padding(.bottom, 10)
             .accessibilityHidden(true)
     }
 
