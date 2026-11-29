@@ -37,6 +37,7 @@ import KeptCard from './KeptCard';
 import PostWindow from './PostWindow';
 import PostPane from './PostPane';
 import MomentColumn from './MomentColumn';
+import { openSideMenu } from './sideMenu';
 import PostPicture, { postHasPicture } from './PostPicture';
 import { mergePostPatch, useRepostToggle } from '@/components/feed/repost';
 import { endedPiece, knownEnded, nextShown, pieceNow, readPieces } from '../pinboard/pieceState';
@@ -1016,7 +1017,7 @@ export default function ReinventedPulse() {
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       setLensOpen(false);
-      window.setTimeout(() => board.current?.querySelector<HTMLElement>('.rp-lens')?.focus({ preventScroll: true }), 0);
+      window.setTimeout(() => board.current?.querySelector<HTMLElement>('.rp-lens[aria-label="Search the map"]')?.focus({ preventScroll: true }), 0);
     };
     const away = (e: PointerEvent) => !(e.target as HTMLElement).closest?.('.rp-top') && setLensOpen(false);
     window.addEventListener('keydown', key);
@@ -1101,7 +1102,7 @@ export default function ReinventedPulse() {
           className="rp-lens"
           aria-label="Menu"
           title="Menu"
-          onClick={() => window.dispatchEvent(new Event('pantopus:open-menu'))}
+          onClick={(e) => openSideMenu(e.currentTarget)}
         >
           <Menu size={18} aria-hidden />
         </button>

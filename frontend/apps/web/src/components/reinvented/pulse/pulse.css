@@ -60,6 +60,17 @@
   font-size: 11px;
   box-shadow: 0 1px 4px #0002;
 }
+/* In the new Pulse it takes the board's own colours, so it reads in dark too (the last walk: 1.84:1). */
+.rp-board .rp-map .rp-map-note {
+  border: 1px solid var(--rp-glass-line);
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+}
+/* A pin's picture is never dragged by the browser (it ate drags that began on a pin). */
+.rp-board .leaflet-marker-icon img {
+  -webkit-user-drag: none;
+  user-select: none;
+}
 .rp-leaflet-icon {
   background: none;
   border: 0;

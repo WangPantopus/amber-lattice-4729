@@ -148,6 +148,8 @@ function putFace(into: HTMLElement, url: string | null | undefined, initials: st
   const img = document.createElement('img');
   img.alt = '';
   img.decoding = 'async';
+  // Never the browser's own image drag: it ate drags of the sheet's head and of the map that began on a pin (the last walk).
+  img.draggable = false;
   img.src = url;
   img.onerror = () => {
     img.remove();
@@ -164,6 +166,8 @@ function putPicture(el: HTMLElement, inner: HTMLElement, src: string, face: { ur
   const img = document.createElement('img');
   img.alt = '';
   img.decoding = 'async';
+  // Never the browser's own image drag: it ate drags of the sheet's head and of the map that began on a pin (the last walk).
+  img.draggable = false;
   img.src = src;
   const badge = document.createElement('span');
   badge.className = 'rp-pin-face';

@@ -5,7 +5,7 @@
 // fresh, dated captures, newest first, each saying why it is there, opening as itself and jumping to its pin. The words
 // go in a POST body, never in an address, and are never kept. Shown at the top of My Atlas while the switch is on.
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { BookOpen, MapPin, Search, X } from 'lucide-react';
@@ -108,6 +108,15 @@ export default function AtlasSearch({
   const reread = useRereadSwitch();
   const [text, setText] = useState('');
   const [q, setQ] = useState('');
+  // At a phone's width the long hint was cut ("…the benc", the last walk): a short one there.
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const m = window.matchMedia('(max-width: 479px)');
+    const read = () => setNarrow(m.matches);
+    read();
+    m.addEventListener('change', read);
+    return () => m.removeEventListener('change', read);
+  }, []);
   const search = useInfiniteQuery({
     queryKey: ['reinvented', 'atlas-search', account, q],
     enabled: q.length >= 2,
@@ -152,7 +161,7 @@ export default function AtlasSearch({
             // Emptied, its old result goes too (the last walk: "Nothing for “benc”" stayed).
             if (!e.target.value.trim() && q) clear();
           }}
-          placeholder="Search your Atlas: mushroom, sunset, the bench…"
+          placeholder={narrow ? 'Search your Atlas…' : 'Search your Atlas: mushroom, sunset, the bench…'}
           aria-label="Search your Atlas"
           enterKeyHint="search"
           onKeyDown={(e) => {
