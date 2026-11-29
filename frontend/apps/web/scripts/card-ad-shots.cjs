@@ -179,7 +179,8 @@ const takes = {
 const W = {
   open: ['A Christmas card', 'they open by hand.'],
   phone: ['On their phone.'],
-  pick: ['Pick from 105 cards.'],
+  // Not a count: the catalog grows (the museum paintings of 2026-11-28 made it 132).
+  pick: ['Pick from over 100 cards.'],
   write: ['Write a few words.'],
   sign: ['Sign it yourself.'],
   seal: ['Seal it by hand.'],

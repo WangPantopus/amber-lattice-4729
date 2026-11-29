@@ -97,6 +97,8 @@ export function cardLd({ design, collection, shelves, twin = false }: { design: 
     image: abs(`/holiday-cards/${design.id}.jpg`),
     thumbnailUrl: abs(`/holiday-cards/${design.id}-thumb.jpg`),
     genre: design.kind === 'thank_you' ? 'Thank-you card' : 'Christmas card',
+    // A museum painting's artist, date and museum (card art, 2026-11-28).
+    ...(design.credit ? { creditText: design.credit } : {}),
     inLanguage: 'en',
     publisher: PUBLISHER,
     ...(collection

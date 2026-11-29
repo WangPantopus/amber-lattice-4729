@@ -69,6 +69,8 @@ export interface GuestOpenCardResponse {
     sealed: boolean;
     sealed_until?: string | null;
     verse?: string | null;
+    /** A museum painting's artist, date and museum (HolidayCardDesign.credit); never printed on the card. */
+    credit?: string | null;
     signature?: CardSignature | null;
     photo?: CardPhoto | null;
     voice?: CardVoice | null;
