@@ -118,8 +118,7 @@ struct ReinventedPostWindowHost: View {
     static let tallest: CGFloat = 860
     /// The viewer's card keeps a band of 68 pt under the picture for the reply box (`MomentsViewer+Card`).
     static let replyBand: CGFloat = 68
-    /// At least this much of the window stays on the screen, and the gap it keeps from the list window and the fold.
-    static let inView: CGFloat = 120
+    /// The gap it keeps from the list window, the screen's edges and the fold.
     static let gap: CGFloat = 12
     /// The rail of round buttons at the map's right edge: the window opens clear of it.
     static let rail: CGFloat = 56
@@ -149,21 +148,21 @@ struct ReinventedPostWindowHost: View {
 
     private func window(_ session: MomentsWatchSession, size frame: CGSize) -> some View {
         let shape = RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous)
-        let layout = self.layout
+        let laid = layout
         return VStack(spacing: Spacing.s0) {
             topBar(width: frame.width)
-            if layout.beside {
+            if laid.beside {
                 HStack(spacing: Spacing.s0) {
-                    viewer(session, card: layout.card)
+                    viewer(session, card: laid.card)
                     ReinventedPostWindowColumn(session: session)
-                        .frame(width: Self.column, height: layout.card.height)
+                        .frame(width: Self.column, height: laid.card.height)
                 }
             } else {
                 // Upright, or on one screen of the open Duo: the column under the picture, in the same window.
-                viewer(session, card: layout.card)
+                viewer(session, card: laid.card)
                     .frame(width: frame.width)
                 ReinventedPostWindowColumn(session: session)
-                    .frame(width: frame.width, height: layout.column)
+                    .frame(width: frame.width, height: laid.column)
             }
         }
         .frame(width: frame.width, height: frame.height)
@@ -311,15 +310,16 @@ struct ReinventedPostWindowHost: View {
         return CGRect(origin: CGPoint(x: x, y: y), size: window)
     }
 
-    /// The window where the person moved it: its top bar never leaves the screen and at least 120 pt of it stays in view;
+    /// The window where the person moved it, kept wholly on the screen (as the list window is: its reply box never goes
+    /// under the tab bar or off an edge);
     /// on the open Duo a window dropped across the fold settles on the nearer screen.
     private func place(moved: CGSize) -> CGRect {
         let window = layout.size
         let start = home(window).origin
         var x = start.x + moved.width
         var y = start.y + moved.height
-        x = min(max(x, Self.inView - window.width), size.width - Self.inView)
-        y = min(max(y, 0), size.height - Self.inView)
+        x = min(max(x, 0), max(size.width - window.width, 0))
+        y = min(max(y, 0), max(size.height - window.height, 0))
         var frame = CGRect(origin: CGPoint(x: x, y: y), size: window)
         if let fold, frame.intersects(fold) {
             if fold.height > fold.width {
