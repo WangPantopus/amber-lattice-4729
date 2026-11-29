@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +33,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -107,6 +109,22 @@ object ReinventedWindow {
     fun close() {
         content.value = null
     }
+}
+
+/** True only around today's viewer inside the new Pulse's floating window; false everywhere else. */
+val LocalMomentWindow = staticCompositionLocalOf { false }
+
+/**
+ * The viewer's clock moving on by itself (a photo's or a text's time up, a video played out), by today's viewer's GO'd
+ * lines. In the window it never moves on to another person (LEAD-11, 22:55, the three apps): it plays the opened
+ * person's own Moments and rests on their last; the next person comes only by the reader (a tap on the picture's right,
+ * a swipe, the arrow keys, a row). Outside the window ([inWindow] false) it is exactly today's [MomentsViewerViewModel.next].
+ */
+fun MomentsViewerViewModel.nextByItself(inWindow: Boolean) {
+    val now = state.value
+    val ring = now.ring
+    if (inWindow && ring != null && now.momentIndex >= ring.moments.size - 1) return
+    next()
 }
 
 /** The Pulse's taps, sent to the floating window while its host is on screen; exactly [actions] otherwise. */
@@ -228,7 +246,10 @@ private fun BoxScope.MomentWindow(
         )
         // Inside the window the viewer pads for no system bar: the window sits clear of them.
         Box(modifier = Modifier.fillMaxWidth().height(pictureHeight).consumeWindowInsets(WindowInsets.safeDrawing)) {
-            key(seq) { MomentsViewerScreen(onClose = ReinventedWindow::close, studio = studio, viewModel = viewer) }
+            // Inside the window the viewer's clock rests on the person's last Moment ([nextByItself]).
+            CompositionLocalProvider(LocalMomentWindow provides true) {
+                key(seq) { MomentsViewerScreen(onClose = ReinventedWindow::close, studio = studio, viewModel = viewer) }
+            }
         }
     }
 }
