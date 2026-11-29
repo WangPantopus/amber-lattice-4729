@@ -2317,3 +2317,52 @@
     animation: none;
   }
 }
+
+/* PHASE-6 O (the web from 1,024 px): a Moment opens in a window floating on the map (PostWindow): today's viewer in its own
+   docked form inside it, a slim top bar that moves it, the map a little dimmed behind and still in view. */
+.rp-board .mo-board.rp-postwin {
+  position: absolute;
+  z-index: 950;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  border-radius: 20px;
+  overflow: hidden;
+  background: #0c2024;
+  box-shadow: 0 18px 50px #0e29355c;
+}
+.rp-board .mo-board.rp-postwin[data-dragging] {
+  box-shadow: 0 24px 60px #0e293570;
+}
+.rp-postwin-bar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  height: 28px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.rp-postwin[data-dragging] .rp-postwin-bar {
+  cursor: grabbing;
+}
+.rp-postwin-bar > span {
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: #ffffff59;
+}
+.rp-board .mo-board.rp-postwin > .mo-viewer-dock.rp-postwin-dock {
+  position: relative;
+  inset: auto;
+  flex: 1;
+  width: 100%;
+  max-height: none;
+  margin: 0;
+  border-radius: 0 0 20px 20px;
+  box-shadow: none;
+}
+.rp-board[data-postwin] .rp-map-layer {
+  filter: brightness(0.9);
+}

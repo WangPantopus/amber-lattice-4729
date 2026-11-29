@@ -7,7 +7,7 @@
 // moved only by its header (PulseSheet). At 700 px wide or more the sheet is a floating panel at the left of the map. One
 // request draws the first screen (GET /api/reinvented/list, coord/CONTRACT.md §6a).
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
@@ -34,6 +34,7 @@ import ExploreView from './ExploreView';
 import AtlasView, { AtlasItem, dropFromAtlas } from './AtlasView';
 import AliveStrip from './AliveStrip';
 import KeptCard from './KeptCard';
+import PostWindow from './PostWindow';
 import { endedPiece, knownEnded, nextShown, pieceNow, readPieces } from '../pinboard/pieceState';
 import { useLinkedMoment, useLinkedSky } from './momentLinks';
 import { useHandBackToMoments } from '../handBack';
@@ -1140,6 +1141,13 @@ export default function ReinventedPulse() {
     </div>
   );
 
+  // The viewer closes: a board's piece goes back to its board.
+  const closeViewer = () => {
+    setViewing(null);
+    if (boardBack.current) setBoardOpen(boardBack.current);
+    boardBack.current = null;
+  };
+
   return (
     <div
       ref={board}
@@ -1623,17 +1631,14 @@ export default function ReinventedPulse() {
       )}
       {viewing && account && (
         <DeckNav.Provider value={selectStep}>
+          <ViewerFrame floating={floating} onClose={closeViewer}>
           <MomentViewer
             key={viewing.id}
             id={viewing.id}
             account={account}
             ids={viewing.ids}
-            wide={false}
-            onClose={() => {
-              setViewing(null);
-              if (boardBack.current) setBoardOpen(boardBack.current);
-              boardBack.current = null;
-            }}
+            wide={floating}
+            onClose={closeViewer}
             onSelect={(to) => {
               if (!boardBack.current) return setViewing((v) => (v ? { ...v, id: to } : v));
               // From a pinboard: step over pieces that have ended (they open as kept from the board), and drop them here.
@@ -1663,8 +1668,20 @@ export default function ReinventedPulse() {
             }}
             studio={studioViewer}
           />
+          </ViewerFrame>
         </DeckNav.Provider>
       )}
     </div>
+  );
+}
+
+/** From 1,024 px a Moment opens in a window on the map (PHASE-6 O); narrower, today's full-screen viewer as before. */
+function ViewerFrame({ floating, onClose, children }: { floating: boolean; onClose(): void; children: ReactNode }) {
+  return floating ? (
+    <PostWindow label="Moment" onClose={onClose}>
+      {children}
+    </PostWindow>
+  ) : (
+    <>{children}</>
   );
 }
