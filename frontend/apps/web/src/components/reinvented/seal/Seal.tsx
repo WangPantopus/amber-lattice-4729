@@ -25,6 +25,20 @@ export function sealOf(m: Moment | null | undefined): SealInfo | null {
   return s && typeof s.opens === 'string' ? s : null;
 }
 
+// The place relics this reader opened where they stand, whole, for as long as the page is open. The server keeps no
+// trace of the opening (§8g), so every later read of the Moment answers it sealed again: the viewer reads it again
+// every 30 seconds and whenever the window comes back, and the relic closed in front of the reader half a minute
+// after they opened it. Only a few are ever held; the oldest goes first.
+const opened = new Map<string, Moment>();
+
+/** The Moment as the viewer shows it: one this reader opened stays whole while a later read still says sealed. */
+export function shownUnsealed(m: Moment): Moment {
+  const whole = opened.get(m.id);
+  if (!whole) return m;
+  const seal = sealOf(m);
+  return seal && !seal.open ? whole : m;
+}
+
 /** Over a sealed Moment in the viewer: its cover for a reader, a small mark for its author. */
 export function SealCover({ moment }: { moment: Moment }) {
   const client = useQueryClient();
@@ -54,6 +68,8 @@ export function SealCover({ moment }: { moment: Moment }) {
         longitude: fix.coords.longitude,
       });
       // Whole for this reader while they're here; nothing is recorded.
+      opened.set(moment.id, whole);
+      if (opened.size > 20) opened.delete(opened.keys().next().value as string);
       client.setQueryData<{ moment: Moment }>(['moments', 'watch', account, moment.id], (old) => (old ? { ...old, moment: whole } : { moment: whole }));
     } catch (e) {
       if (isSwitchedOff(e)) void reread();
