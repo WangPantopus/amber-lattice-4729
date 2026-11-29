@@ -150,7 +150,8 @@ router.get('/strip', async (req, res) => {
 const exploreSchema = Joi.object({
   latitude: Joi.number().min(-90).max(90),
   longitude: Joi.number().min(-180).max(180),
-  cursor: Joi.string().max(500).allow(''),
+  // It carries the first page's own items too (explore.js encodeCursor): up to 20 ids.
+  cursor: Joi.string().max(2000).allow(''),
 }).and('latitude', 'longitude');
 
 /** GET /explore — "Today, elsewhere", then newest with variety, each with why it is there. */
