@@ -94,6 +94,11 @@ final class ReinventedAtlasModel {
 struct ReinventedAtlasView: View {
     let model: ReinventedAtlasModel
     let onOpen: (MomentDTO) -> Void
+    /// One of the person's published or saved posts, opened from Posts.
+    let onOpenPost: (String) -> Void
+    /// Moments (My Atlas as it was) or Posts (the posts that stay: published and saved). Moments each time Atlas opens.
+    @State private var showsPosts = false
+    @State private var posts = ReinventedAtlasPostsModel()
     /// "Went because of you" (CONTRACT 8c), read beside the Atlas.
     @State private var strands = ReinventedStrandsModel()
     /// The strands the reader is in, each theirs to take back (CONTRACT 8c, the follower's side).
@@ -102,6 +107,25 @@ struct ReinventedAtlasView: View {
     private let columns = [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)]
 
     var body: some View {
+        VStack(spacing: Spacing.s0) {
+            HStack {
+                Spacer(minLength: 0)
+                ReinventedAtlasShelfPill(showsPosts: $showsPosts)
+            }
+            .padding(.horizontal, Spacing.s4)
+            if showsPosts {
+                ReinventedAtlasPostsView(model: posts, onOpenPost: onOpenPost)
+            } else {
+                moments
+            }
+        }
+        .task { await model.load() }
+        .task { await strands.load() }
+        .task { await strandsMine.load() }
+    }
+
+    /// My Atlas as it was: the person's kept Moments by day.
+    private var moments: some View {
         Group {
             switch model.phase {
             case .loading:
@@ -134,9 +158,7 @@ struct ReinventedAtlasView: View {
                     }
             }
         }
-        .task { await model.load() }
-        .task { await strands.load() }
-        .task { await strandsMine.load() }
+        .frame(maxHeight: .infinity, alignment: .top)
         .accessibilityIdentifier("reinventedAtlas")
     }
 

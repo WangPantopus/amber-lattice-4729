@@ -121,6 +121,10 @@ struct ReinventedPulseView: View {
         .onChange(of: ReinventedStudioPresenter.shared.closings) { _, _ in
             Task { await model.refresh() }
         }
+        // Post was chosen (a long press on +, or "Post · stays" in the Studio): today's composer, on the Pulse stack.
+        .onChange(of: ReinventedCreateSwitch.shared.postOpenings) { _, _ in
+            onRoute?(.compose(intent: PulseIntent.all.rawValue))
+        }
         // The viewer closed: what was watched is seen now, so the map reads again (its rings turn grey, and a group's
         // picture moves on to its next unseen one: PHASE-6 L).
         .onChange(of: ReinventedViewerPresenter.shared.closings) { _, _ in map.reread() }
@@ -137,19 +141,7 @@ struct ReinventedPulseView: View {
 
     /// `small`: in the sheet's header at full (PHASE-6 A4), still 44 pt to the finger.
     private func addButton(small: Bool) -> some View {
-        Button {
-            ReinventedStudioPresenter.shared.composing = MomentsComposeRequest(model: MomentsComposerModel(), studio: true)
-        } label: {
-            Icon(.plus, size: small ? 18 : 26, strokeWidth: 2.6, color: .white)
-                .frame(width: small ? 32 : 58, height: small ? 32 : 58)
-                .background(Circle().fill(Theme.Color.primarySolid))
-                .shadow(color: .black.opacity(small ? 0 : 0.25), radius: 6, y: 3)
-                .frame(width: small ? 44 : 58, height: small ? 44 : 58)
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Add a Moment")
-        .accessibilityIdentifier("reinventedPulse.add")
+        ReinventedAddButton(small: small)
     }
 
     // MARK: - Top
@@ -463,7 +455,7 @@ extension ReinventedPulseView {
     /// The list, or My Atlas in its place.
     @ViewBuilder private var panelContent: some View {
         if inAtlas {
-            ReinventedAtlasView(model: atlas) { atlasItem = $0 }
+            ReinventedAtlasView(model: atlas, onOpen: { atlasItem = $0 }, onOpenPost: { openPost($0) })
         } else {
             ReinventedPulseList(
                 model: model,

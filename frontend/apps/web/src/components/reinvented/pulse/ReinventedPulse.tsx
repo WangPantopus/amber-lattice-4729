@@ -43,6 +43,7 @@ import { mergePostPatch, useRepostToggle } from '@/components/feed/repost';
 import { endedPiece, knownEnded, nextShown, pieceNow, readPieces } from '../pinboard/pieceState';
 import { useLinkedMoment, useLinkedSky } from './momentLinks';
 import { useHandBackToMoments } from '../handBack';
+import { FEED_POST_CREATED_EVENT, PULSE_STUDIO_OPEN_EVENT, openFeedComposer, type FeedComposerDraft } from '@/lib/feedComposerEvents';
 import { readBeams, readSounds } from './mapLight';
 import AskTheMap, { type Lit } from './AskTheMap';
 import FollowedPlaces, { useFollow } from './FollowedPlaces';
@@ -191,6 +192,8 @@ export default function ReinventedPulse() {
   // Pulse, or My Atlas (the switch's third choice): the person's own kept Moments in the list's place and on the map.
   const [view, setView] = useState<'pulse' | 'atlas'>('pulse');
   const [atlasItem, setAtlasItem] = useState<ListMoment | null>(null);
+  // My Atlas shows Posts (published and saved) instead of kept Moments: the list's own line says so.
+  const [atlasPosts, setAtlasPosts] = useState(false);
   // Someone's kept Moment that has ended, opened from its pin: shown as its list row (KeptCard), never the live viewer.
   const [keptCard, setKeptCard] = useState<ListMoment | null>(null);
   const [fly, setFly] = useState<FlyTarget | null>(null);
@@ -199,6 +202,28 @@ export default function ReinventedPulse() {
   const [miles, setMiles] = useState(typeof back?.miles === 'number' ? back.miles : 25);
   const [toast, setToast] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  // "+" makes a Moment (it fades in 24 h: the Studio) or a Post (it stays: the Pulse composer, up to 9 photos and
+  // videos). A phone-width window opens the Studio at once; from 700 px the composer opens (no camera is asked for),
+  // and each shows one switch to the other. `studioStart`: what the composer held when the person chose Moment.
+  const [studioStart, setStudioStart] = useState<FeedComposerDraft | null>(null);
+  const create = useCallback(() => {
+    if (window.matchMedia('(min-width: 700px)').matches) openFeedComposer({ momentSwitch: true });
+    else setCreating(true);
+  }, []);
+  useEffect(() => {
+    const toStudio = (event: Event) => {
+      setStudioStart((event as CustomEvent<FeedComposerDraft | null>).detail ?? null);
+      setCreating(true);
+    };
+    // A Post made in the composer is in the list and on the map at once.
+    const posted = () => void client.invalidateQueries({ queryKey: ['reinvented'] });
+    window.addEventListener(PULSE_STUDIO_OPEN_EVENT, toStudio);
+    window.addEventListener(FEED_POST_CREATED_EVENT, posted);
+    return () => {
+      window.removeEventListener(PULSE_STUDIO_OPEN_EVENT, toStudio);
+      window.removeEventListener(FEED_POST_CREATED_EVENT, posted);
+    };
+  }, [client]);
   // A Retake opened from its row, and one being added to (CONTRACT 8e).
   const [retakeOpen, setRetakeOpen] = useState<string | null>(null);
   // A convergence (CONTRACT 8h) opened from its row.
@@ -1077,7 +1102,9 @@ export default function ReinventedPulse() {
       : `${shown.length}${hasNextPage ? '+' : ''}`;
   const sheetLine =
     view === 'atlas'
-      ? 'My Atlas · your kept Moments'
+      ? atlasPosts
+        ? 'My Atlas · your posts'
+        : 'My Atlas · your kept Moments'
       : reach === 'explore'
         ? 'Explore · from elsewhere'
         : !pages && (list.isPending || waiting)
@@ -1406,7 +1433,7 @@ export default function ReinventedPulse() {
         }
         create={
           !creating && (
-            <button type="button" className="rp-create" aria-label="Create" title="Create" onClick={() => setCreating(true)}>
+            <button type="button" className="rp-create" aria-label="Create" title="Create" onClick={create}>
               <Plus size={22} strokeWidth={2.6} aria-hidden />
             </button>
           )
@@ -1431,6 +1458,8 @@ export default function ReinventedPulse() {
               onOpen={setAtlasItem}
               onFound={(m) => (m.author?.id === account ? setAtlasItem(m) : setViewing({ id: m.id, ids: [m.id] }))}
               onPlace={flyTo}
+              onPost={openPost}
+              onShelf={setAtlasPosts}
             />
           ) : reach === 'explore' ? (
             explore.isError && !isSwitchedOff(explore.error) ? (
@@ -1649,7 +1678,7 @@ export default function ReinventedPulse() {
       </PulseSheet>
 
       {wide && !creating && (
-        <button type="button" className="rp-create" aria-label="Create" title="Create" onClick={() => setCreating(true)}>
+        <button type="button" className="rp-create" aria-label="Create" title="Create" onClick={create}>
           <Plus size={22} strokeWidth={2.6} aria-hidden />
         </button>
       )}
@@ -1767,13 +1796,21 @@ export default function ReinventedPulse() {
         <Composer
           account={account}
           onHandBack={handBack}
+          startWith={studioStart}
+          onPost={(draft) => {
+            setCreating(false);
+            setStudioStart(null);
+            openFeedComposer({ draft, momentSwitch: true });
+          }}
           onClose={() => {
             setCreating(false);
+            setStudioStart(null);
             // "Close without posting" gives the focus back to the "+" (the last walk: it went to the page).
             setTimeout(() => board.current?.querySelector<HTMLElement>('.rp-create')?.focus({ preventScroll: true }), 0);
           }}
           onDone={(msg) => {
             setCreating(false);
+            setStudioStart(null);
             setToast(msg);
             void client.invalidateQueries({ queryKey: ['reinvented'] });
           }}

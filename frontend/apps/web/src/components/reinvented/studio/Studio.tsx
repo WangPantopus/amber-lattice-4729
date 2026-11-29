@@ -14,6 +14,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { geo, moments, penNames, posts as postsApi, upload } from '@pantopus/api';
 import { post } from '@pantopus/api/client';
 import type { Audience, Background, Hours, Location, NewMoment, Preview } from '@pantopus/api/endpoints/moments';
+import type { FeedComposerDraft } from '@/lib/feedComposerEvents';
 import type { MomentChatDraft } from '@pantopus/types';
 import {
   ArrowRight,
@@ -230,9 +231,18 @@ export default function Studio({
   retakeOf = null,
   eyesOnFor = null,
   pinboardOf = null,
+  onPost,
+  startWith = null,
 }: {
   account: string;
   draft?: MomentChatDraft | null;
+  /**
+   * Moment | Post (the new Pulse's "+"): the person chose Post, so what is being made here (its pictures, words, picked
+   * place and who it is for) goes to the Pulse composer, where a post stays and takes up to 9 photos and videos.
+   */
+  onPost?(draft: FeedComposerDraft): void;
+  /** Came here from that composer ("Moment · 24h"): the pictures and words it held. */
+  startWith?: FeedComposerDraft | null;
   onClose(): void;
   onDone(msg: string): void;
   /** The server said the switch is off for this person (CONTRACT §1): today's composer takes over with these words. */
@@ -245,19 +255,30 @@ export default function Studio({
   pinboardOf?: { id: string; prompt: string } | null;
 }) {
   const wide = useWide();
-  const [files, setFiles] = useState<File[]>([]),
+  // From the Pulse composer (Post → Moment): its pictures open here as picked ones, or its words as a card's.
+  const [started] = useState(() => {
+    const picked = (startWith?.mediaFiles ?? []).filter(
+      (f) => f.type.startsWith('image/') || f.type.startsWith('video/') || /\.(heic|heif|mov|mp4)$/i.test(f.name),
+    );
+    return { files: picked, words: (startWith?.content ?? '').trim() };
+  });
+  const [files, setFiles] = useState<File[]>(started.files),
     [index, setIndex] = useState(0),
-    [mode, setMode] = useState<'none' | 'text' | 'media'>(draft?.kind === 'text' ? 'text' : 'none');
+    [mode, setMode] = useState<'none' | 'text' | 'media'>(
+      started.files.length ? 'media' : started.words || draft?.kind === 'text' ? 'text' : 'none',
+    );
+  // Two to nine picked at once (Moment | Post): asked once whether they are one Post that stays or Moments that fade.
+  const [manyPicked, setManyPicked] = useState<File[] | null>(null);
   const file = mode === 'media' ? files[index] : undefined;
   const [camera, setCamera] = useState(false),
     [capture, setCapture] = useState<CameraCapture | null>(null);
   const [art, setArt] = useState(blankArt),
-    [text, setText] = useState(draft?.kind === 'text' ? draft.text || '' : ''),
-    [caption, setCaption] = useState(''),
+    [text, setText] = useState(draft?.kind === 'text' ? draft.text || '' : started.files.length ? '' : started.words),
+    [caption, setCaption] = useState(started.files.length ? started.words : ''),
     [bg, setBg] = useState<Background>(draft?.kind === 'text' && draft.background ? draft.background : 'teal');
   const draftCaption = useRef(draft?.kind === 'photo' ? draft.caption || '' : '');
   const [hours, setHours] = useState<Hours>(draft?.hours ?? 24),
-    [audience, setAudience] = useState<Audience>(draft?.audience ?? 'nearby'),
+    [audience, setAudience] = useState<Audience>(draft?.audience ?? startWith?.audience ?? 'nearby'),
     [postAs, setPostAs] = useState<PostAs>('personal'),
     [placement, setPlacement] = useState<Placement>('exact');
   const [fix, setFix] = useState<DeviceFix | null>(null),
@@ -1056,7 +1077,7 @@ export default function Studio({
       return look.font ? { ...rest, font: look.font } : rest;
     });
   }
-  function choose(items: File[]) {
+  function choose(items: File[], asMoments = false) {
     const valid = items.filter(
       (f) => f.type.startsWith('image/') || f.type.startsWith('video/') || /\.(heic|heif|mov|mp4)$/i.test(f.name),
     );
@@ -1064,6 +1085,13 @@ export default function Studio({
       setError('Choose a photo or video.');
       return;
     }
+    // Two to nine at once, from the start: one Post that stays, or that many Moments (the choice card).
+    if (postOffered && !asMoments && mode === 'none' && valid.length >= 2 && valid.length <= 9) {
+      setError('');
+      setManyPicked(valid);
+      return;
+    }
+    setManyPicked(null);
     setError('');
     setCapture(null);
     setFiles(valid);
@@ -1568,6 +1596,24 @@ export default function Studio({
   function dismiss() {
     handle.current?.abort();
     onClose();
+  }
+  // Moment | Post: offered where the Studio makes a plain Moment (not a Retake's frame, an answer or a pinboard piece).
+  const postOffered = !!onPost && !retakeOf && !eyesOnFor && !pinboardOf;
+  /** The person chose Post: the pictures (as picked, before the Studio's edits), the words, a picked place, the audience. */
+  function toPost(pictures: File[] = mode === 'media' ? files : []) {
+    const at = placement === 'place' && pickedVenue ? { latitude: pickedVenue.center.lat, longitude: pickedVenue.center.lng } : null;
+    handle.current?.abort();
+    onPost?.({
+      content: words.trim(),
+      mediaFiles: pictures,
+      // Only a place the person picked travels: where the phone is stays with the composer's own place rules.
+      location:
+        at && placeName
+          ? { ...at, locationName: placeName, source: 'search', ...(venue.startsWith('osm:') ? { geocodePlaceId: venue } : {}) }
+          : null,
+      audience: audience === 'connections' ? 'connections' : 'nearby',
+      penName: underPenName,
+    });
   }
   // Something would be lost by going back: a picture, words on it or a drawing, a caption, the words of a card.
   const unsaved = mode === 'media' ? !!file : mode === 'text' && (!!text.trim() || stamps.length > 0);
@@ -2186,6 +2232,12 @@ export default function Studio({
           </div>
         )}
       </fieldset>
+      {postOffered && !busy && (
+        <button type="button" className="st-to-post" onClick={() => toPost()}>
+          <span>Add more photos or details</span>
+          <small>Switch to Post: it stays, with up to 9 photos and videos, a title and room to write.</small>
+        </button>
+      )}
       {preview.isError && (
         <button type="button" className="st-linkish" onClick={() => void preview.refetch()}>
           Retry post settings
@@ -2990,10 +3042,25 @@ export default function Studio({
             </div>
           )}
 
-          {!gate && !camera && mode === 'none' && (
+          {!gate && !camera && mode === 'none' && !manyPicked && (
             <div className="st-start">
               <p>Take a photo or a video, pick from your library, or write a few words.</p>
               <small>You can also drop a photo here.</small>
+            </div>
+          )}
+          {!gate && !camera && mode === 'none' && manyPicked && (
+            <div className="st-many" role="group" aria-label="How to share them">
+              <p>{manyPicked.length} selected. How would you like to share them?</p>
+              <div>
+                <button type="button" className="st-many-post" onClick={() => toPost(manyPicked)}>
+                  <strong>1 Post (stays)</strong>
+                  <small>All {manyPicked.length} in one post, with a title and room to write</small>
+                </button>
+                <button type="button" onClick={() => choose(manyPicked, true)}>
+                  <strong>{manyPicked.length} Moments (24h)</strong>
+                  <small>Quick ones that fade, one by one or as steps</small>
+                </button>
+              </div>
             </div>
           )}
 
@@ -3027,6 +3094,17 @@ export default function Studio({
                     <Type aria-hidden="true" />
                     Words
                   </button>
+                  {/* Moment | Post: what "+" makes. A Moment fades in 24 hours and is made here; a Post stays. */}
+                  {postOffered && (
+                    <div className="st-lifetime" role="group" aria-label="What to make">
+                      <span aria-current="true">
+                        Moment <small>· 24h</small>
+                      </span>
+                      <button type="button" onClick={() => toPost([])}>
+                        Post <small>· stays</small>
+                      </button>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <>

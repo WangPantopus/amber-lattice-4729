@@ -8,11 +8,14 @@ import type { Moment, Ring } from '@pantopus/api/endpoints/moments';
 import type { ShownStamp } from '../stamps/stampTypes';
 
 export type Reach = 'close' | 'around' | 'explore';
-export type Chip = 'all' | 'live' | 'learn' | 'spots' | 'ask' | 'plans' | 'sports';
-export const CHIPS: readonly Chip[] = ['all', 'live', 'learn', 'spots', 'ask', 'plans', 'sports'];
+// `posts` is a filter kind only (the original Pulse beside Moments): every post that stays. The server never lists it in
+// a page's `chips`.
+export type Chip = 'all' | 'live' | 'posts' | 'learn' | 'spots' | 'ask' | 'plans' | 'sports';
+export const CHIPS: readonly Chip[] = ['all', 'live', 'posts', 'learn', 'spots', 'ask', 'plans', 'sports'];
 export const CHIP_WORDS: Record<Chip, string> = {
   all: 'All',
-  live: 'Live',
+  live: 'Moments',
+  posts: 'Posts',
   learn: 'Learn',
   spots: 'Spots',
   ask: 'Ask',

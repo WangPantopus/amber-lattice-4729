@@ -1782,6 +1782,100 @@
   display: grid;
   gap: 14px;
 }
+/* Moments | Posts, at the top of My Atlas (the Map | Atlas switch's own drawing, one step quieter). */
+.rp-atlas-top {
+  display: flex;
+  justify-content: flex-end;
+}
+.rp-atlas-posts {
+  display: grid;
+  gap: 10px;
+}
+.rp-atlas-shelves {
+  display: flex;
+  gap: 6px;
+}
+.rp-atlas-shelves button {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--rp-line);
+  border-radius: 999px;
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+.rp-atlas-shelves button[aria-pressed='true'] {
+  border-color: var(--rp-ink);
+  background: var(--rp-ink);
+  color: var(--rp-paper);
+}
+.rp-atlas-post-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rp-atlas-post {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--rp-line);
+  border-radius: 12px;
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  text-align: left;
+}
+.rp-atlas-post-picture {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--rp-ink) 8%, transparent);
+  font-size: 11px;
+  font-weight: 700;
+}
+.rp-atlas-post-picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.rp-atlas-post-picture small {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #0009;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+}
+.rp-atlas-post-words {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.rp-atlas-post-words strong {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rp-atlas-post-words span {
+  overflow: hidden;
+  color: var(--rp-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .rp-atlas-note {
   margin: 0;
   color: var(--rp-muted);
@@ -2196,6 +2290,12 @@
 }
 .rp-filter-chips button:disabled {
   opacity: 0.45;
+}
+/* Moments (they fade) and Posts (they stay): the quiet second word in the chip. */
+.rp-filter-chips button > span > small {
+  margin-left: 5px;
+  font-size: 11px;
+  opacity: 0.62;
 }
 
 /* PHASE-6 M (the web from 1,024 px): the list is a window on the map. PulseSheet sets its place and height inline; its header

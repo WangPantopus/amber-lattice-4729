@@ -11,6 +11,7 @@ import { isSwitchedOff, useRereadSwitch } from '../switchOff';
 import { useBackWhenMissing } from '../serverBehind';
 import { deleteForGood, readAtlas, type AtlasPage, type ListMoment, type Point } from './listApi';
 import AtlasSearch from './AtlasSearch';
+import AtlasPosts from './AtlasPosts';
 import Cabinet from '../cabinet/Cabinet';
 import Echoes from '../echoes/Echoes';
 import PosterView, { posterYear } from '../cabinet/Poster';
@@ -113,6 +114,8 @@ export default function AtlasView({
   onOpen,
   onFound,
   onPlace,
+  onPost,
+  onShelf,
 }: {
   account: string;
   /** Curiosity constellations near the reader (CONTRACT 9c), drawn under the search while it isn't showing results. */
@@ -122,8 +125,30 @@ export default function AtlasView({
   onFound(m: ListMoment): void;
   /** Jump to a result's pin. */
   onPlace(p: Point): void;
+  /** Open one of the person's published or saved posts (Posts, beside Moments). */
+  onPost(id: string): void;
+  /** Posts is showing (true) or Moments (false): the list's line above says which. */
+  onShelf?(posts: boolean): void;
 }) {
   const reread = useRereadSwitch();
+  // Moments (My Atlas as it was) or Posts (the posts that stay: published and saved). Moments each time Atlas opens.
+  const [shelf, setShelf] = useState<'moments' | 'posts'>('moments');
+  useEffect(() => {
+    onShelf?.(shelf === 'posts');
+    return () => onShelf?.(false);
+  }, [shelf, onShelf]);
+  const shelves = (
+    <div className="rp-atlas-top">
+      <div className="rp-switch" role="group" aria-label="Your Atlas shows">
+        <button type="button" aria-pressed={shelf === 'moments'} data-lit={shelf === 'moments' || undefined} onClick={() => setShelf('moments')}>
+          Moments
+        </button>
+        <button type="button" aria-pressed={shelf === 'posts'} data-lit={shelf === 'posts' || undefined} onClick={() => setShelf('posts')}>
+          Posts
+        </button>
+      </div>
+    </div>
+  );
   // Atlas search's results show in place of the days while there are some.
   const [searching, setSearching] = useState(false);
   // The yearly poster (CONTRACT 9d), opened from My Atlas.
@@ -160,23 +185,37 @@ export default function AtlasView({
     return () => watch.disconnect();
   }, [hasNextPage, isFetchingNextPage, fetchNextPage, days.length]);
 
+  if (shelf === 'posts')
+    return (
+      <div className="rp-atlas">
+        {shelves}
+        <AtlasPosts account={account} onPost={onPost} />
+      </div>
+    );
   if (atlas.isPending)
     return (
-      <div className="rp-skeleton" role="status" aria-label="Loading your Atlas">
-        <span />
+      <div className="rp-atlas">
+        {shelves}
+        <div className="rp-skeleton" role="status" aria-label="Loading your Atlas">
+          <span />
+        </div>
       </div>
     );
   if (atlas.isError && !isSwitchedOff(atlas.error))
     return (
-      <div className="rp-empty">
-        <p>Your Atlas couldn’t load.</p>
-        <button type="button" className="rp-button" onClick={() => void atlas.refetch()}>
-          Try again
-        </button>
+      <div className="rp-atlas">
+        {shelves}
+        <div className="rp-empty">
+          <p>Your Atlas couldn’t load.</p>
+          <button type="button" className="rp-button" onClick={() => void atlas.refetch()}>
+            Try again
+          </button>
+        </div>
       </div>
     );
   return (
     <div className="rp-atlas">
+      {shelves}
       <AtlasSearch account={account} onMoment={onFound} onPlace={onPlace} onSearching={setSearching} />
       {!searching && (
         <p className="rp-atlas-note">My Atlas: every Moment you take is kept here for you alone, after it fades for everyone else.</p>

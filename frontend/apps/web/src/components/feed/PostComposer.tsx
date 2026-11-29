@@ -1,7 +1,8 @@
 'use client';
 
 import Image from 'next/image';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import type { FeedComposerDraft } from '@/lib/feedComposerEvents';
 import { Camera, Home, Link2, MapPin, Store, Tag, User, type LucideIcon } from 'lucide-react';
 import type {
   Audience,
@@ -275,6 +276,13 @@ interface PostComposerProps {
    * the assistant's post draft for that one, which would otherwise open empty on top of it.
    */
   takesAssistantDraft?: boolean;
+  /**
+   * The new Pulse's "+" (Moment | Post): what the Studio was making when the person chose Post. The composer opens with
+   * its pictures, words, picked place and audience; everything else is as on any new post.
+   */
+  handoff?: FeedComposerDraft | null;
+  /** Kept current with what the composer holds, for "Moment · 24h" to take to the Studio (AppShell). */
+  draftRef?: MutableRefObject<FeedComposerDraft | null>;
 }
 
 function visibilityForAudience(audience: Audience): PostVisibility {
@@ -326,6 +334,8 @@ export default function PostComposer({
   onCancel,
   textBoxTestId,
   takesAssistantDraft = true,
+  handoff = null,
+  draftRef,
 }: PostComposerProps) {
   const isEdit = editPost != null;
   // An edit never quotes: the edit screen keeps working as it did and sends no quotedPostId.
@@ -335,7 +345,22 @@ export default function PostComposer({
   const [quoteSeed] = useState<Partial<PostFormState> | undefined>(() => (
     quoting ? { expanded: true, selectedIntent: 'general', visibility: 'connections' } : undefined
   ));
-  const { state: f, setField, selectIntent, reset, addMedia, removeMedia, dismissPrecheck } = usePostForm(editSeed ?? quoteSeed);
+  // From the Studio (the new Pulse's Moment | Post): its pictures (9 at most), words and picked place, already open.
+  const [handoffSeed] = useState<Partial<PostFormState> | undefined>(() => (
+    handoff && !isEdit && !quoting
+      ? {
+          expanded: true,
+          // The plain post "Share something…" opens: its kind is picked as on any new post.
+          selectedIntent: 'general',
+          content: handoff.content ?? '',
+          mediaFiles: (handoff.mediaFiles ?? []).slice(0, 9),
+          location: handoff.location ? { ...handoff.location } : null,
+        }
+      : undefined
+  ));
+  // Its audience is applied once, when the person's identities are in (they set the audience as they load).
+  const handoffAudience = useRef(handoffSeed ? handoff?.audience ?? null : null);
+  const { state: f, setField, selectIntent, reset, addMedia, removeMedia, dismissPrecheck } = usePostForm(editSeed ?? quoteSeed ?? handoffSeed);
   const [savingEdit, setSavingEdit] = useState(false);
   const createCommand = useRef<string | null>(null);
   const [identities, setIdentities] = useState<PostingIdentity[]>([]);
@@ -408,11 +433,34 @@ export default function PostComposer({
     && (isGlobalComposer ? selectedIdentity?.type === 'personal' : activeSurface === 'place');
   const penMeQuery = usePenNameMe(penNameOffered && f.expanded);
   const penMe = penNameOffered ? penMeQuery.data : undefined;
-  const [postAsPen, setPostAsPen] = useState(false);
+  // A Moment written under the made-up name stays under it as a Post (words only, as any post under that name).
+  const [postAsPen, setPostAsPen] = useState(() => !!handoffSeed && handoff?.penName === true && !(handoff.mediaFiles?.length));
   const ownPen = penMe?.allowed ? penMe.pen_name : null;
   const penMode = penNameOffered && postAsPen && ownPen != null;
   const [penCheck, setPenCheck] = useState<api.PenNameCheck | null>(null);
   const penPlaceRefused = penMode && penCheck?.allowed === false;
+  // What the composer holds now, for the new Pulse's "Moment · 24h" (AppShell reads it as the person switches).
+  useEffect(() => {
+    if (!draftRef) return;
+    const holds = !!f.content.trim() || f.mediaFiles.length > 0 || !!f.location;
+    draftRef.current = holds
+      ? {
+          content: f.content,
+          mediaFiles: f.mediaFiles,
+          location: f.location
+            ? {
+                latitude: f.location.latitude,
+                longitude: f.location.longitude,
+                locationName: f.location.locationName,
+                source: f.location.source,
+                geocodePlaceId: f.location.geocodePlaceId,
+              }
+            : null,
+          audience: selectedAudience === 'connections' ? 'connections' : 'nearby',
+          penName: penMode,
+        }
+      : null;
+  });
   const globalAudienceOptions = penMode
     ? GLOBAL_AUDIENCE_OPTIONS.personal.filter((option) => option.value === 'nearby')
     : GLOBAL_AUDIENCE_OPTIONS[activePostAs];
@@ -582,7 +630,9 @@ export default function PostComposer({
         const fallbackIdentity = nextIdentities.find((identity) => identity.type === 'personal') || nextIdentities[0] || null;
         setSelectedIdentity(fallbackIdentity);
         if (fallbackIdentity) {
-          setSelectedAudience(defaultAudienceForIdentity(fallbackIdentity));
+          const carried = fallbackIdentity.type === 'personal' ? handoffAudience.current : null;
+          handoffAudience.current = null;
+          setSelectedAudience(carried ?? defaultAudienceForIdentity(fallbackIdentity));
         }
       })
       .catch(() => {

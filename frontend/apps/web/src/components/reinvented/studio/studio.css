@@ -546,6 +546,107 @@
   width: 22px;
   height: 22px;
 }
+/* Moment | Post (the new Pulse's "+"): one capsule under Camera · Library · Words. A Moment fades in 24 hours and is made
+   here; a Post stays and is made in the Pulse composer. */
+.st-dock .st-lifetime {
+  grid-column: 1 / -1;
+  justify-self: center;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px;
+  border: 1px solid var(--st-line);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.6);
+  font-size: 12px;
+  font-weight: 700;
+}
+.st-dock .st-lifetime span,
+.st-dock .st-lifetime button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  min-width: 0;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 12px;
+  font-weight: 600;
+}
+.st-dock .st-lifetime span {
+  background: #fff;
+  color: #0b1220;
+  font-weight: 700;
+}
+.st-lifetime small {
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.6;
+}
+/* Two to nine picked at once: one Post that stays, or that many Moments. */
+.st-many {
+  position: absolute;
+  inset: 30% 20px auto;
+  z-index: 2;
+  display: grid;
+  gap: 12px;
+  text-align: center;
+}
+.st-many p {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.8);
+}
+.st-many > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.st-many button {
+  display: grid;
+  gap: 2px;
+  padding: 12px;
+  border: 1px solid var(--st-line);
+  border-radius: 16px;
+  background: var(--st-soft);
+  color: #fff;
+  text-align: left;
+}
+.st-many button.st-many-post {
+  border-color: transparent;
+  background: var(--st-blue);
+}
+.st-many strong {
+  font-size: 13px;
+}
+.st-many small {
+  font-size: 11px;
+  opacity: 0.8;
+}
+/* In the drawer: more photos or details than a Moment takes go to a Post. */
+.st-to-post {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--st-line);
+  border-radius: 14px;
+  background: var(--st-soft);
+  color: inherit;
+  text-align: left;
+}
+.st-to-post span {
+  font-size: 14px;
+  font-weight: 700;
+}
+.st-to-post small {
+  font-size: 12px;
+  opacity: 0.75;
+}
 
 /* Gates: pending uploads, the 18+ line, loading. */
 .st-panel {

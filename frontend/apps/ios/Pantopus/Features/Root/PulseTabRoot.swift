@@ -477,6 +477,8 @@ private final class PulseDetailModels {
         let isEditing = if case .editPost = route { true } else { false }
         let isQuoting = if case .quote = route { true } else { false }
         let session = PulseComposeSession(editing: isEditing, quoting: isQuoting)
+        // Opened from the new Pulse's + (Moment | Post): it starts with what the Studio held, and shows the way back.
+        if case .compose = route, let draft = ReinventedCreateSwitch.shared.take() { session.start(with: draft) }
         composeSessions[route] = session
         return session
     }

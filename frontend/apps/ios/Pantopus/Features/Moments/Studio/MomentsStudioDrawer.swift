@@ -165,7 +165,36 @@ struct MomentsStudioDrawer: View {
                     .accessibilityAddTraits(.isHeader)
                 durations.padding(.top, Spacing.s2)
             }
+            if model.offersPost { toPostRow.padding(.top, Spacing.s4) }
         }
+    }
+
+    /// Moment | Post (the new Pulse's +): more photos or details than a Moment takes go to a Post, with this picture,
+    /// its words, the picked place and who it is for.
+    private var toPostRow: some View {
+        Button {
+            Task {
+                let draft = await ReinventedPostDraft.from(studio: model)
+                ReinventedCreateSwitch.shared.openPost(draft)
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Add more photos or details")
+                    .font(.system(size: 15.5, weight: .semibold))
+                    .foregroundStyle(Theme.Color.appText)
+                Text("Switch to Post: it stays, with up to 9 photos and videos, a title and room to write.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Spacing.s3)
+            .background(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).fill(Theme.Color.appSurfaceRaised))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("moments.studio.drawer.toPost")
     }
 
     /// Made into one of today's Pulse posts ("+ Ask / Kind").

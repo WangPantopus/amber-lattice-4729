@@ -60,6 +60,8 @@ import { useSyncChanged } from '@/hooks/useSyncChanged';
 import { prefetchHomeTiles } from '@/utils/tilePrefetch';
 import {
   FEED_COMPOSER_OPEN_EVENT, MAGIC_TASK_OPEN_EVENT, notifyFeedPostCreated, type FeedComposerOpenDetail,
+  openPulseStudio,
+  type FeedComposerDraft,
 } from '@/lib/feedComposerEvents';
 import { launchFeatures, webFeatureFlags } from '@/lib/featureFlags';
 import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
@@ -354,9 +356,22 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
 
   // "Repost with your words": the composer opens with the post it quotes under the text box.
   const [quotedPost, setQuotedPost] = useState<Post | null>(null);
+  // The new Pulse's "+" (Moment | Post): the composer opened as its Post side, with what the Studio was making (if
+  // anything), and "Moment · 24h" beside its title to go (back) to the Studio. `opened` counts the openings, so each
+  // one starts its own composer.
+  const [pulsePost, setPulsePost] = useState<{ draft: FeedComposerDraft | null; momentSwitch: boolean; opened: number }>({
+    draft: null,
+    momentSwitch: false,
+    opened: 0,
+  });
+  // What the open composer holds now, for "Moment · 24h" to take to the Studio.
+  const pulsePostDraft = useRef<FeedComposerDraft | null>(null);
   useEffect(() => {
     const openComposer = (event: Event) => {
-      setQuotedPost((event as CustomEvent<FeedComposerOpenDetail | undefined>).detail?.quotedPost ?? null);
+      const detail = (event as CustomEvent<FeedComposerOpenDetail | undefined>).detail;
+      setQuotedPost(detail?.quotedPost ?? null);
+      setPulsePost((was) => ({ draft: detail?.draft ?? null, momentSwitch: detail?.momentSwitch === true, opened: was.opened + 1 }));
+      pulsePostDraft.current = null;
       appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: true });
     };
     // Launch cut #4 (Open Gigs): the open-post task composer is hidden.
@@ -779,8 +794,33 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
             <div className="flex items-center justify-between border-b border-app px-5 py-4">
               <div>
                 <h3 className="text-sm font-semibold text-app">{quotedPost ? 'Repost with your words' : 'Post to Pulse'}</h3>
-                <p className="text-xs text-app-muted">Choose where this post should go without leaving the page.</p>
+                <p className="text-xs text-app-muted">
+                  {pulsePost.momentSwitch && !quotedPost
+                    ? 'A Post stays on Pulse: up to 9 photos and videos, a title and as many words as it needs.'
+                    : 'Choose where this post should go without leaving the page.'}
+                </p>
               </div>
+              {/* The new Pulse's "+": Post (it stays) or Moment (it fades in 24 h). One click goes to the Studio, with
+                  the pictures and words written here. */}
+              {pulsePost.momentSwitch && !quotedPost && (
+                <div className="ml-auto mr-2 inline-flex shrink-0 rounded-full border border-app bg-surface-muted p-0.5 text-xs font-semibold" role="group" aria-label="What to make">
+                  <span className="rounded-full bg-surface px-3 py-1.5 text-app shadow-sm" aria-current="true">
+                    Post <span className="font-medium text-app-muted">· stays</span>
+                  </span>
+                  <button
+                    type="button"
+                    className="rounded-full px-3 py-1.5 text-app-muted transition hover:text-app"
+                    disabled={feedPosting}
+                    onClick={() => {
+                      const draft = pulsePostDraft.current;
+                      appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: false });
+                      openPulseStudio(draft);
+                    }}
+                  >
+                    Moment <span className="font-medium opacity-70">· 24h</span>
+                  </button>
+                </div>
+              )}
               <button onClick={() => appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: false })} className="rounded-lg p-1.5 text-app-muted transition hover:text-app hover-bg-app" aria-label="Close Pulse composer">
                 <X className="h-5 w-5" />
               </button>
@@ -788,8 +828,10 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
             <div className="p-4">
               <PostComposer
                 // A quote opens fresh for its post: Connections and a plain post, the original under the text box.
-                key={quotedPost?.id ?? 'new-post'}
+                key={quotedPost?.id ?? `new-post-${pulsePost.opened}`}
                 quotedPost={quotedPost}
+                handoff={quotedPost ? null : pulsePost.draft}
+                draftRef={pulsePost.momentSwitch && !quotedPost ? pulsePostDraft : undefined}
                 // The audience choice (Neighborhood | Connections) and the post types of the Pulse composer.
                 activeSurface={quotedPost ? 'place' : undefined}
                 onCancel={quotedPost ? () => appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: false }) : undefined}

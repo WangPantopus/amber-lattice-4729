@@ -12,7 +12,10 @@ import { SlidersHorizontal, X } from 'lucide-react';
 import { CHIP_WORDS, type Chip, type MapTime } from './listApi';
 
 export type Kind = Exclude<Chip, 'all'>;
-export const KINDS: readonly Kind[] = ['live', 'learn', 'spots', 'ask', 'plans', 'sports'];
+export const KINDS: readonly Kind[] = ['live', 'posts', 'ask', 'spots', 'learn', 'plans', 'sports'];
+/** Moments (they fade) and Posts (they stay) lead What, side by side: the two words the whole of Pulse is told in. */
+const LEAD_KINDS: readonly Kind[] = ['live', 'posts'];
+const KIND_HINTS: Partial<Record<Kind, string>> = { live: 'fade', posts: 'stay' };
 export type FilterState = 'unanswered' | 'room';
 
 export interface Filters {
@@ -236,13 +239,20 @@ export function FilterSheet({
   floating?: boolean;
 }) {
   // The order is taken when the card opens, so the chips never move under the pointer while it is open.
-  const [kindOrder] = useState(() => [...KINDS].sort((a, b) => (used[b] || 0) - (used[a] || 0)));
+  // Moments and Posts stay first, beside each other; the rest by use.
+  const [kindOrder] = useState(() => [
+    ...LEAD_KINDS,
+    ...KINDS.filter((k) => !LEAD_KINDS.includes(k)).sort((a, b) => (used[b] || 0) - (used[a] || 0)),
+  ]);
   // Escape closes it, Tab stays inside it while it is open, and the focus goes back where it was (LEAD-7's look, 08:39: Tab
   // left the card for the tab bar).
   const sheet = useDialogFocusTrap<HTMLDivElement>(onClose);
-  const chip = (on: boolean, label: string, act: () => void, disabled = false) => (
+  const chip = (on: boolean, label: string, act: () => void, disabled = false, hint?: string) => (
     <button key={label} type="button" aria-pressed={on} disabled={disabled} onClick={act}>
-      <span>{label}</span>
+      <span>
+        {label}
+        {hint && <small>{hint}</small>}
+      </span>
     </button>
   );
   return (
@@ -268,10 +278,16 @@ export function FilterSheet({
           <h3>What</h3>
           <div className="rp-filter-chips">
             {kindOrder.map((k) =>
-              chip(filters.kinds.includes(k), CHIP_WORDS[k], () => {
-                if (!filters.kinds.includes(k)) onKindOn?.(k);
-                onFilters({ ...filters, kinds: toggle(filters.kinds, k) });
-              }),
+              chip(
+                filters.kinds.includes(k),
+                CHIP_WORDS[k],
+                () => {
+                  if (!filters.kinds.includes(k)) onKindOn?.(k);
+                  onFilters({ ...filters, kinds: toggle(filters.kinds, k) });
+                },
+                false,
+                KIND_HINTS[k],
+              ),
             )}
           </div>
         </section>

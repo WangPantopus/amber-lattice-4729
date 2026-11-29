@@ -133,6 +133,17 @@ struct MomentsStudioComposer: View {
                     case .text: MomentsTextCardEditor(model: model, onClose: close)
                     }
                 }
+                // Moment | Post (the new Pulse's +): one capsule under Library · Camera · Text. A Moment is made here
+                // and fades in 24 hours; Post opens today's Pulse composer, where a post stays.
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if model.offersPost {
+                        ReinventedMomentPostCapsule { switchToPost() }
+                            .padding(.top, Spacing.s1)
+                            .padding(.bottom, Spacing.s2)
+                            .frame(maxWidth: .infinity)
+                            .background(Color.black)
+                    }
+                }
                 .environment(\.colorScheme, .dark)
             }
         }
@@ -223,5 +234,13 @@ struct MomentsStudioComposer: View {
     private func leave() {
         model.abandon()
         onClose()
+    }
+
+    /// "Post · stays": the words of a card being written go with the person to the composer.
+    private func switchToPost() {
+        Task {
+            let draft = await ReinventedPostDraft.from(studio: model)
+            ReinventedCreateSwitch.shared.openPost(draft)
+        }
     }
 }

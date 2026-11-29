@@ -79,7 +79,9 @@ struct ReinventedPulseList: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.s3) {
                 Color.clear.frame(height: 0).id(Self.top)
-                if let strip, !strip.isEmpty, model.reach != "explore" {
+                // "Alive right now" is Moments: with only other kinds picked (Posts, the original Pulse), it steps aside.
+                if let strip, !strip.isEmpty, model.reach != "explore",
+                   ReinventedPulseFilterStore.shared.filters.showsMoments {
                     ReinventedAliveStrip(strip: strip, onOpenMoment: onOpenMoment, onOpenRing: onOpenRing)
                 }
                 // Your day (CONTRACT 8k): in the evening, the person's own photos of the day, private until they share.

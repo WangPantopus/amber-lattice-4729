@@ -44,6 +44,9 @@ const BANDS = [
 const CHIPS = {
   all: { moments: true, posts: {} },
   live: { moments: true, posts: null },
+  // Posts: every post that stays (the original Pulse), whatever its type; no Moment. A filter kind only: it is never
+  // in an answer's `chips` (POST_CHIPS), so the apps people already have list the kinds they know.
+  posts: { moments: false, posts: {} },
   // Learn: answered Asks and Local Updates (LEAD-2, 02:28: the Studio's Learning is today's Local Update).
   learn: {
     moments: false,
@@ -779,7 +782,7 @@ async function answer({
 
 // ─── Chips ─────────────────────────────────────────────────────────────────
 
-const POST_CHIPS = CHIP_NAMES.filter((name) => CHIPS[name].posts && name !== 'all');
+const POST_CHIPS = CHIP_NAMES.filter((name) => CHIPS[name].posts && name !== 'all' && name !== 'posts');
 
 /** Whether a post belongs to a chip (the same tests its getListFeed options make). */
 function inChip(name, post) {
