@@ -9,10 +9,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -58,6 +60,7 @@ import app.pantopus.android.data.moments.fieldcard.MomentFieldCardRepository
 import app.pantopus.android.data.moments.fieldcard.MomentFieldGuideEntryDto
 import app.pantopus.android.data.moments.fieldcard.fieldCardRefusal
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.feed.reinvented.after.keepsSheetStill
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -447,11 +450,18 @@ private fun FieldGuideSheet(
 ) {
     val guide by viewModel.guide.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { viewModel.loadGuide() }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = PantopusColors.studioBar) {
+    // One height, and only the handle moves it (PHASE-6 G): with two heights a scroll inside grew the sheet first.
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        contentWindowInsets = { WindowInsets.safeDrawing },
+        containerColor = PantopusColors.studioBar,
+    ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
             modifier =
                 Modifier
+                    .keepsSheetStill()
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
