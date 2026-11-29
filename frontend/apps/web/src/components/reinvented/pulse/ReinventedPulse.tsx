@@ -855,6 +855,10 @@ export default function ReinventedPulse() {
       setSelectedRow(rowKey(row));
       if (!wide && rest === 'peek') setRest('half');
       if (wide && folded) setFolded(false);
+      // The pin stays where the second click can reach it: once the sheet or the panel has settled, the map glides it to the
+      // open part's middle if it lies under the top line, the rail, the sheet or the list window, or within 44 px of an edge
+      // (the last walk: at 375 it ended under "Filters", at 768 with 11 px showing). In the clear, the map does not move.
+      setFly({ ...pin.point, serial: Date.now(), keepZoom: true, ifCovered: true });
       // Only the list scrolls to the row: scrollIntoView also scrolled the board itself (LEAD-7's look, 05:26).
       requestAnimationFrame(() => {
         const list = scroller.current,
@@ -862,7 +866,10 @@ export default function ReinventedPulse() {
         if (!list || !el) return;
         const r = el.getBoundingClientRect(),
           box = list.getBoundingClientRect();
-        if (r.top < box.top || r.bottom > box.bottom) list.scrollTo({ top: list.scrollTop + r.top - box.top - 8, behavior: 'smooth' });
+        const off = r.top < box.top || r.bottom > box.bottom;
+        if (off) list.scrollTo({ top: list.scrollTop + r.top - box.top - 8, behavior: 'smooth' });
+        // If the map glides the pin into the clear, the list is read for the new area: the row stays where it lands.
+        pendingRow.current = { key: rowKey(row), top: off ? 8 : r.top - box.top, until: Date.now() + 3000 };
       });
     },
     [pins, openPin, following, shown, selected, wide, rest, folded],
@@ -1701,7 +1708,11 @@ export default function ReinventedPulse() {
         <Composer
           account={account}
           onHandBack={handBack}
-          onClose={() => setCreating(false)}
+          onClose={() => {
+            setCreating(false);
+            // "Close without posting" gives the focus back to the "+" (the last walk: it went to the page).
+            setTimeout(() => board.current?.querySelector<HTMLElement>('.rp-create')?.focus({ preventScroll: true }), 0);
+          }}
           onDone={(msg) => {
             setCreating(false);
             setToast(msg);

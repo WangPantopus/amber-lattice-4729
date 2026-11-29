@@ -26,6 +26,8 @@ export interface FlyTarget extends Point {
   serial: number;
   /** Pan without zooming in (the peek deck gliding from pin to pin). */
   keepZoom?: boolean;
+  /** Only if the place is not in the clear part of the map once the covers have settled (a pin's first click). */
+  ifCovered?: boolean;
 }
 
 interface Props {
@@ -71,6 +73,8 @@ export interface MapView {
   open?: boolean;
 }
 
+/** How far inside the map's open part (its edges, the top line, the rail, the sheet, the list window) a picked pin stays. */
+const CLEAR_PX = 44;
 // How near, in pixels, the pointer must come to a place sound to hear it; it is louder nearer.
 const HEAR_PX = 80;
 
@@ -800,10 +804,34 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
 
   useEffect(() => {
     const map = mapNow.current;
-    if (!flyTo || !map) return;
+    if (!flyTo || !map) return undefined;
     // Centre the place in the part of the map left open.
-    const cover = coveredInsets(ref.current);
-    map.flyTo(flyTo, Math.max(map.zoom(), 15), (cover.bottom - cover.top) / 2, !!flyTo.keepZoom, (cover.left - cover.right) / 2);
+    const fly = () => {
+      const cover = coveredInsets(ref.current);
+      map.flyTo(flyTo, Math.max(map.zoom(), 15), (cover.bottom - cover.top) / 2, !!flyTo.keepZoom, (cover.left - cover.right) / 2);
+    };
+    if (!flyTo.ifCovered) {
+      fly();
+      return undefined;
+    }
+    // After the sheet or the panel has settled (and the map's re-centre for it): only if the place is not in the clear.
+    const timer = window.setTimeout(() => {
+      const el = ref.current;
+      if (!el) return;
+      const at = map.spot(flyTo);
+      const cover = coveredInsets(el);
+      const m = el.getBoundingClientRect();
+      const rail = el.closest('.rp-board')?.querySelector<HTMLElement>('.rp-rail')?.getBoundingClientRect();
+      const railLeft = rail && rail.width > 0 && rail.left < m.right ? rail.left - m.left : m.width;
+      const clear =
+        !!at &&
+        at.x >= cover.left + CLEAR_PX &&
+        at.x <= Math.min(m.width - cover.right, railLeft) - CLEAR_PX &&
+        at.y >= cover.top + CLEAR_PX &&
+        at.y <= m.height - cover.bottom - CLEAR_PX;
+      if (!clear) fly();
+    }, 450);
+    return () => window.clearTimeout(timer);
   }, [flyTo]);
 
   return (
