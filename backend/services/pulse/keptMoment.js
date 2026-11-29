@@ -25,6 +25,8 @@ async function keptMomentFor(viewerId, id) {
   await store.markOwn([row], viewerId);
   const [ctx, reported] = await Promise.all([store.viewerContext(viewerId, [row.user_id], null, [row]), store.reportedIds(viewerId)]);
   if (!store.canSee(row, ctx) || reported.has(row.id) || !store.listedFor(row, viewerId)) throw notFound();
+  // Never another person's Moment before its picture check passed or its "Share later" time came.
+  if (!store.isOwn(row, viewerId) && !store.isPublished(row)) throw notFound();
   const point = store.displayedPoint(row);
   const key = store.meta(row).media?.thumb_key || null;
   const [moments, thumbs] = await Promise.all([

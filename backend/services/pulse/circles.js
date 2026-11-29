@@ -306,7 +306,9 @@ async function fadedFor(viewerId, authorIds, fromIso, toIso) {
   if (!rows.length) return [];
   const [ctx, reported] = await Promise.all([store.viewerContext(viewerId, rows.map((r) => r.user_id), null, rows), store.reportedIds(viewerId)]);
   // listedFor: a sealed Moment that hasn't opened (CONTRACT 8g) is in no magazine but its author's, though its day ended.
-  return rows.filter((row) => store.canSee(row, ctx) && !reported.has(row.id) && store.listedFor(row, viewerId));
+  // Never one that didn't get to be live (its check still running or failed to finish, its "Share later" time not come).
+  return rows.filter((row) => store.canSee(row, ctx) && !reported.has(row.id) && store.listedFor(row, viewerId)
+    && (store.isOwn(row, viewerId) || store.isPublished(row)));
 }
 
 /** GET /circles/:id/magazine?week= — the circle's week, laid out, for a member who is in. */

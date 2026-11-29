@@ -169,7 +169,8 @@ async function visible(rows, viewerId) {
   const [ctx, reported] = await Promise.all([store.viewerContext(viewerId, rows.map((r) => r.user_id), null, rows), store.reportedIds(viewerId)]);
   return rows.filter((row) => !row.archived_at && row.moderation_state === 'live'
     // Listed as lists show them (listedFor): never another's unopened relic or live guess spot (CONTRACT 8g, 5b).
-    && (store.isOwn(row, viewerId) || (store.canSee(row, ctx) && store.listedFor(row, viewerId) && !reported.has(row.id))));
+    && (store.isOwn(row, viewerId)
+      || (store.isPublished(row) && store.canSee(row, ctx) && store.listedFor(row, viewerId) && !reported.has(row.id))));
 }
 
 function summaryOf(c, now = Date.now()) {

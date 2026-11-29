@@ -189,6 +189,18 @@ function isScheduled(row, now = Date.now()) {
 }
 
 /**
+ * Whether anyone but its author may be shown the Moment's content, ended or not: its picture check finished and passed
+ * (never one still 'uploading' or 'checking'), its "Share later" time has come, and no review holds it. The lists of
+ * Moments that stay (kept as a post, retakes, pinboards, a day, relics, lit windows) ask this, since a row is marked
+ * to stay when it is written, before any of that.
+ */
+function isPublished(row, now = Date.now()) {
+  const { state } = meta(row);
+  return row.moderation_state === 'live' && !row.archived_at
+    && state !== 'uploading' && state !== 'checking' && !isScheduled(row, now);
+}
+
+/**
  * When everyone reads that the Moment was posted: when it went live for one shared later (so apps say "Earlier today"
  * from `earlier`, and older apps the time it went live), else when it was made.
  */
@@ -556,7 +568,7 @@ function serializeMoment(row, { author, viewerId, seen = false, myReaction = nul
   const showMedia = state === 'live' || (own && state !== 'ended') || (keptEnded && own && keptFilesOf(row))
     // `keptPosts` (the new routes only): a Moment its author kept as a post ("Keep this?", CONTRACT 6d) shows its
     // picture to the people who may see it after it ended.
-    || (keptPosts && Boolean(m.kept_post_at) && keptFilesOf(row));
+    || (keptPosts && Boolean(m.kept_post_at) && keptFilesOf(row) && (own || isPublished(row)));
   const stored = m.media || null;
   const answer = {
     id: row.id,
@@ -725,7 +737,7 @@ async function serializeMoments(rows, viewerId, { keptEnded = false, keptPosts =
   const [, reinvented] = await Promise.all([markOwn(rows, viewerId), reinventedOn(viewerId)]);
   const ownIds = rows.filter((r) => isOwn(r, viewerId)).map((r) => r.id);
   const linked = rows.filter((r) => momentState(r) !== 'ended' || (keptEnded && isOwn(r, viewerId) && keptFilesOf(r))
-    || (keptPosts && Boolean(meta(r).kept_post_at) && keptFilesOf(r)));
+    || (keptPosts && Boolean(meta(r).kept_post_at) && keptFilesOf(r) && (isOwn(r, viewerId) || isPublished(r))));
   const todayRead = Promise.all([
     authorsFor(rows),
     viewerMarks(viewerId, ids),
@@ -854,7 +866,8 @@ async function shownKept(viewerId, { box = null, people = null } = {}) {
   if (!rows.length) return [];
   const [ctx, reported] = await Promise.all([
     viewerContext(viewerId, rows.map((r) => r.user_id), null, rows), reportedIds(viewerId)]);
-  return rows.filter((row) => canSee(row, ctx) && !reported.has(row.id) && listedFor(row, viewerId))
+  return rows.filter((row) => canSee(row, ctx) && !reported.has(row.id) && listedFor(row, viewerId)
+    && (isOwn(row, viewerId) || isPublished(row)))
     .map((row) => ({ row, point: displayedPoint(row) }))
     .filter(({ point }) => !box || (point.latitude != null && point.latitude >= box.south && point.latitude <= box.north
       && point.longitude >= box.west && point.longitude <= box.east));
@@ -1669,7 +1682,7 @@ async function deleteMoment(row) {
 
 module.exports = {
   KINDS, HOURS, MAX_HOURS, LONG_MAX_HOURS, validHours, storedHours, answeredEnd, BACKGROUNDS, AUDIENCES, DAILY_LIMIT, MAX_PARTS, HOUR_MS, MOMENT_SELECT,
-  fail, meta, hasEnded, momentState, isScheduled, shownAt, displayedPoint, viewerContext, canSee, loadAuthors, loadMoment,
+  fail, meta, hasEnded, momentState, isScheduled, isPublished, shownAt, displayedPoint, viewerContext, canSee, loadAuthors, loadMoment,
   serializeMoments, reportedIds, openMoment, openMoments, mapRings, unplacedRings, peopleRings, MAX_PEOPLE, connectionIds, unseenPeople, wentLiveAt, ownMoments, viewersOf,
   EDIT_WINDOW_MS, editableUntil,
   newMomentRow, takenAtShown, shownAltitude, markKept, heightsOn, floatOn, skyOn, reinventedOn, REINVENTED_OFF, reinventedOff, isFloating, HEIGHTS_FLAG, FLOAT_FLAG, SKY_FLAG, REINVENTED_FLAG, checkPostingRules, insertMoment, updateMoment, changeMoment, goLive, hold, holdIfReported, releaseIfReviewed,

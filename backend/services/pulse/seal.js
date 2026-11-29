@@ -104,7 +104,8 @@ async function visible(rows, viewerId) {
   const standing = rows.filter((row) => !row.archived_at && row.moderation_state === 'live');
   if (!standing.length) return [];
   const [ctx, reported] = await Promise.all([store.viewerContext(viewerId, standing.map((r) => r.user_id), null, standing), store.reportedIds(viewerId)]);
-  return standing.filter((row) => store.isOwn(row, viewerId) || (store.canSee(row, ctx) && !reported.has(row.id)));
+  return standing.filter((row) => store.isOwn(row, viewerId)
+    || (store.isPublished(row) && store.canSee(row, ctx) && !reported.has(row.id)));
 }
 
 /** POST /seals/:id/open — { latitude, longitude } in the body, never kept: a place relic, whole, for a reader standing there. */
