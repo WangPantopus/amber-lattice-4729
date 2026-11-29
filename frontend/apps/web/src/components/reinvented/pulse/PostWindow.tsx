@@ -100,6 +100,17 @@ export default function PostWindow({
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- a window keeps its kind while open
 
+  // A post's window closes by Escape too (a Moment's viewer has its own); an Escape a field inside it takes is that field's.
+  useEffect(() => {
+    if (kind !== 'post') return undefined;
+    const el = box.current;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) closeRef.current();
+    };
+    el?.addEventListener('keydown', onKey);
+    return () => el?.removeEventListener('keydown', onKey);
+  }, [kind]);
+
   // A click on the map outside it closes it (a drag of the map does not).
   useEffect(() => {
     const map = box.current?.closest('.rp-board')?.querySelector<HTMLElement>('.rp-map-layer');
