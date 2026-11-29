@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -35,7 +36,10 @@ internal fun StudioMarksBox(
         return
     }
     BoxWithConstraints(modifier) {
-        val bars = with(LocalDensity.current) { (WindowInsets.statusBars.getTop(this) + WindowInsets.navigationBars.getBottom(this)).toDp() }
+        val bars =
+            with(LocalDensity.current) {
+                (WindowInsets.statusBars.getTop(this) + WindowInsets.navigationBars.getBottom(this)).toDp()
+            }
         val available = maxHeight - bars - topControls - Spacing.s6 - Spacing.s3
         content((available / 2).coerceAtLeast(0.dp))
     }
@@ -44,6 +48,13 @@ internal fun StudioMarksBox(
 @Composable
 internal fun Modifier.studioToolScroll(limit: Dp): Modifier =
     if (limit.isSpecified) heightIn(max = limit).verticalScroll(rememberScrollState()) else this
+
+@Composable
+internal fun Modifier.aboveMarksKeyboard(limit: Dp): Modifier {
+    val density = LocalDensity.current
+    val keyboard = (WindowInsets.ime.getBottom(density) - WindowInsets.navigationBars.getBottom(density)).coerceAtLeast(0)
+    return padding(bottom = with(density) { keyboard.toDp() }).studioToolScroll(limit)
+}
 
 /** Measure the expanded Text controls before laying out the Studio canvas, regardless of the visible tool or IME. */
 @Composable

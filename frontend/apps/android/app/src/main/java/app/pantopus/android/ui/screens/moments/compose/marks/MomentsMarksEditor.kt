@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -324,12 +323,7 @@ internal fun MomentsMarksEditor(
                 .navigationBarsPadding()
                 .padding(start = Spacing.s4, end = Spacing.s4, bottom = Spacing.s6)
         when (editing.tool) {
-            MomentMarksTool.Text -> {
-                val density = LocalDensity.current
-                val keyboard = (WindowInsets.ime.getBottom(density) - WindowInsets.navigationBars.getBottom(density)).coerceAtLeast(0)
-                val above = tools.padding(bottom = with(density) { keyboard.toDp() })
-                TextTools(editing, onEdit, above.studioToolScroll(toolLimit), studio = studio, photo = photo, lift = lift)
-            }
+            MomentMarksTool.Text -> TextTools(editing, onEdit, tools.aboveMarksKeyboard(toolLimit), studio, photo, lift)
             MomentMarksTool.Draw -> DrawTools(editing, onEdit, tools.studioToolScroll(toolLimit), photo, studio = studio)
             MomentMarksTool.Resize ->
                 ResizeTools(
@@ -482,7 +476,7 @@ private fun MarksCanvas(
     ) {
         val frameWidth = constraints.maxWidth.toFloat()
         val frameHeight = constraints.maxHeight.toFloat()
-        if (studio && (frameWidth == 0f || frameHeight == 0f)) return@BoxWithConstraints
+        if (fit.hasNoRoom(frameWidth, frameHeight)) return@BoxWithConstraints
         val scale = fit.scale(frameWidth / surface.width, frameHeight / surface.height)
         val density = LocalDensity.current
         // The width picked is in dp on this screen; the line keeps it as a share of the picture's width as shown.
@@ -953,6 +947,8 @@ private class StudioCanvasFit(
 
     // The Studio reserves the expanded, scrollable Text controls for all three tools.
     val bottom: Dp = if (on) toolsReach + Spacing.s3 else VIEWER_REPLY_BAR
+
+    fun hasNoRoom(width: Float, height: Float): Boolean = on && (width <= 0f || height <= 0f)
 
     fun scale(
         byWidth: Float,
