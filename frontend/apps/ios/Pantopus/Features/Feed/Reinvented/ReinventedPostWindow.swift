@@ -26,12 +26,14 @@ final class ReinventedPostWindowModel {
     fileprivate(set) var wide = false
     private(set) var watching: MomentsWatchSession?
     private(set) var post: String?
+    /// The post showing, read here too, so the window knows its pictures before it draws them beside the post.
+    private(set) var postModel: PulsePostDetailViewModel?
     private(set) var kept: MomentDTO?
     /// A pinboard (its first Moment's id): its pieces play in the window and close back to it.
     private(set) var board: String?
     /// What a Moment playing in the window was opened from inside it (a face in a post, a board's piece): its close
     /// shows that again.
-    private var back: (post: String?, board: String?)?
+    private var back: (post: PulsePostDetailViewModel?, board: String?)?
     /// Where the person moved the window from where it opens; back home when it closes.
     fileprivate(set) var moved: CGSize = .zero
     /// When something on the map was last tapped open (a pin, a row): a tap on the map that arrives with it is that
@@ -53,6 +55,7 @@ final class ReinventedPostWindowModel {
         guard wide else { return false }
         clear()
         post = id
+        postModel = PulsePostDetailViewModel(postId: id, currentUserId: ReinventedPostWindowHost.viewerId)
         return true
     }
 
@@ -75,7 +78,7 @@ final class ReinventedPostWindowModel {
     /// A Moment opened from inside the window (a ringed face in its post, a piece of its board) plays in it; closing it
     /// shows the post or the board again.
     func play(_ session: MomentsWatchSession) {
-        let from = (post: post, board: board)
+        let from = (post: postModel, board: board)
         guard open(session) else { return }
         if from.post != nil || from.board != nil { back = from }
     }
@@ -84,7 +87,8 @@ final class ReinventedPostWindowModel {
     func closeMoment() {
         guard let back else { return close() }
         clear()
-        post = back.post
+        post = back.post?.postId
+        postModel = back.post
         board = back.board
         Task { await MomentsTabDot.shared.reread() }
     }
@@ -108,6 +112,7 @@ final class ReinventedPostWindowModel {
         watching?.model.stop()
         watching = nil
         post = nil
+        postModel = nil
         kept = nil
         board = nil
         back = nil
@@ -248,20 +253,24 @@ struct ReinventedPostWindowHost: View {
         VStack(spacing: Spacing.s0) {
             topBar(width: frame.width)
             Group {
-                if let post = model.post {
-                    PulsePostDetailView(
-                        postId: post,
-                        currentUserId: Self.viewerId,
-                        onBack: { model.close() },
-                        onOpenProfile: { id in leave { profile(id) } },
-                        onEdit: { id in leave { edit(id) } },
-                        onOpenBusiness: { key in leave { DeepLinkRouter.shared.handle(path: "/business/\(key)") } },
-                        onOpenPost: { id in _ = model.open(post: id) }
-                    )
-                    // Another post opened in the window is a screen of its own, read from its start.
-                    .id(post)
-                    // A ringed face in it plays its Moments here, not over the whole screen.
-                    .reinventedPostWindowRings(model)
+                if let post = model.post, let detail = model.postModel {
+                    // With pictures or a video: they show at 9:16 and the post beside or under them (LEAD-11's GO).
+                    postWindow(media: detail.windowMedia, frame: frame) {
+                        PulsePostDetailView(
+                            postId: post,
+                            currentUserId: Self.viewerId,
+                            viewModel: detail,
+                            onBack: { model.close() },
+                            onOpenProfile: { id in leave { profile(id) } },
+                            onEdit: { id in leave { edit(id) } },
+                            onOpenBusiness: { key in leave { DeepLinkRouter.shared.handle(path: "/business/\(key)") } },
+                            onOpenPost: { id in _ = model.open(post: id) }
+                        )
+                        // Another post opened in the window is a screen of its own, read from its start.
+                        .id(post)
+                        // A ringed face in it plays its Moments here, not over the whole screen.
+                        .reinventedPostWindowRings(model)
+                    }
                 } else if let board = model.board {
                     MomentPinboardView(id: board) { opened in leave { PinboardPrompt.shared.addPiece(to: opened) } }
                         .id(board)
@@ -307,7 +316,7 @@ struct ReinventedPostWindowHost: View {
     }
 
     /// The signed-in person, for today's post screen (its own actions read it).
-    private static var viewerId: String? {
+    static var viewerId: String? {
         if case let .signedIn(user) = AuthManager.shared.state { return user.id }
         return nil
     }
@@ -379,7 +388,7 @@ struct ReinventedPostWindowHost: View {
     // MARK: - Where it goes
 
     /// How the window is laid out: its size, the viewer's card in it, and the column beside the card or under it.
-    private struct Layout {
+    struct Layout {
         var size: CGSize
         var card: CGSize
         var beside: Bool
@@ -390,7 +399,7 @@ struct ReinventedPostWindowHost: View {
     /// The viewer's card at 9:16 above its reply band, as tall as the screen allows, and a phone wide at least (a short
     /// room: an iPad mini on its side); the column of 360 pt beside it where the room is wider than tall and has the
     /// width, else under it (an iPad upright, one screen of the Duo).
-    private var layout: Layout {
+    var layout: Layout {
         let room = halves.window
         let height = max(min(room.height - 2 * Self.margin, Self.tallest), 320)
         let card = height - Self.bar
@@ -461,7 +470,7 @@ struct ReinventedPostWindowHost: View {
     /// under the tab bar or off an edge);
     /// on the open Duo a window dropped across the fold settles on the nearer screen.
     private func place(moved: CGSize) -> CGRect {
-        let window = model.watching == nil ? pageSize : layout.size
+        let window = model.watching == nil && model.postModel?.windowMedia == nil ? pageSize : layout.size
         let start = home(window).origin
         var x = start.x + moved.width
         var y = start.y + moved.height
