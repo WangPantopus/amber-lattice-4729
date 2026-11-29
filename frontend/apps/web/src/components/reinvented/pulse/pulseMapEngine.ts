@@ -63,6 +63,8 @@ export interface MapEngine {
   openBox(cover: { top: number; bottom: number; left: number; right: number }): Box;
   /** A point's pixel in the map, or null when it's on the far side of the globe. */
   spot(p: Point): Spot | null;
+  /** The place at a pixel of the map (the view kept for Back is the middle of the part left open: round 16). */
+  pointAt(x: number, y: number): Point;
   /** `left`: more room on the left (the floating list panel on a wide screen), beside `side` on both sides. */
   fit(points: Point[], pad: Pad, maxZoom: number): void;
   show(p: Point, zoom: number): void;
@@ -132,6 +134,10 @@ export function openFlat(el: HTMLElement, tiles: (missing: boolean) => void): Ma
       return serverBox(Math.min(a.lat, z.lat), Math.min(a.lng, z.lng), Math.max(a.lat, z.lat), Math.max(a.lng, z.lng));
     },
     spot: (p) => map.latLngToContainerPoint([p.latitude, p.longitude]),
+    pointAt: (x, y) => {
+      const ll = map.containerPointToLatLng([x, y]);
+      return { latitude: ll.lat, longitude: ll.lng };
+    },
     fit: (points, pad, maxZoom) =>
       map.fitBounds(L.latLngBounds(points.map((p) => [p.latitude, p.longitude] as L.LatLngTuple)), {
         maxZoom,
@@ -328,6 +334,10 @@ export async function openGlobe(el: HTMLElement, failed: () => void, firstLight:
       const a = map.unproject([c.left, c.top]),
         z = map.unproject([w - c.right, h - c.bottom]);
       return serverBox(Math.min(a.lat, z.lat), Math.min(a.lng, z.lng), Math.max(a.lat, z.lat), Math.max(a.lng, z.lng));
+    },
+    pointAt: (x, y) => {
+      const ll = map.unproject([x, y]);
+      return { latitude: ll.lat, longitude: ll.lng };
     },
     spot: (p) => {
       const at = new gl.LngLat(p.longitude, p.latitude);
