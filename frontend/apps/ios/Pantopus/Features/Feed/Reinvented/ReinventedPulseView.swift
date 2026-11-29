@@ -71,7 +71,8 @@ struct ReinventedPulseView: View {
                     besides: folded ? nil : ReinventedPulseWindowPlace.shared.frame,
                     onRoute: onRoute,
                     onOpenPost: onOpenPost,
-                    map: map
+                    map: map,
+                    pulse: model
                 )
             }
             // The list follows what the map shows (PHASE-6 B): when the map rests, the sheet moves, or Atlas closes.
