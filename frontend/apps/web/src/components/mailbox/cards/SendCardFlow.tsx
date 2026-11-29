@@ -1481,6 +1481,7 @@ function SealStep({
   onLook,
   onSeal,
   stamps = null,
+  mediaCardsFor,
   onGetStamps,
   onCloth = false,
   fade = PAGE_FADE,
@@ -1507,6 +1508,8 @@ function SealStep({
   onSeal: () => void;
   /** Digital stamps (postage on): the postage line, and with none left the main button opens the stamp books. */
   stamps?: Stamps | null;
+  /** With `improved` (Wave 2): of n cards, those whose photo or greeting spends a bought stamp (past the free places). */
+  mediaCardsFor?: ((n: number) => number) | null;
   onGetStamps?: () => void;
   /** On the card's cloth (design plan Part 9): the choices on a cream slip. */
   onCloth?: boolean;
@@ -1603,7 +1606,7 @@ function SealStep({
         {takeBackBefore(to, arrival)}
       </p>
       {/* The postage line too (5.1), so a sender who goes straight to the table has read both. */}
-      {stamps ? <div className="mx-auto mt-3 max-w-[420px]"><PostageLine stamps={stamps} design={design.id} count={to.kind === 'list' ? count : undefined} /></div> : null}
+      {stamps ? <div className="mx-auto mt-3 max-w-[420px]"><PostageLine stamps={stamps} design={design.id} count={to.kind === 'list' ? count : undefined} mediaCards={mediaCardsFor?.(to.kind === 'list' ? count : 1)} /></div> : null}
     </div>
       {/* "Seal and send" above "Look it over" (founder, November 17), both pinned at the bottom so they're on screen the
           moment the step opens (design check of November 17, Fix 2): on the same soft fade as Look it over's button, no
@@ -1639,6 +1642,7 @@ function LookStep({
   error,
   onSend,
   stamps = null,
+  mediaCardsFor,
   design = '',
   onGetStamps,
   onSealOnTable,
@@ -1658,6 +1662,8 @@ function LookStep({
   onSend: () => void;
   /** Digital stamps (postage on): the postage line, and with none left the button opens the stamp books. */
   stamps?: Stamps | null;
+  /** With `improved` (Wave 2): of n cards, those whose photo or greeting spends a bought stamp (past the free places). */
+  mediaCardsFor?: ((n: number) => number) | null;
   design?: string;
   onGetStamps?: () => void;
   /** Seal it by hand on the table (design plan Part 2, launch key card_table) instead of sending it from here. */
@@ -1676,7 +1682,7 @@ function LookStep({
         <p className="rounded-xl border border-[#e7dcc6] bg-[#fbf6ec] px-3.5 py-3 text-[13px] leading-[18px] text-[#374151]">
           {takeBackBefore(to, arrival)}
         </p>
-        {stamps ? <div className="mt-3"><PostageLine stamps={stamps} design={design} /></div> : null}
+        {stamps ? <div className="mt-3"><PostageLine stamps={stamps} design={design} mediaCards={mediaCardsFor?.(1)} /></div> : null}
       </div>
       <PinnedSend fade={fade} error={error}>
         <button type="button" data-testid="sendCardLookSend" disabled={sending} onClick={needsStamps ? onGetStamps : onSealOnTable ?? onSend} className={primary} style={{ backgroundColor: WAX }}>
@@ -1760,6 +1766,7 @@ function ListLookStep({
   error,
   onSend,
   stamps,
+  mediaCardsFor,
   design,
   onGetStamps,
   onSealOnTable,
@@ -1776,6 +1783,8 @@ function ListLookStep({
   error: string | null;
   onSend: () => void;
   stamps: Stamps | null;
+  /** With `improved` (Wave 2): of n cards, those whose photo or greeting spends a bought stamp (past the free places). */
+  mediaCardsFor?: ((n: number) => number) | null;
   design: string;
   onGetStamps: () => void;
   /** Seal them by hand on the table (design plan Part 2): the moment plays once for the whole list. */
@@ -1817,7 +1826,7 @@ function ListLookStep({
         <p className="mt-3 rounded-xl border border-[#e7dcc6] bg-[#fbf6ec] px-3.5 py-3 text-[13px] leading-[18px] text-[#374151]">
           {takeBackBefore({ kind: 'list', entries })}
         </p>
-        {stamps && look.needed ? <div className="mt-3"><PostageLine stamps={stamps} design={design} count={look.needed} /></div> : null}
+        {stamps && look.needed ? <div className="mt-3"><PostageLine stamps={stamps} design={design} count={look.needed} mediaCards={mediaCardsFor?.(look.needed)} /></div> : null}
         {!look.needed ? <p className={`mt-3 text-center text-[14px] ${onCloth ? ON_CLOTH_MUTED : muted}`}>None of these cards can go now.</p> : null}
       </div>
       <PinnedSend fade={fade} error={error}>
@@ -2182,6 +2191,12 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
   const refreshCards = () => { if (improved) void cards.refetch(); };
   // Why the stamp books opened for a photo or voice: the server's words while `improved`, else the line from before.
   const mediaStampReason = (error: { message?: string }) => (improved ? error.message || mediaNeedsStampLine : MEDIA_NEEDS_STAMP);
+  // The postage line (only while `improved`): of n cards, those whose own photo or greeting spends a bought stamp, the
+  // ones past the free photo places left, as the server counts them. Without `improved` the line is as it was.
+  const carriesMedia = photo?.status === 'ready' || voice?.status === 'ready';
+  const mediaCardsFor = improved
+    ? (n: number) => (carriesMedia ? Math.max(0, n - (freeMediaAllowance?.remaining ?? 0)) : 0)
+    : null;
   const design = useMemo<HolidayCardDesign | null>(() => catalogDesigns.find((d) => d.id === designId)
     // The photo card's stock fields, as list reads and older builds print them ("Merry Christmas" on its stock picture).
     ?? (photoCard && designId === photoCard.design
@@ -3016,7 +3031,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
         trailing={data.postage_enabled ? <StampChip stamps={stamps} onOpen={() => { setStampShort(null); setStampReason(null); setStampSheet(true); }} /> : null}
       />
       {data.postage_enabled ? (
-        <StampSheet open={stampSheet} onClose={() => { setStampSheet(false); setStampShort(null); setStampReason(null); }} stamps={stamps} short={stampShort} reason={stampReason} overTable={Boolean(sealing)} />
+        <StampSheet open={stampSheet} onClose={() => { setStampSheet(false); setStampShort(null); setStampReason(null); }} stamps={stamps} short={stampShort} reason={stampReason} overTable={Boolean(sealing)} thankYou={thankYou} />
       ) : null}
       {(tookBack || takenBackNote) && step === first ? (
         <p role="status" className="mx-4 mt-2 rounded-xl border border-[#e7dcc6] bg-[#fbf6ec] px-3.5 py-2.5 text-[14px] text-[#374151]">
@@ -3156,6 +3171,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
             },
           } : null}
           stamps={data.postage_enabled ? stamps : null}
+          mediaCardsFor={mediaCardsFor}
           onGetStamps={() => {
             // A list short of stamps: the stamp books say how many more its cards need, as Look it over's do.
             if (to.kind === 'list') {
@@ -3178,6 +3194,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
           error={send.isError ? sendMessage(send.error, to.kind === 'email') : null}
           onSend={doSend}
           stamps={data.postage_enabled ? stamps : null}
+          mediaCardsFor={mediaCardsFor}
           design={design?.id ?? ''}
           onGetStamps={() => setStampSheet(true)}
           onSealOnTable={launchFeatures.cardTable ? () => openSealing() : undefined}
@@ -3195,6 +3212,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
           error={listError}
           onSend={doSendList}
           stamps={data.postage_enabled ? stamps : null}
+          mediaCardsFor={mediaCardsFor}
           design={design?.id ?? ''}
           onGetStamps={() => {
             const have = stamps.balance?.available ?? 0;

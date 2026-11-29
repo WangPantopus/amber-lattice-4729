@@ -121,10 +121,18 @@ export function haveWords(b: Pick<Balance, "available" | "free_remaining" | "pai
   return paid ? plural(paid, "stamp") : plural(free, "free card");
 }
 
-/** What `count` cards on a list cost: free cards first, then stamps; or how many they need. */
-function listPostage(b: Balance, count: number): string {
+/**
+ * What `count` cards on a list cost: free cards first, then stamps; or how many they need. `media`: of them, the cards
+ * whose own photo or greeting spends a bought stamp (Wave 2, with `improved`); they take a bought stamp each, the others
+ * free cards first.
+ */
+function listPostage(b: Balance, count: number, media = 0): string {
   if (b.available < count) return `${count} cards need ${plural(count, "stamp")}. You have ${haveWords(b)}.`;
-  const free = Math.min(b.free_remaining, count);
+  const bought = Math.min(count, Math.max(0, media));
+  if (bought > Math.max(0, b.paid_remaining)) {
+    return `${count} cards need ${plural(bought, "bought stamp")} for the photo or greeting. You have ${haveWords(b)}.`;
+  }
+  const free = Math.min(b.free_remaining, count - bought);
   const paid = count - free;
   const left = b.available - count;
   if (free && paid) return `${plural(free, "free card")} first, then ${plural(paid, "stamp")}. ${plural(left, "stamp")} left after this.`;
@@ -132,14 +140,27 @@ function listPostage(b: Balance, count: number): string {
   return `${plural(paid, "stamp")} (${plural(left, "stamp")} left after this).`;
 }
 
-/** What this card costs, beside Seal and send, in the card's own stamp; `count` cards on a list, one stamp each. */
-export function PostageLine({ stamps, design, count = 1 }: { stamps: Stamps; design: string; count?: number }) {
+/** The line from before the free photo cards, when a photo or greeting needs a bought stamp and none is left. */
+const MEDIA_NEEDS_BOUGHT = "Free stamps send your card and note. A photo or voice greeting needs a bought stamp.";
+
+/**
+ * What this card costs, beside Seal and send, in the card's own stamp; `count` cards on a list, one stamp each.
+ * `mediaCards` (only with `improved`): of them, the cards whose own photo or greeting spends a bought stamp, past the free
+ * photo places; such a card says it takes a bought stamp. Left out, every line is as it was.
+ */
+export function PostageLine({ stamps, design, count = 1, mediaCards = 0 }: { stamps: Stamps; design: string; count?: number; mediaCards?: number }) {
   const b = stamps.balance;
   if (!b) return null;
-  const short = b.available < count;
+  const bought = Math.min(count, Math.max(0, mediaCards));
+  const paidLeft = Math.max(0, b.paid_remaining);
+  const short = b.available < count || (bought > 0 && paidLeft < bought);
   const line =
     count > 1
-      ? listPostage(b, count)
+      ? listPostage(b, count, bought)
+      : bought > 0
+        ? paidLeft === 0
+          ? MEDIA_NEEDS_BOUGHT
+          : `1 bought stamp, for the photo or greeting (${plural(paidLeft - 1, "bought stamp")} left after this).`
       : b.available === 0
         ? "No stamps left. Get a stamp book to send this card."
         : b.free_remaining > 1
@@ -181,17 +202,42 @@ function Booklet({ credits }: { credits: number }) {
   );
 }
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** "2027-01-15" as "January 15", read as written (never through a clock or a time zone). */
+function dayWords(day: string | null | undefined): string | null {
+  const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(day ?? '');
+  return m && MONTHS[Number(m[1]) - 1] ? `${MONTHS[Number(m[1]) - 1]} ${Number(m[2])}` : null;
+}
+
+/**
+ * What a stamp sends and the fine print (the founder's words of 2026-11-28, evening). With no thank-you cards in the read
+ * (or the card improvements off), the words from before; while a thank-you card can be sent, by what is open: both
+ * kinds, thank-you cards until their `closes_on`, or the year-round ones (no date).
+ */
+export function stampSheetWords(thankYou: { only?: boolean; closes_on?: string | null } | null | undefined): { what: string; fine: string } {
+  const after = 'unused stamps stay in your account. Receiving cards and replying are always free.';
+  if (!thankYou) return { what: 'One stamp sends one Christmas card to one person.', fine: `Digital delivery only. Christmas cards can be sent until December 31; ${after}` };
+  const until = dayWords(thankYou.closes_on);
+  const fine = !thankYou.only
+    ? `Digital delivery only. Christmas cards can be sent until December 31${until ? ` and thank-you cards until ${until}` : ''}; ${after}`
+    : until
+      ? `Digital delivery only. Thank-you cards can be sent until ${until}; ${after}`
+      : 'Digital delivery only. Unused stamps stay in your account. Receiving cards and replying are always free.';
+  return { what: 'One stamp sends one card to one person.', fine };
+}
+
 /**
  * The stamp books: what's left, the three books, and what a stamp does. `short`: opened for a list whose cards need more
- * stamps than are left.
+ * stamps than are left. `thankYou`: the read's `thank_you`, only while the card improvements are on (its words).
  */
-export function StampSheet({ open, onClose, stamps, short = null, reason = null, overTable = false }: {
+export function StampSheet({ open, onClose, stamps, short = null, reason = null, overTable = false, thankYou = null }: {
   open: boolean;
   onClose: () => void;
   stamps: Stamps;
   short?: { cards: number; missing: number } | null;
   /** Why it opened, when free stamps don't cover this card (a photo or voice needs a bought one). */
   reason?: string | null;
+  thankYou?: { only?: boolean; closes_on?: string | null } | null;
   /** Opened while sealing a card on the table: drawn above it. */
   overTable?: boolean;
 }) {
@@ -214,7 +260,7 @@ export function StampSheet({ open, onClose, stamps, short = null, reason = null,
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
             <h2 id={headingId} className="text-[26px] leading-8" style={{ fontFamily: SERIF }}>Stamp books</h2>
-            <p className="mt-1 text-[14px] text-[#4e5563]">One stamp sends one Christmas card to one person.</p>
+            <p className="mt-1 text-[14px] text-[#4e5563]">{stampSheetWords(thankYou).what}</p>
           </div>
           <button type="button" aria-label="Close" onClick={onClose} className="-mr-1 flex h-10 w-10 items-center justify-center rounded-full text-[#4e5563] hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8b1d1d]">
             <X className="h-5 w-5" aria-hidden />
@@ -265,8 +311,7 @@ export function StampSheet({ open, onClose, stamps, short = null, reason = null,
           </ul>
         )}
         <p className="mt-4 text-[12.5px] leading-[18px] text-[#6b6458]">
-          Digital delivery only. Christmas cards can be sent until December 31; unused stamps stay in your account.
-          Receiving cards and replying are always free.
+          {stampSheetWords(thankYou).fine}
         </p>
         {stamps.message ? <p role="status" className="mt-3 text-[13.5px] font-medium text-[#374151]">{stamps.message}</p> : null}
         <button type="button" onClick={() => void stamps.refresh()} className="mt-3 text-[13.5px] font-semibold underline decoration-[#d6cbb6] underline-offset-4" style={{ color: WAX }}>

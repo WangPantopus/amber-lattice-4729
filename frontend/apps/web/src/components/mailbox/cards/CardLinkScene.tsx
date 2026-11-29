@@ -88,8 +88,8 @@ export default function CardLinkScene({
           <div className={styles.envelope} aria-hidden="true">
             {/* eslint-disable @next/next/no-img-element */}
             <img src={art(`${cream ? 'cream-' : ''}env-pocket.webp`)} alt="" />
-            <img src={art('env-flap-shadow.webp')} alt="" />
-            <img src={art('env-flap-out.webp')} alt="" className={styles.flap} />
+            <img src={art(`${cream ? 'cream-' : ''}env-flap-shadow.webp`)} alt="" />
+            <img src={art(`${cream ? 'cream-' : ''}env-flap-out.webp`)} alt="" className={styles.flap} />
             <img src={art('wax-gold.webp')} alt="" className={styles.wax} />
             {/* eslint-enable @next/next/no-img-element */}
           </div>
