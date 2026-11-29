@@ -11,6 +11,12 @@ import app.pantopus.android.data.api.models.moments.MomentDto
  * answer carries `loop`, and every video plays once with its sound, exactly as today.
  */
 internal object StudioLoopPlayback {
+    /** A standby clip is reusable only while both the Moment and its playback span still match. */
+    data class Prepared(
+        val momentId: String,
+        val span: LongRange?,
+    )
+
     /** The span a video Moment repeats, in ms, with the switch on; null plays it as today. */
     fun span(
         moment: MomentDto?,
