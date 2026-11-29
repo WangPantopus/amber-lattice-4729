@@ -86,7 +86,8 @@ fun HolidayCardsResponse.forSending(): HolidayCardsResponse {
         open = true,
         designs = designs + thanks.designs,
         collections = if (thanks.only) thanks.collections else collections + thanks.collections,
-        opening = if (thanks.only) ids else opening + ids,
+        // The opening row stays Christmas while Christmas cards are open; the thank-you shelf is last (as web and iPhone).
+        opening = if (thanks.only) ids else opening,
         // The photo card prints CHRISTMAS and goes only while Christmas cards do (the server refuses it after): none then.
         photoCard = photoCard.takeIf { !thanks.only },
     )
@@ -97,6 +98,19 @@ fun HolidayCardsResponse.isThankYouDesign(id: String?): Boolean = thankYouNow?.d
 
 /** What a thank-you design prints under its picture while thank-you cards are open ("THANK YOU, 2026"); else null. */
 fun HolidayCardsResponse.thankYouStrip(id: String?): String? = thankYouNow?.takeIf { isThankYouDesign(id) }?.strip
+
+/**
+ * The arrival choices for [design]: a thank-you card's own (`thank_you.arrivals`, nothing sealed; cards-next Wave 5), else
+ * the read's.
+ */
+fun HolidayCardsResponse.arrivalsFor(design: String?): HolidayCardArrivals {
+    val own = thankYouNow?.takeIf { isThankYouDesign(design) }?.arrivals ?: return arrivals
+    return HolidayCardArrivals(person = own.person, email = own.email, emailAll = own.email, personAll = own.person, link = own.link)
+}
+
+/** A thank-you design's choices for a person, which their own clock's choices are narrowed to; null for anything else. */
+fun HolidayCardsResponse.thankYouPersonArrivals(design: String?): List<String>? =
+    thankYouNow?.takeIf { isThankYouDesign(design) }?.arrivals?.person
 
 /** What a thank-you design is called while thank-you cards are open ("thank-you card"); else null. */
 fun HolidayCardsResponse.thankYouName(id: String?): String? = thankYouNow?.takeIf { isThankYouDesign(id) }?.name
@@ -117,6 +131,16 @@ data class ThankYouRules(
     @Json(name = "closes_on") val closesOn: String? = null,
     val collections: List<HolidayCardCollection> = emptyList(),
     val designs: List<HolidayCardDesign> = emptyList(),
+    /** The choices for a thank-you card: nothing sealed. Null from a server without it: the read's own. */
+    val arrivals: ThankYouArrivals? = null,
+)
+
+/** `thank_you.arrivals`: how a thank-you card can come, to a person, by email and by link. */
+@JsonClass(generateAdapter = true)
+data class ThankYouArrivals(
+    val person: List<String> = emptyList(),
+    val email: List<String> = emptyList(),
+    val link: List<String> = emptyList(),
 )
 
 /**
@@ -447,6 +471,8 @@ data class HolidayCardArrivals(
      * before Christmas morning `sealed_christmas` and `christmas_morning`. Absent: [person].
      */
     @Json(name = "person_all") val personAll: List<String>? = null,
+    /** A card by link's own choices (a thank-you card's, cards-next Wave 5); absent: [email]. */
+    val link: List<String>? = null,
 )
 
 /**
@@ -482,6 +508,9 @@ data class HolidayCardArrivalsFor(
 data class SentHolidayCard(
     val id: String,
     val design: String? = null,
+    /** A thank-you card (cards-next Wave 5): `kind: thank_you` and what to call it; null for a Christmas card. */
+    val kind: String? = null,
+    val name: String? = null,
     /** Their name as they show it, or the masked email address. */
     @Json(name = "to_name") val toName: String? = null,
     @Json(name = "by_email") val byEmail: Boolean = false,

@@ -438,7 +438,9 @@ object MailSentWords {
         val posted = card.envelope?.postmarkedOn?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
         val from = card.envelope?.from?.takeIf { it.isNotBlank() } ?: "You"
         val named = card.toName?.takeIf { it.isNotBlank() }
-        val to = if (card.byLink && card.status != "claimed") "Their name" else named ?: "them"
+        // A link waiting to be opened shows the name written on its envelope, "Their name" only without one (Wave 3.2).
+        val written = named?.takeIf { it != "them" }
+        val to = if (card.byLink && card.status != "claimed") written ?: "Their name" else named ?: "them"
         val state = if (card.sealed) "sealed until Christmas morning" else "in its envelope"
         return MailPieceModel(
             id = card.id,

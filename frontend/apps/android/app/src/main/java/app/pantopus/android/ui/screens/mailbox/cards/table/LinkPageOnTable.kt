@@ -52,10 +52,10 @@ internal fun LinkPageOnTable(
     guest: Boolean = false,
     /** A thank-you card's name ("thank-you card"; cards-next Wave 5): said in place of Christmas card. */
     name: String? = null,
-    /** Its cream linen envelope with the red seal (cards-next Wave 5), as a letter's. */
+    /** Its cream linen envelope with the gold seal (cards-next Wave 5), as the web's link page. */
     cream: Boolean = false,
 ) {
-    val art = rememberCardTableArt(letter = cream)
+    val art = rememberCardTableArt(cream = cream)
     val shape = RoundedCornerShape(16.dp)
     val cloth =
         remember {

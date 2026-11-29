@@ -151,7 +151,8 @@ private fun ShareSheetBody(
     var showNote by rememberSaveable(card.id) { mutableStateOf(false) }
     var say by rememberSaveable(card.id) { mutableStateOf("") }
     val format = ShareFormat.entries.first { it.key == formatKey }
-    val tableArt = rememberCardTableArt()
+    // A thank-you card shares on its cream envelope (cards-next Wave 5), as the web.
+    val tableArt = rememberCardTableArt(cream = card.cream)
     val faceArt = rememberCardFaceArt()
     val picture = rememberCardPicture(card.design, wanted = !card.sealed)
     val pieces = SharePieces(tableArt, faceArt, picture)

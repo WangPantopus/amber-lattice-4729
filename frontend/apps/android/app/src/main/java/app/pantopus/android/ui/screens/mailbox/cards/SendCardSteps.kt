@@ -104,7 +104,9 @@ import app.pantopus.android.data.api.models.mailbox.HolidayCardCollection
 import app.pantopus.android.data.api.models.mailbox.HolidayCardDesign
 import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
 import app.pantopus.android.data.api.models.mailbox.StampBalance
+import app.pantopus.android.data.api.models.mailbox.arrivalsFor
 import app.pantopus.android.data.api.models.mailbox.thankYouName
+import app.pantopus.android.data.api.models.mailbox.thankYouPersonArrivals
 import app.pantopus.android.data.api.models.mailbox.thankYouStrip
 import app.pantopus.android.data.api.models.mailbox.v2.MailCardFront
 import app.pantopus.android.sharein.ShareInCardPhoto
@@ -1138,7 +1140,10 @@ internal fun SealStep(
     onTravel: (Boolean) -> Unit = {},
 ) {
     val zone = HolidayCardTimes.zone(cards.timeZone)
-    val options = arrivalOptions(cards.arrivals, to, form.theirs, cards.improved)
+    // A thank-you card's own choices (cards-next Wave 5): nothing sealed; a person's narrowed to them.
+    val options =
+        arrivalOptions(cards.arrivalsFor(design.id), to, form.theirs, cards.improved, cards.thankYouPersonArrivals(design.id))
+    LaunchedEffect(options) { if (form.arrival !in options) options.firstOrNull()?.let(onArrival) }
     val several = (to as? CardRecipient.Several)?.entries?.size
     Column(modifier = Modifier.padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s3)) {
         Box(modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s2).rotate(1f)) {
@@ -1187,7 +1192,14 @@ internal fun SealStep(
         // Before it's sent there's no knowing their clock; the sent card says the time on this one. Both lines show here,
         // so a sender who skips Look it over has read them (plan Part 5).
         DeskNote(sealNote(to, form.arrival), modifier = Modifier.padding(top = 14.dp))
-        StampPostageLine(stamps, design = design.id, modifier = Modifier.padding(top = Spacing.s3), count = several ?: 1)
+        StampPostageLine(
+            stamps,
+            design = design.id,
+            modifier = Modifier.padding(top = Spacing.s3),
+            count = several ?: 1,
+            media = several == null && cards.mediaSpendsBoughtStamp(form),
+            mediaCards = several?.let { cards.mediaBoughtCards(form, it) } ?: 0,
+        )
         Spacer(Modifier.height(endRoom))
     }
 }
@@ -1313,14 +1325,19 @@ internal fun arrivalOptions(
     theirs: HolidayCardArrivalsFor?,
     /** The card improvements are on: a person can have it right away too (Wave 3.3). A list is unchanged. */
     improved: Boolean = false,
+    /** A thank-you card's choices for a person (cards-next Wave 5): theirs are narrowed to these. */
+    personOnly: List<String>? = null,
 ): List<String> {
     val byEmail = arrivals.emailAll ?: arrivals.email
     return when (to) {
-        is CardRecipient.Person -> personArrivals(arrivals, theirs, improved)
+        is CardRecipient.Person ->
+            personArrivals(arrivals, theirs, improved).let { got ->
+                personOnly?.let { only -> got.filter { it in only }.ifEmpty { only } } ?: got
+            }
         // A list's one choice, by the sender's clock; each card is checked by its own person's on Look it over.
         is CardRecipient.Several -> if (to.entries.any { it is CardRecipient.Person }) arrivals.person else byEmail
         is CardRecipient.Email -> byEmail
-        else -> arrivals.email
+        else -> arrivals.link ?: arrivals.email
     }
 }
 

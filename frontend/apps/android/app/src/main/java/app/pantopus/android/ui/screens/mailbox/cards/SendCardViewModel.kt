@@ -19,6 +19,8 @@ import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
 import app.pantopus.android.data.api.models.mailbox.SendHolidayCardListBody
 import app.pantopus.android.data.api.models.mailbox.SendHolidayCardResponse
 import app.pantopus.android.data.api.models.mailbox.SentHolidayCard
+import app.pantopus.android.data.api.models.mailbox.arrivalsFor
+import app.pantopus.android.data.api.models.mailbox.thankYouPersonArrivals
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
@@ -490,8 +492,16 @@ class SendCardViewModel
             _form.update { it.copy(step = SendCardStep.Pick) }
         }
 
-        /** A photo card without its photo: back to Pick a card, keeping who it's for and the note (cards-next 4.2). */
+        /**
+         * A photo card without its photo, or one no longer offered: back to Pick a card, keeping who it's for and the note
+         * (cards-next 4.2). Its photo was its front, not a print, so it goes too.
+         */
         fun dropPhotoCard() {
+            _form.update { it.copy(design = null, step = SendCardStep.Pick, photo = null, photoFront = null) }
+        }
+
+        /** A Christmas card's draft once only thank-you cards can go (cards-next Wave 5): Pick a card, the rest kept. */
+        fun dropDesign() {
             _form.update { it.copy(design = null, step = SendCardStep.Pick) }
         }
 
@@ -934,10 +944,13 @@ class SendCardViewModel
             current: String?,
             theirs: HolidayCardArrivalsFor?,
         ): String? {
-            val arrivals = cards.value?.arrivals ?: return current
+            val read = cards.value ?: return current
+            // A thank-you card's own choices (cards-next Wave 5), as step 4 shows them.
+            val design = _form.value.design
+            val arrivals = read.arrivalsFor(design)
             val options =
                 when {
-                    to is CardRecipient.Person -> personArrivals(arrivals, theirs, improved)
+                    to is CardRecipient.Person -> arrivalOptions(arrivals, to, theirs, improved, read.thankYouPersonArrivals(design))
                     // Every email choice where the server offers them, as step 4 shows them; else the two, as before.
                     arrivals.emailAll != null -> arrivalOptions(arrivals, to, theirs)
                     else -> arrivals.email

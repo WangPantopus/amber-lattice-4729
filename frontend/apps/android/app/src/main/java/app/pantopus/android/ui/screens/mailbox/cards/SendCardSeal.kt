@@ -83,7 +83,7 @@ internal fun SealByHand(
         onSendAgain?.takeIf { form.step == SendCardStep.Sent }?.let { listOf(CardTableSendBack(SEND_THIS_CARD_AGAIN, onClick = it)) }
     val goneActions =
         goneActions(form, onTable.fromFirst, onTakeBack) { link, copy ->
-            if (copy) copyLink(context, link) else shareLink(context, link, onTable.fromFirst)
+            if (copy) copyLink(context, link) else shareLink(context, link, onTable.fromFirst, onTable.name)
         } + again.orEmpty()
     val isSent = form.step == SendCardStep.Sent
     CardTableDialog(

@@ -64,6 +64,7 @@ import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
 import app.pantopus.android.data.api.models.mailbox.SentHolidayCard
 import app.pantopus.android.data.api.models.mailbox.StampBalance
 import app.pantopus.android.data.api.models.mailbox.forSending
+import app.pantopus.android.data.api.models.mailbox.isThankYouDesign
 import app.pantopus.android.data.api.models.mailbox.thankYouName
 import app.pantopus.android.data.api.models.mailbox.thankYouNow
 import app.pantopus.android.data.api.models.mailbox.thankYouStrip
@@ -187,14 +188,22 @@ fun SendCardScreen(
     // From a photo card it opens the studio, empty (cards-next 4.2).
     var studioOpen by rememberSaveable { mutableStateOf(false) }
     // A photo card without its photo ("Send this card to someone else" from Sent, or a draft whose photo is gone): the
-    // studio opens empty while photo cards are offered, else Pick a card (cards-next 4.2), as the web.
-    val photoless = season != null && form.design == PhotoFront.DESIGN && form.photoFront == null
+    // studio opens empty while photo cards are offered, else Pick a card (cards-next 4.2), as the web. Once only
+    // thank-you cards are open no photo card is offered (Wave 5): a restored one goes back to Pick a card too, keeping
+    // who it's for and the note.
+    val offered = season?.photoCardDesign() != null
+    val photoless = season != null && form.design == PhotoFront.DESIGN && (form.photoFront == null || !offered)
     LaunchedEffect(photoless) {
         if (photoless) {
             viewModel.dropPhotoCard()
-            if (season?.photoCardDesign() != null) studioOpen = true
+            if (offered) studioOpen = true
         }
     }
+    // A Christmas card's draft once only thank-you cards can go (Wave 5): back to Pick a card with its person and note.
+    val design = form.design
+    val christmasPast =
+        season?.thankYouNow?.only == true && design != null && design != PhotoFront.DESIGN && !season.isThankYouDesign(design)
+    LaunchedEffect(christmasPast) { if (christmasPast) viewModel.dropDesign() }
     val sendAgain = {
         val photoCard = form.design == PhotoFront.DESIGN
         viewModel.startAnotherCard(samePicture = true)
@@ -684,12 +693,17 @@ private fun Steps(
                 when {
                     to is CardRecipient.Several && design != null && listLook != null -> {
                         ListLookStep(cards, form, design, listLook)
-                        ListLookEndLines(form, listLook, stamps)
+                        ListLookEndLines(form, listLook, stamps, mediaCards = cards.mediaBoughtCards(form, listLook.needed))
                     }
                     design != null && to != null && preview != null -> {
                         LookStep(cards, to, design, preview, linkName = envelopeName(form.linkName).takeIf { cards.improved })
                         LookEndLines(lookTakeBackLine(to, form.arrival)) {
-                            StampPostageLine(stamps, design = form.design, modifier = Modifier.padding(top = 10.dp))
+                            StampPostageLine(
+                                stamps,
+                                design = form.design,
+                                modifier = Modifier.padding(top = 10.dp),
+                                media = cards.mediaSpendsBoughtStamp(form),
+                            )
                         }
                     }
                 }
@@ -952,6 +966,7 @@ internal fun SentCardSection(
                 fromFirst = fromName.trim().substringBefore(' ').ifEmpty { "someone" },
                 copyWords = if (card.link != null) "Copy link" else "Copy link again",
                 modifier = Modifier.padding(top = Spacing.s3),
+                cardName = card.name.takeIf { card.kind == "thank_you" },
             )
         }
         takeBackLine(card, zone)?.let {

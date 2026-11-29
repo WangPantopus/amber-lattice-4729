@@ -87,7 +87,8 @@ fun HolidayCardRow(
     val zone = HolidayCardTimes.zone(cards.timeZone)
     val title =
         when {
-            today == null -> "Send a Christmas card"
+            // Once only thank-you cards are open, the server's words (cards-next Wave 5).
+            today == null -> cards.thankYouNow?.takeIf { it.only }?.entry ?: "Send a Christmas card"
             today.byLink && today.status != "claimed" -> "Today’s card · by link"
             else -> "Today’s card · to ${today.toName ?: "them"}"
         }
