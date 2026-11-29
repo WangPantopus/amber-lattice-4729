@@ -99,23 +99,35 @@ internal class LabelFrame(
     val pictureHeight: Int,
     val floor: Float = Float.MAX_VALUE,
     val ceiling: Float = 0f,
+    // "Pulse, reinvented"'s Studio on its canvas (PHASE-6 I): px of a label that stay on the picture as drawn, anywhere
+    // on it; 0 keeps today's rules.
+    val keep: Float = 0f,
 ) {
+    val typingClearance get() = if (keep > 0f) Spacing.s2 else TYPING_TOOLS + Spacing.s2
+
     /**
      * [label] kept inside the part every phone shows, below the editor's top buttons ([ceiling]) and above its bottom
      * controls ([floor]), so it can always be picked up again; the top buttons win where both can't be met.
      */
     fun kept(label: MomentLabel): MomentLabel {
-        val inside = MomentMarksPainter.keptIn(label, pictureWidth, pictureHeight)
+        val inside =
+            if (keep > 0f) {
+                val keepX = keep * pictureWidth / width
+                MomentMarksPainter.keptAnywhere(label, pictureWidth, pictureHeight, keepX, keep * pictureHeight / height)
+            } else {
+                MomentMarksPainter.keptIn(label, pictureWidth, pictureHeight)
+            }
         // The upright box around it, when it's turned.
         val box = MomentMarksPainter.turnedBounds(MomentMarksPainter.layout(inside, width, height).box, inside.turn)
-        val upper = max(ceiling, MomentMarkRules.labelBox(pictureWidth, pictureHeight).top * height)
+        val upper = if (keep > 0f) ceiling else max(ceiling, MomentMarkRules.labelBox(pictureWidth, pictureHeight).top * height)
         val shift =
             when {
                 box.top < upper -> upper - box.top
                 box.bottom > floor -> -(box.bottom - floor).coerceAtMost(box.top - upper)
                 else -> 0f
             }
-        return if (shift != 0f) inside.copy(y = inside.y + shift / height) else inside
+        // "Pulse, reinvented"'s Studio: its canvas is drawn between the editor's controls, so they hold nothing back.
+        return if (shift != 0f && keep == 0f) inside.copy(y = inside.y + shift / height) else inside
     }
 
     /** [label] moved by [dx], [dy] px and scaled by [zoom], kept as [kept] keeps it. */
@@ -136,7 +148,7 @@ internal class LabelFrame(
     ): MomentLabel {
         if (turn == label.turn) return label
         val candidate = label.copy(turn = turn)
-        return if (MomentMarksPainter.fitsTurned(candidate, pictureWidth, pictureHeight)) kept(candidate) else label
+        return if (keep > 0f || MomentMarksPainter.fitsTurned(candidate, pictureWidth, pictureHeight)) kept(candidate) else label
     }
 }
 
@@ -412,7 +424,7 @@ private fun LabelField(
     // A label typed in low on the picture is raised above the keyboard and the controls over it, and goes back after.
     val window = LocalView.current.rootView.height
     val keyboardTop = window - WindowInsets.ime.getBottom(density)
-    val clear = with(density) { (TYPING_TOOLS + Spacing.s2).toPx() }
+    val clear = with(density) { frame.typingClearance.toPx() }
     var bottom by remember { mutableStateOf(0f) }
     val raise = (bottom - (keyboardTop - clear)).coerceAtLeast(0f).takeIf { keyboardUp } ?: 0f
     val style =
@@ -506,6 +518,7 @@ internal fun TextTools(
     photo: List<Int> = emptyList(),
     // "Pulse, reinvented"'s Studio on a photo: "Behind" for the picked label (the subject lifted on the phone).
     lift: SubjectLift? = null,
+    measuring: Boolean = false,
 ) {
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         if (!editing.typing) {
@@ -513,7 +526,7 @@ internal fun TextTools(
                 text =
                     if (editing.dropping) {
                         DROPPER_HINT
-                    } else if (editing.marks.labels.isEmpty()) {
+                    } else if (!measuring && editing.marks.labels.isEmpty()) {
                         "Tap the picture to add words."
                     } else {
                         "Drag to move. Pinch to resize. Twist to turn."
@@ -540,7 +553,7 @@ internal fun TextTools(
         }
         if (studio && lift != null) {
             Spacer(Modifier.height(Spacing.s2))
-            StudioBehindRow(editing, onEdit, lift)
+            if (measuring) Spacer(Modifier.height(BEHIND_BUTTON_HEIGHT)) else StudioBehindRow(editing, onEdit, lift)
         }
         Spacer(Modifier.height(14.dp))
         Box(Modifier.keepsKeyboard()) {
