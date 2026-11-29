@@ -50,7 +50,8 @@ fun MomentWholeFrame(
     val height = moment.height ?: 0
     val whole = on && moment.whole && moment.kind in WHOLE_KINDS && width > 0 && height > 0
     if (!whole) {
-        content()
+        // Depth windows (PHASE-4 piece 8): the picture and its layers in a depth window; flat (as today) where depth is off.
+        MomentDepthWindow(moment, on) { content() }
     } else {
         val backdrop = rememberWholeBackdrop(moment)
         BoxWithConstraints(modifier = Modifier.fillMaxSize().testTag("moments.viewer.whole")) {
@@ -74,7 +75,10 @@ fun MomentWholeFrame(
                     Modifier
                         .offset { IntOffset(frame.left.toInt(), frame.top.toInt()) }
                         .size(with(density) { frame.width.toDp() }, with(density) { frame.height.toDp() }),
-            ) { content() }
+            ) {
+                // Only what is drawn inside the frame moves; the frame's box and the backdrop stay put (STUDIO-AND-20).
+                MomentDepthWindow(moment, on, clip = true) { content() }
+            }
         }
     }
 }

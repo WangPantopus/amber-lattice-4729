@@ -63,7 +63,9 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.pulse.TogetherRepository
 import app.pantopus.android.ui.screens.feed.pulseReportReasons
+import app.pantopus.android.ui.screens.moments.components.MomentDepthPlane
 import app.pantopus.android.ui.screens.moments.components.MomentSignal
+import app.pantopus.android.ui.screens.moments.components.momentDepth
 import app.pantopus.android.ui.screens.moments.components.stampFrame
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -285,7 +287,8 @@ fun MomentPinsOverlay(
     val openId by MomentPinsState.open
     val picture = moment.width?.let { w -> moment.height?.let { h -> IntSize(w, h) } }?.takeIf { moment.kind != "text" }
     val pins = if (ui.momentId == moment.id) ui.pins else emptyList()
-    BoxWithConstraints(Modifier.fillMaxSize().testTag("moments.viewer.pins")) {
+    // Depth windows (PHASE-4 piece 8): the pins float with the author's notes, in front of the photo.
+    BoxWithConstraints(Modifier.fillMaxSize().momentDepth(MomentDepthPlane.Notes).testTag("moments.viewer.pins")) {
         val box = IntSize(constraints.maxWidth, constraints.maxHeight)
         val frame = stampFrame(picture, box.width.toFloat(), box.height.toFloat())
         PinSurface(dropping || spot != null, openId != null, frame, box)
