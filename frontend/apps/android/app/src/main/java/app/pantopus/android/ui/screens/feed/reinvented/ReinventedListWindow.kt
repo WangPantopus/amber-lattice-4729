@@ -156,8 +156,9 @@ internal fun ReinventedWindowPlace.shown(room: ReinventedWindowRoom): DpOffset {
     return if (moved == Offset.Zero) at else room.clamp(at.x + moved.x.dp, at.y + moved.y.dp)
 }
 
-/** How tall it is drawn: its rest height, or as far as the bottom handle pulls it (within the room under it). */
+/** Fits the window below its header while carried and follows the bottom handle while resizing. */
 internal fun ReinventedWindowPlace.shownHeight(room: ReinventedWindowRoom): Dp {
+    if (moved != Offset.Zero) return room.height(wanted(room), shown(room).y)
     val at = restRect(room)
     if (stretched == 0f) return at.bottom - at.top
     return (at.bottom - at.top + stretched.dp).coerceIn(room.shortest, (room.bottom - at.top).coerceAtLeast(room.shortest))
