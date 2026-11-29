@@ -234,6 +234,7 @@ public struct HolidayCardThankYouSpec: Decodable, Sendable, Hashable {
         let slug: String?
         let table: String?
         let mood: String?
+        let credit: String?
     }
 
     public init(from decoder: any Decoder) throws {
@@ -257,7 +258,8 @@ public struct HolidayCardThankYouSpec: Decodable, Sendable, Hashable {
                 slug: $0.slug,
                 table: $0.table,
                 verse: nil,
-                mood: $0.mood
+                mood: $0.mood,
+                credit: $0.credit
             )
         }
         let arrivals = try? c.decodeIfPresent([String: [String]].self, forKey: .arrivals)
