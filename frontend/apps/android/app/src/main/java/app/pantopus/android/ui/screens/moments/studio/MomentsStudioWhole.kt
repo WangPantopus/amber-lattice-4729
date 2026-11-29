@@ -190,9 +190,8 @@ internal fun MomentsComposeUiState.wholeMoved(
 }
 
 /**
- * The photo on the Studio, read whole: the photo as it came (read as the tray reads it, [read]) with its film look, and
- * its backdrop, handed to the view model ([onWhole]) so the Moment posts whole. Null for a video, a text card, before
- * and after, and until the photo has been read.
+ * Reads the original photo or video still for the Studio and shares its backdrop through [onWhole].
+ * Text cards and before-and-after pairs use their own previews.
  */
 @Composable
 internal fun rememberStudioWhole(
@@ -394,20 +393,20 @@ internal fun StudioWholeStage(
                     .background(Brush.verticalGradient(listOf(top, bottom), startY = canvas.top, endY = canvas.bottom))
                     .clearAndSetSemantics {},
         )
+        // Draw the video's still below its gesture surface so the placement actions remain reachable with TalkBack.
+        if (video && live.value == null) {
+            AtRect(canvas) {
+                val placed = state.placement ?: wholeFit(view.shape)
+                val marks = if (state.placement == null) state.marks.onWholeCanvas(view.shape, back = false) else state.marks
+                MomentPlacedStill(view.looked, placed, marks, "Your video", Modifier.fillMaxSize())
+            }
+        }
         // The layers lie over the photo as the view model holds it: whole as taken, or on the canvas.
         WholeCanvasTouch(state, view, live, onPlace, canvas) {
             val moving = live.value
             if (moving != null) {
                 val marks = if (state.placement == null) state.marks.onWholeCanvas(view.shape, back = false) else state.marks
                 MomentPlacedStill(view.looked, moving, marks, "Your photo", Modifier.fillMaxSize())
-            }
-        }
-        // A video: its still, where it is placed on the canvas (whole as taken: at fit), with its marks.
-        if (video && live.value == null) {
-            AtRect(canvas) {
-                val placed = state.placement ?: wholeFit(view.shape)
-                val marks = if (state.placement == null) state.marks.onWholeCanvas(view.shape, back = false) else state.marks
-                MomentPlacedStill(view.looked, placed, marks, "Your video", Modifier.fillMaxSize())
             }
         }
         // The items on the photo may go anywhere on the canvas, in shares of the photo's own frame.
