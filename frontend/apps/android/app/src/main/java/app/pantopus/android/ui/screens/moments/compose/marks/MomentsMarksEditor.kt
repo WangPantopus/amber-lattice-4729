@@ -54,7 +54,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -77,7 +76,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -98,7 +96,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -276,10 +273,10 @@ internal fun MomentsMarksEditor(
     // "Pulse, reinvented"'s Studio on a photo: its subject, lifted on the phone for words behind it.
     val lift = rememberSubjectLift(picture.takeIf { studio && video == null }, editing, onEdit)
     val cancel = { if (editing.changed) asksDiscard = true else onClose(false) }
-    // "Pulse, reinvented"'s Studio: how tall its tools stand with the keyboard down, so its canvas sits above them (K1).
-    var toolsHeight by remember { mutableStateOf(0) }
     BackHandler(onBack = cancel)
-    Box(
+    StudioMarksBox(
+        placed = studio && editing.placement != null,
+        topControls = TOP_BUTTONS_BELOW_FRAME_TOP,
         modifier =
             Modifier
                 .fillMaxSize()
@@ -287,8 +284,12 @@ internal fun MomentsMarksEditor(
                 // Nothing on the Post screen under it takes a touch while it's up.
                 .pointerInput(Unit) { detectTapGestures { } }
                 .testTag("moments.marks"),
-    ) {
-        if (picture != null) MarksCanvas(picture, editing, onEdit, video, studio, toolsHeight)
+    ) { toolLimit ->
+        if (picture != null) {
+            StudioMarksToolSpace(toolLimit, editing, photo, lift) { height ->
+                MarksCanvas(picture, editing, onEdit, video, studio, height)
+            }
+        }
         // The viewer's own top fade, over the strip its top bar covers and a little below.
         Box(
             modifier =
@@ -322,15 +323,14 @@ internal fun MomentsMarksEditor(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(start = Spacing.s4, end = Spacing.s4, bottom = Spacing.s6)
-                .measuredInStudio(studio) { toolsHeight = it }
         when (editing.tool) {
             MomentMarksTool.Text -> {
                 val density = LocalDensity.current
                 val keyboard = (WindowInsets.ime.getBottom(density) - WindowInsets.navigationBars.getBottom(density)).coerceAtLeast(0)
                 val above = tools.padding(bottom = with(density) { keyboard.toDp() })
-                TextTools(editing, onEdit, above, studio = studio, photo = photo, lift = lift)
+                TextTools(editing, onEdit, above.studioToolScroll(toolLimit), studio = studio, photo = photo, lift = lift)
             }
-            MomentMarksTool.Draw -> DrawTools(editing, onEdit, tools, photo, studio = studio)
+            MomentMarksTool.Draw -> DrawTools(editing, onEdit, tools.studioToolScroll(toolLimit), photo, studio = studio)
             MomentMarksTool.Resize ->
                 ResizeTools(
                     editing,
@@ -340,7 +340,8 @@ internal fun MomentsMarksEditor(
                         Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .padding(start = Spacing.s4, end = Spacing.s4, bottom = VIEWER_REPLY_BAR + Spacing.s3),
+                            .padding(start = Spacing.s4, end = Spacing.s4, bottom = VIEWER_REPLY_BAR + Spacing.s3)
+                            .studioToolScroll(toolLimit),
                 )
         }
     }
@@ -481,6 +482,7 @@ private fun MarksCanvas(
     ) {
         val frameWidth = constraints.maxWidth.toFloat()
         val frameHeight = constraints.maxHeight.toFloat()
+        if (studio && (frameWidth == 0f || frameHeight == 0f)) return@BoxWithConstraints
         val scale = fit.scale(frameWidth / surface.width, frameHeight / surface.height)
         val density = LocalDensity.current
         // The width picked is in dp on this screen; the line keeps it as a share of the picture's width as shown.
@@ -933,23 +935,6 @@ internal fun Inks(
     }
 }
 
-/**
- * "Pulse, reinvented"'s Studio (PHASE-6 I, K1): the tools' height, kept while the keyboard is down, so the Studio's canvas
- * sits above them. Off the Studio ([studio] false) it is this modifier as it was, and no keyboard inset is read.
- */
-private fun Modifier.measuredInStudio(
-    studio: Boolean,
-    onHeight: (Int) -> Unit,
-): Modifier =
-    if (!studio) {
-        this
-    } else {
-        composed {
-            val keyboardDown = WindowInsets.ime.getBottom(LocalDensity.current) == 0
-            onSizeChanged { if (keyboardDown) onHeight(it.height) }
-        }
-    }
-
 /** "Pulse, reinvented"'s Studio: how much of a label stays on its canvas (PHASE-6 F2, I). */
 private val STUDIO_KEEP_ON = 24.dp
 
@@ -966,8 +951,8 @@ private class StudioCanvasFit(
 ) {
     val top: Dp = if (on) statusTop + TOP_BUTTONS_BELOW_FRAME_TOP else 0.dp
 
-    // Above the Studio's tools as they stand (its Text has more rows than today's), never lower than before.
-    val bottom: Dp = if (on) max(VIEWER_REPLY_BAR + TOOLS_ABOVE_FRAME_BOTTOM, toolsReach + Spacing.s3) else VIEWER_REPLY_BAR
+    // The Studio reserves the expanded, scrollable Text controls for all three tools.
+    val bottom: Dp = if (on) toolsReach + Spacing.s3 else VIEWER_REPLY_BAR
 
     fun scale(
         byWidth: Float,

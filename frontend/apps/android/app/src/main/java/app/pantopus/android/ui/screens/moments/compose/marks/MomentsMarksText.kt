@@ -516,6 +516,7 @@ internal fun TextTools(
     photo: List<Int> = emptyList(),
     // "Pulse, reinvented"'s Studio on a photo: "Behind" for the picked label (the subject lifted on the phone).
     lift: SubjectLift? = null,
+    measuring: Boolean = false,
 ) {
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         if (!editing.typing) {
@@ -523,7 +524,7 @@ internal fun TextTools(
                 text =
                     if (editing.dropping) {
                         DROPPER_HINT
-                    } else if (editing.marks.labels.isEmpty()) {
+                    } else if (!measuring && editing.marks.labels.isEmpty()) {
                         "Tap the picture to add words."
                     } else {
                         "Drag to move. Pinch to resize. Twist to turn."
@@ -550,7 +551,7 @@ internal fun TextTools(
         }
         if (studio && lift != null) {
             Spacer(Modifier.height(Spacing.s2))
-            StudioBehindRow(editing, onEdit, lift)
+            if (measuring) Spacer(Modifier.height(BEHIND_BUTTON_HEIGHT)) else StudioBehindRow(editing, onEdit, lift)
         }
         Spacer(Modifier.height(14.dp))
         Box(Modifier.keepsKeyboard()) {

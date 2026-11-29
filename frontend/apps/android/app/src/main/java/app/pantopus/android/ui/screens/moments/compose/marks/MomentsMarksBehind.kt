@@ -49,6 +49,8 @@ import kotlinx.coroutines.launch
 /** How long the picture rests after Resize moved it before its subject is lifted again. */
 private const val RESTED_MS = 500L
 
+internal val BEHIND_BUTTON_HEIGHT = 36.dp
+
 /** Lifts the subject of the editor's picture at a placement (null: as taken); null when there is none. */
 internal typealias SubjectLift = suspend (MomentPlacement?) -> MomentSubject?
 
@@ -106,7 +108,7 @@ internal fun StudioBehindRow(
             fontSize = 14.sp,
             modifier =
                 Modifier
-                    .height(36.dp)
+                    .height(BEHIND_BUTTON_HEIGHT)
                     .clip(shape)
                     .background(if (on) Color.White else PantopusColors.studioPillFill)
                     .then(if (on) Modifier else Modifier.border(1.dp, PantopusColors.studioPillOutline, shape))
