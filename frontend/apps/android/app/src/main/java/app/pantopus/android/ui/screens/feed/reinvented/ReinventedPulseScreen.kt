@@ -323,8 +323,8 @@ private class ReinventedWatch(
     var kept by mutableStateOf<MomentDto?>(null)
 
     fun moment(moment: MomentDto) {
-        // Only a kept Moment is listed or pinned after it ended: it opens as its kept card.
-        if (moment.endedNow()) {
+        // A cached live row may outlast its Moment. Only the author's kept post opens as a kept card.
+        if (moment.kept && moment.endedNow()) {
             kept = moment
             return
         }
