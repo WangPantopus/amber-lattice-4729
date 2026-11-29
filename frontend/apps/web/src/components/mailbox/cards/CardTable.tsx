@@ -695,8 +695,10 @@ export default function CardTable({
   const day = postmarkDay(mailedOn || new Date().toISOString());
   const [month, date] = day.split(' ');
   // On the table once it's turned over (how much of them shows follows the card's own turn, from the engine), and not
-  // while it's enlarged (it would lie over them).
-  const mediaShown = hasMedia && turnedOver && !ui.enlarged;
+  // while it's enlarged (it would lie over them). Nor where they lie under the card (a narrow table) while a reply lies
+  // on it: the reply takes that place, and they would cover its first lines. They come back once the reply isn't shown.
+  const mediaUnderReply = Boolean(reply) && Boolean(ui.mediaBelow);
+  const mediaShown = hasMedia && turnedOver && !ui.enlarged && !mediaUnderReply;
   if (mediaShown && !mediaSeen) setMediaSeen(true);
 
   return createPortal(
@@ -862,7 +864,7 @@ export default function CardTable({
             stay put while it moves, and screen readers reach them. */}
         {hasMedia ? (
           <div
-            className={`${styles.media} ${mediaShown ? styles.mediaShown : ''} ${ui.enlarged ? styles.mediaAway : ''}`}
+            className={`${styles.media} ${mediaShown ? styles.mediaShown : ''} ${ui.enlarged || mediaUnderReply ? styles.mediaAway : ''}`}
             inert={!mediaShown}
             data-testid="cardTableMedia"
           >
