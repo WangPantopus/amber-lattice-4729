@@ -575,7 +575,10 @@ final class APIClient: @unchecked Sendable {
             Self.clientPlatformValue,
             forHTTPHeaderField: Self.clientPlatformHeader
         )
-        for (key, value) in endpoint.headers.merging(ProfilePageParts.headers(for: endpoint.path), uniquingKeysWith: { own, _ in own }) {
+        // The endpoint's own headers, then what its path asks for: a profile page's parts, and the proof of a place
+        // relic this reader opened (`RelicOpenProof`).
+        let byPath = ProfilePageParts.headers(for: endpoint.path).merging(RelicOpenProof.headers(for: endpoint.path)) { own, _ in own }
+        for (key, value) in endpoint.headers.merging(byPath, uniquingKeysWith: { own, _ in own }) {
             request.setValue(value, forHTTPHeaderField: key)
         }
         for (key, value) in extraHeaders {

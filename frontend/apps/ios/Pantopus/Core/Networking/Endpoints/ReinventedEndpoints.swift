@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import os
 
 public enum ReinventedEndpoints {
     /// `GET /api/reinvented/list` (CONTRACT 6a): the Moments and posts by reach, chip and cursor, with the bands; by the
@@ -119,5 +120,36 @@ public enum ReinventedEndpoints {
     static func deleteForGood(id: String) -> Endpoint {
         let id = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
         return Endpoint(method: .delete, path: "/api/reinvented/atlas/\(id)")
+    }
+}
+
+/// The proof that this reader opened a place relic where it was left: `POST /api/reinvented/seals/:id/open` answers
+/// `open: { token, expires_at }` (route `backend/routes/reinvented.js`, seals/:id/open; `backend/services/pulse/sealOpen.js`).
+/// Sent back as `X-Relic-Open` on requests to the new Pulse's and Moments' routes until it runs out (about half an
+/// hour), it lets the reader answer what the relic holds and read its replies; the server stores nothing. One at a
+/// time: the relic opened last. It is signed for one reader, so it proves nothing for another account.
+enum RelicOpenProof {
+    private static let held = OSAllocatedUnfairLock<(token: String, until: Date)?>(initialState: nil)
+
+    static func keep(token: String, expiresAt: String) {
+        guard let until = MomentTime.parse(expiresAt), until > Date() else { return clear() }
+        held.withLock { $0 = (token, until) }
+    }
+
+    static func clear() {
+        held.withLock { $0 = nil }
+    }
+
+    /// The header for a request to `path`, while a proof is held and good.
+    static func headers(for path: String) -> [String: String] {
+        guard path.hasPrefix("/api/reinvented") || path.hasPrefix("/api/moments") else { return [:] }
+        return held.withLock { state in
+            guard let kept = state else { return [:] }
+            guard kept.until > Date() else {
+                state = nil
+                return [:]
+            }
+            return ["X-Relic-Open": kept.token]
+        }
     }
 }
