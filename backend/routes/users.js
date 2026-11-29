@@ -6633,6 +6633,25 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       logger.warn('Account deletion could not read pins', { userId, error: err.message });
     }
 
+    // ── 3e. Circles: the person leaves each one ─────────────────
+    // A circle keeps its people in its own list (Circle.members), which no foreign key reaches: the person stayed in
+    // every circle as "Pantopus member", and one they made went with their account for everyone in it. Each one is left
+    // as their own Leave does (services/pulse/circles.js): one they made goes to its longest-standing member, one left
+    // with fewer than two ends. A failure is logged and doesn't stop the deletion.
+    try {
+      const { data: theirCircles, error: circleError } = await supabaseAdmin.from('Circle').select('id')
+        .contains('member_ids', [userId]).limit(200);
+      if (circleError) throw new Error(circleError.message);
+      const circles = require('../services/pulse/circles');
+      for (const { id: circleId } of theirCircles || []) {
+        await circles.leave(userId, circleId).catch((err) => {
+          logger.warn('Account deletion could not leave a circle', { userId, circleId, error: err.message });
+        });
+      }
+    } catch (err) {
+      logger.warn('Account deletion could not read circles', { userId, error: err.message });
+    }
+
     // ── 4. Delete User row ───────────────────────────────────────
     // This triggers ON DELETE CASCADE for ~70+ tables (Posts, Gigs,
     // Wallet, Listings, Notifications, Chat participants, etc.)
