@@ -23,7 +23,7 @@ import { reactedPostPatch, serverReactionPatch } from '@/components/feed/PostRea
 import { studioViewer } from '../viewer/studioViewer';
 import { isSwitchedOff, useRereadSwitch } from '../switchOff';
 import { useBackWhenMissing } from '../serverBehind';
-import { MAP_TIME_WORDS, readAtlasBox, readExplore, readList, readMap, readStrip, type Box, type ExploreItem, type ExplorePage, type ListMoment, type Chip, type ListItem, type ListPage, type MapTime, type Point, type Reach } from './listApi';
+import { MAP_TIME_WORDS, readAtlasBox, readExplore, readList, readMap, readStrip, type Box, type ExploreItem, type ExplorePage, type ListMoment, type Chip, type ListItem, type ListPage, type MapData, type MapTime, type Point, type Reach } from './listApi';
 import MomentRow from './MomentRow';
 import PostRow from './PostRow';
 import { itemPoint, type FlyTarget, type MapView } from './PulseMap';
@@ -537,6 +537,25 @@ export default function ReinventedPulse() {
           })),
         },
       );
+    },
+    [client],
+  );
+  // A Moment watched to the point of being seen: its ring on the map is no longer new, and the strip reads again.
+  // Nothing was done here, so a ring kept its "new" look and count until the map was next read.
+  const markSeen = useCallback(
+    (seenId: string) => {
+      client.setQueriesData<MapData>({ queryKey: ['reinvented', 'map'] }, (old) =>
+        old && {
+          ...old,
+          rings: old.rings.map((ring) => {
+            if (!ring.moments.some((m) => m.id === seenId)) return ring;
+            const items = ring.moments.map((m) => (m.id === seenId ? { ...m, seen: true } : m));
+            return { ...ring, moments: items, unseen_count: items.filter((m) => !m.seen).length };
+          }),
+        },
+      );
+      void client.invalidateQueries({ queryKey: ['reinvented', 'strip'] });
+      void client.invalidateQueries({ queryKey: ['moments', 'unseen'] });
     },
     [client],
   );
@@ -1957,7 +1976,7 @@ export default function ReinventedPulse() {
                 boardBack.current = null;
               } else setViewing({ id: from, ids: ids.filter((x) => !ended.has(x)) });
             }}
-            onSeen={() => undefined}
+            onSeen={markSeen}
             onWatchedPlace={() => undefined}
             onRemove={(id, author) => {
               setViewing(null);

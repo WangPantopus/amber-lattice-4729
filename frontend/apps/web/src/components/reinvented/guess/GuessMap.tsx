@@ -21,11 +21,14 @@ import './guess.css';
 
 /** Where the guess map opens: where the reader's Moments map was last, else a wide view. */
 function lastView(client: ReturnType<typeof useQueryClient>, account: string): { center: L.LatLngTuple; zoom: number } {
-  const last = client
-    .getQueryCache()
-    .findAll({ queryKey: ['moments', 'map', account] })
-    .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)[0];
-  const box = last?.queryKey[3] as Box | undefined;
+  // Today's Moments map keeps its box fourth in its key, the new Pulse's map fifth (after its time): whichever was
+  // read last. Looking at today's alone, the guess map opened on the whole country from the new Pulse, whose map is
+  // the only one read there.
+  const last = [
+    ...client.getQueryCache().findAll({ queryKey: ['moments', 'map', account] }).map((q) => ({ q, box: q.queryKey[3] })),
+    ...client.getQueryCache().findAll({ queryKey: ['reinvented', 'map', account] }).map((q) => ({ q, box: q.queryKey[4] })),
+  ].sort((a, b) => b.q.state.dataUpdatedAt - a.q.state.dataUpdatedAt)[0];
+  const box = last?.box as Box | undefined;
   if (!box || !(box.north > box.south)) return { center: [39.5, -98.35], zoom: 4 };
   return { center: [(box.north + box.south) / 2, (box.east + box.west) / 2], zoom: Math.max(3, Math.min(15, box.zoom)) };
 }
@@ -89,6 +92,10 @@ export default function GuessMap({
         old ? { ...old, moment: answer.moment } : old,
       );
       void client.invalidateQueries({ queryKey: ['moments', 'map', account] });
+      // The new Pulse's own reads hold the spot too (its map and list, and today's spot): they read again, so the
+      // spot shows as guessed there as well.
+      void client.invalidateQueries({ queryKey: ['reinvented'] });
+      void client.invalidateQueries({ queryKey: ['moments', 'daily-spot'] });
       onClose();
     } catch (e) {
       const code = (e as { code?: string } | null)?.code;
