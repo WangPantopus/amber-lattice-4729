@@ -55,6 +55,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.IntOffset
@@ -92,6 +93,12 @@ object ReinventedWindow {
         data class Moment(
             val seq: Int,
         ) : Content
+
+        /** A post's page (part 2), [seq] as above. */
+        data class Post(
+            val id: String,
+            val seq: Int,
+        ) : Content
     }
 
     val content = mutableStateOf<Content?>(null)
@@ -101,9 +108,17 @@ object ReinventedWindow {
 
     private var opened = 0
 
+    /** The Pulse's own actions, for what a post's window sends out of the Pulse ([ReinventedPostLinks]). */
+    internal var actions: ReinventedPulseActions? = null
+
     fun openMoment() {
         opened += 1
         content.value = Content.Moment(opened)
+    }
+
+    fun openPost(id: String) {
+        opened += 1
+        content.value = Content.Post(id, opened)
     }
 
     fun close() {
@@ -131,7 +146,11 @@ fun MomentsViewerViewModel.nextByItself(inWindow: Boolean) {
 @Composable
 fun rememberWindowed(actions: ReinventedPulseActions): ReinventedPulseActions =
     remember(actions) {
-        actions.copy(onWatch = { if (ReinventedWindow.hosted > 0) ReinventedWindow.openMoment() else actions.onWatch() })
+        ReinventedWindow.actions = actions
+        actions.copy(
+            onWatch = { if (ReinventedWindow.hosted > 0) ReinventedWindow.openMoment() else actions.onWatch() },
+            onOpenPost = { id -> if (ReinventedWindow.hosted > 0) ReinventedWindow.openPost(id) else actions.onOpenPost(id) },
+        )
     }
 
 /**
@@ -164,6 +183,7 @@ fun BoxScope.ReinventedPostWindowHost(avoid: DpRect) {
         val size = maxWidth to maxHeight
         when (val shown = content) {
             is ReinventedWindow.Content.Moment -> MomentWindow(shown.seq, size, avoid.right)
+            is ReinventedWindow.Content.Post -> PostWindow(shown.id, shown.seq, size, avoid.right, ReinventedWindow.actions)
             null -> Unit
         }
     }
@@ -181,18 +201,91 @@ private fun BoxScope.MomentWindow(
     size: Pair<Dp, Dp>,
     besideLeft: Dp,
 ) {
-    val (width, full) = size
+    val full = size.second
     val density = LocalDensity.current
-    val pictureHeight = min(full - EDGE * 2 - TOP_BAR, MOST_HEIGHT)
+    val pictureHeight = min(full - WINDOW_EDGE * 2 - TOP_BAR, MOST_HEIGHT)
     val windowWidth = pictureHeight * PICTURE_WIDE / PICTURE_TALL
-    val home =
-        remember(seq, width, full, besideLeft) {
-            val room = besideLeft + GAP + windowWidth + EDGE <= width
-            val x = if (room) besideLeft + GAP else (width - windowWidth) / 2
-            with(density) { Offset(x.toPx(), EDGE.toPx()) }
-        }
+    val home = rememberHome(seq, size, besideLeft, windowWidth)
     var place by remember(seq, home) { mutableStateOf(home) }
-    // The dim over the map beside the list; a tap there closes the window.
+    WindowDim(besideLeft, words = "Close the Moment")
+    // Back closes the window, not the Pulse.
+    BackHandler { ReinventedWindow.close() }
+    val viewer: MomentsViewerViewModel = hiltViewModel(key = "reinventedPulse.window.$seq")
+    val gate: MomentsStudioGateViewModel = hiltViewModel()
+    val studio by gate.studio.collectAsStateWithLifecycle()
+    val links = ReinventedWindow.actions?.postLinks ?: ReinventedPostLinks()
+    val shape = RoundedCornerShape(WINDOW_CORNER)
+    Column(
+        modifier =
+            Modifier
+                .offset { IntOffset(place.x.roundToInt(), place.y.roundToInt()) }
+                .width(windowWidth)
+                .height(pictureHeight + TOP_BAR)
+                .shadow(WINDOW_SHADOW, shape)
+                .clip(shape)
+                .background(PantopusColors.momentStage)
+                .windowKeys(rememberWindowFocus(seq), onNext = viewer::next, onPrevious = viewer::previous)
+                .testTag("reinventedPulse.window"),
+    ) {
+        WindowTopBar(
+            onMove = { by -> place = keptOnScreen(place + by, size, windowWidth, density) },
+            place = { place },
+            words = "Move the Moment's window",
+            dark = true,
+        )
+        // Inside the window the viewer pads for no system bar: the window sits clear of them.
+        Box(modifier = Modifier.fillMaxWidth().height(pictureHeight).consumeWindowInsets(WindowInsets.safeDrawing)) {
+            key(seq) {
+                MomentsViewerScreen(
+                    onClose = ReinventedWindow::close,
+                    onOpenProfile = links.onOpenMomentAuthor,
+                    studio = studio,
+                    viewModel = viewer,
+                )
+            }
+        }
+    }
+}
+
+/** Where a window of [windowWidth] opens: right of the list when there is room, else in the middle; 24 dp from the top. */
+@Composable
+internal fun rememberHome(
+    seq: Int,
+    size: Pair<Dp, Dp>,
+    besideLeft: Dp,
+    windowWidth: Dp,
+): Offset {
+    val density = LocalDensity.current
+    val (width, _) = size
+    return remember(seq, size, besideLeft, windowWidth) {
+        val room = besideLeft + WINDOW_GAP + windowWidth + WINDOW_EDGE <= width
+        val x = if (room) besideLeft + WINDOW_GAP else (width - windowWidth) / 2
+        with(density) { Offset(x.toPx(), WINDOW_EDGE.toPx()) }
+    }
+}
+
+/** A window moved to [wanted], kept on screen: its top bar never leaves, at least 120 dp of it stays in view. */
+internal fun keptOnScreen(
+    wanted: Offset,
+    size: Pair<Dp, Dp>,
+    windowWidth: Dp,
+    density: Density,
+): Offset =
+    with(density) {
+        val (width, full) = size
+        val keep = KEEP.toPx()
+        Offset(
+            wanted.x.coerceIn(keep - windowWidth.toPx(), width.toPx() - keep),
+            wanted.y.coerceIn(0f, full.toPx() - TOP_BAR.toPx()),
+        )
+    }
+
+/** The map beside the list, dimmed 10%; a tap there closes the window (the list stays live). */
+@Composable
+internal fun BoxScope.WindowDim(
+    besideLeft: Dp,
+    words: String,
+) {
     Box(
         modifier =
             Modifier
@@ -201,66 +294,52 @@ private fun BoxScope.MomentWindow(
                 .background(Color.Black.copy(alpha = DIM))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { ReinventedWindow.close() }
                 .semantics {
-                    contentDescription = "Close the Moment"
+                    contentDescription = words
                     role = Role.Button
                 }.testTag("reinventedPulse.window.outside"),
     )
-    // Back closes the window, not the Pulse.
-    BackHandler { ReinventedWindow.close() }
+}
+
+/** The window's keys take the focus each time it opens. */
+@Composable
+internal fun rememberWindowFocus(seq: Int): FocusRequester {
     val focus = remember { FocusRequester() }
     LaunchedEffect(seq) { runCatching { focus.requestFocus() } }
-    val viewer: MomentsViewerViewModel = hiltViewModel(key = "reinventedPulse.window.$seq")
-    val gate: MomentsStudioGateViewModel = hiltViewModel()
-    val studio by gate.studio.collectAsStateWithLifecycle()
-    val shape = RoundedCornerShape(CORNER)
-    Column(
-        modifier =
-            Modifier
-                .offset { IntOffset(place.x.roundToInt(), place.y.roundToInt()) }
-                .width(windowWidth)
-                .height(pictureHeight + TOP_BAR)
-                .shadow(SHADOW, shape)
-                .clip(shape)
-                .background(PantopusColors.momentStage)
-                .focusRequester(focus)
-                .focusable()
-                .onKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
-                    when (event.key) {
-                        Key.Escape -> ReinventedWindow.close()
-                        Key.DirectionRight -> viewer.next()
-                        Key.DirectionLeft -> viewer.previous()
-                        else -> return@onKeyEvent false
-                    }
-                    true
-                }.testTag("reinventedPulse.window"),
-    ) {
-        TopBar(
-            onMove = { by ->
-                val keep = with(density) { KEEP.toPx() }
-                val most = with(density) { Offset(width.toPx() - keep, full.toPx() - TOP_BAR.toPx()) }
-                val least = with(density) { Offset(keep - windowWidth.toPx(), 0f) }
-                place = Offset((place.x + by.x).coerceIn(least.x, most.x), (place.y + by.y).coerceIn(least.y, most.y))
-            },
-            place = { place },
-        )
-        // Inside the window the viewer pads for no system bar: the window sits clear of them.
-        Box(modifier = Modifier.fillMaxWidth().height(pictureHeight).consumeWindowInsets(WindowInsets.safeDrawing)) {
-            // Inside the window the viewer's clock rests on the person's last Moment ([nextByItself]).
-            CompositionLocalProvider(LocalMomentWindow provides true) {
-                key(seq) { MomentsViewerScreen(onClose = ReinventedWindow::close, studio = studio, viewModel = viewer) }
-            }
-        }
-    }
+    return focus
 }
+
+/** The window takes the keys once open: Escape closes it; the arrows go next and previous where there are such. */
+internal fun Modifier.windowKeys(
+    focus: FocusRequester,
+    onNext: (() -> Unit)?,
+    onPrevious: (() -> Unit)?,
+): Modifier =
+    this
+        .focusRequester(focus)
+        .focusable()
+        .onKeyEvent { event ->
+            val action =
+                when (event.key) {
+                    Key.Escape -> ReinventedWindow::close
+                    Key.DirectionRight -> onNext
+                    Key.DirectionLeft -> onPrevious
+                    else -> null
+                }
+            if (event.type != KeyEventType.KeyDown || action == null) return@onKeyEvent false
+            action()
+            true
+        }
 
 /** The window's handle: a drag moves it, a fling down closes it; ✕ at the right. */
 @Composable
-private fun TopBar(
+internal fun WindowTopBar(
     onMove: (Offset) -> Unit,
     place: () -> Offset,
+    words: String,
+    dark: Boolean,
 ) {
     val density = LocalDensity.current
+    val ink = if (dark) Color.White else PantopusColors.appText
     Row(
         modifier =
             Modifier
@@ -280,7 +359,7 @@ private fun TopBar(
                         onMove(by)
                         tracker.addPosition(change.uptimeMillis, place())
                     }
-                }.semantics { contentDescription = "Move the Moment's window" }
+                }.semantics { contentDescription = words }
                 .testTag("reinventedPulse.window.bar"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -288,11 +367,10 @@ private fun TopBar(
         Box(
             modifier =
                 Modifier
-                    .padding(end = 4.dp)
                     .width(GRIP_WIDE)
                     .height(GRIP_TALL)
                     .clip(RoundedCornerShape(GRIP_TALL))
-                    .background(PantopusColors.studioPillSecondary),
+                    .background(if (dark) PantopusColors.studioPillSecondary else PantopusColors.appBorder),
         )
         Spacer(Modifier.weight(1f))
         Box(
@@ -304,18 +382,18 @@ private fun TopBar(
                     .semantics { contentDescription = "Close" }
                     .testTag("reinventedPulse.window.close"),
         ) {
-            PantopusIconImage(icon = PantopusIcon.X, contentDescription = null, size = 18.dp, strokeWidth = 2.4f, tint = Color.White)
+            PantopusIconImage(icon = PantopusIcon.X, contentDescription = null, size = 18.dp, strokeWidth = 2.4f, tint = ink)
         }
     }
 }
 
 /** The window's measures (PHASE-6 section 8 O). */
-private val EDGE = 24.dp
-private val GAP = 12.dp
+internal val WINDOW_EDGE = 24.dp
+internal val WINDOW_GAP = 12.dp
+internal val WINDOW_CORNER = 20.dp
+internal val WINDOW_SHADOW = 16.dp
 private val TOP_BAR = 44.dp
 private val MOST_HEIGHT = 860.dp
-private val CORNER = 20.dp
-private val SHADOW = 16.dp
 
 /** At least this much of the window stays on screen when it is moved. */
 private val KEEP = 120.dp

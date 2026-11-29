@@ -107,6 +107,8 @@ data class ReinventedPulseActions(
     val onQuotePost: ((String) -> Unit)? = null,
     /** A face or a name in the list: the author's profile (a business's page). Null leaves them plain. */
     val onOpenAuthor: ((PulseAuthorLink) -> Unit)? = null,
+    /** PHASE-6 O: where a post's or a Moment's floating window sends what leaves the Pulse; null: those taps do nothing. */
+    val postLinks: app.pantopus.android.ui.screens.feed.reinvented.window.ReinventedPostLinks? = null,
 )
 
 /**
