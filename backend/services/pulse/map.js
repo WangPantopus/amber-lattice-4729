@@ -260,7 +260,9 @@ async function stripFor(user, { latitude = null, longitude = null } = {}) {
     const now = Date.now();
     return moments
       .map((moment, index) => ({ moment, meters: marked[index].meters }))
-      .filter(({ moment }) => moment.taken_here && (!moment.live_until || Date.parse(moment.live_until) > now))
+      // Live only: a Moment says until when it is "Live from here" (`live_until`), and one shared later says null
+      // (it was never live), which used to pass here and sit in the strip for its whole life.
+      .filter(({ moment }) => moment.taken_here && Boolean(moment.live_until) && Date.parse(moment.live_until) > now)
       .slice(0, MAX_LIVE_HERE)
       .map(({ moment, meters }) => ({ band: bands[list.bandIndexOf(meters, bands)]?.band ?? null, moment }));
   });
