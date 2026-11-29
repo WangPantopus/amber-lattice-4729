@@ -3544,6 +3544,11 @@ router.patch('/:id', verifyToken, validate(updatePostSchema), async (req, res) =
       .select(`*, creator:user_id (${SAFE_CREATOR_SELECT}), home:home_id (id, address, city)`).single();
 
     if (error) { logger.error('Error updating post', { error: error.message, postId: id }); return res.status(500).json({ error: 'Failed to update post' }); }
+    // A Studio post's kept part follows the edit: its home rule when the post moved, its dots and cards when the
+    // picture they were on is gone. The edit stands if this fails.
+    // eslint-disable-next-line global-require
+    await require('../services/pulse/postStudio').afterEdit({ userId: existing.user_id, before: existing, post })
+      .catch((studioError) => logger.warn('posts.studio_after_edit_failed', { postId: id, error: studioError.message }));
     const responsePost = await serializePostForViewer({
       ...post,
       media_urls: normalizeMediaUrls(post.media_urls),
