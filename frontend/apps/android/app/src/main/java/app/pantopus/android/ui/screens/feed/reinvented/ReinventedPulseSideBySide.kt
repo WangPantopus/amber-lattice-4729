@@ -130,7 +130,12 @@ internal fun BoxScope.ReinventedPanelLayout(
     val top = topV.dp
     val away by animateDpAsState(if (open) 0.dp else -(left + window + WINDOW_MARGIN), spring(dampingRatio = 0.86f), label = "panel")
     // What the list follows: the wider side of the map beside the window, wherever it stands; all of it while put away.
-    val uncovered = if (!open) PANEL_TAB to width else if (left >= width - left - window) 0.dp to left else left + window to width
+    val uncovered =
+        when {
+            !open -> PANEL_TAB to width
+            left >= width - left - window -> 0.dp to left
+            else -> left + window to width
+        }
     parts.map(PaddingValues(start = uncovered.first, end = width - uncovered.second))
     LaunchedEffect(open, width, full, place.rested) {
         with(density) { onUncovered(uncovered.first.toPx(), 0f, uncovered.second.toPx(), full.toPx()) }
