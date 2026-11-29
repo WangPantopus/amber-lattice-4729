@@ -30,9 +30,9 @@ import javax.inject.Singleton
 /** A step's deck, as a Moment's answer carries it: the steps posted so far that this reader may see, in order. */
 @JsonClass(generateAdapter = true)
 data class MomentDeckDto(
-    val id: String,
-    val index: Int,
-    val count: Int,
+    val id: String = "",
+    val index: Int = 0,
+    val count: Int = 0,
     /** The steps' Moment ids, in step order (only those this reader may see). */
     val steps: List<String> = emptyList(),
 )
@@ -40,7 +40,7 @@ data class MomentDeckDto(
 /** One step's words in a saved deck: its caption and its voice tip's words. */
 @JsonClass(generateAdapter = true)
 data class MomentSavedStepDto(
-    val index: Int,
+    val index: Int = 0,
     val caption: String? = null,
     val words: String? = null,
 )
@@ -49,7 +49,7 @@ data class MomentSavedStepDto(
 @JsonClass(generateAdapter = true)
 data class MomentSavedDeckDto(
     @Json(name = "deck_id") val deckId: String? = null,
-    @Json(name = "first_moment_id") val firstMomentId: String,
+    @Json(name = "first_moment_id") val firstMomentId: String = "",
     @Json(name = "saved_at") val savedAt: String? = null,
     val steps: List<MomentSavedStepDto> = emptyList(),
     /** The reader may open the deck now (or its author kept it); a faded deck's words stay. */
@@ -113,7 +113,13 @@ class MomentDeckRepository
 
         /** The decks the reader saved, each step's words in step order. */
         suspend fun saved(): NetworkResult<List<MomentSavedDeckDto>> =
-            guarded { api.guide().decks.map { deck -> deck.copy(steps = deck.steps.sortedBy { it.index }) } }
+            guarded {
+                api
+                    .guide()
+                    .decks
+                    .filter { it.firstMomentId.isNotBlank() }
+                    .map { deck -> deck.copy(steps = deck.steps.sortedBy { it.index }) }
+            }
 
         private suspend fun <T> guarded(call: suspend () -> T): NetworkResult<T> {
             val answer = safeApiCall { call() }

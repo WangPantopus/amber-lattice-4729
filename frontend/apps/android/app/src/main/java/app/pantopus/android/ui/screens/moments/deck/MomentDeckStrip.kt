@@ -199,7 +199,8 @@ fun MomentDeckStrip(
     viewModel: MomentDeckViewModel = hiltViewModel(),
 ) {
     val on by viewModel.on.collectAsStateWithLifecycle()
-    val deck = moment.deck?.takeIf { on } ?: return
+    // A deck the answer couldn't fill (no id or no step number) draws nothing: the Moment plays as today's.
+    val deck = moment.deck?.takeIf { on && it.id.isNotBlank() && it.index >= 1 } ?: return
     val viewing by viewer.state.collectAsStateWithLifecycle()
     val ring = viewing.ring?.moments.orEmpty().map { it.id }.toSet()
     var guideOpen by rememberSaveable(moment.id) { mutableStateOf(false) }
