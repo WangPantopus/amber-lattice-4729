@@ -7,9 +7,12 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
 import kotlin.math.min
 
 /**
@@ -55,6 +58,13 @@ internal data class StudioReach(
 }
 
 internal val LocalStudioReach = compositionLocalOf<StudioReach?> { null }
+
+/**
+ * The least an item on the picture answers to the finger (PHASE-6 C: 44 to the finger, the drawing may be smaller). A
+ * stamp is drawn at its size on the picture, so on a wide photo it can be a few dp tall; its touch box stays this size
+ * around the drawing, while 24 dp of the drawing itself is what stays on the canvas (K2).
+ */
+internal val STUDIO_ITEM_TOUCH = 44.dp
 
 /**
  * Whether an item on the picture is being dragged now (PHASE-6 K3): the Studio's small controls (the close button, the
@@ -106,3 +116,19 @@ internal fun Modifier.studioItemDrag(): Modifier =
             }
         }
     }
+
+/** A tap uses one unconsumed finger that stays within touch slop until it lifts. */
+internal suspend fun PointerInputScope.studioSingleTap(onTap: (Offset) -> Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        var tap = true
+        do {
+            val changes = awaitPointerEvent(PointerEventPass.Final).changes
+            val finger = changes.singleOrNull()
+            if (finger == null || finger.isConsumed || (finger.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                tap = false
+            }
+        } while (changes.any { it.pressed })
+        if (tap) onTap(down.position)
+    }
+}

@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -144,6 +145,8 @@ internal fun StudioDotLayer(
     BoxWithConstraints(modifier = Modifier.fillMaxSize().testTag("moments.studio.dots")) {
         val frame = stampFrame(picture, constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
         val dotPx = DOT * LocalDensity.current.density
+        // A dot is drawn 30 dp wide; it answers in a 44 dp box around it (PHASE-6 C). The 24 dp kept on uses the drawing.
+        val touchPx = with(LocalDensity.current) { STUDIO_ITEM_TOUCH.toPx() }
         // The whole stage's reach (PHASE-6 F): a dot may go anywhere on the canvas.
         val reach = LocalStudioReach.current
         dots.forEach { dot ->
@@ -152,11 +155,12 @@ internal fun StudioDotLayer(
             if (dot.kind == MomentDotKinds.THING) {
                 app.pantopus.android.ui.screens.moments.fieldcard.StudioThingOutline(dot, frame.left, frame.top, frame.width, frame.height)
             }
-            MomentDotMarker(
-                kind = dot.kind,
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier =
                     Modifier
-                        .offset { IntOffset((cx - dotPx / 2).roundToInt(), (cy - dotPx / 2).roundToInt()) }
+                        .offset { IntOffset((cx - touchPx / 2).roundToInt(), (cy - touchPx / 2).roundToInt()) }
+                        .size(STUDIO_ITEM_TOUCH)
                         .studioItemDrag()
                         .pointerInput(dot.id, enabled) {
                             if (!enabled) return@pointerInput
@@ -182,7 +186,7 @@ internal fun StudioDotLayer(
                             contentDescription = "Dot: ${dot.kindWords().removePrefix("A ")}. Opens it in Illuminate. Drag to move it."
                             role = Role.Button
                         }.testTag("moments.studio.dot"),
-            )
+            ) { MomentDotMarker(kind = dot.kind) }
         }
     }
 }

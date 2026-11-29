@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,6 +38,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,6 +65,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -73,12 +77,15 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
 import androidx.exifinterface.media.ExifInterface
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -126,8 +133,11 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import javax.inject.Inject
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 /*
  * The stamps on the Studio's picture ("Pulse, reinvented" phase 0 step 3, boards B2 and B5), as on iPhone
@@ -406,32 +416,32 @@ private fun StudioPlacedStamp(
     // The whole stage's reach (PHASE-6 F): a stamp may go anywhere on the canvas, not held to the part every phone shows.
     val reachNow by rememberUpdatedState(LocalStudioReach.current)
     val isPicked by rememberUpdatedState(picked)
+    val targets = remember { StampTapTargets() }
     var measured by remember { mutableStateOf(IntSize.Zero) }
     val remove = {
         onStamps(stamps.filterNot { it.kind == latest.kind })
         onPick(null)
     }
     val name = MomentStampWords.name(placement.kind)
+    val outer = LocalDensity.current
     Box(
         modifier =
             Modifier
                 .stampPlaced(placement, frame)
-                .onSizeChanged { measured = it }
                 .studioItemDrag()
-                .then(
-                    if (!enabled) {
-                        Modifier
-                    } else {
-                        Modifier.stampGestures(placement.kind, onTap = { onPick(if (isPicked) null else latest.kind) }) { pan, zoom, turn ->
-                            val now = latest
-                            val moved =
-                                reachNow?.let { now.movedFree(pan.x, pan.y, zoom, turn, measured, onFrame, it) }
-                                    ?: now.moved(pan.x, pan.y, zoom, turn, measured, onFrame, inside)
-                            onStamps(stamps.map { if (it.kind == now.kind) moved else it })
-                            onPick(now.kind)
-                        }
-                    },
-                ).graphicsLayer { rotationZ = placement.rotation.toFloat() }
+                .pointerInput(placement.kind, enabled) {
+                    if (!enabled) return@pointerInput
+                    detectTransformGestures { _, pan, zoom, turn ->
+                        val now = latest
+                        val moved =
+                            reachNow?.let { now.movedFree(pan.x, pan.y, zoom, turn, measured, onFrame, it) }
+                                ?: now.moved(pan.x, pan.y, zoom, turn, measured, onFrame, inside)
+                        onStamps(stamps.map { if (it.kind == now.kind) moved else it })
+                        onPick(now.kind)
+                    }
+                }.graphicsLayer { rotationZ = placement.rotation.toFloat() }
+                // Its touch box: at least 44 dp around the drawing, however small the stamp is drawn (PHASE-6 C).
+                .defaultMinSize(minWidth = STUDIO_ITEM_TOUCH, minHeight = STUDIO_ITEM_TOUCH)
                 .testTag("moments.studio.stamp.${placement.kind}")
                 .semantics {
                     contentDescription = "$name: ${MomentStampWords.spoken(placement.kind, value)}"
@@ -444,51 +454,101 @@ private fun StudioPlacedStamp(
                             },
                         )
                 },
+        contentAlignment = Alignment.Center,
     ) {
         StampSized(placement.scale, frame.width) {
+            val touch = STUDIO_ITEM_TOUCH * (outer.density / LocalDensity.current.density)
             Box {
                 MomentStampView(
                     kind = placement.kind,
                     value = value,
                     wet = wet,
-                    modifier = Modifier.padding(8.dp).then(if (picked) Modifier.pickedFrame() else Modifier),
+                    modifier =
+                        Modifier
+                            .padding(8.dp)
+                            .onSizeChanged { measured = it }
+                            .then(if (picked) Modifier.pickedFrame() else Modifier),
                 )
-                if (picked) StampRemoveButton(onClick = remove, modifier = Modifier.align(Alignment.TopEnd))
+                // Picking a stamp must not move its drawing. Only the stamp sets this box's size.
+                if (picked) {
+                    Box(Modifier.matchParentSize().wrapContentSize(Alignment.TopEnd, unbounded = true)) {
+                        StampRemoveButton(remove = remove, touch = touch, targets = targets)
+                    }
+                }
             }
+        }
+        if (enabled) {
+            Box(
+                Modifier.matchParentSize().stampTaps(targets, placement.kind) { point ->
+                    if (isPicked && targets.isRemove(point)) remove() else onPick(if (isPicked) null else latest.kind)
+                },
+            )
         }
     }
 }
 
-/** A picked stamp's take-off button, at its top corner. */
+/**
+ * A picked stamp's take-off button, drawn at its top corner as before; it answers in a [touch]-sized box (44 dp on the
+ * screen) reaching in from that corner, however small the stamp is drawn (PHASE-6 C).
+ */
 @Composable
 private fun StampRemoveButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+    remove: () -> Unit,
+    touch: Dp,
+    targets: StampTapTargets,
 ) {
     Box(
         modifier =
-            modifier
-                .size(24.dp)
-                .clip(CircleShape)
-                .background(PantopusColors.studioStampRemove)
-                .border(1.5.dp, Color.White, CircleShape)
-                .clickable(role = Role.Button, onClick = onClick)
+            Modifier
+                .size(max(touch, 24.dp))
+                .onGloballyPositioned { targets.remove = it }
+                .clickable(role = Role.Button, onClick = remove)
                 .testTag("moments.studio.stamp.remove")
-                .clearAndSetSemantics { contentDescription = "Take it off" },
-        contentAlignment = Alignment.Center,
+                .clearAndSetSemantics {
+                    contentDescription = "Take it off"
+                    role = Role.Button
+                    onClick {
+                        remove()
+                        true
+                    }
+                },
+        contentAlignment = Alignment.TopEnd,
     ) {
-        PantopusIconImage(icon = PantopusIcon.X, contentDescription = null, size = 12.dp, strokeWidth = 3f, tint = Color.White)
+        Box(
+            modifier =
+                Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(PantopusColors.studioStampRemove)
+                    .border(1.5.dp, Color.White, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            PantopusIconImage(icon = PantopusIcon.X, contentDescription = null, size = 12.dp, strokeWidth = 3f, tint = Color.White)
+        }
     }
 }
 
-/** Drag, pinch and turn a stamp (one gesture), and tap it to pick it or let it go. */
-private fun Modifier.stampGestures(
-    key: String,
-    onTap: () -> Unit,
-    onChange: (pan: Offset, zoom: Float, turn: Float) -> Unit,
+/** Both fingers stay on the stamp when a pinch starts over its removal control. */
+private fun Modifier.stampTaps(
+    targets: StampTapTargets,
+    kind: String,
+    tap: (Offset) -> Unit,
 ): Modifier =
-    pointerInput(key) { detectTransformGestures { _, pan, zoom, turn -> onChange(pan, zoom, turn) } }
-        .pointerInput(key) { detectTapGestures { onTap() } }
+    onGloballyPositioned { targets.stamp = it }
+        .pointerInput(kind) { studioSingleTap(tap) }
+
+/** Locates the drawn removal control in the stamp's tap layer, including after a rotation. */
+private class StampTapTargets {
+    var stamp: LayoutCoordinates? = null
+    var remove: LayoutCoordinates? = null
+
+    fun isRemove(point: Offset): Boolean {
+        val source = stamp?.takeIf { it.isAttached } ?: return false
+        val target = remove?.takeIf { it.isAttached } ?: return false
+        val local = target.localPositionOf(source, point)
+        return Rect(0f, 0f, target.size.width.toFloat(), target.size.height.toFloat()).contains(local)
+    }
+}
 
 /** A picked stamp's dashed frame. */
 private fun Modifier.pickedFrame(): Modifier =
@@ -523,9 +583,14 @@ private fun MomentStampPlacement.movedFree(
     var degrees = rotation + turn
     while (degrees > 180) degrees -= 360
     while (degrees < -180) degrees += 360
+    val radians = Math.toRadians(degrees)
+    val across = abs(cos(radians))
+    val down = abs(sin(radians))
+    val halfWidth = (measured.width * across + measured.height * down) * grown / 2
+    val halfHeight = (measured.width * down + measured.height * across) * grown / 2
     return copy(
-        x = reach.x(x + panX / max(frame.width, 1f), measured.width * grown / 2 / max(frame.width, 1f)),
-        y = reach.y(y + panY / max(frame.height, 1f), measured.height * grown / 2 / max(frame.height, 1f)),
+        x = reach.x(x + panX / max(frame.width, 1f), halfWidth / max(frame.width, 1f)),
+        y = reach.y(y + panY / max(frame.height, 1f), halfHeight / max(frame.height, 1f)),
         scale = sized,
         rotation = degrees,
     )

@@ -4,8 +4,11 @@ package app.pantopus.android.ui.screens.moments.studio
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroidSize
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,15 +22,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.moments.MomentPlayBoxDto
 import app.pantopus.android.data.api.models.moments.MomentPlayItemDto
@@ -35,6 +44,7 @@ import app.pantopus.android.data.api.models.moments.MomentPlayKinds
 import app.pantopus.android.ui.screens.moments.components.movingWordsColor
 import app.pantopus.android.ui.screens.moments.components.stampFrame
 import app.pantopus.android.ui.theme.PantopusColors
+import kotlin.math.abs
 
 /*
  * "Pulse, reinvented" phase 2 in the Studio (CONTRACT 7g; as on iPhone): the makers of fog-wipe (the photo opens frosted
@@ -92,24 +102,29 @@ internal fun StudioSwatchBoxLayer(
         val shape = RoundedCornerShape(6.dp)
         val left = (frame.left + box.x.toFloat() * frame.width) / density
         val top = (frame.top + box.y.toFloat() * frame.height) / density
+        val width = (box.w.toFloat() * frame.width / density).dp
+        val height = (box.h.toFloat() * frame.height / density).dp
+        // It answers in a box of at least 44 dp around its drawn part, however small it is made (PHASE-6 C).
+        val touchWidth = max(width, STUDIO_ITEM_TOUCH)
+        val touchHeight = max(height, STUDIO_ITEM_TOUCH)
         Box(
+            contentAlignment = Alignment.Center,
             modifier =
                 Modifier
-                    .offset(left.dp, top.dp)
-                    .size((box.w.toFloat() * frame.width / density).dp, (box.h.toFloat() * frame.height / density).dp)
-                    .border(2.dp, Color.White, shape)
+                    .offset(left.dp - (touchWidth - width) / 2, top.dp - (touchHeight - height) / 2)
+                    .size(touchWidth, touchHeight)
                     .studioItemDrag()
-                    .pointerInput(swatch.id, enabled) {
+                    .pointerInput(swatch.id, enabled, frame) {
                         if (!enabled) return@pointerInput
-                        detectTransformGestures { _, pan, zoom, _ ->
+                        swatchGestures { pan, zoom ->
                             onItems(
                                 current.map { item ->
                                     val now = item.box
                                     if (item.id != swatch.id || now == null) {
                                         item
                                     } else {
-                                        val w = now.w * zoom
-                                        val h = now.h * zoom
+                                        val w = (now.w * zoom).coerceIn(SMALLEST_BOX, 1.0)
+                                        val h = (now.h * zoom).coerceIn(SMALLEST_BOX, 1.0)
                                         val moved =
                                             MomentPlayBoxDto(
                                                 x = now.x + pan.x / frame.width + (now.w - w) / 2,
@@ -124,25 +139,69 @@ internal fun StudioSwatchBoxLayer(
                         }
                     }.pointerInput(swatch.id, enabled) {
                         if (!enabled) return@pointerInput
-                        detectTapGestures { onOpen(swatch.id) }
-                    }.semantics { contentDescription = "Swatch slider's part of the photo. Opens it. Drag to move it." },
-        ) {
-            swatch.colors?.firstOrNull()?.let { first ->
-                Box(Modifier.fillMaxSize().paintedWith(movingWordsColor(first)))
+                        studioSingleTap { onOpen(swatch.id) }
+                    }.semantics {
+                        contentDescription = "Swatch slider's part of the photo. Opens it. Drag to move it."
+                        if (enabled) {
+                            onClick {
+                                onOpen(swatch.id)
+                                true
+                            }
+                        }
+                    },
+        ) { SwatchBoxDrawing(swatch, width, height, shape) }
+    }
+}
+
+/** Measure a pinch against its starting span, so a slow pinch can still shrink a small box. */
+private suspend fun PointerInputScope.swatchGestures(change: (Offset, Float) -> Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false)
+        var startSpan = 0f
+        var movement = Offset.Zero
+        var started = false
+        do {
+            val event = awaitPointerEvent()
+            if (event.changes.any { it.isConsumed }) break
+            val pan = event.calculatePan()
+            movement += pan
+            val span = event.calculateCentroidSize()
+            if (span == 0f || startSpan == 0f) startSpan = span
+            val slop = viewConfiguration.touchSlop
+            started = started || movement.getDistance() > slop || abs(span - startSpan) > slop
+            if (started) {
+                val zoom = event.calculateZoom()
+                if (pan != Offset.Zero || zoom != 1f) change(pan, zoom)
+                event.changes.forEach { if (it.positionChanged()) it.consume() }
             }
-            Text(
-                text = "Swatch",
-                color = Color.White,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                modifier =
-                    Modifier
-                        .align(Alignment.TopStart)
-                        .padding(4.dp)
-                        .paintedWith(PantopusColors.studioBar)
-                        .padding(horizontal = 4.dp),
-            )
+        } while (event.changes.any { it.pressed })
+    }
+}
+
+/** The swatch's part of the photo as drawn: its border, its first paint faintly, and its name. */
+@Composable
+private fun SwatchBoxDrawing(
+    swatch: MomentPlayItemDto,
+    width: Dp,
+    height: Dp,
+    shape: androidx.compose.ui.graphics.Shape,
+) {
+    Box(modifier = Modifier.size(width, height).border(2.dp, Color.White, shape)) {
+        swatch.colors?.firstOrNull()?.let { first ->
+            Box(Modifier.fillMaxSize().paintedWith(movingWordsColor(first)))
         }
+        Text(
+            text = "Swatch",
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier =
+                Modifier
+                    .align(Alignment.TopStart)
+                    .padding(4.dp)
+                    .paintedWith(PantopusColors.studioBar)
+                    .padding(horizontal = 4.dp),
+        )
     }
 }
 
