@@ -99,7 +99,7 @@ extension CardTableContent {
         self.mailedOn = mailedOn
         note = MailPieceModel.firstText(piece.note) ?? ""
         fromName = from
-        toName = piece.byLink && piece.status != .claimed ? "Their name" : piece.toName
+        toName = piece.envelopeName
         sealed = false
         sealedUntil = nil
         sealedInDays = ""

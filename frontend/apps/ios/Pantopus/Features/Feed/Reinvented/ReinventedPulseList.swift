@@ -64,12 +64,21 @@ struct ReinventedPulseList: View {
                     withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo(target, anchor: .top) }
                     model.scrollTarget = nil
                 }
+                // A new area's first page (PHASE-6 B, H): back to the top, unless a pin's row is about to be shown.
+                .onChange(of: model.areasShown) { _, _ in
+                    guard model.scrollTarget == nil else { return }
+                    proxy.scrollTo(Self.top, anchor: .top)
+                }
         }
     }
+
+    /// The list's top, to scroll back to.
+    private static let top = "reinventedPulse.list.top"
 
     private var scroll: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.s3) {
+                Color.clear.frame(height: 0).id(Self.top)
                 if let strip, !strip.isEmpty, model.reach != "explore" {
                     ReinventedAliveStrip(strip: strip, onOpenMoment: onOpenMoment, onOpenRing: onOpenRing)
                 }

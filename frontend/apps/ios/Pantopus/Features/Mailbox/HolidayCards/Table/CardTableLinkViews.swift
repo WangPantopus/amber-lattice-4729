@@ -150,6 +150,8 @@ struct CardTableLinkPagePicture: View {
     var thankYou: CardThankYou?
 
     @State private var art: CardTableArt?
+    /// The gold wax seal on every link page's envelope, the cream one included (the web's `CardLinkScene`).
+    @State private var wax: UIImage?
 
     var body: some View {
         VStack(spacing: 20) {
@@ -164,7 +166,11 @@ struct CardTableLinkPagePicture: View {
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("sendCardLookLinkPage")
-        .task { art = await CardTableArt.load() }
+        .task {
+            // A thank-you card's page lies on the cream linen envelope (Wave 5).
+            art = await CardTableArt.load(letter: thankYou?.cream == true)
+            wax = CardTableArt.file("wax-gold")
+        }
     }
 
     private var table: some View {
@@ -179,7 +185,7 @@ struct CardTableLinkPagePicture: View {
                 Image(uiImage: art.pocket).resizable().frame(width: width, height: height)
                 Image(uiImage: art.flapShadow).resizable().frame(width: width, height: height)
                 Image(uiImage: art.flapOut).resizable().frame(width: width, height: width * 512 / 1200)
-                Image(uiImage: art.wax)
+                Image(uiImage: wax ?? art.wax)
                     .resizable()
                     .frame(width: width * 0.296, height: width * 0.296 * 546 / 540)
                     .offset(x: width * 0.352, y: height * 0.263)

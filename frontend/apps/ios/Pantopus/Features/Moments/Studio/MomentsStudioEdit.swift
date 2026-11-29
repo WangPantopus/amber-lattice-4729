@@ -195,9 +195,10 @@ struct MomentsStudioEdit: View {
                 width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing,
                 height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
             )
-            let frame = pictureSize.map { MomentMarks.fill($0, in: full) } ?? CGRect(origin: .zero, size: full)
+            // Whole as posted (phase 5 A), else today's fill: the stamps sit on the frame the picture is drawn in.
+            let frame = MomentsStudioEditWhole.frame(of: model.moment, picture: pictureSize, in: full)
             let aspect = frame.width / max(frame.height, 1)
-            let safe = MomentMarks.safeBox(aspect: aspect)
+            let safe = MomentsStudioEditWhole.safe(of: model.moment, aspect: aspect)
             let startScale = min(max(Double(full.width / max(frame.width, 1)), 0.25), 4)
             ZStack {
                 Color.black
@@ -211,6 +212,9 @@ struct MomentsStudioEdit: View {
                     MomentBeforeAfterView(picture: picture, item: pair, still: true)
                         .frame(width: full.width, height: full.height)
                         .accessibilityLabel("Your before and after, as posted")
+                } else if let picture, MomentsStudioEditWhole.shows(model.moment) {
+                    MomentsStudioEditPicture(moment: model.moment, image: picture, frame: frame, full: full)
+                        .accessibilityLabel(model.moment.kind == .video ? "Your video, as posted" : "Your photo, as posted")
                 } else if let picture {
                     Image(uiImage: picture)
                         .resizable()

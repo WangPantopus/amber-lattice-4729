@@ -136,8 +136,8 @@ function SignalMark({ moment }: { moment: StudioMoment }) {
   );
 }
 
-/** The five signals in today's reaction sheet; one per person, chosen again to take it back. */
-function SignalChoices({ moment, close }: { moment: StudioMoment; close(): void }) {
+/** The five signals in today's reaction sheet (and in the Moment window's column); one per person, chosen again to take it back. */
+export function SignalChoices({ moment, close }: { moment: StudioMoment; close(): void }) {
   const client = useQueryClient();
   const reread = useRereadSwitch();
   const account = useMe().data?.id;

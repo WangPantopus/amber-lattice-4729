@@ -14,15 +14,19 @@
 //  while `pulse_reinvented` is on: the screen that draws it is the new Pulse's.
 //
 
+import CoreLocation
 import SwiftUI
 
-/// The Moment playing in the window over the map, while the Pulse screen is wide enough for one.
+/// What the window over the map shows, while the Pulse screen is wide enough for one: a Moment playing, a post (words, a
+/// picture, a plan, a Heads-up) in today's post screen, or someone's kept Moment that has ended, as its row shows it.
 @MainActor
 @Observable
 final class ReinventedPostWindowModel {
-    /// 700 pt wide or more: an opened Moment plays in the window. Set by the window's host from the screen's width.
+    /// 700 pt wide or more: what is opened shows in the window. Set by the window's host from the screen's width.
     fileprivate(set) var wide = false
     private(set) var watching: MomentsWatchSession?
+    private(set) var post: String?
+    private(set) var kept: MomentDTO?
     /// Where the person moved the window from where it opens; back home when it closes.
     fileprivate(set) var moved: CGSize = .zero
     /// When something on the map was last tapped open (a pin, a row): a tap on the map that arrives with it is that
@@ -32,10 +36,46 @@ final class ReinventedPostWindowModel {
     /// Plays `session` in the window when the screen is wide; false on the phone's shape (the full-screen viewer).
     func open(_ session: MomentsWatchSession) -> Bool {
         guard wide else { return false }
-        openedAt = Date()
-        watching?.model.stop()
+        clear()
         watching = session
         return true
+    }
+
+    /// A post in today's post screen, in the window when the screen is wide; false on the phone's shape (the stack).
+    func open(post id: String) -> Bool {
+        guard wide else { return false }
+        clear()
+        post = id
+        return true
+    }
+
+    /// Someone's kept Moment that has ended (`ReinventedKeptItem`), in the window when the screen is wide.
+    func open(kept moment: MomentDTO) -> Bool {
+        guard wide else { return false }
+        clear()
+        kept = moment
+        return true
+    }
+
+    /// Something shows in the window.
+    var isOpen: Bool {
+        watching != nil || post != nil || kept != nil
+    }
+
+    /// What shows, as one key: the window animates in and out on it, and the map reads again when it goes.
+    var showing: String? {
+        if let watching { return "moment-\(watching.id)" }
+        if let post { return "post-\(post)" }
+        return kept.map { "kept-\($0.id)" }
+    }
+
+    /// What showed goes; the window stays where it was put.
+    private func clear() {
+        openedAt = Date()
+        watching?.model.stop()
+        watching = nil
+        post = nil
+        kept = nil
     }
 
     /// A pin was tapped (it may only light the pin): the same touch reaching the map does not close the window.
@@ -46,7 +86,7 @@ final class ReinventedPostWindowModel {
     /// A tap on the map: outside the window, it closes it. A pin's tap reaches the map too, and comes first or second,
     /// so this waits a moment and leaves the window open when a pin was tapped with it.
     func tappedMap() {
-        guard watching != nil else { return }
+        guard isOpen else { return }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(90))
             guard Date().timeIntervalSince(openedAt) > 0.4 else { return }
@@ -55,20 +95,22 @@ final class ReinventedPostWindowModel {
     }
 
     func close() {
-        guard let watching else { return }
-        watching.model.stop()
-        self.watching = nil
+        guard isOpen else { return }
+        let watched = watching != nil
+        clear()
         moved = .zero
-        Task { await MomentsTabDot.shared.reread() }
+        if watched { Task { await MomentsTabDot.shared.reread() } }
     }
 
-    /// The screen turned narrow with the window open: the full-screen viewer takes the same watching, where it was.
+    /// The screen turned narrow with the window open: the full-screen viewer takes the same watching, where it was; a
+    /// post or a kept Moment closes (a tap opens it again on the phone's shape).
     fileprivate func became(wide: Bool) {
         self.wide = wide
-        guard !wide, let watching else { return }
+        guard !wide, isOpen else { return }
+        let watching = watching
         self.watching = nil
-        moved = .zero
-        ReinventedViewerPresenter.shared.watching = watching
+        close()
+        if let watching { ReinventedViewerPresenter.shared.watching = watching }
     }
 }
 
@@ -77,7 +119,7 @@ struct ReinventedPostWindowDim: View {
     let model: ReinventedPostWindowModel
 
     var body: some View {
-        if model.watching != nil {
+        if model.isOpen {
             Color.black.opacity(0.1)
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
@@ -92,7 +134,7 @@ extension View {
     /// map's touches are exactly as before.
     @MainActor
     func reinventedPostWindowTaps(_ model: ReinventedPostWindowModel) -> some View {
-        gesture(TapGesture().onEnded { model.tappedMap() }, including: model.watching != nil ? .all : .subviews)
+        gesture(TapGesture().onEnded { model.tappedMap() }, including: model.isOpen ? .all : .subviews)
     }
 }
 
@@ -103,8 +145,13 @@ struct ReinventedPostWindowHost: View {
     let wide: Bool
     let size: CGSize
     let besides: CGRect?
-    /// The window closed: what was watched is seen now, so the map reads again.
-    let onClosed: () -> Void
+    /// Today's post screen's own ways out of the window (a profile, Edit), on the Pulse tab's stack; without it, a
+    /// profile goes by its link and Edit by the post's own screen.
+    let onRoute: ((PulseRoute) -> Void)?
+    let onOpenPost: (String) -> Void
+    /// The map behind: it reads again when the window closes (what was watched is seen now), and flies to a Moment's
+    /// pin when its place is tapped in the window.
+    let map: ReinventedMapModel
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @GestureState private var dragging: CGSize = .zero
@@ -126,60 +173,136 @@ struct ReinventedPostWindowHost: View {
     static let rail: CGFloat = 56
     /// The column of words, signals and replies (`ReinventedPostWindowColumn`).
     static let column: CGFloat = 360
+    /// A post with words only, a plan, a Heads-up, a kept card: a window this wide (PHASE-6 §8 O).
+    static let postWidth: CGFloat = 520
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.clear.allowsHitTesting(false)
-            if let session = model.watching {
+            if model.isOpen {
                 let frame = place(moved: model.moved + dragging)
-                window(session, size: frame.size)
-                    .offset(x: frame.minX, y: frame.minY)
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
+                Group {
+                    if let session = model.watching {
+                        window(session, size: frame.size)
+                    } else {
+                        pageWindow(size: frame.size)
+                    }
+                }
+                .offset(x: frame.minX, y: frame.minY)
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
             }
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
-        .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.86), value: model.watching?.id)
+        .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.86), value: model.showing)
         .readsMomentsDuoScreen($duo)
         .onChange(of: wide, initial: true) { _, wide in model.became(wide: wide) }
-        .onChange(of: model.watching?.id) { old, new in
-            if old != nil, new == nil { onClosed() }
+        .onChange(of: model.showing) { old, new in
+            if old != nil, new == nil { map.reread() }
         }
     }
 
     // MARK: - The window
 
     private func window(_ session: MomentsWatchSession, size frame: CGSize) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous)
         let laid = layout
         return VStack(spacing: Spacing.s0) {
             topBar(width: frame.width)
             if laid.beside {
                 HStack(spacing: Spacing.s0) {
                     viewer(session, card: laid.card)
-                    ReinventedPostWindowColumn(session: session)
+                    column(session)
                         .frame(width: Self.column, height: laid.card.height)
                 }
             } else {
                 // Upright, or on one screen of the open Duo: the column under the picture, in the same window.
                 viewer(session, card: laid.card)
                     .frame(width: frame.width)
-                ReinventedPostWindowColumn(session: session)
+                column(session)
                     .frame(width: frame.width, height: laid.column)
             }
         }
-        .frame(width: frame.width, height: frame.height)
-        .background(shape.fill(Color.black))
-        .clipShape(shape)
-        .shadow(color: .black.opacity(0.32), radius: 22, x: 0, y: 12)
-        .shadow(color: .black.opacity(0.16), radius: 4, x: 0, y: 2)
-        .overlay(alignment: .top) { barHandle(width: frame.width) }
+        .modifier(chrome(size: frame))
         .background { keys(session) }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("reinventedPulse.window")
+    }
+
+    /// A post in today's post screen (unedited), or a kept Moment's card, in a window 520 pt wide.
+    private func pageWindow(size frame: CGSize) -> some View {
+        VStack(spacing: Spacing.s0) {
+            topBar(width: frame.width)
+            Group {
+                if let post = model.post {
+                    PulsePostDetailView(
+                        postId: post,
+                        currentUserId: Self.viewerId,
+                        onBack: { model.close() },
+                        onOpenProfile: { id in leave { profile(id) } },
+                        onEdit: { id in leave { edit(id) } },
+                        onOpenBusiness: { key in leave { DeepLinkRouter.shared.handle(path: "/business/\(key)") } },
+                        onOpenPost: { id in _ = model.open(post: id) }
+                    )
+                    // Another post opened in the window is a screen of its own, read from its start.
+                    .id(post)
+                } else if let kept = model.kept {
+                    ReinventedKeptItem(moment: kept) { model.close() }
+                        .id(kept.id)
+                }
+            }
+            .frame(width: frame.width, height: frame.height - Self.bar)
+            .background(Theme.Color.appBg)
+        }
+        .modifier(chrome(size: frame))
+        .background { closeKey }
+    }
+
+    /// The window's shape, shadow, top bar handle and name.
+    private func chrome(size frame: CGSize) -> some ViewModifier {
+        ReinventedPostWindowChrome(size: frame, handle: barHandle(width: frame.width))
+    }
+
+    /// A way out of the window into the Pulse tab's stack: the window closes first, so coming back shows the map.
+    private func leave(_ then: @escaping () -> Void) {
+        model.close()
+        then()
+    }
+
+    private func profile(_ id: String) {
+        if let onRoute { onRoute(.publicProfile(userId: id)) } else { DeepLinkRouter.shared.handle(path: "/u/\(id)") }
+    }
+
+    private func edit(_ id: String) {
+        if let onRoute { onRoute(.editPost(postId: id)) } else { onOpenPost(id) }
+    }
+
+    /// The place under the name: today's viewer closes (its own way) and the map comes in on the spot: the Moment's pin
+    /// when it stands alone, else the ring's own place.
+    private func showPlace(_ ring: MomentRingDTO) {
+        if let id = ring.moments.first?.id, let pin = map.pin(ofMoment: id) {
+            map.light(pin)
+        } else {
+            map.fly(to: CLLocationCoordinate2D(latitude: ring.latitude, longitude: ring.longitude))
+        }
+    }
+
+    /// The signed-in person, for today's post screen (its own actions read it).
+    private static var viewerId: String? {
+        if case let .signedIn(user) = AuthManager.shared.state { return user.id }
+        return nil
+    }
+
+    /// The column, or on your own Moment "Seen by" in its place while it is open: in its card form the viewer leaves Seen
+    /// by to whoever shows it (as the Moments tab shows it beside its card, board O6).
+    @ViewBuilder
+    private func column(_ session: MomentsWatchSession) -> some View {
+        if session.showsSeenBy, session.model.isMine {
+            MomentsSeenBySheet(model: session.model, topPadding: Spacing.s4) { session.showsSeenBy = false }
+                .background(Theme.Color.appSurface)
+        } else {
+            ReinventedPostWindowColumn(session: session)
+        }
     }
 
     private func viewer(_ session: MomentsWatchSession, card: CGSize) -> some View {
-        ReinventedPostWindowViewer(session: session, scheme: colorScheme) { model.close() }
+        ReinventedPostWindowViewer(session: session, scheme: colorScheme, onShowPlace: showPlace) { model.close() }
             .equatable()
             .frame(width: card.width, height: card.height)
     }
@@ -212,6 +335,15 @@ struct ReinventedPostWindowHost: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityAction(named: "Close") { model.close() }
             .accessibilityIdentifier("reinventedPulse.window.bar")
+    }
+
+    /// Escape closes a post's window.
+    private var closeKey: some View {
+        Button("Close") { model.close() }
+            .keyboardShortcut(.escape, modifiers: [])
+            .opacity(0)
+            .frame(width: 1, height: 1)
+            .accessibilityHidden(true)
     }
 
     /// Escape closes; ← and → go to the Moment before and after (an iPad with a keyboard).
@@ -279,6 +411,13 @@ struct ReinventedPostWindowHost: View {
         )
     }
 
+    /// A post's or a kept card's window: 520 pt wide (less on a narrow room), as tall as a Moment's.
+    private var pageSize: CGSize {
+        let room = halves.window
+        let height = max(min(room.height - 2 * Self.margin, Self.tallest), 320)
+        return CGSize(width: min(Self.postWidth, room.width - 2 * Self.gap), height: height)
+    }
+
     /// The open Duo's fold in this view's own points (the screen's, less the safe area's corner), nil on other screens.
     private var fold: CGRect? {
         guard duo.pose.isOpen, let fold = duo.fold else { return nil }
@@ -318,7 +457,7 @@ struct ReinventedPostWindowHost: View {
     /// under the tab bar or off an edge);
     /// on the open Duo a window dropped across the fold settles on the nearer screen.
     private func place(moved: CGSize) -> CGRect {
-        let window = layout.size
+        let window = model.watching == nil ? pageSize : layout.size
         let start = home(window).origin
         var x = start.x + moved.width
         var y = start.y + moved.height
@@ -333,32 +472,6 @@ struct ReinventedPostWindowHost: View {
             }
         }
         return frame
-    }
-}
-
-/// Today's viewer in its card form, inside the window. Equatable by the watching it plays, so moving the window never
-/// builds the viewer again (PHASE-6 D: nothing rebuilds under a moving finger).
-private struct ReinventedPostWindowViewer: View, Equatable {
-    let session: MomentsWatchSession
-    let scheme: ColorScheme
-    let onClose: @MainActor () -> Void
-
-    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.session === rhs.session && lhs.scheme == rhs.scheme
-    }
-
-    var body: some View {
-        MomentsViewer(
-            session: session,
-            systemScheme: scheme,
-            stopsOnDisappear: true,
-            presentation: .card,
-            onHideAuthor: { _ in },
-            onShowAuthor: { _ in },
-            onClose: onClose
-        )
-        // Another Moment opened in the window is a viewer of its own, started from its beginning.
-        .id(session.id)
     }
 }
 

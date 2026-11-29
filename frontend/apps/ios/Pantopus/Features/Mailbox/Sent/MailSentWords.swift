@@ -232,7 +232,7 @@ extension MailPieceModel {
             trust: .neighbor,
             from: MailPieceModel.firstText(piece.envelope.from) ?? "You",
             fromLine: nil,
-            to: piece.byLink && piece.status != .claimed ? "Their name" : piece.toName,
+            to: piece.envelopeName,
             toLine: nil,
             note: nil,
             postmarkTown: nil,
@@ -253,5 +253,15 @@ extension MailPieceModel {
             isPostmarked: posted != nil,
             cardIsWithThem: !piece.isLetter && !piece.sealed && (piece.status == .delivered || piece.status == .claimed)
         )
+    }
+}
+
+extension MailSentPiece {
+    /// The name on its envelope: by link, the name its sender wrote on it (cards-next 3.2) until someone opens it, else
+    /// "Their name" as before; the server says "them" for a link with no name.
+    var envelopeName: String {
+        guard byLink, status != .claimed else { return toName }
+        let written = toName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return written.isEmpty || written == "them" ? "Their name" : written
     }
 }

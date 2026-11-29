@@ -24,6 +24,8 @@ struct ReinventedPulseView: View {
     }
 
     let onOpenPost: (String) -> Void
+    /// A post's window (PHASE-6 §8 O) opens a profile or Edit on the Pulse tab's stack (`ReinventedPostWindow`).
+    var onRoute: ((PulseRoute) -> Void)?
 
     @State private var model = ReinventedPulseModel()
     @State private var map = ReinventedMapModel()
@@ -44,6 +46,8 @@ struct ReinventedPulseView: View {
     @State private var folded = false
     /// 700 pt wide or more (PHASE-6 §8 O): a Moment opened here plays in its own window over the map.
     @State private var postWindow = ReinventedPostWindowModel()
+    /// Side by side now: Filters is a card at the right instead of a sheet (PHASE-6 §8 N).
+    @State private var wide = false
 
     var body: some View {
         // Read in layout, so the first pass already picks over the map or beside it.
@@ -64,8 +68,11 @@ struct ReinventedPulseView: View {
                     wide: sideBySide,
                     size: geo.size,
                     // Where the list window rests (PHASE-6 §8 M); nil while it is put away.
-                    besides: folded ? nil : ReinventedPulseWindowPlace.shared.frame
-                ) { map.reread() }
+                    besides: folded ? nil : ReinventedPulseWindowPlace.shared.frame,
+                    onRoute: onRoute,
+                    onOpenPost: onOpenPost,
+                    map: map
+                )
             }
             // The list follows what the map shows (PHASE-6 B): when the map rests, the sheet moves, or Atlas closes.
             .onChange(of: map.rests) { _, _ in follow(in: geo, sideBySide: sideBySide) }
@@ -75,6 +82,7 @@ struct ReinventedPulseView: View {
             .onChange(of: folded) { _, _ in follow(in: geo, sideBySide: sideBySide) }
             // The list window let go in a new place (PHASE-6 §8 M): asked again for the part it leaves open.
             .onChange(of: ReinventedPulseWindowPlace.shared.frame) { _, _ in follow(in: geo, sideBySide: sideBySide) }
+            .onChange(of: sideBySide, initial: true) { _, now in wide = now }
         }
         // The tab keeps its pages to a reading column: where the map fits beside the list, Pulse takes the width.
         .readableColumnWidens(from: ReinventedPulseColumns.widensFrom)
@@ -89,7 +97,8 @@ struct ReinventedPulseView: View {
         .task { await strip.read() }
         .onChange(of: filterStore.filters) { _, _ in applyFilters() }
         .onChange(of: map.time) { _, _ in applyFilters() }
-        .sheet(isPresented: $showsFilters) {
+        // On a phone (or a narrow window) Filters is a sheet; side by side, a card at the right (`filtersCard`).
+        .sheet(isPresented: Binding(get: { showsFilters && !wide }, set: { showsFilters = $0 })) {
             ReinventedPulseFiltersSheet(map: map) { showsFilters = false }
         }
         .sheet(item: $keptItem) { moment in
@@ -221,7 +230,7 @@ struct ReinventedPulseView: View {
         if PinboardPrompt.shared.opens(moment) { return }
         // Ended for everyone, it is here only because it was kept (LEAD-9 13:3x): the viewer would say "ended".
         if let end = moment.expiresAtDate, end <= Date() {
-            keptItem = moment
+            if !postWindow.open(kept: moment) { keptItem = moment }
             return
         }
         let ring = MomentRingDTO(moment: moment, mine: model.isMine(moment))
@@ -248,8 +257,7 @@ struct ReinventedPulseView: View {
     /// list follows the map (PHASE-6 B), a first tap lights the pin and scrolls the list to its row (raising the sheet
     /// from its peek); a tap on the lit pin opens it.
     private func open(_ item: ReinventedMapModel.Item) {
-        // A pin's tap reaches the map under it too: it never closes the post's window (PHASE-6 §8 O).
-        postWindow.noteTap()
+        postWindow.noteTap() // the same tap reaches the map: it never closes the post's window (PHASE-6 §8 O)
         if model.box != nil, map.focused != item.id, let row = rowId(of: item) {
             map.focused = item.id
             model.scrollTarget = row
@@ -260,7 +268,7 @@ struct ReinventedPulseView: View {
         case let .ring(ring):
             watch(ring)
         case let .mark(mark):
-            onOpenPost(mark.post.id)
+            if !postWindow.open(post: mark.post.id) { onOpenPost(mark.post.id) }
         case let .kept(kept):
             if inAtlas { atlasItem = kept.moment } else { open(kept.moment) }
         case let .ticket(ticket):
@@ -308,7 +316,8 @@ extension ReinventedPulseView {
             content: panelContent,
             add: addButton,
             rail: rail
-        )
+        ) { if filtering { showsFilters = true } }
+            .pulseFiltersCard($showsFilters, map: map, top: topHeight + 4, height: geo.size.height, enabled: filtering)
     }
 
     /// "No place" (PHASE-6 A3, CONTRACT 11b): posts and Moments without a location follow the placed ones. Off at first.
@@ -453,6 +462,7 @@ extension ReinventedPulseView {
     /// A post opened from the list: following the map, its pin is flown to as well.
     private func openPost(_ id: String) {
         if model.box != nil { map.light(map.pin(ofPost: id)) }
+        if postWindow.open(post: id) { return } // 700 pt wide or more: its own window over the map (PHASE-6 §8 O)
         onOpenPost(id)
     }
 
@@ -466,7 +476,8 @@ extension ReinventedPulseView {
                 strip: strip.strip,
                 onOpenPost: openPost,
                 onOpenMoment: open,
-                onOpenRing: { ring in open(.ring(ring)) },
+                // A strip card plays at once (§8 O); the pin's first-tap path would scroll the list away instead.
+                onOpenRing: { ring in watch(ring) },
                 onRefreshStrip: { await strip.read() },
                 onOpenRun: playRun,
                 onClearFilters: clearFilters

@@ -95,6 +95,10 @@ final class ReinventedPulseModel {
     private(set) var counting = false
     /// A pin tapped: the row the list scrolls to.
     var scrollTarget: String?
+    /// Counts the first pages of new areas shown (PHASE-6 B, H): the list goes back to its top on each, so a list scrolled
+    /// down in the old area never shows an empty stretch past the new one's end.
+    private(set) var areasShown = 0
+    @ObservationIgnored private var shownArea: String?
     let cards: ProfilePostCardsModel
 
     @ObservationIgnored private var items: [ReinventedListItemDTO] = []
@@ -375,6 +379,10 @@ final class ReinventedPulseModel {
     private func show(_ page: ReinventedListResponse, appending: Bool, revision: Int) {
         items = appending ? items + page.items : page.items
         stale = false
+        if !appending, Self.area(box) != shownArea {
+            shownArea = Self.area(box)
+            areasShown += 1
+        }
         if !appending {
             bands = page.bands
             if let chips = page.chips { self.chips = chips.isEmpty ? ["all"] : chips }
