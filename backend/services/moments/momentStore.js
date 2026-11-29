@@ -842,13 +842,19 @@ async function repliedMoments(rows) {
   if (!rooms.length) return new Set();
   const ids = rows.map((row) => row.id);
   const found = new Set();
-  for (const batch of chunks([...new Set(rooms)])) {
-    const { data, error } = await supabaseAdmin.from('ChatMessage').select('user_id, moment_id:metadata->moment->>id')
+  // Five reads at a time: one after another, a person in many chats waited for up to fifty reads in a row.
+  const batches = chunks([...new Set(rooms)]);
+  for (let at = 0; at < batches.length; at += 5) {
+    // eslint-disable-next-line no-await-in-loop
+    const reads = await Promise.all(batches.slice(at, at + 5).map((batch) => supabaseAdmin.from('ChatMessage')
+      .select('user_id, moment_id:metadata->moment->>id')
       .in('room_id', batch).gte('created_at', since).eq('deleted', false)
-      .in('metadata->moment->>id', ids).limit(1000);
-    if (error) throw new Error(`Failed to load replies: ${error.message}`);
-    for (const message of data || []) {
-      if (String(message.user_id) !== authors.get(message.moment_id)) found.add(message.moment_id);
+      .in('metadata->moment->>id', ids).limit(1000)));
+    for (const { data, error } of reads) {
+      if (error) throw new Error(`Failed to load replies: ${error.message}`);
+      for (const message of data || []) {
+        if (String(message.user_id) !== authors.get(message.moment_id)) found.add(message.moment_id);
+      }
     }
   }
   return found;
@@ -1273,15 +1279,18 @@ async function ownMoment(id, viewerId) {
  */
 async function viewersOf(row, writerId = row.user_id, { signals = false } = {}) {
   // `writerId`: the account that wrote it, when that isn't the account it is stored under (a made-up-name Moment).
-  const [views, likes, blocked] = await Promise.all([
+  const [views, blocked] = await Promise.all([
     supabaseAdmin.from('PostView').select('user_id, created_at').eq('post_id', row.id)
       .order('created_at', { ascending: false }).limit(1000),
-    supabaseAdmin.from('PostLike').select('user_id, reaction').eq('post_id', row.id),
     require('../blockService').blockedUserIds(writerId),
   ]);
-  if (views.error || likes.error) throw new Error(`Failed to load viewers: ${(views.error || likes.error).message}`);
+  if (views.error) throw new Error(`Failed to load viewers: ${views.error.message}`);
   const rows = (views.data || []).filter((v) => v.user_id !== writerId && !blocked.has(v.user_id));
   const viewerIds = rows.map((v) => v.user_id);
+  // The reactions of the viewers listed, asked by their ids: read whole with no limit, the database gave back at most
+  // 1,000 of a Moment's reactions in no order, and a listed viewer's reaction could be among those left out.
+  const likes = { data: await readInBatches(viewerIds, (batch) => supabaseAdmin.from('PostLike').select('user_id, reaction')
+    .eq('post_id', row.id).in('user_id', batch), 'reactions') };
   const replied = new Set();
   for (let at = 0; at < viewerIds.length; at += 100) {
     const { data, error } = await supabaseAdmin.from('ChatMessage').select('user_id')
