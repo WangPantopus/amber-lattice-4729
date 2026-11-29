@@ -2462,7 +2462,6 @@
   padding: 0 12px 0 10px;
   font-size: 13px;
 }
-.rp-mcol-seen,
 .rp-mcol-note {
   display: flex;
   align-items: center;
@@ -2515,6 +2514,11 @@
 .rp-mcol :focus-visible {
   outline: 3px solid #7dd3fc;
   outline-offset: 2px;
+}
+/* Where the column is shown, its reply and its signals are the window's only ones: the viewer's own reply field and react
+   button under the picture step aside (its sound and "Seen by" stay). Round 20: two of each. */
+.rp-postwin:is([data-column='side'], [data-column='under']) .mo-watch-bottom > form {
+  display: none;
 }
 /* A board or a kept card in the post's frame: its own box drawn plain inside the window. */
 .rp-postwin-body > .pb-box,

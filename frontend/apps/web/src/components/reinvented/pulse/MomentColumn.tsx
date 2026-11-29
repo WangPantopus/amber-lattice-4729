@@ -6,10 +6,10 @@
 // It reads the Moment from today's viewer's own query (the same key, never a second request) and writes with the same calls
 // the viewer and its slots already make. A Moment can't be reposted (CONTRACT 8f: only Pulse posts travel), so it has none.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BadgeCheck, Ellipsis, Eye, MapPin, Send, Share } from 'lucide-react';
+import { BadgeCheck, Ellipsis, MapPin, Send, Share } from 'lucide-react';
 import { moments } from '@pantopus/api';
 import type { Moment, Point } from '@pantopus/api/endpoints/moments';
 import { queryKeys } from '@/lib/query-keys';
@@ -43,6 +43,25 @@ export default function MomentColumn({
   });
   const [now, setNow] = useState(Date.now);
   const [inside, setInside] = useState(false);
+  const [over, setOver] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  // The control that had the focus (by its place among the column's controls), so it keeps it when it is drawn again: a
+  // signal's button is disabled while its answer comes, and the next Moment draws the column anew (round 20 c3, c4).
+  const focused = useRef<{ at: number; index: number } | null>(null);
+  const controls = () => [...(box.current?.querySelectorAll<HTMLElement>('button, input, textarea, a[href]') ?? [])];
+  const refocus = () => {
+    const f = focused.current;
+    const now = document.activeElement;
+    // Gone too long, or the focus went somewhere on purpose: the column lets go (and the run may move on).
+    if (!f || Date.now() - f.at > 4000 || (now && now !== document.body)) {
+      if (!box.current?.contains(now)) setInside(false);
+      if (f && Date.now() - f.at > 4000) focused.current = null;
+      return;
+    }
+    const el = controls()[f.index];
+    if (el && !(el as HTMLButtonElement).disabled) el.focus({ preventScroll: true });
+    else setTimeout(refocus, 100);
+  };
   const [reply, setReply] = useState('');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
@@ -51,8 +70,8 @@ export default function MomentColumn({
     const tick = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(tick);
   }, []);
-  // The viewer holds still while the reader is in the column or has words in its reply box.
-  const holding = inside || !!reply.trim();
+  // The viewer holds still while the pointer or the focus is in the column, or words are in its reply box.
+  const holding = inside || over || !!reply.trim();
   useEffect(() => {
     holdForReplies(id, holding);
     return () => holdForReplies(id, false);
@@ -62,6 +81,10 @@ export default function MomentColumn({
     setNote('');
     setRoom('');
   }, [id]);
+  const shownId = read.data?.moment?.id;
+  useLayoutEffect(() => {
+    if (shownId) refocus();
+  }, [shownId]); // eslint-disable-line react-hooks/exhaustive-deps -- once per Moment drawn
 
   const m = read.isError ? undefined : read.data?.moment;
   if (!m || m.state === 'ended' || Date.parse(m.expires_at) <= now) return null;
@@ -115,12 +138,27 @@ export default function MomentColumn({
 
   return (
     <div
+      ref={box}
       className="rp-mcol"
       aria-label={`About ${own ? 'your Moment' : `${m.author.name}’s Moment`}`}
       role="group"
-      onFocus={() => setInside(true)}
+      onPointerEnter={() => setOver(true)}
+      onPointerLeave={() => setOver(false)}
+      onFocus={(e) => {
+        setInside(true);
+        const index = controls().indexOf(e.target as HTMLElement);
+        if (index >= 0) focused.current = { at: Date.now(), index };
+      }}
       onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setInside(false);
+        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+        // To nowhere (a button disabled under the focus while its answer comes): it comes back once the button is there again.
+        if (!e.relatedTarget && focused.current) {
+          focused.current.at = Date.now();
+          setTimeout(refocus, 0);
+          return;
+        }
+        setInside(false);
+        focused.current = null;
       }}
     >
       <header className="rp-mcol-by">
@@ -155,12 +193,6 @@ export default function MomentColumn({
         <div className="rp-mcol-signals">
           <SignalChoices moment={m as StudioMoment} close={() => undefined} />
         </div>
-      )}
-      {own && (
-        <p className="rp-mcol-seen">
-          <Eye size={16} aria-hidden />
-          {m.viewer_count ? `Seen by ${m.viewer_count}` : 'No views yet'}
-        </p>
       )}
       {note && (
         <p role="status" className="rp-mcol-note">

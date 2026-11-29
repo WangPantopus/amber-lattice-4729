@@ -18,6 +18,8 @@ const MARGIN = 12;
 const BAR = 28;
 const MAX_H = 860;
 const COLUMN = 360;
+/** A post's window narrows to the room beside the list window, down to this. */
+const POST_MIN_W = 440;
 /** Clear of the rail and the map's zoom buttons when nothing can be measured. */
 const RIGHT_CLEAR = 64;
 /** A fling down on the top bar: this fast at the end (px per ms), this far, and this quick in all. */
@@ -52,10 +54,12 @@ export default function PostWindow({
 }) {
   const box = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const openedBy = useRef<{ row: string | null; pin: string | null; label: string | null } | null>(null);
   const at = useRef<{ x: number; y: number } | null>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
-  const top = topInset + MARGIN;
+  // 12 px under the top line, as the list window (topInset runs 8 px below the line; round 20: the window sat 20 and 32 under).
+  const top = topInset + 4;
   const hasColumn = kind === 'moment' && !!column;
 
   const boardOf = () => box.current?.closest<HTMLElement>('.rp-board') ?? null;
@@ -113,12 +117,27 @@ export default function PostWindow({
       board = boardOf();
     if (!el || !board) return undefined;
     opener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+    // What opened it, by its row, pin or name too: the element itself may be drawn again while the window is open.
+    const o = opener.current;
+    openedBy.current = o
+      ? {
+          row: o.closest('[data-row]')?.getAttribute('data-row') ?? null,
+          pin: (o.closest<HTMLElement>('[data-pin]') ?? o.querySelector<HTMLElement>('[data-pin]'))?.dataset.pin ?? null,
+          // A strip card's name changes once its Moments are seen ("…, 2 new"): its first part finds it again.
+          label: o.getAttribute('aria-label')?.split(',')[0] || null,
+        }
+      : null;
     const size = () => {
       const W = board.clientWidth,
         H = board.clientHeight,
         room = H - top - MARGIN;
       if (kind === 'post') {
-        el.style.width = `${Math.min(520, W - 2 * MARGIN)}px`;
+        // 520 px, or the room beside the list window down to 440 px, so it need not lie over it (round 20 p1: 56 px over at
+        // 1,024); with less room than that it keeps 440 and stands where it overlaps least.
+        const list = listSpan(board),
+          clear = rightClear(board);
+        const beside = list ? Math.max(W - clear - list.right - GAP, list.left - GAP - MARGIN) : W - 2 * MARGIN;
+        el.style.width = `${Math.round(Math.min(520, W - 2 * MARGIN, Math.max(POST_MIN_W, beside)))}px`;
         el.style.maxHeight = `${Math.max(240, Math.min(room, H - 4 * MARGIN))}px`;
         return;
       }
@@ -149,7 +168,7 @@ export default function PostWindow({
       else if (left >= MARGIN) x = left;
       else x = W - clear - list.right >= list.left ? right : left;
     }
-    draw(inside(x, kind === 'moment' ? top : top + MARGIN));
+    draw(inside(x, top));
     // Today's viewer takes its arrow keys inside its dock: the focus goes there (a post's: its own body).
     el.querySelector<HTMLElement>('.mo-viewer-dock, .rp-postwin-body')?.focus({ preventScroll: true });
     dim(board, 1);
@@ -164,30 +183,61 @@ export default function PostWindow({
     return () => {
       watch.disconnect();
       dim(board, -1);
-      const back = opener.current;
-      // After the click that closed it has run its course (a click on the map would take the focus otherwise).
-      if (back) setTimeout(() => back.isConnected && back.focus({ preventScroll: true }), 0);
+      // The focus back on what opened it, after the click that closed it has run its course, and once more a moment later if
+      // the map or the page took it meanwhile (round 20 d2, p3: it went to "Map" or to the page).
+      const back = () => {
+        const by = openedBy.current;
+        const at =
+          (opener.current?.isConnected ? opener.current : null) ??
+          (by?.row ? board.querySelector<HTMLElement>(`[data-row="${CSS.escape(by.row)}"]`)?.querySelector<HTMLElement>('button, [href], [tabindex]') : null) ??
+          (by?.pin ? (board.querySelector<HTMLElement>(`[data-pin="${CSS.escape(by.pin)}"]`)?.closest<HTMLElement>('[tabindex]') ?? null) : null) ??
+          (by?.label ? board.querySelector<HTMLElement>(`button[aria-label^="${CSS.escape(by.label)}"]`) : null);
+        at?.focus({ preventScroll: true });
+        return at;
+      };
+      if (opener.current || openedBy.current) {
+        setTimeout(() => {
+          const at = back();
+          setTimeout(() => {
+            const now = document.activeElement;
+            if (at && now !== at && (!now || now === document.body || now.closest('.rp-map-layer'))) back();
+          }, 150);
+        }, 0);
+      }
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- a window keeps its kind while open
 
   // Escape closes it wherever the focus is, once anything inside has had the key (the viewer closing a sheet of its own, a
   // menu): those mark it handled. In a field with words in it, Escape first leaves the field, keeping the words.
   useEffect(() => {
+    // Before anything else has the key: in a field of this window with words in it, Escape only leaves the field and the
+    // words stay (nothing inside sees that Escape, so no field clears itself; round 20 p3: the first Escape closed the window
+    // and dropped the words).
+    const onField = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.altKey || e.ctrlKey || e.metaKey) return;
+      const t = e.target;
+      const el = box.current;
+      if (!el || !(t instanceof HTMLElement) || !el.contains(t)) return;
+      const words = t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement ? t.value.trim() : t.isContentEditable ? (t.textContent || '').trim() : '';
+      if (!words) return;
+      e.stopPropagation();
+      e.preventDefault();
+      t.blur();
+      el.querySelector<HTMLElement>('.mo-viewer-dock, .rp-postwin-body')?.focus({ preventScroll: true });
+    };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.altKey || e.ctrlKey || e.metaKey) return;
       setTimeout(() => {
         if (e.defaultPrevented || !box.current?.isConnected) return;
-        const t = e.target;
-        if ((t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) && t.value.trim() && box.current.contains(t)) {
-          t.blur();
-          box.current.querySelector<HTMLElement>('.mo-viewer-dock, .rp-postwin-body')?.focus({ preventScroll: true });
-          return;
-        }
         closeRef.current();
       }, 0);
     };
+    window.addEventListener('keydown', onField, true);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onField, true);
+      window.removeEventListener('keydown', onKey);
+    };
   }, []);
 
   // A click on the map outside it closes it (a drag of the map does not).

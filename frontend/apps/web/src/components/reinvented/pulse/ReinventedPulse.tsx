@@ -745,11 +745,25 @@ export default function ReinventedPulse() {
         setBoardOpen(board.start_id);
         return;
       }
+      // A kept Moment that has ended opens as its kept card, as its pin does, never the viewer (round 20 k2: the run stepped
+      // past it to other people's live Moments).
+      if (item?.type === 'moment' && item.kept && !(item.moment.state === 'live' && Date.parse(item.moment.expires_at) > Date.now())) {
+        setKeptCard(item.moment);
+        return;
+      }
       const steps = item?.type === 'moment' ? deckOf(item.moment)?.steps : undefined;
       const start = steps?.length ? steps[0] : id;
       setViewing({ id: start, ids: momentIds.includes(start) ? momentIds : [start] });
     },
     [momentIds, shown],
+  );
+  /** The list's kept Moment of this id, if the list holds one (its card stands for it once it has ended). */
+  const keptInList = useCallback(
+    (id: string): ListMoment | null => {
+      const it = shown.find((x) => x.type === 'moment' && x.id === id && x.kept);
+      return it?.type === 'moment' ? it.moment : null;
+    },
+    [shown],
   );
   // A Moment's link (`/app/moments/<id>`, a notice, a share) arrives here as `?moment=<id>` and opens in the viewer.
   const openLinked = useCallback((id: string) => setViewing({ id, ids: [id] }), []);
@@ -1710,7 +1724,6 @@ export default function ReinventedPulse() {
             onClose={closeViewer}
             column={
               <MomentColumn
-                key={viewing.id}
                 id={viewing.id}
                 account={account}
                 onPlace={flyTo}
@@ -1718,7 +1731,19 @@ export default function ReinventedPulse() {
               />
             }
           >
-          {floating && <SkipEnded account={account} viewing={viewing} onTo={setViewing} onNone={endedRun} />}
+          {floating && (
+            <SkipEnded
+              account={account}
+              viewing={viewing}
+              onTo={setViewing}
+              onNone={endedRun}
+              keptOf={keptInList}
+              onKept={(m) => {
+                setViewing(null);
+                setKeptCard(m);
+              }}
+            />
+          )}
           <MomentViewer
             key={viewing.id}
             id={viewing.id}
@@ -1818,11 +1843,16 @@ function SkipEnded({
   viewing,
   onTo,
   onNone,
+  keptOf,
+  onKept,
 }: {
   account: string;
   viewing: { id: string; ids: string[] };
   onTo(v: { id: string; ids: string[] }): void;
   onNone(): void;
+  /** A kept Moment the list holds: once ended it opens as its kept card instead of being stepped over (round 20 k2). */
+  keptOf(id: string): ListMoment | null;
+  onKept(m: ListMoment): void;
 }) {
   const read = useQuery({
     queryKey: ['moments', 'watch', account, viewing.id],
@@ -1833,11 +1863,13 @@ function SkipEnded({
   const status = (read.error as { statusCode?: number } | null)?.statusCode;
   const m = read.isError ? undefined : read.data?.moment;
   const gone = status === 410 || status === 404 || (!!m && (m.state === 'ended' || Date.parse(m.expires_at) <= Date.now()));
-  const latest = useRef({ viewing, onTo, onNone });
-  latest.current = { viewing, onTo, onNone };
+  const latest = useRef({ viewing, onTo, onNone, keptOf, onKept });
+  latest.current = { viewing, onTo, onNone, keptOf, onKept };
   useEffect(() => {
     if (!gone) return;
-    const { viewing: v, onTo: to, onNone: none } = latest.current;
+    const { viewing: v, onTo: to, onNone: none, keptOf: kept, onKept: toKept } = latest.current;
+    const k = kept(v.id);
+    if (k) return toKept(k);
     const i = v.ids.indexOf(v.id);
     const ids = v.ids.filter((x) => x !== v.id);
     const next = i >= 0 ? (v.ids[i + 1] ?? v.ids[i - 1]) : undefined;
