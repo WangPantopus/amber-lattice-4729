@@ -70,7 +70,8 @@ fun MomentPlacedStage(
     on: Boolean,
     content: @Composable () -> Unit,
 ) {
-    val placed = moment.videoPlacement()?.takeIf { on }
+    // Off (the switch) nothing is read: today's stage, as it was.
+    val placed = if (on) moment.videoPlacement() else null
     val videoWidth = moment.width ?: 0
     val videoHeight = moment.height ?: 0
     if (placed == null || videoWidth <= 0 || videoHeight <= 0) {
