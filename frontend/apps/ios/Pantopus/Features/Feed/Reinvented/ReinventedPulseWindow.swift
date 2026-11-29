@@ -34,6 +34,12 @@ struct ReinventedPulseWindowArea: Equatable {
     static let footer: CGFloat = 24
     /// About one row of the list.
     static let row: CGFloat = 64
+    /// The screen's edges where a swipe in starts (PHASE-6 §8 N).
+    static let edge: CGFloat = 24
+    /// The tab a window put away leaves at its edge.
+    static let tab: CGFloat = 64
+    /// Filters as a card at the right.
+    static let filtersWidth: CGFloat = 360
     /// The rail of round buttons at the right (44 to the finger, 12 from the edge): the window settles beside it.
     static let rail: CGFloat = 56
 
@@ -208,5 +214,89 @@ final class ReinventedPulseWindowPlace {
         var viewer = "device"
         if case let .signedIn(user) = AuthManager.shared.state { viewer = user.id }
         return "pantopus.pulse.window.\(wide ? "wide" : "tall").\(viewer)"
+    }
+}
+
+/// Filters side by side (PHASE-6 §8 N): a card 360 pt wide at the right, under the top line, with its own scroll (today's
+/// Filters sheet of this build inside it). A swipe on its handle toward the right edge, a tap outside it, Escape or Done
+/// put it away (Done keeps the choice, as the sheet's).
+struct ReinventedPulseFiltersCard: View {
+    let map: ReinventedMapModel
+    /// Where the card's top goes (12 pt under the top line), and the Pulse view's height.
+    let top: CGFloat
+    let height: CGFloat
+    let onClose: () -> Void
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+        ZStack(alignment: .topTrailing) {
+            // A tap outside the card puts it away.
+            Color.black.opacity(0.001)
+                .contentShape(Rectangle())
+                .onTapGesture(perform: onClose)
+                .accessibilityHidden(true)
+            VStack(spacing: Spacing.s0) {
+                handle
+                ReinventedPulseFiltersSheet(map: map, inCard: true, onDone: onClose)
+            }
+            .frame(
+                width: ReinventedPulseWindowArea.filtersWidth,
+                height: max(min(height - top - ReinventedPulseWindowArea.margin, 640), 320)
+            )
+            .background(shape.fill(.regularMaterial))
+            .clipShape(shape)
+            .shadow(color: .black.opacity(0.16), radius: 12, y: 3)
+            .padding(.top, top)
+            .padding(.trailing, ReinventedPulseWindowArea.margin)
+            .pulseShortcut("Close Filters", .cancelAction, action: onClose)
+        }
+        .transition(.move(edge: .trailing).combined(with: .opacity))
+        .accessibilityIdentifier("reinventedPulse.filtersCard")
+    }
+
+    /// The card's handle: a swipe on it toward the right edge (or down) puts the card away.
+    private var handle: some View {
+        Capsule()
+            .fill(Theme.Color.appBorder)
+            .frame(width: 36, height: 5)
+            .frame(maxWidth: .infinity)
+            .frame(height: 24)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 6)
+                    .onEnded { value in
+                        if value.translation.width > 40 || value.translation.height > 60 { onClose() }
+                    }
+            )
+            .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// Side by side: Filters as a card at the right over this view while `shown` (PHASE-6 §8 N), and ⌘F to bring it in
+    /// and out (only where Filters apply, `enabled`).
+    func pulseFiltersCard(
+        _ shown: Binding<Bool>, map: ReinventedMapModel, top: CGFloat, height: CGFloat, enabled: Bool
+    ) -> some View {
+        overlay(alignment: .topTrailing) {
+            if shown.wrappedValue {
+                ReinventedPulseFiltersCard(map: map, top: top, height: height) { shown.wrappedValue = false }
+            }
+        }
+        .animation(.snappy(duration: 0.25), value: shown.wrappedValue)
+        .pulseShortcut("Show or close Filters", KeyboardShortcut("f")) {
+            if enabled || shown.wrappedValue { shown.wrappedValue.toggle() }
+        }
+    }
+
+    /// A key on an iPad's keyboard (or Escape) that does `action`: an unseen button, so it does not show or speak (the
+    /// visible controls do the same for touch and VoiceOver).
+    func pulseShortcut(_ title: String, _ shortcut: KeyboardShortcut, action: @escaping () -> Void) -> some View {
+        background {
+            Button(title, action: action)
+                .keyboardShortcut(shortcut)
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
     }
 }

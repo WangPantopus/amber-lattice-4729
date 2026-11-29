@@ -44,6 +44,8 @@ struct ReinventedPulseView: View {
     @State private var folded = false
     /// 700 pt wide or more (PHASE-6 §8 O): a Moment opened here plays in its own window over the map.
     @State private var postWindow = ReinventedPostWindowModel()
+    /// Side by side now: Filters is a card at the right instead of a sheet (PHASE-6 §8 N).
+    @State private var wide = false
 
     var body: some View {
         // Read in layout, so the first pass already picks over the map or beside it.
@@ -75,6 +77,7 @@ struct ReinventedPulseView: View {
             .onChange(of: folded) { _, _ in follow(in: geo, sideBySide: sideBySide) }
             // The list window let go in a new place (PHASE-6 §8 M): asked again for the part it leaves open.
             .onChange(of: ReinventedPulseWindowPlace.shared.frame) { _, _ in follow(in: geo, sideBySide: sideBySide) }
+            .onChange(of: sideBySide, initial: true) { _, now in wide = now }
         }
         // The tab keeps its pages to a reading column: where the map fits beside the list, Pulse takes the width.
         .readableColumnWidens(from: ReinventedPulseColumns.widensFrom)
@@ -89,7 +92,8 @@ struct ReinventedPulseView: View {
         .task { await strip.read() }
         .onChange(of: filterStore.filters) { _, _ in applyFilters() }
         .onChange(of: map.time) { _, _ in applyFilters() }
-        .sheet(isPresented: $showsFilters) {
+        // On a phone (or a narrow window) Filters is a sheet; side by side, a card at the right (`filtersCard`).
+        .sheet(isPresented: Binding(get: { showsFilters && !wide }, set: { showsFilters = $0 })) {
             ReinventedPulseFiltersSheet(map: map) { showsFilters = false }
         }
         .sheet(item: $keptItem) { moment in
@@ -308,7 +312,8 @@ extension ReinventedPulseView {
             content: panelContent,
             add: addButton,
             rail: rail
-        )
+        ) { if filtering { showsFilters = true } }
+            .pulseFiltersCard($showsFilters, map: map, top: topHeight + 4, height: geo.size.height, enabled: filtering)
     }
 
     /// "No place" (PHASE-6 A3, CONTRACT 11b): posts and Moments without a location follow the placed ones. Off at first.
