@@ -71,9 +71,8 @@ struct MomentsStudioStage: View {
                     openLoop: openLoop,
                     openSound: openSound
                 )
-                // Drawing blur boxes by hand: the rail steps aside for the bar with Done.
-                .opacity(blurByHand ? 0 : 1)
-                .allowsHitTesting(!blurByHand)
+                // Drawing blur boxes by hand: the rail steps aside for the bar with Done; typing, it gives up its room too.
+                .studioRailAside(hidden: blurByHand || writing, collapsed: writing)
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s2)
@@ -261,9 +260,9 @@ struct MomentsStudioStage: View {
     /// Back to the camera (or to the text card), as today's Retake: it asks first when marks would be lost.
     private var closeButton: some View {
         Button { model.askRetake() } label: {
-            Icon(.x, size: 22, strokeWidth: 2.4, color: .white)
+            Icon(.x, size: 18, strokeWidth: 2.4, color: .white)
                 .frame(width: 44, height: 44)
-                .background(Circle().fill(Color.black.opacity(0.42)))
+                .background(Circle().fill(Color.black.opacity(0.42)).padding(4))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -284,7 +283,7 @@ struct MomentsStudioStage: View {
             prompt: Text(model.studioPostKind.map(\.wordsPrompt) ?? "Add a caption").foregroundColor(Color.white.opacity(0.75)),
             axis: .vertical
         )
-        .font(.system(size: 22, weight: .bold))
+        .font(.system(size: 16, weight: .medium))
         .foregroundStyle(.white)
         .tint(.white)
         .lineLimit(1...4)

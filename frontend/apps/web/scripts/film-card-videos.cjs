@@ -117,7 +117,8 @@ async function filmOne(browser, base, design, year, out, keepFrames) {
   const trouble = [];
   page.on('pageerror', (error) => trouble.push(error.message));
   await page.addInitScript(clockShim);
-  const query = new URLSearchParams({ design: design.id, number: String(design.number), caption: design.caption, paper: design.paper, table: design.table, year: String(year) });
+  // `mood`: the table it opens on, from its collection (a Great Paintings card is candlelit, whatever its number).
+  const query = new URLSearchParams({ design: design.id, number: String(design.number), caption: design.caption, paper: design.paper, table: design.table, year: String(year), ...(design.mood ? { mood: design.mood } : {}) });
   await page.goto(`${base}/dev/card-film?${query}`, { waitUntil: 'networkidle', timeout: 180000 });
   // The table shows its envelope only once its art, the picture and the pen are ready; then it arrives.
   await page.waitForFunction(() => {

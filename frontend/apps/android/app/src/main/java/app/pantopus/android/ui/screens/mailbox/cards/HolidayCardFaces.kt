@@ -52,8 +52,10 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.mailbox.CardSignature
+import app.pantopus.android.data.api.models.mailbox.v2.MailCardFront
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardArt.agedEdges
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardArt.paperGrain
+import app.pantopus.android.ui.screens.mailbox.cards.table.CardPrintPhoto
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardTableBack
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardTableFront
 import app.pantopus.android.ui.screens.mailbox.cards.table.READ_ON
@@ -93,8 +95,12 @@ fun HolidayCardFront(
     mailedOn: String? = null,
     thumb: Boolean = false,
     pictureHeight: Int? = null,
+    /** A photo card's front (cards-next 4.2): its own photo in its frame; drawn only with the table on. */
+    front: MailCardFront? = null,
+    frontPhoto: CardPrintPhoto? = null,
+    from: String = "",
 ) {
-    if (LaunchFeatures.cardTable && !thumb) return CardTableFront(design, caption, paper, year, mailedOn, modifier)
+    if (LaunchFeatures.cardTable && !thumb) return CardTableFront(design, caption, paper, year, mailedOn, modifier, front, frontPhoto, from)
     val paperColor = remember(paper) { HolidayCardArt.paper(paper) }
     BoxWithConstraints(
         modifier =

@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.mailbox.cards
 
 import android.net.Uri
+import app.pantopus.android.data.api.models.mailbox.CardFrontBody
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.mailbox.CardMediaUploads
@@ -30,6 +31,20 @@ class SendCardMedia(
      * "Add a photo" or "Replace" (memories plan step 4): the picked photo, prepared on the phone (upright, at most
      * 1600 px, no EXIF), uploads at once with its progress. A failure keeps the note and says why.
      */
+
+    /**
+     * "Use this photo card" in the studio (cards-next 4.2): the photo card's design, its frame and caption, and the
+     * cropped photo uploading as the card's photo; on to Who it's for, or the note once someone is chosen.
+     */
+    fun usePhotoCard(
+        cropped: Uri,
+        front: CardFrontBody,
+        design: String,
+    ) {
+        form.update { it.copy(design = design, photoFront = front, samePicture = false, step = it.stepAfterPick(improved = true)) }
+        addPhoto(cropped)
+    }
+
     fun addPhoto(uri: Uri) {
         photoJob?.cancel()
         val before = form.value.photo

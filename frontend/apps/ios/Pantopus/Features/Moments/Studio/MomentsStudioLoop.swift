@@ -173,6 +173,8 @@ struct MomentsStudioLoopSheet: View {
         .onChange(of: start) { _, _ in length = min(length, longest) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.studio.loop")
+        // What is inside scrolls at every rest; the sheet moves only by its grabber (PHASE-6 G).
+        .presentationContentInteraction(.scrolls)
     }
 
     private var actions: some View {

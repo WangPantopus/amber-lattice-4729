@@ -306,7 +306,7 @@ export default function LevelOne() {
                 A Christmas card they open <em>by hand.</em>
               </h3>
               <p>
-                Pick from 67 cards. Write a few words, sign it yourself, seal it by hand. It stays sealed until 7:00 a.m. on
+                Pick from more than a hundred cards. Write a few words, sign it yourself, seal it by hand. It stays sealed until 7:00 a.m. on
                 Christmas morning, wherever they live.
               </p>
               <ul className={styles.tags}>

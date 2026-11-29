@@ -62,6 +62,12 @@ internal data class CardFaceWords(
      * as Part 1 fits it (the writing box, a shared picture, the sealing moment).
      */
     val leaves: Boolean = false,
+    /** A photo card's frame (`heirloom`, `midnight`, `arch`; cards-next 4.2): the picture is its own photo. */
+    val frame: String? = null,
+    /** A photo card whose photo is covered: these words where the photo goes, and no photo. */
+    val veil: String? = null,
+    /** A photo card's photo shape (width / height), for its box before the photo is drawn; null: the picture's own. */
+    val photoAspect: Float? = null,
 )
 
 /** The picture on a card, and how much of its edges to leave out (an older copy has its own border baked in). */
@@ -181,9 +187,14 @@ internal class CardFacePainter(
         val u = width / 100f
         val restore = canvas.save()
         clipCard(canvas, width, u)
-        canvas.drawColor(face.paper)
-        drawPicture(canvas, u, picture)
-        drawPrinting(canvas, u, face)
+        // A photo card's frame has its own stock on the front (cards-next 4.2); its back is the card's paper.
+        canvas.drawColor(PhotoFront.paper(face.frame) ?: face.paper)
+        if (face.frame != null) {
+            drawPhotoCard(canvas, u, picture, face)
+        } else {
+            drawPicture(canvas, u, picture)
+            drawPrinting(canvas, u, face)
+        }
         drawGrain(canvas, width, u, grain)
         drawEdges(canvas, width, u)
         canvas.restoreToCount(restore)
@@ -332,6 +343,81 @@ internal class CardFacePainter(
         canvas.drawRect(box.left - dp * 0.25f, box.top - dp * 0.25f, box.right + dp * 0.25f, box.bottom + dp * 0.25f, line)
     }
 
+    /**
+     * A photo card's front (cards-next 4.2), as the web draws it: the photo at its own shape, centred in its frame's
+     * area; Heirloom's crisp edge, Midnight's gold hairline 1.6 out, Winter Arch's rounded top; veiled while covered.
+     */
+    private fun drawPhotoCard(
+        canvas: Canvas,
+        u: Float,
+        picture: CardPicture?,
+        face: CardFaceWords,
+    ) {
+        val midnight = face.frame == PhotoFront.MIDNIGHT
+        val aspect = picture?.let { it.bitmap.width.toFloat() / it.bitmap.height } ?: face.photoAspect
+        PhotoFront.photoBox(face.frame, aspect, u, box)
+        if (midnight) {
+            line.color = PantopusColors.tableGold.copy(alpha = 0.9f).toArgb()
+            line.strokeWidth = u * 0.28f
+            val out = u * 1.6f - u * 0.14f
+            canvas.drawRect(box.left - out, box.top - out, box.right + out, box.bottom + out, line)
+        }
+        val restore = canvas.save()
+        if (face.frame == PhotoFront.ARCH) canvas.clipPath(PhotoFront.arch(box, u)) else canvas.clipRect(box)
+        fill.reset()
+        fill.color = (if (midnight) PantopusColors.cardFrontBoxMidnight else PantopusColors.cardFrontBox).toArgb()
+        canvas.drawRect(box, fill)
+        if (picture != null) {
+            coverSource(picture, box.width() / box.height())
+            canvas.drawBitmap(picture.bitmap, source, box, picturePaint)
+        } else {
+            face.veil?.let { PhotoFront.drawVeil(canvas, box, it, midnight, u, text, fill) }
+        }
+        canvas.restoreToCount(restore)
+        if (face.frame == PhotoFront.HEIRLOOM) {
+            line.color = PantopusColors.tablePictureLine.toArgb()
+            line.strokeWidth = dp * 0.5f
+            canvas.drawRect(box.left - dp * 0.25f, box.top - dp * 0.25f, box.right + dp * 0.25f, box.bottom + dp * 0.25f, line)
+        }
+        drawPhotoPrinting(canvas, u, face)
+    }
+
+    /** A photo card's caption and year where each frame sets them (the web's), and the postmark (none on Winter Arch). */
+    private fun drawPhotoPrinting(
+        canvas: Canvas,
+        u: Float,
+        face: CardFaceWords,
+    ) {
+        val hand = face.frame == PhotoFront.HEIRLOOM
+        val length = max(1f, face.caption.length.toFloat())
+        val size = (if (hand) min(4.8f, 70f / (length * 0.53f)) else min(4.2f, 82f / (length * 0.55f))) * u
+        val (captionAt, yearAt) =
+            when (face.frame) {
+                PhotoFront.MIDNIGHT -> (u * 105.6f) to (u * 113.6f)
+                PhotoFront.ARCH -> (u * 103.4f) to (u * 112.6f)
+                else -> (u * 107.4f) to (u * 114.2f)
+            }
+        val (ink, yearInk) =
+            when (face.frame) {
+                PhotoFront.MIDNIGHT -> PantopusColors.tableCream to PantopusColors.cardFrontMidnightYear
+                PhotoFront.ARCH -> PantopusColors.cardFrontArchCaption to PantopusColors.cardFrontArchYear
+                else -> PantopusColors.cardCaptionInk to PantopusColors.cardYearInk
+            }
+        val centred = face.frame == PhotoFront.ARCH
+        val x = if (face.frame == PhotoFront.MIDNIGHT) u * 5f else u * 4.2f
+        if (face.caption.isNotBlank()) {
+            textStyle(if (hand) art.hand else verseType, size, ink)
+            if (centred) text.textAlign = Paint.Align.CENTER
+            canvas.drawText(face.caption, if (centred) u * 50f else x, boxBaseline(captionAt, size), text)
+        }
+        val yearSize = u * 2.2f
+        textStyle(Typeface.SERIF, yearSize, yearInk, spacing = if (centred) 0.5f else 0.42f)
+        if (centred) text.textAlign = Paint.Align.CENTER
+        val year = "CHRISTMAS, ${face.year}"
+        canvas.drawText(year, if (centred) u * 50f else x - yearSize * 0.21f, boxBaseline(yearAt, yearSize), text)
+        if (face.frame != PhotoFront.ARCH) drawPostmark(canvas, u, face.postmarkDay, face.year, gold = face.frame == PhotoFront.MIDNIGHT)
+    }
+
     /** The middle of [picture] at the shape it's drawn: the picture is never stretched. */
     private fun coverSource(
         picture: CardPicture,
@@ -372,13 +458,15 @@ internal class CardFacePainter(
         u: Float,
         day: String,
         year: Int,
+        /** Midnight Velvet's gold-ink postmark (cards-next 4.2). */
+        gold: Boolean = false,
     ) {
         val restore = canvas.save()
         canvas.rotate(-3f, u * 87.5f, u * 112.2f)
         canvas.translate(u * 77.5f, u * 106.2f)
         val unit = u * 0.2f
         canvas.scale(unit, unit)
-        line.color = PantopusColors.tablePostmarkInk.toArgb()
+        line.color = (if (gold) PantopusColors.tableGold else PantopusColors.tablePostmarkInk).toArgb()
         line.strokeWidth = 1.6f
         canvas.drawCircle(36f, 30f, 22f, line)
         line.strokeWidth = 0.8f
@@ -398,7 +486,7 @@ internal class CardFacePainter(
         text.isAntiAlias = true
         text.typeface = bold
         text.textAlign = Paint.Align.CENTER
-        text.color = PantopusColors.cardPostmark.toArgb()
+        text.color = (if (gold) PantopusColors.tableGold else PantopusColors.cardPostmark).toArgb()
         if (day.isNotEmpty()) {
             text.textSize = 7.6f
             canvas.drawText(day, 36f, 28f, text)

@@ -109,6 +109,8 @@ struct MomentsStudioBlurSheet: View {
         .task { await model.findBlurSpots() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.studio.blur")
+        // What is inside scrolls at every rest; the sheet moves only by its grabber (PHASE-6 G).
+        .presentationContentInteraction(.scrolls)
     }
 
     @ViewBuilder private var spots: some View {

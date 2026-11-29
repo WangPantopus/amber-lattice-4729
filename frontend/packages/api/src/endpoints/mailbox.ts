@@ -632,6 +632,11 @@ export interface HolidayCardDesign {
   mood?: HolidayCardMood | null;
   /** The whole verse printed on a Christmas with Jesus Christ picture ("Read the verse"); only those nine have it. */
   verse?: string | null;
+  /**
+   * A museum painting's artist, date and museum in one line ("Claude Monet · c. 1868–73 · Cleveland Museum of Art"),
+   * shown quietly beside the card, never printed on it. Only the museum paintings have it.
+   */
+  credit?: string | null;
 }
 
 /** The table a card opens on: candlelit (Christmas with Jesus Christ), Santa's, or the snowy everyday one. */
@@ -1145,6 +1150,8 @@ export interface SentPiece {
     mood?: HolidayCardMood | null;
     /** The whole verse on a Christmas with Jesus Christ picture ("Read the verse"); not while it's sealed. */
     verse?: string | null;
+    /** A museum painting's artist, date and museum (HolidayCardDesign.credit); never printed on the card. */
+    credit?: string | null;
     /** Their own signature beside FROM (GET /sent/:id only; also while it's sealed for the other person). */
     signature?: CardSignature | null;
     /** Their own photo and voice (GET /sent/:id only; never covered). */

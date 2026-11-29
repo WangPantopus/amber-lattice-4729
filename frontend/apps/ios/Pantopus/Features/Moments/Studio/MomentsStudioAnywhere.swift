@@ -173,6 +173,14 @@ extension View {
         }
     }
 
+    /// The tool rail out of the way: hidden and taking no touches (`hidden`), and while the caption is typed also
+    /// taking no height (`collapsed`), so the X stays at the top of the screen and the rest fits above the keyboard.
+    func studioRailAside(hidden: Bool, collapsed: Bool) -> some View {
+        opacity(hidden ? 0 : 1)
+            .allowsHitTesting(!hidden)
+            .frame(height: collapsed ? 0 : nil, alignment: .top)
+    }
+
     /// The Studio's controls, filling the screen; while a stamp or an item is under a finger, faded to 30% and taking
     /// no touches. On the open Duo held sideways, in the right screen (`MomentsStudioDuo`).
     func studioFillsWhileFading(_ model: MomentsComposerModel, room: MomentsStudioRoom) -> some View {

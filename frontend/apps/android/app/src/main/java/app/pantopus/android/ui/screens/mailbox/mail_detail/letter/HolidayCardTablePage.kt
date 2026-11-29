@@ -343,8 +343,11 @@ internal fun MailLetterCard.tableCard(
         daysUntilOpen = daysUntilOpen,
         verse = verse,
         signature = signature,
-        photo = photo,
+        // A photo card's own photo is its front (cards-next 4.2), uncovered there: never again inside the envelope.
+        photo = photo.takeIf { front == null },
         voice = voice,
         travel = travel,
         mood = mood,
+        front = front,
+        frontPhoto = photo.takeIf { front != null },
     )
