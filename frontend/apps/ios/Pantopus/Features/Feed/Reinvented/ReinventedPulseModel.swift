@@ -188,8 +188,13 @@ final class ReinventedPulseModel {
     func loadMore() async {
         guard let cursor, !loadingMore, load == .loaded else { return }
         loadingMore = true
-        defer { loadingMore = false }
-        await read(cursor: cursor)
+        // The next page is read in a task of its own, not the asking row's: the "loading more" row comes and goes as the
+        // list scrolls and is laid out again, and a read cancelled with the row's task was asked again and again without
+        // ever landing (the iPad's list window, 11-28). `loadingMore` keeps it to one read per page; a page of an area
+        // the list has left meanwhile is dropped.
+        let area = keepKey
+        await Task { await read(cursor: cursor, area: area) }.value
+        loadingMore = false
     }
 
     /// The map came to rest (or the sheet moved to another rest): the list follows the new area 250 ms later, dropping a
@@ -272,7 +277,7 @@ final class ReinventedPulseModel {
         await refresh()
     }
 
-    private func read(cursor: String?) async {
+    private func read(cursor: String?, area: String? = nil) async {
         if cursor == nil, items.isEmpty { load = .loading }
         // A tap made while this read is out keeps its value over what the read brings.
         let revision = cards.actionRevision
@@ -296,6 +301,7 @@ final class ReinventedPulseModel {
             return
         }
         guard !Task.isCancelled, number == readNumber || cursor != nil else { return } // a late answer is thrown away
+        if let area, area != keepKey { return }
         guard let page = try? JSONDecoder().decode(ReinventedListResponse.self, from: data) else {
             endRead(failed: !items.isEmpty)
             if items.isEmpty { load = .failed("Couldn't load Pulse. Try again.") }
