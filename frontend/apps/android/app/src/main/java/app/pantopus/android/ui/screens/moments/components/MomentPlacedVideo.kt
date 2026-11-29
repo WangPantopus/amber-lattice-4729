@@ -40,6 +40,7 @@ data class MomentVideoPlacement(
  */
 fun MomentDto.videoPlacement(): MomentVideoPlacement? {
     val given = placement?.takeIf { kind == "video" && whole } ?: return null
+
     fun number(key: String): Float? = (given[key] as? Number)?.toFloat()?.takeIf { it.isFinite() }
 
     val width = number("width")?.takeIf { it in PLACED_WIDTH_MIN..PLACED_WIDTH_MAX } ?: return null
