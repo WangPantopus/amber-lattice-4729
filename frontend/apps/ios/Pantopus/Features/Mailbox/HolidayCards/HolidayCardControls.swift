@@ -170,12 +170,19 @@ struct HolidayCardRow: View {
                 .font(.system(size: 12.5))
                 .foregroundStyle(MailPaper.cardTextMuted)
             VStack(spacing: Spacing.s2) {
-                HolidayCardWaxButton(title: stamps.balance?.salesOpen == false ? "View stamp books" : "Buy stamp books") {
-                    showsStampBooks = true
+                // With the round on and a card to send with, making a card leads; with nothing left to send with,
+                // the stamp books do, as before (polish P3, founder November 29).
+                if leadsWithCreate {
+                    HolidayCardWaxButton(title: createTitle, action: onOpen)
+                        .accessibilityIdentifier("mailHolidayCardRow")
+                    HolidayCardPaperButton(title: booksTitle, fullWidth: true) { showsStampBooks = true }
+                        .accessibilityIdentifier("mailBuyStampBooks")
+                } else {
+                    HolidayCardWaxButton(title: booksTitle) { showsStampBooks = true }
+                        .accessibilityIdentifier("mailBuyStampBooks")
+                    HolidayCardPaperButton(title: createTitle, fullWidth: true, action: onOpen)
+                        .accessibilityIdentifier("mailHolidayCardRow")
                 }
-                .accessibilityIdentifier("mailBuyStampBooks")
-                HolidayCardPaperButton(title: cards.onlyThankYou?.entry ?? "Create a Christmas card", fullWidth: true, action: onOpen)
-                    .accessibilityIdentifier("mailHolidayCardRow")
             }
             Text(stamps.balance?.salesOpen == false ? "Use your stamps until December 31."
                 : stamps.products.first.map { "Stamp books from \($0.displayPrice) · One-time purchase" }
@@ -189,6 +196,21 @@ struct HolidayCardRow: View {
         .background(MailPaper.cardNote, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
             .strokeBorder(MailPaper.cardRowLine, lineWidth: 1))
+    }
+
+    /// The round is on, a card can be sent now (Christmas cards, or thank-you cards once only they are open), and
+    /// there is a free card or a stamp to send it with.
+    private var leadsWithCreate: Bool {
+        cards.improved && (cards.open || cards.thankYou != nil)
+            && (stamps.balance?.available ?? cards.stamps?.available ?? 0) > 0
+    }
+
+    private var createTitle: String {
+        cards.onlyThankYou?.entry ?? "Create a Christmas card"
+    }
+
+    private var booksTitle: String {
+        stamps.balance?.salesOpen == false ? "View stamp books" : "Buy stamp books"
     }
 
     private var legacyRow: some View {
