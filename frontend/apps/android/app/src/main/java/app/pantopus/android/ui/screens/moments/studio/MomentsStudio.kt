@@ -723,7 +723,9 @@ internal fun StudioCaption(
     onCaption: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val style = TextStyle(color = Color.White, fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, shadow = OnPicture)
+    // Typed at the size and weight readers get it in the viewer (16, medium, scaling with the person's text size: LEAD-10's
+    // rule for F4), so the author sees what will be read; the shadow keeps it readable on the picture without the viewer's pill.
+    val style = TextStyle(color = Color.White, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, shadow = OnPicture)
     // The words with the cursor; a change from outside (a mention picked) puts the cursor at the end, after the name.
     var field by remember { mutableStateOf(TextFieldValue(caption, TextRange(caption.length))) }
     var seen by remember { mutableStateOf(caption) }
