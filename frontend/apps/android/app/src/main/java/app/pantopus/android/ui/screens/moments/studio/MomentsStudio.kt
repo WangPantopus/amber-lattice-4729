@@ -227,10 +227,8 @@ internal fun MomentsStudioStep(
         val wholeLive = preview.placement
         // The canvas fits between the status bar and the bottom bar, which never covers it (PHASE-6 K1).
         var barHeight by remember { mutableIntStateOf(0) }
-        val density = LocalDensity.current
-        val room = StudioRoom(top = WindowInsets.statusBars.getTop(density).toFloat(), bottom = barHeight.toFloat())
-        var footerHeight by remember { mutableIntStateOf(0) }
-        val railBottom = if (WindowInsets.ime.getBottom(density) > 0) with(density) { footerHeight.toDp() } else 0.dp
+        val room = StudioRoom(top = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat(), bottom = barHeight.toFloat())
+        var footerHeightPx by remember { mutableIntStateOf(0) }
         StudioPictureAndLayers(
             whole = whole,
             state = state,
@@ -271,6 +269,7 @@ internal fun MomentsStudioStep(
         // Text, Draw and Resize change a photo or a video; Stamps and Play reads the spot, so it needs a place (a text
         // card has only Stamps and Play).
         StudioRail(
+            footerHeightPx = footerHeightPx,
             enabled = !state.posting,
             // Before and after takes stamps only: its words and drawings are drawn in.
             media = state.media.takeIf { pair == null },
@@ -286,9 +285,7 @@ internal fun MomentsStudioStep(
                     .align(Alignment.TopEnd)
                     .fadesWhileAnItemMoves()
                     .statusBarsPadding()
-                    // Keep every tool reachable above the caption while the keyboard is open.
-                    .padding(end = Spacing.s4, top = 11.dp, bottom = railBottom)
-                    .verticalScroll(rememberScrollState()),
+                    .padding(end = Spacing.s4, top = 11.dp),
         )
         // The items on the picture: over the X and the tools, so an item under one gets the touch (PHASE-6 K3), and under
         // the caption and the bar.
@@ -318,7 +315,7 @@ internal fun MomentsStudioStep(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .onSizeChanged { footerHeight = it.height }
+                    .onSizeChanged { footerHeightPx = it.height }
                     // The caption and the bar ride above the keyboard while the caption is typed (the bar pads itself for
                     // the navigation bar, so its color reaches the bottom edge).
                     .windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets.navigationBars)),
@@ -560,6 +557,7 @@ private fun StudioClose(
  */
 @Composable
 private fun StudioRail(
+    footerHeightPx: Int,
     enabled: Boolean,
     media: MomentMediaFile?,
     onOpen: (MomentMarksTool) -> Unit,
@@ -568,8 +566,11 @@ private fun StudioRail(
     modifier: Modifier = Modifier,
 ) {
     if (media == null && onStamps == null && onIlluminate == null) return
+    val density = LocalDensity.current
+    val bottom = if (WindowInsets.ime.getBottom(density) > 0) with(density) { footerHeightPx.toDp() } else 0.dp
     Column(
-        modifier = modifier.semantics { contentDescription = "Tools" },
+        // Keep every tool reachable above the caption while the keyboard is open.
+        modifier = modifier.padding(bottom = bottom).verticalScroll(rememberScrollState()).semantics { contentDescription = "Tools" },
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
