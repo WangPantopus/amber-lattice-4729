@@ -63,7 +63,8 @@ struct ReinventedPulseView: View {
                     model: postWindow,
                     wide: sideBySide,
                     size: geo.size,
-                    besides: listWindow(in: geo.size)
+                    // Where the list window rests (PHASE-6 §8 M); nil while it is put away.
+                    besides: folded ? nil : ReinventedPulseWindowPlace.shared.frame
                 ) { map.reread() }
             }
             // The list follows what the map shows (PHASE-6 B): when the map rests, the sheet moves, or Atlas closes.
@@ -72,6 +73,8 @@ struct ReinventedPulseView: View {
             .onChange(of: inAtlas) { _, _ in follow(in: geo, sideBySide: sideBySide) }
             .onChange(of: model.reach) { _, _ in follow(in: geo, sideBySide: sideBySide) }
             .onChange(of: folded) { _, _ in follow(in: geo, sideBySide: sideBySide) }
+            // The list window let go in a new place (PHASE-6 §8 M): asked again for the part it leaves open.
+            .onChange(of: ReinventedPulseWindowPlace.shared.frame) { _, _ in follow(in: geo, sideBySide: sideBySide) }
         }
         // The tab keeps its pages to a reading column: where the map fits beside the list, Pulse takes the width.
         .readableColumnWidens(from: ReinventedPulseColumns.widensFrom)
@@ -210,13 +213,6 @@ struct ReinventedPulseView: View {
         ReinventedViewerPresenter.shared.watching = session
     }
 
-    /// Where the list floats on a big screen (PHASE-6 E), for a post's window to open beside it; nil while folded away.
-    private func listWindow(in size: CGSize) -> CGRect? {
-        guard !folded else { return nil }
-        let width = ReinventedPulseColumns.panelWidth(in: size.width)
-        return CGRect(x: ReinventedPulseColumns.margin, y: 0, width: width, height: size.height)
-    }
-
     private func open(_ moment: MomentDTO) {
         // Following the map, a row's Moment is flown to on the map behind it too (PHASE-6 B).
         if model.box != nil { map.light(map.pin(ofMoment: moment.id)) }
@@ -302,7 +298,9 @@ extension ReinventedPulseView {
     private func panel(in geo: GeometryProxy) -> some View {
         ReinventedPulsePanel(
             folded: $folded,
-            width: geo.size.width,
+            size: geo.size,
+            // 12 pt under the top line and its pills (the header ends 8 pt under the top line's 44).
+            top: topHeight + 4,
             header: header(sideBySide: true),
             line: sheetLine,
             lineDimmed: !inAtlas && model.box != nil && model.counting,
@@ -369,17 +367,15 @@ extension ReinventedPulseView {
             return
         }
         if sideBySide {
-            // The panel covers the map's left part: what shows is to its right (the map runs under the side insets).
+            // The window covers part of the map, wherever it was left (PHASE-6 §8 M): what shows is the largest open band
+            // beside it. The map runs under the safe area's insets too.
             let inset = geo.safeAreaInsets
-            let whole = geo.size.width + inset.leading + inset.trailing
-            let left = (inset.leading + ReinventedPulseColumns.covered(in: geo.size.width, folded: folded)) / whole
-            let span = region.span.longitudeDelta
-            let west = region.center.longitude - span / 2
-            let shown = MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: region.center.latitude, longitude: west + span * (left + 1) / 2),
-                span: MKCoordinateSpan(latitudeDelta: region.span.latitudeDelta, longitudeDelta: span * max(1 - left, 0.05))
+            let screen = CGSize(
+                width: geo.size.width + inset.leading + inset.trailing,
+                height: geo.size.height + inset.top + inset.bottom
             )
-            return model.follow(ReinventedMapBox(shown))
+            let window = ReinventedPulseWindowPlace.shared.frame?.offsetBy(dx: inset.leading, dy: inset.top)
+            return model.follow(ReinventedMapBox(ReinventedPulseWindowArea.shown(region, screen: screen, besides: window)))
         }
         // The map is drawn under the status bar and the tab bar too: what shows is between the top line and the sheet.
         let inset = geo.safeAreaInsets
