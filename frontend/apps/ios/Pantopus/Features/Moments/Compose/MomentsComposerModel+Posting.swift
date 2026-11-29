@@ -158,7 +158,8 @@ extension MomentsComposerModel {
             audience: noLocationOn ? .connections : audience,
             // Under the Sky a Moment at home says so too: should the server's switch go off meanwhile, it still shows
             // only its area.
-            showArea: floats && !noLocationOn,
+            // A made-up name's Moment that floats over its area says so as well (the Studio's bar reads "Area").
+            showArea: (floats || madeUpFloats) && !noLocationOn,
             caption: kind == .text || caption.isEmpty ? nil : caption,
             text: kind == .text ? text.trimmingCharacters(in: .whitespacesAndNewlines) : nil,
             background: kind == .text ? background : nil,
@@ -196,9 +197,12 @@ extension MomentsComposerModel {
         body.placement = studioWhole == true ? studioWholePlacement : nil
         body.backdrop = studioWhole == true ? studioBackdrop : nil
         // The Studio's stamps, and the phone's height for an elevation stamp; left out otherwise.
-        if !studioStamps.isEmpty {
-            body.stamps = studioStamps
-            if studioStamps.contains(where: { $0.kind == .elevation }), let reading = capture != nil ? captureHeight : fixHeight {
+        // With "Don't show where" on, nothing that says where: a stamp placed before the switch (the place, the weather
+        // there, the sunset, the height, how far from home, the postmark's town) stays on the phone, and no height goes.
+        let sentStamps = noLocationOn ? studioStamps.filter { $0.kind == .time } : studioStamps
+        if !sentStamps.isEmpty {
+            body.stamps = sentStamps
+            if sentStamps.contains(where: { $0.kind == .elevation }), let reading = capture != nil ? captureHeight : fixHeight {
                 body.elevation = MomentAltitudeBody(meters: reading.meters, accuracyM: reading.accuracyMeters, speedMps: reading.speedMps)
             }
         }

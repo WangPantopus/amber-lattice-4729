@@ -60,6 +60,10 @@ struct MomentsStudioIlluminate: View {
             .padding(.bottom, Spacing.s4)
         }
         .task { await MomentsStudioAI.shared.read() }
+        // Another dot picked, or the sheet closed (a swipe down included), while a whisper is being recorded: the
+        // recording is let go. It used to finish under the dot picked next, and to keep the microphone on after closing.
+        .onChange(of: model.marking.studio?.pickedDot) { whisperRecorder.cancel() }
+        .onDisappear { whisperRecorder.cancel() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.studio.illuminate")
         // What is inside scrolls at every rest; the sheet moves only by its grabber (PHASE-6 G).

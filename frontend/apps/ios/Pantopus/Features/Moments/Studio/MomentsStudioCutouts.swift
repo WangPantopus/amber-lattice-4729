@@ -89,8 +89,16 @@ extension MomentsSubject {
             guard let base = CVPixelBufferGetBaseAddress(mask) else { return nil }
             let (wide, high, row) = (CVPixelBufferGetWidth(mask), CVPixelBufferGetHeight(mask), CVPixelBufferGetBytesPerRow(mask))
             let bytes = base.assumingMemoryBound(to: UInt8.self)
+            // A mask with no pixels has nothing to lift; and the finger's place is held to the picture (0 to 1): a
+            // press at the edge can land a hair outside it, which as a pixel index read memory before the mask.
+            guard wide > 0, high > 0 else { return nil }
+            let point = CGPoint(x: min(max(point.x, 0), 1), y: min(max(point.y, 0), 1))
+            let pixel = (
+                x: min(max(Int(point.x * CGFloat(wide)), 0), wide - 1),
+                y: min(max(Int(point.y * CGFloat(high)), 0), high - 1)
+            )
             // The thing under the finger, or the one nearest it within a finger's reach.
-            var instance = Int(bytes[min(Int(point.y * CGFloat(high)), high - 1) * row + min(Int(point.x * CGFloat(wide)), wide - 1)])
+            var instance = Int(bytes[pixel.y * row + pixel.x])
             if instance == 0 { instance = nearest(bytes, grid: MaskGrid(wide: wide, high: high, row: row), to: point, reach: 0.06) }
             guard instance > 0, observation.allInstances.contains(instance) else { return nil }
             // Where it sits: the box around its pixels.
@@ -131,8 +139,12 @@ extension MomentsSubject {
 
     private static func nearest(_ bytes: UnsafePointer<UInt8>, grid: MaskGrid, to point: CGPoint, reach: CGFloat) -> Int {
         let (wide, high, row) = (grid.wide, grid.high, grid.row)
+        guard wide > 0, high > 0 else { return 0 }
         let radius = max(1, Int(reach * CGFloat(wide)))
-        let (cx, cy) = (Int(point.x * CGFloat(wide)), Int(point.y * CGFloat(high)))
+        // The middle held inside the mask, so each range below runs from a lower to an upper bound (a range the other
+        // way round ends the app).
+        let cx = min(max(Int(point.x * CGFloat(wide)), 0), wide - 1)
+        let cy = min(max(Int(point.y * CGFloat(high)), 0), high - 1)
         var best = (instance: 0, distance: Int.max)
         for y in max(cy - radius, 0)...min(cy + radius, high - 1) {
             for x in max(cx - radius, 0)...min(cx + radius, wide - 1) {

@@ -86,7 +86,8 @@ struct MomentPinsMoreRow: View {
         }
         .onAppear { shelf.load() }
         .onDisappear {
-            Task { _ = await recorder.stop() }
+            // Let go, not stopped: a stopped recording nobody takes would stay as a file on the phone.
+            recorder.cancel()
             player?.pause()
             player = nil
         }

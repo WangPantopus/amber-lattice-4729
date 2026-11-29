@@ -146,14 +146,16 @@ private struct MomentsStudioSeveralThumb: View {
 
     private static func thumbnail(_ asset: PHAsset) async -> UIImage? {
         await withCheckedContinuation { continuation in
+            let once = MomentsOnce(continuation)
             let options = PHImageRequestOptions()
             options.deliveryMode = .highQualityFormat
             options.resizeMode = .fast
             options.isNetworkAccessAllowed = false
             PHImageManager.default().requestImage(
                 for: asset, targetSize: CGSize(width: 108, height: 108), contentMode: .aspectFill, options: options
-            ) { image, _ in
-                continuation.resume(returning: image)
+            ) { image, info in
+                guard MomentsOnce<UIImage?>.isFinal(info) else { return }
+                once.resume(image)
             }
         }
     }

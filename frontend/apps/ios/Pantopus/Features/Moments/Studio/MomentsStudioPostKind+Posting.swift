@@ -261,6 +261,7 @@ enum MomentsStudioLiveClip {
         else { return nil }
         exporter.outputURL = output
         exporter.outputFileType = .mp4
+        exporter.metadataItemFilter = .forSharing()
         exporter.metadata = []
         exporter.shouldOptimizeForNetworkUse = true
         await exporter.export()

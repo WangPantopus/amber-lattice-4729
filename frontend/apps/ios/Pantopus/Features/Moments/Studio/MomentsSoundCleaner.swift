@@ -70,13 +70,21 @@ enum MomentsSoundCleaner {
         into buffer: AVAudioPCMBuffer,
         file output: AVAudioFile
     ) -> Bool {
+        // Turns in a row that made nothing: after a few the cleaning is given up (the sound stays as recorded). An
+        // engine that keeps answering "not now" without moving on would otherwise hold this loop, and a processor
+        // core, for good.
+        var idle = 0
         while engine.manualRenderingSampleTime < length {
             let frames = AVAudioFrameCount(min(Int64(buffer.frameCapacity), length - engine.manualRenderingSampleTime))
             guard let status = try? engine.renderOffline(frames, to: buffer) else { return false }
             switch status {
-            case .success: guard (try? output.write(from: buffer)) != nil else { return false }
+            case .success:
+                guard (try? output.write(from: buffer)) != nil else { return false }
+                idle = 0
             case .error: return false
-            case .insufficientDataFromInputNode, .cannotDoInCurrentContext: continue
+            case .insufficientDataFromInputNode, .cannotDoInCurrentContext:
+                idle += 1
+                if idle > 100 { return false }
             @unknown default: return false
             }
         }

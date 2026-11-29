@@ -41,7 +41,7 @@ final class MomentsStudioStamps {
     }
 
     /// What a made-up name's Moment never carries (the made-up-names contract; CONTRACT 2c).
-    static let notUnderMadeUpName: Set<MomentStampKind> = [.elevation, .homeDistance]
+    static let notUnderMadeUpName: Set<MomentStampKind> = [.elevation, .homeDistance, .weather]
 
     /// Reads the stamps for the Moment's pin (again when the pin moved).
     func read(model: MomentsComposerModel) async {

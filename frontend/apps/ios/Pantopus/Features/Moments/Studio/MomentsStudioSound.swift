@@ -193,6 +193,11 @@ struct MomentsStudioSoundSheet: View {
         .accessibilityIdentifier("moments.studio.sound")
         // What is inside scrolls at every rest; the sheet moves only by its grabber (PHASE-6 G).
         .presentationContentInteraction(.scrolls)
+        // Closed (a swipe down included): a recording in progress is let go, and what was playing stops.
+        .onDisappear {
+            recorder.cancel()
+            MomentSoundPlayer.shared.stop()
+        }
     }
 
     private var words: some View {
