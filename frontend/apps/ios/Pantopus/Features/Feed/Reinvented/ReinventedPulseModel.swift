@@ -99,6 +99,10 @@ final class ReinventedPulseModel {
     /// down in the old area never shows an empty stretch past the new one's end.
     private(set) var areasShown = 0
     @ObservationIgnored private var shownArea: String?
+    /// A row tapped while the list follows the map (PHASE-6 B, §8 O): the map flies to its pin, and that area's first page
+    /// shows the row instead of the list's top, so the next row is still under the finger. Kept until that first page
+    /// (the fly's rest may come late, under a full-screen viewer or a pinboard's sheet).
+    @ObservationIgnored private var tapped: String?
     let cards: ProfilePostCardsModel
 
     @ObservationIgnored private var items: [ReinventedListItemDTO] = []
@@ -201,6 +205,11 @@ final class ReinventedPulseModel {
         let area = keepKey
         await Task { await read(cursor: cursor, area: area) }.value
         loadingMore = false
+    }
+
+    /// A row was tapped and the map flies to its pin (PHASE-6 B): the new area's first page keeps that row in view.
+    func flying(toRow row: String) {
+        tapped = row
     }
 
     /// The map came to rest (or the sheet moved to another rest): the list follows the new area 250 ms later, dropping a
@@ -389,10 +398,8 @@ final class ReinventedPulseModel {
             items = page.items
         }
         stale = false
-        if !appending, Self.area(box) != shownArea {
-            shownArea = Self.area(box)
-            areasShown += 1
-        }
+        let newArea = !appending && Self.area(box) != shownArea
+        if newArea { shownArea = Self.area(box) }
         if !appending {
             bands = page.bands
             if let chips = page.chips { self.chips = chips.isEmpty ? ["all"] : chips }
@@ -406,6 +413,10 @@ final class ReinventedPulseModel {
         pause = nil
         showPosts(revision: revision)
         load = page.needsPlace && items.isEmpty ? .needsPlace : .loaded
+        guard newArea else { return }
+        // The tapped row's new area keeps it in view; any other new area goes back to the top.
+        if let row = tapped.flatMap(shownRow) { scrollTarget = row } else { areasShown += 1 }
+        tapped = nil
     }
 
     private func showPosts(revision: Int) {
@@ -420,6 +431,23 @@ final class ReinventedPulseModel {
 // MARK: - The list that follows the map (PHASE-6 H)
 
 extension ReinventedPulseModel {
+    /// The row that shows `row` in the list now: itself, or for a piece of a Retake, a sky piece or a pinboard, the
+    /// group's one row (keyed by whichever piece of it comes first in this area's list).
+    private func shownRow(_ row: String) -> String? {
+        let rows = rows
+        if rows.contains(where: { $0.id == row }) { return row }
+        guard let item = items.first(where: { row == "moment-\($0.id)" }), case let .moment(tapped) = item.content,
+              let group = Self.group(of: tapped) else { return nil }
+        return rows.first { if case let .moment(moment, _, _) = $0 { Self.group(of: moment) == group } else { false } }?.id
+    }
+
+    /// The one row a Moment shares with others (as `rows` groups them: a Retake first, then a sky piece, then a pinboard).
+    private static func group(of moment: MomentDTO) -> String? {
+        if let retake = moment.together.retake { return "retake-\(retake.startId)" }
+        if let sky = moment.together.convergence { return "sky-\(sky.id)" }
+        return moment.together.pinboard.map { "board-\($0.startId)" }
+    }
+
     /// A first page's read starts: the count dims; if no answer comes within 2 seconds the rows stop being dimmed and
     /// "Couldn't refresh · Try again" shows (PHASE-6 H). Answers the read's number.
     func startRead(firstPage: Bool) -> Int {

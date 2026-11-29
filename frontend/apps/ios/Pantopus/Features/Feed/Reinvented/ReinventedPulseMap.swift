@@ -126,17 +126,15 @@ final class ReinventedMapModel {
     }
 
     func pin(ofPost id: String) -> Item? {
-        items.first { item in
-            if case let .mark(mark) = item { return mark.post.id == id }
-            return false
-        }
+        items.first { if case let .mark(mark) = $0 { mark.post.id == id } else { false } }
     }
 
-    /// A row of the list tapped while it follows the map (PHASE-6 B): its pin lights and the map flies to it.
-    func light(_ pin: Item?) {
-        guard let pin else { return }
+    /// A row tapped while the list follows the map (PHASE-6 B): its pin lights and flies into `open`'s middle (true: it moves).
+    @discardableResult
+    func light(_ pin: Item?, in open: ReinventedMapBox? = nil) -> Bool {
+        guard let pin else { return false }
         focused = pin.id
-        fly(to: pin.coordinate)
+        return fly(to: pin.coordinate, into: open)
     }
 
     func moved(to region: MKCoordinateRegion) {
@@ -184,12 +182,16 @@ final class ReinventedMapModel {
         reading = Task { [weak self] in await self?.read() }
     }
 
-    /// Flies the map to a place (a card's place, a pin the deck moved to).
-    func fly(to coordinate: CLLocationCoordinate2D) {
+    /// Flies the map to a place (a card's place, a deck's pin), into `open`'s middle if given; false when it is there.
+    @discardableResult
+    func fly(to coordinate: CLLocationCoordinate2D, into open: ReinventedMapBox? = nil) -> Bool {
         let span = region?.span ?? MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)
+        let centre = region.flatMap { region in open.map { $0.centre(putting: coordinate, in: region) } } ?? coordinate
+        if let now = region?.center, ReinventedMapBox.near(now, centre) { return false }
         withAnimation(.easeInOut(duration: 0.6)) {
-            position = .region(MKCoordinateRegion(center: coordinate, span: span))
+            position = .region(MKCoordinateRegion(center: centre, span: span))
         }
+        return true
     }
 
     private func read() async {

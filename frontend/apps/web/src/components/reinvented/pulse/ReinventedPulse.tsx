@@ -130,12 +130,17 @@ export default function ReinventedPulse() {
   // as Explore is entered, before its map flies.
   const beforeExplore = useRef<MapView | null>(null);
   const leaveExplore = useRef<MapView | null>(null);
+  // Around me's own view, kept as it is left for Close circle or Explore: coming back to Around me from either brings the
+  // map home to it (the last look: Close circle → Around me kept the circle's world view until a reload).
+  const aroundView = useRef<MapView | null>(null);
   const changeReach = (r: Reach) => {
-    if (r === 'explore' && reach !== 'explore') beforeExplore.current = mapView.current?.() ?? null;
-    if (reach === 'explore' && r !== 'explore') {
-      const home0 = point ?? (home ? { latitude: home.lat, longitude: home.lng } : null);
-      leaveExplore.current = beforeExplore.current ?? (home0 ? { center: home0, zoom: 13, open: true } : null);
-    }
+    if (r === reach) return setReach(r);
+    const home0 = point ?? (home ? { latitude: home.lat, longitude: home.lng } : null);
+    const homeView: MapView | null = home0 ? { center: home0, zoom: 13, open: true } : null;
+    if (reach === 'around') aroundView.current = mapView.current?.() ?? null;
+    if (r === 'explore') beforeExplore.current = mapView.current?.() ?? null;
+    if (r === 'around') leaveExplore.current = aroundView.current ?? homeView;
+    else if (reach === 'explore') leaveExplore.current = beforeExplore.current ?? homeView;
     setReach(r);
   };
   // One of the person's circles inside Close circle (CONTRACT 8d); null is all their connections.
@@ -1593,7 +1598,7 @@ export default function ReinventedPulse() {
                         <button
                           type="button"
                           className="rp-button rp-button-quiet"
-                          onClick={() => (reach === 'close' ? (setReach('around'), setCircle(null)) : setMiles(25))}
+                          onClick={() => (reach === 'close' ? (changeReach('around'), setCircle(null)) : setMiles(25))}
                         >
                           Look wider
                         </button>

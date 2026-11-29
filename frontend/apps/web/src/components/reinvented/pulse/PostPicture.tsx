@@ -29,12 +29,17 @@ export default function PostPicture({ post }: { post: Post }) {
   const slots = resolvePostMediaSlots(post.media_urls ?? [], post.media_types, post.media_live_urls);
   const shown = media.shown.filter((i) => slots[i] && slots[i].kind !== 'document');
   const [at, setAt] = useState(0);
-  const byPointer = useRef(false);
+  // The time of the last press on the video (its picture or its own control bar).
+  const pressedAt = useRef(0);
+  // Pressed by the pointer, the video takes the focus after its play or pause has run: the focus goes back to the window
+  // then, so Escape reaches it (the browser's own controls keep the keys while they have the focus; the last look: on the
+  // control bar, Escape never reached the page). Keys reach the video as before when it is tabbed to.
   const giveBack = (e: SyntheticEvent<HTMLVideoElement>) => {
-    if (!byPointer.current) return;
-    byPointer.current = false;
+    if (Date.now() - pressedAt.current > 1500) return;
     const v = e.currentTarget;
-    if (document.activeElement === v) v.closest<HTMLElement>('.rp-postwin-pane')?.focus({ preventScroll: true });
+    window.setTimeout(() => {
+      if (document.activeElement === v) v.closest<HTMLElement>('.rp-postwin-pane')?.focus({ preventScroll: true });
+    }, 0);
   };
   useEffect(() => setAt(0), [post.id]);
   const i = shown[Math.min(at, Math.max(0, shown.length - 1))];
@@ -62,7 +67,8 @@ export default function PostPicture({ post }: { post: Post }) {
           preload="metadata"
           // Played or paused by the pointer, the focus goes back to the window, so Escape reaches it (the browser's own video
           // controls keep the keys while they have the focus: the last look's three Escapes did nothing). Keys keep the video.
-          onPointerDown={() => (byPointer.current = true)}
+          onPointerDown={() => (pressedAt.current = Date.now())}
+          onFocus={giveBack}
           onPlay={giveBack}
           onPause={giveBack}
         />
