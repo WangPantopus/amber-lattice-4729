@@ -86,3 +86,38 @@ struct ReinventedStudioCover: ViewModifier {
             }
     }
 }
+
+/// Runs `refresh` when a viewer muted or blocked someone, or took a mute back (`ReinventedViewerPresenter`).
+struct ReinventedAuthorChanges: ViewModifier {
+    let refresh: @MainActor () async -> Void
+
+    func body(content: Content) -> some View {
+        content.onChange(of: ReinventedViewerPresenter.shared.authorChanges) { _, _ in
+            Task { await refresh() }
+        }
+    }
+}
+
+/// A Moment opened by its id (a link, Atlas search, a circle's magazine, strands, constellations, the town film).
+enum ReinventedLinkedMoment {
+    /// The Moment to open, or the words to say when it can't be.
+    ///
+    /// Ended, but perhaps kept: a kept Moment stays after it fades, while its own read answers "ended" for every ended
+    /// Moment, so each of those screens said "This Moment has ended" for one that is still the reader's to see. The
+    /// kept read answers it (one kept as a post, or one its author keeps for a circle they share), and it opens as its
+    /// kept card.
+    @MainActor
+    static func read(_ id: String) async -> (moment: MomentDTO?, note: String?) {
+        do {
+            return try await (MomentsAPI.send(MomentsEndpoints.moment(id: id), as: MomentEnvelope.self).moment, nil)
+        } catch {
+            let failure = error as? MomentsFailure
+            if failure == .ended,
+               let kept = try? await MomentsAPI.send(ReinventedEndpoints.kept(id: id), as: KeptMomentEnvelope.self) {
+                return (kept.kept.moment, nil)
+            }
+            let gone = failure == .ended || failure == .notFound
+            return (nil, gone ? "This Moment has ended." : failure?.message ?? "Couldn't open that Moment.")
+        }
+    }
+}

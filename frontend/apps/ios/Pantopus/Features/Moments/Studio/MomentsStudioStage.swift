@@ -174,22 +174,7 @@ struct MomentsStudioStage: View {
                 .environment(\.colorScheme, .dark)
         }
         .studioLoopSheet(model: model, isPresented: $showsLoop)
-        .sheet(isPresented: $showsBlur) {
-            // Closed by a swipe with a hand-drawn box not blurred in yet: it is blurred in (never while going to draw one).
-            guard !blurByHand else { return }
-            Task { await model.blurWhatWaits() }
-        } content: {
-            MomentsStudioBlurSheet(model: model) {
-                showsBlur = false
-                blurByHand = true
-            } onDone: {
-                showsBlur = false
-            }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-            .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
-            .environment(\.colorScheme, .dark)
-        }
+        .modifier(MomentsStudioBlurSheetHost(model: model, shows: $showsBlur, byHand: $blurByHand))
         // A video's size, read as soon as it's in the Studio: its dots, stamps and items sit on the frame readers see.
         .studioReadsVideoSize(model)
         // The photo is looked at for what to blur as soon as it's in the Studio, on the phone itself.

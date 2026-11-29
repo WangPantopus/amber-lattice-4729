@@ -111,18 +111,28 @@ extension MomentsComposerModel {
     }
 
     /// Draws the chosen spots blurred into the photo (from the photo before any blur).
-    func applyBlur() async {
-        guard let state = studioBlur, !isPosting else { return }
+    @discardableResult
+    func applyBlur() async -> Bool {
+        guard let state = studioBlur, !isPosting else { return false }
         let chosen = state.spots.filter(\.blur)
         let boxes = chosen.map(\.box)
-        guard !boxes.isEmpty else { return undoBlur() }
+        guard !boxes.isEmpty else {
+            undoBlur()
+            return true
+        }
         let original = state.photo
         let made = await Task.detached(priority: .userInitiated) { MomentsBlurFinder.blur(original, boxes) }.value
-        guard studioBlur?.photo === original else { return }
+        guard studioBlur?.photo === original else { return false }
+        // The blur couldn't be drawn: nothing is marked as blurred, and the person is told (the photo is as it was).
+        guard let made else {
+            error = "Couldn't blur the photo. Try again."
+            return false
+        }
         marking.studio?.blur?.blurred = made
         marking.studio?.blur?.baked = Set(chosen.map(\.id))
         use(marked: made, marking.marks, placement: marking.placement)
         // The blurred photo is the same photo: its spots go on holding (`studioBlur`).
+        return true
     }
 
     /// The photo back as it was before the blur.
@@ -136,9 +146,14 @@ extension MomentsComposerModel {
     /// The Blur sheet closed without "Blur them into the photo" (a swipe down): a box the person drew by hand is blurred
     /// in all the same, with everything else the sheet showed as "Blur". They boxed it to hide it; a photo that went up
     /// with the box only ever on the screen would show exactly what they meant to cover.
-    func blurWhatWaits() async {
-        guard studioBlur?.handBoxWaits == true else { return }
-        await applyBlur()
+    ///
+    /// Post waits for it too: asked before anything of the post is prepared, so a tap on Post right after the swipe
+    /// can't send the photo as it was before the blur. False when a box waits and couldn't be blurred in: the post
+    /// stops there, with the reason on the screen.
+    @discardableResult
+    func blurWhatWaits() async -> Bool {
+        guard studioBlur?.handBoxWaits == true else { return true }
+        return await applyBlur()
     }
 }
 
@@ -188,18 +203,21 @@ enum MomentsBlurFinder {
     /// The photo with each box blurred hard (its own size and look otherwise). Only the boxes are blurred, each from
     /// its own surroundings: blurring the whole photo to cut the boxes out of it held three copies of a 48 MP photo at
     /// once (about 580 MB), which the system ends the app for.
-    static func blur(_ image: UIImage, _ boxes: [CGRect]) -> UIImage {
+    ///
+    /// Nil when any box couldn't be blurred: never the photo with a box left as it was, handed back as "blurred".
+    static func blur(_ image: UIImage, _ boxes: [CGRect]) -> UIImage? {
         let format = UIGraphicsImageRendererFormat()
         format.scale = image.scale
         format.opaque = true
         let size = image.size
-        guard size.width > 0, size.height > 0, let source = image.cgImage else { return image }
+        guard size.width > 0, size.height > 0, let source = image.cgImage else { return nil }
+        var failed = false
         // The photo upright, in its own pixels (never a second drawn copy of it).
         let input = CIImage(cgImage: source).oriented(orientation(image))
         let extent = input.extent
         let radius = max(extent.width, extent.height) / 40
         let clamped = input.clampedToExtent()
-        return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
+        let drawn = UIGraphicsImageRenderer(size: size, format: format).image { renderer in
             image.draw(in: CGRect(origin: .zero, size: size))
             for box in boxes {
                 let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
@@ -218,7 +236,10 @@ enum MomentsBlurFinder {
                 filter.inputImage = clamped.cropped(to: pixels.insetBy(dx: -radius * 3, dy: -radius * 3))
                 filter.radius = Float(radius)
                 guard let output = filter.outputImage?.cropped(to: pixels),
-                      let soft = context.createCGImage(output, from: pixels) else { continue }
+                      let soft = context.createCGImage(output, from: pixels) else {
+                    failed = true
+                    continue
+                }
                 let rect = CGRect(
                     x: share.minX * size.width,
                     y: share.minY * size.height,
@@ -232,6 +253,7 @@ enum MomentsBlurFinder {
                 renderer.cgContext.restoreGState()
             }
         }
+        return failed ? nil : drawn
     }
 
     /// Vision's boxes start at the bottom left; the Studio's at the top left.

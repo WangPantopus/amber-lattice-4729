@@ -62,6 +62,7 @@ final class ReinventedPlacesYouFollow {
         error = nil
         saving = false
     }
+
     static let most = 5
 
     private(set) var places: [ReinventedFollowedPlace] = []

@@ -76,6 +76,11 @@ enum PostcardWidgetStore {
             try? await Task.sleep(for: .seconds(early))
             guard PulseReinventedFlags.shared.isOn, MomentsComposerModel.account == account else { return }
         }
+        await readNewest(for: account)
+    }
+
+    /// Reads the newest postcard for `account` and writes it to the widget, if a widget is placed.
+    private static func readNewest(for account: String) async {
         // Still this account after each wait below: a read begun for one account never writes the next one's widget.
         let stillTheirs = { PulseReinventedFlags.shared.isOn && MomentsComposerModel.account == account }
         guard await isPlaced(), stillTheirs() else { return }

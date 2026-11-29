@@ -181,10 +181,14 @@ final class MomentsSoundRecorder {
             let once = MomentsAnswerOnce()
             // Recognition that ends without a last result or an error (it happens) would leave this waiting for good,
             // with the sheet on "Hearing…": after `hearingLimit` it answers with no words, which the person can type.
+            let hearing = MomentsHearingTask()
             DispatchQueue.global().asyncAfter(deadline: .now() + hearingLimit) {
-                if once.claim() { continuation.resume(returning: nil) }
+                guard once.claim() else { return }
+                // Out of time: the recognition itself is stopped too, not only no longer waited for.
+                hearing.cancel()
+                continuation.resume(returning: nil)
             }
-            _ = recognizer.recognitionTask(with: request) { result, error in
+            hearing.task = recognizer.recognitionTask(with: request) { result, error in
                 if let result, result.isFinal {
                     let words = result.bestTranscription.segments.prefix(200).map { segment in
                         MomentSoundWord(
@@ -245,5 +249,20 @@ private final class MomentsAnswerOnce: @unchecked Sendable {
         guard !answered else { return false }
         answered = true
         return true
+    }
+}
+
+/// Holds a speech recognition in progress so the time limit can stop it.
+private final class MomentsHearingTask: @unchecked Sendable {
+    private let lock = NSLock()
+    private var held: SFSpeechRecognitionTask?
+
+    var task: SFSpeechRecognitionTask? {
+        get { lock.withLock { held } }
+        set { lock.withLock { held = newValue } }
+    }
+
+    func cancel() {
+        task?.cancel()
     }
 }

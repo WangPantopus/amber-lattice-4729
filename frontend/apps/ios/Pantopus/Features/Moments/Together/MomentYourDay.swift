@@ -49,6 +49,7 @@ final class YourDayModel {
         editing = false
         note = nil
     }
+
     /// From 8 pm to midnight, by the phone's own clock.
     static let opensAtHour = 20
     /// As many photos as one evening's card holds.

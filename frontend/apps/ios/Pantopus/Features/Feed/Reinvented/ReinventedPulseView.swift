@@ -124,14 +124,11 @@ struct ReinventedPulseView: View {
         // The viewer closed: what was watched is seen now, so the map reads again (its rings turn grey, and a group's
         // picture moves on to its next unseen one: PHASE-6 L).
         .onChange(of: ReinventedViewerPresenter.shared.closings) { _, _ in map.reread() }
-        // Someone was muted, blocked or shown again from a viewer: everything here is read again without (or with) them.
-        .onChange(of: ReinventedViewerPresenter.shared.authorChanges) { _, _ in
+        .modifier(ReinventedAuthorChanges { // muted, blocked or shown again from a viewer: read without (or with) them
             map.reread()
-            Task {
-                await model.refresh()
-                await strip.read()
-            }
-        }
+            await model.refresh()
+            await strip.read()
+        })
         .modifier(MomentRetakeListSheet())
         .modifier(MomentConvergenceListSheet())
         .modifier(MomentPinboardListSheet())
@@ -250,23 +247,8 @@ struct ReinventedPulseView: View {
         guard let id = MomentsNavigator.shared.pending else { return }
         MomentsNavigator.shared.pending = nil
         Task {
-            do {
-                let moment = try await MomentsAPI.send(MomentsEndpoints.moment(id: id), as: MomentEnvelope.self).moment
-                open(moment)
-            } catch {
-                let failure = error as? MomentsFailure
-                // Ended, but perhaps kept: a kept Moment stays after it fades, while its own read answers "ended" for
-                // every ended Moment. Atlas search, a circle's magazine, strands, constellations and the town film all
-                // open a Moment by its id through here, and each said "This Moment has ended" for one that is still
-                // theirs to see. The kept read answers it, and it opens as its kept card.
-                if failure == .ended,
-                   let kept = try? await MomentsAPI.send(ReinventedEndpoints.kept(id: id), as: KeptMomentEnvelope.self) {
-                    open(kept.kept.moment)
-                    return
-                }
-                linkNote = failure == .ended || failure == .notFound ? "This Moment has ended." : failure?.message
-                    ?? "Couldn't open that Moment."
-            }
+            let linked = await ReinventedLinkedMoment.read(id)
+            if let moment = linked.moment { open(moment) } else { linkNote = linked.note }
         }
     }
 

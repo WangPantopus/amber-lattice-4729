@@ -287,3 +287,29 @@ struct MomentsStudioBlurLayer: View {
             }
     }
 }
+
+/// The Blur sheet on the Studio's stage, and what its closing does.
+struct MomentsStudioBlurSheetHost: ViewModifier {
+    let model: MomentsComposerModel
+    @Binding var shows: Bool
+    @Binding var byHand: Bool
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: $shows) {
+            // Closed by a swipe with a hand-drawn box not blurred in yet: it is blurred in (never while going to draw one).
+            guard !byHand else { return }
+            Task { await model.blurWhatWaits() }
+        } content: {
+            MomentsStudioBlurSheet(model: model) {
+                shows = false
+                byHand = true
+            } onDone: {
+                shows = false
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+            .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
+            .environment(\.colorScheme, .dark)
+        }
+    }
+}

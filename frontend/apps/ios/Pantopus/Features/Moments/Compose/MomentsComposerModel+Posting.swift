@@ -21,7 +21,9 @@ struct MomentsPreparedPart {
 extension MomentsComposerModel {
     /// Posts. True when the composer can close.
     func post() async -> Bool {
-        guard canPost, let draft else { return false }
+        // A box drawn by hand that isn't blurred in yet is blurred in first, before the photo to send is taken: the
+        // sheet's closing starts that blur without waiting for it, and a quick tap on Post sent the photo as it was.
+        guard await blurWhatWaits(), canPost, let draft else { return false }
         isPosting = true
         defer { (isPosting, isSending) = (false, false) }
         error = nil

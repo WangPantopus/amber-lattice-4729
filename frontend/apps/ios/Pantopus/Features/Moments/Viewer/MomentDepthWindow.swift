@@ -198,6 +198,7 @@ final class MomentDepthSubjects {
         order = []
         lifting = []
     }
+
     private var lifted: [String: UIImage] = [:]
     private var order: [String] = []
     private var lifting: Set<String> = []

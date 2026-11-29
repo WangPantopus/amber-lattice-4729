@@ -79,7 +79,11 @@ final class MomentsVideoController {
             // A video that can't be played (its link ran out, its file is broken) never becomes ready: the viewer moves
             // on as if it had ended, instead of holding on a picture that never starts.
             if item.status == .failed {
-                Task { @MainActor [weak self] in self?.onEnd?() }
+                Task { @MainActor [weak self] in
+                    // Only while it is still the video showing: a late failure of the one before never skips this one.
+                    guard let self, player.currentItem === item else { return }
+                    onEnd?()
+                }
                 return
             }
             guard item.status == .readyToPlay else { return }

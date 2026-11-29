@@ -98,6 +98,7 @@ final class MomentPinsStore {
         note = nil
         busy = false
     }
+
     private static let hiddenKey = "pantopus.pins.hidden"
 
     private(set) var pins: [String: [MomentPinDTO]] = [:]
