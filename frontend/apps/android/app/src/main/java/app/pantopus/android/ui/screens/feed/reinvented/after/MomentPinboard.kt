@@ -50,6 +50,7 @@ import app.pantopus.android.data.api.models.reinvented.PinboardPieceDto
 import app.pantopus.android.data.api.models.reinvented.shownPinboard
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.moments.MomentsRepository
+import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.pulse.TogetherRepository
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -81,6 +82,9 @@ internal object MomentPinboardState {
 
     /** A piece asked to play (its Moment's id); Pulse reads it and plays it, the board staying open under the viewer. */
     val piece = mutableStateOf<String?>(null)
+
+    /** A piece that has ended (its id): it opens as its kept card over the board, never "isn't there" (LEAD-9, 11-28). */
+    val keptPiece = mutableStateOf<String?>(null)
 
     /** A piece tapped on [boardId]'s board: the board is Pulse's own from here, so closing the viewer comes back to it. */
     fun openPiece(
@@ -126,10 +130,11 @@ class MomentPinboardViewModel
         val ui: StateFlow<MomentPinboardUi> = _ui.asStateFlow()
 
         fun read(id: String) {
-            _ui.value = MomentPinboardUi(id = id)
+            val loading = MomentPinboardUi(id = id)
+            _ui.value = loading
             viewModelScope.launch {
                 val answer = repository.pinboard(id)
-                if (_ui.value.id != id) return@launch
+                if (_ui.value != loading) return@launch
                 _ui.value =
                     when (answer) {
                         is NetworkResult.Success -> MomentPinboardUi(id = id, board = answer.data)
@@ -138,18 +143,43 @@ class MomentPinboardViewModel
             }
         }
 
-        /** Reads a piece with today's `GET /api/moments/:id`; plays it through [onOpen], or says why it can't. */
-        fun openPiece(
+        /** A live piece plays in the viewer. The board decides which ended pieces are still kept. */
+        suspend fun openPiece(
+            boardId: String,
             pieceId: String,
             onOpen: (MomentDto) -> Unit,
         ) {
             _ui.update { it.copy(pieceProblem = null) }
-            viewModelScope.launch {
-                when (val answer = moments.moment(pieceId)) {
-                    is NetworkResult.Success -> onOpen(answer.data)
-                    is NetworkResult.Failure -> _ui.update { it.copy(pieceProblem = "This piece isn’t there any more.") }
-                }
+            when (val answer = moments.moment(pieceId)) {
+                is NetworkResult.Success -> onOpen(answer.data)
+                is NetworkResult.Failure ->
+                    if (answer.error.code == HTTP_GONE || answer.error.serverCode == "MOMENT_ENDED") {
+                        openKeptPiece(boardId, pieceId)
+                    } else {
+                        _ui.update { it.copy(pieceProblem = PIECE_GONE) }
+                    }
             }
+        }
+
+        private suspend fun openKeptPiece(
+            boardId: String,
+            pieceId: String,
+        ) {
+            // The Moment read also says “ended” after its author removes it. Use the current board for the card.
+            when (val answer = repository.pinboard(boardId)) {
+                is NetworkResult.Success -> {
+                    val board = answer.data
+                    val present = board.pieces.any { it.id == pieceId }
+                    _ui.value = MomentPinboardUi(id = boardId, board = board, pieceProblem = if (present) null else PIECE_GONE)
+                    MomentPinboardState.keptPiece.value = pieceId.takeIf { present }
+                }
+                is NetworkResult.Failure -> _ui.value = MomentPinboardUi(id = boardId, failed = true)
+            }
+        }
+
+        private companion object {
+            const val HTTP_GONE = 410
+            const val PIECE_GONE = "This piece isn’t there any more."
         }
     }
 
@@ -162,13 +192,16 @@ fun MomentPinboardListSheet(
     onOpenPiece: (MomentDto) -> Unit,
     viewModel: MomentPinboardViewModel = hiltViewModel(),
 ) {
-    val asked = MomentPinboardState.piece.value
-    LaunchedEffect(asked) {
-        val pieceId = asked ?: return@LaunchedEffect
-        MomentPinboardState.piece.value = null
-        viewModel.openPiece(pieceId, onOpenPiece)
-    }
     val id = MomentPinboardState.fromList.value ?: return
+    val asked = MomentPinboardState.piece.value
+    LaunchedEffect(id, asked) {
+        val pieceId = asked ?: return@LaunchedEffect
+        try {
+            viewModel.openPiece(id, pieceId, onOpenPiece)
+        } finally {
+            if (MomentPinboardState.piece.value == pieceId) MomentPinboardState.piece.value = null
+        }
+    }
     MomentPinboardSheet(
         id,
         onAdd = MomentPinboardState::addPiece,
@@ -233,6 +266,8 @@ private fun MomentPinboardSheet(
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     LaunchedEffect(id) { viewModel.read(id) }
+    // A kept card left open never comes back with the next board.
+    DisposableEffect(id) { onDispose { MomentPinboardState.keptPiece.value = null } }
     val board = ui.board.takeIf { ui.id == id }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -257,6 +292,9 @@ private fun MomentPinboardSheet(
                 else -> {
                     Pieces(board.pieces, onPiece)
                     ui.pieceProblem?.let { BoardNote(it) }
+                    // An ended piece: its kept card, over the board (as the iPhone's #5342).
+                    val kept = MomentPinboardState.keptPiece.value?.let { keptId -> board.pieces.firstOrNull { it.id == keptId } }
+                    kept?.let { piece -> MomentPinboardKeptPiece(piece, board.prompt) { MomentPinboardState.keptPiece.value = null } }
                     if (board.canAdd) {
                         AddButton { onAdd(board) }
                     } else {
