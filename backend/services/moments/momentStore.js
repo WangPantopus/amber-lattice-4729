@@ -1535,8 +1535,11 @@ function missingFunction(error) {
  */
 async function updateMoment(row, { moment, ...columns }, expect = {}, { same } = {}) {
   const filters = moment ? mergeFilters(expect) : null;
+  // A write that must find its keys unchanged (`same`) always takes the merged path, whatever the Moment: the plain
+  // write below can't check them, so on a Moment without `kept` the check was quietly dropped and the whole of its
+  // kept values was written back from what this call had read.
   if (filters && Object.keys(columns).every((column) => MERGED_COLUMNS.includes(column))
-    && Date.now() - mergeMissingSince > MERGE_RETRY_MS && await mergedWriteOn(row)) {
+    && Date.now() - mergeMissingSince > MERGE_RETRY_MS && (same || await mergedWriteOn(row))) {
     const { data, error } = await supabaseAdmin.rpc('moment_metadata_update', {
       p_id: row.id, p_moment: moment, p_columns: columns, p_expect: same ? { ...filters, moment_same: same } : filters,
     }).select(MOMENT_SELECT).maybeSingle();
@@ -1546,8 +1549,16 @@ async function updateMoment(row, { moment, ...columns }, expect = {}, { same } =
     mergeMissingSince = Date.now();
     logger.warn('moments.merge_update_missing', { error: error.message });
   }
+  let base = row;
+  if (same) {
+    // No merged write on this database yet: the keys are read again just before the write, and a change since then
+    // refuses it (the caller works its change out again). Not atomic, but never a write over a change already seen.
+    const fresh = await loadMoment(row.id);
+    if (!fresh || !Object.keys(same).every((key) => sameValue(meta(fresh)[key] ?? null, same[key]))) return null;
+    base = fresh;
+  }
   const next = { ...columns };
-  if (moment) next.post_metadata = { ...row.post_metadata, moment: { ...meta(row), ...moment } };
+  if (moment) next.post_metadata = { ...base.post_metadata, moment: { ...meta(base), ...moment } };
   let query = supabaseAdmin.from('Post').update(next).eq('id', row.id).eq('is_story', true);
   for (const [column, value] of Object.entries(expect)) {
     query = value === null ? query.is(column, null) : query.eq(column, value);

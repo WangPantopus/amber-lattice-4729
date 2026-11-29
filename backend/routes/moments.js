@@ -1023,21 +1023,33 @@ router.patch('/:id', reinventedOnly, actionLimiter, async (req, res) => {
       const refusal = await penName.gate.wordsRefusal([changes.caption]);
       if (refusal) throw store.fail(refusal.status, refusal.code, refusal.message);
     }
+    // The mentions to keep after the edit: the list sent; none when `mentions: null` was sent (the caption no longer
+    // names anyone); and when only the audience changed, the ones it already had, checked again for the new audience.
+    const audienceChanged = Boolean(changes.audience) && changes.audience !== row.audience;
+    let keptMentions = mentionIds;
+    if (!keptMentions && changes.mentions === null) keptMentions = [];
+    if (!keptMentions && audienceChanged && Array.isArray(m.mentions) && m.mentions.length) keptMentions = m.mentions.map(String);
+    // Narrowed to connections: it leaves Explore and loses its Live beam's heading, which are for Moments that go to
+    // people nearby (posting keeps neither for a connections Moment).
+    const narrowed = audienceChanged && changes.audience === 'connections';
     const updated = await store.updateMoment(row, {
       ...(changes.caption !== undefined ? { content: changes.caption || '' } : {}),
       ...(changes.audience ? { audience: changes.audience } : {}),
       moment: {
         ...(stamps !== undefined ? { stamps } : {}),
         // Mentions (CONTRACT 7h): the whole new list, kept by the same rules as on posting, for who sees it after the edit.
-        ...(mentionIds ? {
-          mentions: await mentions.keep(mentionIds, req.user.id, {
+        ...(keptMentions ? {
+          mentions: await mentions.keep(keptMentions, req.user.id, {
             penName: underPenName,
             maySee: (person) => mentions.maySeeMoment({ ...row, audience: changes.audience || row.audience }, person),
           }),
         } : {}),
+        ...(narrowed && m.explore ? { explore: false } : {}),
+        ...(narrowed && m.heading ? { heading: null } : {}),
         edited_at: new Date().toISOString(),
       },
-    }, { archived_at: null });
+      // Only while no review holds it: one held between the read above and this write keeps what the reviewer sees.
+    }, { archived_at: null, moderation_state: 'live' });
     if (!updated) throw store.fail(410, 'MOMENT_ENDED', 'This Moment has ended.');
     logger.info('moments.edited', { momentId: id, caption: changes.caption !== undefined, audience: changes.audience || null,
       ...(stamps !== undefined ? { stamps: stamps.length } : {}) });
