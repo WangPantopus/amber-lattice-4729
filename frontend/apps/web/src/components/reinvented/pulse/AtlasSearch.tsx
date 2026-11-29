@@ -161,7 +161,8 @@ export default function AtlasSearch({
             // Emptied, its old result goes too (the last walk: "Nothing for “benc”" stayed).
             if (!e.target.value.trim() && q) clear();
           }}
-          placeholder={narrow ? 'Search your Atlas…' : 'Search your Atlas: mushroom, sunset, the bench…'}
+          // Short enough for the field at every width (the last look: the long one was clipped by about 14 px at 1,920).
+          placeholder={narrow ? 'Search your Atlas…' : 'Search your Atlas: sunset, the bench…'}
           aria-label="Search your Atlas"
           enterKeyHint="search"
           onKeyDown={(e) => {

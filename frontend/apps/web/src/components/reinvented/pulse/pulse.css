@@ -60,8 +60,14 @@
   font-size: 11px;
   box-shadow: 0 1px 4px #0002;
 }
-/* In the new Pulse it takes the board's own colours, so it reads in dark too (the last walk: 1.84:1). */
+/* In the new Pulse it takes the board's own colours, so it reads in dark too (the last walk: 1.84:1), and it sits under the
+   top line, left of the rail and the zoom buttons, clear of the list's window or panel at the left (the last look: at 375 it lay
+   wholly under the top line). */
 .rp-board .rp-map .rp-map-note {
+  top: 64px;
+  right: 104px;
+  left: auto;
+  max-width: calc(100% - 116px);
   border: 1px solid var(--rp-glass-line);
   background: var(--rp-paper);
   color: var(--rp-ink);
