@@ -12,10 +12,10 @@ import { canCarryLayers, countWords, type PostLayersDraft, type PostLayersTool }
 
 const PostLayersEditor = dynamic(() => import('./PostLayersEditor'), { ssr: false });
 
-const BUTTONS: { tool: PostLayersTool; label: string; Icon: typeof Stamp; one: string; many: string; count: keyof PostLayersDraft['counts'] }[] = [
-  { tool: 'stamp', label: 'Stamp', Icon: Stamp, one: 'stamp', many: 'stamps', count: 'stamps' },
-  { tool: 'play', label: 'Play', Icon: BarChart3, one: 'thing to play', many: 'things to play', count: 'play' },
-  { tool: 'dots', label: 'Illuminate', Icon: Sparkles, one: 'dot', many: 'dots', count: 'dots' },
+const BUTTONS: { tool: PostLayersTool; label: string; add: string; Icon: typeof Stamp; one: string; many: string; count: keyof PostLayersDraft['counts'] }[] = [
+  { tool: 'stamp', label: 'Stamp', add: 'Add a stamp to the photo', Icon: Stamp, one: 'stamp', many: 'stamps', count: 'stamps' },
+  { tool: 'play', label: 'Play', add: 'Add a poll or something else to play to the photo', Icon: BarChart3, one: 'thing to play', many: 'things to play', count: 'play' },
+  { tool: 'dots', label: 'Illuminate', add: 'Add dots to the photo (Illuminate)', Icon: Sparkles, one: 'dot', many: 'dots', count: 'dots' },
 ];
 
 export default function PostLayersBar({
@@ -57,7 +57,7 @@ export default function PostLayersBar({
     <div className="px-4 pb-2" data-testid="postLayersBar">
       <div className="flex flex-wrap items-center gap-x-1 gap-y-1" role="group" aria-label="Add to the first photo">
         <span className="mr-1 text-xs text-app-muted">{files.length > 1 ? 'On the first photo' : 'On the photo'}</span>
-        {BUTTONS.map(({ tool, label, Icon, one, many, count }) => {
+        {BUTTONS.map(({ tool, label, add, Icon, one, many, count }) => {
           const n = held?.counts[count] ?? 0;
           return (
             <button
@@ -65,7 +65,7 @@ export default function PostLayersBar({
               type="button"
               disabled={disabled}
               onClick={() => setOpen(tool)}
-              aria-label={n ? `${label}: ${countWords(n, one, many)} on the photo. Change` : `Add ${label === 'Illuminate' ? 'dots (Illuminate)' : `a ${label.toLowerCase()}`} to the photo`}
+              aria-label={n ? `${label}: ${countWords(n, one, many)} on the photo. Change` : add}
               className={`relative inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition before:absolute before:inset-x-0 before:-inset-y-2 before:content-[''] disabled:opacity-50 ${
                 n ? 'bg-primary-50 text-primary-700 dark:bg-primary-500/15 dark:text-primary-200' : 'text-app-muted hover-bg-app hover:text-app'
               }`}
