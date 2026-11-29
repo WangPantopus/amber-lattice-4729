@@ -62,6 +62,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.moments.MomentMediaFile
 import app.pantopus.android.data.pulse.PulseReinventedFeature
+import app.pantopus.android.ui.screens.feed.reinvented.after.keepsSheetStill
 import app.pantopus.android.ui.screens.moments.components.stampFrame
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeUiState
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeViewModel
@@ -294,14 +295,16 @@ private fun StudioBlurSheet(
     onApply: () -> Unit,
     onUndo: () -> Unit,
 ) {
+    // One height, and only the handle moves it (PHASE-6 G): with two heights a scroll inside grew the sheet first.
     ModalBottomSheet(
         onDismissRequest = viewModel::close,
-        sheetState = rememberModalBottomSheetState(),
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = PantopusColors.studioBar,
     ) {
         Column(
             modifier =
                 Modifier
+                    .keepsSheetStill()
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .verticalScroll(rememberScrollState())

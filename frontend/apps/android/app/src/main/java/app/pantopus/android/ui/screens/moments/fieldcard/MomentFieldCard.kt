@@ -58,6 +58,7 @@ import app.pantopus.android.data.moments.fieldcard.MomentFieldCardRepository
 import app.pantopus.android.data.moments.fieldcard.MomentFieldGuideEntryDto
 import app.pantopus.android.data.moments.fieldcard.fieldCardRefusal
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.feed.reinvented.after.keepsSheetStill
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -447,11 +448,17 @@ private fun FieldGuideSheet(
 ) {
     val guide by viewModel.guide.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { viewModel.loadGuide() }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = PantopusColors.studioBar) {
+    // One height, and only the handle moves it (PHASE-6 G): with two heights a scroll inside grew the sheet first.
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = PantopusColors.studioBar,
+    ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
             modifier =
                 Modifier
+                    .keepsSheetStill()
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
