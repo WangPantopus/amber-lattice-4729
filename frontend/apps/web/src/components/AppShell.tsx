@@ -791,8 +791,16 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
         <>
           <div className="fixed inset-0 z-[70] bg-black/35 backdrop-blur-[2px]" onClick={() => appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: false })} />
           <div className="fixed left-1/2 top-1/2 z-[71] w-[min(100vw-2rem,44rem)] max-h-[88vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[28px] border border-app bg-surface shadow-2xl">
-            <div className="flex flex-wrap items-center justify-between gap-y-2 border-b border-app px-5 py-4">
-              <div className="min-w-0 flex-1">
+            {/* The new Pulse's composer (Moment | Post) lays its header out for the switch; every other composer keeps
+                today's header exactly. */}
+            <div
+              className={
+                pulsePost.momentSwitch && !quotedPost
+                  ? 'flex flex-wrap items-center justify-between gap-y-2 border-b border-app px-5 py-4'
+                  : 'flex items-center justify-between border-b border-app px-5 py-4'
+              }
+            >
+              <div className={pulsePost.momentSwitch && !quotedPost ? 'min-w-0 flex-1' : undefined}>
                 <h3 className="text-sm font-semibold text-app">{quotedPost ? 'Repost with your words' : 'Post to Pulse'}</h3>
                 <p className={`text-xs text-app-muted${pulsePost.momentSwitch && !quotedPost ? ' hidden sm:block' : ''}`}>
                   {pulsePost.momentSwitch && !quotedPost
@@ -833,7 +841,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
             <div className="p-4">
               <PostComposer
                 // A quote opens fresh for its post: Connections and a plain post, the original under the text box.
-                key={quotedPost?.id ?? `new-post-${pulsePost.opened}`}
+                key={quotedPost?.id ?? (pulsePost.momentSwitch ? `new-post-${pulsePost.opened}` : 'new-post')}
                 quotedPost={quotedPost}
                 handoff={quotedPost ? null : pulsePost.draft}
                 draftRef={pulsePost.momentSwitch && !quotedPost ? pulsePostDraft : undefined}
