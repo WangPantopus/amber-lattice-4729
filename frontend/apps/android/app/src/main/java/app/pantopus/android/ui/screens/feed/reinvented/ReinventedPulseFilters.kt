@@ -50,6 +50,7 @@ import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.pulse.ReinventedFilterQuery
 import app.pantopus.android.data.pulse.ReinventedFilterStore
 import app.pantopus.android.data.pulse.ReinventedKeptFilters
+import app.pantopus.android.ui.screens.feed.reinvented.after.keepsSheetStill
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -324,7 +325,10 @@ internal fun ReinventedFiltersSheet(
         modifier = Modifier.testTag("reinventedPulse.filters"),
     ) {
         val edge = Modifier.navigationBarsPadding()
-        ReinventedFiltersBody(filters, time, canFresh, onFilters, onTime, onClear, onDismiss, kinds, onUsed, edge)
+        // PHASE-6 G: the sheet moves only by its handle; the groups scroll inside it at every rest.
+        Box(Modifier.keepsSheetStill()) {
+            ReinventedFiltersBody(filters, time, canFresh, onFilters, onTime, onClear, onDismiss, kinds, onUsed, edge)
+        }
     }
 }
 
