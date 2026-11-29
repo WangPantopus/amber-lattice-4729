@@ -19,13 +19,15 @@ const aiSetting = require('./aiSetting');
 
 const MODEL = resolveModel(process.env.ANTHROPIC_FIELD_CARD_MODEL, DRAFT_MODEL);
 const ENDPOINT = 'field_card';
-const PROMPT_VERSION = 'field_card_v1';
+const PROMPT_VERSION = 'field_card_v2';
 const TIMEOUT_MS = 25 * 1000;
 // The outline is widened by this share of its size on each side, so the model sees the thing and a little around it.
 const MARGIN = 0.15;
 const MAX_EDGE = 1024;
 const CAUTION = 'Never eat a wild plant or mushroom on a guess.';
-const EATABLE_KINDS = ['plant', 'berry', 'seed', 'mushroom', 'fungus'];
+// Every plant and fungus kind the model may answer, trees and flowers included: foxglove, oleander, monkshood and lily
+// of the valley are 'flower', yew and cherry laurel are 'tree'. A new botanical kind in SCHEMA belongs here too.
+const EATABLE_KINDS = ['plant', 'berry', 'seed', 'mushroom', 'fungus', 'tree', 'flower'];
 // The sources a card may link to: field guides, government and university pages. Anything else is left out.
 const SOURCE_HOSTS = [
   'plants.usda.gov', 'usda.gov', 'fs.usda.gov', 'inaturalist.org', 'www.inaturalist.org', 'en.wikipedia.org',
@@ -37,8 +39,9 @@ const SOURCE_SUFFIXES = ['.edu', '.gov'];
 // A source is asked once before a card is kept; a page that doesn't answer in time is replaced by a search on a guide.
 const SOURCE_CHECK_MS = 3000;
 const LIVING_KINDS = ['plant', 'berry', 'seed', 'mushroom', 'fungus', 'tree', 'flower', 'bird', 'animal', 'insect'];
-// Words that speak of eating, taste, safety or touching: never on a card for something one might eat (CONTRACT 7d).
-const EATING_WORDS = /\b(eat|eats|eating|eaten|edible|inedible|taste|tastes|tasty|flavou?r|cook|cooked|cooking|forag\w*|safe|safely|safety|harmless|poison\w*|toxic|toxin\w*|deadly|touch|touching|handle|handling|consum\w*|medicinal|delicious)\b/i;
+// Words that speak of eating, drinking, taste, safety, touching or using it as a remedy: never on a card for something
+// one might eat (CONTRACT 7d).
+const EATING_WORDS = /\b(eat|eats|eating|eaten|edible|inedible|taste|tastes|tasty|flavou?r\w*|cook|cooks|cooked|cooking|culinary|forag\w*|safe|safely|safety|harmless|poison\w*|toxic|toxin\w*|deadly|touch|touching|handle|handling|consum\w*|ingest\w*|swallow\w*|chew\w*|drink\w*|brew\w*|tea|teas|tincture\w*|infusion\w*|medicin\w*|medical|herbal\w*|remed\w*|cure|cures|cured|curing|heal|heals|healing|treat|treats|treating|treatment\w*|dose\w*|delicious)\b/i;
 // Field cards' own daily numbers (LEAD-3, 04:06): apart from the draft caps, so a busy day of cards never stops
 // "Write it with AI". Env with defaults in code.
 function positiveInt(value, fallback) {
@@ -71,7 +74,7 @@ Answer with:
 - why: one short sentence of what in the picture points to it ("Flat needles all around the twig and cones with three-pointed bracts."). If you can't name it, say briefly why.
 - source_title and source_url: one page a reader can open to learn more about exactly that thing: a field guide, a government or university page (USDA Plants, iNaturalist, Wikipedia, Audubon or Cornell's All About Birds, a park or wildlife agency, a university extension page). Only a page you are sure exists; otherwise null for both. Never invent a link.
 
-Never say or suggest that a plant, berry, seed or mushroom is safe to eat or to touch. Never describe people, faces, license plates, house numbers or anything that could identify a person or a home; if the thing is a person, answer name null. Write plain words for anyone.`;
+Never say or suggest that a plant, tree, flower, berry, seed or mushroom is safe to eat, to drink or to touch, and never say that one is used as food, as a tea, as medicine or as a remedy for anything. Never describe people, faces, license plates, house numbers or anything that could identify a person or a home; if the thing is a person, answer name null. Write plain words for anyone.`;
 
 function fail(status, code, message) {
   return Object.assign(new Error(message), { status, code });
