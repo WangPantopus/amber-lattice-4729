@@ -245,7 +245,9 @@ private fun MomentMailItSheet(
     var words by remember(moment.id) { mutableStateOf((moment.caption ?: moment.text).orEmpty().trim()) }
     val toName = connections.orEmpty().firstOrNull { it.id == to }?.name
     ModalBottomSheet(
-        onDismissRequest = { if (!ui.busy) onDone() },
+        // Back, the handle and a tap above always close it, mailing or not (as the iPhone's): the sheet slides away
+        // before it asks, so a refusal here left its empty window over Pulse. A letter on its way still goes.
+        onDismissRequest = onDone,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = PantopusColors.appBg,
         modifier = Modifier.testTag("together.mailIt"),
