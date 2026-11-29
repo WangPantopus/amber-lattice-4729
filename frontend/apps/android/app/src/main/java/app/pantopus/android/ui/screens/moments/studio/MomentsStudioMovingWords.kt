@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -185,7 +187,6 @@ internal fun StudioPlayLayer(
             val touched =
                 Modifier
                     .centredAt(frame.left + item.x.toFloat() * frame.width, frame.top + item.y.toFloat() * frame.height)
-                    .onSizeChanged { sizes[item.id] = it }
                     .studioItemDrag()
                     .pointerInput(item.id, enabled) {
                         if (!enabled) return@pointerInput
@@ -208,6 +209,10 @@ internal fun StudioPlayLayer(
                         }
                     }.semantics { role = Role.Button }
                     .testTag("moments.studio.item")
+                    // At least 44 dp to the finger around a short line of words (PHASE-6 C); 24 dp of the words kept on (K2).
+                    .defaultMinSize(minWidth = STUDIO_ITEM_TOUCH, minHeight = STUDIO_ITEM_TOUCH)
+                    .wrapContentSize()
+                    .onSizeChanged { sizes[item.id] = it }
             if (item.movingWords) {
                 MomentMovingWordsText(item = item, shownWidth = minOf(frame.width, box), modifier = touched)
             } else {

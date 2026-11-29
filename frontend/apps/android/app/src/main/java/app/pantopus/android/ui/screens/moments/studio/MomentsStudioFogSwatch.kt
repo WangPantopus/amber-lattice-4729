@@ -26,8 +26,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.moments.MomentPlayBoxDto
 import app.pantopus.android.data.api.models.moments.MomentPlayItemDto
@@ -92,12 +94,17 @@ internal fun StudioSwatchBoxLayer(
         val shape = RoundedCornerShape(6.dp)
         val left = (frame.left + box.x.toFloat() * frame.width) / density
         val top = (frame.top + box.y.toFloat() * frame.height) / density
+        val width = (box.w.toFloat() * frame.width / density).dp
+        val height = (box.h.toFloat() * frame.height / density).dp
+        // It answers in a box of at least 44 dp around its drawn part, however small it is made (PHASE-6 C).
+        val touchWidth = max(width, STUDIO_ITEM_TOUCH)
+        val touchHeight = max(height, STUDIO_ITEM_TOUCH)
         Box(
+            contentAlignment = Alignment.Center,
             modifier =
                 Modifier
-                    .offset(left.dp, top.dp)
-                    .size((box.w.toFloat() * frame.width / density).dp, (box.h.toFloat() * frame.height / density).dp)
-                    .border(2.dp, Color.White, shape)
+                    .offset(left.dp - (touchWidth - width) / 2, top.dp - (touchHeight - height) / 2)
+                    .size(touchWidth, touchHeight)
                     .studioItemDrag()
                     .pointerInput(swatch.id, enabled) {
                         if (!enabled) return@pointerInput
@@ -126,23 +133,34 @@ internal fun StudioSwatchBoxLayer(
                         if (!enabled) return@pointerInput
                         detectTapGestures { onOpen(swatch.id) }
                     }.semantics { contentDescription = "Swatch slider's part of the photo. Opens it. Drag to move it." },
-        ) {
-            swatch.colors?.firstOrNull()?.let { first ->
-                Box(Modifier.fillMaxSize().paintedWith(movingWordsColor(first)))
-            }
-            Text(
-                text = "Swatch",
-                color = Color.White,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                modifier =
-                    Modifier
-                        .align(Alignment.TopStart)
-                        .padding(4.dp)
-                        .paintedWith(PantopusColors.studioBar)
-                        .padding(horizontal = 4.dp),
-            )
+        ) { SwatchBoxDrawing(swatch, width, height, shape) }
+    }
+}
+
+/** The swatch's part of the photo as drawn: its border, its first paint faintly, and its name. */
+@Composable
+private fun SwatchBoxDrawing(
+    swatch: MomentPlayItemDto,
+    width: Dp,
+    height: Dp,
+    shape: androidx.compose.ui.graphics.Shape,
+) {
+    Box(modifier = Modifier.size(width, height).border(2.dp, Color.White, shape)) {
+        swatch.colors?.firstOrNull()?.let { first ->
+            Box(Modifier.fillMaxSize().paintedWith(movingWordsColor(first)))
         }
+        Text(
+            text = "Swatch",
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier =
+                Modifier
+                    .align(Alignment.TopStart)
+                    .padding(4.dp)
+                    .paintedWith(PantopusColors.studioBar)
+                    .padding(horizontal = 4.dp),
+        )
     }
 }
 
