@@ -380,7 +380,14 @@ final class ReinventedPulseModel {
     }
 
     private func show(_ page: ReinventedListResponse, appending: Bool, revision: Int) {
-        items = appending ? items + page.items : page.items
+        if appending {
+            // A row already in the list is not added again (a post that moved up between two pages comes back on the
+            // next one): two rows with one id make the list draw wrongly.
+            let have = Set(items.map(\.id))
+            items += page.items.filter { !have.contains($0.id) }
+        } else {
+            items = page.items
+        }
         stale = false
         if !appending, Self.area(box) != shownArea {
             shownArea = Self.area(box)

@@ -1,3 +1,7 @@
+-- Backwards compatible: yes. No table, column, function or policy changes. Rows of Moments that the hourly archive
+-- job archived are set back to what a Moment is written with; the deployed server reads a Moment's end from its own
+-- end time on every read (momentStore.hasEnded), so an ended Moment reads as ended either way.
+--
 -- Moments the hourly post archive job ended (backend/jobs/autoArchivePosts.js, step 2) come back.
 --
 -- That job archived every story whose time had run out, Moments included. A Moment ends by its own end time on
@@ -9,7 +13,10 @@
 -- ('manual') or a moderator removed ('moderation') stays archived. The job also gave an open row
 -- `resolution = 'expired'` and `state = 'archived'`; those go back to what a Moment is written with.
 
-UPDATE "Post"
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+
+UPDATE public."Post"
 SET is_archived = false,
     archived_at = NULL,
     archive_reason = NULL,
@@ -19,3 +26,5 @@ WHERE is_story = true
   AND archive_reason = 'expired'
   AND post_metadata -> 'moment' IS NOT NULL
   AND jsonb_typeof(post_metadata -> 'moment') = 'object';
+
+COMMIT;
