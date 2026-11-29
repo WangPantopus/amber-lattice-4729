@@ -72,6 +72,7 @@ import app.pantopus.android.ui.screens.feed.pulse.PulseIntent
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
+import com.google.android.gms.maps.CameraUpdate
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
@@ -82,6 +83,7 @@ import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.rememberCameraPositionState
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** The zoom the map opens at: a town and what's around it. */
 private const val OPEN_ZOOM = 12.5f
@@ -235,17 +237,29 @@ private fun rememberPinDrag(camera: CameraPositionState): Modifier {
                 },
                 onDragEnd = {
                     val speed = tracker.calculateVelocity()
-                    val by = CameraUpdateFactory.scrollBy(-speed.x * PIN_FLING_S, -speed.y * PIN_FLING_S)
-                    scope.launch { camera.animate(by, PIN_FLING_MS) }
+                    camera.shiftedBy(speed.x * PIN_FLING_S, speed.y * PIN_FLING_S)?.let { update ->
+                        scope.launch { camera.animate(update, PIN_FLING_MS) }
+                    }
                 },
             ) { change, amount ->
                 change.consume()
                 travelled += amount
                 tracker.addPosition(change.uptimeMillis, travelled)
-                camera.move(CameraUpdateFactory.scrollBy(-amount.x, -amount.y))
+                camera.shiftedBy(amount.x, amount.y)?.let(camera::move)
             }
         }
     }
+}
+
+/** Move the visible camera target by the finger's distance, including when the list covers part of the map. */
+private fun CameraPositionState.shiftedBy(
+    dx: Float,
+    dy: Float,
+): CameraUpdate? {
+    val map = projection ?: return null
+    val target = map.toScreenLocation(position.target)
+    val next = Point((target.x - dx).roundToInt(), (target.y - dy).roundToInt())
+    return CameraUpdateFactory.newLatLng(map.fromScreenLocation(next))
 }
 
 /** A fling from a pin carries the map on for this long at the finger's speed, slowing. */
