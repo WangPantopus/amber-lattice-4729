@@ -69,6 +69,13 @@ public enum ReinventedEndpoints {
         return Endpoint(method: .get, path: "/api/reinvented/map", query: query, cachePolicy: .reloadIgnoringLocalCacheData)
     }
 
+    /// `GET /api/reinvented/kept/:id` (CONTRACT 11d): one kept Moment by its id, live or ended, as the map's `kept`
+    /// carries it. For a Moment held only by its id that has ended: its own read (`GET /api/moments/:id`) answers 410
+    /// once it ends, kept or not. Route `backend/routes/reinvented.js:602`.
+    static func kept(id: String) -> Endpoint {
+        Endpoint(method: .get, path: "/api/reinvented/kept/\(id)")
+    }
+
     /// `GET /api/reinvented/strip` (CONTRACT 6c): Alive right now. Route `backend/routes/reinvented.js:91` (strip).
     static func strip(at point: (latitude: Double, longitude: Double)?) -> Endpoint {
         var query: [String: String] = [:]

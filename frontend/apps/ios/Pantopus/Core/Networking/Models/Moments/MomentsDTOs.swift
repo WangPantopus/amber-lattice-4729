@@ -403,6 +403,11 @@ public struct MomentEnvelope: Decodable, Sendable {
     public let moment: MomentDTO
 }
 
+/// `GET /api/reinvented/kept/:id`: `{ kept: { moment, … } }`. Only the Moment is read here.
+public struct KeptMomentEnvelope: Decodable, Sendable {
+    public let kept: MomentEnvelope
+}
+
 /// `POST /api/moments/place-preview`: what the camera chip and the Post sheet say.
 /// One name that fits an exact pin (contract v3 "Picking the place"): `key` goes back as `place_key`.
 public struct MomentPlaceChoiceDTO: Decodable, Sendable, Hashable {

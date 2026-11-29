@@ -255,6 +255,15 @@ struct ReinventedPulseView: View {
                 open(moment)
             } catch {
                 let failure = error as? MomentsFailure
+                // Ended, but perhaps kept: a kept Moment stays after it fades, while its own read answers "ended" for
+                // every ended Moment. Atlas search, a circle's magazine, strands, constellations and the town film all
+                // open a Moment by its id through here, and each said "This Moment has ended" for one that is still
+                // theirs to see. The kept read answers it, and it opens as its kept card.
+                if failure == .ended,
+                   let kept = try? await MomentsAPI.send(ReinventedEndpoints.kept(id: id), as: KeptMomentEnvelope.self) {
+                    open(kept.kept.moment)
+                    return
+                }
                 linkNote = failure == .ended || failure == .notFound ? "This Moment has ended." : failure?.message
                     ?? "Couldn't open that Moment."
             }
