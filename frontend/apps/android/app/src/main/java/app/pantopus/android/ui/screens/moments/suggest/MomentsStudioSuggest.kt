@@ -110,24 +110,31 @@ object MomentsSuggestRules {
     private val notLetters = Regex("[^\\p{L}]+")
     private val orWord = Regex("\\bor\\b", RegexOption.IGNORE_CASE)
 
-    fun suggest(input: Input): StudioSuggestionMatch? {
-        val caption = input.caption.trim()
+    fun suggest(input: Input): StudioSuggestionMatch? =
+        when {
+            input.picked in DECK_PICKED..StudioDeck.MOST && input.mayDeck -> StudioSuggestionMatch(StudioSuggestion.DECK)
+            input.picked == PAIR_PICKED && input.mayBeforeAfter -> StudioSuggestionMatch(StudioSuggestion.BEFORE_AFTER)
+            input.mayPlay -> fromWords(input.caption.trim(), input.mayPhotoOnly)
+            else -> null
+        }
+
+    /** Rules 3 to 6: what the words say. */
+    private fun fromWords(
+        caption: String,
+        mayPhotoOnly: Boolean,
+    ): StudioSuggestionMatch? {
+        if (caption.isEmpty()) return null
         val lower = caption.lowercase()
         val question = caption.contains('?') || caption.contains('？')
-        val playable = input.mayPlay && caption.isNotEmpty()
-        val choices = if (playable && question && has(lower, "or")) choices(caption) else null
-        val kind =
-            when {
-                input.picked in 3..StudioDeck.MOST && input.mayDeck -> StudioSuggestion.DECK
-                input.picked == 2 && input.mayBeforeAfter -> StudioSuggestion.BEFORE_AFTER
-                !playable -> null
-                question && (digit.containsMatchIn(lower) || howWords.any { has(lower, it) }) -> StudioSuggestion.GUESS
-                question && choices != null -> StudioSuggestion.POLL
-                question -> StudioSuggestion.QUESTION
-                input.mayPhotoOnly && lower.split(notLetters).any { it in colourWords } -> StudioSuggestion.SWATCH
-                else -> null
-            }
-        return kind?.let { StudioSuggestionMatch(it, if (it == StudioSuggestion.POLL) choices.orEmpty() else emptyList()) }
+        val guess = digit.containsMatchIn(lower) || howWords.any { has(lower, it) }
+        val choices = if (question && !guess && has(lower, "or")) choices(caption) else null
+        return when {
+            question && guess -> StudioSuggestionMatch(StudioSuggestion.GUESS)
+            choices != null -> StudioSuggestionMatch(StudioSuggestion.POLL, choices)
+            question -> StudioSuggestionMatch(StudioSuggestion.QUESTION)
+            mayPhotoOnly && lower.split(notLetters).any { it in colourWords } -> StudioSuggestionMatch(StudioSuggestion.SWATCH)
+            else -> null
+        }
     }
 
     /** A poll's choices (rule 4): without its "?", what follows its last ":", split on commas and the whole word "or". */
@@ -146,6 +153,8 @@ object MomentsSuggestRules {
     ): Boolean = Regex("\\b${Regex.escape(phrase)}\\b").containsMatchIn(lower)
 
     private const val MOST_CHOICES = 4
+    private const val DECK_PICKED = 3
+    private const val PAIR_PICKED = 2
 }
 
 /** The suggestion's state for the Studio open now: the posts it was dropped on, and the form it filled. */
@@ -240,7 +249,7 @@ fun MomentsStudioSuggestChip(
         modifier =
             Modifier
                 .padding(start = Spacing.s4, end = Spacing.s4, bottom = Spacing.s3)
-                .clip(RoundedCornerShape(50))
+                .clip(RoundedCornerShape(percent = PILL_PERCENT))
                 .background(PantopusColors.momentCaptionPill)
                 .testTag("moments.studio.suggestion"),
         verticalAlignment = Alignment.CenterVertically,
@@ -301,3 +310,6 @@ private fun openSuggestion(
 
 /** What TalkBack adds to the chip's words. */
 private const val SUGGESTED = "Pantopus AI suggests this. Nothing is added until you finish it."
+
+/** The chip's round ends. */
+private const val PILL_PERCENT = 50
