@@ -4,6 +4,8 @@ package app.pantopus.android.ui.screens.feed.reinvented
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.compose.animation.core.calculateTargetValue
+import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -24,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -33,6 +36,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import app.pantopus.android.ui.theme.PantopusColors
+import kotlin.math.abs
 
 /*
  * PHASE-6 M on Android's wide window (the founder, 2026-11-28: "floating list view of the post can be moved around on top
@@ -58,12 +62,15 @@ internal class ReinventedWindowPlace(
     /** While the bottom handle is dragged: how much taller (below zero, shorter) it is drawn than at rest, in dp. */
     var stretched by mutableFloatStateOf(0f)
 
+    /** PHASE-6 N: put away at the right edge (else the left), where its tab then stays. */
+    var awayRight by mutableStateOf(prefs.getBoolean("$key.awayRight", false))
+
     /** Bumped each time the window is let go: the list asks again for the map's uncovered part then. */
     var rested by mutableIntStateOf(0)
         private set
 
     fun keep() {
-        prefs.edit().putFloat("$key.x", x).putFloat("$key.y", y).putFloat("$key.cut", cut).apply()
+        prefs.edit().putFloat("$key.x", x).putFloat("$key.y", y).putFloat("$key.cut", cut).putBoolean("$key.awayRight", awayRight).apply()
         rested += 1
     }
 
@@ -189,19 +196,49 @@ private fun ReinventedWindowPlace.stretchEnd(room: ReinventedWindowRoom) {
 }
 
 /**
- * The header's gestures: a drag carries the window (it rests where let go), a double tap sends it home. Keyed on the room,
- * so a drag always settles in the room the window is drawn in.
+ * PHASE-6 N: flung toward a side edge at [speed] (dp per second), sideways and fast, so far that the fling would carry at
+ * least half the window past that edge: that side (true: the right); else null, and it rests where it was let go.
+ */
+internal fun ReinventedWindowPlace.flungTo(
+    room: ReinventedWindowRoom,
+    speed: Float,
+): Boolean? {
+    if (abs(speed) < WINDOW_FLING || abs(moved.x) <= abs(moved.y)) return null
+    val middle = rest(room).x + moved.x.dp + room.window / 2 + exponentialDecay<Float>().calculateTargetValue(0f, speed).dp
+    return when {
+        middle < 0.dp -> false
+        middle > room.width -> true
+        else -> null
+    }
+}
+
+/**
+ * The header's gestures: a drag carries the window (it rests where let go), a double tap sends it home, and a fling toward
+ * a side edge puts it away there ([onFling], PHASE-6 N). Keyed on the room, so a drag always settles in the room the
+ * window is drawn in.
  */
 internal fun Modifier.reinventedWindowHandle(
     place: ReinventedWindowPlace,
     room: ReinventedWindowRoom,
+    onFling: (right: Boolean) -> Unit = {},
 ): Modifier =
     pointerInput(place, room) {
+        // The finger's own path in dp (the window stops at the screen's edges), for its speed when let go.
+        val tracker = VelocityTracker()
         val end = { place.letGo(room, place.wanted(room)) }
         try {
-            detectDragGestures(onDragEnd = end, onDragCancel = end) { change, amount ->
+            detectDragGestures(
+                onDragStart = { tracker.resetTracking() },
+                onDragEnd = {
+                    // Flung away, it stays where the finger let it go (still carried) until the layout slides it off.
+                    val side = place.flungTo(room, tracker.calculateVelocity().x)
+                    if (side == null) end() else onFling(side)
+                },
+                onDragCancel = end,
+            ) { change, amount ->
                 change.consume()
                 place.moved += Offset(amount.x.toDp().value, amount.y.toDp().value)
+                tracker.addPosition(change.uptimeMillis, place.moved)
             }
         } finally {
             // Restarted mid-drag (the room changed under the finger): it rests where it was carried.
@@ -279,5 +316,8 @@ internal val WINDOW_FOOTER = 44.dp
 
 /** The shortest the window gets: its header and about three rows. */
 internal val WINDOW_SHORTEST = 280.dp
+
+/** The header's fling that may put the window away: at least this fast across, in dp per second. */
+private const val WINDOW_FLING = 700f
 
 private const val WINDOW_PREFS = "pantopus_pulse_window"

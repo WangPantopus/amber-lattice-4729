@@ -87,7 +87,8 @@ internal fun rememberPhoneTools(input: ReinventedToolsInput): ReinventedPhoneToo
             onPickTime = input.mapModel::pickTime,
             atlas = atlas.on,
             filterCount = filters.count(time),
-            onFilters = { filtersOpen.value = true },
+            // The rail's button opens Filters and, on a wide window where the card floats beside it, puts it away again.
+            onFilters = { filtersOpen.value = !filtersOpen.value },
             onMyPlace = {
                 input.mapState.center?.let { at ->
                     scope.launch { input.camera.animate(CameraUpdateFactory.newLatLng(LatLng(at.latitude, at.longitude)), MY_PLACE_MS) }
@@ -103,14 +104,15 @@ internal fun ReinventedPhoneTools.clearFilters(mapModel: ReinventedMapViewModel)
     mapModel.pickTime(ReinventedMapState.LIVE)
 }
 
-/** The Filters sheet while it is up. */
+/** The Filters sheet while it is up (a phone; a wide window floats the card instead, [ReinventedFiltersCard]). */
 @Composable
 internal fun ReinventedFiltersHost(
     tools: ReinventedPhoneTools,
     time: String,
     mapModel: ReinventedMapViewModel,
+    wide: Boolean = false,
 ) {
-    if (!tools.filtersOpen.value) return
+    if (wide || !tools.filtersOpen.value) return
     // The kinds most used first, ordered as the card opens, so nothing moves under the finger while it is up.
     val kinds = remember { tools.filtersModel.kindsMostUsed() }
     ReinventedFiltersSheet(
@@ -124,6 +126,34 @@ internal fun ReinventedFiltersHost(
         kinds = kinds,
         onUsed = tools.filtersModel::usedKind,
     )
+}
+
+/** PHASE-6 N: the Filters card floating at the right of a wide window, in [modifier]'s place; [onClose] puts it away. */
+@Composable
+internal fun ReinventedFiltersCard(
+    tools: ReinventedPhoneTools,
+    time: String,
+    mapModel: ReinventedMapViewModel,
+    modifier: Modifier,
+    onClose: () -> Unit,
+) {
+    // As the sheet: the kinds most used first, ordered as the card comes in.
+    val kinds = remember { tools.filtersModel.kindsMostUsed() }
+    ReinventedFloatingCard(onClose, modifier) {
+        ReinventedFiltersBody(
+            filters = tools.filters,
+            time = time,
+            canFresh = tools.filtersModel.since != null,
+            onFilters = { tools.filtersModel.set(it, time) },
+            onTime = mapModel::pickTime,
+            onClear = { tools.clearFilters(mapModel) },
+            onDismiss = onClose,
+            kinds = kinds,
+            onUsed = tools.filtersModel::usedKind,
+            edge = Modifier,
+            onClose = onClose,
+        )
+    }
 }
 
 /**
