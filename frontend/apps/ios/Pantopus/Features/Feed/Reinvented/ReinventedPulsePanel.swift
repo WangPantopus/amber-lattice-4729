@@ -160,18 +160,21 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
 
     /// The window's frame at rest, for the list that follows the map and for a post's window to open beside it.
     private func report(in area: ReinventedPulseWindowArea) {
-        // The keyboard shortens the room for a while: the window rests where it was (the list keeps its place).
-        guard !keyboard.up else { return }
         let origin = restOrigin(in: area)
         let height = restHeight(in: area)
-        place.rested(folded
+        let frame = folded
             ? CGRect(
                 x: awayRight ? area.size.width - ReinventedPulseColumns.peek : 0,
                 y: tabTop(in: area),
                 width: ReinventedPulseColumns.peek,
                 height: ReinventedPulseWindowArea.tab
             )
-            : CGRect(origin: origin, size: CGSize(width: area.width, height: height)))
+            : CGRect(origin: origin, size: CGSize(width: area.width, height: height))
+        // A turn later, as the keyboard's shorter room can be laid out before it is announced: while it is up the window
+        // rests where it was, so the list beside it keeps its place; when it goes, the room and the frame are as before.
+        Task { @MainActor [place, keyboard] in
+            if !keyboard.up { place.rested(frame) }
+        }
     }
 
     /// Let go at `origin`, wanting `wanted` high: settled, kept for this way up, and moved there on the system's spring.
