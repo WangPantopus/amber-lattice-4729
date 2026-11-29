@@ -446,6 +446,7 @@ private struct HolidayCardRackWords: View {
     @ScaledMetric(relativeTo: .title3) private var verseSize: CGFloat = 19
     @ScaledMetric(relativeTo: .title2) private var penSize: CGFloat = 28
     @ScaledMetric(relativeTo: .subheadline) private var referenceSize: CGFloat = 15
+    @ScaledMetric(relativeTo: .footnote) private var creditSize: CGFloat = 13
 
     var body: some View {
         VStack(spacing: 10) {
@@ -470,6 +471,13 @@ private struct HolidayCardRackWords: View {
                 Text(design.caption)
                     .font(Font(CardTableType.pen(penSize * scale)))
                     .foregroundStyle(MailPaper.tableCream)
+            }
+            // A museum painting's artist, date and museum: one quiet line, never on the card itself.
+            if let credit = design.credit?.trimmingCharacters(in: .whitespacesAndNewlines), !credit.isEmpty {
+                Text(credit)
+                    .font(.system(size: creditSize * scale, design: .serif))
+                    .foregroundStyle(MailPaper.tableCreamSoft)
+                    .accessibilityIdentifier("sendCardLargeCredit")
             }
         }
         .multilineTextAlignment(.center)

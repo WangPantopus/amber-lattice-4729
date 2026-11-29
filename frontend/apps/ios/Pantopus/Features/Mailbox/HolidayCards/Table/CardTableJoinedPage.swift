@@ -180,7 +180,8 @@ struct CardTableJoinedPage: View {
                     year: reply?.year ?? card?.year ?? 2026,
                     number: reply?.number,
                     signature: reply?.signature,
-                    grainOpacity: 0.7
+                    grainOpacity: 0.7,
+                    strip: card?.thankYou?.strip
                 )
                 .frame(width: width, height: width * 1.2)
                 .shadow(color: .black.opacity(0.45), radius: 10, x: 3, y: 8)
@@ -230,7 +231,8 @@ struct CardTableJoinedPage: View {
                 year: reply?.year ?? card?.year ?? 2026,
                 number: reply?.number,
                 signature: reply?.signature,
-                grainOpacity: 0.7
+                grainOpacity: 0.7,
+                strip: card?.thankYou?.strip
             )
             .frame(width: width, height: width * 1.2)
             .shadow(color: .black.opacity(0.45), radius: 10, x: 3, y: 8)

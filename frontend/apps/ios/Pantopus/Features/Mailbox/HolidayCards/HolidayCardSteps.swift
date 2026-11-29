@@ -862,7 +862,8 @@ struct HolidayCardWriteStep: View {
                 fromName: viewModel.fromName,
                 year: cards.year,
                 signature: viewModel.signature,
-                noteText: viewModel.message
+                noteText: viewModel.message,
+                strip: viewModel.cardThankYou?.strip
             ) { width in
                 HolidayCardNoteText(
                     text: $viewModel.message,

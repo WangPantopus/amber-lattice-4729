@@ -21,6 +21,8 @@ public struct StampsView: View {
     /// Digital stamps for Christmas cards: the real wallet, shown only while they're on for the person.
     @State private var stamps = MailStampStore()
     @State private var showsStampBooks = false
+    /// The stamp books' words while a thank-you card can be sent (Wave 5), from the cards read; nil: as before.
+    @State private var season: StampSeasonWords?
 
     public init(viewModel: StampsViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -47,6 +49,8 @@ public struct StampsView: View {
         }
         .task {
             guard LaunchFeatures.holidayCards, LaunchFeatures.mailbox else { return }
+            let cards: HolidayCardsResponse? = try? await APIClient.shared.request(HolidayCardEndpoints.cards())
+            season = StampSeasonWords(cards)
             await stamps.recover(history: true)
             await stamps.watch()
         }
@@ -54,7 +58,7 @@ public struct StampsView: View {
             isPresented: $showsStampBooks,
             onDismiss: { Task { await stamps.refresh(history: true) } },
             content: {
-                StampBooksSheet(store: stamps)
+                StampBooksSheet(store: stamps, season: season)
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
             }
@@ -79,7 +83,7 @@ public struct StampsView: View {
             )
         } else if stamps.balance?.enabled == true {
             // Digital stamps are on: the real wallet (balance, the stamps used, their history, stamp books).
-            StampsRealWalletBody(store: stamps, collection: viewModel.collection) { showsStampBooks = true }
+            StampsRealWalletBody(store: stamps, collection: viewModel.collection, season: season) { showsStampBooks = true }
         } else if case let .error(message) = viewModel.collection {
             StampsErrorBody(message: message) { Task { await viewModel.fetchCollection() } }
         } else {
@@ -126,6 +130,8 @@ public struct StampsView: View {
 private struct StampsRealWalletBody: View {
     let store: MailStampStore
     let collection: StampCollectionState?
+    /// The words while a thank-you card can be sent (Wave 5); nil: as before.
+    var season: StampSeasonWords?
     let onBuy: () -> Void
 
     var body: some View {
@@ -209,11 +215,11 @@ private struct StampsRealWalletBody: View {
     private func book(_ balance: StampBalance) -> StampBook {
         let used = balance.usedTotal ?? 0
         return StampBook(
-            series: "Christmas stamps",
+            series: season?.series ?? "Christmas stamps",
             total: balance.available + used,
             used: used,
             purchasedLabel: "the season began",
-            validityLabel: "Cards until Dec 31"
+            validityLabel: season.map { $0.validity ?? "" } ?? "Cards until Dec 31"
         )
     }
 

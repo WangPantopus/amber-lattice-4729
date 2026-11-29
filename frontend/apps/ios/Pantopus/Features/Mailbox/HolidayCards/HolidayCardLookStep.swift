@@ -433,7 +433,8 @@ struct HolidayCardLookStep: View {
             year: card?.year ?? cards.year,
             signature: card?.signature,
             noteText: note,
-            leaf: leaf
+            leaf: leaf,
+            strip: card?.thankYou?.strip ?? viewModel.cardThankYou?.strip
         ) { width in
             HolidayCardReadNote(text: note, number: design.number, cardWidth: width, leaf: leaf)
         }

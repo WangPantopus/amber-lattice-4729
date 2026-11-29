@@ -378,7 +378,8 @@ private struct CardTableCardView: View {
                 year: content.year,
                 number: content.number,
                 signature: content.signature,
-                leaf: model.noteLeaves == nil ? .whole : .second
+                leaf: model.noteLeaves == nil ? .whole : .second,
+                strip: content.thankYou?.strip
             )
             .equatable()
         }
@@ -398,7 +399,8 @@ private struct CardTableCardView: View {
             year: content.year,
             number: content.number,
             signature: content.signature,
-            leaf: .first
+            leaf: .first,
+            strip: content.thankYou?.strip
         )
         .equatable()
         return face(leaf, darken: 0.22 * turned)

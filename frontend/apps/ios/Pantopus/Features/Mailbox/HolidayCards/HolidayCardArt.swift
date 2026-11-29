@@ -318,6 +318,8 @@ struct HolidayCardBack<Note: View>: View {
     var noteText = ""
     /// A long note's first or second leaf on a card that turns over (plan Part 9); give `note` the same one.
     var leaf: CardTableLeaf = .whole
+    /// A thank-you card's strip (Wave 5), for the last line; nil for a Christmas card.
+    var strip: String?
     @ViewBuilder let note: (_ cardWidth: CGFloat) -> Note
 
     var body: some View {
@@ -335,7 +337,8 @@ struct HolidayCardBack<Note: View>: View {
                     drawsNote: false,
                     // Off the table the grain is lighter (multiply 25%), so the back reads bright cream (plan 1.9).
                     grainOpacity: 0.25,
-                    leaf: leaf
+                    leaf: leaf,
+                    strip: strip
                 )
                 .equatable()
                 .overlay(alignment: .topLeading) {
@@ -378,7 +381,7 @@ struct HolidayCardBack<Note: View>: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                     .padding(.leading, width * 0.08)
                     .padding(.bottom, width * 0.075)
-                Text("PANTOPUS POST · CHRISTMAS \(String(year))")
+                Text(HolidayCardWords.backFoot(strip: strip, year: year))
                     .font(.system(size: width * 0.019, design: .serif))
                     .tracking(width * 0.019 * 0.3)
                     .foregroundStyle(MailPaper.cardFooter)

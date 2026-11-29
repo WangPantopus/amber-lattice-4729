@@ -233,6 +233,8 @@ struct CardTableBack: View, Equatable {
     var grainOpacity = 1.0
     /// On a table, a long note's first leaf or the card's own back under it (plan Part 9); the whole note elsewhere.
     var leaf: CardTableLeaf = .whole
+    /// A thank-you card's strip ("THANK YOU, 2026", Wave 5): its last line reads "PANTOPUS POST · THANK YOU 2026".
+    var strip: String?
 
     var body: some View {
         Canvas(rendersAsynchronously: false) { context, size in
@@ -329,8 +331,9 @@ struct CardTableBack: View, Equatable {
 
     private func drawFoot(in context: GraphicsContext, u: CGFloat, width: CGFloat) {
         let font = CardTableSerif.font(size: 1.9 * u)
+        let foot = Text(HolidayCardWords.backFoot(strip: strip, year: year))
         context.drawText(
-            Text("PANTOPUS POST · CHRISTMAS \(String(year))").font(Font(font)).tracking(1.9 * u * 0.3).foregroundColor(MailPaper.tableFoot),
+            foot.font(Font(font)).tracking(1.9 * u * 0.3).foregroundColor(MailPaper.tableFoot),
             centeredOn: width / 2,
             baseline: 114.9 * u + CardTableType.baseline(font, lineHeight: 1.9 * u)
         )
@@ -340,6 +343,6 @@ struct CardTableBack: View, Equatable {
         lhs.paperGrain === rhs.paperGrain && lhs.paper == rhs.paper && lhs.note == rhs.note && lhs.fromName == rhs.fromName
             && lhs.year == rhs.year && lhs.number == rhs.number && lhs.signature == rhs.signature
             && lhs.drawsNote == rhs.drawsNote
-            && lhs.grainOpacity == rhs.grainOpacity && lhs.leaf == rhs.leaf
+            && lhs.grainOpacity == rhs.grainOpacity && lhs.leaf == rhs.leaf && lhs.strip == rhs.strip
     }
 }

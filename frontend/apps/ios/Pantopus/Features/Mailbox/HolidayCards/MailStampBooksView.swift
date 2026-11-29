@@ -293,8 +293,11 @@ struct StampBooksSheet: View {
     var short: StampShort?
     /// Opened for a card's photo or greeting, which go only with a bought stamp.
     var forMedia = false
+    /// The words while a thank-you card can be sent (Wave 5); nil: as before.
+    var season: StampSeasonWords?
     @Environment(\.dismiss) private var dismiss
 
+    private static let lede = "Send a little Christmas joy to everyone on your list. One stamp sends one digital card to one person."
     private static let finePrint = "Digital delivery only. Christmas cards can be sent until December 31; "
         + "unused stamps stay in your account. Receiving cards and replying are always free."
 
@@ -304,12 +307,12 @@ struct StampBooksSheet: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: Spacing.s1) {
                         // Wraps to a second line on a narrow screen (the closed Duo) instead of being cut short.
-                        Text("Christmas stamp books")
+                        Text(season?.title ?? "Christmas stamp books")
                             .font(.system(size: 28, design: .serif))
                             .foregroundStyle(MailPaper.cardText)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityAddTraits(.isHeader)
-                        Text("Send a little Christmas joy to everyone on your list. One stamp sends one digital card to one person.")
+                        Text(season?.lede ?? Self.lede)
                             .font(.system(size: 15))
                             .foregroundStyle(MailPaper.cardTextMuted)
                     }
@@ -361,7 +364,7 @@ struct StampBooksSheet: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(MailPaper.cardTextSoft)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(Self.finePrint)
+                Text(season?.finePrint ?? Self.finePrint)
                     .font(.system(size: 12.5))
                     .foregroundStyle(MailPaper.cardFooter)
                     .fixedSize(horizontal: false, vertical: true)

@@ -53,6 +53,14 @@ extension CardThankYou {
 }
 
 extension HolidayCardWords {
+    /// A card back's last line: "PANTOPUS POST · CHRISTMAS 2026", or a thank-you card's strip without its comma
+    /// ("PANTOPUS POST · THANK YOU 2026"), as the web's and Android's backs print it.
+    static func backFoot(strip: String?, year: Int) -> String {
+        guard let strip, !strip.isEmpty else { return "PANTOPUS POST · CHRISTMAS \(String(year))" }
+        let footer = strip.replacingOccurrences(of: #",\s*"#, with: " ", options: .regularExpression)
+        return "PANTOPUS POST · \(footer)"
+    }
+
     /// "a thank-you card", "an …" before a vowel.
     static func withArticle(_ name: String) -> String {
         let first = name.lowercased().first.map(String.init) ?? ""
@@ -121,5 +129,40 @@ extension HolidayCardsResponse {
     /// What a design prints under its picture when it is a thank-you design (Wave 5); nil for every other design.
     func thankYouStrip(for designId: String) -> String? {
         thankYou?.holds(designId) == true ? thankYou?.strip : nil
+    }
+}
+
+/// The stamp books' and the Stamps screen's words while a thank-you card can be sent (the founder's words of
+/// 2026-11-28 evening, `CONTRACT-wave5.md`): only while the read says `improved` and carries `thank_you`; nil keeps
+/// every word as it was. Every date comes from the read.
+struct StampSeasonWords: Equatable {
+    let title: String
+    let lede: String
+    let finePrint: String
+    /// The Stamps screen's book.
+    let series: String
+    /// "Cards until Jan 15"; nil when the thank-you cards have no last day (the year-round collection).
+    let validity: String?
+
+    init?(_ cards: HolidayCardsResponse?) {
+        guard let cards, cards.improved, let thanks = cards.thankYou else { return nil }
+        let rest = "unused stamps stay in your account. Receiving cards and replying are always free."
+        let thanksDay = thanks.closesOn.map { HolidayCardWords.monthDay($0) }.flatMap { $0.isEmpty ? nil : $0 }
+        title = "Stamp books"
+        series = "Stamps"
+        if thanks.only {
+            lede = "One stamp sends one card to one person."
+            finePrint = thanksDay.map { "Digital delivery only. Thank-you cards can be sent until \($0); \(rest)" }
+                ?? "Digital delivery only. Unused stamps stay in your account. Receiving cards and replying are always free."
+            validity = thanks.closesOn.map { "Cards until \(HolidayCardWords.shortMonthDay($0))" }
+        } else {
+            // December 26 to 31: both kinds can be sent.
+            let christmasDay = MailPieceModel.firstText(HolidayCardWords.monthDay(cards.closesOn)) ?? "December 31"
+            lede = "Send a little Christmas joy to everyone on your list. One stamp sends one card to one person."
+            finePrint = thanksDay.map {
+                "Digital delivery only. Christmas cards can be sent until \(christmasDay) and thank-you cards until \($0); \(rest)"
+            } ?? "Digital delivery only. Christmas cards can be sent until \(christmasDay); \(rest)"
+            validity = (thanks.closesOn ?? cards.closesOn).map { "Cards until \(HolidayCardWords.shortMonthDay($0))" }
+        }
     }
 }

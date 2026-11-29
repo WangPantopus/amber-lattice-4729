@@ -42,7 +42,7 @@ public struct StampBookHero: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(book.series). \(book.remaining) of \(book.total) stamps left. \(book.validityLabel).")
+        .accessibilityLabel(spoken)
         .accessibilityIdentifier("stampsBookHero")
     }
 
@@ -81,7 +81,17 @@ public struct StampBookHero: View {
         }
     }
 
-    private var validityBadge: some View {
+    /// What VoiceOver reads; a book with no last day (the year-round thank-you cards) leaves it out.
+    private var spoken: String {
+        let left = "\(book.series). \(book.remaining) of \(book.total) stamps left."
+        return book.validityLabel.isEmpty ? left : "\(left) \(book.validityLabel)."
+    }
+
+    @ViewBuilder private var validityBadge: some View {
+        if !book.validityLabel.isEmpty { validityBody }
+    }
+
+    private var validityBody: some View {
         HStack(spacing: Spacing.s1) {
             Icon(.infinity, size: 12, color: Theme.Color.success)
             Text(book.validityLabel)
