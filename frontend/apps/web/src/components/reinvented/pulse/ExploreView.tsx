@@ -6,11 +6,12 @@
 // their makers chose to show anywhere are here, and never one from the reader's own town (the server decides all of it).
 // A post draws as it does in the list (today's card under its status line), through `renderPost`.
 
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import type { Post } from '@pantopus/api';
 import Link from 'next/link';
 import { Compass } from 'lucide-react';
 import MomentRow from './MomentRow';
+import { momentLooks } from './tileLooks';
 import { EXPLORE_RULES_PATH } from './ReachDial';
 import type { ExploreItem, Point } from './listApi';
 
@@ -65,16 +66,24 @@ function Why({ why, follow }: { why: string; follow: { label: string; run(): Pro
 }
 
 export default function ExploreView({ followed = [], places, followOf, picked, items, pause, loading, more, now, onMore, onOpen, onPlace, renderPost }: Props) {
-  const card = (item: ExploreItem) => (
-    <li key={`${item.type}:${item.id}`}>
-      {item.type === 'moment' ? (
-        <MomentRow moment={item.moment} bandLabel={null} now={now} onOpen={onOpen} onPlace={onPlace} />
-      ) : (
-        renderPost(item.post)
-      )}
-      <Why why={item.why} follow={followOf?.(item) ?? null} />
-    </li>
-  );
+  // Fading Moments two to a row, the odd one of a run with a row to itself (tileLooks.ts). Only the last list grows by
+  // itself, and not where Explore pauses.
+  const cards = (list: ExploreItem[], growing = false) => {
+    const looks = momentLooks(list.length, (at) => list[at].type === 'moment', () => false, growing);
+    return list.map((item, at) => (
+      <Fragment key={`${item.type}:${item.id}`}>
+        <li className={looks[at] && looks[at] !== 'lead' ? 'rp-tile' : undefined}>
+          {item.type === 'moment' ? (
+            <MomentRow moment={item.moment} look={looks[at] === 'lead' ? 'lead' : 'tile'} now={now} onOpen={onOpen} onPlace={onPlace} />
+          ) : (
+            renderPost(item.post)
+          )}
+          <Why why={item.why} follow={followOf?.(item) ?? null} />
+        </li>
+        {looks[at] === 'waiting' && <li className="rp-tile rp-tile-wait" aria-hidden />}
+      </Fragment>
+    ));
+  };
   return (
     <div className="rp-explore">
       {places}
@@ -86,7 +95,7 @@ export default function ExploreView({ followed = [], places, followOf, picked, i
               <p>What people there chose to show in Explore.</p>
             </div>
           </header>
-          <ol className="rp-items">{followed.map(card)}</ol>
+          <ol className="rp-items">{cards(followed)}</ol>
         </section>
       )}
       {picked.length > 0 && (
@@ -98,7 +107,7 @@ export default function ExploreView({ followed = [], places, followOf, picked, i
             </div>
             <Link href={EXPLORE_RULES_PATH}>How these are picked</Link>
           </header>
-          <ol className="rp-items">{picked.map(card)}</ol>
+          <ol className="rp-items">{cards(picked)}</ol>
         </section>
       )}
       {items.length > 0 && (
@@ -110,7 +119,7 @@ export default function ExploreView({ followed = [], places, followOf, picked, i
             </div>
             {picked.length === 0 && <Link href={EXPLORE_RULES_PATH}>How this works</Link>}
           </header>
-          <ol className="rp-items">{items.map(card)}</ol>
+          <ol className="rp-items">{cards(items, more && !pause)}</ol>
         </section>
       )}
       {picked.length === 0 && items.length === 0 && !loading && (

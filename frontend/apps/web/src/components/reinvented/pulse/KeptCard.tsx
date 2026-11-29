@@ -58,7 +58,7 @@ export default function KeptCard({
           </div>
           <MomentRow
             moment={moment}
-            bandLabel={null}
+            look="lead"
             now={now}
             onOpen={() => undefined}
             onPlace={(p) => {

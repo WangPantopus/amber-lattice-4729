@@ -7,7 +7,7 @@
 // moved only by its header (PulseSheet). At 700 px wide or more the sheet is a floating panel at the left of the map. One
 // request draws the first screen (GET /api/reinvented/list, coord/CONTRACT.md §6a).
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
@@ -25,6 +25,7 @@ import { isSwitchedOff, useRereadSwitch } from '../switchOff';
 import { useBackWhenMissing } from '../serverBehind';
 import { MAP_TIME_WORDS, readAtlasBox, readExplore, readList, readMap, readStrip, type Box, type ExploreItem, type ExplorePage, type ListMoment, type Chip, type ListItem, type ListPage, type MapTime, type Point, type Reach } from './listApi';
 import MomentRow from './MomentRow';
+import { momentLooks } from './tileLooks';
 import PostRow from './PostRow';
 import { itemPoint, type FlyTarget, type MapView } from './PulseMap';
 import PulseSheet, { type Rest } from './PulseSheet';
@@ -1066,7 +1067,21 @@ export default function ReinventedPulse() {
   }, [firstShown, fitBase]);
   const fitKey = `${fitBase}|${fitFor === fitBase ? 'read' : ''}`;
   const fallback = point ?? (home ? { latitude: home.lat, longitude: home.lng } : null);
-  let prevBand: string | null = null;
+  // The band's label over each listed item where the band changes, and how each fading Moment is drawn: two tiles to a row,
+  // the odd one of a run with a row to itself (tileLooks.ts). A band's label ends a run.
+  const bandLines = shown.map((item, at) => {
+    if (reach !== 'around' || !item.band || item.band === (at > 0 ? shown[at - 1].band : null)) return null;
+    return bandLabels.get(item.band) || (item.band === 'no_place' ? 'Without a place' : null);
+  });
+  const looks = momentLooks(
+    shown.length,
+    (at) => {
+      const item = shown[at];
+      return item.type === 'moment' && !item.kept;
+    },
+    (at) => !!bandLines[at],
+    !!hasNextPage,
+  );
 
   const whenWord = time === 'live' ? 'Now' : MAP_TIME_WORDS[time];
   // The sheet's one line: how many are listed here, and when.
@@ -1460,7 +1475,8 @@ export default function ReinventedPulse() {
               />
             )
           ) : !pages && (list.isPending || waiting) ? (
-            <div className="rp-skeleton" role="status" aria-label="Loading Pulse">
+            <div className="rp-skeleton rp-skeleton-tiles" role="status" aria-label="Loading Pulse">
+              <span />
               <span />
               <span />
               <span />
@@ -1551,77 +1567,84 @@ export default function ReinventedPulse() {
                 </div>
               )}
               <ol className="rp-items" data-stale={stale || undefined}>
-                {shown.map((item) => {
-                  const label = item.band ? bandLabels.get(item.band) || null : null;
-                  const line = reach === 'around' && item.band && item.band !== prevBand ? label || (item.band === 'no_place' ? 'Without a place' : null) : null;
-                  prevBand = item.band;
+                {shown.map((item, at) => {
+                  const line = bandLines[at];
+                  const look = looks[at];
                   return (
-                    <li
-                      key={`${item.type}:${item.id}`}
-                      data-row={rowKey(item)}
-                      data-selected={selectedRow === rowKey(item) || undefined}
-                      onClickCapture={(e) => onRowTap(e, item)}
-                    >
+                    <Fragment key={`${item.type}:${item.id}`}>
                       {line && (
-                        <p className="rp-band" role="separator">
-                          <span>{line}</span>
-                        </p>
+                        <li className="rp-band-row">
+                          <p className="rp-band" role="separator">
+                            {line}
+                          </p>
+                        </li>
                       )}
-                      {item.type === 'moment' && item.kept ? (
-                        // A Moment its author kept ("Keep this?", CONTRACT 6d): a post that stays, so the bordered look.
-                        <div className="rp-post rp-kept">
-                          <div className="rp-post-status">
-                            <span className="rp-status" data-tone="kept">
-                              Kept · stays
-                            </span>
+                      <li
+                        className={look && look !== 'lead' ? 'rp-tile' : undefined}
+                        data-row={rowKey(item)}
+                        data-selected={selectedRow === rowKey(item) || undefined}
+                        onClickCapture={(e) => onRowTap(e, item)}
+                      >
+                        {item.type === 'moment' && item.kept ? (
+                          // A Moment its author kept ("Keep this?", CONTRACT 6d): a post that stays, so the bordered look.
+                          <div className="rp-post rp-kept">
+                            <div className="rp-post-status">
+                              <span className="rp-status" data-tone="kept">
+                                Kept · stays
+                              </span>
+                            </div>
+                            <MomentRow
+                              moment={item.moment}
+                              look="lead"
+                              now={now}
+                              onOpen={openMoment}
+                              onPlace={flyTo}
+                              from={point}
+                              kept
+                              steps={deckOf(item.moment)?.count}
+                              tag={
+                                retakeOf(item.moment)
+                                ? `Retake · ${retakeOf(item.moment)!.frames} ${retakeOf(item.moment)!.frames === 1 ? 'frame' : 'frames'}`
+                                : convergenceOf(item.moment)
+                                  ? convergenceTitle(convergenceOf(item.moment)!)
+                                  : pinboardOf(item.moment)
+                                    ? `Pinboard · ${pinboardOf(item.moment)!.pieces} ${pinboardOf(item.moment)!.pieces === 1 ? 'piece' : 'pieces'}`
+                                    : undefined
+                              }
+                            />
                           </div>
+                        ) : item.type === 'moment' ? (
                           <MomentRow
                             moment={item.moment}
-                            bandLabel={label}
+                            look={look === 'lead' ? 'lead' : 'tile'}
                             now={now}
                             onOpen={openMoment}
                             onPlace={flyTo}
-                            kept
+                            from={point}
                             steps={deckOf(item.moment)?.count}
                             tag={
-                            retakeOf(item.moment)
+                              retakeOf(item.moment)
                               ? `Retake · ${retakeOf(item.moment)!.frames} ${retakeOf(item.moment)!.frames === 1 ? 'frame' : 'frames'}`
                               : convergenceOf(item.moment)
                                 ? convergenceTitle(convergenceOf(item.moment)!)
                                 : pinboardOf(item.moment)
                                   ? `Pinboard · ${pinboardOf(item.moment)!.pieces} ${pinboardOf(item.moment)!.pieces === 1 ? 'piece' : 'pieces'}`
                                   : undefined
-                          }
+                            }
                           />
-                        </div>
-                      ) : item.type === 'moment' ? (
-                        <MomentRow
-                          moment={item.moment}
-                          bandLabel={label}
-                          now={now}
-                          onOpen={openMoment}
-                          onPlace={flyTo}
-                          steps={deckOf(item.moment)?.count}
-                          tag={
-                            retakeOf(item.moment)
-                              ? `Retake · ${retakeOf(item.moment)!.frames} ${retakeOf(item.moment)!.frames === 1 ? 'frame' : 'frames'}`
-                              : convergenceOf(item.moment)
-                                ? convergenceTitle(convergenceOf(item.moment)!)
-                                : pinboardOf(item.moment)
-                                  ? `Pinboard · ${pinboardOf(item.moment)!.pieces} ${pinboardOf(item.moment)!.pieces === 1 ? 'piece' : 'pieces'}`
-                                  : undefined
-                          }
-                        />
-                      ) : (
-                        <PostRow
-                          post={item.post}
-                          point={itemPoint(item)}
-                          onPlace={flyTo}
-                          card={{ ...card, isLiking: busyIds.has(item.post.id), isReposting: repostingIds.has(item.post.id) }}
-                          onAnswer={setAnswering}
-                        />
-                      )}
-                    </li>
+                        ) : (
+                          <PostRow
+                            post={item.post}
+                            point={itemPoint(item)}
+                            onPlace={flyTo}
+                            card={{ ...card, isLiking: busyIds.has(item.post.id), isReposting: repostingIds.has(item.post.id) }}
+                            onAnswer={setAnswering}
+                          />
+                        )}
+                      </li>
+                      {/* The odd one at the end while more is coming: a placeholder holds its partner's place. */}
+                      {look === 'waiting' && <li className="rp-tile rp-tile-wait" aria-hidden />}
+                    </Fragment>
                   );
                 })}
               </ol>
