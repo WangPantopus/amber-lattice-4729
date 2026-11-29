@@ -53,9 +53,9 @@ const COLLECTIONS = [
   { id: 'great-paintings', name: 'Christmas in the Great Paintings', short: 'Great Paintings', slug: 'great-paintings',
     line: 'The Christmas story, as the masters painted it.',
     numbers: [106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116], pick: 110 },
-  // 127, 128 and 129 are kept for three Monets that will end Christmas in the Snow (MUSEUM_DESIGNS).
   { id: 'in-the-snow', name: 'Christmas in the Snow', short: 'The Snow', slug: 'the-snow',
-    line: 'Winter, as the painters saw it.', numbers: [117, 118, 119, 120, 121, 122, 123, 124, 125, 126], pick: 117 },
+    line: 'Winter, as the painters saw it.',
+    numbers: [117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129], pick: 117 },
   { id: 'long-ago', name: 'Christmas Long Ago', short: 'Long Ago', slug: 'long-ago',
     line: 'Firesides and evenings at home.', numbers: [130, 131, 132, 133, 134, 135], pick: 130 },
   { id: 'first-christmas', name: 'Christmas with Jesus Christ', short: 'Jesus Christ', slug: 'jesus-christ',
@@ -160,14 +160,13 @@ const VERSES = new Map([
   ['john-21-17', 'He saith unto him the third time, Simon, son of Jonas, lovest thou me? Peter was grieved because he said unto him the third time, Lovest thou me? And he said unto him, Lord, thou knowest all things; thou knowest that I love thee. Jesus saith unto him, Feed my sheep.'],
   ['matthew-28-18-20', '18\u00a0And Jesus came and spake unto them, saying, All power is given unto me in heaven and in earth. 19\u00a0Go ye therefore, and teach all nations, baptizing them in the name of the Father, and of the Son, and of the Holy Ghost: 20\u00a0Teaching them to observe all things whatsoever I have commanded you: and, lo, I am with you alway, even unto the end of the world. Amen.'],
 ]);
-// The museum paintings (founder, 2026-11-28): 106–116 Christmas in the Great Paintings, 117–126 Christmas in the Snow,
-// 130–135 Christmas Long Ago. Each is a work its museum releases openly (the website's pictures come with the record:
-// docs/product/card-art-sources.md), cropped or matted and never drawn over, so nothing is printed on it: its caption
-// is the line under it, and `credit` (the artist, the date, the museum, in one line) is what the apps may show beside
-// the caption; it is never printed on the card, in an email or in a notice. One cream paper like 50–58, 960 × 1024.
-// Each row gives its own number, since the numbers have a gap: 127, 128 and 129 are kept for three Monets that end
-// Christmas in the Snow and are in no list until their pictures are in. To add them: three rows here in their place
-// and the three numbers at the end of that collection; no other number changes.
+// The museum paintings (founder, 2026-11-28): 106–116 Christmas in the Great Paintings, 117–129 Christmas in the Snow
+// (127–129, three Monets, came a day after the rest), 130–135 Christmas Long Ago. Each is a work its museum releases
+// openly (the website's pictures come with the record: docs/product/card-art-sources.md), cropped or matted and never
+// drawn over, so nothing is printed on it: its caption is the line under it, and `credit` (the artist, the date, the
+// museum, in one line) is what the apps may show beside the caption; it is never printed on the card, in an email or
+// in a notice. One cream paper like 50–58, 960 × 1024. Each row gives its own number, so a number can be kept for a
+// picture that is not in yet without renumbering any other.
 const MUSEUM_DESIGNS = [
   [106, 'Hail, thou that art highly favoured.', 'hail-thou-that-art-highly-favoured', '#704b51', 'Sandro Botticelli · c. 1490 · The Metropolitan Museum of Art'],
   [107, 'Unto us a child is born.', 'unto-us-a-child-is-born', '#6e4b30', 'Gerard David · early 1480s · The Metropolitan Museum of Art'],
@@ -190,6 +189,9 @@ const MUSEUM_DESIGNS = [
   [124, 'First snow. Thought of you.', 'first-snow-thought-of-you', '#3b4c6e', 'Alfred Sisley · 1878 · National Gallery of Art'],
   [125, 'Home across the snow.', 'home-across-the-snow', '#2c4071', 'George Henry Durrie · c. 1858 · National Gallery of Art'],
   [126, 'Quiet snow, warm wishes.', 'quiet-snow-warm-wishes', '#2c4071', 'Utagawa Hiroshige · c. 1833–34 · The Metropolitan Museum of Art'],
+  [127, 'The last light on the snow.', 'the-last-light-on-the-snow', '#704b51', 'Claude Monet · 1890–91 · Art Institute of Chicago'],
+  [128, 'A quiet winter afternoon.', 'a-quiet-winter-afternoon', '#2c4071', 'Claude Monet · 1890–91 · Art Institute of Chicago'],
+  [129, 'Snowed in, and thinking of you.', 'snowed-in-and-thinking-of-you', '#3b4c6e', 'Claude Monet · 1895 · Art Institute of Chicago'],
   [130, 'Once more around the tree.', 'once-more-around-the-tree', '#2c4071', 'Viggo Johansen · 1891 · The Hirschsprung Collection, Copenhagen'],
   [131, 'The house is finally quiet.', 'the-house-is-finally-quiet', '#6e4b30', 'Carl Larsson · 1895 · Nationalmuseum, Stockholm'],
   [132, 'Saved you the cosy corner.', 'saved-you-the-cosy-corner', '#6e4b30', 'Carl Larsson · 1895 · Nationalmuseum, Stockholm'],
@@ -316,7 +318,7 @@ const DESIGNS = [
 });
 const DESIGN_BY_ID = new Map(DESIGNS.map((design) => [design.id, design]));
 // The list is in number order with no number twice, every picture is in one collection, and every collection's
-// pictures are on the list (so a number kept for later, like 127–129, can't be in a collection by mistake).
+// pictures are on the list (so a number kept for a later picture can't be in a collection by mistake).
 if (DESIGN_BY_ID.size !== DESIGNS.length || DESIGNS.some((design, i) => i > 0 && design.number <= DESIGNS[i - 1].number)) {
   throw new Error('DESIGNS must be in number order, each number once');
 }
