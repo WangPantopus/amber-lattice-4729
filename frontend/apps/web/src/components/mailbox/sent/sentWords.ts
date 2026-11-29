@@ -153,7 +153,10 @@ export function trailLabel(step: SentTrailStep, piece: SentPiece): string {
       break;
     case 'picked_up': label = 'Picked up by the carrier'; break;
     case 'delivered':
-      label = piece.arrival === 'christmas_morning' ? `Delivered with ${first}’s Christmas morning mail` : `Delivered with ${first}’s 7 a.m. mail`;
+      // Right away (Wave 3.3, only while the card round is on) didn't wait for any mail.
+      label = piece.arrival === 'now'
+        ? 'Delivered right away'
+        : piece.arrival === 'christmas_morning' ? `Delivered with ${first}’s Christmas morning mail` : `Delivered with ${first}’s 7 a.m. mail`;
       break;
     case 'opens': label = 'Opens on Christmas morning'; break;
     case 'joined': label = piece.kind === 'letter' ? (step.done ? 'They claimed your letter' : 'They claim your letter') : (step.done ? 'They joined Pantopus and have it' : 'They join Pantopus and have it'); break;
