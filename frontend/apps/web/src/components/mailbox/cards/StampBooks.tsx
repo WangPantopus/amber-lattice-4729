@@ -121,10 +121,18 @@ export function haveWords(b: Pick<Balance, "available" | "free_remaining" | "pai
   return paid ? plural(paid, "stamp") : plural(free, "free card");
 }
 
-/** What `count` cards on a list cost: free cards first, then stamps; or how many they need. */
-function listPostage(b: Balance, count: number): string {
+/**
+ * What `count` cards on a list cost: free cards first, then stamps; or how many they need. `media`: of them, the cards
+ * whose own photo or greeting spends a bought stamp (Wave 2, with `improved`); they take a bought stamp each, the others
+ * free cards first.
+ */
+function listPostage(b: Balance, count: number, media = 0): string {
   if (b.available < count) return `${count} cards need ${plural(count, "stamp")}. You have ${haveWords(b)}.`;
-  const free = Math.min(b.free_remaining, count);
+  const bought = Math.min(count, Math.max(0, media));
+  if (bought > Math.max(0, b.paid_remaining)) {
+    return `${count} cards need ${plural(bought, "bought stamp")} for the photo or greeting. You have ${haveWords(b)}.`;
+  }
+  const free = Math.min(b.free_remaining, count - bought);
   const paid = count - free;
   const left = b.available - count;
   if (free && paid) return `${plural(free, "free card")} first, then ${plural(paid, "stamp")}. ${plural(left, "stamp")} left after this.`;
@@ -132,14 +140,27 @@ function listPostage(b: Balance, count: number): string {
   return `${plural(paid, "stamp")} (${plural(left, "stamp")} left after this).`;
 }
 
-/** What this card costs, beside Seal and send, in the card's own stamp; `count` cards on a list, one stamp each. */
-export function PostageLine({ stamps, design, count = 1 }: { stamps: Stamps; design: string; count?: number }) {
+/** The line from before the free photo cards, when a photo or greeting needs a bought stamp and none is left. */
+const MEDIA_NEEDS_BOUGHT = "Free stamps send your card and note. A photo or voice greeting needs a bought stamp.";
+
+/**
+ * What this card costs, beside Seal and send, in the card's own stamp; `count` cards on a list, one stamp each.
+ * `mediaCards` (only with `improved`): of them, the cards whose own photo or greeting spends a bought stamp, past the free
+ * photo places; such a card says it takes a bought stamp. Left out, every line is as it was.
+ */
+export function PostageLine({ stamps, design, count = 1, mediaCards = 0 }: { stamps: Stamps; design: string; count?: number; mediaCards?: number }) {
   const b = stamps.balance;
   if (!b) return null;
-  const short = b.available < count;
+  const bought = Math.min(count, Math.max(0, mediaCards));
+  const paidLeft = Math.max(0, b.paid_remaining);
+  const short = b.available < count || (bought > 0 && paidLeft < bought);
   const line =
     count > 1
-      ? listPostage(b, count)
+      ? listPostage(b, count, bought)
+      : bought > 0
+        ? paidLeft === 0
+          ? MEDIA_NEEDS_BOUGHT
+          : `1 bought stamp, for the photo or greeting (${plural(paidLeft - 1, "bought stamp")} left after this).`
       : b.available === 0
         ? "No stamps left. Get a stamp book to send this card."
         : b.free_remaining > 1
