@@ -176,10 +176,14 @@ private fun ReinventedMapPins(
     val radius = with(density) { GROUP_RADIUS.toPx() }
     var size by remember { mutableStateOf(IntSize.Zero) }
     var groups by remember { mutableStateOf<List<ReinventedPinGroup>?>(null) }
-    LaunchedEffect(items, focused, camera.isMoving, size) {
+    // A second tap must reach the same picture when a group cannot be split by zooming.
+    var tappedStack by rememberSaveable { mutableStateOf<String?>(null) }
+    val separateFocus = focused?.takeUnless { it == tappedStack }
+    LaunchedEffect(items, focused, separateFocus, camera.isMoving, size) {
+        if (focused != tappedStack) tappedStack = null
         if (camera.isMoving) return@LaunchedEffect
         val projection = camera.projection ?: return@LaunchedEffect
-        groups = reinventedGroups(items, projection, Point(size.width / 2, size.height / 2), radius, focused)
+        groups = reinventedGroups(items, projection, Point(size.width / 2, size.height / 2), radius, separateFocus)
     }
     // Before the first rest every pin stands alone, faces only beyond the nearest.
     val shown = groups ?: items.mapIndexed { n, item -> ReinventedPinGroup(item, listOf(item), n < REINVENTED_PICTURE_PINS) }
@@ -189,6 +193,7 @@ private fun ReinventedMapPins(
         // Pins at one spot never part however close the map comes: their newest opens (after it, the next unseen leads).
         val oneSpot = group.members.all { abs(it.latitude - group.lead.latitude) + abs(it.longitude - group.lead.longitude) < ONE_SPOT }
         if (group.count == 1 || oneSpot || zoom >= GROUP_MAX_ZOOM) {
+            tappedStack = group.lead.id.takeIf { group.count > 1 }
             onOpen(group.lead)
         } else {
             // A group opens up: the map comes closer around it.
