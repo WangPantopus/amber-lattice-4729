@@ -268,7 +268,7 @@ private fun BoxScope.MomentWindow(
 }
 
 /** How a Moment's window is laid out: its width, the picture's, its height under the top bar, the column beside or under. */
-private data class MomentLayout(
+internal data class MomentLayout(
     val width: Dp,
     val picture: Dp,
     val tallest: Dp,
@@ -282,7 +282,7 @@ private data class MomentLayout(
  * beside it where the window is wider than tall and has the width; else the column under the picture, the window at least
  * as wide as the column (the iPhone's rule, #5365).
  */
-private fun momentLayout(size: Pair<Dp, Dp>): MomentLayout {
+internal fun momentLayout(size: Pair<Dp, Dp>): MomentLayout {
     val (width, full) = size
     val tallest = min(full - WINDOW_EDGE * 2 - TOP_BAR, MOST_HEIGHT)
     val picture = tallest * PICTURE_WIDE / PICTURE_TALL
@@ -439,7 +439,7 @@ internal val WINDOW_EDGE = 24.dp
 internal val WINDOW_GAP = 12.dp
 internal val WINDOW_CORNER = 20.dp
 internal val WINDOW_SHADOW = 16.dp
-private val TOP_BAR = 44.dp
+internal val TOP_BAR = 44.dp
 private val MOST_HEIGHT = 860.dp
 
 /** At least this much of the window stays on screen when it is moved. */
@@ -453,7 +453,7 @@ private const val PICTURE_WIDE = 9
 private const val PICTURE_TALL = 16
 
 /** A Moment's column (part 3): its width beside the picture; under it, its share of the window, never less than 260 dp. */
-private val COLUMN = 360.dp
+internal val COLUMN = 360.dp
 private const val UNDER_SHARE = 0.36f
 private val UNDER_LEAST = 260.dp
 
