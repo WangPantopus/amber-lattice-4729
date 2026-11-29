@@ -36,8 +36,31 @@ const WIN_HEAD = 48;
 const WIN_MIN_H = 260;
 /** Its top sits 12 px under the top line (topInset runs 8 px below the line). */
 const WIN_TOP = 4;
-/** Clear of the rail and the map's zoom buttons at the right when they cannot be measured. */
-const WIN_RIGHT_CLEAR = 92;
+/** Clear of the rail and the map's zoom buttons at the right when they cannot be measured: as measured on the map (round 19:
+ *  the window's right edge 12 px left of the zoom buttons, 104 px from the board's right). */
+const WIN_RIGHT_CLEAR = 104;
+/** The zoom buttons' clearance as last measured, kept on the device, for the first draw before the map has drawn them. */
+const ZOOM_CLEAR_KEY = 'pantopus.pulse.zoomclear';
+let zoomClear = 0;
+function keptZoomClear(): number {
+  if (zoomClear) return zoomClear;
+  try {
+    const v = Number(window.localStorage.getItem(ZOOM_CLEAR_KEY));
+    if (Number.isFinite(v) && v > 0 && v < 400) zoomClear = v;
+  } catch {
+    /* storage blocked: the fallback stands */
+  }
+  return zoomClear;
+}
+function keepZoomClear(v: number) {
+  if (Math.abs(v - zoomClear) < 0.5) return;
+  zoomClear = v;
+  try {
+    window.localStorage.setItem(ZOOM_CLEAR_KEY, String(Math.round(v)));
+  } catch {
+    /* storage blocked: kept for this visit only */
+  }
+}
 interface Win {
   x: number;
   y: number;
@@ -163,16 +186,20 @@ export default function PulseSheet({
   const win = useRef<Win | null>(null);
   const winKey = storeKey ? `pantopus.pulse.window.${storeKey}` : null;
   const home = useCallback((): Win => ({ x: WIN_MARGIN, y: topInset + WIN_TOP, h: null }), [topInset]);
-  /** How far from the board's right edge the window keeps clear: the rail and the map's zoom buttons, with a margin. */
+  /** How far from the board's right edge the window keeps clear: the rail and the map's zoom buttons, with a margin. Before
+   *  the map has drawn its zoom buttons (just after a reload), the clearance last measured with them stands in, so a window
+   *  resting at the right is drawn in its place from the start (round 19: 48 px too far right, over them, for seconds). */
   const rightClear = useCallback((): number => {
     const board = sheet.current?.parentElement;
     if (!board) return WIN_RIGHT_CLEAR;
     const b = board.getBoundingClientRect();
-    const lefts = ['.rp-rail', '.leaflet-top.leaflet-right', '.mapboxgl-ctrl-top-right']
-      .map((q) => board.querySelector<HTMLElement>(q)?.getBoundingClientRect())
-      .filter((r): r is DOMRect => !!r && r.width > 0)
-      .map((r) => r.left);
-    return lefts.length ? Math.max(WIN_MARGIN, b.right - Math.min(...lefts) + WIN_MARGIN) : WIN_RIGHT_CLEAR;
+    const measure = (q: string) => {
+      const r = board.querySelector<HTMLElement>(q)?.getBoundingClientRect();
+      return r && r.width > 0 ? Math.max(WIN_MARGIN, b.right - r.left + WIN_MARGIN) : 0;
+    };
+    const zoom = Math.max(measure('.leaflet-top.leaflet-right'), measure('.mapboxgl-ctrl-top-right'));
+    if (zoom) keepZoomClear(zoom);
+    return Math.max(measure('.rp-rail'), zoom || keptZoomClear() || WIN_RIGHT_CLEAR);
   }, []);
   /** Kept on the board: its header never leaves it and at least 120 px of it stays in view. */
   const kept = useCallback(
@@ -286,7 +313,21 @@ export default function PulseSheet({
     const board = el.parentElement;
     const watch = new ResizeObserver(() => win.current && placeWin(win.current, false));
     if (board) watch.observe(board);
-    return () => watch.disconnect();
+    // The map draws its zoom buttons a moment after the page: placed again the moment they are there (and their clearance
+    // differs from the one it was placed by), for the first ten seconds.
+    let clear = rightClear(),
+      tries = 0;
+    const settleClear = window.setInterval(() => {
+      const now = rightClear();
+      const drawn = !!board?.querySelector('.leaflet-top.leaflet-right, .mapboxgl-ctrl-top-right');
+      if (now !== clear && win.current) placeWin(win.current, false);
+      clear = now;
+      if (drawn || ++tries > 40) window.clearInterval(settleClear);
+    }, 250);
+    return () => {
+      watch.disconnect();
+      window.clearInterval(settleClear);
+    };
   }, [float, winKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // While the Filters card is open at the right, the window stands aside of it (not kept); then it goes back.
   useLayoutEffect(() => {
