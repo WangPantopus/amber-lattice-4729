@@ -1,14 +1,12 @@
 # Card art sources
 
-The museum paintings on Pantopus cards (added 2026-11-28): `christmas-2026-106` to `-126` and `-130` to `-135`, and
+The museum paintings on Pantopus cards (added 2026-11-28): `christmas-2026-106` to `-135`, and
 `thank-you-13` to `-27`. Each is a work whose holding museum releases its image openly (open access, CC0 or public
 domain), as its object page or the museum's collection API said on the day it was read. The pictures are cropped or
 matted on the card's paper (`#f7f0e2`), never stretched, recoloured, retouched or drawn over. Their files are
 `frontend/apps/web/public/holiday-cards/card/<id>.jpg`, `<id>.jpg`, `<id>-thumb.jpg` and `share/<id>-link.jpg`, made by
 `frontend/apps/web/scripts/prepare-card-art.mjs`. The credit (artist · date · museum) is the design's `credit` in
 `backend/services/holidayCards.js`; it is shown beside a card, never printed on it.
-
-Numbers `christmas-2026-127` to `-129` are kept for three paintings not yet added.
 
 | Card | Work | Credit (artist · date · museum) | Object page | Rights, as recorded | Read |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -33,6 +31,9 @@ Numbers `christmas-2026-127` to `-129` are kept for three paintings not yet adde
 | `christmas-2026-124` | First Snow at Veneux-Nadon | Alfred Sisley · 1878 · National Gallery of Art | https://www.nga.gov/collection/art-object-page.62641.html | NGA open data (published_images.csv, export of 2026-11-27): "openaccess" = 1 for the primary image; NGA data dictionary: "1 = open access image with no usage restrictions under the NGA's open access policy". | 2026-11-28 |
 | `christmas-2026-125` | Winter in the Country | George Henry Durrie · c. 1858 · National Gallery of Art | https://www.nga.gov/collection/art-object-page.89675.html | NGA open data (published_images.csv, export of 2026-11-27): "openaccess" = 1 for the primary image; NGA data dictionary: "1 = open access image with no usage restrictions under the NGA's open access policy". | 2026-11-28 |
 | `christmas-2026-126` | Evening Snow at Kanbara, from the series "Fifty-three Stations of the Tōkaidō" | Utagawa Hiroshige · c. 1833–34 · The Metropolitan Museum of Art | https://www.metmuseum.org/art/collection/search/56915 | Met Collection API objects/56915: "isPublicDomain": true (primaryImage present). The Met marks such images Open Access (CC0). | 2026-11-28 |
+| `christmas-2026-127` | Stacks of Wheat (Sunset, Snow Effect) | Claude Monet · 1890–91 · Art Institute of Chicago | https://www.artic.edu/artworks/81545 | AIC API data dump, artworks/81545.json (record updated 2026-10-05): "is_public_domain": true, "copyright_notice": null. The image file was downloaded by the founder from the object page on 2026-11-28. | 2026-11-28 |
+| `christmas-2026-128` | Stack of Wheat (Snow Effect, Overcast Day) | Claude Monet · 1890–91 · Art Institute of Chicago | https://www.artic.edu/artworks/16560 | AIC API data dump, artworks/16560.json (record updated 2026-10-05): "is_public_domain": true, "copyright_notice": null. The image file was downloaded by the founder from the object page on 2026-11-28. | 2026-11-28 |
+| `christmas-2026-129` | Sandvika, Norway | Claude Monet · 1895 · Art Institute of Chicago | https://www.artic.edu/artworks/86998 | AIC API data dump, artworks/86998.json (record updated 2026-10-05): "is_public_domain": true, "copyright_notice": null. The image file was downloaded by the founder from the object page on 2026-11-28. | 2026-11-28 |
 | `christmas-2026-130` | Glade jul (Merry Christmas) | Viggo Johansen · 1891 · The Hirschsprung Collection, Copenhagen | https://commons.wikimedia.org/wiki/File:Viggo_Johansen_-_Glade_jul_-_1891.jpg | Public domain by age (the artist died in 1935). Image from Wikimedia Commons, credited there to Museernes Samlinger and marked public domain; the holding museum (The Hirschsprung Collection) publishes no rights statement. | 2026-11-28 |
 | `christmas-2026-131` | När barnen lagt sig (When the Children have Gone to Bed), from A Home | Carl Larsson · 1895 · Nationalmuseum, Stockholm | https://commons.wikimedia.org/wiki/File:When_the_Children_have_Gone_to_Bed._From_A_Home_(26_watercolours)_(Carl_Larsson)_-_Nationalmuseum_-_24207.tif | Nationalmuseum, Stockholm: its own upload to Wikimedia Commons, credited to the museum's photographer and marked Public Domain. | 2026-11-28 |
 | `christmas-2026-132` | Lathörnet (Cosy Corner), from A Home | Carl Larsson · 1895 · Nationalmuseum, Stockholm | https://commons.wikimedia.org/wiki/File:Cosy_Corner._From_A_Home_(26_watercolours)_(Carl_Larsson)_-_Nationalmuseum_-_24210.tif | Nationalmuseum, Stockholm: its own upload to Wikimedia Commons, credited to the museum's photographer and marked Public Domain. | 2026-11-28 |

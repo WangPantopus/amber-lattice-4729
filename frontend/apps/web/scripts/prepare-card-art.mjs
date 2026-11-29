@@ -42,7 +42,8 @@ const TABLE = {
   'christmas-2026-114': '#6e4b30', 'christmas-2026-115': '#2c4071', 'christmas-2026-116': '#704b51', 'christmas-2026-117': '#704b51',
   'christmas-2026-118': '#3b4c6e', 'christmas-2026-119': '#3b4c6e', 'christmas-2026-120': '#3b4c6e', 'christmas-2026-121': '#6e4b30',
   'christmas-2026-122': '#704b51', 'christmas-2026-123': '#3b4c6e', 'christmas-2026-124': '#3b4c6e', 'christmas-2026-125': '#2c4071',
-  'christmas-2026-126': '#2c4071', 'christmas-2026-130': '#2c4071', 'christmas-2026-131': '#6e4b30', 'christmas-2026-132': '#6e4b30',
+  'christmas-2026-126': '#2c4071', 'christmas-2026-127': '#704b51', 'christmas-2026-128': '#2c4071', 'christmas-2026-129': '#3b4c6e',
+  'christmas-2026-130': '#2c4071', 'christmas-2026-131': '#6e4b30', 'christmas-2026-132': '#6e4b30',
   'christmas-2026-133': '#704b51', 'christmas-2026-134': '#3b4c6e', 'christmas-2026-135': '#3b4c6e',
   'thank-you-13': '#3b4c6e', 'thank-you-14': '#6e4b30', 'thank-you-15': '#3b4c6e', 'thank-you-16': '#704b51', 'thank-you-17': '#6e4b30',
   'thank-you-18': '#704b51', 'thank-you-19': '#6e4b30', 'thank-you-20': '#6e4b30', 'thank-you-21': '#2c4071', 'thank-you-22': '#704b51',
@@ -131,7 +132,7 @@ const page = browser ? await (await browser.newContext({ viewport: { width: 1200
 const scratch = join(tmpdir(), `pantopus-card-art-link-${process.pid}.html`);
 try {
   for (const card of cards) {
-    if (!TABLE[card.id]) throw new Error(`${card.id}: no cloth colour; add it to TABLE as the catalog has it`);
+    if (page && !TABLE[card.id]) throw new Error(`${card.id}: no cloth colour for its link picture; add it to TABLE as the catalog has it`);
     const frontPath = join(base, card.front_file);
     const original = readFileSync(frontPath);
     const { width, height } = await sharp(original).metadata();
