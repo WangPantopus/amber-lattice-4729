@@ -9,6 +9,7 @@ import { notFound } from 'next/navigation';
 import { SITE_URL } from '@/lib/site/jsonLd';
 import JourneyPage, { JourneyTrouble } from '@/components/mailbox/cards/JourneyPage';
 import { fetchCardJourney } from '@/lib/cardJourney';
+import { fetchPublicCardDesigns, goalWorthShowing } from '@/lib/publicShare';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,10 +40,12 @@ export const viewport: Viewport = { width: 'device-width', initialScale: 1, them
 export default async function CardJourneyRoute({ params }: JourneyPageProps) {
   const { id } = await params;
   if (!UUID.test(id)) notFound();
-  const { data, status } = await fetchCardJourney(id);
+  const [{ data, status }, designs] = await Promise.all([fetchCardJourney(id), fetchPublicCardDesigns()]);
   if (!data) {
     if (status === 404) notFound();
     return <JourneyTrouble />;
   }
-  return <JourneyPage journey={data} />;
+  // The goal line under the journey: as /cards draws it (goalWorthShowing); off, whenever the server sends it.
+  const goal = goalWorthShowing(data.goal, designs.data?.improved === true, true) ? data.goal : null;
+  return <JourneyPage journey={{ ...data, goal }} />;
 }

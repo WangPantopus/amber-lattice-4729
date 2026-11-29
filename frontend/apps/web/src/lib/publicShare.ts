@@ -107,6 +107,17 @@ export const fetchPublicCardDesigns = cache(async (): Promise<PublicFetchResult<
   fetchPublicJson<PublicCardDesigns>('/api/mailbox/cards/designs')
 ));
 
+/**
+ * Whether the shared goal (map and "All cards this Christmas: N of 50 states.") is worth drawing. While the card round is
+ * on (the public card read's `improved`) only from 10 states: a new season's "1 of 50 states" says nothing yet. Off, as
+ * before: once a card travels (`travelling`, on /cards) or whenever the server sends it (a journey's page).
+ */
+export const GOAL_FROM_STATES = 10;
+export function goalWorthShowing(goal: Pick<CardJourneyGoal, 'states'> | null | undefined, improved: boolean, before: boolean): boolean {
+  if (!goal) return false;
+  return improved ? goal.states >= GOAL_FROM_STATES : before;
+}
+
 /** All cards this Christmas (D3), for /cards (404 while the travelling card is off). */
 export const fetchCardJourneyGoal = cache(async (): Promise<PublicFetchResult<CardJourneyGoal>> => {
   const result = await fetchPublicJson<{ goal: CardJourneyGoal }>('/api/mailbox/cards/journeys');
