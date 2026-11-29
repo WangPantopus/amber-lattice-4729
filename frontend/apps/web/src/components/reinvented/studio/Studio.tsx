@@ -564,11 +564,18 @@ export default function Studio({
   const handedBack = useRef(false);
   const handBack = () => {
     handedBack.current = true;
-    onSwitchedOff?.(
-      mode === 'text'
-        ? { kind: 'text', text, background: bg, hours, audience }
-        : { kind: 'photo', caption: caption.trim() || null, hours, audience },
-    );
+    if (onSwitchedOff) {
+      onSwitchedOff(
+        mode === 'text'
+          ? { kind: 'text', text, background: bg, hours, audience }
+          : { kind: 'photo', caption: caption.trim() || null, hours, audience },
+      );
+      return;
+    }
+    // Opened by a screen that takes no words back (a pinboard piece, an Eyes-on answer, a Retake frame): the Studio
+    // closes itself and the switch is read again, so "Continue" and Escape always lead out instead of doing nothing.
+    void client.invalidateQueries({ queryKey: ['featureFlag', 'pulse_reinvented'] });
+    onClose();
   };
   // The app read the switch off on its own while the Studio was open (before Post), and the screen holding the Studio
   // gave way to today's: what was being made goes the same way as after a refused post, so nothing typed is lost.
