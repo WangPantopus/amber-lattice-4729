@@ -230,21 +230,6 @@ export default function ReinventedPulse() {
     };
   }, []);
   const floating = wide && floatWide;
-  // L puts the list window away and brings it back (PHASE-6 N), unless the keys are someone's typing.
-  useEffect(() => {
-    if (!floating) return undefined;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || (e.key !== 'l' && e.key !== 'L')) return;
-      const t = e.target as HTMLElement | null;
-      if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return;
-      if (document.querySelector('[role="dialog"], dialog[open]')) return;
-      e.preventDefault();
-      setFolded((f) => !f);
-      window.setTimeout(placed, 0);
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [floating, placed]);
   // The rail fades while the map moves: set on the board itself, so nothing is rendered again for it.
   const onMoving = useCallback((moving: boolean) => {
     const el = board.current;
@@ -891,6 +876,31 @@ export default function ReinventedPulse() {
   // The press is followed on the window from the moment it lands, so a mouse that leaves the 44 px line still pulls (LEAD-7's
   // look, 04:50); the click that ends a pull is not a tap on the button it started on.
   const canFilter = view === 'pulse' && reach !== 'explore';
+  // From 1,024 px (PHASE-6 N): L puts the list window away and brings it back; F brings the Filters card in and puts it away.
+  // Never while someone types, and L not while a card or dialog is open (F still closes its own card).
+  useEffect(() => {
+    if (!floating) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      const key = e.key.toLowerCase();
+      if (key !== 'l' && key !== 'f') return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return;
+      const open = document.querySelector('[role="dialog"], dialog[open]');
+      if (key === 'f') {
+        if (!canFilter || (open && !open.classList.contains('rp-filter-sheet'))) return;
+        e.preventDefault();
+        setFiltersOpen((o) => !o);
+        return;
+      }
+      if (open) return;
+      e.preventDefault();
+      setFolded((f) => !f);
+      window.setTimeout(placed, 0);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [floating, placed, canFilter]);
   const endPull = useRef<(() => void) | null>(null);
   const pulled = useRef(false);
   useEffect(() => () => endPull.current?.(), []);
@@ -1161,7 +1171,7 @@ export default function ReinventedPulse() {
         count={canFilter ? filterCount(filters, time) : 0}
         time={time}
         onTime={setTime}
-        onFilters={canFilter ? () => setFiltersOpen(true) : undefined}
+        onFilters={canFilter ? () => setFiltersOpen((o) => (floating ? !o : true)) : undefined}
         showWhen={canFilter}
         listen={
           canFilter
@@ -1561,6 +1571,7 @@ export default function ReinventedPulse() {
           onClose={closeFilters}
           used={kindsUsed}
           onKindOn={countKind}
+          floating={floating}
         />
       )}
       {creating && account && (

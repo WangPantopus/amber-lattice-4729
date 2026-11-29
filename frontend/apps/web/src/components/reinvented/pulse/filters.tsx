@@ -221,6 +221,7 @@ export function FilterSheet({
   onClose,
   used = {},
   onKindOn,
+  floating = false,
 }: {
   filters: Filters;
   time: MapTime;
@@ -231,6 +232,8 @@ export function FilterSheet({
   /** How often each kind was turned on here: What lists the most used first (ties in the brief's order). */
   used?: KindsUsed;
   onKindOn?(k: Kind): void;
+  /** From 1,024 px (PHASE-6 N): a card floating at the map's right, under the top line, not a sheet from the bottom. */
+  floating?: boolean;
 }) {
   // The order is taken when the card opens, so the chips never move under the pointer while it is open.
   const [kindOrder] = useState(() => [...KINDS].sort((a, b) => (used[b] || 0) - (used[a] || 0)));
@@ -244,8 +247,17 @@ export function FilterSheet({
   );
   return (
     <>
-      <div className="rp-filter-scrim" aria-hidden onClick={onClose} />
-      <div ref={sheet} className="rp-filter-sheet" role="dialog" aria-modal="true" aria-label="Filters" tabIndex={-1}>
+      <div className="rp-filter-scrim" aria-hidden onClick={onClose} data-float={floating || undefined} />
+      <div
+        ref={sheet}
+        className="rp-filter-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Filters"
+        aria-keyshortcuts={floating ? 'F' : undefined}
+        tabIndex={-1}
+        data-float={floating || undefined}
+      >
         <header>
           <h2>Filters</h2>
           <button type="button" className="rp-filter-close" aria-label="Close filters" onClick={onClose}>

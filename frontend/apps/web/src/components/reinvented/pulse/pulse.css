@@ -2277,3 +2277,43 @@
 .rp-sheet[data-float][data-folded] > :not(.rp-fold) {
   display: none;
 }
+
+/* PHASE-6 N (the web from 1,024 px): the Filters come in as a card floating at the map's right, under the top line and
+   beside the rail, with its own scroll; a click outside it, its ✕, Escape, the rail's button or F put it away. */
+.rp-filter-scrim[data-float] {
+  position: absolute;
+  z-index: 900;
+  background: transparent;
+}
+.rp-filter-sheet[data-float] {
+  position: absolute;
+  z-index: 901;
+  top: 64px;
+  right: 56px;
+  bottom: auto;
+  left: auto;
+  width: 360px;
+  max-width: calc(100% - 80px);
+  max-height: calc(100% - 76px);
+  padding: 16px;
+  border: 1px solid var(--rp-glass-line);
+  border-radius: 16px;
+  box-shadow: 0 10px 34px #0e29353d;
+  transform: none;
+  animation: rp-filter-in 0.18s ease-out;
+}
+@keyframes rp-filter-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rp-filter-sheet[data-float] {
+    animation: none;
+  }
+}
