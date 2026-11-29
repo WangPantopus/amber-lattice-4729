@@ -2078,11 +2078,12 @@
   top: 0;
   bottom: 0;
 }
-/* A post with several pictures: the small mark on its first tile says something is placed on that photo. */
+/* A post with several pictures: the small mark on its first tile says something is placed on that photo (top left, as
+   on the iPhone's grid). */
 .rp-cover-mark {
   position: absolute;
   left: 8px;
-  bottom: 8px;
+  top: 8px;
   z-index: 1;
   display: grid;
   place-items: center;
