@@ -160,6 +160,8 @@ private struct MomentsStudioPlacedStamp: View {
 
     var body: some View {
         let picked = stamps.picked == placement.kind
+        let drawn = CGFloat(placement.scale) * pinch * unit
+        let touch = CGSize(width: max(44, (natural.width + 12) * drawn), height: max(44, (natural.height + 12) * drawn))
         let center = CGPoint(
             x: frame.minX + placement.x * frame.width + drag.width,
             y: frame.minY + placement.y * frame.height + drag.height
@@ -194,6 +196,8 @@ private struct MomentsStudioPlacedStamp: View {
             }
             .scaleEffect(CGFloat(placement.scale) * pinch * unit)
             .rotationEffect(.degrees(placement.rotation) + turn)
+            // At least 44 pt to the finger, however small the stamp is drawn (PHASE-6 C).
+            .background { Color.clear.frame(width: touch.width, height: touch.height).contentShape(Rectangle()) }
             .position(center)
             .gesture(moveGesture.simultaneously(with: pinchGesture).simultaneously(with: turnGesture))
             // Under a finger, the Studio's controls fade and take no touches (PHASE-6 K).
