@@ -98,9 +98,12 @@ internal fun MomentsComposeUiState.itemsBeyond(shape: Float): Boolean {
     return points.any { (x, y) -> x !in inX || y !in inY }
 }
 
-/** The Studio shows and posts this photo whole: a photo, not before and after (whose halves are drawn as they are). */
+/**
+ * The Studio shows and posts this photo or video whole: not before and after (whose halves are drawn as they are). A video
+ * placed on the canvas is exported there with Resize's own export, so it posts as that canvas, whole.
+ */
 internal val MomentsComposeUiState.showsWhole: Boolean
-    get() = whole && media is MomentMediaFile.Photo && studioPair == null
+    get() = whole && (media is MomentMediaFile.Photo || media is MomentMediaFile.Video) && studioPair == null
 
 /** CONTRACT 10c's `whole`: `true` for a whole photo; left out otherwise. */
 internal val MomentsComposeUiState.sentWhole: Boolean?
@@ -187,9 +190,8 @@ internal fun MomentsComposeUiState.wholeMoved(
 }
 
 /**
- * The photo on the Studio, read whole: the photo as it came (read as the tray reads it, [read]) with its film look, and
- * its backdrop, handed to the view model ([onWhole]) so the Moment posts whole. Null for a video, a text card, before
- * and after, and until the photo has been read.
+ * Reads the original photo or video still for the Studio and shares its backdrop through [onWhole].
+ * Text cards and before-and-after pairs use their own previews.
  */
 @Composable
 internal fun rememberStudioWhole(
@@ -198,7 +200,8 @@ internal fun rememberStudioWhole(
     read: () -> Unit,
     onWhole: (MomentPlacementPainter.Backdrop) -> Unit,
 ): StudioWholeView? {
-    val photo = (state.media as? MomentMediaFile.Photo)?.takeIf { state.studioPair == null }
+    // A photo, or a video's still (PHASE-5 A on a video).
+    val photo = state.media?.takeIf { (it is MomentMediaFile.Photo || it is MomentMediaFile.Video) && state.studioPair == null }
     val asCame by lookPicture.collectAsStateWithLifecycle()
     LaunchedEffect(photo?.file) { if (photo != null) read() }
     val look = state.marks.look
@@ -276,7 +279,7 @@ internal fun StudioItemsOver(
     room: StudioRoom,
     items: @Composable () -> Unit,
 ) {
-    if (whole == null || (state.media as? MomentMediaFile.Photo) == null) {
+    if (whole == null || state.media == null) {
         Box(modifier = Modifier.fillMaxSize()) { items() }
         return
     }
@@ -365,9 +368,12 @@ internal fun StudioWholeStage(
     room: StudioRoom,
     layers: @Composable () -> Unit,
 ) {
-    val photo = (state.media as? MomentMediaFile.Photo)?.file ?: return
-    // The photo drawn where it was moved arrived (or the drawing failed): it shows again in place of the live one.
-    LaunchedEffect(photo, state.notice) { live.value = null }
+    val media = state.media?.takeIf { it is MomentMediaFile.Photo || it is MomentMediaFile.Video } ?: return
+    val photo = media.file
+    val video = media is MomentMediaFile.Video
+    // The photo drawn where it was moved arrived (or the drawing failed): it shows again in place of the live one. A video's
+    // still is drawn where it was placed at once (its export runs behind).
+    LaunchedEffect(photo, state.notice, state.placement.takeIf { video }) { live.value = null }
     // An item put beyond the photo's own box: the Moment takes its canvas form, so readers see the item there (PHASE-6 F).
     val beyond = state.placement == null && state.itemsBeyond(view.shape)
     LaunchedEffect(beyond) {
@@ -387,6 +393,14 @@ internal fun StudioWholeStage(
                     .background(Brush.verticalGradient(listOf(top, bottom), startY = canvas.top, endY = canvas.bottom))
                     .clearAndSetSemantics {},
         )
+        // Draw the video's still below its gesture surface so the placement actions remain reachable with TalkBack.
+        if (video && live.value == null) {
+            AtRect(canvas) {
+                val placed = state.placement ?: wholeFit(view.shape)
+                val marks = if (state.placement == null) state.marks.onWholeCanvas(view.shape, back = false) else state.marks
+                MomentPlacedStill(view.looked, placed, marks, "Your video", Modifier.fillMaxSize())
+            }
+        }
         // The layers lie over the photo as the view model holds it: whole as taken, or on the canvas.
         WholeCanvasTouch(state, view, live, onPlace, canvas) {
             val moving = live.value
@@ -398,7 +412,7 @@ internal fun StudioWholeStage(
         // The items on the photo may go anywhere on the canvas, in shares of the photo's own frame.
         val reach = studioReach(canvas, pictureBox, KEEP_ON_CANVAS_DP * LocalDensity.current.density)
         AtRect(pictureBox) {
-            if (live.value == null) {
+            if (live.value == null && !video) {
                 AsyncImage(
                     model = photo,
                     contentDescription = "Your photo",
@@ -494,7 +508,8 @@ private fun WholeCanvasTouch(
                         onEnd = { live.value?.let { place(it) } },
                     )
                 }.semantics {
-                    contentDescription = "Your photo. Drag to move it, pinch to size it, twist to turn it."
+                    val subject = if (state.media is MomentMediaFile.Video) "Your video" else "Your photo"
+                    contentDescription = "$subject. Drag to move it, pinch to size it, twist to turn it."
                     customActions =
                         listOf(
                             CustomAccessibilityAction("Make it bigger") {
