@@ -563,7 +563,7 @@ function serializeMoment(row, { author, viewerId, seen = false, myReaction = nul
     author,
     kind: m.kind,
     state,
-    caption: m.kind === 'text' ? null : (row.content || null),
+    caption: m.kind === 'text' ? null : (row.content || (reinvented ? null : soundMedia.wordsCaption(m)) || null),
     text: m.kind === 'text' ? row.content : null,
     background: m.kind === 'text' ? (m.background || 'teal') : null,
     media_url: showMedia && stored?.key ? links.get(stored.key) || null : null,
