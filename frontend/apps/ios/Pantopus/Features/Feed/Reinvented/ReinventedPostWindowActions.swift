@@ -28,7 +28,7 @@ struct ReinventedPostWindowActions: View {
         if card != nil || passes {
             HStack(spacing: Spacing.s2) {
                 if let card {
-                    repost(reposted: card.isReposted)
+                    repost(reposted: card.actions.isReposted)
                 }
                 if let travel, passes {
                     ReinventedPassItOn(postId: postId, travel: travel, viewer: viewer)
