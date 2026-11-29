@@ -124,7 +124,7 @@ struct MomentsLibraryScreen: View {
     @State private var selecting = false
     @State private var picked: [PHAsset] = []
     /// "1 Post (stays)" was tapped: the picked ones are being read for the composer.
-    @State private var readingForPost = false
+    @State private var readingPost = false
     @Environment(\.momentsDuoScreen) private var duo
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 3)
 
@@ -144,12 +144,7 @@ struct MomentsLibraryScreen: View {
             }
             if selecting, model.offersPost, (2...9).contains(picked.count) {
                 // Moment | Post (the new Pulse's +): several picked together are one Post that stays, or that many Moments.
-                ReinventedPickedChoice(
-                    count: picked.count,
-                    busy: readingForPost || opening != nil,
-                    onPost: postPicked,
-                    onMoments: usePicked
-                )
+                ReinventedPickedChoice(count: picked.count, busy: readingPost || opening != nil, onPost: postPicked, onMoments: usePicked)
             } else if selecting, !picked.isEmpty {
                 nextButton
             } else {
@@ -266,18 +261,11 @@ struct MomentsLibraryScreen: View {
 
     /// "1 Post (stays)": the picked ones open the Pulse composer as one post's photos and videos.
     private func postPicked() {
-        guard !readingForPost, opening == nil else { return }
-        readingForPost = true
-        let assets = picked
+        guard !readingPost, opening == nil else { return }
+        readingPost = true
         Task {
-            var draft = ReinventedPostDraft()
-            draft.photos = await ReinventedPostDraft.photos(of: assets)
-            readingForPost = false
-            guard !draft.photos.isEmpty else {
-                model.error = "Couldn't open those. Try again."
-                return
-            }
-            ReinventedCreateSwitch.shared.openPost(draft)
+            await ReinventedCreateSwitch.shared.openPost(picked: picked, from: model)
+            readingPost = false
         }
     }
 
