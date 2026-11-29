@@ -124,6 +124,14 @@ struct ReinventedPulseView: View {
         // The viewer closed: what was watched is seen now, so the map reads again (its rings turn grey, and a group's
         // picture moves on to its next unseen one: PHASE-6 L).
         .onChange(of: ReinventedViewerPresenter.shared.closings) { _, _ in map.reread() }
+        // Someone was muted, blocked or shown again from a viewer: everything here is read again without (or with) them.
+        .onChange(of: ReinventedViewerPresenter.shared.authorChanges) { _, _ in
+            map.reread()
+            Task {
+                await model.refresh()
+                await strip.read()
+            }
+        }
         .modifier(MomentRetakeListSheet())
         .modifier(MomentConvergenceListSheet())
         .modifier(MomentPinboardListSheet())

@@ -286,8 +286,10 @@ struct MomentPinboardView: View {
                     session: session,
                     systemScheme: colorScheme,
                     stopsOnDisappear: true,
-                    onHideAuthor: { _ in },
-                    onShowAuthor: { _ in },
+                    // Muting or blocking from here used to change nothing on the screen behind: the person's posts, Moments
+                    // and pins stayed until something else made it read again.
+                    onHideAuthor: { _ in ReinventedViewerPresenter.shared.authorChanged() },
+                    onShowAuthor: { _ in ReinventedViewerPresenter.shared.authorChanged() },
                     onClose: { prompt.closeOverBoard() }
                 )
                 .presentationDetents([.large])

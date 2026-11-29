@@ -39,6 +39,14 @@ final class ReinventedViewerPresenter {
     var watching: MomentsWatchSession?
     /// Counts the viewer closing.
     private(set) var closings = 0
+    /// Counts a person muted, blocked or shown again from a viewer: the list, the map and the strip read again, so
+    /// what that person made leaves (or comes back) at once.
+    private(set) var authorChanges = 0
+
+    /// A viewer muted or blocked someone, or took a mute back.
+    func authorChanged() {
+        authorChanges += 1
+    }
 
     func close() {
         // Closing by ✕ calls this, and the cover's binding calls it again as the cover goes: count it once.
@@ -68,8 +76,10 @@ struct ReinventedStudioCover: ViewModifier {
                             session: session,
                             systemScheme: colorScheme,
                             stopsOnDisappear: true,
-                            onHideAuthor: { _ in },
-                            onShowAuthor: { _ in },
+                            // Muting or blocking from here used to change nothing on the screen behind: the person's posts, Moments
+                            // and pins stayed until something else made it read again.
+                            onHideAuthor: { _ in ReinventedViewerPresenter.shared.authorChanged() },
+                            onShowAuthor: { _ in ReinventedViewerPresenter.shared.authorChanged() },
                             onClose: { viewer.close() }
                         )
                     }
