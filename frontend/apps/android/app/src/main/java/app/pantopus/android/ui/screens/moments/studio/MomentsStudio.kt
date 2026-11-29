@@ -341,6 +341,20 @@ internal fun MomentsStudioStep(
             // "Pulse, reinvented" one camera: "+ Ask / Kind" makes the picture or the words one of today's Pulse posts.
             StudioPostKindRow(state, Modifier.padding(horizontal = Spacing.s4).padding(bottom = Spacing.s3))
             app.pantopus.android.ui.screens.moments.studio.blur.MomentsStudioBlurOffer(state) // Blur before posting (phase 2)
+            // Illuminate's suggestion (phase 2, CONTRACT 7i): one chip, worked out on the phone.
+            app.pantopus.android.ui.screens.moments.suggest.MomentsStudioSuggestChip(
+                state = state,
+                onDrawer = { drawer = true },
+                onTray = {
+                    tray = true
+                    onTrayOpen()
+                },
+                onForm = { kind, seed ->
+                    playKind = kind
+                    playItem = seed
+                    playForm = true
+                },
+            )
             // "Guess the spot" picked: what others will see.
             StudioGuessLine(state)
             // A whole photo: Fill or Fit, and Reset (PHASE-5 A).

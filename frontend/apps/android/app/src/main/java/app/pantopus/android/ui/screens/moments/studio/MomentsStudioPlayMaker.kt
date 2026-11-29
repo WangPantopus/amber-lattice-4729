@@ -61,6 +61,7 @@ import app.pantopus.android.data.api.models.moments.MomentPlayKinds
 import app.pantopus.android.data.api.models.moments.MomentPlayLimits
 import app.pantopus.android.ui.screens.moments.components.card
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeUiState
+import app.pantopus.android.ui.screens.moments.suggest.StudioSuggest
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -241,7 +242,8 @@ internal fun StudioPlayPanel(
                         .testTag("moments.studio.play"),
                 verticalArrangement = Arrangement.spacedBy(Spacing.s3),
             ) {
-                val item = items.firstOrNull { it.id == editing }
+                // Illuminate's suggestion (phase 2, CONTRACT 7i) opens a form filled with what the caption says.
+                val item = items.firstOrNull { it.id == editing } ?: StudioSuggest.seed(editing)
                 when (item?.kind ?: kind) {
                     MomentPlayKinds.POLL -> PollForm(item, items, onItems, onDone)
                     MomentPlayKinds.COUNTDOWN -> CountdownForm(item, items, onItems, onDone)
@@ -435,13 +437,14 @@ private fun SaveRow(
     onItems: (List<MomentPlayItemDto>) -> Unit,
     onDone: () -> Unit,
 ) {
+    val new = items.none { it.id == made.id }
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        Pill(if (item == null) "Add" else "Done", on = ready, tag = "moments.studio.play.save") {
+        Pill(if (new) "Add" else "Done", on = ready, tag = "moments.studio.play.save") {
             if (!ready) return@Pill
-            onItems(if (item == null) items + made else items.map { if (it.id == made.id) made else it })
+            onItems(if (new) items + made else items.map { if (it.id == made.id) made else it })
             onDone()
         }
-        if (item != null) {
+        if (item != null && !new) {
             Pill("Remove", tag = "moments.studio.play.remove") {
                 onItems(items.filterNot { it.id == item.id })
                 onDone()
