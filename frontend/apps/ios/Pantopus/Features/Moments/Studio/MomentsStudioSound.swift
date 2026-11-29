@@ -191,6 +191,8 @@ struct MomentsStudioSoundSheet: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.studio.sound")
+        // What is inside scrolls at every rest; the sheet moves only by its grabber (PHASE-6 G).
+        .presentationContentInteraction(.scrolls)
     }
 
     private var words: some View {
