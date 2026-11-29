@@ -18,6 +18,8 @@ const MARGIN = 12;
 const BAR = 28;
 const MAX_H = 860;
 const COLUMN = 360;
+/** A menu or chooser open inside a window, by its own button: Escape closes it first. */
+const OPEN_MENUS = '[aria-haspopup][aria-expanded="true"], button[aria-label="More actions"][aria-expanded="true"], .rl-chip[aria-expanded="true"]';
 /** A post's window narrows to the room beside the list window, down to this. */
 const POST_MIN_W = 440;
 /** Clear of the rail and the map's zoom buttons when nothing can be measured. */
@@ -239,7 +241,18 @@ export default function PostWindow({
       if (e.key !== 'Escape' || e.altKey || e.ctrlKey || e.metaKey) return;
       const t = e.target;
       const el = box.current;
-      if (!el || !(t instanceof HTMLElement) || !el.contains(t)) return;
+      if (!el) return;
+      // The topmost thing first: a menu or chooser open inside the window (today's card's "More actions" has no Escape of its
+      // own) closes by its own button, which keeps the focus, and the window stays (the last walk: Escape closed both).
+      const opened = [...el.querySelectorAll<HTMLElement>(OPEN_MENUS)].pop();
+      if (opened) {
+        e.stopPropagation();
+        e.preventDefault();
+        opened.click();
+        opened.focus({ preventScroll: true });
+        return;
+      }
+      if (!(t instanceof HTMLElement) || !el.contains(t)) return;
       const words = t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement ? t.value.trim() : t.isContentEditable ? (t.textContent || '').trim() : '';
       if (!words) return;
       e.stopPropagation();
@@ -314,7 +327,11 @@ export default function PostWindow({
       if (dy > FLING_DY && dy > Math.abs(dx) * 2 && total <= FLING_MS && speed > FLING_SPEED) {
         draw(from);
         closeRef.current();
+        return;
       }
+      // Let go, it rests wholly inside the screen where it fits (the last walk: let go with only 240 x 40 px in view, or 8 px
+      // below the bottom with its reply bar cut): the iPhone's rule of #5354.
+      if (at.current) draw(inside(at.current.x, at.current.y));
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);

@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Smile } from 'lucide-react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { post as send } from '@pantopus/api/client';
 import { isSignal, SIGNALS, SIGNAL_WORDS, SignalIcon, type Signal } from '../viewer/signals';
 import { isSwitchedOff } from '../switchOff';
@@ -45,6 +45,32 @@ function moved(list: SignalCount[], from: Signal | null, to: Signal | null): Sig
 }
 
 /**
+ * The server's answer written into every copy of the post this page holds: the new Pulse's list and Explore, and the post's
+ * own read. The same post drawn twice (its row and its window) then shows the same signals at once (the last look: the row
+ * lagged one step behind a signal given in the window, and kept it after it was taken back).
+ */
+function patchCopies(client: QueryClient, id: string, patch: { userSignal: string | null; signals: SignalCount[] }) {
+  const onPost = <T extends { type?: string; post?: { id?: string } }>(it: T): T =>
+    it?.type === 'post' && it.post?.id === id ? { ...it, post: { ...it.post, ...patch } } : it;
+  type Pages = { pages: { items?: unknown[]; picked?: unknown[] | null }[] };
+  for (const key of [['reinvented', 'list'], ['reinvented', 'explore']]) {
+    client.setQueriesData<Pages>({ queryKey: key }, (old) =>
+      old?.pages
+        ? {
+            ...old,
+            pages: old.pages.map((pg) => ({
+              ...pg,
+              items: pg.items?.map((x) => onPost(x as { type?: string; post?: { id?: string } })),
+              ...(pg.picked ? { picked: pg.picked.map((x) => onPost(x as { type?: string; post?: { id?: string } })) } : {}),
+            })),
+          }
+        : old,
+    );
+  }
+  client.setQueryData<{ post?: { id?: string } }>(['posts', 'detail', id], (old) => (old?.post ? { ...old, post: { ...old.post, ...patch } } : old));
+}
+
+/**
  * The post's signals as shown: the server's, or what the viewer just chose until the next read of the post brings it.
  * Choosing the viewer's own signal again takes it away.
  */
@@ -69,10 +95,12 @@ function useSignals(post: SignalPost) {
           `/api/posts/${encodeURIComponent(post.id)}/like`,
           { signal: to },
         );
-        setMine((now) => ({
+        const next = {
           userSignal: isSignal(answer.signal) ? answer.signal : null,
-          signals: answer.signals ? tidy({ id: post.id, signals: answer.signals }).signals : now?.signals || before.signals,
-        }));
+          signals: answer.signals ? tidy({ id: post.id, signals: answer.signals }).signals : moved(before.signals, before.userSignal, to),
+        };
+        setMine(next);
+        patchCopies(client, post.id, next);
       } catch (e) {
         setMine(before);
         // The switch went off: read the posts again, and they come back as today's, with emoji.

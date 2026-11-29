@@ -44,7 +44,10 @@ export default function ReachDial({ reach, miles, place, onReach, onMiles, onClo
   }, [draft, miles, onMiles]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key !== 'Escape') return;
+      onClose();
+      // The focus back on the place pill that opened it (the last walk: it went to the page).
+      window.setTimeout(() => document.querySelector<HTMLElement>('.rp-board .rp-scope')?.focus({ preventScroll: true }), 0);
     };
     const onDown = (e: PointerEvent) => {
       const el = panel.current;

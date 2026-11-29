@@ -60,6 +60,23 @@
   font-size: 11px;
   box-shadow: 0 1px 4px #0002;
 }
+/* In the new Pulse it takes the board's own colours, so it reads in dark too (the last walk: 1.84:1), and it sits under the
+   top line, left of the rail and the zoom buttons, clear of the list's window or panel at the left (the last look: at 375 it lay
+   wholly under the top line). */
+.rp-board .rp-map .rp-map-note {
+  top: 64px;
+  right: 104px;
+  left: auto;
+  max-width: calc(100% - 116px);
+  border: 1px solid var(--rp-glass-line);
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+}
+/* A pin's picture is never dragged by the browser (it ate drags that began on a pin). */
+.rp-board .leaflet-marker-icon img {
+  -webkit-user-drag: none;
+  user-select: none;
+}
 .rp-leaflet-icon {
   background: none;
   border: 0;
@@ -616,7 +633,9 @@
   position: absolute;
   z-index: 1;
   top: 0;
-  right: calc(100% + 8px);
+  /* Clear of the map's zoom buttons, which sit 48 px in from the right beside the rail (the last walk: the When strip lay
+     over the zoom-out). */
+  right: calc(100% + 56px);
   border: 1px solid var(--rp-glass-line);
   border-radius: 18px;
   background: var(--rp-paper);
@@ -649,7 +668,7 @@
   }
 }
 .rp-rail-card-when {
-  width: min(400px, calc(100vw - 72px));
+  width: min(400px, calc(100vw - 120px));
   padding: 2px;
 }
 .rp-rail-card-when .rp-time {
@@ -657,7 +676,7 @@
   background: none;
 }
 .rp-rail-note {
-  width: min(230px, calc(100vw - 72px));
+  width: min(230px, calc(100vw - 120px));
   margin: 0;
   padding: 8px 10px;
   color: var(--rp-ink);
@@ -2289,11 +2308,12 @@
   position: absolute;
   z-index: 901;
   top: 64px;
-  right: 56px;
+  /* Clear of the rail and the map's zoom buttons beside it (the last walk: the card lay over the zoom-in). */
+  right: 104px;
   bottom: auto;
   left: auto;
   width: 360px;
-  max-width: calc(100% - 80px);
+  max-width: calc(100% - 128px);
   max-height: calc(100% - 76px);
   padding: 16px;
   border: 1px solid var(--rp-glass-line);
