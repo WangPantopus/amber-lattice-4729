@@ -791,10 +791,10 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
         <>
           <div className="fixed inset-0 z-[70] bg-black/35 backdrop-blur-[2px]" onClick={() => appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: false })} />
           <div className="fixed left-1/2 top-1/2 z-[71] w-[min(100vw-2rem,44rem)] max-h-[88vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[28px] border border-app bg-surface shadow-2xl">
-            <div className="flex items-center justify-between border-b border-app px-5 py-4">
-              <div>
+            <div className="flex flex-wrap items-center justify-between gap-y-2 border-b border-app px-5 py-4">
+              <div className="min-w-0 flex-1">
                 <h3 className="text-sm font-semibold text-app">{quotedPost ? 'Repost with your words' : 'Post to Pulse'}</h3>
-                <p className="text-xs text-app-muted">
+                <p className={`text-xs text-app-muted${pulsePost.momentSwitch && !quotedPost ? ' hidden sm:block' : ''}`}>
                   {pulsePost.momentSwitch && !quotedPost
                     ? 'A Post stays on Pulse: up to 9 photos and videos, a title and as many words as it needs.'
                     : 'Choose where this post should go without leaving the page.'}
@@ -803,13 +803,18 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
               {/* The new Pulse's "+": Post (it stays) or Moment (it fades in 24 h). One click goes to the Studio, with
                   the pictures and words written here. */}
               {pulsePost.momentSwitch && !quotedPost && (
-                <div className="ml-auto mr-2 inline-flex shrink-0 rounded-full border border-app bg-surface-muted p-0.5 text-xs font-semibold" role="group" aria-label="What to make">
-                  <span className="rounded-full bg-surface px-3 py-1.5 text-app shadow-sm" aria-current="true">
-                    Post <span className="font-medium text-app-muted">· stays</span>
+                <div
+                  className="order-last flex basis-full rounded-full border border-app bg-surface-muted p-0.5 text-xs font-semibold sm:order-none sm:ml-3 sm:mr-2 sm:inline-flex sm:shrink-0 sm:basis-auto"
+                  role="group"
+                  aria-label="What to make"
+                >
+                  <span className="flex-1 rounded-full bg-primary-600 px-3 py-1.5 text-center text-white shadow-sm sm:flex-none" aria-current="true">
+                    Post <span className="font-medium text-white/75">· stays</span>
                   </span>
+                  {/* 44 px tall to the finger: the drawn pill is smaller. */}
                   <button
                     type="button"
-                    className="rounded-full px-3 py-1.5 text-app-muted transition hover:text-app"
+                    className="relative flex-1 rounded-full px-3 py-1.5 text-center text-app-muted transition before:absolute before:inset-x-0 before:-inset-y-2 before:content-[''] hover:text-app sm:flex-none"
                     disabled={feedPosting}
                     onClick={() => {
                       const draft = pulsePostDraft.current;

@@ -575,6 +575,15 @@
   font-size: 12px;
   font-weight: 600;
 }
+.st-dock .st-lifetime button {
+  position: relative;
+}
+/* 44 px tall to the finger; the drawn capsule stays 36. */
+.st-dock .st-lifetime button::before {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
 .st-dock .st-lifetime span {
   background: #fff;
   color: #0b1220;

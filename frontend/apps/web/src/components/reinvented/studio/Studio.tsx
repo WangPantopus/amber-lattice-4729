@@ -241,7 +241,10 @@ export default function Studio({
    * place and who it is for) goes to the Pulse composer, where a post stays and takes up to 9 photos and videos.
    */
   onPost?(draft: FeedComposerDraft): void;
-  /** Came here from that composer ("Moment · 24h"): the pictures and words it held. */
+  /**
+   * Came here from that composer ("Moment · 24h"): the pictures and words it held, and who it was for. A place picked
+   * there stays behind: a Moment is placed where it was taken, by the Studio's own place rules.
+   */
   startWith?: FeedComposerDraft | null;
   onClose(): void;
   onDone(msg: string): void;
@@ -276,7 +279,9 @@ export default function Studio({
     [text, setText] = useState(draft?.kind === 'text' ? draft.text || '' : started.files.length ? '' : started.words),
     [caption, setCaption] = useState(started.files.length ? started.words : ''),
     [bg, setBg] = useState<Background>(draft?.kind === 'text' && draft.background ? draft.background : 'teal');
-  const draftCaption = useRef(draft?.kind === 'photo' ? draft.caption || '' : '');
+  // A caption that came with the first picture (a chat's draft, or the Post composer's words): each new picture starts
+  // with an empty caption, so it is handed to the first one as it loads.
+  const draftCaption = useRef(draft?.kind === 'photo' ? draft.caption || '' : started.files.length ? started.words : '');
   const [hours, setHours] = useState<Hours>(draft?.hours ?? 24),
     [audience, setAudience] = useState<Audience>(draft?.audience ?? startWith?.audience ?? 'nearby'),
     [postAs, setPostAs] = useState<PostAs>('personal'),

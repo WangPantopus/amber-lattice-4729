@@ -347,7 +347,7 @@ export default function PostComposer({
   ));
   // From the Studio (the new Pulse's Moment | Post): its pictures (9 at most), words and picked place, already open.
   const [handoffSeed] = useState<Partial<PostFormState> | undefined>(() => (
-    handoff && !isEdit && !quoting
+    handoff && !isEdit && !quoting && (!!handoff.content?.trim() || !!handoff.mediaFiles?.length || !!handoff.location)
       ? {
           expanded: true,
           // The plain post "Share something…" opens: its kind is picked as on any new post.

@@ -1796,6 +1796,7 @@
   gap: 6px;
 }
 .rp-atlas-shelves button {
+  position: relative;
   min-height: 30px;
   padding: 0 12px;
   border: 1px solid var(--rp-line);
@@ -1804,6 +1805,12 @@
   color: var(--rp-ink);
   font-size: 12px;
   font-weight: 600;
+}
+/* 44 px tall to the finger; the drawn chip stays 30. */
+.rp-atlas-shelves button::before {
+  content: '';
+  position: absolute;
+  inset: -7px 0;
 }
 .rp-atlas-shelves button[aria-pressed='true'] {
   border-color: var(--rp-ink);
@@ -2294,8 +2301,10 @@
 /* Moments (they fade) and Posts (they stay): the quiet second word in the chip. */
 .rp-filter-chips button > span > small {
   margin-left: 5px;
+  /* The chip's own colour (ink, or paper on a chip that is on), a step quieter. */
+  color: inherit;
   font-size: 11px;
-  opacity: 0.62;
+  opacity: 0.8;
 }
 
 /* PHASE-6 M (the web from 1,024 px): the list is a window on the map. PulseSheet sets its place and height inline; its header
