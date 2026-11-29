@@ -248,6 +248,8 @@ fun MomentsViewerScreen(
     // The gestures below are set up once (their pointerInput has a fixed key), so they read this through a state.
     val mineNow by rememberUpdatedState(mine)
     val curator = ring?.ring?.author?.kind == "pantopus"
+    // "Pulse, reinvented" (PHASE-6 O): inside the new Pulse's floating window, beside its column; null everywhere else.
+    val column = app.pantopus.android.ui.screens.feed.reinvented.window.LocalWindowColumn.current
 
     // What stops the clock: a finger held down, typing a reply, the reactions or a menu open, the app away.
     var holding by remember { mutableStateOf(false) }
@@ -266,6 +268,8 @@ fun MomentsViewerScreen(
     var typing by remember { mutableStateOf(false) }
     var reacting by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    // The column's More opens this menu (the viewer's own, so nothing of it is drawn twice).
+    LaunchedEffect(column?.more?.intValue) { if ((column?.more?.intValue ?: 0) > 0) menuOpen = true }
     var reporting by remember { mutableStateOf(false) }
     var confirmingBlock by remember { mutableStateOf(false) }
     var seenByOpen by remember { mutableStateOf(false) }
@@ -908,6 +912,8 @@ fun MomentsViewerScreen(
             Box(modifier = Modifier.fillMaxWidth().height(BOTTOM_BAR), contentAlignment = Alignment.TopCenter) {
                 when {
                     ring == null -> Unit
+                    // In the window the column has the reply and the signals: one of each (your own Moment keeps Seen by here).
+                    column != null && !mine -> Unit
                     !mine && !canAnswer -> Unit
                     mine ->
                         SeenByRow(
