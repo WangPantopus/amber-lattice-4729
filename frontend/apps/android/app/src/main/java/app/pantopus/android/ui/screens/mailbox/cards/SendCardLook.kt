@@ -971,13 +971,16 @@ private fun lookEnvelope(
 ): MailPieceModel {
     val row = preview.piece.asRow(card, preview.sealed)
     val morning = theirMorning(preview.piece.deliveredAt, preview.arrivesOn)
-    return MailPieceMapper
-        .piece(
-            row = row,
-            book = MailAddressBook(personName = toName),
-            zone = morning?.first ?: ZoneId.systemDefault(),
-            now = morning?.second ?: Instant.now(),
-        ).copy(to = toName, toLine = null)
+    val book = MailAddressBook(personName = toName)
+    val zone = morning?.first ?: ZoneId.systemDefault()
+    val now = morning?.second ?: Instant.now()
+    val piece = MailPieceMapper.piece(row = row, book = book, zone = zone, now = now).copy(to = toName, toLine = null)
+    if (preview.piece.card?.arrival != "now") return piece
+    // Right away (Wave 3.3) doesn't wait for their 7 a.m. mail: the row's line and its spoken words carry no time,
+    // as the web and iPhone say it; the envelope and its postmark stay as drawn. (With no delivery time the mapper
+    // falls back to when it was made, so neither is given.)
+    val timeless = MailPieceMapper.piece(row = row.copy(deliveredAt = null, createdAt = ""), book = book, zone = zone, now = now)
+    return piece.copy(meta = timeless.meta, accessibilityLabel = timeless.accessibilityLabel)
 }
 
 /**
