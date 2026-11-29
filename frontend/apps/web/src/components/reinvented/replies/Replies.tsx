@@ -47,6 +47,11 @@ const reading = new Set<string>();
 export function holdsForReplies(m: Moment): boolean {
   return reading.has(m.id);
 }
+/** The Moment window's column (PHASE-6 O) holds the viewer still while the reader is in it, as the open replies do. */
+export function holdForReplies(id: string, on: boolean): void {
+  if (on) reading.add(id);
+  else reading.delete(id);
+}
 
 const REASONS: [string, string][] = [
   ['spam', 'Spam'],
@@ -71,8 +76,9 @@ function errorWords(e: unknown): string {
   return err.message && status && status < 500 ? err.message : 'Couldn’t do that. Try again.';
 }
 
-/** Under a Moment's picture in the viewer: the replies everyone who sees it can read, and a box to add one. */
-function RepliesPanel({ moment, info, onClose }: { moment: Moment; info: RepliesInfo; onClose(): void }) {
+/** Under a Moment's picture in the viewer (or in the Moment window's column, with no close): the replies everyone who sees
+ *  it can read, and a box to add one. */
+export function RepliesPanel({ moment, info, onClose }: { moment: Moment; info: RepliesInfo; onClose?(): void }) {
   const client = useQueryClient();
   const reread = useRereadSwitch();
   const account = useMe().data?.id;
@@ -152,6 +158,8 @@ function RepliesPanel({ moment, info, onClose }: { moment: Moment; info: Replies
       onPointerUp={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
+        // In the Moment window's column (no close of its own) the keys go on to the window: Escape closes it.
+        if (!onClose) return;
         e.stopPropagation();
         if (e.key === 'Escape') onClose();
       }}
@@ -159,9 +167,11 @@ function RepliesPanel({ moment, info, onClose }: { moment: Moment; info: Replies
       <header className="rl-head">
         <strong>Replies</strong>
         <span>Everyone who sees this Moment can read them.</span>
-        <button type="button" className="rl-close" aria-label="Close replies" onClick={onClose}>
-          <X aria-hidden="true" />
-        </button>
+        {onClose && (
+          <button type="button" className="rl-close" aria-label="Close replies" onClick={onClose}>
+            <X aria-hidden="true" />
+          </button>
+        )}
       </header>
       <ol className="rl-list">
         {list.isPending && <li className="rl-note">Loading…</li>}
