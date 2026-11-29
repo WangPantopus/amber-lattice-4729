@@ -1109,7 +1109,22 @@ function eventRangeError(start, end) {
   return null;
 }
 
-router.post('/', verifyToken, validate(createPostSchema), async (req, res) => {
+/**
+ * Passing on a Heads-up (CONTRACT 8f): the pass is the passer's own words over the original, which stays the Heads-up.
+ * The apps send the original's kind with the pass, and a Heads-up needs its own alert type, so every pass of one was
+ * refused before it was looked at. The pass is posted as a local update; the quoted Heads-up carries the alert.
+ */
+function passOfHeadsUp(req, _res, next) {
+  if (req.body && req.body.studio?.passed_on === true && req.body.postType === 'alert') {
+    req.body.postType = 'local_update';
+    for (const key of ['safetyAlertKind', 'safetyHappenedAt', 'safetyHappenedEnd', 'safetyBehaviorDescription', 'behaviorDescription']) {
+      delete req.body[key];
+    }
+  }
+  next();
+}
+
+router.post('/', verifyToken, passOfHeadsUp, validate(createPostSchema), async (req, res) => {
   try {
     const dateError = eventRangeError(req.body.eventDate, req.body.eventEndDate);
     if (dateError) return res.status(400).json({ error: dateError, code: 'INVALID_EVENT_DATES' });
