@@ -32,6 +32,12 @@ enum MomentsStudioEditWhole {
         return MomentWholeVideo.fit(shape, in: full)
     }
 
+    /// Where the stamps may rest: anywhere on a whole picture, which every reader sees all of (a stamp's middle stays
+    /// on it, as CONTRACT 2 takes 0 to 1); today's box, the part of a filled picture every screen shows, otherwise.
+    static func safe(of moment: MomentDTO, aspect: CGFloat) -> CGRect {
+        shows(moment) ? CGRect(x: 0, y: 0, width: 1, height: 1) : MomentMarks.safeBox(aspect: aspect)
+    }
+
     /// A video's place on its canvas, as the viewer reads it.
     static func placement(of moment: MomentDTO) -> MomentPlacement? {
         guard moment.kind == .video else { return nil }

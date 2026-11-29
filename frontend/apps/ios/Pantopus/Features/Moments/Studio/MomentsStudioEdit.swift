@@ -198,7 +198,7 @@ struct MomentsStudioEdit: View {
             // Whole as posted (phase 5 A), else today's fill: the stamps sit on the frame the picture is drawn in.
             let frame = MomentsStudioEditWhole.frame(of: model.moment, picture: pictureSize, in: full)
             let aspect = frame.width / max(frame.height, 1)
-            let safe = MomentMarks.safeBox(aspect: aspect)
+            let safe = MomentsStudioEditWhole.safe(of: model.moment, aspect: aspect)
             let startScale = min(max(Double(full.width / max(frame.width, 1)), 0.25), 4)
             ZStack {
                 Color.black
