@@ -71,6 +71,8 @@ extension MomentsComposerModel {
             // The Studio's step deck (CONTRACT 7g): one step per Moment, never a video posted in parts; nil otherwise.
             body.deck = seriesId == nil ? takeDeckStep() : nil
             body.loop = seriesId == nil ? takeLoop() : nil
+            // The Studio's items, dots and stamps go with the first part only (`forPart`).
+            body = body.forPart(index)
             do {
                 try await made.append(MomentsAPI.send(createEndpoint(body, part: index), as: MomentEnvelope.self).moment)
             } catch let failure as MomentsFailure {
@@ -250,5 +252,20 @@ extension MomentsComposerModel.Draft {
         case .video: .video
         case .text: .text
         }
+    }
+}
+
+extension MomentCreateBody {
+    /// The request for one part (`index`, 0 first) of a video posted in parts: the Studio's playable items, dots and
+    /// stamps, with the elevation stamp's height, go with the first part only, as the web sends them. Each part is a
+    /// Moment of its own, so a poll on every part split its answers, and the same dot and stamp sat on each.
+    func forPart(_ index: Int) -> MomentCreateBody {
+        guard index > 0 else { return self }
+        var part = self
+        part.play = nil
+        part.dots = nil
+        part.stamps = nil
+        part.elevation = nil
+        return part
     }
 }
