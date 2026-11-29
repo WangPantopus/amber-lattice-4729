@@ -191,6 +191,7 @@ fun ReinventedPulseScreen(
     MomentRetakeListSheet()
     MomentConvergenceListSheet()
     MomentPinboardListSheet(onOpenPiece = watch::piece)
+    watch.KeptCard()
     MomentMailItHost(viewModel.viewer)
     TogetherStudioOpener(actions.onCompose)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
@@ -318,7 +319,15 @@ private class ReinventedWatch(
     private val viewModel: ReinventedPulseViewModel,
     private val onWatch: () -> Unit,
 ) {
+    /** A kept Moment whose time is over, shown as its kept card (never today's viewer's "ended"). */
+    var kept by mutableStateOf<MomentDto?>(null)
+
     fun moment(moment: MomentDto) {
+        // Only a kept Moment is listed or pinned after it ended: it opens as its kept card.
+        if (moment.endedNow()) {
+            kept = moment
+            return
+        }
         // A Moment of a Retake opens the Retake (CONTRACT 8e), not the viewer.
         if (MomentRetakeState.opens(moment)) return
         // So does a Moment of a convergence's piece (8h).
@@ -332,6 +341,12 @@ private class ReinventedWatch(
     fun ring(ring: MomentRingDto) {
         viewModel.watch(ring)
         onWatch()
+    }
+
+    /** The kept card while one is open. */
+    @Composable
+    fun KeptCard() {
+        kept?.let { ReinventedKeptCardSheet(it) { kept = null } }
     }
 
     /** A pinboard's piece (8i) plays as itself, not as its board, which waits under the viewer. */
