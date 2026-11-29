@@ -42,6 +42,8 @@ struct ReinventedPulseView: View {
     @State private var linkNote: String?
     /// 700 pt wide or more (PHASE-6 E): the list floats as a panel at the left, folded away to a peek when asked.
     @State private var folded = false
+    /// 700 pt wide or more (PHASE-6 §8 O): a Moment opened here plays in its own window over the map.
+    @State private var postWindow = ReinventedPostWindowModel()
 
     var body: some View {
         // Read in layout, so the first pass already picks over the map or beside it.
@@ -50,11 +52,19 @@ struct ReinventedPulseView: View {
             ZStack(alignment: .top) {
                 ReinventedPulseMap(model: map, onOpen: open)
                     .ignoresSafeArea()
+                    .reinventedPostWindowTaps(postWindow)
+                ReinventedPostWindowDim(model: postWindow)
                 if sideBySide {
                     panel(in: geo)
                 } else {
                     overMap(in: geo)
                 }
+                ReinventedPostWindowHost(
+                    model: postWindow,
+                    wide: sideBySide,
+                    size: geo.size,
+                    besides: listWindow(in: geo.size)
+                ) { map.reread() }
             }
             // The list follows what the map shows (PHASE-6 B): when the map rests, the sheet moves, or Atlas closes.
             .onChange(of: map.rests) { _, _ in follow(in: geo, sideBySide: sideBySide) }
@@ -182,16 +192,29 @@ struct ReinventedPulseView: View {
         }
     }
 
-    /// The viewer opens from the Pulse tab's root (`ReinventedStudioCover`), outside the tab's navigation stack.
+    /// The viewer opens from the Pulse tab's root (`ReinventedStudioCover`), outside the tab's navigation stack; 700 pt
+    /// wide or more, in its own window over the map (PHASE-6 §8 O).
     private func watch(_ ring: MomentRingDTO) {
         let request = MomentsWatchRequest(rings: [ring], start: 0, newOnly: false)
-        ReinventedViewerPresenter.shared.watching = MomentsWatchSession(request: request) { _ in }
+        play(MomentsWatchSession(request: request) { _ in })
     }
 
     /// "Tonight in <town>" (8k): the film's Moments, oldest first, as one run in the viewer.
     private func playRun(_ rings: [MomentRingDTO]) {
         let request = MomentsWatchRequest(rings: rings, start: 0, newOnly: false)
-        ReinventedViewerPresenter.shared.watching = MomentsWatchSession(request: request) { _ in }
+        play(MomentsWatchSession(request: request) { _ in })
+    }
+
+    private func play(_ session: MomentsWatchSession) {
+        if postWindow.open(session) { return }
+        ReinventedViewerPresenter.shared.watching = session
+    }
+
+    /// Where the list floats on a big screen (PHASE-6 E), for a post's window to open beside it; nil while folded away.
+    private func listWindow(in size: CGSize) -> CGRect? {
+        guard !folded else { return nil }
+        let width = ReinventedPulseColumns.panelWidth(in: size.width)
+        return CGRect(x: ReinventedPulseColumns.margin, y: 0, width: width, height: size.height)
     }
 
     private func open(_ moment: MomentDTO) {
@@ -229,6 +252,8 @@ struct ReinventedPulseView: View {
     /// list follows the map (PHASE-6 B), a first tap lights the pin and scrolls the list to its row (raising the sheet
     /// from its peek); a tap on the lit pin opens it.
     private func open(_ item: ReinventedMapModel.Item) {
+        // A pin's tap reaches the map under it too: it never closes the post's window (PHASE-6 §8 O).
+        postWindow.noteTap()
         if model.box != nil, map.focused != item.id, let row = rowId(of: item) {
             map.focused = item.id
             model.scrollTarget = row
