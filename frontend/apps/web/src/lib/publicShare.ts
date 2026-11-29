@@ -58,6 +58,8 @@ export type PublicCardDesigns = {
     parts?: { name: string; designs: string[] }[] }[];
   designs: { id: string; number: number; slug: string; caption: string; paper: string; collection?: string | null; table: string;
     mood?: 'reverence' | 'santa' | 'nostalgia' | null; verse?: string | null;
+    /** A museum painting's artist, date and museum, shown beside the card, never on it. */
+    credit?: string | null;
     /** Set here on a thank-you design taken from `thank_you` (openThankYou); the server never sends it in `designs`. */
     kind?: 'thank_you' }[];
   /** With digital stamps on: the free cards an account starts with. Absent: sending is free, one card a day. */

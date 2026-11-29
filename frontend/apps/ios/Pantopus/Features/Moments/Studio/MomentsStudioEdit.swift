@@ -323,7 +323,7 @@ struct MomentsStudioEdit: View {
 
     private var captionField: some View {
         TextField("", text: $model.caption, prompt: Text("Add a caption").foregroundColor(.white.opacity(0.7)), axis: .vertical)
-            .scaledFont(22, weight: .bold)
+            .font(.system(size: 16, weight: .medium))
             .foregroundStyle(.white)
             .tint(.white)
             .lineLimit(1...3)

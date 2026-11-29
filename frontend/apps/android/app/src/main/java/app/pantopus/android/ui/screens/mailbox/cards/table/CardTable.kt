@@ -115,7 +115,8 @@ internal fun CardTableDialog(
     FullScreenWindow(onDismissRequest = onClose) {
         val sender =
             TableSending(sending, sealAnswer, goneActions, onLetterOut, next = next, reply = reply, passOn = passOn, journey = journey)
-        CardTable(card, firstOpen, onClose, onOpened, menu, message, mine, canShare, sendBack, sender)
+        // A photo card is never shared (cards-next 4.2).
+        CardTable(card, firstOpen, onClose, onOpened, menu, message, mine, canShare && card.front == null, sendBack, sender)
         overlay?.invoke()
     }
 }
@@ -208,7 +209,8 @@ private fun CardTable(
 
     val art = rememberCardTableArt(letter = card.letter)
     val faceArt = rememberCardFaceArt()
-    val picture = rememberCardPicture(card.design, wanted = card.hasPicture)
+    // A photo card (cards-next 4.2): its own photo is the front, nothing to read while it's covered.
+    val picture = rememberCardPicture(card.design, wanted = state.pictureWanted, photo = state.frontPhotoNow)
     // The envelope arrives with its art and the card's picture in hand, or after a moment without the picture.
     var pictureWaitOver by rememberSaveable(card.id) { mutableStateOf(card.sealed) }
     LaunchedEffect(card.id) {
@@ -289,7 +291,11 @@ private fun CardTable(
             }
         val allItems = rememberMenu(tableMenu(menu, sending, canShare) { sharing = true }, state)
         // Once the sent card is gone: Take it back, and Share this card.
-        val gone = remember(sending.goneActions) { sending.goneActions + CardTableSendBack("Share this card") { sharing = true } }
+        // A photo card is never shared (cards-next 4.2).
+        val gone =
+            remember(sending.goneActions) {
+                sending.goneActions + listOfNotNull(CardTableSendBack("Share this card") { sharing = true }.takeIf { card.front == null })
+            }
         CardTableControls(
             state = state,
             insets = insets,

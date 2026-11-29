@@ -6,7 +6,7 @@
 // (scripts/film-card-ad.cjs). The real CardTable and CardRack, so a film is
 // what the app shows: the picture's own cloth, stamp, mood and sounds. The
 // picture's facts come in the address (?design=christmas-2026-08&number=8&
-// caption=…&paper=…&table=…). Public route, no fetching: a tool's surface, not
+// caption=…&paper=…&table=…&mood=…). Public route, no fetching: a tool's surface, not
 // a shipped screen (404 in production builds).
 //
 // The share videos: the envelope says "For you" from "Pantopus", and the back
@@ -96,6 +96,8 @@ export default function CardFilmPage() {
       caption: query.get('caption') || 'Come finish our snowman.',
       paper: query.get('paper') || '#f9f1e3',
       table: query.get('table') || '#3b4c6e',
+      // The table it opens on, as the catalog names it; without it, by its number (cardMood), as before.
+      mood: query.get('mood') || null,
       year: Number(query.get('year')) || 2026,
     };
     if (!scene) {

@@ -4,6 +4,7 @@ import android.content.Context
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.mail_compose.MailRecipientDto
 import app.pantopus.android.data.api.models.mailbox.CardEmailedAgainResponse
+import app.pantopus.android.data.api.models.mailbox.CardFrontBody
 import app.pantopus.android.data.api.models.mailbox.CardPassOnBody
 import app.pantopus.android.data.api.models.mailbox.CardPassOnPreview
 import app.pantopus.android.data.api.models.mailbox.CardPassOnTakenBack
@@ -225,6 +226,7 @@ class HolidayCardsRepository
             voice: String? = null,
             travel: Boolean = false,
             linkName: String? = null,
+            front: CardFrontBody? = null,
         ): CardLook {
             val body =
                 SendHolidayCardBody(
@@ -243,6 +245,7 @@ class HolidayCardsRepository
                     voice = voice,
                     // "Let it travel" (travelling card plan Part 2): left out for an ordinary card.
                     travel = true.takeIf { travel },
+                    front = front,
                 )
             val response =
                 when (val result = safeApiCall { api.preview(body) }) {
@@ -307,6 +310,7 @@ class HolidayCardsRepository
             voice: String? = null,
             travel: Boolean = false,
             linkName: String? = null,
+            front: CardFrontBody? = null,
         ): NetworkResult<SentHolidayCard> {
             val body =
                 SendHolidayCardBody(
@@ -325,6 +329,7 @@ class HolidayCardsRepository
                     voice = voice,
                     // "Let it travel" (travelling card plan Part 2): left out for an ordinary card.
                     travel = true.takeIf { travel },
+                    front = front,
                 )
             return when (val result = safeApiCall { api.send(body) }) {
                 is NetworkResult.Success -> {

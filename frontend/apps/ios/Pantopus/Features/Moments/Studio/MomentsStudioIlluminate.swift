@@ -62,6 +62,8 @@ struct MomentsStudioIlluminate: View {
         .task { await MomentsStudioAI.shared.read() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.studio.illuminate")
+        // What is inside scrolls at every rest; the sheet moves only by its grabber (PHASE-6 G).
+        .presentationContentInteraction(.scrolls)
     }
 
     /// The dots so far: a tap picks one to edit.

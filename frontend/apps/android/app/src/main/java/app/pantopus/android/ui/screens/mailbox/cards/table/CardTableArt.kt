@@ -195,14 +195,17 @@ internal sealed interface CardPictureState {
 internal fun rememberCardPicture(
     design: String,
     wanted: Boolean = true,
+    /** A photo card's own photo (cards-next 4.2): read instead of the design's picture. */
+    photo: CardPrintPhoto? = null,
 ): CardPictureState {
     val context = LocalContext.current
-    val state by produceState<CardPictureState>(CardPictureState.Loading, design, wanted) {
+    val state by produceState<CardPictureState>(CardPictureState.Loading, design, wanted, photo?.url) {
         if (!wanted) return@produceState
         value = CardPictureState.Loading
         var tries = 0
         while (isActive) {
-            val picture = CardPictures.read(context, design, useOlderCopy = tries >= NEW_COPY_TRIES && tries % 2 == 1)
+            val older = tries >= NEW_COPY_TRIES && tries % 2 == 1
+            val picture = photo?.let { PhotoFront.read(context, it.url) } ?: CardPictures.read(context, design, useOlderCopy = older)
             if (picture != null) {
                 value = CardPictureState.Loaded(picture)
                 return@produceState
