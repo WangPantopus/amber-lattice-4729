@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.theme.PantopusColors
@@ -86,6 +87,11 @@ internal class ReinventedLayoutParts(
     val onAdd: () -> Unit,
     /** The list (or My Atlas's); following: what is on the map now (PHASE-6 B), else the reach's whole list. */
     val list: @Composable (Modifier, following: Boolean) -> Unit,
+    /**
+     * PHASE-6 O's seam (STUDIO-AND-22's floating post window, a wide window only): drawn over the map after the list window,
+     * [avoid] being where the list window stands now (so a post opens beside it). Nothing by default.
+     */
+    val postWindow: @Composable BoxScope.(avoid: DpRect) -> Unit = {},
 )
 
 /**
@@ -153,6 +159,7 @@ internal fun BoxScope.ReinventedPanelLayout(
         ReinventedOneStepDown { parts.list(listModifier, open) }
         ReinventedWindowHeightHandle(place, most = tallest - WINDOW_SHORTEST, onLetGo = letGo)
     }
+    parts.postWindow(this, if (open) DpRect(left, top, left + window, top + windowHeight) else DpRect(0.dp, 0.dp, PANEL_TAB, full))
     val tabAt = if (open) (left + window) to (top + windowHeight / 2 - 32.dp) else 0.dp to (full / 2 - 32.dp)
     FoldTab(open, onHeight, Modifier.align(Alignment.TopStart).offset(x = tabAt.first, y = tabAt.second))
     parts.header(Modifier.width(REINVENTED_PANEL + PANEL_GAP).onSizeChanged { headerPx = it.height })
