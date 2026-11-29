@@ -118,6 +118,8 @@ async function openingSource(source, { name, scientific, kind }) {
     try {
       for (let hop = 0; hop < 4 && url; hop += 1) {
         const answer = await fetch(url, { method: 'GET', redirect: 'manual', signal: deadline, headers: { 'user-agent': 'Pantopus field card check' } });
+        // Only the status is wanted: the page itself is let go, so its connection isn't held open unread.
+        await answer.body?.cancel().catch(() => {});
         if (answer.ok) return { ...source, url };
         const next = answer.status >= 300 && answer.status < 400 ? answer.headers.get('location') : null;
         url = next ? safeSource(source.title, new URL(next, url).toString())?.url || null : null;
@@ -153,7 +155,8 @@ function safeSource(title, url) {
   try { parsed = new URL(url); } catch { return null; }
   const host = parsed.hostname.toLowerCase();
   const known = SOURCE_HOSTS.includes(host) || SOURCE_SUFFIXES.some((suffix) => host.endsWith(suffix));
-  if (parsed.protocol !== 'https:' || !known) return null;
+  // The plain address of a known site only: no other port, no name and password in it.
+  if (parsed.protocol !== 'https:' || !known || parsed.port || parsed.username || parsed.password) return null;
   return { title: String(title || host).slice(0, 120), url: parsed.toString().slice(0, 500) };
 }
 
@@ -170,9 +173,9 @@ async function photoBytes(target) {
   if (error) throw new Error(`Failed to load the post's photo: ${error.message}`);
   const urls = row?.media_urls || [];
   const index = urls.findIndex((url, i) => ['image', 'live_photo', undefined, null].includes((row.media_types || [])[i]));
-  if (index < 0 || !s3.isPublicStorageUrl(urls[index])) return null;
-  const base = new URL(s3.getPublicUrl(''));
-  const key = decodeURIComponent(new URL(urls[index]).pathname.slice(base.pathname.length));
+  // Only a public file: never one from a private folder of the same bucket, whatever URL the post was saved with.
+  const key = index < 0 ? null : s3.publicFileKey(urls[index]);
+  if (!key) return null;
   const { body } = await s3.getObjectStream(key);
   if (typeof body?.transformToByteArray === 'function') return Buffer.from(await body.transformToByteArray());
   const chunks = [];
@@ -272,12 +275,20 @@ async function makeCard(target, dot, viewerId) {
 }
 
 /**
- * Whether the post's author has Pantopus AI on. A made-up name's post says nothing of who wrote it here: its things were
- * checked against the author's switch when it was posted (play.parseDots), so it counts as on.
+ * Whether the post's author has Pantopus AI on. A made-up name's post is stored under Pantopus's own account, so its
+ * writer is looked up from the made-up names' owner record, here on the server only: the answer a reader gets
+ * ("the author keeps Pantopus AI off") says nothing of who that is. Its things were checked against the writer's
+ * switch when it was posted, but a writer who turned Pantopus AI off since is asked again here, like anyone else: no
+ * photo of theirs goes to the model. A writer that can't be found counts as on, as before.
  */
 async function authorAiOn(target) {
   const row = target.moment || target.row;
-  if (!row || row.identity_context_type === 'pen_name' || !row.user_id) return true;
+  if (!row || !row.user_id) return true;
+  if (row.identity_context_type === 'pen_name') {
+    // eslint-disable-next-line global-require
+    const writer = await require('../penName').owner.ownerOf('post', row.id);
+    return writer ? aiSetting.aiOnOrThrow(writer) : true;
+  }
   return aiSetting.aiOnOrThrow(row.user_id);
 }
 
@@ -322,11 +333,13 @@ async function cardFor(id, dotId, viewerId) {
   const [readerOn, authorOn] = await Promise.all([aiSetting.aiOnOrThrow(viewerId), authorAiOn(target)]);
   if (!readerOn) throw aiSetting.offError();
   if (!authorOn) throw fail(403, 'FIELD_CARD_OFF', 'The author keeps Pantopus AI off for their photos.');
+  // The reader's own daily number, read for the reader before they join a card someone else's tap is already making:
+  // read inside that shared work, one person at their limit answered "try again tomorrow" to everyone waiting on it.
+  const blocked = await cardBudget(viewerId);
+  if (blocked) throw fail(blocked.status, blocked.code, blocked.message);
   const key = `${id}:${dotId}`;
   if (!inFlight.has(key)) {
     const making = (async () => {
-      const blocked = await cardBudget(viewerId);
-      if (blocked) throw fail(blocked.status, blocked.code, blocked.message);
       const card = await makeCard(target, dot, viewerId);
       // Kept with the post; a card another tap kept meanwhile (on another server) stays.
       await play.keepWith(target, (kept) => ({ cards: { [dotId]: card, ...(kept.cards || {}) } }));

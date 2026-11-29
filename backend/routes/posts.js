@@ -399,7 +399,8 @@ const OUTSIDE_MEDIA_ERROR = 'Attach photos and videos by uploading them.';
 function hasOutsideMedia(body, attached = []) {
   const kept = new Set(attached.flat().filter(Boolean));
   return ['mediaUrls', 'mediaThumbnails', 'mediaLiveUrls'].some((field) => (body[field] || [])
-    .some((url) => url && !kept.has(url) && !s3.isPublicStorageUrl(url)));
+    // A public upload: never a file from a private folder of the same storage (a chat's, the assistant's, a card's).
+    .some((url) => url && !kept.has(url) && !s3.publicFileKey(url)));
 }
 
 const updatePostSchema = Joi.object({
