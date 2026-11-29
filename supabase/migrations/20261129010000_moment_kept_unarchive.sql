@@ -1,3 +1,5 @@
+-- Backwards compatible: yes. Data only, no table or column change; the deployed apps answer an ended Moment the same
+-- whether it is archived or not (never listed, 410 by id), and only rows carrying this build's marks change.
 -- Pulse, reinvented: bring back the Moments the hourly archive job (backend/jobs/autoArchivePosts.js, step 2) archived
 -- although this build keeps them after their end: My Atlas's private copy of a Moment posted with the switch on
 -- (`post_metadata.moment.kept`) and a Moment kept as a post that stays (`post_metadata.moment.kept_post_at`; CONTRACT
