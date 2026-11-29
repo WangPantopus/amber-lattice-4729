@@ -395,7 +395,10 @@ export default function SentPieceView({ id }: { id: string }) {
                 </div>
                 {front ? (
                   <div className={`mx-auto w-full md:max-w-none ${launchFeatures.cardTable ? '' : 'max-w-[300px]'}`}>
-                    <CardFlip showBack front={front} back={back} />
+                    {/* Its back beside it: a thank-you card's strip on its last line too. */}
+                    <CardStripContext.Provider value={card.kind === 'thank_you' ? card.strip ?? null : null}>
+                      <CardFlip showBack front={front} back={back} />
+                    </CardStripContext.Provider>
                   </div>
                 ) : null}
               </div>

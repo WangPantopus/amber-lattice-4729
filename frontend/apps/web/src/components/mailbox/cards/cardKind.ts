@@ -13,6 +13,12 @@ import { createContext } from 'react';
 /** What the card on screen prints under its picture and on its back's last line; null: "CHRISTMAS, {year}" as before. */
 export const CardStripContext = createContext<string | null>(null);
 
+/**
+ * In the send flow: what a design prints (a thank-you design's strip; null for a Christmas card). A view that shows a
+ * card other than the one chosen (the rack, the larger view) sets its own strip from it, card by card.
+ */
+export const CardStripOfContext = createContext<((designId: string) => string | null) | null>(null);
+
 type Kinded = { kind?: string | null; name?: string | null } | null | undefined;
 
 /** A thank-you card's read (Wave 5). */

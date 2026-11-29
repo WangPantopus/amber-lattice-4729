@@ -12,7 +12,7 @@
 // ============================================================
 
 import { PostageLine, StampChip, StampSheet, useStamps, type Stamps } from './StampBooks';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { mailbox } from '@pantopus/api';
@@ -33,7 +33,7 @@ import { SignaturePad, sameSignature } from './cardSignature';
 import CardPrint, { useCardMediaUrl } from './CardPrint';
 import PhotoCardStudio, { type PhotoCardMade } from './PhotoCardStudio';
 import { PhotoFrontContext, type PhotoFront } from './PhotoCardFront';
-import { CardStripContext } from './cardKind';
+import { CardStripContext, CardStripOfContext } from './cardKind';
 import { canRecordGreeting, GreetingObject, greetingLength, recordingClock, useGreetingPlayer, useGreetingRecorder } from './CardGreeting';
 import { ON_CLOTH_BUTTON, ON_CLOTH_MUTED, Slip, StepsAtTable } from './AtTheTable';
 import CardFlip from './CardFlip';
@@ -801,11 +801,17 @@ function ShelvesPick({ designs: list, year, chosen, onChoose, onNext, shelving, 
 }
 
 /** "See it larger" without the card rack (card_table off): the card's front, with Close and Choose this card. */
+/** A card shown larger prints its own strip (CardStripOfContext), not the chosen card's. */
+function StripOf({ design, children }: { design: string; children: ReactNode }) {
+  const stripOf = useContext(CardStripOfContext);
+  return stripOf ? <CardStripContext.Provider value={stripOf(design)}>{children}</CardStripContext.Provider> : <>{children}</>;
+}
+
 function LargeCard({ design, year, onClose, onChoose }: { design: HolidayCardDesign; year: number; onClose: () => void; onChoose: (id: string) => void }) {
   return (
     <div role="dialog" aria-modal="true" aria-label={design.caption} data-testid="sendCardLarge" className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-4" onClick={onClose}>
       <div style={{ width: 'min(720px, calc((100vh - 120px) * 0.72), 100%)' }} onClick={(event) => event.stopPropagation()}>
-        <CardFront design={design.id} caption={design.caption} paper={design.paper} year={year} size="card" className="rounded-[3px] shadow-2xl" />
+        <StripOf design={design.id}><CardFront design={design.id} caption={design.caption} paper={design.paper} year={year} size="card" className="rounded-[3px] shadow-2xl" /></StripOf>
         <div className="mt-3 flex gap-2.5">
           <button type="button" data-testid="sendCardLargeClose" onClick={onClose} className={secondary}><X className="h-4 w-4" aria-hidden /> Close</button>
           <button type="button" data-testid="sendCardChooseThis" onClick={() => onChoose(design.id)} className={primary} style={{ backgroundColor: WAX }}>Choose this card</button>
@@ -1017,7 +1023,7 @@ function TodaysPick({
       {large ? (
         <div role="dialog" aria-modal="true" aria-label={large.caption} data-testid="sendCardLarge" className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-4" onClick={() => setLarge(null)}>
           <div style={{ width: 'min(720px, calc((100vh - 120px) * 0.72), 100%)' }} onClick={(event) => event.stopPropagation()}>
-            <CardFront design={large.id} caption={large.caption} paper={large.paper} year={year} size="card" className="rounded-[3px] shadow-2xl" />
+            <StripOf design={large.id}><CardFront design={large.id} caption={large.caption} paper={large.paper} year={year} size="card" className="rounded-[3px] shadow-2xl" /></StripOf>
             <div className="mt-3 flex gap-2.5">
               <button type="button" data-testid="sendCardLargeClose" onClick={() => setLarge(null)} className={secondary}><X className="h-4 w-4" aria-hidden /> Close</button>
               <button
@@ -2160,6 +2166,8 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
   const photoCard = improved && data?.open ? data.photo_card ?? null : null;
   const isPhotoCard = Boolean(photoCard && designId === photoCard.design);
   const isThankYou = Boolean(thankYou && designId && thankYou.designs.some((d) => d.id === designId));
+  // What each design prints, for the views that show a card other than the chosen one (the rack, the larger view).
+  const stripOf = useCallback((id: string) => (thankYou && thankYou.designs.some((d) => d.id === id) ? thankYou.strip : null), [thankYou]);
   const catalogDesigns = useMemo(() => (!data ? [] : thankYou?.only ? thankYou.designs : [...data.designs, ...(thankYou?.designs ?? [])]), [data, thankYou]);
   const catalogCollections = useMemo(() => (!data ? [] : thankYou?.only ? thankYou.collections : [...(data.collections ?? []), ...(thankYou?.collections ?? [])]), [data, thankYou]);
   // Every design a sent card can name (Sent's lines): the Christmas ones and the thank-you ones.
@@ -3031,6 +3039,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
     <PhotoFrontContext.Provider value={flowFront}>
     {/* A thank-you card (Wave 5): "THANK YOU, {year}" from the read under its picture and on its back. */}
     <CardStripContext.Provider value={isThankYou && thankYou ? thankYou.strip : null}>
+    <CardStripOfContext.Provider value={stripOf}>
     <div className={`${page} pb-6`}>
       <div className={`mx-auto w-full ${widePage ? 'max-w-[1240px]' : 'max-w-[560px]'}`}>
       <StepHeader
@@ -3339,6 +3348,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
         />
       ) : null}
     </div>
+    </CardStripOfContext.Provider>
     </CardStripContext.Provider>
     </PhotoFrontContext.Provider>
   );
