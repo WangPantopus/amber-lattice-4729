@@ -3031,7 +3031,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
         trailing={data.postage_enabled ? <StampChip stamps={stamps} onOpen={() => { setStampShort(null); setStampReason(null); setStampSheet(true); }} /> : null}
       />
       {data.postage_enabled ? (
-        <StampSheet open={stampSheet} onClose={() => { setStampSheet(false); setStampShort(null); setStampReason(null); }} stamps={stamps} short={stampShort} reason={stampReason} overTable={Boolean(sealing)} />
+        <StampSheet open={stampSheet} onClose={() => { setStampSheet(false); setStampShort(null); setStampReason(null); }} stamps={stamps} short={stampShort} reason={stampReason} overTable={Boolean(sealing)} thankYou={thankYou} />
       ) : null}
       {(tookBack || takenBackNote) && step === first ? (
         <p role="status" className="mx-4 mt-2 rounded-xl border border-[#e7dcc6] bg-[#fbf6ec] px-3.5 py-2.5 text-[14px] text-[#374151]">

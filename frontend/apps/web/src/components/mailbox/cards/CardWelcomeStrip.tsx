@@ -20,10 +20,12 @@ function readDismissed(accountId: string): boolean {
   try { return window.localStorage.getItem(dismissedKey(accountId)) === '1'; } catch { return false; }
 }
 
-/** "You have 7 free stamps ready…"; no number when the balance couldn't be read; "free" only when none are bought. */
+/** "You have 7 free stamps ready…"; no number when the balance couldn't be read; "free" only when none are bought; none at all, no line about stamps. */
 export function welcomeBody(welcome: NonNullable<HolidayCards['welcome']>, paidRemaining: number | null | undefined): string {
   const { stamps } = welcome;
   if (stamps == null) return 'Your cards stay here all season. Send one back whenever you like.';
+  // With none at all, nothing about stamps (the founder, 2026-11-28 evening).
+  if (stamps === 0) return 'Your cards stay here all season.';
   const free = (paidRemaining ?? 0) > 0 ? '' : 'free ';
   return `Your cards stay here all season. You have ${stamps} ${free}${stamps === 1 ? 'stamp' : 'stamps'} ready whenever you want to send one back.`;
 }
