@@ -23,6 +23,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -60,6 +62,7 @@ import app.pantopus.android.ui.screens.moments.components.centredAt
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeUiState
 import app.pantopus.android.ui.screens.moments.compose.marks.MomentCutout
 import app.pantopus.android.ui.screens.moments.compose.marks.MomentCutoutStore
+import app.pantopus.android.ui.screens.moments.compose.marks.MomentPlacement
 import app.pantopus.android.ui.screens.moments.compose.marks.detectPlacementGestures
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Spacing
@@ -103,14 +106,15 @@ internal fun StudioCutoutPress(
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        val ended = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                            do {
-                                val changes = awaitPointerEvent().changes
-                                val finger = changes.singleOrNull()
-                            } while (finger != null && finger.pressed && !finger.isConsumed &&
-                                (finger.position - down.position).getDistance() <= viewConfiguration.touchSlop)
-                            true
-                        }
+                        val ended =
+                            withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                                do {
+                                    val changes = awaitPointerEvent().changes
+                                    val finger = changes.singleOrNull() ?: break
+                                    if (!finger.pressed || finger.isConsumed) break
+                                } while ((finger.position - down.position).getDistance() <= viewConfiguration.touchSlop)
+                                true
+                            }
                         if (ended == null) {
                             val picture = shown ?: return@awaitEachGesture
                             val scale = max(size.width / picture.width.toFloat(), size.height / picture.height.toFloat())
@@ -136,9 +140,43 @@ internal fun StudioCutoutPress(
     )
 }
 
+/** Transforms shown live while the photo still holds the previous baked image. */
+@Stable
+internal class StudioCanvasPreview {
+    val placement = mutableStateOf<MomentPlacement?>(null)
+    var cutout by mutableStateOf<MomentCutout?>(null)
+    var pendingCutout by mutableStateOf<Int?>(null)
+}
+
+@Composable
+internal fun StudioCutoutItems(
+    state: MomentsComposeUiState,
+    whole: StudioWholeView?,
+    preview: StudioCanvasPreview,
+    onMove: (MomentCutout, IntSize) -> Unit,
+) {
+    LaunchedEffect(state.media, state.notice) {
+        preview.pendingCutout = null
+        if (state.notice != null) preview.cutout = null
+    }
+    if (whole == null || state.media !is MomentMediaFile.Photo || state.posting) return
+    StudioCutoutHandles(
+        cutouts = state.marks.cutouts,
+        moving = preview.cutout,
+        onMoving = { preview.cutout = it },
+        onDone = {
+            // The saved mark can already be in canvas coordinates before the JPEG is ready.
+            preview.cutout = null
+            preview.pendingCutout = it.id
+            onMove(it, whole.size)
+        },
+        onCancel = { preview.cutout = null },
+    )
+}
+
 /** The Studio already bakes cutouts into the photo. These touch surfaces move that same mark and export it once on release. */
 @Composable
-internal fun StudioCutoutHandles(
+private fun StudioCutoutHandles(
     cutouts: List<MomentCutout>,
     moving: MomentCutout?,
     onMoving: (MomentCutout) -> Unit,
@@ -186,6 +224,7 @@ private suspend fun PointerInputScope.dragCutout(
     discard: () -> Unit,
 ) {
     var moving: MomentCutout? = null
+
     fun cancel() {
         if (moving != null) discard()
         moving = null

@@ -68,6 +68,7 @@ import app.pantopus.android.ui.screens.moments.studio.StudioMention
 import app.pantopus.android.ui.screens.moments.studio.StudioMotion
 import app.pantopus.android.ui.screens.moments.studio.StudioPair
 import app.pantopus.android.ui.screens.moments.studio.holdsStudioChoices
+import app.pantopus.android.ui.screens.moments.studio.itemsBeyond
 import app.pantopus.android.ui.screens.moments.studio.loop.sentLoop
 import app.pantopus.android.ui.screens.moments.studio.sentBackdrop
 import app.pantopus.android.ui.screens.moments.studio.sentDots
@@ -79,7 +80,6 @@ import app.pantopus.android.ui.screens.moments.studio.sentWhole
 import app.pantopus.android.ui.screens.moments.studio.stampElevation
 import app.pantopus.android.ui.screens.moments.studio.studioPair
 import app.pantopus.android.ui.screens.moments.studio.studioTrimmedParts
-import app.pantopus.android.ui.screens.moments.studio.itemsBeyond
 import app.pantopus.android.ui.screens.moments.studio.wholeFit
 import app.pantopus.android.ui.screens.moments.studio.wholeMoved
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -1228,7 +1228,8 @@ class MomentsComposeViewModel
             picture: IntSize,
         ) {
             val now = _state.value
-            if (!now.whole || now.media !is MomentMediaFile.Photo || now.posting || now.marking != null) return
+            val photoOnCanvas = now.whole && now.media is MomentMediaFile.Photo
+            if (!photoOnCanvas || now.posting || now.marking != null) return
             val saved = now.marks.cutouts.firstOrNull { it.id == cutout.id } ?: return
             if (saved.image !== cutout.image) return
             val marks = now.marks.copy(cutouts = now.marks.cutouts.map { if (it.id == cutout.id) cutout else it })

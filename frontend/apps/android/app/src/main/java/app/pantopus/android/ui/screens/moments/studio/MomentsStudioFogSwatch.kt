@@ -157,7 +157,9 @@ private suspend fun PointerInputScope.swatchTaps(open: () -> Unit) {
         do {
             val changes = awaitPointerEvent(PointerEventPass.Final).changes
             val finger = changes.singleOrNull()
-            if (finger == null || finger.isConsumed || (finger.position - down.position).getDistance() > viewConfiguration.touchSlop) tap = false
+            if (finger == null || finger.isConsumed || (finger.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                tap = false
+            }
         } while (changes.any { it.pressed })
         if (tap) open()
     }
