@@ -51,9 +51,11 @@ struct PinboardDTO: Decodable {
         let id: String
         let author: MomentAuthorDTO?
         let picture: URL?
+        /// When it was added.
+        let at: Date?
 
         private enum CodingKeys: String, CodingKey {
-            case id, author
+            case id, author, at
             case thumbURL = "thumb_url"
             case mediaURL = "media_url"
         }
@@ -65,6 +67,7 @@ struct PinboardDTO: Decodable {
             let media: String? = try? c.decodeIfPresent(String.self, forKey: .mediaURL)
             let thumb: String? = try? c.decodeIfPresent(String.self, forKey: .thumbURL)
             picture = (media ?? thumb).flatMap(URL.init(string:))
+            at = MomentTime.parse(try? c.decodeIfPresent(String.self, forKey: .at))
         }
     }
 
@@ -239,6 +242,8 @@ struct MomentPinboardView: View {
     /// The piece being opened, and a line when one couldn't open.
     @State private var opening: String?
     @State private var pieceNote: String?
+    /// A piece that has ended for everyone: it stays, so it opens as its kept card (`MomentPinboardKeptPiece`).
+    @State private var endedPiece: PinboardDTO.Piece?
     @State private var prompt = PinboardPrompt.shared
     @Environment(\.colorScheme) private var colorScheme
 
@@ -289,6 +294,14 @@ struct MomentPinboardView: View {
                 .presentationBackground(.black)
             }
         )
+        // On its own view: two sheets on one view would let only one of them present.
+        .background {
+            Color.clear.sheet(item: $endedPiece) { piece in
+                MomentPinboardKeptPiece(piece: piece, prompt: board?.prompt ?? "") { endedPiece = nil }
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+            }
+        }
     }
 
     private var header: some View {
@@ -372,7 +385,12 @@ struct MomentPinboardView: View {
                 prompt.play(session, from: startId, scheme: colorScheme)
             } catch {
                 let failure = error as? MomentsFailure
-                pieceNote = failure == .ended || failure == .notFound ? "This piece isn’t there any more."
+                // Ended for everyone, a piece still stays (LEAD-9 16:2x): its kept card, never "ended".
+                if failure == .ended {
+                    endedPiece = piece
+                    return
+                }
+                pieceNote = failure == .notFound ? "This piece isn’t there any more."
                     : failure?.message ?? "This piece couldn’t open."
                 await PulseReinventedFlags.shared.recheck()
             }

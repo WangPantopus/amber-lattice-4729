@@ -134,14 +134,18 @@ struct MomentsMarksTextLayer: View {
         .simultaneousGesture(
             MagnifyGesture()
                 .onChanged { marking.pinch($0.magnification) }
-                .onEnded { _ in marking.endPinch() }
+                .onEnded { _ in marking.endPinch() },
+            including: studioFingers ? .subviews : .all
         )
         // The same two fingers twist the picked label.
         .simultaneousGesture(
             RotateGesture()
                 .onChanged { marking.twist($0.rotation.degrees) }
-                .onEnded { _ in marking.endTwist() }
+                .onEnded { _ in marking.endTwist() },
+            including: studioFingers ? .subviews : .all
         )
+        // In the Studio both as one gesture (PHASE-6 G; `MomentsMarksEditor+StudioFingers.swift`).
+        .simultaneousGesture(studioTwoFingers, including: studioFingers ? .all : .subviews)
         .onAppear {
             // Text opened: a label in the middle of what shows above the keyboard, typed in at once.
             guard marking.addsLabel else { return }

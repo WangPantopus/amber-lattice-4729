@@ -55,6 +55,8 @@ struct CardTableContent: Equatable {
     /// A photo card (cards-next 4.2): its photo drawn in its frame as the card's front, not lying beside it (`photo` is
     /// nil then). Nil for every other card and while sealed.
     var photoFront: CardPhotoFrontSpec?
+    /// A thank-you card (Wave 5): its name, the line under its picture and its cream envelope. Nil for a Christmas card.
+    var thankYou: CardThankYou?
 
     var firstName: String {
         HolidayCardWords.firstName(fromName)
@@ -112,6 +114,7 @@ extension CardTableContent {
         // A card that travels: its envelope's postmarks, as they see it (travelling card plan Part 7).
         travel = CardTravelEnvelope(sent: piece.travel, year: piece.card.year)
         mood = piece.card.mood
+        thankYou = piece.card.thankYou
         // A photo card: your photo is its front.
         let front = CardPhotoFrontSpec(front: piece.card.front, photo: piece.card.photo) { .sent(cardId: piece.id, fileId: $0.fileId) }
         if let front {
@@ -149,6 +152,7 @@ extension CardTableContent {
         mediaFrom = .piece(mailId: letter.piece.id)
         travel = CardTravelEnvelope(card.card.travel, year: card.card.year)
         mood = card.card.mood
+        thankYou = card.card.thankYou
         // A photo card (cards-next 4.2): its photo is the front, veiled first when covered; not shown again inside.
         if !card.card.sealed, let front = CardPhotoFrontSpec(
             front: card.card.front,

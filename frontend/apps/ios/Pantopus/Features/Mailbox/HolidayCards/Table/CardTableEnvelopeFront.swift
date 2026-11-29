@@ -28,6 +28,9 @@ struct CardTableEnvelopeFront: View, Equatable {
     /// A letter on the cream envelope (plan Part 10): the names in the pen's ink, no postmark (Pantopus put it
     /// straight in the box, and the postmark says Christmas), and "A letter for you" in the seal's red.
     var isLetter = false
+    /// A thank-you card (Wave 5): on the cream envelope, the names in the pen's ink, and its name ("THANK-YOU CARD") in
+    /// the seal's red in place of "CHRISTMAS CARD". Nil for every other card.
+    var thankYouLabel: String?
     /// A travelling card's postmarks, oldest first (travelling card plan Part 3): they take the place of today's one
     /// postmark, over the names, the first cancelling the stamp. Empty for every other card.
     var travelMarks: [CardTravelMark] = []
@@ -87,7 +90,7 @@ struct CardTableEnvelopeFront: View, Equatable {
             fontSize: width * 0.05,
             lineHeight: width * 0.05 * 1.15,
             turn: -0.8,
-            ink: isLetter ? MailPaper.tablePenInk : MailPaper.tableFromName,
+            ink: onCream ? MailPaper.tablePenInk : MailPaper.tableFromName,
             maxWidth: width * 0.27
         )
         .draw(in: context, x: width * 0.066, top: size.height * 0.062)
@@ -103,20 +106,25 @@ struct CardTableEnvelopeFront: View, Equatable {
             fontSize: width * 0.094,
             lineHeight: width * 0.094 * 1.1,
             turn: -1.6,
-            ink: isLetter ? MailPaper.tablePenInk : MailPaper.tableToName,
+            ink: onCream ? MailPaper.tablePenInk : MailPaper.tableToName,
             maxWidth: width * 0.78,
-            shadow: isLetter ? nil : MailPaper.tableToNameShadow
+            shadow: onCream ? nil : MailPaper.tableToNameShadow
         )
         .draw(in: pen, x: width * 0.15, top: size.height * 0.46)
+    }
+
+    /// The cream envelope: a letter's, or a thank-you card's.
+    private var onCream: Bool {
+        isLetter || thankYouLabel != nil
     }
 
     private func drawKind(in context: GraphicsContext, size: CGSize) {
         let fontSize = size.width * 0.0235
         let font = CardTableSerif.font(size: fontSize, weight: .semibold)
         let top = size.height - size.height * 0.054 - fontSize
-        let kind = Text(isLetter ? "A LETTER FOR YOU" : "CHRISTMAS CARD")
+        let kind = Text(isLetter ? "A LETTER FOR YOU" : thankYouLabel ?? "CHRISTMAS CARD")
         context.drawText(
-            kind.font(Font(font)).tracking(fontSize * 0.2).foregroundColor(isLetter ? MailPaper.wax : MailPaper.tableGold),
+            kind.font(Font(font)).tracking(fontSize * 0.2).foregroundColor(onCream ? MailPaper.wax : MailPaper.tableGold),
             x: size.width * 0.068,
             baseline: top + CardTableType.baseline(font, lineHeight: fontSize)
         )
@@ -137,6 +145,7 @@ struct CardTableEnvelopeFront: View, Equatable {
         lhs.paper === rhs.paper && lhs.stamp === rhs.stamp && lhs.postmark === rhs.postmark && lhs.fromName == rhs.fromName
             && lhs.toName == rhs.toName && lhs.mailedOn == rhs.mailedOn && lhs.year == rhs.year && lhs.sealed == rhs.sealed
             && lhs.reveal == rhs.reveal && lhs.isLetter == rhs.isLetter && lhs.travelMarks == rhs.travelMarks
+            && lhs.thankYouLabel == rhs.thankYouLabel
             && lhs.strike == rhs.strike
     }
 }

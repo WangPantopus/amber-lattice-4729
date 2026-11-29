@@ -301,6 +301,7 @@ struct HolidayCardRack: View {
         TabView(selection: $shownId) {
             ForEach(designs) { design in
                 HolidayCardRackCard(design: design, paperGrain: art?.paper, year: year, width: cardWidth)
+                    .strip(viewModel.cards?.thankYouStrip(for: design.id))
                     .padding(.top, 6)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .tag(design.id)
@@ -381,9 +382,17 @@ private struct HolidayCardRackCard: View {
     let paperGrain: UIImage?
     let year: Int
     let width: CGFloat
+    /// A thank-you card's line under its picture (Wave 5); nil: "CHRISTMAS, {year}".
+    private var strip: String?
 
     @State private var picture: UIImage?
     @Environment(\.displayScale) private var displayScale
+
+    func strip(_ line: String?) -> Self {
+        var card = self
+        card.strip = line
+        return card
+    }
 
     init(design: HolidayCardDesign, paperGrain: UIImage?, year: Int, width: CGFloat) {
         self.design = design
@@ -401,7 +410,8 @@ private struct HolidayCardRackCard: View {
             paper: design.paper,
             caption: design.caption,
             year: year,
-            mailedOn: nil
+            mailedOn: nil,
+            strip: strip
         )
         .frame(width: width, height: width / CardTableShape.aspect)
         .compositingGroup()

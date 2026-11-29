@@ -100,11 +100,15 @@ public struct HolidayCardsResponse: Decodable, Sendable, Hashable {
     /// "Make a photo card" (cards-next 4.2, only while `improved` and a photo can be added): the design, frames,
     /// caption limit and shapes. Nil: no pill.
     public let photoCard: HolidayCardPhotoCardSpec?
+    /// Thank-you cards (cards-next Wave 5, only while `improved`): present while one can be sent now. Its collections
+    /// and designs are folded into `collections` and `designs` (last, or alone once `only`), so Pick a card shows them.
+    public let thankYou: HolidayCardThankYouSpec?
 
     private enum CodingKeys: String, CodingKey {
         case open, holiday, year, designs, collections, arrivals, today, stamps, signature, media, travel, shelves, opening
         case improved, welcome
         case photoCard = "photo_card"
+        case thankYou = "thank_you"
         case noteHelp = "note_help"
         case maxRecipients = "max_recipients"
         case postageEnabled = "postage_enabled"
@@ -130,15 +134,20 @@ public struct HolidayCardsResponse: Decodable, Sendable, Hashable {
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        open = try c.decode(Bool.self, forKey: .open)
+        improved = (try? c.decodeIfPresent(Bool.self, forKey: .improved)) == true
+        let thankYou = improved ? try? c.decodeIfPresent(HolidayCardThankYouSpec.self, forKey: .thankYou) : nil
+        self.thankYou = thankYou
+        let only = thankYou?.only == true
+        open = try c.decode(Bool.self, forKey: .open) || thankYou != nil
         postageEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .postageEnabled)) ?? false
         stamps = try? c.decodeIfPresent(HolidayCardStamps.self, forKey: .stamps)
         holiday = (try? c.decodeIfPresent(String.self, forKey: .holiday)) ?? "christmas"
         year = (try? c.decodeIfPresent(Int.self, forKey: .year)) ?? 2026
-        closesOn = try? c.decodeIfPresent(String.self, forKey: .closesOn)
+        closesOn = only ? thankYou?.closesOn : try? c.decodeIfPresent(String.self, forKey: .closesOn)
         messageLimit = (try? c.decodeIfPresent(Int.self, forKey: .messageLimit)) ?? 300
-        designs = try c.decode([HolidayCardDesign].self, forKey: .designs)
-        collections = (try? c.decodeIfPresent([HolidayCardCollection].self, forKey: .collections)) ?? []
+        designs = try c.decode([HolidayCardDesign].self, forKey: .designs) + (thankYou?.designs ?? [])
+        let christmas = only ? [] : (try? c.decodeIfPresent([HolidayCardCollection].self, forKey: .collections)) ?? []
+        collections = christmas + (thankYou?.collections ?? [])
         let arrivals = try? c.decodeIfPresent(Arrivals.self, forKey: .arrivals)
         personArrivals = (arrivals?.person ?? []).compactMap(HolidayCardArrival.init(rawValue:))
         emailArrivals = (arrivals?.email ?? []).compactMap(HolidayCardArrival.init(rawValue:))
@@ -156,8 +165,7 @@ public struct HolidayCardsResponse: Decodable, Sendable, Hashable {
         noteHelp = (try? c.decodeIfPresent(Bool.self, forKey: .noteHelp)) ?? false
         travel = try? c.decodeIfPresent(HolidayCardsTravel.self, forKey: .travel)
         shelves = (try? c.decodeIfPresent(Bool.self, forKey: .shelves)) ?? false
-        opening = try? c.decodeIfPresent([String].self, forKey: .opening)
-        improved = (try? c.decodeIfPresent(Bool.self, forKey: .improved)) == true
+        opening = only ? nil : try? c.decodeIfPresent([String].self, forKey: .opening)
         welcome = improved ? try? c.decodeIfPresent(HolidayCardWelcome.self, forKey: .welcome) : nil
         photoCard = improved ? try? c.decodeIfPresent(HolidayCardPhotoCardSpec.self, forKey: .photoCard) : nil
     }
@@ -193,6 +201,148 @@ public struct HolidayCardsResponse: Decodable, Sendable, Hashable {
     /// stamp books) or `unavailable`.
     var mediaStamp: HolidayCardMediaSpec.BoughtStamp.State {
         media?.boughtStamp?.state ?? .ready
+    }
+}
+
+/// `thank_you` on `GET /api/mailbox/cards` (cards-next Wave 5, `server-wave5-fields.md` section 1): what to call a
+/// thank-you card, what it prints under its picture, its envelope, and its open collections, designs and arrivals.
+public struct HolidayCardThankYouSpec: Decodable, Sendable, Hashable {
+    /// Christmas cards are closed: the entry reads `entry` and Pick a card shows these collections alone.
+    public let only: Bool
+    public let entry: String
+    public let name: String
+    public let plural: String
+    public let strip: String
+    public let envelope: String?
+    public let closesOn: String?
+    public let collections: [HolidayCardCollection]
+    public let designs: [HolidayCardDesign]
+    public let personArrivals: [HolidayCardArrival]
+    public let emailArrivals: [HolidayCardArrival]
+    public let linkArrivals: [HolidayCardArrival]
+
+    private enum CodingKeys: String, CodingKey {
+        case only, entry, name, plural, strip, envelope, collections, designs, arrivals
+        case closesOn = "closes_on"
+    }
+
+    private struct Design: Decodable {
+        let id: String
+        let caption: String
+        let paper: String?
+        let height: Int?
+        let slug: String?
+        let table: String?
+        let mood: String?
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        only = (try? c.decodeIfPresent(Bool.self, forKey: .only)) == true
+        entry = (try? c.decodeIfPresent(String.self, forKey: .entry)) ?? "Send a thank-you card"
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? "thank-you card"
+        plural = (try? c.decodeIfPresent(String.self, forKey: .plural)) ?? "thank-you cards"
+        strip = try c.decode(String.self, forKey: .strip)
+        envelope = try? c.decodeIfPresent(String.self, forKey: .envelope)
+        closesOn = try? c.decodeIfPresent(String.self, forKey: .closesOn)
+        collections = (try? c.decodeIfPresent([HolidayCardCollection].self, forKey: .collections)) ?? []
+        // `number` is null on a thank-you design: held as 0, as the photo card's.
+        designs = ((try? c.decodeIfPresent([Design].self, forKey: .designs)) ?? []).map {
+            HolidayCardDesign(
+                id: $0.id,
+                number: 0,
+                caption: $0.caption,
+                paper: $0.paper ?? "#f7f0e2",
+                height: $0.height,
+                slug: $0.slug,
+                table: $0.table,
+                verse: nil,
+                mood: $0.mood
+            )
+        }
+        let arrivals = try? c.decodeIfPresent([String: [String]].self, forKey: .arrivals)
+        func choices(_ key: String) -> [HolidayCardArrival] {
+            (arrivals?[key] ?? []).compactMap(HolidayCardArrival.init(rawValue:))
+        }
+        personArrivals = choices("person")
+        emailArrivals = choices("email")
+        linkArrivals = choices("link")
+    }
+
+    /// A design of these collections.
+    public func holds(_ designId: String?) -> Bool {
+        guard let designId else { return false }
+        return designs.contains { $0.id == designId }
+    }
+}
+
+/// A thank-you card's own fields on any read that describes it (`kind: "thank_you"`, Wave 5): what to call it, what it
+/// prints under its picture and which envelope it lies on. Nil for a Christmas card, which is drawn as before.
+public struct CardThankYou: Decodable, Sendable, Hashable {
+    public let name: String
+    public let strip: String?
+    public let envelope: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, name, strip, envelope
+    }
+
+    /// Nil unless the card says `kind: "thank_you"`.
+    static func read(_ decoder: any Decoder) -> CardThankYou? {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self),
+              (try? c.decodeIfPresent(String.self, forKey: .kind)) == "thank_you" else { return nil }
+        return CardThankYou(
+            name: (try? c.decodeIfPresent(String.self, forKey: .name)) ?? "thank-you card",
+            strip: try? c.decodeIfPresent(String.self, forKey: .strip),
+            envelope: try? c.decodeIfPresent(String.self, forKey: .envelope)
+        )
+    }
+
+    public init(name: String, strip: String?, envelope: String?) {
+        self.name = name
+        self.strip = strip
+        self.envelope = envelope
+    }
+
+    public init(from decoder: any Decoder) throws {
+        guard let read = Self.read(decoder) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "not a thank-you card"))
+        }
+        self = read
+    }
+
+    /// It lies on the cream linen envelope.
+    public var cream: Bool {
+        envelope == "cream"
+    }
+}
+
+/// `send_thank_you` on an opened Christmas card someone received (Wave 5): "Send a thank-you card" to its sender.
+public struct CardSendThankYou: Decodable, Sendable, Hashable {
+    public let label: String
+    public let userId: String
+    public let name: String
+
+    private enum CodingKeys: String, CodingKey {
+        case label, to
+    }
+
+    private struct Person: Decodable {
+        let userId: String
+        let name: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case name
+            case userId = "user_id"
+        }
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        label = (try? c.decodeIfPresent(String.self, forKey: .label)) ?? "Send a thank-you card"
+        let to = try c.decode(Person.self, forKey: .to)
+        userId = to.userId
+        name = to.name ?? ""
     }
 }
 
@@ -983,10 +1133,15 @@ public struct MailCard: Decodable, Sendable, Hashable {
     /// A photo card's frame and line (cards-next 4.2): `photo` is drawn in this frame as the card's front. Nil for every
     /// other card, while sealed, and with the switch off.
     public let front: CardFront?
+    /// A thank-you card's own words and envelope (Wave 5); nil for a Christmas card.
+    public let thankYou: CardThankYou?
+    /// "Send a thank-you card" on an opened Christmas card someone received (Wave 5); nil otherwise.
+    public let sendThankYou: CardSendThankYou?
 
     private enum CodingKeys: String, CodingKey {
         case design, number, caption, paper, height, holiday, year, arrival, sealed, slug, table, verse, signature
         case photo, voice, travel, mood, front
+        case sendThankYou = "send_thank_you"
         case sealedUntil = "sealed_until"
         case joinedFor = "joined_for"
     }
@@ -1013,10 +1168,12 @@ public struct MailCard: Decodable, Sendable, Hashable {
         mood = reply.mood
         joinedFor = false
         front = nil
+        thankYou = reply.thankYou
+        sendThankYou = nil
     }
 
-    /// A card not sent yet, as its envelope is drawn while it's being sealed.
-    init(design: HolidayCardDesign, year: Int, sealed: Bool) {
+    /// A card not sent yet, as its envelope is drawn while it's being sealed (a thank-you card's on the cream one).
+    init(design: HolidayCardDesign, year: Int, sealed: Bool, thankYou: CardThankYou? = nil) {
         self.design = design.id
         number = design.number
         caption = design.caption
@@ -1037,6 +1194,8 @@ public struct MailCard: Decodable, Sendable, Hashable {
         mood = design.mood
         joinedFor = false
         front = nil
+        self.thankYou = thankYou
+        sendThankYou = nil
     }
 
     private init(copying card: MailCard, sealed: Bool) {
@@ -1060,6 +1219,8 @@ public struct MailCard: Decodable, Sendable, Hashable {
         mood = card.mood
         joinedFor = card.joinedFor
         front = card.front
+        thankYou = card.thankYou
+        sendThankYou = card.sendThankYou
     }
 
     /// The same card on the morning its seal lifts.
@@ -1089,6 +1250,8 @@ public struct MailCard: Decodable, Sendable, Hashable {
         mood = try? c.decodeIfPresent(String.self, forKey: .mood)
         joinedFor = (try? c.decodeIfPresent(Bool.self, forKey: .joinedFor)) == true
         front = sealed ? nil : try? c.decodeIfPresent(CardFront.self, forKey: .front)
+        thankYou = CardThankYou.read(decoder)
+        sendThankYou = try? c.decodeIfPresent(CardSendThankYou.self, forKey: .sendThankYou)
     }
 }
 

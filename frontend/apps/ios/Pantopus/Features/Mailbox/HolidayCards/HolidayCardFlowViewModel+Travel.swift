@@ -12,8 +12,8 @@ import Foundation
 extension HolidayCardFlowViewModel {
     /// The server lets cards travel: the switch shows.
     var travelOffered: Bool {
-        // A photo card never travels (cards-next 4.2).
-        cards?.travel?.on == true && !isPhotoCard
+        // A photo card never travels (cards-next 4.2), nor a thank-you card (Wave 5).
+        cards?.travel?.on == true && !isPhotoCard && !isThankYou
     }
 
     /// This card will travel: the switch is shown and left on.
