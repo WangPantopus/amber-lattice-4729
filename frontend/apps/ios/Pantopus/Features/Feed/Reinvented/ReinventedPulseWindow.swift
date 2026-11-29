@@ -4,9 +4,10 @@
 //
 //  "Pulse, reinvented" phase 6 (PHASE-6 §8 M, the founder's words of 2026-11-28 16:35): on a screen 700 pt wide or more
 //  the map is the whole screen and the list is a window floating on it. Its header moves it anywhere over the map; let
-//  go, it stays (kept on the screen: its header never leaves and at least 120 pt of it stays in view; within 24 pt of
-//  an edge it settles against it, 12 pt off). A handle at its bottom makes it shorter (down to its header and three
-//  rows) or full again. Where it was left is kept on this device, per person, for upright and for sideways apart. This
+//  go, it stays (wholly on the screen, taking the height it wants as far as the room under it allows; within 24 pt of an
+//  edge it settles against it, 12 pt off, and on the right beside the rail). A handle at its bottom makes it shorter
+//  (down to its header and three rows) or full again. Where it was left is kept on this device, per person, for upright and for sideways
+//  apart. This
 //  file holds the window's room and its kept place; `ReinventedPulsePanel` draws it. Only used while `pulse_reinvented`
 //  is on.
 //
@@ -23,8 +24,6 @@ struct ReinventedPulseWindowArea: Equatable {
     static let margin: CGFloat = 12
     /// Within this of an edge, a window let go settles against it.
     static let snap: CGFloat = 24
-    /// At least this much of the window stays on the screen.
-    static let inView: CGFloat = 120
     /// The header: the grabber and "23 here · Tonight", the window's handle.
     static let header: CGFloat = 56
     /// The bottom handle's band.
@@ -64,28 +63,30 @@ struct ReinventedPulseWindowArea: Equatable {
         min(max(share * fullHeight, Self.shortest), fullHeight)
     }
 
-    /// Held on the screen: the header never leaves it, and at least 120 pt of the window stays in view.
-    func clamp(_ origin: CGPoint, height: CGFloat) -> CGPoint {
-        let keep = min(Self.inView, width)
-        let x = min(max(origin.x, keep - width), size.width - keep)
-        let y = min(max(origin.y, top), size.height - min(Self.inView, height))
-        return CGPoint(x: x, y: y)
+    /// Held on the screen: the whole window (its header never leaves), with room under it for its shortest height.
+    func clamp(_ origin: CGPoint) -> CGPoint {
+        CGPoint(
+            x: min(max(origin.x, 0), max(size.width - width, 0)),
+            y: min(max(origin.y, top), max(size.height - Self.margin - Self.shortest, top))
+        )
     }
 
-    /// Where a window let go at `origin` comes to rest: held on the screen, and against an edge it was dropped within
-    /// 24 pt of (12 pt off it; on the right, 12 pt off the rail).
-    func settle(_ origin: CGPoint, height: CGFloat) -> CGPoint {
-        var point = clamp(origin, height: height)
-        // The left edge: dropped within 24 pt of it, inside or past it.
-        if abs(point.x) < Self.snap { point.x = Self.margin }
-        // The right: the rail's column is the edge (dropped near it, or over the rail near the screen's edge).
+    /// The height of a window whose top is at `y`: what it wants, as far as the room under it allows (so its bottom
+    /// handle and the "+" never go under the bottom edge).
+    func height(wanted: CGFloat, at y: CGFloat) -> CGFloat {
+        min(wanted, max(size.height - Self.margin - y, Self.shortest))
+    }
+
+    /// Where a window let go at `origin` comes to rest: on the screen, and against an edge it was dropped within 24 pt
+    /// of (12 pt off it; on the right the rail's column is the edge, so the window never covers the rail at rest).
+    func settle(_ origin: CGPoint, wanted: CGFloat) -> CGPoint {
+        var point = clamp(origin)
+        if point.x < Self.snap { point.x = Self.margin }
         let besideRail = size.width - Self.rail
-        let rightEdge = point.x + width
-        if abs(rightEdge - besideRail) < Self.snap || abs(rightEdge - size.width) < Self.snap {
-            point.x = besideRail - Self.margin - width
-        }
+        if point.x + width > besideRail - Self.snap { point.x = max(besideRail - Self.margin - width, Self.margin) }
         if point.y - top < Self.snap { point.y = top }
-        if abs(point.y + height - size.height) < Self.snap { point.y = max(size.height - Self.margin - height, top) }
+        let fitted = height(wanted: wanted, at: point.y)
+        if point.y + fitted > size.height - Self.margin - Self.snap { point.y = max(size.height - Self.margin - fitted, top) }
         return point
     }
 

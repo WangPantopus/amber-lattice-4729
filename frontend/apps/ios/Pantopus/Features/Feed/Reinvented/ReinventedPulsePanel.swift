@@ -91,26 +91,37 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
 
     // MARK: - Where it is
 
-    private func restHeight(in area: ReinventedPulseWindowArea) -> CGFloat {
+    /// The height the person gave it (full at first).
+    private func wantedHeight(in area: ReinventedPulseWindowArea) -> CGFloat {
         area.height(for: CGFloat(kept?.height ?? 1))
     }
 
     private func restOrigin(in area: ReinventedPulseWindowArea) -> CGPoint {
         guard let kept else { return area.home }
-        return area.clamp(area.origin(of: CGPoint(x: kept.x, y: kept.y)), height: restHeight(in: area))
+        return area.clamp(area.origin(of: CGPoint(x: kept.x, y: kept.y)))
+    }
+
+    /// The height it has where it rests: what it wants, as far as the room under it allows.
+    private func restHeight(in area: ReinventedPulseWindowArea) -> CGFloat {
+        area.height(wanted: wantedHeight(in: area), at: restOrigin(in: area).y)
+    }
+
+    /// The room under the window's top, to the bottom margin.
+    private func room(in area: ReinventedPulseWindowArea) -> CGFloat {
+        area.size.height - ReinventedPulseWindowArea.margin - restOrigin(in: area).y
     }
 
     private func shownHeight(in area: ReinventedPulseWindowArea) -> CGFloat {
         let rest = restHeight(in: area)
         guard stretching else { return rest }
-        return min(max(rest + stretched, ReinventedPulseWindowArea.shortest), area.fullHeight)
+        return min(max(rest + stretched, ReinventedPulseWindowArea.shortest), room(in: area))
     }
 
     private func shownOrigin(in area: ReinventedPulseWindowArea) -> CGPoint {
         let rest = restOrigin(in: area)
         if folded { return CGPoint(x: ReinventedPulseColumns.peek - area.width, y: rest.y) }
         guard moving else { return rest }
-        return area.clamp(CGPoint(x: rest.x + moved.width, y: rest.y + moved.height), height: shownHeight(in: area))
+        return area.clamp(CGPoint(x: rest.x + moved.width, y: rest.y + moved.height))
     }
 
     private func readKept(in area: ReinventedPulseWindowArea) {
@@ -130,12 +141,12 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
             : CGRect(origin: origin, size: CGSize(width: area.width, height: height)))
     }
 
-    /// Let go at `origin` with `height`: settled, kept for this way up, and moved there on the system's spring.
-    private func rest(at origin: CGPoint, height: CGFloat, in area: ReinventedPulseWindowArea) {
-        let settled = area.settle(origin, height: height)
+    /// Let go at `origin`, wanting `wanted` high: settled, kept for this way up, and moved there on the system's spring.
+    private func rest(at origin: CGPoint, wanted: CGFloat, in area: ReinventedPulseWindowArea) {
+        let settled = area.settle(origin, wanted: wanted)
         let share = area.share(of: settled)
         let next = ReinventedPulseWindowPlace.Kept(
-            x: Double(share.x), y: Double(share.y), height: Double(height / max(area.fullHeight, 1))
+            x: Double(share.x), y: Double(share.y), height: Double(wanted / max(area.fullHeight, 1))
         )
         withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) {
             kept = next
@@ -230,11 +241,8 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
                     return
                 }
                 let origin = restOrigin(in: area)
-                let dropped = area.clamp(
-                    CGPoint(x: origin.x + value.translation.width, y: origin.y + value.translation.height),
-                    height: restHeight(in: area)
-                )
-                rest(at: dropped, height: restHeight(in: area), in: area)
+                let dropped = area.clamp(CGPoint(x: origin.x + value.translation.width, y: origin.y + value.translation.height))
+                rest(at: dropped, wanted: wantedHeight(in: area), in: area)
             }
     }
 
@@ -251,7 +259,7 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
     /// Home: the left, under the top line, at the height it has.
     private func home(in area: ReinventedPulseWindowArea) {
         guard !folded else { return }
-        rest(at: area.home, height: restHeight(in: area), in: area)
+        rest(at: area.home, wanted: wantedHeight(in: area), in: area)
     }
 
     /// The bottom handle, drawn: a grabber in a thin band.
@@ -279,12 +287,14 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
                     }
                     .onEnded { value in
                         guard stretching else { return }
+                        let space = room(in: area)
                         var height = min(
                             max(restHeight(in: area) + value.translation.height, ReinventedPulseWindowArea.shortest),
-                            area.fullHeight
+                            space
                         )
-                        if area.fullHeight - height < ReinventedPulseWindowArea.snap { height = area.fullHeight }
-                        rest(at: restOrigin(in: area), height: height, in: area)
+                        // Pulled to the bottom: it wants the full height again (and has what the room gives).
+                        if space - height < ReinventedPulseWindowArea.snap { height = area.fullHeight }
+                        rest(at: restOrigin(in: area), wanted: height, in: area)
                     }
             )
             .accessibilityElement()
@@ -293,7 +303,8 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
                 let step = ReinventedPulseWindowArea.row * 2
                 let now = restHeight(in: area)
                 let next = direction == .increment ? now + step : now - step
-                rest(at: restOrigin(in: area), height: min(max(next, ReinventedPulseWindowArea.shortest), area.fullHeight), in: area)
+                let wanted = min(max(next, ReinventedPulseWindowArea.shortest), area.fullHeight)
+                rest(at: restOrigin(in: area), wanted: wanted, in: area)
             }
             .accessibilityIdentifier("reinventedPulse.panel.height")
     }
