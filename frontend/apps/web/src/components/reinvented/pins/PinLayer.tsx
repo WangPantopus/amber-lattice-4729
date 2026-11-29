@@ -17,7 +17,7 @@ import { useMe } from '@/lib/me';
 import { isSwitchedOff, useRereadSwitch } from '../switchOff';
 import { repliesOf, type RepliesInfo } from '../replies/Replies';
 import { SIGNALS, SIGNAL_WORDS, SignalIcon, isSignal } from '../viewer/signals';
-import { canRecord, useRecorder } from '../sound/record';
+import { canRecord, soundExtension, useRecorder } from '../sound/record';
 import './pins.css';
 
 export interface Pin {
@@ -260,8 +260,10 @@ export function PinControls({ moment }: { moment: Moment }) {
         data.append('x', String(spot.x));
         data.append('y', String(spot.y));
         data.append('duration_ms', String(Math.max(1, Math.round(body.ms))));
-        data.append('file', body.blob, body.blob.type.includes('ogg') ? 'pin.ogg' : 'pin.webm');
+        data.append('file', body.blob, `pin.${soundExtension(body.blob)}`);
         answer = await post<{ pin: Pin }>(path, data, { timeout: 60_000 });
+        // Dropped: the recording is let go, so the next spot starts with no voice waiting.
+        rec.clear();
       }
       client.setQueryData<{ pins: Pin[] }>(key, (old) => ({ pins: [...(old?.pins || []), answer.pin] }));
       counts({ count: 1, pins: 1 });

@@ -44,7 +44,8 @@ function windless(stream: MediaStream) {
 }
 
 function mime(): string {
-  const options = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/ogg'];
+  // Safari records MP4 (AAC) only; the server takes M4A beside WebM and Ogg.
+  const options = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/ogg', 'audio/mp4'];
   return options.find((t) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(t)) || '';
 }
 
@@ -64,50 +65,82 @@ export function useRecorder(kind: SoundKind) {
     const t = setInterval(() => setElapsed(Date.now() - (rec.current?.started ?? Date.now())), 100);
     return () => clearInterval(t);
   }, [state]);
-  useEffect(
-    () => () => {
-      rec.current?.stream.getTracks().forEach((t) => t.stop());
-      void rec.current?.ctx?.close();
-    },
-    [],
-  );
+  // Whether the component is still on the page: a microphone answer or a recorder's last event can come after it left.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      const live = rec.current;
+      rec.current = null;
+      if (!live) return;
+      // Leaving mid-recording: the microphone goes off now, and nothing is kept of what was being recorded.
+      window.clearTimeout(live.timer);
+      live.recorder.ondataavailable = null;
+      live.recorder.onstop = null;
+      try {
+        if (live.recorder.state !== 'inactive') live.recorder.stop();
+      } catch {
+        // Already stopped.
+      }
+      live.stream.getTracks().forEach((t) => t.stop());
+      void live.ctx?.close().catch(() => undefined);
+    };
+  }, []);
   async function start(opts: { cleanWind?: boolean } = {}) {
     if (state !== 'idle') return;
     setError('');
     setState('asking');
+    let stream: MediaStream | null = null;
+    let cleaned: ReturnType<typeof windless> = null;
+    // The microphone and the wind filter, let go: after any failure, so neither is left on behind an error.
+    const release = () => {
+      stream?.getTracks().forEach((t) => t.stop());
+      void cleaned?.ctx.close().catch(() => undefined);
+    };
     try {
       // The sound as it was: no cleaning by the browser (anything cleaned would have to say so, §7e).
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { noiseSuppression: false, echoCancellation: false, autoGainControl: false } });
-      const cleaned = opts.cleanWind ? windless(stream) : null;
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { noiseSuppression: false, echoCancellation: false, autoGainControl: false } });
+      // The person left while the browser was asking: the microphone it just gave is turned off again.
+      if (!mounted.current) {
+        release();
+        return;
+      }
+      const mic = stream;
+      cleaned = opts.cleanWind ? windless(mic) : null;
+      const wind = cleaned;
       const type = mime();
-      const recorder = new MediaRecorder(cleaned?.stream ?? stream, type ? { mimeType: type } : undefined);
+      const recorder = new MediaRecorder(wind?.stream ?? mic, type ? { mimeType: type } : undefined);
       const chunks: Blob[] = [];
       recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
       recorder.onstop = () => {
         const started = rec.current?.started ?? Date.now();
         window.clearTimeout(rec.current?.timer);
-        stream.getTracks().forEach((t) => t.stop());
-        void cleaned?.ctx.close();
+        mic.getTracks().forEach((t) => t.stop());
+        void wind?.ctx.close().catch(() => undefined);
         rec.current = null;
+        if (!mounted.current) return;
         const ms = Math.min(SOUND_MAX_MS[kind], Date.now() - started);
         const blob = new Blob(chunks, { type: (recorder.mimeType || type).split(';')[0] });
         setResult((old) => {
           if (old) URL.revokeObjectURL(old.url);
-          return { blob, ms, url: URL.createObjectURL(blob), ...(cleaned ? { cleaned: true } : {}) };
+          return { blob, ms, url: URL.createObjectURL(blob), ...(wind ? { cleaned: true } : {}) };
         });
         setState('idle');
       };
       recorder.start(250);
       rec.current = {
         recorder,
-        stream,
+        stream: mic,
         started: Date.now(),
         timer: window.setTimeout(() => recorder.state === 'recording' && recorder.stop(), SOUND_MAX_MS[kind]),
-        ...(cleaned ? { ctx: cleaned.ctx } : {}),
+        ...(wind ? { ctx: wind.ctx } : {}),
       };
       setElapsed(0);
       setState('recording');
     } catch {
+      release();
+      if (!mounted.current) return;
       setState('idle');
       setError('The microphone isn’t available here. Allow it for this site and try again.');
     }
@@ -137,6 +170,12 @@ export function timedWords(text: string, ms: number): { w: string; start_ms: num
   });
 }
 
+/** The file ending the server reads the recording's kind from: Ogg, MP4 (Safari) or WebM. */
+export function soundExtension(blob: Blob): 'ogg' | 'm4a' | 'webm' {
+  if (blob.type.includes('ogg')) return 'ogg';
+  return blob.type.includes('mp4') || blob.type.includes('m4a') ? 'm4a' : 'webm';
+}
+
 /** Sends a recording to the Moment just made (the author only, before it ends). */
 export function uploadSound(
   momentId: string,
@@ -145,7 +184,7 @@ export function uploadSound(
   extra: { dot?: string; words?: { w: string; start_ms: number; end_ms: number }[] } = {},
 ) {
   const data = new FormData();
-  const ext = rec.blob.type.includes('ogg') ? 'ogg' : 'webm';
+  const ext = soundExtension(rec.blob);
   data.append('file', rec.blob, `${kind}.${ext}`);
   data.append('kind', kind);
   data.append('duration_ms', String(Math.max(1, Math.round(rec.ms))));
