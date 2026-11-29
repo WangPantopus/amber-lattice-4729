@@ -163,7 +163,7 @@ today's Mail opens without asking; Back stepping a page inside the reach dial.
 So that an engineer without this Mac has the hand-over with the code: a docs-only pull request into `dev` adds
 `docs/product/pulse-build/android-handoff/` with this file, `AND-RESUME-TRIES.md`, `AND-ROWCHECK.md`, `ANDROID-PARITY.md` and the six
 owners' notes, with home-directory paths shortened to `~`, and no session id, coordinate, token, env value or person's data in them. Its
-number is written here when it is open: **(to fill)**.
+number is written here when it is open: **#5418** (docs only, into `dev`).
 
 ## 10. Not verified anywhere on Android
 
