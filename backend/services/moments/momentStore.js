@@ -332,8 +332,13 @@ const sealedNow = (row) => Boolean(row?.post_metadata?.moment?.seal) && require(
  * words, its replies and pins) refuses them the same way until it opens.
  */
 function sealedFor(row, viewerId) {
-  return sealedNow(row) && !isOwn(row, viewerId);
+  return sealedNow(row) && !isOwn(row, viewerId) && !openedHere(row);
 }
+
+// A place relic this request's reader opened where it was left, a short while ago (services/pulse/sealOpen.js): for
+// them it is open, here and in its serialized answer, for as long as their proof lasts.
+// eslint-disable-next-line global-require
+const openedHere = (row) => require('../pulse/sealOpen').isOpenHere(row);
 
 /** Whether the viewer may see this Moment at all (blocks, mutes, audience), whatever its state. */
 function canSee(row, ctx) {
@@ -683,7 +688,7 @@ function serializeMoment(row, { author, viewerId, seen = false, myReaction = nul
   const hideSpot = reinvented && momentGuess.isGuess(row) && !own && !guess?.mine && state !== 'ended';
   const spotted = hideSpot ? { ...momentGuess.withoutSpot(answer), plan: null } : answer;
   // Sealed and not open yet (CONTRACT 8g): nothing of what it holds, but to its author, or to a reader standing there.
-  return m.seal && !own && !unsealed && sealedNow(row) ? require('../pulse/seal').withoutContent(spotted) : spotted;
+  return m.seal && !own && !unsealed && !openedHere(row) && sealedNow(row) ? require('../pulse/seal').withoutContent(spotted) : spotted;
 }
 
 /** The author's counts by signal (Pulse, reinvented), by Moment id: [{ signal, count }]. */

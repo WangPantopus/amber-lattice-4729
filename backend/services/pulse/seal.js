@@ -132,7 +132,10 @@ async function openHere(id, viewerId, body) {
     throw fail(422, 'SEAL_NOT_HERE', 'Stand where it was left to open it.');
   }
   const [moment] = await store.serializeMoments([row], viewerId, { keptPosts: true, keptEnded: true, unsealed: true });
-  return { moment };
+  // And the proof of this opening, for the next half hour (sealOpen.js): sent back by the app, it lets this reader
+  // answer what the relic holds and read its replies. Nothing about the opening is stored.
+  // eslint-disable-next-line global-require
+  return { moment, open: require('./sealOpen').proofFor(row.id, viewerId) };
 }
 
 /** POST /seals/near — { latitude, longitude } in the body, never kept: the place relics within 300 m the reader may see. */

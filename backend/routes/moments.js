@@ -59,6 +59,9 @@ router.use((req, res, next) => {
   momentNotify.rememberApp(req.user.id);
   next();
 });
+// A place relic the reader opened where it was left (X-Relic-Open): open for them in this request, so its own read
+// answers it whole and a private reply to it goes through.
+router.use(require('../services/pulse/sealOpen').middleware);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // How long the upload's answer waits for the picture check; past it the answer says `checking` and the check finishes

@@ -23,6 +23,8 @@ const { contentCreationLimiter } = require('../middleware/rateLimiter');
 const router = express.Router();
 
 router.use(verifyToken);
+// A place relic the reader opened where it was left (X-Relic-Open): open for them in this request.
+router.use(require('../services/pulse/sealOpen').middleware);
 router.use(async (req, res, next) => {
   if (await store.reinventedOn(req.user)) return next();
   const off = store.reinventedOff();
@@ -621,7 +623,7 @@ router.post('/moments/:id/pins', contentCreationLimiter, (req, res, next) => pin
   if (!error) return next();
   if (error.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'This file is too large to post.', code: 'MEDIA_TOO_LARGE' });
   return res.status(400).json({ error: 'Send the pin as kind, x, y and, for a voice or a cutout, "file".', code: 'PIN_INVALID' });
-}), async (req, res) => {
+}), require('../services/pulse/sealOpen').resume, async (req, res) => {
   try {
     res.status(201).json(await pins.create(req.params.id, req.user, req.body || {}, req.file || null));
   } catch (error) {
