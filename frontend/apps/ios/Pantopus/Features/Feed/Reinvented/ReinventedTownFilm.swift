@@ -56,6 +56,11 @@ private struct TownFilmBody: Encodable {
 final class ReinventedTownFilmModel {
     static let shared = ReinventedTownFilmModel()
 
+    /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
+    func signedOut() {
+        film = nil
+    }
+
     private(set) var film: TownFilmDTO?
     @ObservationIgnored private var readAt: Date?
 

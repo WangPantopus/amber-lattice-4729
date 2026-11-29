@@ -248,7 +248,10 @@ final class ReinventedPulseModel {
     private var keepKey: String {
         let area = Self.area(box)
         let filtered = (filters ?? [:]).sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "&")
-        return "\(area)|\(chip)|\(filtered)|\(noPlace)"
+        // Whose list it is comes first: the reach, how far, and the circle. Without them a Close circle's first page
+        // was kept under the same key as Around me's and another circle's (wherever no part of the map is picked), so
+        // one's private posts were shown under another's name, and a "load more" begun for one was added to another.
+        return "\(reach)|\(miles)|\(circle?.id ?? "")|\(area)|\(chip)|\(filtered)|\(noPlace)"
     }
 
     /// The kept filters, before the first read.

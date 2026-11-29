@@ -43,7 +43,8 @@ struct ReinventedAtlasResult: Decodable, Identifiable {
 
     private struct CardEntry: Decodable {
         struct Card: Decodable {
-            let name: String
+            /// Null for a card Pantopus AI couldn't name: read as a missing name, the whole card used to be dropped.
+            let name: String?
             let scientific: String?
         }
 
@@ -62,7 +63,7 @@ struct ReinventedAtlasResult: Decodable, Identifiable {
         case "post": thing = try .post(c.decode(FeedPostDTO.self, forKey: .post))
         case "card":
             let entry = try c.decode(CardEntry.self, forKey: .card)
-            thing = .card(name: entry.card.name, scientific: entry.card.scientific)
+            thing = .card(name: entry.card.name ?? "Not sure what this is", scientific: entry.card.scientific)
         default:
             throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "an unknown result")
         }

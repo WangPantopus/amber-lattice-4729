@@ -32,6 +32,16 @@ struct ReinventedPulseFilters: Codable, Equatable {
 final class ReinventedPulseFilterStore {
     static let shared = ReinventedPulseFilterStore()
 
+    /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
+    func signedOut() {
+        // What each account chose is kept on the phone under its own id (`read` brings it back); only what is in memory goes.
+        account = nil
+        filters = .none
+        since = nil
+        time = "live"
+        kindTaps = [:]
+    }
+
     private(set) var filters = ReinventedPulseFilters.none
     /// The last visit before this one, or nil the first time.
     private(set) var since: String?

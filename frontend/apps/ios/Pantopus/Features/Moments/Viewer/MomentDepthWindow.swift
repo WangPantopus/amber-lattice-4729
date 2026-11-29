@@ -191,6 +191,13 @@ final class MomentDepthMeter: NSObject {
 @MainActor
 final class MomentDepthSubjects {
     static let shared = MomentDepthSubjects()
+
+    /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
+    func signedOut() {
+        lifted = [:]
+        order = []
+        lifting = []
+    }
     private var lifted: [String: UIImage] = [:]
     private var order: [String] = []
     private var lifting: Set<String> = []

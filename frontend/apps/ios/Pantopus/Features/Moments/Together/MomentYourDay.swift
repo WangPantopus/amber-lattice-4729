@@ -39,6 +39,16 @@ struct YourDayPhoto: Identifiable {
 @MainActor
 final class YourDayModel {
     static let shared = YourDayModel()
+
+    /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
+    func signedOut() {
+        phase = .hidden
+        photos = []
+        day = Date()
+        audience = .connections
+        editing = false
+        note = nil
+    }
     /// From 8 pm to midnight, by the phone's own clock.
     static let opensAtHour = 20
     /// As many photos as one evening's card holds.

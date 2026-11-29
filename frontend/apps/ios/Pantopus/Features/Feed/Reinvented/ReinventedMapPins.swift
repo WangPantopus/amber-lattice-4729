@@ -21,6 +21,15 @@ import UIKit
 final class ReinventedPinPictures {
     static let shared = ReinventedPinPictures()
 
+    /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
+    func signedOut() {
+        loading.values.forEach { $0.cancel() }
+        loading = [:]
+        images = [:]
+        order = []
+        failedAt = [:]
+    }
+
     private static let limit = 200
     /// A picture that didn't load isn't asked for again this soon.
     private static let retryAfter: TimeInterval = 60

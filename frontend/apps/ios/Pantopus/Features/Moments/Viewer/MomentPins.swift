@@ -88,6 +88,16 @@ struct MomentPinReactionBody: Encodable {
 @MainActor
 final class MomentPinsStore {
     static let shared = MomentPinsStore()
+
+    /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
+    func signedOut() {
+        pins = [:]
+        dropping = nil
+        spot = nil
+        open = nil
+        note = nil
+        busy = false
+    }
     private static let hiddenKey = "pantopus.pins.hidden"
 
     private(set) var pins: [String: [MomentPinDTO]] = [:]

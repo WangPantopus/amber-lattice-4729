@@ -75,6 +75,11 @@ struct ReinventedPulseList: View {
     /// The list's top, to scroll back to.
     private static let top = "reinventedPulse.list.top"
 
+    /// The kinds picked in the Filters sheet.
+    private var filterKinds: [String] {
+        ReinventedPulseFilterStore.shared.filters.kinds
+    }
+
     private var scroll: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.s3) {
@@ -87,9 +92,11 @@ struct ReinventedPulseList: View {
                 // Tonight in <town> (CONTRACT 8k): in the evening, on Around me's whole list, read once the list has come.
                 if model.reach == "around", model.chip == "all" { ReinventedTownFilmCard(onPlay: onOpenRun) }
                 // Eyes on near you (CONTRACT 8f): read only once the Ask chip is picked.
-                if model.chip == "ask" { EyesOnNearSection(viewer: model.viewer) }
+                // (By the Filters sheet's "Asks": the chip row this once hung on was replaced by Filters, so nothing set
+                // `model.chip` any more and the section could never show.)
+                if filterKinds.contains("ask") { EyesOnNearSection(viewer: model.viewer) }
                 // Relics near you (CONTRACT 8g): read only once the Spots chip is picked.
-                if model.chip == "spots" { RelicsNearSection() }
+                if filterKinds.contains("spots") { RelicsNearSection() }
                 // Places you follow (CONTRACT 9c, phase 4): at the top of Explore.
                 if model.reach == "explore" { ReinventedFollowedPlacesSection(pulse: model, moment: onOpenMoment, post: onOpenPost) }
                 if model.reach == "close" { ReinventedWindowsRow() } // phase 4: homes talk to homes (CONTRACT 9f)

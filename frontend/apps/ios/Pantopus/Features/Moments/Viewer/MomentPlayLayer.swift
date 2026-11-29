@@ -18,6 +18,15 @@ import SwiftUI
 final class MomentPlayStore {
     static let shared = MomentPlayStore()
 
+    /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
+    func signedOut() {
+        answeredBy = [:]
+        wipedBy = [:]
+        swatchTried = [:]
+        answersOf = nil
+        writingOn = nil
+    }
+
     /// Per account (another account signed in on this phone starts with none of the last one's answers).
     private var answeredBy: [String: [String: [String: MomentPlayItem]]] = [:]
     private var wipedBy: [String: Set<String>] = [:]

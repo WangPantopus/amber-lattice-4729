@@ -57,6 +57,11 @@ enum CrowdEndpoints {
 final class MomentCrowdStore {
     static let shared = MomentCrowdStore()
 
+    /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
+    func signedOut() {
+        scenes = [:]
+    }
+
     struct Scene: Equatable {
         let center: String
         let moments: [MomentDTO]

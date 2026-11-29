@@ -185,6 +185,15 @@ enum ReinventedCirclesEndpoints {
 final class ReinventedCirclesModel {
     static let shared = ReinventedCirclesModel()
 
+    /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
+    func signedOut() {
+        reading = .idle
+        circles = []
+        invites = []
+        busy = false
+        problem = nil
+    }
+
     enum Reading: Equatable {
         case idle, reading, read, failed
     }
