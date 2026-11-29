@@ -11,7 +11,7 @@
 // Escape wherever the focus is (after anything inside that takes the Escape first), a click on the map outside it, or that
 // fling; the focus goes back to what opened it.
 
-import { useEffect, useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
 const GAP = 24;
 const MARGIN = 12;
@@ -53,8 +53,24 @@ export default function PostWindow({
   children: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  const opener = useRef<HTMLElement | null>(null);
-  const openedBy = useRef<{ row: string | null; pin: string | null; label: string | null } | null>(null);
+  // What opened it, read once as the window is first drawn, before any effect of its own has moved the focus (in development
+  // React runs each effect twice, and the second read saw the window's own dock: round 21, the focus went to the page). By
+  // its row, pin or name too, since the element itself may be drawn again while the window is open.
+  const [{ opener, openedBy }] = useState(() => {
+    const a = typeof document === 'undefined' ? null : document.activeElement;
+    const o = a instanceof HTMLElement && a !== document.body && !a.closest('.rp-postwin') ? a : null;
+    return {
+      opener: o,
+      openedBy: o
+        ? {
+            row: o.closest('[data-row]')?.getAttribute('data-row') ?? null,
+            pin: (o.closest<HTMLElement>('[data-pin]') ?? o.querySelector<HTMLElement>('[data-pin]'))?.dataset.pin ?? null,
+            // A strip card's name changes once its Moments are seen ("…, 2 new"): its first part finds it again.
+            label: o.getAttribute('aria-label')?.split(',')[0] || null,
+          }
+        : null,
+    };
+  });
   const at = useRef<{ x: number; y: number } | null>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -116,17 +132,6 @@ export default function PostWindow({
     const el = box.current,
       board = boardOf();
     if (!el || !board) return undefined;
-    opener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
-    // What opened it, by its row, pin or name too: the element itself may be drawn again while the window is open.
-    const o = opener.current;
-    openedBy.current = o
-      ? {
-          row: o.closest('[data-row]')?.getAttribute('data-row') ?? null,
-          pin: (o.closest<HTMLElement>('[data-pin]') ?? o.querySelector<HTMLElement>('[data-pin]'))?.dataset.pin ?? null,
-          // A strip card's name changes once its Moments are seen ("…, 2 new"): its first part finds it again.
-          label: o.getAttribute('aria-label')?.split(',')[0] || null,
-        }
-      : null;
     const size = () => {
       const W = board.clientWidth,
         H = board.clientHeight,
@@ -185,25 +190,29 @@ export default function PostWindow({
       dim(board, -1);
       // The focus back on what opened it, after the click that closed it has run its course, and once more a moment later if
       // the map or the page took it meanwhile (round 20 d2, p3: it went to "Map" or to the page).
+      // If that row or pin is gone, the list's header.
+      const focusable = (e: HTMLElement | null | undefined): HTMLElement | null =>
+        !e ? null : e.matches('button, a[href], input, textarea, select, [tabindex]:not([tabindex="-1"])') ? e : e.querySelector<HTMLElement>('[role="button"][tabindex], button, a[href], [tabindex]:not([tabindex="-1"])');
       const back = () => {
-        const by = openedBy.current;
+        const by = openedBy;
         const at =
-          (opener.current?.isConnected ? opener.current : null) ??
-          (by?.row ? board.querySelector<HTMLElement>(`[data-row="${CSS.escape(by.row)}"]`)?.querySelector<HTMLElement>('button, [href], [tabindex]') : null) ??
+          (opener?.isConnected ? focusable(opener) ?? focusable(opener.closest<HTMLElement>('[data-row]')) : null) ??
+          (by?.row ? focusable(board.querySelector<HTMLElement>(`[data-row="${CSS.escape(by.row)}"]`)) : null) ??
           (by?.pin ? (board.querySelector<HTMLElement>(`[data-pin="${CSS.escape(by.pin)}"]`)?.closest<HTMLElement>('[tabindex]') ?? null) : null) ??
-          (by?.label ? board.querySelector<HTMLElement>(`button[aria-label^="${CSS.escape(by.label)}"]`) : null);
+          (by?.label ? board.querySelector<HTMLElement>(`button[aria-label^="${CSS.escape(by.label)}"]`) : null) ??
+          focusable(board.querySelector<HTMLElement>('.rp-sheet-head'));
         at?.focus({ preventScroll: true });
         return at;
       };
-      if (opener.current || openedBy.current) {
+      setTimeout(() => {
+        // Still open (in development React runs the effect again on the same window): nothing to give back.
+        if (el.isConnected) return;
+        const at = back();
         setTimeout(() => {
-          const at = back();
-          setTimeout(() => {
-            const now = document.activeElement;
-            if (at && now !== at && (!now || now === document.body || now.closest('.rp-map-layer'))) back();
-          }, 150);
-        }, 0);
-      }
+          const now = document.activeElement;
+          if (at && now !== at && (!now || now === document.body || now.closest('.rp-map-layer'))) back();
+        }, 150);
+      }, 0);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- a window keeps its kind while open
 

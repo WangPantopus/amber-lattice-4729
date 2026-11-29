@@ -1213,6 +1213,45 @@ export default function ReinventedPulse() {
     if (boardBack.current) setBoardOpen(boardBack.current);
     boardBack.current = null;
   };
+  // In the window a step keeps the pause and the focus (round 21: a pager step un-paused the run and dropped the focus).
+  // Today's viewer is drawn anew for each Moment, so what it showed is read before the step and given to the next one: its
+  // own Pause button, and the control of the same name.
+  const carry = useRef<{ paused: boolean; label: string | null; at: number } | null>(null);
+  const carryStep = () => {
+    if (!floating) return;
+    const w = document.querySelector('.rp-postwin[data-kind="moment"]');
+    if (!w) return;
+    const a = document.activeElement;
+    carry.current = {
+      paused: !!w.querySelector('.mo-watch-by [aria-label="Play Moment"]'),
+      label: a instanceof HTMLElement && w.contains(a) && !a.closest('.rp-postwin-col') ? a.getAttribute('aria-label') : null,
+      at: Date.now(),
+    };
+  };
+  useEffect(() => {
+    if (!viewing || !carry.current) return undefined;
+    let tries = 0;
+    const timer = window.setInterval(() => {
+      const c = carry.current;
+      const w = document.querySelector('.rp-postwin[data-kind="moment"]');
+      if (!c || !w || Date.now() - c.at > 4000) {
+        carry.current = null;
+        return window.clearInterval(timer);
+      }
+      // The next Moment's own controls are there once it has loaded.
+      const pause = w.querySelector<HTMLButtonElement>('.mo-watch-by [aria-label="Pause Moment"]');
+      const play = w.querySelector<HTMLButtonElement>('.mo-watch-by [aria-label="Play Moment"]');
+      if (!pause && !play && ++tries < 30) return;
+      if (c.paused && pause) pause.click();
+      if (c.label) {
+        const el = w.querySelector<HTMLElement>(`[aria-label="${CSS.escape(c.label)}"]`);
+        (el && !(el as HTMLButtonElement).disabled ? el : w.querySelector<HTMLElement>('.mo-viewer-dock'))?.focus({ preventScroll: true });
+      }
+      carry.current = null;
+      window.clearInterval(timer);
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [viewing?.id]); // eslint-disable-line react-hooks/exhaustive-deps -- once per Moment shown
   // A run whose Moments have all ended by the time they are read: the window closes and says so.
   const endedRun = () => {
     closeViewer();
@@ -1735,7 +1774,10 @@ export default function ReinventedPulse() {
             <SkipEnded
               account={account}
               viewing={viewing}
-              onTo={setViewing}
+              onTo={(v) => {
+                carryStep();
+                setViewing(v);
+              }}
               onNone={endedRun}
               keptOf={keptInList}
               onKept={(m) => {
@@ -1752,6 +1794,7 @@ export default function ReinventedPulse() {
             wide={floating}
             onClose={floating ? restOrClose : closeViewer}
             onSelect={(to) => {
+              carryStep();
               if (!boardBack.current) return setViewing((v) => (v ? { ...v, id: to } : v));
               // From a pinboard: step over pieces that have ended (they open as kept from the board), and drop them here.
               const from = viewing.id;
