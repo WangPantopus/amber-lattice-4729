@@ -144,7 +144,9 @@ async function summariesFor(rows, viewerId) {
   for (const row of rows) {
     const startId = startIdOf(row);
     const start = known.get(startId);
-    if (!start) continue;
+    // A start its author deleted, a review holds, or this reader may not see (a block, its audience) gives no summary,
+    // so its title and who started it never reach them through someone's frame.
+    if (!start || !shown.has(start.id)) continue;
     const parts = [start, ...frames.filter((f) => store.meta(f).retake.of === startId)].filter((r) => shown.has(r.id));
     out.set(row.id, {
       start_id: startId,
