@@ -487,6 +487,11 @@ class SendCardViewModel
             _form.update { it.copy(step = SendCardStep.Pick) }
         }
 
+        /** A photo card without its photo: back to Pick a card, keeping who it's for and the note (cards-next 4.2). */
+        fun dropPhotoCard() {
+            _form.update { it.copy(design = null, step = SendCardStep.Pick) }
+        }
+
         fun onEmailChange(text: String) {
             _form.update { it.copy(email = text) }
         }

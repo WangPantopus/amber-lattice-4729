@@ -163,7 +163,8 @@ internal fun HolidayCardOutOfEnvelope(
         onOut()
     }
     // The caption as a sentence for screen readers: most end in a full stop or a question mark already.
-    val caption = card.caption?.takeIf { it.isNotBlank() } ?: "A Christmas picture"
+    // A photo card is read by its own caption (cards-next 4.2).
+    val caption = (card.front?.let { it.caption.orEmpty() } ?: card.caption.orEmpty()).ifBlank { "A Christmas picture" }
     val captionSentence = if (caption.last() in ".!?") caption else "$caption."
     Box(modifier = Modifier.fillMaxWidth()) {
         Box(

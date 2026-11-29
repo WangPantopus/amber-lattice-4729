@@ -427,14 +427,17 @@ private fun ColumnScope.TheWayTheyDid(
             fill = false,
             modifier = Modifier.testTag("mailSentPieceSeeIt"),
         )
-        CardButton(
-            "Share",
-            onClick = { sharing = true },
-            kind = CardButtonKind.Words,
-            fill = false,
-            icon = PantopusIcon.Share,
-            modifier = Modifier.testTag("mailSentPieceShare"),
-        )
+        // No Share for a photo card (cards-next 4.2): its front is the sender's own photo, as the web.
+        if (face.front == null) {
+            CardButton(
+                "Share",
+                onClick = { sharing = true },
+                kind = CardButtonKind.Words,
+                fill = false,
+                icon = PantopusIcon.Share,
+                modifier = Modifier.testTag("mailSentPieceShare"),
+            )
+        }
     }
     if (playing) {
         CardTableDialog(card = onTable, firstOpen = true, onClose = { playing = false }, mine = true)
@@ -460,7 +463,8 @@ private fun ColumnScope.BothSides(
     // A long note goes over two leaves, as the reader sees it (plan Part 9).
     val leaves = rememberCardLeaves()
     val shape = RoundedCornerShape(3.dp)
-    val caption = card.caption?.takeIf { it.isNotBlank() } ?: "A Christmas picture"
+    // A photo card is read by its own caption (cards-next 4.2).
+    val caption = (card.front?.let { it.caption.orEmpty() } ?: card.caption.orEmpty()).ifBlank { "A Christmas picture" }
     HolidayCardFlip(
         showBack = showBack,
         leaves = leaves,
