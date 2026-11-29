@@ -72,6 +72,11 @@
   background: var(--rp-paper);
   color: var(--rp-ink);
 }
+/* While a post's or a Moment's window is open over the map, the note steps aside rather than lying half under it (the last
+   look: at 1,024 a window covered its left 74 px); it is back when the window closes. */
+.rp-board[data-postwin] .rp-map .rp-map-note {
+  visibility: hidden;
+}
 /* A pin's picture is never dragged by the browser (it ate drags that began on a pin). */
 .rp-board .leaflet-marker-icon img {
   -webkit-user-drag: none;
