@@ -170,6 +170,8 @@ struct ReinventedPostWindowHost: View {
     /// The map behind: it reads again when the window closes (what was watched is seen now), and flies to a Moment's
     /// pin when its place is tapped in the window.
     let map: ReinventedMapModel
+    /// The list: a post's Repost and "Pass it on" under it in the window (`ReinventedPostWindowActions`).
+    let pulse: ReinventedPulseModel
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @GestureState private var dragging: CGSize = .zero
@@ -260,20 +262,24 @@ struct ReinventedPostWindowHost: View {
                         layersOf: detail.windowAuthorId.map { (post: post, author: $0) },
                         frame: frame
                     ) {
-                        PulsePostDetailView(
-                            postId: post,
-                            currentUserId: Self.viewerId,
-                            viewModel: detail,
-                            onBack: { model.close() },
-                            onOpenProfile: { id in leave { profile(id) } },
-                            onEdit: { id in leave { edit(id) } },
-                            onOpenBusiness: { key in leave { DeepLinkRouter.shared.handle(path: "/business/\(key)") } },
-                            onOpenPost: { id in _ = model.open(post: id) }
-                        )
-                        // Another post opened in the window is a screen of its own, read from its start.
-                        .id(post)
-                        // A ringed face in it plays its Moments here, not over the whole screen.
-                        .reinventedPostWindowRings(model)
+                        VStack(spacing: Spacing.s0) {
+                            PulsePostDetailView(
+                                postId: post,
+                                currentUserId: Self.viewerId,
+                                viewModel: detail,
+                                onBack: { model.close() },
+                                onOpenProfile: { id in leave { profile(id) } },
+                                onEdit: { id in leave { edit(id) } },
+                                onOpenBusiness: { key in leave { DeepLinkRouter.shared.handle(path: "/business/\(key)") } },
+                                onOpenPost: { id in _ = model.open(post: id) }
+                            )
+                            // Another post opened in the window is a screen of its own, read from its start.
+                            .id(post)
+                            // A ringed face in it plays its Moments here, not over the whole screen.
+                            .reinventedPostWindowRings(model)
+                            let travel = pulse.travel(of: post)
+                            ReinventedPostWindowActions(postId: post, cards: pulse.cards, travel: travel, viewer: pulse.viewer)
+                        }
                     }
                 } else if let board = model.board {
                     MomentPinboardView(id: board) { opened in leave { PinboardPrompt.shared.addPiece(to: opened) } }

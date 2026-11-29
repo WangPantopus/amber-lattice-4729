@@ -273,6 +273,7 @@ fun MomentsComposeScreen(
                         onPhotostrip = viewModel::photostrip,
                         onLiftCutout = viewModel::liftCutout,
                         onPlaceCutout = viewModel::placeCutout,
+                        onMoveCutout = viewModel::moveStudioCutout,
                         onTrayOpen = viewModel::readLookPicture,
                         lookPicture = viewModel.marksPicture,
                         onMention = viewModel::addMention,
