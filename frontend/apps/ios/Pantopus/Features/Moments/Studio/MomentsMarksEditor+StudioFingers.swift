@@ -20,7 +20,9 @@ extension MomentsMarksTextLayer {
 
     /// The pinch and the twist together, calling the editor's own `pinch`, `twist` and their ends as today's do.
     var studioTwoFingers: some Gesture {
-        MagnifyGesture().simultaneously(with: RotateGesture())
+        // The twist starts at once (no 1-degree threshold): a pinch whose turn never passed the threshold left the twist
+        // unanswered for that label from then on.
+        MagnifyGesture().simultaneously(with: RotateGesture(minimumAngleDelta: .zero))
             .onChanged { value in
                 if let pinch = value.first { marking.pinch(pinch.magnification) }
                 if let turn = value.second { marking.twist(turn.rotation.degrees) }
