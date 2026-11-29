@@ -365,7 +365,10 @@ public struct RootTabView: View {
                 // Pulse); a reader on it lands on Pulse.
                 if !isOn, model.selected == .moments { model.selected = RootTab.pulseHome }
             }
-            .modifier(MomentsDotUpdates(account: signedInUserID, isOn: momentsFlags.moments, onTab: model.selected == .moments))
+            .modifier(MomentsDotUpdates(account: signedInUserID, isOn: momentsOnBar, onTab: model.selected == .moments))
+            // "Mail it" from a Moment's options, whichever tab its viewer was opened on (I-M7): hung on the new Pulse
+            // alone, the form never opened from a profile's ring on another tab.
+            .modifier(MomentMailItHost())
             // A new account's first look: the Christmas card it joined for, once.
             .modifier(WaitingCardLanding(account: signedInUserID, tabs: model) {
                 linkIsOpening || PlanFirstOpen.shared.planId != nil

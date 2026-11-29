@@ -132,7 +132,6 @@ struct ReinventedPulseView: View {
         .modifier(MomentRetakeListSheet())
         .modifier(MomentConvergenceListSheet())
         .modifier(MomentPinboardListSheet())
-        .modifier(MomentMailItHost())
     }
 
     /// One camera (PHASE-1 §2.11): + opens the Studio. Its "+ Ask / Kind" comes with that piece.
@@ -387,7 +386,7 @@ extension ReinventedPulseView {
         }
         // The map is drawn under the status bar and the tab bar too: what shows is between the top line and the sheet.
         let inset = geo.safeAreaInsets
-        let whole = geo.size.height + inset.top + inset.bottom
+        let whole = max(geo.size.height + inset.top + inset.bottom, 1)
         let top = (inset.top + topHeight) / whole
         let bottom = (inset.top + ReinventedPulseSheet<EmptyView, EmptyView, EmptyView>.top(
             of: height, in: geo.size.height, fullTop: topHeight
