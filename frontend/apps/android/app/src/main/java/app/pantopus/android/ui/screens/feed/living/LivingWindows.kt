@@ -179,8 +179,10 @@ class LivingWindowChoiceViewModel
             }
         }
 
-        /** Shows the window named [label], or stops showing it with null; [then] runs when it went through. */
-        /** Shows ([label]) or takes away (null) the window; [onRefused] runs when the server says the person has no home. */
+        /**
+         * Shows the window named [label], or stops showing it with null; [then] runs when it went through, [onRefused] when
+         * the server says the person lives at no home.
+         */
         fun send(
             circleId: String,
             label: String?,
