@@ -204,6 +204,8 @@ data class MomentDto(
     val motion: MomentMotionDto? = null,
     /** "Pulse, reinvented" (CONTRACT 7j): the span a video repeats, muted, for a reader whose switch is on; else null. */
     val loop: MomentLoopDto? = null,
+    /** The author kept this Moment as a post. Older and switch-off answers omit this field. */
+    val kept: Boolean = false,
 )
 
 /**
