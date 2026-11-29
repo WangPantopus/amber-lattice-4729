@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -102,6 +103,8 @@ internal fun StudioTrimRow(
                 Modifier
                     .fillMaxWidth()
                     .height(44.dp)
+                    // Both handles begin inside the system Back gesture area.
+                    .systemGestureExclusion()
                     .testTag("moments.studio.trim")
                     .semantics {
                         contentDescription = words
