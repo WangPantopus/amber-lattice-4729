@@ -73,6 +73,8 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
     /// Put away at the right edge (else the left).
     @State private var awayRight = false
     private let place = ReinventedPulseWindowPlace.shared
+    /// Made with the panel, so it hears the keyboard's first show.
+    private let keyboard = ReinventedPulseKeyboard.shared
 
     private var area: ReinventedPulseWindowArea {
         ReinventedPulseWindowArea(size: size, top: top, hinge: fold)
@@ -160,14 +162,19 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
     private func report(in area: ReinventedPulseWindowArea) {
         let origin = restOrigin(in: area)
         let height = restHeight(in: area)
-        place.rested(folded
+        let frame = folded
             ? CGRect(
                 x: awayRight ? area.size.width - ReinventedPulseColumns.peek : 0,
                 y: tabTop(in: area),
                 width: ReinventedPulseColumns.peek,
                 height: ReinventedPulseWindowArea.tab
             )
-            : CGRect(origin: origin, size: CGSize(width: area.width, height: height)))
+            : CGRect(origin: origin, size: CGSize(width: area.width, height: height))
+        // A turn later, as the keyboard's shorter room can be laid out before it is announced: while it is up the window
+        // rests where it was, so the list beside it keeps its place; when it goes, the room and the frame are as before.
+        Task { @MainActor [place, keyboard] in
+            if !keyboard.up { place.rested(frame) }
+        }
     }
 
     /// Let go at `origin`, wanting `wanted` high: settled, kept for this way up, and moved there on the system's spring.

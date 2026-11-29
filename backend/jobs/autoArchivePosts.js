@@ -5,7 +5,7 @@
  *   - A post with its own end time (`expires_at`; Pulse posts from S8, a Heads-up's is the
  *     time it names): at that time, whatever its audience.
  *   - Older posts (no `expires_at`), as before:
- *       - Stories:         24 hours (never a Moment: those end by their own reads, see step 2)
+ *       - Stories:         24 hours
  *       - Events:          24 hours after the event ends (its end time, else its start time)
  *       - Deals/Promos:    3 days OR once the stated expiry day has ended in US Pacific
  *                          (deal_expires_at + 32h; see step 4), whichever first
@@ -124,14 +124,14 @@ async function autoArchivePosts() {
     .not('expires_at', 'is', null)
     .lt('expires_at', nowIso));
 
-  // 2) Stories (24h). Never a Moment (a row services/moments wrote, with `post_metadata.moment`): every read of a
-  //    Moment checks its end time itself (momentStore.hasEnded) and momentsCleanup deletes its files, while the ones
-  //    that stay after their time (My Atlas, "Keep this?", sealed, retakes, pinboards, the sky strip) are read by
-  //    `archived_at IS NULL`. Archiving them here took each of those away within the hour.
+  // 2) Stories (24h)
   totalArchived += await endMatching('stories', (query) => query
     .eq('is_story', true)
-    .is('post_metadata->moment', null)
-    .lt('story_expires_at', nowIso));
+    .lt('story_expires_at', nowIso)
+    // Pulse, reinvented: never a Moment this build keeps after its end (`moment.kept`: My Atlas's private copy of one
+    // posted with the switch on; `kept_post_at`: kept as a post that stays). Every read of a Moment checks its end itself.
+    .or('post_metadata->moment->>kept.is.null,post_metadata->moment->>kept.neq.true')
+    .is('post_metadata->moment->>kept_post_at', null));
 
   // 3) Events 24h after they end (their end time, else their start time)
   const eventCutoff = new Date(now - DAY_MS).toISOString();

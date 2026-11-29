@@ -31,6 +31,8 @@ export type TableState = {
   enlarged?: boolean;
   /** A long note's first leaf lies on the back (mail-cards-experience Part 9): note side up, the button reads "Read on". */
   leafUp?: boolean;
+  /** The card's own photo and greeting lie under it (a narrow table), not beside it. */
+  mediaBelow?: boolean;
 };
 
 export type TableCallbacks = {
@@ -195,6 +197,8 @@ export class CardTableEngine {
   private readonly reply: boolean;
   /** How much of the card's photo and greeting shows, 0 to 1, as last written to the stage (`--media-seen`). */
   private mediaSeen = -1;
+  /** They lie under the card, as the last layout placed them (TableState.mediaBelow). */
+  private mediaBelow = false;
 
   constructor(root: HTMLElement, options: { sealed: boolean; crackedSrc: string; wholeSrc: string; callbacks: TableCallbacks; sending?: boolean; mood?: CardMood; media?: boolean; reply?: boolean }) {
     this.root = root;
@@ -260,6 +264,7 @@ export class CardTableEngine {
       send: this.send,
       enlarged: this.v.zs.t > 1.02,
       leafUp: this.leaves && !this.leafLifted,
+      mediaBelow: this.mediaBelow,
     };
   }
 
@@ -710,6 +715,11 @@ export class CardTableEngine {
     };
     stage.style.setProperty('--ew', `${ew}px`);
     // Where the card lies once it's out, for what lies beside or under it (CardTable's media layer).
+    // The page follows where they lie: under the card, a reply on it would lie over them (CardTable puts them away).
+    if (this.media && (media === 'below') !== this.mediaBelow) {
+      this.mediaBelow = media === 'below';
+      this.mark();
+    }
     if (this.media) {
       stage.dataset.media = media;
       stage.style.setProperty('--card-x', `${(w - cw) / 2}px`);

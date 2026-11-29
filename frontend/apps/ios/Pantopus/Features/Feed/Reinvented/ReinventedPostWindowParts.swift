@@ -55,3 +55,66 @@ struct ReinventedPostWindowChrome<Handle: View>: ViewModifier {
             .accessibilityIdentifier("reinventedPulse.window")
     }
 }
+
+/// The map behind the window, dimmed 10% (it takes no touches: the map keeps every pan, pinch and turn).
+struct ReinventedPostWindowDim: View {
+    let model: ReinventedPostWindowModel
+
+    var body: some View {
+        if model.isOpen {
+            Color.black.opacity(0.1)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .transition(.opacity)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+extension View {
+    /// On the map: a tap outside the window closes it. Attached only while the window is open, so with no window the
+    /// map's touches are exactly as before.
+    @MainActor
+    func reinventedPostWindowTaps(_ model: ReinventedPostWindowModel) -> some View {
+        gesture(TapGesture().onEnded { model.tappedMap() }, including: model.isOpen ? .all : .subviews)
+    }
+}
+
+extension CGSize {
+    static func + (lhs: CGSize, rhs: CGSize) -> CGSize {
+        CGSize(width: lhs.width + rhs.width, height: lhs.height + rhs.height)
+    }
+}
+
+extension CGPoint {
+    static func - (lhs: CGPoint, rhs: CGPoint) -> CGSize {
+        CGSize(width: lhs.x - rhs.x, height: lhs.y - rhs.y)
+    }
+}
+
+/// The window's keys (an iPad with a keyboard).
+extension ReinventedPostWindowHost {
+    /// Escape closes a post's window.
+    var closeKey: some View {
+        Button("Close") { model.close() }
+            .keyboardShortcut(.escape, modifiers: [])
+            .opacity(0)
+            .frame(width: 1, height: 1)
+            .accessibilityHidden(true)
+    }
+
+    /// Escape closes; ← and → go to the Moment before and after (an iPad with a keyboard).
+    func keys(_ session: MomentsWatchSession) -> some View {
+        ZStack {
+            Button("Close") { model.close() }
+                .keyboardShortcut(.escape, modifiers: [])
+            Button("Previous") { session.model.previous() }
+                .keyboardShortcut(.leftArrow, modifiers: [])
+            Button("Next") { session.model.next() }
+                .keyboardShortcut(.rightArrow, modifiers: [])
+        }
+        .opacity(0)
+        .frame(width: 1, height: 1)
+        .accessibilityHidden(true)
+    }
+}

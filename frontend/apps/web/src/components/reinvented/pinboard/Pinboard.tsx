@@ -4,7 +4,7 @@
 // tree on your walk". A pinboard is its first photo Moment and the pieces people add while it's open (7 days, one piece
 // a person); it stays. Each piece's own audience decides who sees it.
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { get } from '@pantopus/api/client';
@@ -38,6 +38,9 @@ interface Board {
   can_add: boolean;
 }
 
+/** What opened the board outside the floating window, kept across a piece opened from it (see PinboardView). */
+let boardOpener: { el: HTMLElement; row: string | null } | null = null;
+
 /**
  * Over Pulse: the prompt, its pieces newest first, and "Add your piece" while it's open. A tap on a piece opens it in the
  * viewer, with the board's other pieces next to it; closing the viewer comes back to the board (LEAD-8, 10:37).
@@ -66,6 +69,31 @@ export default function PinboardView({
     if (board.error && isSwitchedOff(board.error)) void reread();
   }, [board.error, reread]);
   const box = useRef<HTMLDivElement>(null);
+  // Outside the floating window (a phone's width, 768): closed, the focus goes back to the row it was opened from, also after
+  // one of its pieces was opened and the board came back (the last walk: at 375 it landed on the page).
+  useState(() => {
+    if (framed || typeof document === 'undefined') return null;
+    const a = document.activeElement;
+    if (a instanceof HTMLElement && a !== document.body && !a.closest('[role="dialog"], dialog, .pb-box')) {
+      boardOpener = { el: a, row: a.closest('[data-row]')?.getAttribute('data-row') ?? null };
+    }
+    return null;
+  });
+  useEffect(() => {
+    if (framed) return undefined;
+    const el = box.current;
+    return () => {
+      window.setTimeout(() => {
+        // Still open (React runs effects twice in development), or a piece or the board itself is over the page: not yet.
+        if (el?.isConnected || document.querySelector('.pb-box, [role="dialog"][aria-modal="true"], dialog[open]')) return;
+        const o = boardOpener;
+        const at =
+          (o?.el.isConnected ? o.el : null) ??
+          (o?.row ? document.querySelector<HTMLElement>(`[data-row="${CSS.escape(o.row)}"]`)?.querySelector<HTMLElement>('button, a[href], [tabindex]:not([tabindex="-1"])') : null);
+        at?.focus({ preventScroll: true });
+      }, 0);
+    };
+  }, [framed]);
   useEffect(() => {
     if (framed) return undefined;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();

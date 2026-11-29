@@ -360,11 +360,18 @@ internal object StampBookWords {
     /** The Stamps screen's book: "Christmas stamps" / "Cards until Dec 31", or while thank-you cards can be sent theirs. */
     fun series(thanks: ThankYouRules?): String = if (thanks == null) "Christmas stamps" else "Stamps"
 
-    fun validity(thanks: ThankYouRules?): String =
-        when {
-            thanks == null -> "Cards until Dec 31"
-            else -> thanks.closesOn?.let { day -> shortDay(day)?.let { "Cards until $it" } } ?: "Cards any time of year"
-        }
+    /**
+     * As the iPhone's: once only thank-you cards are open, their last day, or no line without one (the year-round
+     * collection); while both are open, the thank-you cards' last day, or Christmas cards' ([christmasCloses]).
+     */
+    fun validity(
+        thanks: ThankYouRules?,
+        christmasCloses: String? = null,
+    ): String? {
+        if (thanks == null) return "Cards until Dec 31"
+        val day = if (thanks.only) thanks.closesOn else thanks.closesOn ?: christmasCloses
+        return day?.let(::shortDay)?.let { "Cards until $it" } ?: "Cards until Dec 31".takeIf { !thanks.only }
+    }
 
     /** "January 15" from "2027-01-15"; null when it can't be read. */
     private fun longDay(day: String): String? =

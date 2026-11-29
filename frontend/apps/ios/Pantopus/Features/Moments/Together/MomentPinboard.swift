@@ -139,6 +139,9 @@ final class PinboardPrompt {
     /// How the board looked before its piece played: it opens again in it, not in the viewer's dark that may linger on
     /// the screen as the viewer leaves. Nil the rest of the time.
     private(set) var returnScheme: ColorScheme?
+    /// The new Pulse's window over the map, while it is on a screen wide enough for one (PHASE-6 §8 O): a board opens
+    /// in it, and its pieces play in it.
+    @ObservationIgnored weak var window: ReinventedPostWindowModel?
 
     func isPiece(_ model: MomentsViewerModel) -> Bool {
         piece == ObjectIdentifier(model)
@@ -147,6 +150,10 @@ final class PinboardPrompt {
     /// A tap on a piece of the board `startId`, read and ready to play; `scheme` is how the board looks now.
     func play(_ session: MomentsWatchSession, from startId: String, scheme: ColorScheme) {
         piece = ObjectIdentifier(session.model)
+        if let window, window.board != nil {
+            window.play(session)
+            return
+        }
         if inViewer != nil {
             overBoard = session
             return
@@ -195,6 +202,7 @@ final class PinboardPrompt {
     /// A Moment of a pinboard opens the board (switch on); anything else opens as before.
     func opens(_ moment: MomentDTO) -> Bool {
         guard PulseReinventedFlags.shared.isOn, let board = moment.together.pinboard else { return false }
+        if window?.open(board: board.startId) == true { return true }
         fromList = Open(id: board.startId)
         return true
     }

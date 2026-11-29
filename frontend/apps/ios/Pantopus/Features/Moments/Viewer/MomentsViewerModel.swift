@@ -37,6 +37,9 @@ final class MomentsViewerModel {
     private(set) var isSaving = false
     /// The viewer is done: the view dismisses.
     private(set) var isClosed = false
+    /// "Pulse, reinvented": in the window over the map the run never closes by itself; past its last Moment it rests
+    /// there, the bar full, until the reader closes it. Today's screens never set it.
+    var restsAtEnd = false
     var muted = false {
         didSet { video.isMuted = muted }
     }
@@ -84,7 +87,7 @@ final class MomentsViewerModel {
         self.onWatched = onWatched
         momentIndex = startIndex(in: ringIndex)
         video.onProgress = { [weak self] fraction in self?.progress = fraction }
-        video.onEnd = { [weak self] in self?.next() }
+        video.onEnd = { [weak self] in self?.advance() }
     }
 
     // MARK: - Playing
@@ -121,6 +124,16 @@ final class MomentsViewerModel {
         }
     }
 
+    /// The timer, a video's end, a Moment that could not play: the next one. In the new Pulse's window (`restsAtEnd`) the
+    /// run stays with the person opened: past their last Moment it rests there, and only the reader moves on.
+    private func advance() {
+        if restsAtEnd, let ring, nextIndex(in: ring, after: momentIndex) == nil {
+            clock?.cancel()
+            return
+        }
+        next()
+    }
+
     /// Tap left: the one before, else the start of this one.
     func previous() {
         if momentIndex > 0 {
@@ -134,7 +147,10 @@ final class MomentsViewerModel {
 
     /// Swipe left: the next ring nearby.
     func nextRing() {
-        guard ringIndex + 1 < rings.count else { return close() }
+        guard ringIndex + 1 < rings.count else {
+            if restsAtEnd { clock?.cancel() } else { close() }
+            return
+        }
         playRing(at: ringIndex + 1)
     }
 
@@ -281,7 +297,7 @@ final class MomentsViewerModel {
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(1.2))
             guard let self, started, brief?.id == id else { return }
-            next()
+            advance()
         }
     }
 
@@ -301,7 +317,7 @@ final class MomentsViewerModel {
                 guard let self, !Task.isCancelled else { return }
                 progress = min(1, progress + 0.05 / seconds)
                 if progress >= 1 {
-                    next()
+                    advance()
                     return
                 }
             }

@@ -310,3 +310,23 @@ extension View {
         }
     }
 }
+
+/// Whether the on-screen keyboard is up (a reply typed in a post's window, the lens): the list window's room is shorter
+/// meanwhile, and that is not a new place for it, so the list beside it keeps its rows and where it was scrolled to.
+@MainActor
+final class ReinventedPulseKeyboard {
+    static let shared = ReinventedPulseKeyboard()
+
+    private(set) var up = false
+
+    private init() {
+        // Heard as the keyboard is announced (no queue), before SwiftUI lays the shorter room out.
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.up = true }
+        }
+        center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.up = false }
+        }
+    }
+}

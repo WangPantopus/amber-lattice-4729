@@ -26,17 +26,26 @@ final class ReinventedPostWindowModel {
     fileprivate(set) var wide = false
     private(set) var watching: MomentsWatchSession?
     private(set) var post: String?
+    /// The post showing, read here too, so the window knows its pictures before it draws them beside the post.
+    private(set) var postModel: PulsePostDetailViewModel?
     private(set) var kept: MomentDTO?
+    /// A pinboard (its first Moment's id): its pieces play in the window and close back to it.
+    private(set) var board: String?
+    /// What a Moment playing in the window was opened from inside it (a face in a post, a board's piece): its close
+    /// shows that again.
+    private var back: (post: PulsePostDetailViewModel?, board: String?)?
     /// Where the person moved the window from where it opens; back home when it closes.
     fileprivate(set) var moved: CGSize = .zero
     /// When something on the map was last tapped open (a pin, a row): a tap on the map that arrives with it is that
     /// tap, not a tap outside the window.
     private var openedAt = Date.distantPast
 
-    /// Plays `session` in the window when the screen is wide; false on the phone's shape (the full-screen viewer).
+    /// Plays `session` in the window when the screen is wide; false on the phone's shape (the full-screen viewer). In the
+    /// window the run never closes by itself: at its end it rests on the last Moment (section 8 O, LEAD-11 22:09).
     func open(_ session: MomentsWatchSession) -> Bool {
         guard wide else { return false }
         clear()
+        session.model.restsAtEnd = true
         watching = session
         return true
     }
@@ -46,6 +55,7 @@ final class ReinventedPostWindowModel {
         guard wide else { return false }
         clear()
         post = id
+        postModel = PulsePostDetailViewModel(postId: id, currentUserId: ReinventedPostWindowHost.viewerId)
         return true
     }
 
@@ -57,15 +67,42 @@ final class ReinventedPostWindowModel {
         return true
     }
 
+    /// A pinboard in the window when the screen is wide (`PinboardPrompt.opens`); false on the phone's shape (its sheet).
+    func open(board startId: String) -> Bool {
+        guard wide else { return false }
+        clear()
+        board = startId
+        return true
+    }
+
+    /// A Moment opened from inside the window (a ringed face in its post, a piece of its board) plays in it; closing it
+    /// shows the post or the board again.
+    func play(_ session: MomentsWatchSession) {
+        let from = (post: postModel, board: board)
+        guard open(session) else { return }
+        if from.post != nil || from.board != nil { back = from }
+    }
+
+    /// The viewer closed itself (its ✕, a swipe down, past the last person): back to what it was opened from, if any.
+    func closeMoment() {
+        guard let back else { return close() }
+        clear()
+        post = back.post?.postId
+        postModel = back.post
+        board = back.board
+        Task { await MomentsTabDot.shared.reread() }
+    }
+
     /// Something shows in the window.
     var isOpen: Bool {
-        watching != nil || post != nil || kept != nil
+        watching != nil || post != nil || kept != nil || board != nil
     }
 
     /// What shows, as one key: the window animates in and out on it, and the map reads again when it goes.
     var showing: String? {
         if let watching { return "moment-\(watching.id)" }
         if let post { return "post-\(post)" }
+        if let board { return "board-\(board)" }
         return kept.map { "kept-\($0.id)" }
     }
 
@@ -75,7 +112,10 @@ final class ReinventedPostWindowModel {
         watching?.model.stop()
         watching = nil
         post = nil
+        postModel = nil
         kept = nil
+        board = nil
+        back = nil
     }
 
     /// A pin was tapped (it may only light the pin): the same touch reaching the map does not close the window.
@@ -110,31 +150,9 @@ final class ReinventedPostWindowModel {
         let watching = watching
         self.watching = nil
         close()
+        // The phone's full-screen viewer keeps today's end: past the last Moment it closes.
+        watching?.model.restsAtEnd = false
         if let watching { ReinventedViewerPresenter.shared.watching = watching }
-    }
-}
-
-/// The map behind the window, dimmed 10% (it takes no touches: the map keeps every pan, pinch and turn).
-struct ReinventedPostWindowDim: View {
-    let model: ReinventedPostWindowModel
-
-    var body: some View {
-        if model.isOpen {
-            Color.black.opacity(0.1)
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
-                .transition(.opacity)
-                .accessibilityHidden(true)
-        }
-    }
-}
-
-extension View {
-    /// On the map: a tap outside the window closes it. Attached only while the window is open, so with no window the
-    /// map's touches are exactly as before.
-    @MainActor
-    func reinventedPostWindowTaps(_ model: ReinventedPostWindowModel) -> some View {
-        gesture(TapGesture().onEnded { model.tappedMap() }, including: model.isOpen ? .all : .subviews)
     }
 }
 
@@ -175,6 +193,8 @@ struct ReinventedPostWindowHost: View {
     static let column: CGFloat = 360
     /// A post with words only, a plan, a Heads-up, a kept card: a window this wide (PHASE-6 §8 O).
     static let postWidth: CGFloat = 520
+    /// The narrowest phone today's viewer is drawn for: its card in the window is at least this wide.
+    static let phone: CGFloat = 375
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -196,6 +216,9 @@ struct ReinventedPostWindowHost: View {
         .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.86), value: model.showing)
         .readsMomentsDuoScreen($duo)
         .onChange(of: wide, initial: true) { _, wide in model.became(wide: wide) }
+        // A pinboard opened from the list, and its pieces, show in this window while it is on screen.
+        .onAppear { PinboardPrompt.shared.window = model }
+        .onDisappear { if PinboardPrompt.shared.window === model { PinboardPrompt.shared.window = nil } }
         .onChange(of: model.showing) { old, new in
             if old != nil, new == nil { map.reread() }
         }
@@ -230,18 +253,27 @@ struct ReinventedPostWindowHost: View {
         VStack(spacing: Spacing.s0) {
             topBar(width: frame.width)
             Group {
-                if let post = model.post {
-                    PulsePostDetailView(
-                        postId: post,
-                        currentUserId: Self.viewerId,
-                        onBack: { model.close() },
-                        onOpenProfile: { id in leave { profile(id) } },
-                        onEdit: { id in leave { edit(id) } },
-                        onOpenBusiness: { key in leave { DeepLinkRouter.shared.handle(path: "/business/\(key)") } },
-                        onOpenPost: { id in _ = model.open(post: id) }
-                    )
-                    // Another post opened in the window is a screen of its own, read from its start.
-                    .id(post)
+                if let post = model.post, let detail = model.postModel {
+                    // With pictures or a video: they show at 9:16 and the post beside or under them (LEAD-11's GO).
+                    postWindow(media: detail.windowMedia, frame: frame) {
+                        PulsePostDetailView(
+                            postId: post,
+                            currentUserId: Self.viewerId,
+                            viewModel: detail,
+                            onBack: { model.close() },
+                            onOpenProfile: { id in leave { profile(id) } },
+                            onEdit: { id in leave { edit(id) } },
+                            onOpenBusiness: { key in leave { DeepLinkRouter.shared.handle(path: "/business/\(key)") } },
+                            onOpenPost: { id in _ = model.open(post: id) }
+                        )
+                        // Another post opened in the window is a screen of its own, read from its start.
+                        .id(post)
+                        // A ringed face in it plays its Moments here, not over the whole screen.
+                        .reinventedPostWindowRings(model)
+                    }
+                } else if let board = model.board {
+                    MomentPinboardView(id: board) { opened in leave { PinboardPrompt.shared.addPiece(to: opened) } }
+                        .id(board)
                 } else if let kept = model.kept {
                     ReinventedKeptItem(moment: kept) { model.close() }
                         .id(kept.id)
@@ -284,7 +316,7 @@ struct ReinventedPostWindowHost: View {
     }
 
     /// The signed-in person, for today's post screen (its own actions read it).
-    private static var viewerId: String? {
+    static var viewerId: String? {
         if case let .signedIn(user) = AuthManager.shared.state { return user.id }
         return nil
     }
@@ -302,7 +334,7 @@ struct ReinventedPostWindowHost: View {
     }
 
     private func viewer(_ session: MomentsWatchSession, card: CGSize) -> some View {
-        ReinventedPostWindowViewer(session: session, scheme: colorScheme, onShowPlace: showPlace) { model.close() }
+        ReinventedPostWindowViewer(session: session, scheme: colorScheme, onShowPlace: showPlace) { model.closeMoment() }
             .equatable()
             .frame(width: card.width, height: card.height)
     }
@@ -337,30 +369,6 @@ struct ReinventedPostWindowHost: View {
             .accessibilityIdentifier("reinventedPulse.window.bar")
     }
 
-    /// Escape closes a post's window.
-    private var closeKey: some View {
-        Button("Close") { model.close() }
-            .keyboardShortcut(.escape, modifiers: [])
-            .opacity(0)
-            .frame(width: 1, height: 1)
-            .accessibilityHidden(true)
-    }
-
-    /// Escape closes; ← and → go to the Moment before and after (an iPad with a keyboard).
-    private func keys(_ session: MomentsWatchSession) -> some View {
-        ZStack {
-            Button("Close") { model.close() }
-                .keyboardShortcut(.escape, modifiers: [])
-            Button("Previous") { session.model.previous() }
-                .keyboardShortcut(.leftArrow, modifiers: [])
-            Button("Next") { session.model.next() }
-                .keyboardShortcut(.rightArrow, modifiers: [])
-        }
-        .opacity(0)
-        .frame(width: 1, height: 1)
-        .accessibilityHidden(true)
-    }
-
     private func dropped(_ value: DragGesture.Value) {
         let down = value.predictedEndTranslation.height - value.translation.height
         let sideways = abs(value.predictedEndTranslation.width - value.translation.width)
@@ -380,7 +388,7 @@ struct ReinventedPostWindowHost: View {
     // MARK: - Where it goes
 
     /// How the window is laid out: its size, the viewer's card in it, and the column beside the card or under it.
-    private struct Layout {
+    struct Layout {
         var size: CGSize
         var card: CGSize
         var beside: Bool
@@ -388,23 +396,28 @@ struct ReinventedPostWindowHost: View {
         var column: CGFloat
     }
 
-    /// The viewer's card at 9:16 above its reply band, as tall as the screen allows; the column of 360 pt beside it
-    /// where the room is wider than tall and has the width, else under it (an iPad upright, one screen of the Duo).
-    private var layout: Layout {
+    /// The viewer's card at 9:16 above its reply band, as tall as the screen allows, and a phone wide at least (a short
+    /// room: an iPad mini on its side); the column of 360 pt beside it where the room is wider than tall and has the
+    /// width, else under it (an iPad upright, one screen of the Duo).
+    var layout: Layout {
         let room = halves.window
         let height = max(min(room.height - 2 * Self.margin, Self.tallest), 320)
         let card = height - Self.bar
-        let width = max((card - Self.replyBand) * 9 / 16, 200)
+        let width = max((card - Self.replyBand) * 9 / 16, Self.phone)
         if room.width >= room.height, width + Self.column + 2 * Self.gap <= room.width - Self.rail {
             let size = CGSize(width: width + Self.column, height: height)
             return Layout(size: size, card: CGSize(width: width, height: card), beside: true, column: 0)
         }
-        let column = max(height * 0.36, 260)
-        let under = card - column
+        // Today's header and its chips are drawn for a phone 375 pt wide: the window grows taller than 860 pt where the
+        // room has it, for a card that wide over a column of 260 pt (200 at least); the picture stays under 860 pt.
+        let phoneCard = Self.phone * 16 / 9 + Self.replyBand
+        let tall = max(min(room.height - 2 * Self.margin, Self.bar + phoneCard + 260), height)
+        let column = max(min(max(tall * 0.36, 260), tall - Self.bar - phoneCard), 200)
+        let under = tall - Self.bar - column
         let underWidth = max((under - Self.replyBand) * 9 / 16, 180)
         let windowWidth = min(max(underWidth, Self.column), room.width - 2 * Self.gap)
         return Layout(
-            size: CGSize(width: windowWidth, height: height),
+            size: CGSize(width: windowWidth, height: tall),
             card: CGSize(width: min(underWidth, windowWidth), height: under),
             beside: false,
             column: column
@@ -457,7 +470,7 @@ struct ReinventedPostWindowHost: View {
     /// under the tab bar or off an edge);
     /// on the open Duo a window dropped across the fold settles on the nearer screen.
     private func place(moved: CGSize) -> CGRect {
-        let window = model.watching == nil ? pageSize : layout.size
+        let window = model.watching == nil && model.postModel?.windowMedia == nil ? pageSize : layout.size
         let start = home(window).origin
         var x = start.x + moved.width
         var y = start.y + moved.height
@@ -472,17 +485,5 @@ struct ReinventedPostWindowHost: View {
             }
         }
         return frame
-    }
-}
-
-private extension CGSize {
-    static func + (lhs: CGSize, rhs: CGSize) -> CGSize {
-        CGSize(width: lhs.width + rhs.width, height: lhs.height + rhs.height)
-    }
-}
-
-private extension CGPoint {
-    static func - (lhs: CGPoint, rhs: CGPoint) -> CGSize {
-        CGSize(width: lhs.x - rhs.x, height: lhs.y - rhs.y)
     }
 }

@@ -37,6 +37,8 @@ import KeptCard from './KeptCard';
 import PostWindow from './PostWindow';
 import PostPane from './PostPane';
 import MomentColumn from './MomentColumn';
+import { openSideMenu } from './sideMenu';
+import PostPicture, { postHasPicture } from './PostPicture';
 import { mergePostPatch, useRepostToggle } from '@/components/feed/repost';
 import { endedPiece, knownEnded, nextShown, pieceNow, readPieces } from '../pinboard/pieceState';
 import { useLinkedMoment, useLinkedSky } from './momentLinks';
@@ -123,6 +125,19 @@ export default function ReinventedPulse() {
   // What Back to the new Pulse finds kept (saveBack): read once when it opens.
   const [back] = useState(readBack);
   const [reach, setReach] = useState<Reach>(back?.reach === 'close' ? 'close' : 'around');
+  // Leaving Explore for Around me or Close circle brings the map back to where it was before Explore (home if that is not
+  // known), so Around me lists where the person is, not where Explore flew (the last walk: it listed Kyoto). The view is kept
+  // as Explore is entered, before its map flies.
+  const beforeExplore = useRef<MapView | null>(null);
+  const leaveExplore = useRef<MapView | null>(null);
+  const changeReach = (r: Reach) => {
+    if (r === 'explore' && reach !== 'explore') beforeExplore.current = mapView.current?.() ?? null;
+    if (reach === 'explore' && r !== 'explore') {
+      const home0 = point ?? (home ? { latitude: home.lat, longitude: home.lng } : null);
+      leaveExplore.current = beforeExplore.current ?? (home0 ? { center: home0, zoom: 13, open: true } : null);
+    }
+    setReach(r);
+  };
   // One of the person's circles inside Close circle (CONTRACT 8d); null is all their connections.
   const [circle, setCircle] = useState<{ id: string; name: string } | null>(back?.reach === 'close' ? back.circle ?? null : null);
   // The sheet's rest (phone width) and the panel's fold (wide); the sheet opens at half, as the list opened at its middle.
@@ -911,6 +926,10 @@ export default function ReinventedPulse() {
       setSelectedRow(rowKey(row));
       if (!wide && rest === 'peek') setRest('half');
       if (wide && folded) setFolded(false);
+      // The pin stays where the second click can reach it: once the sheet or the panel has settled, the map glides it to the
+      // open part's middle if it lies under the top line, the rail, the sheet or the list window, or within 44 px of an edge
+      // (the last walk: at 375 it ended under "Filters", at 768 with 11 px showing). In the clear, the map does not move.
+      setFly({ ...pin.point, serial: Date.now(), keepZoom: true, ifCovered: true });
       // Only the list scrolls to the row: scrollIntoView also scrolled the board itself (LEAD-7's look, 05:26).
       requestAnimationFrame(() => {
         const list = scroller.current,
@@ -918,7 +937,10 @@ export default function ReinventedPulse() {
         if (!list || !el) return;
         const r = el.getBoundingClientRect(),
           box = list.getBoundingClientRect();
-        if (r.top < box.top || r.bottom > box.bottom) list.scrollTo({ top: list.scrollTop + r.top - box.top - 8, behavior: 'smooth' });
+        const off = r.top < box.top || r.bottom > box.bottom;
+        if (off) list.scrollTo({ top: list.scrollTop + r.top - box.top - 8, behavior: 'smooth' });
+        // If the map glides the pin into the clear, the list is read for the new area: the row stays where it lands.
+        pendingRow.current = { key: rowKey(row), top: off ? 8 : r.top - box.top, until: Date.now() + 3000 };
       });
     },
     [pins, openPin, following, shown, selected, wide, rest, folded],
@@ -935,6 +957,10 @@ export default function ReinventedPulse() {
       if (it.type === 'post') {
         e.preventDefault();
         e.stopPropagation();
+        // The click lands on the card's body, which takes no focus: the row's own first control takes it, so the post's
+        // window gives the focus back to this row when it closes (the last walk: it went to the list's "No place").
+        const own = e.currentTarget.querySelector<HTMLElement>('button, a[href], [tabindex]:not([tabindex="-1"])');
+        if (own && !own.contains(document.activeElement)) own.focus({ preventScroll: true });
         openPost(it.post.id);
       }
       return;
@@ -1042,11 +1068,19 @@ export default function ReinventedPulse() {
   // Escape, or a press anywhere outside the top line, closes the lens's card (PHASE-6 G: Escape closes the topmost card).
   useEffect(() => {
     if (!lensOpen) return undefined;
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && setLensOpen(false);
+    // Opened, the focus goes into its field, so typed words land there (the last walk: they went nowhere); Escape gives it
+    // back to the lens button.
+    const field = window.setTimeout(() => board.current?.querySelector<HTMLElement>('.rp-lens-card input, .rp-lens-card textarea')?.focus({ preventScroll: true }), 0);
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setLensOpen(false);
+      window.setTimeout(() => board.current?.querySelector<HTMLElement>('.rp-lens[aria-label="Search the map"]')?.focus({ preventScroll: true }), 0);
+    };
     const away = (e: PointerEvent) => !(e.target as HTMLElement).closest?.('.rp-top') && setLensOpen(false);
     window.addEventListener('keydown', key);
     document.addEventListener('pointerdown', away, true);
     return () => {
+      window.clearTimeout(field);
       window.removeEventListener('keydown', key);
       document.removeEventListener('pointerdown', away, true);
     };
@@ -1067,7 +1101,15 @@ export default function ReinventedPulse() {
   // The view the person came Back to holds until they change the scope; then the map fits the list as always.
   const backBase = useRef(fitBase);
   useEffect(() => {
-    if (fitBase !== backBase.current) setRestoreView(null);
+    if (fitBase === backBase.current) return;
+    // Every change of scope is remembered (the last look: entering Explore left this at Around me, so coming back to Around
+    // me looked like no change and the view kept before Explore was never given back).
+    backBase.current = fitBase;
+    // Leaving Explore: the map goes back to where it was before it (changeReach); any other change of scope fits the list.
+    if (leaveExplore.current) {
+      setRestoreView(leaveExplore.current);
+      leaveExplore.current = null;
+    } else setRestoreView(null);
   }, [fitBase]);
   const firstShown = reach === 'explore' ? !!explore.data : !!list.data && !list.isPlaceholderData;
   const [fitFor, setFitFor] = useState<string | null>(null);
@@ -1119,7 +1161,7 @@ export default function ReinventedPulse() {
           className="rp-lens"
           aria-label="Menu"
           title="Menu"
-          onClick={() => window.dispatchEvent(new Event('pantopus:open-menu'))}
+          onClick={(e) => openSideMenu(e.currentTarget)}
         >
           <Menu size={18} aria-hidden />
         </button>
@@ -1148,12 +1190,12 @@ export default function ReinventedPulse() {
             miles={miles}
             place={first?.place?.label ?? null}
             onReach={(r) => {
-              setReach(r);
+              changeReach(r);
               if (r !== 'close') setCircle(null);
             }}
             circle={circle?.id ?? null}
             onCircle={(c) => {
-              setReach('close');
+              changeReach('close');
               setCircle(c);
             }}
             onMiles={setMiles}
@@ -1309,6 +1351,26 @@ export default function ReinventedPulse() {
     }, 100);
     return () => window.clearInterval(timer);
   }, [viewing?.id]); // eslint-disable-line react-hooks/exhaustive-deps -- once per Moment shown
+  // Whether a step the viewer asks for is its own (the timer, a video's end) rather than the reader's (a click, a key, a swipe).
+  const runsOnByItself = () => {
+    const ev = typeof window === 'undefined' ? undefined : window.event;
+    return !ev || ev.type === 'ended';
+  };
+  // Whose a Moment is, from what this page already holds: the viewer's own read, the list, the map's rings, Explore.
+  const authorOf = (id: string): string | null => {
+    const read = client.getQueryData<{ moment?: { author?: { id?: string } } }>(['moments', 'watch', account, id]);
+    if (read?.moment?.author?.id) return read.moment.author.id;
+    const it = shown.find((x) => x.type === 'moment' && x.id === id);
+    if (it?.type === 'moment') return it.moment.author?.id ?? null;
+    for (const p of pins) if (p.type === 'ring' && p.ring.moments.some((m) => m.id === id)) return p.ring.author?.id ?? null;
+    return exploreMoments.find((m) => m.id === id)?.author?.id ?? null;
+  };
+  /** Another person's Moment (unknown counts as the same: a deck's steps and runs this page cannot place move on as before). */
+  const otherPerson = (from: string, to: string) => {
+    const a = authorOf(from),
+      b = authorOf(to);
+    return !!a && !!b && a !== b;
+  };
   // A run whose Moments have all ended by the time they are read: the window closes and says so.
   const endedRun = () => {
     closeViewer();
@@ -1626,7 +1688,7 @@ export default function ReinventedPulse() {
                     type="button"
                     className="rp-end-more"
                     onClick={() => {
-                      setReach('explore');
+                      changeReach('explore');
                       setCircle(null);
                     }}
                   >
@@ -1757,7 +1819,11 @@ export default function ReinventedPulse() {
         <Composer
           account={account}
           onHandBack={handBack}
-          onClose={() => setCreating(false)}
+          onClose={() => {
+            setCreating(false);
+            // "Close without posting" gives the focus back to the "+" (the last walk: it went to the page).
+            setTimeout(() => board.current?.querySelector<HTMLElement>('.rp-create')?.focus({ preventScroll: true }), 0);
+          }}
           onDone={(msg) => {
             setCreating(false);
             setToast(msg);
@@ -1799,19 +1865,33 @@ export default function ReinventedPulse() {
           }}
         />
       )}
-      {postWin && floating && (
-        <PostWindow kind="post" label="Post" topInset={topInset} onClose={() => setPostWin(null)}>
-          <PostPane
-            key={postWin}
-            id={postWin}
-            listed={postOf(postWin) ?? null}
-            card={{ ...card, isLiking: busyIds.has(postWin), isReposting: repostingIds.has(postWin) }}
-            account={account}
-            onPlace={flyTo}
-            showToast={setToast}
-          />
-        </PostWindow>
-      )}
+      {postWin &&
+        floating &&
+        (() => {
+          const listed = postOf(postWin) ?? null;
+          const pane = (bare: boolean) => (
+            <PostPane
+              key={postWin}
+              id={postWin}
+              listed={listed}
+              card={{ ...card, isLiking: busyIds.has(postWin), isReposting: repostingIds.has(postWin) }}
+              account={account}
+              onPlace={flyTo}
+              showToast={setToast}
+              bare={bare}
+            />
+          );
+          // A picture or video post: its picture at 9:16 with today's card and thread in the column beside it (PHASE-6 8 O).
+          return listed && postHasPicture(listed) ? (
+            <PostWindow key="picture" kind="picture" label="Post" topInset={topInset} onClose={() => setPostWin(null)} column={pane(true)}>
+              <PostPicture post={listed} />
+            </PostWindow>
+          ) : (
+            <PostWindow key="post" kind="post" label="Post" topInset={topInset} onClose={() => setPostWin(null)}>
+              {pane(false)}
+            </PostWindow>
+          );
+        })()}
       {viewing && account && (
         <DeckNav.Provider value={selectStep}>
           <ViewerFrame
@@ -1851,6 +1931,13 @@ export default function ReinventedPulse() {
             wide={floating}
             onClose={floating ? restOrClose : closeViewer}
             onSelect={(to) => {
+              // In the window the run's own timer (or a video's end) never moves on to another person: it rests on the opened
+              // person's last Moment; the next person comes only by the reader (the arrows, a swipe, a tap, a row). LEAD-11
+              // 22:55, the three apps. The phone's full-screen viewer keeps today's behaviour.
+              if (floating && runsOnByItself() && otherPerson(viewing.id, to)) {
+                document.querySelector<HTMLButtonElement>('.rp-postwin .mo-watch-by [aria-label="Pause Moment"]')?.click();
+                return;
+              }
               carryStep();
               if (!boardBack.current) return setViewing((v) => (v ? { ...v, id: to } : v));
               // From a pinboard: step over pieces that have ended (they open as kept from the board), and drop them here.

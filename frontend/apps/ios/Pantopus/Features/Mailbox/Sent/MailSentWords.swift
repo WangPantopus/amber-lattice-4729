@@ -170,8 +170,7 @@ enum MailSentWords {
         let first = HolidayCardWords.possessive(recipientFirst(piece))
         let title = switch step.step {
         case "sealed": "Sealed by you"
-        case "delivered" where piece.arrival == .christmasMorning: "Delivered with \(first) Christmas morning mail"
-        case "delivered": "Delivered with \(first) 7 a.m. mail"
+        case "delivered": deliveredTitle(piece, possessive: first)
         case "picked_up": "Picked up by the carrier"
         case "opens": "Opens on Christmas morning"
         // Once claimed, the name is whoever joined, not the address it went to.
@@ -183,6 +182,16 @@ enum MailSentWords {
         default: step.step.replacingOccurrences(of: "_", with: " ").capitalized
         }
         return step.done ? title : "\(title) · not yet"
+    }
+
+    /// The delivered step: with their 7 a.m. or Christmas morning mail, or right away (cards-next 3.3), which waited for
+    /// no mail; its day stays beside it, as on the web and Android.
+    private static func deliveredTitle(_ piece: MailSentPiece, possessive first: String) -> String {
+        switch piece.arrival {
+        case .christmasMorning: "Delivered with \(first) Christmas morning mail"
+        case .now: "Delivered right away"
+        default: "Delivered with \(first) 7 a.m. mail"
+        }
     }
 
     /// "WED DEC 9 · 6:12 PM" for a moment (this phone's clock), "THU DEC 10"

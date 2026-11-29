@@ -26,6 +26,8 @@ export interface FlyTarget extends Point {
   serial: number;
   /** Pan without zooming in (the peek deck gliding from pin to pin). */
   keepZoom?: boolean;
+  /** Only if the place is not in the clear part of the map once the covers have settled (a pin's first click). */
+  ifCovered?: boolean;
 }
 
 interface Props {
@@ -71,6 +73,8 @@ export interface MapView {
   open?: boolean;
 }
 
+/** How far inside the map's open part (its edges, the top line, the rail, the sheet, the list window) a picked pin stays. */
+const CLEAR_PX = 44;
 // How near, in pixels, the pointer must come to a place sound to hear it; it is louder nearer.
 const HEAR_PX = 80;
 
@@ -144,6 +148,8 @@ function putFace(into: HTMLElement, url: string | null | undefined, initials: st
   const img = document.createElement('img');
   img.alt = '';
   img.decoding = 'async';
+  // Never the browser's own image drag: it ate drags of the sheet's head and of the map that began on a pin (the last walk).
+  img.draggable = false;
   img.src = url;
   img.onerror = () => {
     img.remove();
@@ -160,6 +166,8 @@ function putPicture(el: HTMLElement, inner: HTMLElement, src: string, face: { ur
   const img = document.createElement('img');
   img.alt = '';
   img.decoding = 'async';
+  // Never the browser's own image drag: it ate drags of the sheet's head and of the map that began on a pin (the last walk).
+  img.draggable = false;
   img.src = src;
   const badge = document.createElement('span');
   badge.className = 'rp-pin-face';
@@ -528,16 +536,18 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
     };
   }, [view]);
 
-  // Back to a view the person left: shown once, and no fit while it is given.
-  // Once per map: when the 3D map can't start and the flat one takes over, that one is a new map still on its first
-  // view (the whole country), so the kept view is shown on it too. Remembered as "shown at all", it never was.
-  const restored = useRef<unknown>(null);
+  // Back to a view the person left: shown once each time one is given (Back, or leaving Explore), and no fit while it is.
+  // Once per map too: when the 3D map can't start and the flat one takes over, that one is a new map still on its first
+  // view (the whole country), so the kept view is shown on it as well.
+  const restored = useRef<MapView | null>(null);
+  const restoredOn = useRef<unknown>(null);
   useEffect(() => {
     if (!map || !restore) return;
     fitted.current = fitKey;
     fittedOn.current = map;
-    if (restored.current === map) return;
-    restored.current = map;
+    if (restored.current === restore && restoredOn.current === map) return;
+    restored.current = restore;
+    restoredOn.current = map;
     const cover = (insets.current = coveredInsets(ref.current));
     // The kept point back in the middle of the part left open now; the re-centre after the sheet settles pans only what changes.
     // The map's middle is worked out from the kept point in the map's own world pixels and shown once, so neither the view's
@@ -807,10 +817,34 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
 
   useEffect(() => {
     const map = mapNow.current;
-    if (!flyTo || !map) return;
+    if (!flyTo || !map) return undefined;
     // Centre the place in the part of the map left open.
-    const cover = coveredInsets(ref.current);
-    map.flyTo(flyTo, Math.max(map.zoom(), 15), (cover.bottom - cover.top) / 2, !!flyTo.keepZoom, (cover.left - cover.right) / 2);
+    const fly = () => {
+      const cover = coveredInsets(ref.current);
+      map.flyTo(flyTo, Math.max(map.zoom(), 15), (cover.bottom - cover.top) / 2, !!flyTo.keepZoom, (cover.left - cover.right) / 2);
+    };
+    if (!flyTo.ifCovered) {
+      fly();
+      return undefined;
+    }
+    // After the sheet or the panel has settled (and the map's re-centre for it): only if the place is not in the clear.
+    const timer = window.setTimeout(() => {
+      const el = ref.current;
+      if (!el) return;
+      const at = map.spot(flyTo);
+      const cover = coveredInsets(el);
+      const m = el.getBoundingClientRect();
+      const rail = el.closest('.rp-board')?.querySelector<HTMLElement>('.rp-rail')?.getBoundingClientRect();
+      const railLeft = rail && rail.width > 0 && rail.left < m.right ? rail.left - m.left : m.width;
+      const clear =
+        !!at &&
+        at.x >= cover.left + CLEAR_PX &&
+        at.x <= Math.min(m.width - cover.right, railLeft) - CLEAR_PX &&
+        at.y >= cover.top + CLEAR_PX &&
+        at.y <= m.height - cover.bottom - CLEAR_PX;
+      if (!clear) fly();
+    }, 450);
+    return () => window.clearTimeout(timer);
   }, [flyTo]);
 
   return (
