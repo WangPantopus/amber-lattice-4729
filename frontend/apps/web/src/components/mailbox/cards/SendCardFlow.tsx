@@ -2247,10 +2247,12 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
     && (data?.postage_enabled ? (stamps.balance?.available ?? 0) > 0 : !today);
   const options = useMemo<HolidayCardArrival[]>(() => {
     if (!data || !to) return [];
-    // A thank-you card (Wave 5): its own choices, nothing sealed; a chosen person's by their clock.
+    // A thank-you card (Wave 5): its own choices, nothing sealed; a chosen person's by their clock. A list with a person
+    // on it has no Right away: the server brings a person's card on a list with the next morning mail (listArrival), as
+    // on iPhone and Android. A list of addresses only keeps both.
     if (isThankYou && thankYou) {
       const ty = thankYou.arrivals;
-      if (to.kind === 'list') return to.entries.some((entry) => entry.kind === 'person') ? ty.person : ty.email;
+      if (to.kind === 'list') return to.entries.some((entry) => entry.kind === 'person') ? ty.person.filter((a) => a !== 'now') : ty.email;
       if (to.kind === 'person') return (theirs.data?.arrivals_all ?? ty.person).filter((a) => ty.person.includes(a));
       return to.kind === 'email' ? ty.email : ty.link;
     }
