@@ -320,11 +320,12 @@ final class ReinventedPulseKeyboard {
     private(set) var up = false
 
     private init() {
+        // Heard as the keyboard is announced (no queue), before SwiftUI lays the shorter room out.
         let center = NotificationCenter.default
-        center.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in
+        center.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: nil) { [weak self] _ in
             MainActor.assumeIsolated { self?.up = true }
         }
-        center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in
+        center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: nil) { [weak self] _ in
             MainActor.assumeIsolated { self?.up = false }
         }
     }
