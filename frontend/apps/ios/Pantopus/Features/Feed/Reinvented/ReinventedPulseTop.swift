@@ -53,12 +53,13 @@ struct ReinventedPulseTopLine: View {
         Button { showsDial = true } label: {
             HStack(spacing: 5) {
                 Icon(scopeIcon, size: 14, strokeWidth: 2.2, color: Theme.Color.primaryTint)
-                Text(scopeTitle)
-                    .pulseFont(sized: 13, weight: .semibold)
-                    .foregroundStyle(Theme.Color.appText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                // The town and its reach where it fits; on a narrow phone (the 375 pt iPhone SE read "Nearby · 25…"),
+                // the town alone: the reach stays in the dial it opens.
+                ViewThatFits(in: .horizontal) {
+                    scopeText(scopeTitle)
+                    scopeText(shortScopeTitle)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 10)
             .frame(height: 36)
@@ -82,6 +83,19 @@ struct ReinventedPulseTopLine: View {
         case "explore": .globe
         default: .mapPin
         }
+    }
+
+    private func scopeText(_ title: String) -> some View {
+        Text(title)
+            .pulseFont(sized: 13, weight: .semibold)
+            .foregroundStyle(Theme.Color.appText)
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+    }
+
+    /// The pill's words without the reach's miles.
+    private var shortScopeTitle: String {
+        model.reach == "around" ? model.placeLabel ?? "Around me" : scopeTitle
     }
 
     private var scopeTitle: String {
