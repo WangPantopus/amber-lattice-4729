@@ -224,7 +224,7 @@ struct ReinventedPulseView: View {
 
     private func open(_ moment: MomentDTO) {
         // Following the map, a row's Moment is flown to on the map behind it too (PHASE-6 B).
-        if model.box != nil, map.light(map.pin(ofMoment: moment.id)) { model.flying(toRow: "moment-\(moment.id)") }
+        if model.box != nil, map.light(map.pin(ofMoment: moment.id), in: model.box) { model.flying(toRow: "moment-\(moment.id)") }
         if RetakePrompt.shared.opens(moment) { return }
         if ConvergencePrompt.shared.opens(moment) { return }
         if PinboardPrompt.shared.opens(moment) { return }
@@ -455,7 +455,7 @@ extension ReinventedPulseView {
 
     /// A post opened from the list: following the map, its pin is flown to as well.
     private func openPost(_ id: String) {
-        if model.box != nil, map.light(map.pin(ofPost: id)) { model.flying(toRow: "post-\(id)") }
+        if model.box != nil, map.light(map.pin(ofPost: id), in: model.box) { model.flying(toRow: "post-\(id)") }
         if postWindow.open(post: id) { return } // 700 pt wide or more: its own window over the map (PHASE-6 §8 O)
         onOpenPost(id)
     }
