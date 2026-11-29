@@ -68,7 +68,7 @@ async function decksFor(rows, viewerId) {
     .limit(wanted.size * MAX_STEPS * 2);
   if (error) throw new Error(`Failed to read the decks: ${error.message}`);
   const own = (data || []).filter((row) => wanted.has(keyOf(row.user_id, row.post_metadata?.moment?.deck?.id)));
-  const visible = new Set((await store.openMoments(own.map((row) => row.id), viewerId)).map((row) => row.id));
+  const visible = new Set((await openSteps(own.map((row) => row.id), viewerId)).map((row) => row.id));
   const seen = new Set();
   for (const row of own) {
     const deck = row.post_metadata?.moment?.deck;
@@ -117,6 +117,12 @@ async function stepRows(deckId, authorId) {
   return [...byIndex.values()].sort((a, b) => a.post_metadata.moment.deck.index - b.post_metadata.moment.deck.index);
 }
 
+/** The steps among `ids` the reader may open now, never another person's sealed one that hasn't opened (CONTRACT 8g). */
+async function openSteps(ids, viewerId) {
+  const store = momentStore();
+  return (await store.openMoments(ids, viewerId)).filter((row) => !store.sealedFor(row, viewerId));
+}
+
 /** Whether the author deleted this step (Delete, or Delete for good), not only let it fade. */
 function deletedByAuthor(row) {
   const m = row?.post_metadata?.moment || {};
@@ -126,11 +132,11 @@ function deletedByAuthor(row) {
 /** POST /moments/:id/deck/save — keeps the words of the deck's steps the reader may see in their field guide. */
 async function saveSteps(momentId, viewerId) {
   const store = momentStore();
-  const [moment] = await store.openMoments([momentId], viewerId);
+  const [moment] = await openSteps([momentId], viewerId);
   const deck = moment && store.meta(moment).deck;
   if (!deck) throw fail(404, 'PLAY_NOT_FOUND', 'This step deck could not be found.');
   const rows = await stepRows(deck.id, moment.user_id);
-  const visible = new Set((await store.openMoments(rows.map((row) => row.id), viewerId)).map((row) => row.id));
+  const visible = new Set((await openSteps(rows.map((row) => row.id), viewerId)).map((row) => row.id));
   const first = rows.find((row) => row.post_metadata.moment.deck.index === 1);
   if (!first) throw fail(404, 'PLAY_NOT_FOUND', 'This step deck could not be found.');
   const steps = rows.filter((row) => visible.has(row.id)).map((row) => {
@@ -173,7 +179,7 @@ async function savedDecks(rows, viewerId) {
   const { data, error } = await supabaseAdmin.from('Post').select('id, archived_at, archive_reason, post_metadata').in('id', firstIds);
   if (error) throw new Error(`Failed to read the saved decks: ${error.message}`);
   const firsts = new Map((data || []).map((row) => [row.id, row]));
-  const live = new Set((await store.openMoments(firstIds, viewerId)).map((row) => row.id));
+  const live = new Set((await openSteps(firstIds, viewerId)).map((row) => row.id));
   return rows.filter((row) => firsts.has(row.post_id) && !deletedByAuthor(firsts.get(row.post_id))).map((row) => ({
     deck_id: row.value?.deck || null,
     first_moment_id: row.post_id,

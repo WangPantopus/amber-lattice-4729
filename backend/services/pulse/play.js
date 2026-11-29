@@ -501,6 +501,8 @@ async function reach(id, viewerId) {
       if (openError.status === 404) throw notFound();
       throw openError;
     }
+    // Another person's sealed Moment that hasn't opened holds nothing for them yet (CONTRACT 8g).
+    if (store.sealedFor(moment, viewerId)) throw notFound();
     const m = moment.post_metadata?.moment || {};
     return {
       id,

@@ -326,6 +326,15 @@ function listedFor(row, viewerId) {
 // eslint-disable-next-line global-require
 const sealedNow = (row) => Boolean(row?.post_metadata?.moment?.seal) && require('../pulse/seal').isSealed(row);
 
+/**
+ * Sealed and not open yet, read by someone other than its author (CONTRACT 8g): they get the Moment without anything
+ * it holds (seal.withoutContent), so every other read of what it holds (its items and dots, a field card, the steps'
+ * words, its replies and pins) refuses them the same way until it opens.
+ */
+function sealedFor(row, viewerId) {
+  return sealedNow(row) && !isOwn(row, viewerId);
+}
+
 /** Whether the viewer may see this Moment at all (blocks, mutes, audience), whatever its state. */
 function canSee(row, ctx) {
   if (isOwn(row, ctx.viewerId)) return true;
@@ -1682,7 +1691,7 @@ async function deleteMoment(row) {
 
 module.exports = {
   KINDS, HOURS, MAX_HOURS, LONG_MAX_HOURS, validHours, storedHours, answeredEnd, BACKGROUNDS, AUDIENCES, DAILY_LIMIT, MAX_PARTS, HOUR_MS, MOMENT_SELECT,
-  fail, meta, hasEnded, momentState, isScheduled, isPublished, shownAt, displayedPoint, viewerContext, canSee, loadAuthors, loadMoment,
+  fail, meta, hasEnded, momentState, isScheduled, isPublished, sealedFor, shownAt, displayedPoint, viewerContext, canSee, loadAuthors, loadMoment,
   serializeMoments, reportedIds, openMoment, openMoments, mapRings, unplacedRings, peopleRings, MAX_PEOPLE, connectionIds, unseenPeople, wentLiveAt, ownMoments, viewersOf,
   EDIT_WINDOW_MS, editableUntil,
   newMomentRow, takenAtShown, shownAltitude, markKept, heightsOn, floatOn, skyOn, reinventedOn, REINVENTED_OFF, reinventedOff, isFloating, HEIGHTS_FLAG, FLOAT_FLAG, SKY_FLAG, REINVENTED_FLAG, checkPostingRules, insertMoment, updateMoment, changeMoment, goLive, hold, holdIfReported, releaseIfReviewed,

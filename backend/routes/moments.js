@@ -935,6 +935,8 @@ router.post('/:id/reply', actionLimiter, async (req, res) => {
   try {
     const { text } = parseBody(Joi.object({ text: Joi.string().trim().min(1).max(1000).required() }), req.body);
     const row = await othersMoment(req);
+    // A sealed Moment that hasn't opened holds nothing to reply to yet (CONTRACT 8g).
+    if (store.sealedFor(row, req.user.id)) throw store.fail(404, 'MOMENT_NOT_FOUND', 'This Moment could not be found.');
     // A reply is a direct chat message to the Moment's author, and a made-up name has no chats: reactions only.
     if (penName.isPenNameRow(row)) {
       throw store.fail(403, 'MOMENT_REPLY_UNAVAILABLE', 'A Moment under a made-up name takes reactions, not replies.');

@@ -85,7 +85,11 @@ function repliesOf(row, counts) {
 
 async function openFor(id, viewerId, liveOnly = true) {
   if (!UUID.test(String(id || ''))) throw fail(404, 'MOMENT_NOT_FOUND', 'This Moment could not be found.');
-  return momentStore().openMoment(id, viewerId, { liveOnly });
+  const store = momentStore();
+  const row = await store.openMoment(id, viewerId, { liveOnly });
+  // Another person's sealed Moment that hasn't opened: no replies or pins to read or leave yet (CONTRACT 8g).
+  if (store.sealedFor(row, viewerId)) throw fail(404, 'MOMENT_NOT_FOUND', 'This Moment could not be found.');
+  return row;
 }
 
 /** GET /moments/:id/replies — the replies this reader may see, oldest first. */

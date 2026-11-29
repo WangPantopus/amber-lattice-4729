@@ -87,6 +87,13 @@ function withoutContent(moment) {
     ...moment,
     caption: null, text: null, media_url: null, poster_url: null, thumb_url: null, stamps: [], play: [], dots: [], sound: null,
     mentions: [], deck: null, retake: null,
+    // And nothing that comes with the picture or says how it was made: the Live Photo's clip (a signed link), the
+    // pinboard or Convergence it belongs to, the plan it started, its weather and height, when it was taken, its loop
+    // and how it was composed, and its replies.
+    motion: null, pinboard: null, plan: null, convergence: null, loop: null,
+    weather: null, altitude_ft: null, flying: false, taken_at: null, taken_here: false, live_until: null,
+    duration_ms: null, whole: false, placement: null, backdrop: null,
+    ...(moment.replies ? { replies: { shown: false, count: 0, pins: 0, can_reply: false } } : {}),
   };
 }
 
