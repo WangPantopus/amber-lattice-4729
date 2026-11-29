@@ -8,13 +8,14 @@
 // seen ticked. A verse card shows its whole verse under it.
 // ============================================================
 
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { HolidayCardDesign } from '@pantopus/api';
 import { PaperFront } from './CardPaper';
 import { TABLE_ART, tableEdge, tableTint } from './cardArt';
 import { useDarkPage } from './useDarkPage';
 import styles from './CardRack.module.css';
+import { CardStripContext, CardStripOfContext } from './cardKind';
 
 const art = (name: string) => `${TABLE_ART}${name}`;
 
@@ -45,6 +46,8 @@ export default function CardRack({
   const dragRef = useRef<{ id: number; x0: number; y0: number; moved: boolean } | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const design = designs[at] ?? designs[0];
+  // The card in view prints its own strip (a thank-you card's "THANK YOU, {year}"), whichever card is chosen.
+  const stripOf = useContext(CardStripOfContext);
   // A collection with verse cards keeps every card at the size that leaves room for a verse, so a card doesn't change size
   // when it's swiped to one whose passage is too long to print under it (Christmas with Jesus Christ, 68-89).
   const roomForVerse = designs.some((d) => d.verse);
@@ -166,7 +169,11 @@ export default function CardRack({
             aria-label={`${design.caption}${design.verse ? `. ${design.verse}` : ''}${design.credit ? `. ${design.credit}` : ''}`}
             data-testid="cardRackCard"
           >
-            <PaperFront design={design.id} caption={design.caption} paper={design.paper} year={year} />
+            {stripOf ? (
+              <CardStripContext.Provider value={stripOf(design.id)}>
+                <PaperFront design={design.id} caption={design.caption} paper={design.paper} year={year} />
+              </CardStripContext.Provider>
+            ) : <PaperFront design={design.id} caption={design.caption} paper={design.paper} year={year} />}
           </div>
           {design.verse ? <blockquote className={styles.verse} aria-hidden="true" data-testid="cardRackVerse">{design.verse}</blockquote> : null}
           {design.credit ? <p className={styles.credit} aria-hidden="true" data-testid="cardRackCredit">{design.credit}</p> : null}
