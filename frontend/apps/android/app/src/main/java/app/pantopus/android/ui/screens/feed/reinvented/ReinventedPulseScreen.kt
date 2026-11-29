@@ -66,6 +66,7 @@ import app.pantopus.android.ui.screens.feed.reinvented.after.MomentRetakeListShe
 import app.pantopus.android.ui.screens.feed.reinvented.after.MomentRetakeState
 import app.pantopus.android.ui.screens.feed.reinvented.after.TogetherStudio
 import app.pantopus.android.ui.screens.feed.reinvented.after.TogetherStudioOpener
+import app.pantopus.android.ui.screens.feed.reinvented.window.ReinventedPostWindowHost
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -724,7 +725,7 @@ private fun ReinventedPulseLayout(
                 add = { modifier -> AddButton(onAdd, modifier) },
                 onAdd = onAdd,
                 list = list,
-                postWindow = { avoid -> app.pantopus.android.ui.screens.feed.reinvented.window.ReinventedPostWindowHost(avoid) },
+                postWindow = { avoid -> ReinventedPostWindowHost(avoid) },
             )
         if (guessSpotsOpen) ReinventedGuessSpotsSheet(mapState.guessSpots, onDismiss = { guessSpotsOpen = false })
         ReinventedFiltersHost(tools, mapState.time, mapModel, wide)
