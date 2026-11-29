@@ -130,7 +130,12 @@ struct HolidayCardListLookStep: View {
                 HolidayCardLookNote(text: HolidayCardWords.sealNote(list: entries))
             }
             if look.needed > 0 {
-                StampPostageLine(store: viewModel.stamps, design: design.id, count: look.needed)
+                StampPostageLine(
+                    store: viewModel.stamps,
+                    design: design.id,
+                    count: look.needed,
+                    mediaCards: viewModel.mediaBoughtCards(look.needed)
+                )
             } else {
                 Text("None of these cards can go now.")
                     .font(.system(size: 14))

@@ -217,6 +217,13 @@ extension CardTableModel {
         return things.isEmpty ? "" : " With it: \(things.joined(separator: " and "))."
     }
 
+    /// The card's front in words: a photo card's own line (cards-next 4.2), else the picture's caption.
+    private var spokenFront: String {
+        guard let front = content.photoFront else { return HolidayCardWords.captionSentence(content.caption) }
+        let line = MailPieceModel.firstText(front.caption)
+        return line.map { "A photo card: \(HolidayCardWords.captionSentence($0))" } ?? "A photo card."
+    }
+
     /// What VoiceOver reads for what's on the table.
     var spokenLabel: String {
         if let sending { return sendingSpoken(sending) }
@@ -228,7 +235,7 @@ extension CardTableModel {
             "\(HolidayCardWords.kindName(content.thankYou)) from \(content.firstName)"
                 + (content.sealed ? ", sealed until Christmas morning" : "") + spokenMarks
         case .out:
-            "Card from \(content.firstName): \(HolidayCardWords.captionSentence(content.caption)) On the back: \(content.note)"
+            "Card from \(content.firstName): \(spokenFront) On the back: \(content.note)"
                 + Self.withIt(content)
         }
     }

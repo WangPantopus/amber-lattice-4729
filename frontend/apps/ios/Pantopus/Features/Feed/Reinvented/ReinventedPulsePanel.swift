@@ -9,8 +9,11 @@
 //  the finger anywhere over the map and stays where it is let go (`ReinventedPulseWindowArea` holds it on the screen
 //  and settles it against an edge it was dropped near); a double tap sends it home. A handle at its bottom makes it
 //  shorter or full again. Where it was left is kept for upright and for sideways apart. Scrolling inside it never moves
-//  it. A tab on its header folds it away to a 28 pt peek at the left and back. The rail of round buttons stays at the
-//  right; only the part of the map the window leaves uncovered counts as "on the map". Narrower (a phone upright, an
+//  it. In and out by a swipe (§8 N): a swipe in from the screen's left edge brings it back to where it was; a fling of
+//  its header toward an edge, a swipe from inside the left 24 pt back out, its put-away button or ⌘L put it away, and a
+//  28 pt tab with the count stays at that edge (a tap brings it back). A swipe in from the right edge brings Filters
+//  (`onFilters`). The rail of round buttons stays at the right; only the part of the map the window leaves uncovered
+//  counts as "on the map". Narrower (a phone upright, an
 //  iPad window beside another app under 700 pt) Pulse keeps the phone's sheet (`ReinventedPulseSheet`). Only drawn
 //  while `pulse_reinvented` is on.
 //
@@ -51,6 +54,8 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
     let add: Add
     /// The rail of round buttons at the map's right edge.
     let rail: Rail
+    /// A swipe in from the screen's right edge: Filters as a card at the right (PHASE-6 §8 N).
+    let onFilters: () -> Void
 
     /// Where the window was left for this way up (nil: home, full height), and which way up that was read for.
     @State private var kept: ReinventedPulseWindowPlace.Kept?
@@ -65,6 +70,8 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
     /// How the iPhone Duo is held, read as the Moments tab reads it (today's `MomentsDuoScreen`, unedited): the
     /// window rests off the fold while it is open.
     @State private var duo = MomentsDuoScreen()
+    /// Put away at the right edge (else the left).
+    @State private var awayRight = false
     private let place = ReinventedPulseWindowPlace.shared
 
     private var area: ReinventedPulseWindowArea {
@@ -74,12 +81,15 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
     var body: some View {
         let area = area
         ZStack(alignment: .topLeading) {
+            // Under the rail and the window: each takes its own touches, the edges take the rest of theirs.
+            edgeSwipes(in: area)
             rail
                 .padding(.top, Spacing.s16)
                 .padding(.trailing, Spacing.s3)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             window(in: area)
                 .offset(x: shownOrigin(in: area).x, y: shownOrigin(in: area).y)
+            if folded { awayTab(in: area) }
             header
                 .frame(width: area.topLineWidth, alignment: .leading)
         }
@@ -91,6 +101,8 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
         .onChange(of: kept) { _, _ in report(in: self.area) }
         .onChange(of: folded) { _, _ in report(in: self.area) }
         .onDisappear { place.rested(nil) }
+        // ⌘L on an iPad with a keyboard: the list in and out.
+        .pulseShortcut("Show or put away the list", KeyboardShortcut("l")) { folded ? bringIn() : putAway(right: awayRight) }
     }
 
     // MARK: - Where it is
@@ -129,7 +141,9 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
 
     private func shownOrigin(in area: ReinventedPulseWindowArea) -> CGPoint {
         let rest = restOrigin(in: area)
-        if folded { return CGPoint(x: ReinventedPulseColumns.peek - area.width, y: rest.y) }
+        // Put away: wholly off the screen at its edge (its shadow too, and past the open Duo's side strip, which lies
+        // outside this view's safe area); the tab stays.
+        if folded { return CGPoint(x: awayRight ? area.size.width + area.width : -area.width - 16, y: rest.y) }
         guard moving else { return rest }
         return area.clamp(CGPoint(x: rest.x + moved.width, y: rest.y + moved.height))
     }
@@ -147,7 +161,12 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
         let origin = restOrigin(in: area)
         let height = restHeight(in: area)
         place.rested(folded
-            ? CGRect(x: 0, y: origin.y, width: ReinventedPulseColumns.peek, height: height)
+            ? CGRect(
+                x: awayRight ? area.size.width - ReinventedPulseColumns.peek : 0,
+                y: tabTop(in: area),
+                width: ReinventedPulseColumns.peek,
+                height: ReinventedPulseWindowArea.tab
+            )
             : CGRect(origin: origin, size: CGSize(width: area.width, height: height)))
     }
 
@@ -192,7 +211,7 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
         .overlay(alignment: .bottom) { footer }
         .clipShape(shape)
         .shadow(color: .black.opacity(0.16), radius: 12, y: 3)
-        .overlay(alignment: .topTrailing) { foldTab }
+        .overlay(alignment: .topTrailing) { putAwayButton(in: area) }
         .overlay(alignment: .bottomTrailing) {
             if !folded {
                 add
@@ -251,6 +270,14 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
                     return
                 }
                 let origin = restOrigin(in: area)
+                // Flung toward an edge, sideways and fast: put away at that edge (PHASE-6 §8 N) once the fling would carry
+                // at least half the window past it.
+                let flungTo = origin.x + value.predictedEndTranslation.width + area.width / 2
+                if abs(value.velocity.width) > 700, abs(value.translation.width) > abs(value.translation.height),
+                   flungTo < 0 || flungTo > area.size.width {
+                    putAway(right: flungTo > area.size.width)
+                    return
+                }
                 let dropped = area.clamp(CGPoint(x: origin.x + value.translation.width, y: origin.y + value.translation.height))
                 rest(at: dropped, wanted: wantedHeight(in: area), in: area)
             }
@@ -318,20 +345,132 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
             }
             .accessibilityIdentifier("reinventedPulse.panel.height")
     }
+}
 
-    /// The tab on the header's right: folds the window away to a peek at the left, and back.
-    private var foldTab: some View {
-        Button {
-            withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) { folded.toggle() }
+// MARK: - In and out by a swipe (PHASE-6 §8 N)
+
+extension ReinventedPulsePanel {
+    /// On the header's right: puts the window away at the nearer side (PHASE-6 §8 N; also a target for VoiceOver).
+    private func putAwayButton(in area: ReinventedPulseWindowArea) -> some View {
+        let right = restOrigin(in: area).x + area.width / 2 > area.size.width / 2
+        return Button {
+            putAway(right: right)
         } label: {
-            Icon(folded ? .chevronRight : .chevronLeft, size: 16, strokeWidth: 2.4, color: Theme.Color.appText)
+            Icon(right ? .chevronRight : .chevronLeft, size: 16, strokeWidth: 2.4, color: Theme.Color.appText)
                 .frame(width: ReinventedPulseColumns.peek, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .frame(width: 44, height: 44, alignment: .trailing)
         .padding(.top, 8)
-        .accessibilityLabel(folded ? "Show the list" : "Fold the list away")
+        .accessibilityLabel("Put the list away")
         .accessibilityIdentifier("reinventedPulse.panel.fold")
+    }
+
+    /// Put away: a 28 pt tab with the count at that edge, where the window was; a tap brings it back.
+    private func awayTab(in area: ReinventedPulseWindowArea) -> some View {
+        let inner = Radii.lg
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: awayRight ? inner : 0,
+            bottomLeadingRadius: awayRight ? inner : 0,
+            bottomTrailingRadius: awayRight ? 0 : inner,
+            topTrailingRadius: awayRight ? 0 : inner,
+            style: .continuous
+        )
+        return Button(action: bringIn) {
+            VStack(spacing: 4) {
+                Icon(awayRight ? .chevronLeft : .chevronRight, size: 14, strokeWidth: 2.4, color: Theme.Color.appText)
+                if let count {
+                    Text(count)
+                        .pulseFont(sized: 12, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+            }
+            .frame(width: ReinventedPulseColumns.peek, height: ReinventedPulseWindowArea.tab)
+            .background(shape.fill(.regularMaterial))
+            .shadow(color: .black.opacity(0.14), radius: 6, y: 2)
+            // 44 to the finger: the drawing at the edge, the rest inward.
+            .frame(width: 44, alignment: awayRight ? .trailing : .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .offset(x: awayRight ? area.size.width - 44 : 0, y: tabTop(in: area))
+        .transition(.opacity)
+        .accessibilityLabel(count.map { "Show the list, \($0) here" } ?? "Show the list")
+        .accessibilityIdentifier("reinventedPulse.panel.tab")
+    }
+
+    /// The tab's top: level with the middle of where the window was, so at the right it stays clear of the rail of
+    /// round buttons and, on the open Duo, of the clock at the top corner; never under the top line or the bottom.
+    private func tabTop(in area: ReinventedPulseWindowArea) -> CGFloat {
+        let middle = restOrigin(in: area).y + restHeight(in: area) / 2 - ReinventedPulseWindowArea.tab / 2
+        let low = area.size.height - ReinventedPulseWindowArea.tab - ReinventedPulseWindowArea.margin
+        return min(max(middle, area.top + ReinventedPulseWindowArea.rail * 4), max(low, area.top))
+    }
+
+    /// The count at the head of the line ("23" of "23 here · Tonight"), for the tab.
+    private var count: String? {
+        guard let first = line.split(separator: " ").first, first.first?.isNumber == true else { return nil }
+        return String(first)
+    }
+
+    /// The screen's edges, 24 pt each, under the window and the rail (PHASE-6 §8 N): from the left a swipe in brings the
+    /// list back and a swipe back out puts it away; from the right a swipe in brings Filters. Only these swipes: a touch
+    /// that does not move sideways does nothing here.
+    private func edgeSwipes(in area: ReinventedPulseWindowArea) -> some View {
+        let edge = ReinventedPulseWindowArea.edge
+        return HStack(spacing: 0) {
+            Color.clear
+                .frame(width: edge)
+                .contentShape(Rectangle())
+                .gesture(
+                    // 6 pt: at home the window leaves only the edge's outer 12 pt to this strip, so a flick back out
+                    // from there is short.
+                    DragGesture(minimumDistance: 6, coordinateSpace: .global)
+                        .onEnded { value in
+                            let sideways = abs(value.translation.width) > abs(value.translation.height)
+                            if sideways, value.translation.width > 40, folded {
+                                bringIn()
+                            } else if sideways, value.translation.width < -6, !folded {
+                                putAway(right: false)
+                            }
+                        }
+                )
+                .accessibilityHidden(true)
+            Spacer(minLength: 0)
+                .allowsHitTesting(false)
+            Color.clear
+                .frame(width: edge)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 8, coordinateSpace: .global)
+                        .onEnded { value in
+                            if value.translation.width < -40, abs(value.translation.width) > abs(value.translation.height) {
+                                onFilters()
+                            }
+                        }
+                )
+                .accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.top, area.top)
+        // To the screen's own edges: on the open Duo the side tab bar keeps room at the right, and a swipe from the
+        // screen's edge above or below it must still reach this strip.
+        .ignoresSafeArea(.container, edges: .horizontal)
+    }
+
+    private func putAway(right: Bool) {
+        withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) {
+            awayRight = right
+            folded = true
+            moving = false
+            moved = .zero
+        }
+    }
+
+    private func bringIn() {
+        withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) { folded = false }
     }
 }

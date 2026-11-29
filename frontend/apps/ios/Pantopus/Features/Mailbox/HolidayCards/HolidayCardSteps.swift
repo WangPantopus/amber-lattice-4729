@@ -392,7 +392,7 @@ extension HolidayCardToStep {
                 .foregroundStyle(HolidayCardDesk.text(scheme))
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel("Your card: \(design.caption)")
+                .accessibilityLabel(viewModel.isPhotoCard ? "Your photo card" : "Your card: \(design.caption)")
             Button {
                 focused = false
                 viewModel.changeCard()

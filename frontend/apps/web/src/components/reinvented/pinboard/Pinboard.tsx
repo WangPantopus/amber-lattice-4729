@@ -47,11 +47,14 @@ export default function PinboardView({
   onClose,
   onAdd,
   onPiece,
+  framed = false,
 }: {
   id: string;
   onClose(): void;
   onAdd(start: { id: string; prompt: string }): void;
   onPiece?(piece: string, pieces: string[]): void;
+  /** Inside the new Pulse's floating window (PHASE-6 O, the web from 1,024 px): no scrim and no keys of its own; the window has them. */
+  framed?: boolean;
 }) {
   const reread = useRereadSwitch();
   const board = useQuery({
@@ -64,15 +67,22 @@ export default function PinboardView({
   }, [board.error, reread]);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (framed) return undefined;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     document.addEventListener('keydown', onKey);
     box.current?.focus();
     return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, framed]);
   const b = board.data?.pinboard;
-  return (
-    <div className="pb-scrim" data-covers-shell="" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={box} className="pb-box" role="dialog" aria-modal="true" aria-label={b ? `Pinboard: ${b.prompt}` : 'Pinboard'} tabIndex={-1}>
+  const inner = (
+      <div
+        ref={box}
+        className="pb-box"
+        role={framed ? 'group' : 'dialog'}
+        aria-modal={framed ? undefined : true}
+        aria-label={b ? `Pinboard: ${b.prompt}` : 'Pinboard'}
+        tabIndex={-1}
+      >
         <header className="pb-head">
           <div>
             <p className="pb-kicker">Pinboard</p>
@@ -128,6 +138,12 @@ export default function PinboardView({
           </>
         ) : null}
       </div>
+  );
+  return framed ? (
+    inner
+  ) : (
+    <div className="pb-scrim" data-covers-shell="" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      {inner}
     </div>
   );
 }
