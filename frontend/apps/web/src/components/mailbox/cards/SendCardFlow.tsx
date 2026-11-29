@@ -436,7 +436,14 @@ export function ToStep({
   const full = listed.length >= max;
   const m = onPaper ? 'text-[#4e5563]' : muted;
   // The card improvements of November 28 (GET /cards `improved`): the words for opening before signing up.
-  const improved = Boolean(useHolidayCards().data?.improved);
+  const season = useHolidayCards().data;
+  const improved = Boolean(season?.improved);
+  // Someone who joins from a card sent by email or link gives its sender one more free card (services/mailStamps
+  // rewardJoin: digital stamps on, while cards can be sent). Said where the address is typed or the link made, while
+  // the round is on; not on Pass it on's sheet.
+  const joinReward = improved && Boolean(season?.postage_enabled && season?.open) && !onPaper ? (
+    <p data-testid="sendCardJoinReward" className={`mt-2 text-[13px] leading-[18px] ${m}`}>If they join from your card, you get one more free card.</p>
+  ) : null;
 
   // A list: the people and addresses on it, each taken off with its ×, and the button on to the next step.
   const list = many ? (
@@ -503,6 +510,7 @@ export function ToStep({
           Anyone with the link can open and read your card right away — no account needed. The first person to save it
           to a mailbox keeps it.
         </p>
+        {joinReward}
         <button type="submit" data-testid="sendCardLinkDone" className={`${primary} mt-5`} style={{ backgroundColor: WAX }}>Continue</button>
         <button type="button" onClick={() => setByLink(false)} className={`${secondary} mt-2.5`}>Search Pantopus instead</button>
       </form>
@@ -561,6 +569,7 @@ export function ToStep({
             </>
           )}
         </p>
+        {joinReward}
         <button type="submit" data-testid="sendCardEmailDone" disabled={!emailOk || (many && full)} className={`${primary} mt-5`} style={{ backgroundColor: WAX }}>
           {many ? 'Add to the list' : 'Continue'}
         </button>
