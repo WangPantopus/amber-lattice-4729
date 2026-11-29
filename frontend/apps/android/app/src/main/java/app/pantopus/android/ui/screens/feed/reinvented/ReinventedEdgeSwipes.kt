@@ -41,6 +41,7 @@ import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -148,7 +149,8 @@ private class EdgeTouch(
         change: PointerInputChange,
         rules: ReinventedEdgeRules,
     ) {
-        if (!claimed && travel.getDistance() <= slop) rules.onTap(change.position)
+        // Android cancels this touch when its Back gesture takes over. Keep the card open for its Back handler.
+        if (!claimed && change.changedToUp() && (change.position - start).getDistance() <= slop) rules.onTap(change.position)
         watching = false
     }
 
