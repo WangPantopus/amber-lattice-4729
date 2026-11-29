@@ -76,6 +76,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -96,6 +97,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -273,6 +275,9 @@ internal fun MomentsMarksEditor(
     // "Pulse, reinvented"'s Studio on a photo: its subject, lifted on the phone for words behind it.
     val lift = rememberSubjectLift(picture.takeIf { studio && video == null }, editing, onEdit)
     val cancel = { if (editing.changed) asksDiscard = true else onClose(false) }
+    // "Pulse, reinvented"'s Studio: how tall its tools stand with the keyboard down, so its canvas sits above them (K1).
+    var toolsHeight by remember { mutableStateOf(0) }
+    val keyboardDown = WindowInsets.ime.getBottom(LocalDensity.current) == 0
     BackHandler(onBack = cancel)
     Box(
         modifier =
@@ -283,7 +288,7 @@ internal fun MomentsMarksEditor(
                 .pointerInput(Unit) { detectTapGestures { } }
                 .testTag("moments.marks"),
     ) {
-        if (picture != null) MarksCanvas(picture, editing, onEdit, video, studio)
+        if (picture != null) MarksCanvas(picture, editing, onEdit, video, studio, toolsHeight)
         // The viewer's own top fade, over the strip its top bar covers and a little below.
         Box(
             modifier =
@@ -317,6 +322,7 @@ internal fun MomentsMarksEditor(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(start = Spacing.s4, end = Spacing.s4, bottom = Spacing.s6)
+                .then(if (studio) Modifier.onSizeChanged { if (keyboardDown) toolsHeight = it.height } else Modifier)
         when (editing.tool) {
             MomentMarksTool.Text -> {
                 val density = LocalDensity.current
@@ -448,6 +454,7 @@ private fun MarksCanvas(
     onEdit: ((MomentMarksEditing) -> MomentMarksEditing) -> Unit,
     video: File?,
     studio: Boolean = false,
+    toolsHeight: Int = 0,
 ) {
     val image = remember(picture) { picture.asImageBitmap() }
     val backdrop = remember(picture) { MomentPlacementPainter.backdrop(picture) }
@@ -461,7 +468,9 @@ private fun MarksCanvas(
     val shown = editing.copy(marks = shownMarks)
     // "Pulse, reinvented"'s Studio on its canvas (PHASE-6 I); anywhere else today's frame, all its values today's.
     val statusTop = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
-    val fit = StudioCanvasFit(studio && editing.placement != null, statusTop)
+    val toolsReach =
+        with(LocalDensity.current) { toolsHeight.toDp() + WindowInsets.navigationBars.getBottom(this).toDp() } + Spacing.s6
+    val fit = StudioCanvasFit(studio && editing.placement != null, statusTop, toolsReach)
     BoxWithConstraints(
         modifier =
             Modifier
@@ -929,15 +938,19 @@ private val STUDIO_KEEP_ON = 24.dp
 
 /**
  * "Pulse, reinvented"'s Studio on its canvas (PHASE-6 I), [on]: the editor shows the whole canvas between its top buttons
- * (under [statusTop]) and its tools, and words go anywhere on it with 24 dp kept on. Off: today's frame, today's cover scale
+ * (under [statusTop]) and its tools (reaching [toolsReach] up from the screen's bottom), and words go anywhere on it
+ * with 24 dp kept on. Off: today's frame, today's cover scale
  * and today's label rules.
  */
 private class StudioCanvasFit(
     private val on: Boolean,
     statusTop: Dp,
+    toolsReach: Dp,
 ) {
     val top: Dp = if (on) statusTop + TOP_BUTTONS_BELOW_FRAME_TOP else 0.dp
-    val bottom: Dp = if (on) VIEWER_REPLY_BAR + TOOLS_ABOVE_FRAME_BOTTOM else VIEWER_REPLY_BAR
+
+    // Above the Studio's tools as they stand (its Text has more rows than today's), never lower than before.
+    val bottom: Dp = if (on) max(VIEWER_REPLY_BAR + TOOLS_ABOVE_FRAME_BOTTOM, toolsReach + Spacing.s3) else VIEWER_REPLY_BAR
 
     fun scale(
         byWidth: Float,
