@@ -51,11 +51,12 @@ export default function PostWindow({
 }: {
   label: string;
   onClose(): void;
-  /** A Moment: today's docked viewer and its column. A post (also a pinboard or a kept card): 520 px wide, as tall as its content. */
-  kind?: 'moment' | 'post';
+  /** A Moment: today's docked viewer and its column. A picture or video post: its picture and its column (today's card and
+   *  thread), sized as a Moment's. A post (also a pinboard or a kept card): 520 px wide, as tall as its content. */
+  kind?: 'moment' | 'picture' | 'post';
   /** The top line's height over the board (and its pill): the window's top stays 12 px under it. */
   topInset?: number;
-  /** A Moment's column (who, words, signals, replies, Send, More). */
+  /** A Moment's column (who, words, signals, replies, Send, More), or a picture post's (today's card and its thread). */
   column?: ReactNode;
   children: ReactNode;
 }) {
@@ -87,7 +88,7 @@ export default function PostWindow({
   closeRef.current = onClose;
   // 12 px under the top line, as the list window (topInset runs 8 px below the line; round 20: the window sat 20 and 32 under).
   const top = topInset + 4;
-  const hasColumn = kind === 'moment' && !!column;
+  const hasColumn = kind !== 'post' && !!column;
 
   const boardOf = () => box.current?.closest<HTMLElement>('.rp-board') ?? null;
   /** How far from the board's right edge it keeps clear: the rail and the map's zoom buttons, with a margin. */
@@ -186,7 +187,7 @@ export default function PostWindow({
     }
     draw(inside(x, top));
     // Today's viewer takes its arrow keys inside its dock: the focus goes there (a post's: its own body).
-    el.querySelector<HTMLElement>('.mo-viewer-dock, .rp-postwin-body')?.focus({ preventScroll: true });
+    el.querySelector<HTMLElement>('.mo-viewer-dock, .rp-postwin-body, .rp-postwin-pane')?.focus({ preventScroll: true });
     dim(board, 1);
     const fit = () => {
       size();
@@ -244,7 +245,7 @@ export default function PostWindow({
       e.stopPropagation();
       e.preventDefault();
       t.blur();
-      el.querySelector<HTMLElement>('.mo-viewer-dock, .rp-postwin-body')?.focus({ preventScroll: true });
+      el.querySelector<HTMLElement>('.mo-viewer-dock, .rp-postwin-body, .rp-postwin-pane')?.focus({ preventScroll: true });
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -321,13 +322,18 @@ export default function PostWindow({
   };
 
   return (
-    <div ref={box} className={kind === 'post' ? 'rp-postwin' : 'mo-board rp-postwin'} data-kind={kind} role="dialog" aria-label={label}>
+    <div ref={box} className={kind === 'moment' ? 'mo-board rp-postwin' : 'rp-postwin'} data-kind={kind} role="dialog" aria-label={label}>
       <div className="rp-postwin-bar" onPointerDown={onBarDown} title="Drag to move · fling down to close">
         <span aria-hidden />
       </div>
       {kind === 'post' ? (
         <div className="rp-postwin-body" tabIndex={-1}>
           {children}
+        </div>
+      ) : kind === 'picture' ? (
+        <div className="rp-postwin-dock rp-postwin-pane" tabIndex={-1}>
+          <div className="rp-postwin-pic">{children}</div>
+          {hasColumn && <div className="rp-postwin-col">{column}</div>}
         </div>
       ) : (
         <aside className="mo-viewer-dock rp-postwin-dock" aria-label={label} tabIndex={-1}>

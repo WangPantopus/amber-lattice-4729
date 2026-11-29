@@ -13,6 +13,7 @@ import { CommentThread } from '@/components/feed';
 import { usePostDetail } from '@/hooks/usePostDetail';
 import PostRow from './PostRow';
 import { itemPoint } from './PulseMap';
+import { withoutMedia } from './PostPicture';
 import type { Point } from './listApi';
 
 type CardProps = ComponentProps<typeof PostRow>['card'];
@@ -24,8 +25,11 @@ export default function PostPane({
   account,
   onPlace,
   showToast,
+  bare = false,
 }: {
   id: string;
+  /** Beside its picture (a picture post's window): today's card without its media, which is drawn beside it. */
+  bare?: boolean;
   /** The post as the list holds it (its card's answers patch the list); the post's own read fills in the rest. */
   listed: Post | null;
   card: CardProps;
@@ -93,7 +97,7 @@ export default function PostPane({
   return (
     <div className="rp-postpane">
       <PostRow
-        post={post}
+        post={bare ? withoutMedia(post) : post}
         point={itemPoint({ type: 'post', id: post.id, band: null, post })}
         onPlace={onPlace}
         card={{
