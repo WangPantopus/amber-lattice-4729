@@ -240,7 +240,9 @@ private struct MomentsStudioPlacedStamp: View {
     }
 
     private var turnGesture: some Gesture {
-        RotateGesture()
+        // Starts at once: with the 1-degree threshold, a pinch that never turned kept the whole gesture held, and the
+        // Studio stopped taking touches until it was opened again.
+        RotateGesture(minimumAngleDelta: .zero)
             .updating($turn) { value, turn, _ in turn = value.rotation }
             .onEnded { value in
                 update { placement in

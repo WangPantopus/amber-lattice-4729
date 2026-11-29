@@ -123,7 +123,9 @@ struct MomentsStudioEditStamp: View {
     }
 
     private var turning: some Gesture {
-        RotateGesture()
+        // Starts at once: with the 1-degree threshold, a pinch that never turned kept the whole gesture held, and the
+        // Studio stopped taking touches until it was opened again.
+        RotateGesture(minimumAngleDelta: .zero)
             .updating($turn) { value, state, _ in state = value.rotation }
             .onEnded { value in
                 update { $0.rotation = (($0.rotation + value.rotation.degrees + 180).truncatingRemainder(dividingBy: 360)) - 180 }
