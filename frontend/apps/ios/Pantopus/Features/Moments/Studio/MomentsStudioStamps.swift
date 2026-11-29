@@ -176,28 +176,13 @@ private struct MomentsStudioPlacedStamp: View {
                         .stroke(Color.white, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
                 }
             }
-            .overlay(alignment: .topTrailing) {
-                if picked {
-                    Button {
-                        model.studioStamps.removeAll { $0.kind == placement.kind }
-                        stamps.picked = nil
-                    } label: {
-                        Icon(.x, size: 12, strokeWidth: 3, color: .white)
-                            .frame(width: 24, height: 24)
-                            .background(Circle().fill(Color.black.opacity(0.75)))
-                            .overlay(Circle().stroke(Color.white, lineWidth: 1.5))
-                            .contentShape(Circle().inset(by: -8))
-                    }
-                    .buttonStyle(.plain)
-                    .offset(x: 11, y: -11)
-                    .accessibilityLabel("Take it off")
-                    .accessibilityIdentifier("moments.studio.stamp.remove")
-                }
-            }
             .scaleEffect(CGFloat(placement.scale) * pinch * unit)
             .rotationEffect(.degrees(placement.rotation) + turn)
             // At least 44 pt to the finger, however small the stamp is drawn (PHASE-6 C).
             .background { Color.clear.frame(width: touch.width, height: touch.height).contentShape(Rectangle()) }
+            // The X to take it off: just outside the touch area's top right corner, the same size at any zoom, so a
+            // small stamp's own touches never land on it.
+            .overlay { if picked { removeButton.offset(x: touch.width / 2 + 10, y: -touch.height / 2 - 10) } }
             .position(center)
             .gesture(moveGesture.simultaneously(with: pinchGesture).simultaneously(with: turnGesture))
             // Under a finger, the Studio's controls fade and take no touches (PHASE-6 K).
@@ -207,6 +192,23 @@ private struct MomentsStudioPlacedStamp: View {
             .accessibilityLabel(MomentStampView.name(placement.kind))
             .accessibilityHint("Drag to move it, pinch to size it")
             .accessibilityIdentifier("moments.studio.stamp.\(placement.kind.rawValue)")
+    }
+
+    /// The X: 24 pt drawn, 44 pt to the finger (PHASE-6 C).
+    private var removeButton: some View {
+        Button {
+            model.studioStamps.removeAll { $0.kind == placement.kind }
+            stamps.picked = nil
+        } label: {
+            Icon(.x, size: 12, strokeWidth: 3, color: .white)
+                .frame(width: 24, height: 24)
+                .background(Circle().fill(Color.black.opacity(0.75)))
+                .overlay(Circle().stroke(Color.white, lineWidth: 1.5))
+                .contentShape(Circle().inset(by: -10))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Take it off")
+        .accessibilityIdentifier("moments.studio.stamp.remove")
     }
 
     private var moveGesture: some Gesture {
