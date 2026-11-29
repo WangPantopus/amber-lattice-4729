@@ -175,6 +175,8 @@ struct ReinventedPostWindowHost: View {
     static let column: CGFloat = 360
     /// A post with words only, a plan, a Heads-up, a kept card: a window this wide (PHASE-6 §8 O).
     static let postWidth: CGFloat = 520
+    /// The narrowest phone today's viewer is drawn for: its card in the window is at least this wide upright.
+    static let phone: CGFloat = 375
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -399,12 +401,16 @@ struct ReinventedPostWindowHost: View {
             let size = CGSize(width: width + Self.column, height: height)
             return Layout(size: size, card: CGSize(width: width, height: card), beside: true, column: 0)
         }
-        let column = max(height * 0.36, 260)
-        let under = card - column
+        // Today's header and its chips are drawn for a phone 375 pt wide: the window grows taller than 860 pt where the
+        // room has it, for a card that wide over a column of 260 pt (200 at least); the picture stays under 860 pt.
+        let phoneCard = Self.phone * 16 / 9 + Self.replyBand
+        let tall = max(min(room.height - 2 * Self.margin, Self.bar + phoneCard + 260), height)
+        let column = max(min(max(tall * 0.36, 260), tall - Self.bar - phoneCard), 200)
+        let under = tall - Self.bar - column
         let underWidth = max((under - Self.replyBand) * 9 / 16, 180)
         let windowWidth = min(max(underWidth, Self.column), room.width - 2 * Self.gap)
         return Layout(
-            size: CGSize(width: windowWidth, height: height),
+            size: CGSize(width: windowWidth, height: tall),
             card: CGSize(width: min(underWidth, windowWidth), height: under),
             beside: false,
             column: column
