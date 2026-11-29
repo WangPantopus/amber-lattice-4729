@@ -5,13 +5,16 @@
  */
 
 const logger = require('../utils/logger');
+const { withJobLock } = require('./jobLock');
 const convergence = require('../services/pulse/convergence');
 const strands = require('../services/pulse/strands');
 
 async function pulseConvergence() {
   if (!(await strands.onForAnyone())) return;
-  const { opened, joined } = await convergence.run();
-  if (opened || joined) logger.info('[pulseConvergence] done', { opened, joined });
+  await withJobLock('pulseConvergence', 4 * 60, async () => {
+    const { opened, joined } = await convergence.run();
+    if (opened || joined) logger.info('[pulseConvergence] done', { opened, joined });
+  });
 }
 
 module.exports = pulseConvergence;
