@@ -170,6 +170,22 @@ async function changeStudio(postId, current, change) {
   throw Object.assign(new Error('This post is changing right now. Try again in a moment.'), { status: 409, code: 'POST_BUSY' });
 }
 
+/**
+ * The post's first picture changed in an edit (removed, or another one moved first). What its author placed in the
+ * Studio (stamps, playable items, dots) sat on that picture, so it goes with it; everything else the row keeps
+ * (Explore, mentions, passing on, Eyes on) stays. Answers already given stay in their own table, unread.
+ */
+async function coverChanged(postId) {
+  const { data, error } = await supabaseAdmin.from('PostStudio').select('studio').eq('post_id', postId).maybeSingle();
+  if (error) throw new Error(`Failed to read the post's kept value: ${error.message}`);
+  const kept = data?.studio;
+  if (!kept || !['stamps', 'play', 'dots'].some((key) => Array.isArray(kept[key]) && kept[key].length)) return false;
+  await changeStudio(postId, kept, (studio) => Object.fromEntries(
+    ['stamps', 'play', 'dots'].filter((key) => Array.isArray(studio[key]) && studio[key].length).map((key) => [key, []]),
+  ));
+  return true;
+}
+
 function shownOf(studio) {
   const guard = studio?.guard || {};
   return momentStamps.shownStamps(studio, { atHome: Boolean(guard.at_home), penName: Boolean(guard.pen_name), placed: guard.placed !== false });
@@ -308,4 +324,4 @@ function withStamps(posts, stamps) {
   return posts.map((post) => (stamps.has(post.id) ? { ...post, stamps: stamps.get(post.id) } : post));
 }
 
-module.exports = { parse, studioFor, save, changeStudio, shownOf, stampsFor, readerParts, partsInBox, partsByPeople, stampsInBox, withStamps, EXPLORE_TYPES };
+module.exports = { parse, studioFor, save, changeStudio, coverChanged, shownOf, stampsFor, readerParts, partsInBox, partsByPeople, stampsInBox, withStamps, EXPLORE_TYPES };

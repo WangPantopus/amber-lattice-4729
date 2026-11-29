@@ -7,7 +7,7 @@ import type { ComponentProps } from 'react';
 import { Camera, MapPin } from 'lucide-react';
 import type { Post } from '@pantopus/api';
 import PostCard from '@/components/feed/PostCard';
-import { studioPostPicture } from './StudioPostPicture';
+import { studioCoverMark, studioPostPicture } from './StudioPostPicture';
 import type { Point } from './listApi';
 import { PassItOn, travelLine } from '../passon/PassOn';
 
@@ -79,7 +79,7 @@ export default function PostRow({
       {/* Today's card, one size step smaller in the new Pulse only (PHASE-6 C), drawn from this wrapper so its own file is
           untouched (pulse.css, .rp-post-card). */}
       <div className="rp-post-card">
-        <PostCard post={post} {...card} overMedia={studioPostPicture} />
+        <PostCard post={post} {...card} overMedia={studioPostPicture} coverMark={studioCoverMark} />
       </div>
       <PassItOn post={post} />
       {onAnswer && (post as Post & { eyes_on?: { open: boolean } | null }).eyes_on?.open && (

@@ -3528,6 +3528,15 @@ router.patch('/:id', verifyToken, validate(updatePostSchema), async (req, res) =
       .select(`*, creator:user_id (${SAFE_CREATOR_SELECT}), home:home_id (id, address, city)`).single();
 
     if (error) { logger.error('Error updating post', { error: error.message, postId: id }); return res.status(500).json({ error: 'Failed to update post' }); }
+    // Pulse, reinvented: what the author placed in the Studio sits on the post's first picture. An edit that removes
+    // that picture, or leaves another one first, takes it off (the rest of the post's Studio row stays).
+    if (Array.isArray(updates.media_urls) && updates.media_urls[0] !== normalizeMediaUrls(existing.media_urls)[0]) {
+      try {
+        await require('../services/pulse/postStudio').coverChanged(id);
+      } catch (studioError) {
+        logger.warn('posts.studio_cover_changed_failed', { postId: id, error: studioError.message });
+      }
+    }
     const responsePost = await serializePostForViewer({
       ...post,
       media_urls: normalizeMediaUrls(post.media_urls),

@@ -2,7 +2,7 @@
 
 /** Shared Pulse and Beacon viewer for images, Live Photos, videos, and PDFs. */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import FeedMediaImage from './FeedMediaImage';
@@ -24,6 +24,11 @@ interface PostMediaLightboxProps {
    * load are left out). Every slot when absent.
    */
   shown?: number[];
+  /**
+   * Pulse, reinvented: only the post page passes this, while the switch is on. For the slot it is asked about it may
+   * draw that picture itself (whole, with what was placed on it in the Studio); null keeps today's picture.
+   */
+  over?: (index: number) => ReactNode;
 }
 
 export default function PostMediaLightbox({
@@ -34,6 +39,7 @@ export default function PostMediaLightbox({
   onIndexChange,
   onClose,
   shown,
+  over,
 }: PostMediaLightboxProps) {
   const [imageAttempt, setImageAttempt] = useState(0);
   const order = useMemo(() => shown ?? urls.map((_, i) => i), [shown, urls]);
@@ -90,6 +96,7 @@ export default function PostMediaLightbox({
   if (!isOpen || index === null || typeof document === 'undefined') return null;
 
   const slot = resolvePostMediaSlots(urls, mediaTypes, liveUrls)[index];
+  const drawn = slot.kind === 'image' || slot.kind === 'live' ? over?.(index) : null;
 
   // Rendered into document.body: inside the app's <main> (its own stacking
   // context) the viewer stayed under the header and sidebar.
@@ -136,7 +143,9 @@ export default function PostMediaLightbox({
         className="relative max-h-[min(92vh,1080px)] max-w-[min(96vw,1920px)]"
         onClick={(e) => e.stopPropagation()}
       >
-        {slot.kind === 'live' ? (
+        {drawn ? (
+          drawn
+        ) : slot.kind === 'live' ? (
           // `key` forces a fresh tile per slot so a clip that was mid-play
           // does not survive a prev/next step. The tile needs a sized box:
           // its layers are `absolute inset-0`, and `object-contain`

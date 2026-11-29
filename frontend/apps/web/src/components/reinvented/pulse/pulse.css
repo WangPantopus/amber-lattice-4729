@@ -2078,6 +2078,21 @@
   top: 0;
   bottom: 0;
 }
+/* A post with several pictures: the small mark on its first tile says something is placed on that photo. */
+.rp-cover-mark {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(12, 18, 24, 0.66);
+  color: #fff;
+  pointer-events: none;
+}
 
 /* A row in the list that is the first of a deck's steps. */
 .rp-moment-steps {

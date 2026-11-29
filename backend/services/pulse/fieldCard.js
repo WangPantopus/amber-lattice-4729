@@ -165,9 +165,12 @@ async function photoBytes(target) {
   }
   const { data: row, error } = await supabaseAdmin.from('Post').select('media_urls, media_types').eq('id', target.id).maybeSingle();
   if (error) throw new Error(`Failed to load the post's photo: ${error.message}`);
+  // What the author placed on a post sits on its first picture (the one picture of a Studio post, the cover of a post
+  // with several), so a thing is read from that one, and only when it is a photo.
   const urls = row?.media_urls || [];
-  const index = urls.findIndex((url, i) => ['image', 'live_photo', undefined, null].includes((row.media_types || [])[i]));
-  if (index < 0 || !s3.isPublicStorageUrl(urls[index])) return null;
+  const index = 0;
+  if (!urls.length || !['image', 'live_photo', undefined, null].includes((row.media_types || [])[0])) return null;
+  if (!s3.isPublicStorageUrl(urls[index])) return null;
   const base = new URL(s3.getPublicUrl(''));
   const key = decodeURIComponent(new URL(urls[index]).pathname.slice(base.pathname.length));
   const { body } = await s3.getObjectStream(key);
