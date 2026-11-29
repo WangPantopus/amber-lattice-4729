@@ -206,6 +206,8 @@ data class MomentDto(
     val loop: MomentLoopDto? = null,
     /** The author kept this Moment as a post. Older and switch-off answers omit this field. */
     val kept: Boolean = false,
+    /** "Pulse, reinvented" (CONTRACT 10c): a whole video's place on the canvas, read safely by `videoPlacement()`; else null. */
+    val placement: Map<String, Any?>? = null,
 )
 
 /**

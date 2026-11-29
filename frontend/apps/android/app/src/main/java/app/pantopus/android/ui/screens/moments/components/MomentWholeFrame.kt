@@ -46,8 +46,10 @@ fun MomentWholeFrame(
     on: Boolean,
     content: @Composable () -> Unit,
 ) {
-    val width = moment.width ?: 0
-    val height = moment.height ?: 0
+    // A placed video lies on the 9:16 canvas (CONTRACT 10c): the frame is the canvas, the video on it (MomentPlacedStage).
+    val laid = moment.laidOutSize()
+    val width = laid?.width ?: 0
+    val height = laid?.height ?: 0
     val whole = on && moment.whole && moment.kind in WHOLE_KINDS && width > 0 && height > 0
     if (!whole) {
         // Depth windows (PHASE-4 piece 8): the picture and its layers in a depth window; flat (as today) where depth is off.

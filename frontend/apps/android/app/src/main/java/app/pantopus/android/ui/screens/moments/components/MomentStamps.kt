@@ -384,8 +384,8 @@ private fun MomentStampsOnly(
         value = false
     }
     val picture =
-        moment.width
-            ?.let { w -> moment.height?.let { h -> IntSize(w, h) } }
+        moment
+            .laidOutSize()
             ?.takeIf { moment.kind != "text" }
             // Before and after: the stamps sit on one half's frame (CONTRACT 7g).
             ?.let { if (moment.beforeAfter != null) halfOf(it) else it }

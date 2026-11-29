@@ -123,8 +123,8 @@ fun MomentDotsLayer(
         onDispose { MomentLayerHold.release("dot", moment.id) }
     }
     val picture =
-        moment.width
-            ?.let { w -> moment.height?.let { h -> IntSize(w, h) } }
+        moment
+            .laidOutSize()
             ?.let { if (moment.beforeAfter != null) halfOf(it) else it }
     // Depth windows (PHASE-4 piece 8): the dots float with the author's notes, in front of the photo.
     BoxWithConstraints(modifier = modifier.momentDepth(MomentDepthPlane.Notes).fillMaxSize().testTag("moments.viewer.dots")) {
