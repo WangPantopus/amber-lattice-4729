@@ -2565,7 +2565,8 @@ router.delete('/cards/signature', verifyToken, cardSignatureLimiter, async (req,
  * GET /api/mailbox/cards/designs
  * Public (no sign-in; on with Christmas cards): the season's pictures for the public card pages (/cards, /cards/<slug>),
  * where the Christmas card ads send people (founder, November 13: the pages open without the rest of card_table).
- * Only what's printed on a card anyway, never anyone's card, and `free_cards` while digital stamps are on. Cached an hour.
+ * Only what's printed on a card anyway, never anyone's card, and `free_cards` while digital stamps are on (with the card
+ * round on, `improved` and `media_free_limit` too). Cached an hour.
  */
 router.get('/cards/designs', (req, res) => {
   if (!cardsOn()) return sendCardsOff(res);
@@ -2584,8 +2585,19 @@ router.get('/cards/designs', (req, res) => {
     ...(holidayCards.thankYouPublic(mailDelivery.FALLBACK_TIME_ZONE) ? { thank_you: holidayCards.thankYouPublic(mailDelivery.FALLBACK_TIME_ZONE) } : {}),
     // With digital stamps on for everyone: the free cards an account starts with, for the pages' "first 7 are free".
     ...(mailStamps.enabled() ? { free_cards: mailStamps.FREE_CARDS } : {}),
+    // The card round (cardImprovementsOn), for the public pages (the pricing page, polish P1): `improved`, as on
+    // GET /cards, and, while a person's first photo or voice cards are free (with digital stamps on for everyone and a
+    // photo addable, as GET /cards gives `free_allowance`), how many. Both absent while the round is off.
+    ...(cardImprovementsOn() ? { improved: true } : {}),
+    ...(publicMediaFreeLimit() > 0 ? { media_free_limit: publicMediaFreeLimit() } : {}),
   });
 });
+
+// The free photo or voice cards a person starts with, for the public list: none unless digital stamps are on for
+// everyone and a photo can be added at all (cardMediaFreeLimit is none while the card round is off).
+function publicMediaFreeLimit() {
+  return mailStamps.enabled() && cardMedia.controls().photo.usable ? cardMediaFreeLimit() : 0;
+}
 
 // POST /cards/shared: how sharing is used, nothing else. A hand can't share faster than this.
 const cardSharedLimiter = rateLimit({
