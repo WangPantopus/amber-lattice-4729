@@ -69,8 +69,9 @@ struct ReinventedPulseView: View {
                     // Where the list window rests (PHASE-6 §8 M); nil while it is put away.
                     besides: folded ? nil : ReinventedPulseWindowPlace.shared.frame,
                     onRoute: onRoute,
-                    onOpenPost: onOpenPost
-                ) { map.reread() }
+                    onOpenPost: onOpenPost,
+                    map: map
+                )
             }
             // The list follows what the map shows (PHASE-6 B): when the map rests, the sheet moves, or Atlas closes.
             .onChange(of: map.rests) { _, _ in follow(in: geo, sideBySide: sideBySide) }

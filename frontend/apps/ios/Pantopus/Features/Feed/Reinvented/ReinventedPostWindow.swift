@@ -148,8 +148,9 @@ struct ReinventedPostWindowHost: View {
     /// profile goes by its link and Edit by the post's own screen.
     let onRoute: ((PulseRoute) -> Void)?
     let onOpenPost: (String) -> Void
-    /// The window closed: what was watched is seen now, so the map reads again.
-    let onClosed: () -> Void
+    /// The map behind: it reads again when the window closes (what was watched is seen now), and flies to a Moment's
+    /// pin when its place is tapped in the window.
+    let map: ReinventedMapModel
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @GestureState private var dragging: CGSize = .zero
@@ -195,7 +196,7 @@ struct ReinventedPostWindowHost: View {
         .readsMomentsDuoScreen($duo)
         .onChange(of: wide, initial: true) { _, wide in model.became(wide: wide) }
         .onChange(of: model.showing) { old, new in
-            if old != nil, new == nil { onClosed() }
+            if old != nil, new == nil { map.reread() }
         }
     }
 
@@ -208,14 +209,14 @@ struct ReinventedPostWindowHost: View {
             if laid.beside {
                 HStack(spacing: Spacing.s0) {
                     viewer(session, card: laid.card)
-                    ReinventedPostWindowColumn(session: session)
+                    column(session)
                         .frame(width: Self.column, height: laid.card.height)
                 }
             } else {
                 // Upright, or on one screen of the open Duo: the column under the picture, in the same window.
                 viewer(session, card: laid.card)
                     .frame(width: frame.width)
-                ReinventedPostWindowColumn(session: session)
+                column(session)
                     .frame(width: frame.width, height: laid.column)
             }
         }
@@ -271,6 +272,11 @@ struct ReinventedPostWindowHost: View {
         if let onRoute { onRoute(.editPost(postId: id)) } else { onOpenPost(id) }
     }
 
+    private func showPlace(_ ring: MomentRingDTO) {
+        guard let id = ring.moments.first?.id else { return }
+        map.light(map.pin(ofMoment: id))
+    }
+
     /// Where the list floats on a big screen (PHASE-6 E), for the window to open beside it.
     static func listWindow(in size: CGSize) -> CGRect {
         let width = ReinventedPulseColumns.panelWidth(in: size.width)
@@ -283,8 +289,20 @@ struct ReinventedPostWindowHost: View {
         return nil
     }
 
+    /// The column, or on your own Moment "Seen by" in its place while it is open: in its card form the viewer leaves Seen
+    /// by to whoever shows it (as the Moments tab shows it beside its card, board O6).
+    @ViewBuilder
+    private func column(_ session: MomentsWatchSession) -> some View {
+        if session.showsSeenBy, session.model.isMine {
+            MomentsSeenBySheet(model: session.model, topPadding: Spacing.s4) { session.showsSeenBy = false }
+                .background(Theme.Color.appSurface)
+        } else {
+            ReinventedPostWindowColumn(session: session)
+        }
+    }
+
     private func viewer(_ session: MomentsWatchSession, card: CGSize) -> some View {
-        ReinventedPostWindowViewer(session: session, scheme: colorScheme) { model.close() }
+        ReinventedPostWindowViewer(session: session, scheme: colorScheme, onShowPlace: showPlace) { model.close() }
             .equatable()
             .frame(width: card.width, height: card.height)
     }
@@ -466,24 +484,5 @@ private extension CGSize {
 private extension CGPoint {
     static func - (lhs: CGPoint, rhs: CGPoint) -> CGSize {
         CGSize(width: lhs.x - rhs.x, height: lhs.y - rhs.y)
-    }
-}
-
-/// The window's rounded frame, shadow, the top bar's handle over it, and its name for VoiceOver and the tools.
-struct ReinventedPostWindowChrome<Handle: View>: ViewModifier {
-    let size: CGSize
-    let handle: Handle
-
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous)
-        content
-            .frame(width: size.width, height: size.height)
-            .background(shape.fill(Color.black))
-            .clipShape(shape)
-            .shadow(color: .black.opacity(0.32), radius: 22, x: 0, y: 12)
-            .shadow(color: .black.opacity(0.16), radius: 4, x: 0, y: 2)
-            .overlay(alignment: .top) { handle }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("reinventedPulse.window")
     }
 }
