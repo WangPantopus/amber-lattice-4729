@@ -429,22 +429,17 @@ private fun StudioPlacedStamp(
             Modifier
                 .stampPlaced(placement, frame)
                 .studioItemDrag()
-                .then(
-                    if (!enabled) {
-                        Modifier
-                    } else {
-                        Modifier.pointerInput(placement.kind) {
-                            detectTransformGestures { _, pan, zoom, turn ->
-                                val now = latest
-                                val moved =
-                                    reachNow?.let { now.movedFree(pan.x, pan.y, zoom, turn, measured, onFrame, it) }
-                                        ?: now.moved(pan.x, pan.y, zoom, turn, measured, onFrame, inside)
-                                onStamps(stamps.map { if (it.kind == now.kind) moved else it })
-                                onPick(now.kind)
-                            }
-                        }
-                    },
-                ).graphicsLayer { rotationZ = placement.rotation.toFloat() }
+                .pointerInput(placement.kind, enabled) {
+                    if (!enabled) return@pointerInput
+                    detectTransformGestures { _, pan, zoom, turn ->
+                        val now = latest
+                        val moved =
+                            reachNow?.let { now.movedFree(pan.x, pan.y, zoom, turn, measured, onFrame, it) }
+                                ?: now.moved(pan.x, pan.y, zoom, turn, measured, onFrame, inside)
+                        onStamps(stamps.map { if (it.kind == now.kind) moved else it })
+                        onPick(now.kind)
+                    }
+                }.graphicsLayer { rotationZ = placement.rotation.toFloat() }
                 // Its touch box: at least 44 dp around the drawing, however small the stamp is drawn (PHASE-6 C).
                 .defaultMinSize(minWidth = STUDIO_ITEM_TOUCH, minHeight = STUDIO_ITEM_TOUCH)
                 .testTag("moments.studio.stamp.${placement.kind}")
