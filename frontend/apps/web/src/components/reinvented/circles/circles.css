@@ -269,6 +269,15 @@
   color: #fff;
   text-decoration: none;
 }
+/* An ended Moment opens its kept card in place: the same tile, as a button. */
+button.mg-item {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
 .mg-item[data-big] {
   aspect-ratio: 4 / 3;
 }

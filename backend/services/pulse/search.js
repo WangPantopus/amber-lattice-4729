@@ -263,7 +263,10 @@ async function atlasSearch(userId, { q, cursor = null }) {
     shownMoments(found.filter((c) => c.kind === 'moment').map((c) => c.post_id), userId, keep, { keptEnded: true }),
     shownPosts(found.filter((c) => c.kind === 'post').map((c) => c.post_id), userId),
     // eslint-disable-next-line global-require
-    Promise.all(cards.map((row) => require('./play').reach(row.post_id, userId).then(() => true, () => false))),
+    // Whether each card's post still opens for this reader, and what it is: a Moment opens in the Moment viewer, a
+    // post on its own page, and the two ids look alike.
+    Promise.all(cards.map((row) => require('./play').reach(row.post_id, userId)
+      .then((target) => (target.moment ? 'moment' : 'post'), () => null))),
   ]);
   const momentById = new Map(moments.map(({ row, moment }) => [row.id, moment]));
   const results = [];
@@ -289,7 +292,8 @@ async function atlasSearch(userId, { q, cursor = null }) {
         name: row.value?.name || null, scientific: row.value?.scientific || null, why: row.value?.why || null,
         source: row.value?.source || null, caution: row.value?.caution || null, likely: true,
       },
-      open: openCards[i],
+      open: Boolean(openCards[i]),
+      post_kind: openCards[i],
     },
   }));
   results.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));

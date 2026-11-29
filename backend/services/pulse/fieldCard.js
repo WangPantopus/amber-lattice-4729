@@ -404,7 +404,7 @@ async function fieldGuide(viewerId, cursor) {
   const stepDeck = require('./deck');
   const rows = page.filter((row) => !row.value?.deck);
   const [open, decks] = await Promise.all([
-    Promise.all(rows.map((row) => play.reach(row.post_id, viewerId).then(() => true, () => false))),
+    Promise.all(rows.map((row) => play.reach(row.post_id, viewerId).then((target) => (target.moment ? 'moment' : 'post'), () => null))),
     stepDeck.savedDecks(page.filter((row) => row.value?.deck), viewerId),
   ]);
   return {
@@ -417,7 +417,9 @@ async function fieldGuide(viewerId, cursor) {
         name: row.value?.name || null, scientific: row.value?.scientific || null, why: row.value?.why || null,
         source: row.value?.source || null, caution: row.value?.caution || null, likely: true,
       },
-      open: open[index],
+      open: Boolean(open[index]),
+      // What the post is while it opens: a Moment opens in the Moment viewer, a post on its own page.
+      post_kind: open[index],
     })),
     next_cursor: (data || []).length > GUIDE_PAGE ? String(offset + GUIDE_PAGE) : null,
   };
