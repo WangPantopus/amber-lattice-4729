@@ -6,7 +6,7 @@
 // picture (stamps, playable items, dots where they were placed). Its words, reactions, Repost, Save, Pass it on and thread are
 // the column beside it (PostPane, today's card without its media). Today's card and media helpers are used unedited.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { Post } from '@pantopus/api';
 import { resolvePostMediaSlots, useShownMedia } from '@/components/feed/PostMediaGrid';
@@ -29,6 +29,13 @@ export default function PostPicture({ post }: { post: Post }) {
   const slots = resolvePostMediaSlots(post.media_urls ?? [], post.media_types, post.media_live_urls);
   const shown = media.shown.filter((i) => slots[i] && slots[i].kind !== 'document');
   const [at, setAt] = useState(0);
+  const byPointer = useRef(false);
+  const giveBack = (e: SyntheticEvent<HTMLVideoElement>) => {
+    if (!byPointer.current) return;
+    byPointer.current = false;
+    const v = e.currentTarget;
+    if (document.activeElement === v) v.closest<HTMLElement>('.rp-postwin-pane')?.focus({ preventScroll: true });
+  };
   useEffect(() => setAt(0), [post.id]);
   const i = shown[Math.min(at, Math.max(0, shown.length - 1))];
   if (i === undefined) return null;
@@ -45,7 +52,20 @@ export default function PostPicture({ post }: { post: Post }) {
       {studio ? (
         <div className="rp-postpic-studio">{studio}</div>
       ) : slot.kind === 'video' ? (
-        <video key={url} className="rp-postpic-media" src={url} poster={post.media_thumbnails?.[i] || undefined} controls playsInline preload="metadata" />
+        <video
+          key={url}
+          className="rp-postpic-media"
+          src={url}
+          poster={post.media_thumbnails?.[i] || undefined}
+          controls
+          playsInline
+          preload="metadata"
+          // Played or paused by the pointer, the focus goes back to the window, so Escape reaches it (the browser's own video
+          // controls keep the keys while they have the focus: the last look's three Escapes did nothing). Keys keep the video.
+          onPointerDown={() => (byPointer.current = true)}
+          onPlay={giveBack}
+          onPause={giveBack}
+        />
       ) : (
         // eslint-disable-next-line @next/next/no-img-element -- the post's own signed picture
         <img key={url} className="rp-postpic-media" src={url} alt={post.title || post.content?.slice(0, 80) || 'The post’s picture'} onError={() => media.onUnavailable?.(url)} />

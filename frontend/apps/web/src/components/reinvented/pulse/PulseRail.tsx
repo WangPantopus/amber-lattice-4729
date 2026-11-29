@@ -33,6 +33,11 @@ export default function PulseRail({ count, time, onTime, onFilters, listen, show
   // The Listen note is a card too: Escape closes it while it is the topmost (the last walk: it stayed). A new note shows again.
   const [hiddenNote, setHiddenNote] = useState<string | null>(null);
   const note = listen?.on && listen.note && listen.note !== hiddenNote ? listen.note : null;
+  // Listen turned off: a note hidden by Escape shows again the next time Listen is on (the last look: it stayed hidden).
+  const listening = !!listen?.on;
+  useEffect(() => {
+    if (!listening) setHiddenNote(null);
+  }, [listening]);
   useEffect(() => {
     if (!note || open) return undefined;
     const key = (e: KeyboardEvent) => {

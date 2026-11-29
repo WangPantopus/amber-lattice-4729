@@ -1045,11 +1045,13 @@ export default function ReinventedPulse() {
   const backBase = useRef(fitBase);
   useEffect(() => {
     if (fitBase === backBase.current) return;
+    // Every change of scope is remembered (the last look: entering Explore left this at Around me, so coming back to Around
+    // me looked like no change and the view kept before Explore was never given back).
+    backBase.current = fitBase;
     // Leaving Explore: the map goes back to where it was before it (changeReach); any other change of scope fits the list.
     if (leaveExplore.current) {
       setRestoreView(leaveExplore.current);
       leaveExplore.current = null;
-      backBase.current = fitBase;
     } else setRestoreView(null);
   }, [fitBase]);
   const firstShown = reach === 'explore' ? !!explore.data : !!list.data && !list.isPlaceholderData;
