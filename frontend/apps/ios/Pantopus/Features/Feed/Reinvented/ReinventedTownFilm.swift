@@ -76,6 +76,9 @@ final class ReinventedTownFilmModel {
             return
         }
         if let readAt, Date().timeIntervalSince(readAt) < 15 * 60 { return }
+        // Only where the phone may already be asked where it is: a card in a list never brings up the system's
+        // "Allow location?" question by itself (it did, on opening Pulse in the evening, for anyone not yet asked).
+        guard DeviceLocationProvider.shared.canLocateWithoutAsking else { return }
         guard let here = await DeviceLocationProvider.shared.requestCurrent(timeoutSeconds: 6) else { return }
         readAt = Date()
         do {

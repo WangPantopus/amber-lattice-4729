@@ -76,6 +76,12 @@ final class MomentsVideoController {
         player.isMuted = isMuted || loop != nil
         MomentLoopPlayback.hold(item, on: player, to: loop)
         statusObserver = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+            // A video that can't be played (its link ran out, its file is broken) never becomes ready: the viewer moves
+            // on as if it had ended, instead of holding on a picture that never starts.
+            if item.status == .failed {
+                Task { @MainActor [weak self] in self?.onEnd?() }
+                return
+            }
             guard item.status == .readyToPlay else { return }
             Task { @MainActor [weak self] in
                 guard let self, !isReady else { return }
@@ -135,9 +141,12 @@ final class MomentsVideoController {
         player.pause()
         standby.pause()
         letGo?.cancel()
-        letGo = Task { [weak self] in
+        // Held until it has let go: a viewer that closes drops this controller within the half second, and one that
+        // was gone by then never took itself out of `loaded`, so the phone's sound was not given back again for as
+        // long as the app ran (music stayed quiet), and its end-of-video observer was never removed.
+        letGo = Task { [self] in
             try? await Task.sleep(for: .milliseconds(500))
-            guard let self, !Task.isCancelled else { return }
+            guard !Task.isCancelled else { return }
             release()
             standby.replaceCurrentItem(with: nil)
             standbyID = nil
