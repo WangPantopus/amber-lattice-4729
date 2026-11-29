@@ -174,10 +174,13 @@ async function remove(id, user, kind) {
   const store = momentStore();
   const row = await store.ownMoment(id, user.id);
   if (!row) throw store.fail(404, 'MOMENT_NOT_FOUND', 'This Moment could not be found.');
+  // Only while it hasn't ended, as its motion is (an ended Moment is changed by nothing but Delete).
+  if (store.momentState(row) === 'ended') throw store.fail(410, 'MOMENT_ENDED', 'This Moment has ended.');
   const m = store.meta(row);
   if (!['voice', 'place'].includes(kind) || m.sound?.kind !== kind) throw store.fail(404, 'MOMENT_NOT_FOUND', 'This sound could not be found.');
   await store.updateMoment(row, { moment: { sound: null } });
-  await media.removeKeys(m.sound.bucket, [m.sound.key]).catch((error) => logger.warn('moments.sound_remove_failed', { error: error.message }));
+  // Its file goes now, unless a review holds the Moment's files (a report still open): then it waits for the reviewer.
+  await store.removeFilesUnlessHeld(row, m.sound.bucket, [m.sound.key]).catch((error) => logger.warn('moments.sound_remove_failed', { error: error.message }));
 }
 
 /** Every stored key of a Moment's sound and whispers, for signing alongside its picture. */

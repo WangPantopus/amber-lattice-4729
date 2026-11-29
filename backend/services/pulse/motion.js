@@ -112,7 +112,8 @@ async function remove(id, user) {
   const m = store.meta(row);
   if (!m.motion?.key) throw store.fail(404, 'MOMENT_NOT_FOUND', 'This Moment has no motion.');
   await store.updateMoment(row, { moment: { motion: null } });
-  await media.removeKeys(m.motion.bucket, [m.motion.key]).catch((error) => logger.warn('moments.motion_remove_failed', { error: error.message }));
+  // Its file goes now, unless a review holds the Moment's files (a report still open): then it waits for the reviewer.
+  await store.removeFilesUnlessHeld(row, m.motion.bucket, [m.motion.key]).catch((error) => logger.warn('moments.motion_remove_failed', { error: error.message }));
 }
 
 /** The motion clip's stored key, for signing beside the photo's. */

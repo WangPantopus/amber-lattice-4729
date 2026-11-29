@@ -1656,6 +1656,23 @@ async function filesHeld(row) {
 }
 
 /**
+ * Deletes some of a Moment's files now (a sound, a whisper or the motion its author took off), unless a review holds
+ * the Moment's files (it is held, or a report on it is still open): then they stay in its folder, out of every answer,
+ * for the reviewer, and go when the folder does (purgeFiles, once the hold is over). Without this an author who was
+ * reported could delete the very sound or clip the report is about before anyone looked. A hold that can't be read
+ * keeps the files. Answers whether they were deleted.
+ */
+async function removeFilesUnlessHeld(row, bucket, keys) {
+  let held = true;
+  try { held = await filesHeld(row); } catch (error) { logger.warn('moments.hold_unreadable', { momentId: row.id, error: error.message }); }
+  if (held) {
+    logger.info('moments.files_kept_for_review', { momentId: row.id, files: keys.length });
+    return false;
+  }
+  return media.removeKeys(bucket, keys);
+}
+
+/**
  * Deletes the Moment's files unless a review holds them: the ones it recorded and anything else in its folder (an
  * upload that stopped before recording its bytes). Records purged_at. Returns true when they're gone. A text card
  * has none.
@@ -1695,7 +1712,7 @@ module.exports = {
   serializeMoments, reportedIds, openMoment, openMoments, mapRings, unplacedRings, peopleRings, MAX_PEOPLE, connectionIds, unseenPeople, wentLiveAt, ownMoments, viewersOf,
   EDIT_WINDOW_MS, editableUntil,
   newMomentRow, takenAtShown, shownAltitude, markKept, heightsOn, floatOn, skyOn, reinventedOn, REINVENTED_OFF, reinventedOff, isFloating, HEIGHTS_FLAG, FLOAT_FLAG, SKY_FLAG, REINVENTED_FLAG, checkPostingRules, insertMoment, updateMoment, changeMoment, goLive, hold, holdIfReported, releaseIfReviewed,
-  filesHeld, purgeFiles, deleteMoment,
+  filesHeld, removeFilesUnlessHeld, purgeFiles, deleteMoment,
   authorKey, isOwn, markOwn, authorsFor, ownMoment, listedFor,
   // Pulse, reinvented's list (services/pulse/list.js).
   shownInBox, shownOfPeople, MAX_MAP_SPAN_DEGREES,

@@ -79,6 +79,11 @@ async function setDetail(replyId, detail) {
 async function removeFileOf(pin) {
   const detail = pin?.detail || {};
   if (!FILE_KINDS.includes(pin?.kind) || !detail.key || detail.file_removed_at) return true;
+  // A report on this reply that nobody has decided yet keeps its file for the reviewer: its writer can take the pin
+  // down, but not the voice or cutout the report is about. The sweep deletes it once the report is closed.
+  const { count, error } = await supabaseAdmin.from('PostReport').select('id', { count: 'exact', head: true })
+    .eq('comment_id', pin.reply_id).in('status', ['pending', 'reviewed']);
+  if (error || count > 0) return false;
   if (!(await media.removeKeys(detail.bucket, [detail.key]))) return false;
   await setDetail(pin.reply_id, { ...detail, file_removed_at: new Date().toISOString() });
   return true;

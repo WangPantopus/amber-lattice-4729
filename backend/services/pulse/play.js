@@ -604,7 +604,8 @@ async function removeDot(id, dotId, viewerId) {
   const whisper = target.moment?.post_metadata?.moment?.whispers?.[dotId];
   if (whisper?.key) {
     // eslint-disable-next-line global-require
-    await require('../moments/momentMedia').removeKeys(whisper.bucket, [whisper.key])
+    // Unless a review holds the Moment's files (a report still open): then it waits for the reviewer.
+    await momentStore().removeFilesUnlessHeld(target.moment, whisper.bucket, [whisper.key])
       .catch((error) => logger.warn('play.whisper_remove_failed', { error: error.message }));
   }
   logger.info('play.dot_removed', { postId: id, moment: Boolean(target.moment) });
