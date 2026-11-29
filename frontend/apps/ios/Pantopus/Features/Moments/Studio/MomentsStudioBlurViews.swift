@@ -168,7 +168,7 @@ struct MomentsStudioBlurFrame {
     let size: CGSize
     let turn: CGFloat
 
-    init(model: MomentsComposerModel, picture: CGSize?, layer: CGSize) {
+    @MainActor init(model: MomentsComposerModel, picture: CGSize?, layer: CGSize) {
         if let placement = model.studioShownPlacement, let aspect = model.studioPictureAspect {
             center = placement.pictureCenter(on: layer)
             size = placement.pictureSize(aspect: aspect, on: layer)
