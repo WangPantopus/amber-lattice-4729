@@ -36,8 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -112,8 +112,6 @@ internal fun ReinventedGuessSpotsSheet(
     val daily = viewModel.daily.collectAsStateWithLifecycle().value
     val scroll = rememberScrollState()
     val fling = ScrollableDefaults.flingBehavior()
-    val density = LocalDensity.current
-    var hiddenHeight by remember { mutableIntStateOf(0) }
     val onOpen: (String) -> Unit = { id ->
         onDismiss()
         MomentOpenHolder.current?.invoke(id) {}
@@ -125,10 +123,8 @@ internal fun ReinventedGuessSpotsSheet(
                 Modifier
                     .keepsSheetStill()
                     .fillMaxWidth()
-                    .onGloballyPositioned { area ->
-                        // At the partial height Material measures past the bottom of the window.
-                        hiddenHeight = (area.size.height - area.boundsInWindow().height.roundToInt()).coerceAtLeast(0)
-                    }.verticalScroll(scroll)
+                    .visibleGuessList()
+                    .verticalScroll(scroll)
                     // Keep a row drag in the list even at a scroll limit. The handle belongs to the sheet.
                     .draggable(
                         state = rememberDraggableState { delta -> scroll.dispatchRawDelta(-delta) },
@@ -138,7 +134,7 @@ internal fun ReinventedGuessSpotsSheet(
                         onDragStopped = { velocity -> scroll.scroll { with(fling) { performFling(-velocity) } } },
                     )
                     .navigationBarsPadding()
-                    .padding(bottom = Spacing.s4 + with(density) { hiddenHeight.toDp() })
+                    .padding(bottom = Spacing.s4)
                     .testTag("reinventedPulse.guessSpots.list"),
             verticalArrangement = Arrangement.spacedBy(Spacing.s2),
         ) {
@@ -167,6 +163,20 @@ internal fun ReinventedGuessSpotsSheet(
                 SpotRow(title, if (spot.guessed) "You guessed" else "Not guessed yet", spot.thumbUrl, tag = id) { onOpen(id) }
             }
         }
+    }
+}
+
+/** Keep the sheet's natural height for its two anchors; the rows scroll in just the part above the window edge. */
+@Composable
+private fun Modifier.visibleGuessList(): Modifier {
+    var hiddenHeight by remember { mutableIntStateOf(0) }
+    return onGloballyPositioned { area ->
+        hiddenHeight = (area.size.height - area.boundsInWindow().height.roundToInt()).coerceAtLeast(0)
+    }.layout { measurable, limits ->
+        val height = measurable.maxIntrinsicHeight(limits.maxWidth).coerceIn(limits.minHeight, limits.maxHeight)
+        val visibleHeight = (height - hiddenHeight).coerceIn(0, height)
+        val rows = measurable.measure(limits.copy(minHeight = 0, maxHeight = visibleHeight))
+        layout(rows.width, height) { rows.placeRelative(0, 0) }
     }
 }
 
