@@ -342,6 +342,7 @@ struct HolidayCardToStep: View {
                 .font(.system(size: 14))
                 .foregroundStyle(HolidayCardDesk.muted(scheme))
                 .fixedSize(horizontal: false, vertical: true)
+            freeCardLine
             HolidayCardWaxButton(
                 title: many ? "Add to the list" : "Continue",
                 isEnabled: viewModel.emailIsValid && !(many && viewModel.listIsFull)
@@ -411,6 +412,19 @@ extension HolidayCardToStep {
         .accessibilityIdentifier("sendCardChosenCard")
     }
 
+    /// Polish P4: under their address, or the link's envelope, the free card the server gives when someone joins from
+    /// a card sent by email or link. Only while the round and digital stamps are on and a card can be sent now.
+    @ViewBuilder
+    var freeCardLine: some View {
+        if viewModel.improved, let cards = viewModel.cards, cards.postageEnabled, cards.open || cards.thankYou != nil {
+            Text("If they join from your card, you get one more free card.")
+                .font(.system(size: 14))
+                .foregroundStyle(HolidayCardDesk.muted(scheme))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("sendCardJoinFreeCard")
+        }
+    }
+
     /// "Send it by link" with `improved`: an optional name for the envelope, as the email form is laid out.
     var byLink: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -459,6 +473,7 @@ extension HolidayCardToStep {
             .foregroundStyle(HolidayCardDesk.muted(scheme))
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, Spacing.s2)
+            freeCardLine
             HolidayCardWaxButton(title: "Continue") {
                 focused = false
                 viewModel.chooseLink()
