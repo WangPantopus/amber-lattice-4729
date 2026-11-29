@@ -766,6 +766,8 @@ class MomentsComposeViewModel
             }
         }
 
+        private val waitingFlow = MutableStateFlow<List<Uri>>(emptyList())
+
         /** The ones picked together that haven't had the sheet yet. */
         private var waiting: List<Uri> = emptyList()
             set(value) {
@@ -773,8 +775,6 @@ class MomentsComposeViewModel
                 // "Pulse, reinvented"'s Studio row (PHASE-5 A5) shows them.
                 waitingFlow.value = value
             }
-
-        private val waitingFlow = MutableStateFlow<List<Uri>>(emptyList())
 
         /** "Pulse, reinvented"'s Studio row (PHASE-5 A5): the ones picked together still waiting, in order. Only the Studio reads it. */
         val waitingPicked: StateFlow<List<Uri>> = waitingFlow.asStateFlow()
