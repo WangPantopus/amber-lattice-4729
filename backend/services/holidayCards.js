@@ -46,7 +46,18 @@ const designIdOf = (number) => `christmas-2026-${String(number).padStart(2, '0')
 // "One from each collection" (one of its own cards; since the founder's choices of November 22 it may be one of the
 // first three, SPEC E1); and, for Christmas with Jesus Christ, its `parts` in story order, each a name and a range of
 // numbers.
+// On 2026-11-28 the founder added the museum paintings as three collections of their own and put them ahead of every
+// collection there was ("Put all of the new museum cards ahead of all existing cards"): Christmas in the Great
+// Paintings, Christmas in the Snow, Christmas Long Ago, then the nine above exactly as they were. Additions only.
 const COLLECTIONS = [
+  { id: 'great-paintings', name: 'Christmas in the Great Paintings', short: 'Great Paintings', slug: 'great-paintings',
+    line: 'The Christmas story, as the masters painted it.',
+    numbers: [106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116], pick: 110 },
+  // 127, 128 and 129 are kept for three Monets that will end Christmas in the Snow (MUSEUM_DESIGNS).
+  { id: 'in-the-snow', name: 'Christmas in the Snow', short: 'The Snow', slug: 'the-snow',
+    line: 'Winter, as the painters saw it.', numbers: [117, 118, 119, 120, 121, 122, 123, 124, 125, 126], pick: 117 },
+  { id: 'long-ago', name: 'Christmas Long Ago', short: 'Long Ago', slug: 'long-ago',
+    line: 'Firesides and evenings at home.', numbers: [130, 131, 132, 133, 134, 135], pick: 130 },
   { id: 'first-christmas', name: 'Christmas with Jesus Christ', short: 'Jesus Christ', slug: 'jesus-christ',
     line: 'For the faithful, and anyone who loves the Christmas story.',
     numbers: [59, 60, 61, 62, 63, 64, 65, 66, 67,
@@ -83,13 +94,16 @@ const COLLECTIONS = [
 // The order "One from each collection" draws the collections' picks in (founder, November 22, SPEC E2): only that row;
 // the shelves and every names row keep the collections' order above. Sent as `opening` in both card lists, so it can
 // change again without an app build.
-const OPENING = ['first-christmas', 'memories', 'in-the-city', 'with-santa', 'as-a-kid', 'grandmas-house', 'with-friends',
+// The three collections of museum paintings come first here too (founder, 2026-11-28), then the order there was.
+const OPENING = ['great-paintings', 'in-the-snow', 'long-ago',
+  'first-christmas', 'memories', 'in-the-city', 'with-santa', 'as-a-kid', 'grandmas-house', 'with-friends',
   'love-stories', 'in-your-twenties'];
 if (OPENING.length !== COLLECTIONS.length || !COLLECTIONS.every((c) => OPENING.includes(c.id))) {
   throw new Error('OPENING must name every collection once');
 }
 const COLLECTION_OF_DESIGN = new Map(COLLECTIONS.flatMap((c) => c.designs.map((design) => [design, c.id])));
-const MOOD_OF_COLLECTION = { 'first-christmas': 'reverence', 'with-santa': 'santa' }; // every other: nostalgia
+// Every other collection: nostalgia.
+const MOOD_OF_COLLECTION = { 'great-paintings': 'reverence', 'first-christmas': 'reverence', 'with-santa': 'santa' };
 
 // The pictures by number, with the caption printed under each, the colour of its paper, its height in px at 960 px wide
 // (an app keeps a picture's shape while it loads it), its name on the public card pages (/cards/<slug>) and the colour of
@@ -101,6 +115,7 @@ const MOOD_OF_COLLECTION = { 'first-christmas': 'reverence', 'with-santa': 'sant
 // two or three verses has an en dash in its reference ("Matthew 4:10–11 (KJV)"). 90–105 are 16 more of the founder's
 // paintings (2026-11-21), borderless like 50–58: six more of Santa, five of Christmas in the City (no shop, hotel, rink or
 // city is named anywhere: not in a caption, a slug or a file name), four Memories and one As a Kid.
+// 106 and up are the museum paintings, in MUSEUM_DESIGNS below, each row with its own number.
 // A number is never reused: every app picks the card's stamp from it. Each picture's `mood` is the table it opens on
 // (SPEC A4, 2026-11-21): candlelit for Christmas with Jesus Christ, Santa's for Christmas with Santa, snowy for every
 // other; it comes from the collection, so a picture that moves takes its table with it. Apps that don't read it decide
@@ -145,6 +160,43 @@ const VERSES = new Map([
   ['john-21-17', 'He saith unto him the third time, Simon, son of Jonas, lovest thou me? Peter was grieved because he said unto him the third time, Lovest thou me? And he said unto him, Lord, thou knowest all things; thou knowest that I love thee. Jesus saith unto him, Feed my sheep.'],
   ['matthew-28-18-20', '18\u00a0And Jesus came and spake unto them, saying, All power is given unto me in heaven and in earth. 19\u00a0Go ye therefore, and teach all nations, baptizing them in the name of the Father, and of the Son, and of the Holy Ghost: 20\u00a0Teaching them to observe all things whatsoever I have commanded you: and, lo, I am with you alway, even unto the end of the world. Amen.'],
 ]);
+// The museum paintings (founder, 2026-11-28): 106–116 Christmas in the Great Paintings, 117–126 Christmas in the Snow,
+// 130–135 Christmas Long Ago. Each is a work its museum releases openly (the website's pictures come with the record:
+// docs/product/card-art-sources.md), cropped or matted and never drawn over, so nothing is printed on it: its caption
+// is the line under it, and `credit` (the artist, the date, the museum, in one line) is what the apps may show beside
+// the caption; it is never printed on the card, in an email or in a notice. One cream paper like 50–58, 960 × 1024.
+// Each row gives its own number, since the numbers have a gap: 127, 128 and 129 are kept for three Monets that end
+// Christmas in the Snow and are in no list until their pictures are in. To add them: three rows here in their place
+// and the three numbers at the end of that collection; no other number changes.
+const MUSEUM_DESIGNS = [
+  [106, 'Hail, thou that art highly favoured.', 'hail-thou-that-art-highly-favoured', '#704b51', 'Sandro Botticelli · c. 1490 · The Metropolitan Museum of Art'],
+  [107, 'Unto us a child is born.', 'unto-us-a-child-is-born', '#6e4b30', 'Gerard David · early 1480s · The Metropolitan Museum of Art'],
+  [108, 'And laid him in a manger.', 'and-laid-him-in-a-manger', '#704b51', 'Gerard David · c. 1485–90 · Cleveland Museum of Art'],
+  [109, 'No room for them in the inn.', 'no-room-for-them-in-the-inn', '#3b4c6e', 'Albrecht Dürer · 1504 · Cleveland Museum of Art'],
+  [110, 'Let us now go even unto Bethlehem.', 'let-us-now-go-even-unto-bethlehem', '#2c4071', 'Giorgione · 1505/1510 · National Gallery of Art'],
+  [111, 'The light shineth in darkness.', 'the-light-shineth-in-darkness', '#2c4071', 'El Greco · c. 1605–10 · The Metropolitan Museum of Art'],
+  [112, 'We have seen his star in the east.', 'we-have-seen-his-star-in-the-east', '#6e4b30', 'Sandro Botticelli · c. 1478/1482 · National Gallery of Art'],
+  [113, 'They fell down, and worshipped him.', 'they-fell-down-and-worshipped-him', '#704b51', 'Fra Angelico and Fra Filippo Lippi · c. 1440/1460 · National Gallery of Art'],
+  [114, 'Gold, and frankincense, and myrrh.', 'gold-and-frankincense-and-myrrh', '#6e4b30', 'Giovanni Battista Tiepolo · late 1750s · The Metropolitan Museum of Art'],
+  [115, 'Arise, and take the young child.', 'arise-and-take-the-young-child', '#2c4071', 'Gerard David · c. 1510 · National Gallery of Art'],
+  [116, 'And departed into Egypt.', 'and-departed-into-egypt', '#704b51', 'Giovanni Battista Tiepolo · c. 1767–70 · The Metropolitan Museum of Art'],
+  [117, 'I saw you through the window.', 'i-saw-you-through-the-window', '#704b51', 'Claude Monet · c. 1868–73 · Cleveland Museum of Art'],
+  [118, 'The whole town’s on the ice.', 'the-whole-towns-on-the-ice', '#3b4c6e', 'Hendrick Avercamp · c. 1608 · Rijksmuseum'],
+  [119, 'Skates on. Let’s go.', 'skates-on-lets-go', '#3b4c6e', 'Adam van Breen · 1611 · National Gallery of Art'],
+  [120, 'Good morning from the city.', 'good-morning-from-the-city', '#3b4c6e', 'Camille Pissarro · 1897 · The Metropolitan Museum of Art'],
+  [121, 'Snow’s falling downtown.', 'snows-falling-downtown', '#6e4b30', 'Robert Henri · 1902 · National Gallery of Art'],
+  [122, 'I swept the steps for you.', 'i-swept-the-steps-for-you', '#704b51', 'Childe Hassam · 1890s · Cleveland Museum of Art'],
+  [123, 'It’s so quiet here in the snow.', 'its-so-quiet-here-in-the-snow', '#3b4c6e', 'John Henry Twachtman · c. 1890/1900 · National Gallery of Art'],
+  [124, 'First snow. Thought of you.', 'first-snow-thought-of-you', '#3b4c6e', 'Alfred Sisley · 1878 · National Gallery of Art'],
+  [125, 'Home across the snow.', 'home-across-the-snow', '#2c4071', 'George Henry Durrie · c. 1858 · National Gallery of Art'],
+  [126, 'Quiet snow, warm wishes.', 'quiet-snow-warm-wishes', '#2c4071', 'Utagawa Hiroshige · c. 1833–34 · The Metropolitan Museum of Art'],
+  [130, 'Once more around the tree.', 'once-more-around-the-tree', '#2c4071', 'Viggo Johansen · 1891 · The Hirschsprung Collection, Copenhagen'],
+  [131, 'The house is finally quiet.', 'the-house-is-finally-quiet', '#6e4b30', 'Carl Larsson · 1895 · Nationalmuseum, Stockholm'],
+  [132, 'Saved you the cosy corner.', 'saved-you-the-cosy-corner', '#6e4b30', 'Carl Larsson · 1895 · Nationalmuseum, Stockholm'],
+  [133, 'Those slow days after Christmas.', 'those-slow-days-after-christmas', '#704b51', 'Carl Larsson · Nationalmuseum, Stockholm'],
+  [134, 'A cold morning, a warm house.', 'a-cold-morning-a-warm-house', '#3b4c6e', 'Currier & Ives · c. 1863 · Library of Congress'],
+  [135, 'Everyone’s out on the pond.', 'everyones-out-on-the-pond', '#3b4c6e', 'Currier & Ives · 1862 · Library of Congress'],
+].map(([number, caption, slug, table, credit]) => [number, caption, '#f7f0e2', 1024, slug, table, credit]);
 const DESIGNS = [
   ['Home for Christmas.', '#f7eee0', 1054, 'home-for-christmas', '#2c4071'],
   ['One more run?', '#f7efe1', 1054, 'one-more-run', '#3b4c6e'],
@@ -251,16 +303,26 @@ const DESIGNS = [
   ['Follow our footprints home.', '#f7f0e2', 1022, 'follow-our-footprints-home', '#3b4c6e'],
   ['I had help with the wrapping.', '#f7f0e2', 1022, 'i-had-help-with-the-wrapping', '#6e4b30'],
   ['Come to the window. It’s starting.', '#f7f0e2', 1022, 'come-to-the-window-its-starting', '#3b4c6e'],
-].map(([caption, paper, height, slug, table], index) => {
-  const id = designIdOf(index + 1);
+].map((row, index) => [index + 1, ...row]).concat(MUSEUM_DESIGNS).map(([number, caption, paper, height, slug, table, credit]) => {
+  const id = designIdOf(number);
   return {
-    id, number: index + 1, caption, paper, collection: COLLECTION_OF_DESIGN.get(id) || null, height, slug, table,
+    id, number, caption, paper, collection: COLLECTION_OF_DESIGN.get(id) || null, height, slug, table,
     mood: MOOD_OF_COLLECTION[COLLECTION_OF_DESIGN.get(id)] || 'nostalgia',
     // Only the verse pictures carry it; apps read it when present (older apps ignore it).
     ...(VERSES.has(slug) ? { verse: VERSES.get(slug) } : {}),
+    // Only the museum paintings carry it (older apps ignore it).
+    ...(credit ? { credit } : {}),
   };
 });
 const DESIGN_BY_ID = new Map(DESIGNS.map((design) => [design.id, design]));
+// The list is in number order with no number twice, every picture is in one collection, and every collection's
+// pictures are on the list (so a number kept for later, like 127–129, can't be in a collection by mistake).
+if (DESIGN_BY_ID.size !== DESIGNS.length || DESIGNS.some((design, i) => i > 0 && design.number <= DESIGNS[i - 1].number)) {
+  throw new Error('DESIGNS must be in number order, each number once');
+}
+if (DESIGNS.some((design) => !design.collection) || [...COLLECTION_OF_DESIGN.keys()].some((id) => !DESIGN_BY_ID.has(id))) {
+  throw new Error('Every card is in one collection, and every collection names only cards there are');
+}
 
 // The photo card (the card round of November 28, Wave 4; docs/product/card-improvements-2026-11-28): the sender's own
 // photo is the card's front, in one of three frames, with a line of their own under it. It is a design of its own and
@@ -333,17 +395,18 @@ const EMAIL_ARRIVALS_ALL = ['next_morning', 'sealed_christmas', 'christmas_morni
 // voice, list, email, link, replies); it is told apart by its design and by the new fields kindFields adds to a read.
 // They are NOT in DESIGNS or COLLECTIONS: every field an app from before this reads stays Christmas alone and says
 // what it says today, so for those apps cards still end on December 31. A thank-you card never travels, has no share
-// video and stands on no mantel. The pictures are square (960 high at 960 px wide).
+// video and stands on no mantel. The founder's twelve pictures are square (960 high at 960 px wide). On 2026-11-28
+// the founder added fifteen museum paintings (13–27), first in each collection, ahead of the eight and the four.
 const THANK_YOU = Object.freeze({ kind: 'thank_you', name: 'thank-you card', plural: 'thank-you cards', envelope: 'cream',
   entry: 'Send a thank-you card', subject: 'A thank-you card', replySubject: 'A reply to a thank-you card', tag: 'thank_you' });
 const CHRISTMAS_WORDS = Object.freeze({ name: 'Christmas card', plural: 'Christmas cards' });
 const thankYouIdOf = (number) => `thank-you-${String(number).padStart(2, '0')}`;
 const THANK_YOU_COLLECTIONS = [
   { id: 'thank-you-christmas', name: 'Thank You', short: 'Thank You', slug: 'thank-you-christmas',
-    line: 'For the gift, the dinner, the welcome.', numbers: [1, 2, 3, 4, 5, 6, 7, 8], pick: 1,
+    line: 'For the gift, the dinner, the welcome.', numbers: [13, 14, 15, 16, 17, 18, 19, 1, 2, 3, 4, 5, 6, 7, 8], pick: 1,
     opens_on: '2026-12-26', closes_on: '2027-01-15', everyday: false },
   { id: 'thank-you', name: 'Thank You', short: 'Thank You', slug: 'thank-you',
-    line: 'For any kindness, any time of year.', numbers: [9, 10, 11, 12], pick: 12,
+    line: 'For any kindness, any time of year.', numbers: [20, 21, 22, 23, 24, 25, 26, 27, 9, 10, 11, 12], pick: 12,
     opens_on: '2027-01-01', closes_on: null, everyday: true },
 ].map(({ numbers, pick, ...collection }) => {
   if (!numbers.includes(pick)) throw new Error(`Collection ${collection.id}: its pick ${pick} must be one of its own cards`);
@@ -362,11 +425,27 @@ const THANK_YOU_DESIGNS = [
   ['Thanks for the company.', 'thanks-for-the-company', '#6e4b30'],
   ['Thank you. It didn’t last the day.', 'thank-you-it-didnt-last-the-day', '#6e4b30'],
   ['Thank you for being next door.', 'thank-you-for-being-next-door', '#2c4071'],
-].map(([caption, slug, table], index) => {
+  // 13–27: the museum paintings (founder, 2026-11-28), 960 × 1024 like the Christmas ones, each with its `credit`.
+  ['Thank you for the tea, and the talk.', 'thank-you-for-the-tea-and-the-talk', '#3b4c6e', 'Mary Cassatt · 1890–91 · National Gallery of Art'],
+  ['Thank you. We ate every bit.', 'thank-you-we-ate-every-bit', '#6e4b30', 'Luis Meléndez · c. 1770 · National Gallery of Art'],
+  ['A small thank-you on a cold day.', 'a-small-thank-you-on-a-cold-day', '#3b4c6e', 'Ohara Koson · 1900–1930 · Rijksmuseum'],
+  ['Thank you for thinking of me.', 'thank-you-for-thinking-of-me', '#704b51', 'Anna Ancher · 1909 · SMK, National Gallery of Denmark'],
+  ['Thank you for a beautiful table.', 'thank-you-for-a-beautiful-table', '#6e4b30', 'Henri Fantin-Latour · 1866 · The Metropolitan Museum of Art'],
+  ['Thank you. You shouldn’t have.', 'thank-you-you-shouldnt-have', '#704b51', 'Ambrosius Bosschaert · 1606 · Cleveland Museum of Art'],
+  ['Thank you for letting me help.', 'thank-you-for-letting-me-help', '#6e4b30', 'Carl Larsson · Nationalmuseum, Stockholm'],
+  ['Thank you, with all my heart.', 'thank-you-with-all-my-heart', '#6e4b30', 'Vincent van Gogh · 1890 · The Metropolitan Museum of Art'],
+  ['Thank you. You made my week.', 'thank-you-you-made-my-week', '#2c4071', 'Vincent van Gogh · 1890 · The Metropolitan Museum of Art'],
+  ['Thank you. These are for you.', 'thank-you-these-are-for-you', '#704b51', 'Ambrosius Bosschaert the Elder · 1621 · National Gallery of Art'],
+  ['Thank you for the quiet hour.', 'thank-you-for-the-quiet-hour', '#3b4c6e', 'Claude Monet · 1899 · National Gallery of Art'],
+  ['Thank you for the day in your garden.', 'thank-you-for-the-day-in-your-garden', '#6e4b30', 'Claude Monet · 1873 · National Gallery of Art'],
+  ['Thank you. They’re still blooming.', 'thank-you-theyre-still-blooming', '#2c4071', 'Claude Monet · 1880 · National Gallery of Art'],
+  ['Thank you for the flowers.', 'thank-you-for-the-flowers', '#704b51', 'Claude Monet · 1864 · Cleveland Museum of Art'],
+  ['Thank you for breakfast, and everything.', 'thank-you-for-breakfast-and-everything', '#6e4b30', 'Carl Larsson · 1895 · Nationalmuseum, Stockholm'],
+].map(([caption, slug, table, credit], index) => {
   const id = thankYouIdOf(index + 1);
   return { id, number: null, caption, paper: '#f7f0e2',
     collection: THANK_YOU_COLLECTIONS.find((collection) => collection.designs.includes(id)).id,
-    height: 960, slug, table, mood: 'nostalgia' };
+    height: credit ? 1024 : 960, slug, table, mood: 'nostalgia', ...(credit ? { credit } : {}) };
 });
 const THANK_YOU_BY_ID = new Map(THANK_YOU_DESIGNS.map((design) => [design.id, design]));
 const isThankYouDesign = (id) => THANK_YOU_BY_ID.has(String(id || ''));
@@ -798,6 +877,8 @@ function cardView(mail, now = new Date()) {
     design: card.design,
     number: design?.number ?? null,
     caption: card.caption || design?.caption || null,
+    // A museum painting's artist, date and museum, for beside the caption; no other card has it.
+    ...(design?.credit ? { credit: design.credit } : {}),
     paper: design?.paper || '#f7f0e2',
     // The picture's height at 960 px wide, so an app keeps its shape while it loads it.
     height: design?.height ?? null,
@@ -846,6 +927,7 @@ function replyView(mail) {
     design: reply.design || null,
     number: design?.number ?? null,
     caption: design?.caption || null,
+    ...(design?.credit ? { credit: design.credit } : {}),
     paper: design?.paper || '#f7f0e2',
     height: design?.height ?? null,
     slug: design?.slug || null,
@@ -997,7 +1079,8 @@ function sentPiece(mail, { toName, toHousehold = false, senderName, zone, travel
       to_household: false, by_email: false, arrival: null, status: 'not_delivered', arrives_at: null, arrives_on: null,
       opens_on: null, sealed: false, can_take_back: false, take_back_until: null,
       envelope: { from: senderName, postmarked_on: null },
-      card: { design: view.design || null, number: view.number ?? null, caption: view.caption || null, paper: view.paper || null,
+      card: { design: view.design || null, number: view.number ?? null, caption: view.caption || null,
+        ...(view.credit ? { credit: view.credit } : {}), paper: view.paper || null,
         year: view.year || null, height: view.height ?? null, slug: view.slug || null, table: view.table || null,
         mood: view.mood || null, verse: null, ...kindFields({ design: notDelivered.design }, { short: true }) },
     };
@@ -1033,7 +1116,8 @@ function sentPiece(mail, { toName, toHousehold = false, senderName, zone, travel
     take_back_until: byEmail || !isHolidayCard ? null : instant(pickupAt(mail)),
     // The envelope as it reaches them: postmarked once the carrier has it (by email, the day it was sent).
     envelope: { from: senderName, postmarked_on: status === 'waiting' ? null : dayIn(mail.created_at, zone) },
-    card: { design: view.design || null, number: view.number ?? null, caption: view.caption || null, paper: view.paper || null,
+    card: { design: view.design || null, number: view.number ?? null, caption: view.caption || null,
+      ...(view.credit ? { credit: view.credit } : {}), paper: view.paper || null,
       year: view.year || null, height: view.height ?? null, slug: view.slug || null, table: view.table || null,
       mood: view.mood || null,
       // The whole verse on a Christmas with Jesus Christ picture ("Read the verse"), not while it's sealed (cardView).
