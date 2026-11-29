@@ -521,7 +521,9 @@ async function reach(id, viewerId) {
     supabaseAdmin.from('PostStudio').select('studio').eq('post_id', id).maybeSingle(),
     ownPost(row, viewerId),
   ]);
-  if (!readable) throw notFound();
+  // An archived post (ended, or deleted by its author) is reached by nobody but its author: the post read rules alone
+  // let anyone go on reading its items, answering them and asking for field cards on its photo.
+  if (!readable || (row.archived_at && !own)) throw notFound();
   if (studio.error) throw new Error(`Failed to load the post's items: ${studio.error.message}`);
   const kept = studio.data?.studio || {};
   return { id, items: kept.play || [], dots: kept.dots || [], cards: kept.cards || {}, own, open: true, moment: null, studio: studio.data ? kept : null, row };
