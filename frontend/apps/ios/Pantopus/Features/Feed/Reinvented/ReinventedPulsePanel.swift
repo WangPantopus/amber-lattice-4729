@@ -47,7 +47,7 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
     let line: String
     /// Dimmed while the list's new read is out (PHASE-6 H).
     var lineDimmed = false
-    /// "No place", beside the line.
+    /// "Couldn’t refresh · Try again", beside the line.
     let accessory: Accessory
     /// The list, or My Atlas.
     let content: Content

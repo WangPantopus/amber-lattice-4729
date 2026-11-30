@@ -126,6 +126,8 @@ struct ReinventedPulseList: View {
                 ForEach(lines) { line in
                     lineView(line).id(line.id)
                 }
+                // After the last placed item: the reader's people's posts and Moments without a place (2026-11-29).
+                if !model.isEmpty, !model.hasMore { ReinventedNoPlaceRow(model: model).padding(.horizontal, Spacing.s3) }
                 more
             }
             // An older area's rows while the new one's read is out (PHASE-6 B): dimmed, never emptied.
@@ -234,10 +236,11 @@ struct ReinventedPulseList: View {
             Text(Self.emptyTitle(model.reach))
                 .pulseFont(17, weight: .bold)
                 .foregroundStyle(Theme.Color.appText)
-            Text(Self.emptyLine(model.reach))
+            Text(Self.emptyLine(model.reach, following: model.box != nil))
                 .pulseFont(14)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)
+            ReinventedNoPlaceRow(model: model).padding(.top, Spacing.s1)
             if model.filters != nil {
                 // Nothing passed the filters: clear them, or look wider.
                 HStack(spacing: Spacing.s3) {
@@ -328,10 +331,11 @@ struct ReinventedPulseList: View {
         .padding(.horizontal, Spacing.s3)
     }
 
-    static func emptyLine(_ reach: String) -> String {
-        reach == "explore"
-            ? "Explore shows only what people chose to share with everyone. Check back later today."
-            : "Post a Moment with + and it shows here first. Or widen what Pulse shows from the pill at the top."
+    /// `following`: the list is what the map shows (PHASE-6 B), so moving the map or searching a place finds more.
+    static func emptyLine(_ reach: String, following: Bool = false) -> String {
+        if reach == "explore" { return "Explore shows only what people chose to share with everyone. Check back later today." }
+        if following, reach == "around" { return "Nothing on this part of the map right now. Move the map, or search for a place." }
+        return "Post a Moment with + and it shows here first. Or widen what Pulse shows from the pill at the top."
     }
 
     static func emptyTitle(_ reach: String) -> String {

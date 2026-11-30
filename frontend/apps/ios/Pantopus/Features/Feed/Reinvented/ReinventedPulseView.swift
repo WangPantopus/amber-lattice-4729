@@ -288,7 +288,7 @@ extension ReinventedPulseView {
             fullTop: topHeight,
             line: sheetLine,
             lineDimmed: !inAtlas && model.box != nil && model.counting,
-            accessory: noPlaceToggle,
+            accessory: retryButton,
             content: panelContent
         ) { small in
             addButton(small: small)
@@ -307,7 +307,7 @@ extension ReinventedPulseView {
             header: header(sideBySide: true),
             line: sheetLine,
             lineDimmed: !inAtlas && model.box != nil && model.counting,
-            accessory: noPlaceToggle,
+            accessory: retryButton,
             content: panelContent,
             add: addButton,
             rail: rail
@@ -315,51 +315,22 @@ extension ReinventedPulseView {
             .pulseFiltersCard($showsFilters, map: map, top: topHeight + 4, height: geo.size.height, enabled: filtering)
     }
 
-    /// "No place" (PHASE-6 A3, CONTRACT 11b): posts and Moments without a location follow the placed ones. Off at first.
-    private var noPlaceToggle: some View {
-        HStack(spacing: Spacing.s1) {
-            // PHASE-6 H: the last rows stay when a read fails or is slow; one small line offers to ask again.
-            if !inAtlas, model.couldNotRefresh {
-                Button {
-                    Task { await model.refresh() }
-                } label: {
-                    Text("Couldn\u{2019}t refresh \u{00B7} Try again")
-                        .pulseFont(sized: 12, weight: .semibold)
-                        .foregroundStyle(Theme.Color.primaryTint)
-                        .lineLimit(1)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("reinventedPulse.retry")
-            }
-            noPlaceButton
-        }
-    }
-
-    @ViewBuilder private var noPlaceButton: some View {
-        if !inAtlas, model.reach == "around" {
-            let on = model.noPlace
+    /// In the sheet's header (PHASE-6 H): the last rows stay when a read fails or is slow; one small line offers to ask
+    /// again. Without a place is a row at the list's end now (2026-11-29, `ReinventedNoPlaceRow`).
+    @ViewBuilder private var retryButton: some View {
+        if !inAtlas, model.couldNotRefresh {
             Button {
-                Task { await model.show(noPlace: !on) }
+                Task { await model.refresh() }
             } label: {
-                HStack(spacing: 4) {
-                    Icon(on ? .checkCircle : .mapPinOff, size: 13, strokeWidth: 2.2, color: on ? .white : Theme.Color.appTextSecondary)
-                    Text("No place")
-                        .pulseFont(12, weight: .semibold)
-                        .foregroundStyle(on ? Color.white : Theme.Color.appTextSecondary)
-                }
-                .padding(.horizontal, 8)
-                .frame(height: 24)
-                .background(Capsule().fill(on ? Theme.Color.primarySolid : Theme.Color.appSurface))
-                .overlay(Capsule().stroke(on ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
+                Text("Couldn\u{2019}t refresh \u{00B7} Try again")
+                    .pulseFont(sized: 12, weight: .semibold)
+                    .foregroundStyle(Theme.Color.primaryTint)
+                    .lineLimit(1)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Show posts without a place")
-            .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
-            .accessibilityIdentifier("reinventedPulse.noPlace")
+            .accessibilityIdentifier("reinventedPulse.retry")
         }
     }
 
