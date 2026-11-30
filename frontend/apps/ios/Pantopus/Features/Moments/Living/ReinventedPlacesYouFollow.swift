@@ -305,7 +305,7 @@ private struct ReinventedPlaceFinder: View {
 
 @Observable
 @MainActor
-private final class ReinventedPlaceSearch: NSObject, MKLocalSearchCompleterDelegate {
+final class ReinventedPlaceSearch: NSObject, MKLocalSearchCompleterDelegate {
     var text = "" {
         didSet { completer.queryFragment = text }
     }

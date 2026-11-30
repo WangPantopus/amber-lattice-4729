@@ -27,16 +27,16 @@ struct ReinventedPulseView: View {
     /// A post's window (PHASE-6 §8 O) opens a profile or Edit on the Pulse tab's stack (`ReinventedPostWindow`).
     var onRoute: ((PulseRoute) -> Void)?
 
-    @State private var model = ReinventedPulseModel()
-    @State private var map = ReinventedMapModel()
+    @State var model = ReinventedPulseModel()
+    @State var map = ReinventedMapModel()
     @State private var strip = ReinventedStripModel()
-    @State private var height: Height = .half
+    @State var height: Height = .half
     @State private var showsFilters = false
-    @State private var lensOpen = false
+    @State var lensOpen = false
     private let filterStore = ReinventedPulseFilterStore.shared
     /// My Atlas (CONTRACT 6e, `ReinventedAtlas`): the switch's third choice, and the kept Moment opened from it.
     @State private var atlas = ReinventedAtlasModel()
-    @State private var inAtlas = false
+    @State var inAtlas = false
     @State private var atlasItem: MomentDTO?
     /// Someone's kept Moment that has ended, opened from its row or its pin: shown as its row shows it, never the viewer.
     @State private var keptItem: MomentDTO?
@@ -47,7 +47,7 @@ struct ReinventedPulseView: View {
     /// 700 pt wide or more (PHASE-6 §8 O): a Moment opened here plays in its own window over the map.
     @State private var postWindow = ReinventedPostWindowModel()
     /// Side by side now: Filters is a card at the right instead of a sheet (PHASE-6 §8 N).
-    @State private var wide = false
+    @State var wide = false
 
     var body: some View {
         // Read in layout, so the first pass already picks over the map or beside it.
@@ -79,7 +79,11 @@ struct ReinventedPulseView: View {
             .onChange(of: map.rests) { _, _ in follow(in: geo, sideBySide: sideBySide) }
             .onChange(of: height) { _, _ in follow(in: geo, sideBySide: sideBySide) }
             .onChange(of: inAtlas) { _, _ in follow(in: geo, sideBySide: sideBySide) }
-            .onChange(of: model.reach) { _, _ in follow(in: geo, sideBySide: sideBySide) }
+            .onChange(of: model.reach) { _, reach in
+                // Close circle or Explore: the place searched goes (a search from there comes back to Around me).
+                if reach != "around" { ReinventedSearchedPlace.shared.clear() }
+                follow(in: geo, sideBySide: sideBySide)
+            }
             .onChange(of: folded) { _, _ in follow(in: geo, sideBySide: sideBySide) }
             // The list window let go in a new place (PHASE-6 §8 M): asked again for the part it leaves open.
             .onChange(of: ReinventedPulseWindowPlace.shared.frame) { _, _ in follow(in: geo, sideBySide: sideBySide) }
@@ -172,12 +176,12 @@ struct ReinventedPulseView: View {
         setHeight(next)
     }
 
-    private func setHeight(_ next: Height) {
+    func setHeight(_ next: Height) {
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { height = next }
     }
 
     /// Under the top line and its pills: where the sheet's top stops at full.
-    private var topHeight: CGFloat {
+    var topHeight: CGFloat {
         4 + 44 + 8 + CGFloat(ReinventedPulsePills.count(map: map, filtering: filtering)) * 38
     }
 
@@ -362,29 +366,17 @@ extension ReinventedPulseView {
     /// The area the list follows: the part of the map not under the top line or the sheet, while the sheet rests at peek
     /// or half; at full (the map covered), in My Atlas or away from Around me, nil: the reach's whole list.
     private func follow(in geo: GeometryProxy, sideBySide: Bool) {
-        guard !inAtlas, model.reach == "around", sideBySide || height != .full, let region = map.shownRegion else {
+        let searched = ReinventedSearchedPlace.shared
+        let open = openArea(in: geo, sideBySide: sideBySide)
+        if let open { searched.lastOpen = open }
+        guard !inAtlas, model.reach == "around", map.shownRegion != nil else {
             model.follow(nil)
             return
         }
-        if sideBySide {
-            // The window covers part of the map, wherever it was left (PHASE-6 §8 M): what shows is the largest open band
-            // beside it. The map runs under the safe area's insets too.
-            let inset = geo.safeAreaInsets
-            let screen = CGSize(
-                width: geo.size.width + inset.leading + inset.trailing,
-                height: geo.size.height + inset.top + inset.bottom
-            )
-            let window = ReinventedPulseWindowPlace.shared.frame?.offsetBy(dx: inset.leading, dy: inset.top)
-            return model.follow(ReinventedMapBox(ReinventedPulseWindowArea.shown(region, screen: screen, besides: window)))
-        }
-        // The map is drawn under the status bar and the tab bar too: what shows is between the top line and the sheet.
-        let inset = geo.safeAreaInsets
-        let whole = max(geo.size.height + inset.top + inset.bottom, 1)
-        let top = (inset.top + topHeight) / whole
-        let bottom = (inset.top + ReinventedPulseSheet<EmptyView, EmptyView, EmptyView>.top(
-            of: height, in: geo.size.height, fullTop: topHeight
-        )) / whole
-        model.follow(ReinventedMapBox(ReinventedPulseWindowArea.shown(region, from: top, to: bottom)))
+        // At full the map is covered: the reach's whole list, or, while a place is searched, that place (2026-11-29).
+        guard let open else { return model.follow(searched.place == nil ? nil : searched.box) }
+        model.follow(open)
+        searched.rested(open: open)
     }
 
     /// The rail of round buttons down the right edge (PHASE-6 A2).
@@ -396,13 +388,17 @@ extension ReinventedPulseView {
     private func header(sideBySide: Bool) -> some View {
         VStack(spacing: 6) {
             if lensOpen {
-                ReinventedLensField(map: map) {
-                    withAnimation(.snappy(duration: 0.2)) { lensOpen = false }
-                } onSearchAtlas: { words in
-                    ReinventedAtlasSearchPending.words = words
-                    lensOpen = false
-                    show(atlas: true, at: sideBySide ? .half : .full)
-                }
+                ReinventedLensField(
+                    map: map,
+                    onClose: { withAnimation(.snappy(duration: 0.2)) { lensOpen = false } },
+                    onSearchAtlas: { words in
+                        ReinventedAtlasSearchPending.words = words
+                        lensOpen = false
+                        show(atlas: true, at: sideBySide ? .half : .full)
+                    },
+                    onPlace: placePicker,
+                    placesOnly: model.reach == "explore"
+                )
                 .padding(.horizontal, Spacing.s3)
                 .frame(minHeight: 44, alignment: .top)
             } else {
@@ -413,7 +409,8 @@ extension ReinventedPulseView {
                     lensOpen: $lensOpen,
                     showsFilters: $showsFilters,
                     onMap: { pick(.peek, sideBySide: sideBySide) },
-                    onAtlas: { show(atlas: true, at: sideBySide ? .half : .full) }
+                    onAtlas: { show(atlas: true, at: sideBySide ? .half : .full) },
+                    onClearPlace: clearPlace
                 )
             }
             ReinventedPulsePills(
@@ -465,7 +462,8 @@ extension ReinventedPulseView {
                 onOpenRing: { ring in watch(ring) },
                 onRefreshStrip: { await strip.read() },
                 onOpenRun: playRun,
-                onClearFilters: clearFilters
+                onClearFilters: clearFilters,
+                onClearPlace: clearPlace
             )
         }
     }
