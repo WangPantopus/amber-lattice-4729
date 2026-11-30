@@ -88,4 +88,6 @@ data class PostCreateResponse(
     val message: String? = null,
     @Json(name = "post_id") val postId: String? = null,
     val post: PostCreateResponsePost? = null,
+    /** A Studio post (2026-11-30): someone with no Home posted again near where they posted before; offer a Home once. */
+    @Json(name = "home_prompt") val homePrompt: Boolean = false,
 )

@@ -466,6 +466,7 @@ private fun ReinventedFollowPane(
             onLoadMore = pane.follow::loadMore,
             onShowCircle = { pane.viewModel.pickReach(ReinventedPulseViewModel.CLOSE, pane.viewModel.state.value.miles) },
             onShowOnMap = mapModel::flyTo,
+            onNearMe = { point -> mapModel.flyTo(point, zoomIn = true) },
             viewer = pane.viewModel.viewer,
             onOpenNoPlace = openNoPlace,
             onOpenAuthor = pane.actions.onOpenAuthor,
@@ -537,6 +538,7 @@ private fun ReinventedListPane(
                 mapModel.flyTo(point)
                 onToMiddle()
             },
+            onNearMe = { point -> mapModel.flyTo(point, zoomIn = true) },
             onExplore = { viewModel.pickReach(ReinventedPulseViewModel.EXPLORE, state.miles) },
             onKeepExploring = viewModel::keepExploring,
             viewer = viewModel.viewer,
@@ -632,7 +634,9 @@ private fun ReinventedPulseLayout(
     LaunchedEffect(flight) {
         val to = flight?.point ?: return@LaunchedEffect
         mapModel.firstLook.moved()
-        camera.animate(CameraUpdateFactory.newLatLng(LatLng(to.latitude, to.longitude)), FLY_MS)
+        val at = LatLng(to.latitude, to.longitude)
+        val move = if (flight?.zoomIn == true) CameraUpdateFactory.newLatLngZoom(at, OPEN_ZOOM) else CameraUpdateFactory.newLatLng(at)
+        camera.animate(move, FLY_MS)
     }
     BoxWithConstraints(
         modifier =

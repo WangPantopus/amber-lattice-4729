@@ -116,6 +116,9 @@ internal fun ReinventedPulseMap(
         centered = true
         camera.move(CameraUpdateFactory.newLatLngZoom(LatLng(center.latitude, center.longitude), OPEN_ZOOM))
     }
+    // No place from the phone and no home (a newcomer, 2026-11-30): the map follows from where it opened, far out,
+    // rather than wait for a place that isn't coming; the list shows what is there, then "Alive elsewhere".
+    LaunchedEffect(state.placeless, ready) { if (state.placeless && ready && !centered) centered = true }
     // Each box is read once the map is still.
     LaunchedEffect(camera.isMoving, ready, centered) {
         if (camera.isMoving || !ready || !centered) return@LaunchedEffect

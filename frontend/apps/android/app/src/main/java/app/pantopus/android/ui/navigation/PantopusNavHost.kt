@@ -139,7 +139,7 @@ fun PantopusNavHost(viewModel: RootViewModel = hiltViewModel()) {
                     ) {
                         // The tabs' headers slide away while a page scrolls down (founder request 2026-11-07).
                         // The guidance cards for new users (founder 2026-11-16) sit over the tabs.
-                        ProvideScrollAwayHeaders { GuidanceRoot(content = { RootTabScreen() }) }
+                        ProvideScrollAwayHeaders { GuidanceRoot(content = { RootTabsWhenOrdered() }) }
                         // One-time "What should we call you?" for an account with no name.
                         NamePromptHost(userId = state.user.id)
                         // Step-up coordinator (device_key biometric / password
@@ -242,5 +242,26 @@ private fun SplashScreen() {
         contentAlignment = Alignment.Center,
     ) {
         CircularProgressIndicator(color = PantopusColors.primary600)
+    }
+}
+
+/**
+ * The signed-in tabs, made once their order is known (founder, 2026-11-30). An account with no Home whose "Pulse,
+ * reinvented" switch this phone has never read (a newcomer's first launch, right after sign-up) shows the splash until
+ * the switch's first answer, at most [app.pantopus.android.data.homes.RootTabOrder.SWITCH_WAIT_MILLIS], so the bar is
+ * made Pulse first or not from the start and never moves. Every other launch makes the tabs at once. As on iPhone.
+ */
+@Composable
+private fun RootTabsWhenOrdered() {
+    val order: app.pantopus.android.ui.screens.root.RootTabOrderViewModel = hiltViewModel()
+    var waiting by rememberSaveable { mutableStateOf(order.waitsForSwitch()) }
+    if (waiting) {
+        SplashScreen()
+        LaunchedEffect(Unit) {
+            order.awaitSwitch()
+            waiting = false
+        }
+    } else {
+        RootTabScreen()
     }
 }

@@ -182,7 +182,9 @@ internal fun ReinventedFirstLookHooks(
         following && box != null && answered != null && !follow.stale && !camera.isMoving &&
             follow.list.load == ReinventedPulseState.Load.Loaded && box.inside(answered)
     LaunchedEffect(ready, box, answered) {
-        if (ready) look.settled(listEmpty = follow.list.items.isEmpty(), mapEmpty = map.items.isEmpty())
+        // Explore's "Alive elsewhere" shelf after a thin list (2026-11-30) isn't anything nearby: the look looks past it.
+        val listEmpty = follow.list.items.all { it.band == ReinventedPulseViewModel.ELSEWHERE_BAND }
+        if (ready) look.settled(listEmpty = listEmpty, mapEmpty = map.items.isEmpty())
     }
     val density = LocalDensity.current.density
     val openNow by rememberUpdatedState(open)

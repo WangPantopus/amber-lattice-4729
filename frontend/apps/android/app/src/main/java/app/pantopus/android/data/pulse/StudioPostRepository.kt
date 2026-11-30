@@ -36,6 +36,10 @@ class StudioPostRepository
             val body = (base + ("studio" to studio.withoutNulls())).withoutNulls()
             val answer = safeApiCall { api.create(body) }
             if (answer is NetworkResult.Failure && answer.error.serverCode == StudioRepository.SWITCH_OFF) feature.refusedOff()
+            // "Set your Home once" (2026-11-30): the tabs offer it after the Studio closes.
+            if (answer is NetworkResult.Success && answer.data.homePrompt) {
+                app.pantopus.android.ui.screens.feed.reinvented.ReinventedHomePromptOffers.offered()
+            }
             return when (answer) {
                 is NetworkResult.Success -> NetworkResult.Success((answer.data.post?.id ?: answer.data.postId)?.takeIf { it.isNotBlank() })
                 is NetworkResult.Failure -> answer

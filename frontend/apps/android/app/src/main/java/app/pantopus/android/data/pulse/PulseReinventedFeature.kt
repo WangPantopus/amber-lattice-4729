@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -88,6 +89,29 @@ class PulseReinventedFeature
             prefs.edit().putBoolean(id, false).apply()
             _refused.value += 1
             refresh()
+        }
+
+        /** The switch's last answer for [userId] on this phone, or null when this phone has never read it ([RootTabOrder]). */
+        fun kept(userId: String): Boolean? = if (prefs.contains(userId)) prefs.getBoolean(userId, false) else null
+
+        /**
+         * The first launch of an account with no Home (founder, 2026-11-30): reads the switch and waits for its answer, at
+         * most [timeoutMillis], so the tabs are made Pulse first or not from the start.
+         */
+        suspend fun awaitAnswer(
+            userId: String,
+            timeoutMillis: Long,
+        ) {
+            withTimeoutOrNull(timeoutMillis) {
+                if (userId != this@PulseReinventedFeature.userId) {
+                    // Signed in a moment ago: the sign-in watcher hasn't caught up yet; read for this account now.
+                    val answer = (safeApiCall { api.flag(FLAG) } as? NetworkResult.Success)?.data?.enabled ?: return@withTimeoutOrNull
+                    prefs.edit().putBoolean(userId, answer).apply()
+                    return@withTimeoutOrNull
+                }
+                refresh()
+                reading?.join()
+            }
         }
 
         /** The app came to the foreground: read the switch again. */
