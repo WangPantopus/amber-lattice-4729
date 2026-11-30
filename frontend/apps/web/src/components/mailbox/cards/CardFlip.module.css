@@ -1,0 +1,10 @@
+/* A card spread open (CardFlip `spread`): the front and the back side by side, the front a little turned on the cloth,
+   as a card lies on a table. The parent sets the columns, the gap and the front's turn. */
+.spread {
+  display: grid;
+  grid-template-columns: var(--flip-cols, minmax(0, 1fr) minmax(0, 1fr));
+  column-gap: var(--flip-gap, 28px);
+  align-items: start;
+}
+.front { transform: var(--flip-front, rotate(-1.5deg)); }
+.back { position: relative; }
