@@ -91,10 +91,22 @@ internal data class JoinedCard(
 )
 
 /** The joined card from the server's read; [viewerWrote]: the words speak to the one who wrote back. Null without both. */
-internal fun CardExchange.joined(viewerWrote: Boolean): JoinedCard? {
+internal fun CardExchange.joined(
+    viewerWrote: Boolean,
+    photoUncovered: Boolean = false,
+): JoinedCard? {
     val sent = original ?: return null
     val back = reply ?: return null
     val face = sent.card ?: return null
+    val front = face.front.takeUnless { face.sealed }
+    val photo =
+        face.photo?.takeIf { front != null }?.let {
+            if (viewerWrote) {
+                CardPrintPhoto.received(sent.id, it).copy(covered = it.covered && !photoUncovered)
+            } else {
+                CardPrintPhoto.sent(sent.id, it)
+            }
+        }
     val card =
         CardOnTable(
             id = sent.id,
@@ -115,6 +127,8 @@ internal fun CardExchange.joined(viewerWrote: Boolean): JoinedCard? {
             verse = face.verse,
             signature = face.signature?.takeIf { it.drawable },
             mood = face.mood,
+            front = front,
+            frontPhoto = photo,
             // A thank-you card (cards-next Wave 5): its name and the strip under its picture.
             name = face.name.takeIf { face.isThankYou },
             strip = face.strip.takeIf { face.isThankYou },
@@ -325,26 +339,17 @@ private fun JoinedPair(
         val top = (maxHeight.value - cardWidth * tall) / 2f
         val card = joined.card
         val shape = RoundedCornerShape(3.dp)
-        Box(
+        JoinedCardFace(
+            card = card,
+            onBringForward = { sheetOnTop = false },
             modifier =
                 Modifier
                     .offset(left.dp, top.dp)
                     .size(cardWidth.dp, cardHeight.dp)
                     .zIndex(if (sheetOnTop) 0f else 1f)
                     .rotate(-1f)
-                    .shadow(12.dp, shape)
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { sheetOnTop = false }
-                    .clearAndSetSemantics {
-                        contentDescription = "Card from ${card.fromFirst}: ${card.caption.ifBlank { "A Christmas card" }}"
-                        role = Role.Button
-                        onClick {
-                            sheetOnTop = false
-                            true
-                        }
-                    }.testTag("cardReplyTableCard"),
-        ) {
-            CardTableFront(design = card.design, caption = card.caption, paper = card.paper, year = card.year, mailedOn = card.mailedOn)
-        }
+                    .shadow(12.dp, shape),
+        )
         Box(
             modifier =
                 Modifier
@@ -380,6 +385,38 @@ private fun JoinedPair(
             )
         }
     }
+}
+
+/** The original card, which the reader can bring forward to see its whole front and caption. */
+@Composable
+private fun JoinedCardFace(
+    card: CardOnTable,
+    onBringForward: () -> Unit,
+    modifier: Modifier,
+) {
+    val caption =
+        card.front?.let { front -> listOfNotNull("a photo card", front.caption?.takeIf { it.isNotBlank() }).joinToString(", ") }
+            ?: card.caption.ifBlank { "A Christmas card" }
+    CardTableFront(
+        design = card.design,
+        caption = card.caption,
+        paper = card.paper,
+        year = card.year,
+        mailedOn = card.mailedOn,
+        front = card.front,
+        frontPhoto = card.frontPhoto,
+        modifier =
+            modifier
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onBringForward)
+                .clearAndSetSemantics {
+                    contentDescription = "Card from ${card.fromFirst}: $caption"
+                    role = Role.Button
+                    onClick {
+                        onBringForward()
+                        true
+                    }
+                }.testTag("cardReplyTableCard"),
+    )
 }
 
 /** The ⋯ menu over the joined card: Report and Block for the other person. */
