@@ -511,7 +511,7 @@ internal const val SEND_THIS_CARD_AGAIN = "Send this card to someone else"
 /** Another card can go now (plan Part 6): a stamp left with digital stamps on, else today's card not used yet. */
 internal fun HolidayCardsResponse?.canSendAnother(stamps: StampBalance?): Boolean {
     val season = this ?: return false
-    if (!season.open) return false
+    if (!season.open && season.thankYouNow == null) return false
     return if (season.postageEnabled) (stamps?.available ?: season.stamps?.available ?: 0) > 0 else season.todaysCard == null
 }
 
