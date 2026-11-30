@@ -283,7 +283,8 @@ struct HolidayCardTakenOut: View {
                 .foregroundStyle(cream ? MailPaper.tablePenInk : MailPaper.tableFromName)
                 .lineLimit(1)
                 .frame(height: 26, alignment: .leading)
-            Text(card.caption ?? HolidayCardWords.kindWithArticle(card.thankYou))
+            // A photo card's own caption (the round on), never the stock "Merry Christmas".
+            Text(card.ownCaption ?? HolidayCardWords.kindWithArticle(card.thankYou))
                 .font(.system(size: 15, design: .serif).italic())
                 .foregroundStyle(cream ? MailPaper.tablePenInk : MailPaper.tableToName)
                 .lineLimit(2)
@@ -302,8 +303,22 @@ struct HolidayCardTakenOut: View {
         .padding(.top, 18)
     }
 
-    /// The card's paper with its picture over the top 86%, 125 by 150 (5:6).
+    /// The card's paper with its picture over the top 86%, 125 by 150 (5:6); a photo card's own photo in its frame when
+    /// the read gives it (the round on).
+    @ViewBuilder
     private var takenOutCard: some View {
+        if let thumb = CardFrontThumb.shown(card.frontThumb) {
+            CardFrontThumbFace(thumb: thumb, year: card.year, mailedOn: model.postmarkDate.isEmpty ? nil : model.postmarkDate)
+                .frame(width: 125, height: 150)
+                .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
+                .shadow(color: MailPaper.cardTakenOutShadow, radius: 7, x: 0, y: 6)
+                .shadow(color: .black.opacity(0.3), radius: 1, x: 0, y: 1)
+        } else {
+            stockCard
+        }
+    }
+
+    private var stockCard: some View {
         ZStack(alignment: .top) {
             MailPaper.cardPaper(card.paper)
             HolidayCardPictureImage(design: card.design, thumb: true) { image in

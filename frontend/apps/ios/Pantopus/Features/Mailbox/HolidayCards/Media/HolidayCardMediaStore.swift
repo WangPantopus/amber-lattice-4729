@@ -44,6 +44,28 @@ final class HolidayCardMediaStore {
         return data
     }
 
+    /// A photo card's small copy for a list, the mantel or a Sent row (`front_thumb.url`), kept apart from the full photo
+    /// the table reads, by its address. Throws when the address isn't a card's or the route refuses it.
+    func smallData(url: String) async throws -> Data {
+        let key = "small:\(url)"
+        if let kept = bytes[key] { return kept }
+        if let task = running[key] { return try await task.value }
+        guard let endpoint = HolidayCardEndpoints.frontThumb(url: url) else { throw APIError.notFound }
+        let api = api
+        let task = Task<Data, any Error> {
+            let reply = try await api.requestDataResponse(endpoint, includingNotFound: true)
+            guard (200..<300).contains(reply.response.statusCode), !reply.data.isEmpty else {
+                throw APIError.notFound
+            }
+            return reply.data
+        }
+        running[key] = task
+        defer { running[key] = nil }
+        let data = try await task.value
+        bytes[key] = data
+        return data
+    }
+
     /// Keeps what this phone just uploaded under its new file id, so Write on the back and Look it over draw it at once.
     func keep(_ data: Data, for fileId: String) {
         local[fileId] = data
