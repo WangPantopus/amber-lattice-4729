@@ -346,21 +346,23 @@ fun MomentYourDayCard(
         val photos = ui.photos
         DayNote(
             if (photos.isEmpty()) {
-                "Pick today’s photos to lay them along your path. Nothing is shared until you say so."
+                "Pick photos you took today to lay them along your path. Pantopus sees only the ones you pick, and nothing is " +
+                    "shared until you say so."
             } else {
-                "${photoCount(photos.size)} you took today, along your path. Nothing is shared until you say so."
+                "${photoCount(photos.size)} you picked, along your path. Tap one to leave it out. Nothing is shared until you say so."
             },
             "reinventedPulse.yourDay.line",
         )
         if (photos.isNotEmpty()) {
             DayMap(photos)
-            DayPhotos(photos, editing = ui.editing, onToggle = viewModel::toggle)
+            DayPhotos(photos, editing = ui.sharing == null && !ui.reading, onToggle = viewModel::toggle)
         }
         ui.setAside?.let { DayNote(it, "reinventedPulse.yourDay.aside") }
         ui.problem?.let {
             Text(it, fontSize = 13.5.sp, color = PantopusColors.error, modifier = Modifier.testTag("reinventedPulse.yourDay.problem"))
         }
-        if (ui.editing) AudienceRow(ui.audience, viewModel::audience)
+        // Who sees them is always in sight, never behind Edit (founder, 2026-11-29).
+        if (photos.isNotEmpty()) AudienceRow(ui.audience, viewModel::audience)
         DayActions(ui, onPick = { pick.launch(arrayOf("image/*")) }, viewModel = viewModel, account = account)
     }
 }
@@ -385,12 +387,11 @@ private fun DayActions(
                 DayButton(title, primary = true, enabled = !busy, tag = "pick", onClick = onPick)
             }
             else -> {
-                val to = if (ui.audience == "nearby") "People nearby" else "Friends"
-                val any = ui.photos.any { it.chosen }
-                DayButton("Share with $to", primary = true, enabled = any && !busy, tag = "share", onClick = viewModel::share)
-                DayButton(if (ui.editing) "Done" else "Edit", primary = false, enabled = !busy, tag = "edit") {
-                    viewModel.edit(!ui.editing)
-                }
+                // The button says what one tap shares: "Share 3 photos with Friends" (founder, 2026-11-29).
+                val to = if (ui.audience == "nearby") "people nearby" else "Friends"
+                val chosen = ui.photos.count { it.chosen }
+                val words = if (chosen == 0) "Pick a photo to share" else "Share ${photoCount(chosen)} with $to"
+                DayButton(words, primary = true, enabled = chosen > 0 && !busy, tag = "share", onClick = viewModel::share)
                 DayButton("Add photos", primary = false, enabled = !busy, tag = "add", onClick = onPick)
             }
         }
@@ -437,7 +438,7 @@ private fun DayMap(photos: List<YourDayPhoto>) {
     }
 }
 
-/** The photos with their times; in Edit a tap leaves one out or takes it back. */
+/** The photos with their times; a tap leaves one out or takes it back ([editing]: not while they are read or shared). */
 @Composable
 private fun DayPhotos(
     photos: List<YourDayPhoto>,
