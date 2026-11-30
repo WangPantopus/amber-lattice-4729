@@ -3132,3 +3132,12 @@
   outline: 3px solid #7dd3fc;
   outline-offset: 1px;
 }
+
+/* "See what's near me" (2026-11-30): one quiet chip at the list's top, for a person with no home and no place shared. */
+.rp-near-me {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 12px 8px;
+}

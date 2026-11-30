@@ -16,6 +16,7 @@ import { useMomentBadge } from './moments/useMomentBadge';
 import { useMomentsAccess } from './moments/useMomentsAccess';
 import { useReinventedOn } from './reinvented/pulse/useReinventedOn';
 import MobileTabBar, { hidesMobileTabs, isConversation } from '@/components/MobileTabBar';
+import HomePrompt from '@/components/reinvented/HomePrompt';
 import { PantopusMark } from '@/components/brand/PantopusMark';
 import UnifiedFAB, { routeHasFab } from '@/components/UnifiedFAB';
 import dynamic from 'next/dynamic';
@@ -776,6 +777,8 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
           carries them at md+ in its own order, with Messages). Business context
           keeps its own navigation, and a conversation has the whole window. */}
       {showMobileTabs && <MobileTabBar unreadMail={mailUnread} accountId={user?.id} />}
+      {/* "Set your Home once" (2026-11-30): offered once, after a post near where the person posted before. */}
+      <HomePrompt accountId={user?.id} />
 
       {/* ═══════════════════════════════════════════════════════
        *  UNIFIED FAB + COMPOSER

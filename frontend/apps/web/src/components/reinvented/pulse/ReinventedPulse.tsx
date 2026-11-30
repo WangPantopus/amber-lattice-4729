@@ -18,7 +18,7 @@ import { useMe } from '@/lib/me';
 import NotificationBell from '@/components/NotificationBell';
 import MessagesGlyph from '@/components/MessagesGlyph';
 import { useBadges } from '@/contexts/BadgeContext';
-import { useMyHomeCenter } from '@/lib/myHomes';
+import { myHomesQuery, useMyHomeCenter } from '@/lib/myHomes';
 import { reactedPostPatch, serverReactionPatch } from '@/components/feed/PostReactions';
 import { studioViewer } from '../viewer/studioViewer';
 import { isSwitchedOff, useRereadSwitch } from '../switchOff';
@@ -77,6 +77,8 @@ const EyesOnNear = dynamic(() => import('../eyeson/EyesOnNear'), { ssr: false })
 const RelicsNear = dynamic(() => import('../seal/RelicsNear'), { ssr: false });
 
 /** The board's width from which the list is a floating panel at the left of the map (PHASE-6 E). */
+// The band the server puts Explore's items under after a thin Around me (2026-11-30).
+const ELSEWHERE_BAND = 'elsewhere';
 const WIDE_PX = 700;
 /** From this window width the list is a window that moves over the map (PHASE-6 M, the web from 1,024 px). */
 const FLOAT_PX = 1024;
@@ -128,6 +130,8 @@ export default function ReinventedPulse() {
   const me = useMe();
   const account = me.data?.id ?? null;
   const home = useMyHomeCenter();
+  // The home list has answered (the same read as `home`): "See what's near me" waits for it, never flashing for a home.
+  const homesRead = useQuery({ ...myHomesQuery() }).isSuccess;
   // What Back to the new Pulse finds kept (saveBack): read once when it opens.
   const [back] = useState(readBack);
   const [reach, setReach] = useState<Reach>(back?.reach === 'close' ? 'close' : 'around');
@@ -539,6 +543,9 @@ export default function ReinventedPulse() {
   const pages = shownData?.pages;
   const first = pages?.[0];
   const items = useMemo(() => pages?.flatMap((p) => p.items) ?? [], [pages]);
+  // What is of the reader's own area: everything but Explore's "Alive elsewhere" shelf, which the server adds after a thin
+  // Around me (2026-11-30). The empty words and the wider first look go by this.
+  const localCount = useMemo(() => items.filter((it) => it.band !== ELSEWHERE_BAND).length, [items]);
   // With filters on, Heads-ups always come back (CONTRACT 10a): a list of only those is still an empty result.
   const onlyHeadsUps = filtered && items.length > 0 && items.every((i) => i.type === 'post' && i.post.post_type === 'alert');
   const last = pages?.[pages.length - 1];
@@ -1274,7 +1281,7 @@ export default function ReinventedPulse() {
     if (!firstShown || fitFor !== fitBase || !map.data || map.isPlaceholderData || map.isFetching) return;
     firstLook.current = 'done';
     const d = map.data;
-    if (items.length || d.rings.length || d.marks.length || d.kept?.length || d.tickets.length) return;
+    if (localCount || d.rings.length || d.marks.length || d.kept?.length || d.tickets.length) return;
     const asked = moved.current;
     void readNearest(point, time, mapFilters)
       .then((answer) => {
@@ -1291,7 +1298,7 @@ export default function ReinventedPulse() {
       })
       // An older server (404) or a failed read: the map stays where it opened, as before.
       .catch(() => {});
-  }, [account, reach, view, searched, first?.needs_place, firstShown, fitFor, fitBase, map.data, map.isPlaceholderData, map.isFetching, items.length, point, time, mapFilters, filtered]);
+  }, [account, reach, view, searched, first?.needs_place, firstShown, fitFor, fitBase, map.data, map.isPlaceholderData, map.isFetching, localCount, point, time, mapFilters, filtered]);
   useEffect(() => {
     if (!lookNote) return undefined;
     const t = window.setTimeout(() => setLookNote(null), lookNote.ms);
@@ -1751,7 +1758,7 @@ export default function ReinventedPulse() {
                 Try again
               </button>
             </div>
-          ) : first?.needs_place ? (
+          ) : first?.needs_place && items.length === 0 ? (
             <div className="rp-empty">
               <p>Pulse shows what’s around a place. Share where you are, or add your home on Place.</p>
               <div className="rp-empty-actions">
@@ -1791,8 +1798,29 @@ export default function ReinventedPulse() {
               {reach === 'around' && account && shows('spots') && (
                 <RelicsNear account={account} point={point} offer={chip === 'spots'} />
               )}
+              {/* "See what's near me" (2026-11-30): no home and no place shared yet; the browser is asked on a click. */}
+              {reach === 'around' && homesRead && !point && !home && !searched && (
+                <div className="rp-near-me">
+                  <button
+                    type="button"
+                    className="rp-button"
+                    data-testid="reinvented-near-me"
+                    disabled={locating === 'busy'}
+                    onClick={() =>
+                      locate((p) => {
+                        moved.current += 1;
+                        setFly({ ...p, serial: Date.now() });
+                      })
+                    }
+                  >
+                    <LocateFixed size={16} aria-hidden />
+                    {locating === 'busy' ? 'Finding where you are…' : 'See what’s near me'}
+                  </button>
+                  {locating === 'refused' && <p className="rp-muted">Your browser didn’t share your location. You can allow it in its settings.</p>}
+                </div>
+              )}
               {placePill('rp-place-pill rp-place-row')}
-              {(items.length === 0 || onlyHeadsUps) && (
+              {(localCount === 0 || onlyHeadsUps) && (
                 <div className="rp-empty">
                   <p>
                     {onlyHeadsUps
@@ -1828,7 +1856,7 @@ export default function ReinventedPulse() {
                       )}
                     </div>
                   )}
-                  {items.length === 0 && noPlaceRow}
+                  {localCount === 0 && noPlaceRow}
                 </div>
               )}
               <ol className="rp-items" data-stale={stale || undefined}>
