@@ -348,3 +348,45 @@ struct StampChip: View {
         }
     }
 }
+
+/// The stamps left as a small pill in the top bar beside the step dots, on an iPad's desk (cards on big screens,
+/// founder 2026-11-29, as the web's header): a stamp and the count, wax red at none; a tap opens the stamp books.
+struct StampPill: View {
+    let store: MailStampStore
+    let onOpen: () -> Void
+
+    var body: some View {
+        if let balance = store.balance {
+            let out = balance.available == 0
+            Button(action: onOpen) {
+                HStack(spacing: 6) {
+                    if let art = StampArt.image(0) {
+                        Image(uiImage: art)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 21, height: 26)
+                            .rotationEffect(.degrees(-6))
+                            .shadow(color: MailPaper.cardShadow.opacity(0.25), radius: 1, y: 1)
+                    }
+                    Text("\(balance.available)")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(out ? MailPaper.wax : MailPaper.cardText)
+                        .monospacedDigit()
+                }
+                .padding(.leading, 6)
+                .padding(.trailing, 12)
+                .frame(height: 36)
+                .background(MailPaper.cardNote, in: Capsule())
+                .overlay(Capsule().strokeBorder(MailPaper.cardRowLine, lineWidth: 1))
+                .shadow(color: MailPaper.cardShadow.opacity(0.08), radius: 1, y: 1)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(out
+                ? "No stamps left. Get a stamp book"
+                : "\(balance.available) \(balance.available == 1 ? "stamp" : "stamps") left. Stamp books")
+            .accessibilityIdentifier("stampChip")
+        }
+    }
+}

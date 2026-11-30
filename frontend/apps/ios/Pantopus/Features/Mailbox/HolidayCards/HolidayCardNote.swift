@@ -91,6 +91,9 @@ struct HolidayCardNoteText: UIViewRepresentable {
     var placeholder = ""
     var isEditable = false
     var limit = Int.max
+    /// A compact bar over the on-screen keyboard with Done and "Seal it" (an iPad's desk, cards on big screens); nil
+    /// keeps the keyboard bare, as on a phone.
+    var keyboardBar: HolidayCardNoteKeyboardBar?
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -105,6 +108,7 @@ struct HolidayCardNoteText: UIViewRepresentable {
         if isEditable {
             view.editor.accessibilityLabel = "Your note on the back of the card"
             view.editor.accessibilityIdentifier = "sendCardNote"
+            if keyboardBar != nil { view.editor.inputAccessoryView = context.coordinator.makeKeyboardBar() }
         } else {
             view.accessibilityElementsHidden = true
         }
@@ -113,6 +117,7 @@ struct HolidayCardNoteText: UIViewRepresentable {
 
     func updateUIView(_ view: HolidayCardNoteView, context: Context) {
         context.coordinator.parent = self
+        context.coordinator.sealItem?.isEnabled = keyboardBar?.canSeal ?? false
         view.setStyle(cardWidth: cardWidth)
         if view.editor.text != text {
             view.editor.attributedText = NSAttributedString(string: text, attributes: view.inkAttributes)
@@ -128,9 +133,54 @@ struct HolidayCardNoteText: UIViewRepresentable {
 
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: HolidayCardNoteText
+        /// The keyboard bar's "Seal it", enabled while the note can be sealed.
+        var sealItem: UIBarButtonItem?
 
         init(_ parent: HolidayCardNoteText) {
             self.parent = parent
+        }
+
+        /// Done closes the keyboard; "Seal it" closes it and goes on to Seal it for the day.
+        @MainActor func makeKeyboardBar() -> UIToolbar {
+            let bar = UIToolbar(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
+            let done = UIBarButtonItem(title: "Done", style: .plain, target: self, action: #selector(closeKeyboard))
+            done.accessibilityIdentifier = "sendCardKeyboardDone"
+            let seal = UIBarButtonItem(title: "Seal it", style: .done, target: self, action: #selector(seal))
+            seal.tintColor = UIColor(MailPaper.wax)
+            seal.accessibilityIdentifier = "sendCardKeyboardSealIt"
+            seal.isEnabled = parent.keyboardBar?.canSeal ?? false
+            sealItem = seal
+            bar.items = [done, .flexibleSpace(), seal]
+            bar.sizeToFit()
+            return bar
+        }
+
+        @MainActor @objc private func closeKeyboard() {
+            Keyboard.close()
+        }
+
+        @MainActor @objc private func seal() {
+            Keyboard.close()
+            parent.keyboardBar?.onSeal()
+        }
+
+        func textViewDidBeginEditing(_ textView: UITextView) {
+            reportCaret(textView)
+        }
+
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            guard textView.isFirstResponder else { return }
+            reportCaret(textView)
+        }
+
+        /// The caret's line as a share of the card's height (the note box starts 9% of the card's width down it).
+        private func reportCaret(_ textView: UITextView) {
+            guard let onCaret = parent.keyboardBar?.onCaret, let end = textView.selectedTextRange?.end else { return }
+            let width = parent.cardWidth
+            guard width > 0 else { return }
+            let caret = textView.caretRect(for: end)
+            let down = CardTableNoteLayout.top * width / 100 + caret.midY
+            onCaret(min(1, max(0, down / (width / CardTableShape.aspect))))
         }
 
         func textViewDidChange(_ textView: UITextView) {
@@ -165,6 +215,15 @@ struct HolidayCardNoteText: UIViewRepresentable {
             return false
         }
     }
+}
+
+/// The bar over the keyboard while the note is written on an iPad's desk: Done, and "Seal it" when the note can go.
+struct HolidayCardNoteKeyboardBar {
+    let canSeal: Bool
+    let onSeal: () -> Void
+    /// Where the caret is down the card, 0 at its top and 1 at its foot, as the note is written: the desk scrolls so
+    /// that line stays above the keyboard.
+    var onCaret: ((CGFloat) -> Void)?
 }
 
 /// The text view and, under it, its placeholder set the same way, so "Dear

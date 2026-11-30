@@ -824,6 +824,13 @@ struct HolidayCardWriteStep: View {
     @Bindable var viewModel: HolidayCardFlowViewModel
     let cards: HolidayCardsResponse
     let design: HolidayCardDesign
+    /// An iPad's desk (cards on big screens): the front and the back side by side; nil turns the card over as before.
+    var desk: HolidayCardWriteDesk?
+    /// On the desk, where the caret is down the back as the note is written (0 top, 1 foot), to keep it in view.
+    var onCaret: ((CGFloat) -> Void)?
+
+    /// The back on an iPad's desk, which the flow scrolls to.
+    static let deskBackId = "sendCardDeskBack"
     @State private var showBack = true
     /// The pad for signing beside FROM is up (plan 8.2).
     @State private var signing = false
@@ -835,7 +842,9 @@ struct HolidayCardWriteStep: View {
         let count = viewModel.letterCount
         let empty = viewModel.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         Group {
-            if WideLayout.isPad {
+            if let desk {
+                deskSides(desk, count: count, empty: empty)
+            } else if WideLayout.isPad {
                 // On an iPad window wide enough the card is written in one column with everything done to it beside it
                 // in the other; one column, in this order, in a narrower window and at the accessibility sizes. The same
                 // views either way, so turning the iPad keeps what's being written.
@@ -869,41 +878,88 @@ struct HolidayCardWriteStep: View {
         }
     }
 
+    /// An iPad's desk: the front and the back side by side, the letters count under the back, and the controls beside
+    /// them (held sideways) or under them (upright). Nothing turns over: both sides show.
+    @ViewBuilder
+    private func deskSides(_ desk: HolidayCardWriteDesk, count: Int, empty: Bool) -> some View {
+        let width = desk.cardWidth
+        let sides = HStack(alignment: .top, spacing: HolidayCardWriteDesk.gap) {
+            front
+                .frame(maxWidth: width)
+            VStack(alignment: .trailing, spacing: Spacing.s2) {
+                back(keyboardBar: HolidayCardNoteKeyboardBar(
+                    canSeal: !empty && viewModel.attachments.wait == nil,
+                    onSeal: { viewModel.toSeal() },
+                    onCaret: onCaret
+                ))
+                .frame(maxWidth: width)
+                .id(Self.deskBackId)
+                countText(count)
+            }
+        }
+        if desk.controlsBeside {
+            HStack(alignment: .top, spacing: HolidayCardWriteDesk.gap) {
+                sides
+                VStack(spacing: Spacing.s3) { controls(count: count, empty: empty, turns: false) }
+                    .frame(maxWidth: HolidayCardWriteDesk.controlsWidth)
+            }
+            .frame(maxWidth: .infinity)
+        } else {
+            VStack(spacing: Spacing.s3) {
+                sides
+                VStack(spacing: Spacing.s3) { controls(count: count, empty: empty, turns: false) }
+                    .frame(maxWidth: width * 2 + HolidayCardWriteDesk.gap)
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
     /// The card, its back up to write on (turned over to see the picture).
     private var card: some View {
         HolidayCardFlip(showBack: showBack) {
-            HolidayCardFront(
-                design: design.id,
-                caption: design.caption,
-                paper: design.paper,
-                height: design.height,
-                year: cards.year,
-                photoFront: viewModel.photoFrontSpec,
-                photoPreview: viewModel.attachments.photo?.preview,
-                strip: viewModel.cardThankYou?.strip
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-            .shadow(color: MailPaper.cardShadow.opacity(0.24), radius: 13, x: 0, y: 12)
+            front
         } back: {
-            HolidayCardBack(
-                paper: design.paper,
-                fromName: viewModel.fromName,
-                year: cards.year,
-                signature: viewModel.signature,
-                noteText: viewModel.message,
-                strip: viewModel.cardThankYou?.strip
-            ) { width in
-                HolidayCardNoteText(
-                    text: $viewModel.message,
-                    cardWidth: width,
-                    placeholder: viewModel.placeholder,
-                    isEditable: true,
-                    limit: cards.messageLimit
-                )
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-            .shadow(color: MailPaper.cardShadow.opacity(0.24), radius: 13, x: 0, y: 12)
+            back(keyboardBar: nil)
         }
+    }
+
+    /// The picture side.
+    private var front: some View {
+        HolidayCardFront(
+            design: design.id,
+            caption: design.caption,
+            paper: design.paper,
+            height: design.height,
+            year: cards.year,
+            photoFront: viewModel.photoFrontSpec,
+            photoPreview: viewModel.attachments.photo?.preview,
+            strip: viewModel.cardThankYou?.strip
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+        .shadow(color: MailPaper.cardShadow.opacity(0.24), radius: 13, x: 0, y: 12)
+    }
+
+    /// The note side, written on; with a bar over the keyboard on an iPad's desk.
+    private func back(keyboardBar: HolidayCardNoteKeyboardBar?) -> some View {
+        HolidayCardBack(
+            paper: design.paper,
+            fromName: viewModel.fromName,
+            year: cards.year,
+            signature: viewModel.signature,
+            noteText: viewModel.message,
+            strip: viewModel.cardThankYou?.strip
+        ) { width in
+            HolidayCardNoteText(
+                text: $viewModel.message,
+                cardWidth: width,
+                placeholder: viewModel.placeholder,
+                isEditable: true,
+                limit: cards.messageLimit,
+                keyboardBar: keyboardBar
+            )
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+        .shadow(color: MailPaper.cardShadow.opacity(0.24), radius: 13, x: 0, y: 12)
     }
 
     /// Everything under the card: turning it over and the letters left, help, the photo and greeting, signing, and
@@ -913,20 +969,28 @@ struct HolidayCardWriteStep: View {
         count >= cards.messageLimit ? HolidayCardDesk.wax(scheme, improved: viewModel.improved) : HolidayCardDesk.muted(scheme)
     }
 
+    /// "52 of 300 letters".
+    private func countText(_ count: Int) -> some View {
+        Text("\(count) of \(cards.messageLimit) letters")
+            .font(.system(size: 13, weight: count >= cards.messageLimit ? .semibold : .regular))
+            .foregroundStyle(countInk(count))
+            .accessibilityIdentifier("sendCardCount")
+    }
+
+    /// `turns`: "Turn it over" and the count lead; on an iPad's desk both sides show and the count is under the back.
     @ViewBuilder
-    private func controls(count: Int, empty: Bool) -> some View {
-        HStack {
-            HolidayCardPaperButton(title: showBack ? "Turn it over" : "Back to writing", isPressed: !showBack) {
-                // The keyboard goes while the picture side is up.
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                showBack.toggle()
+    private func controls(count: Int, empty: Bool, turns: Bool = true) -> some View {
+        if turns {
+            HStack {
+                HolidayCardPaperButton(title: showBack ? "Turn it over" : "Back to writing", isPressed: !showBack) {
+                    // The keyboard goes while the picture side is up.
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    showBack.toggle()
+                }
+                .accessibilityIdentifier("sendCardTurn")
+                Spacer(minLength: Spacing.s2)
+                countText(count)
             }
-            .accessibilityIdentifier("sendCardTurn")
-            Spacer(minLength: Spacing.s2)
-            Text("\(count) of \(cards.messageLimit) letters")
-                .font(.system(size: 13, weight: count >= cards.messageLimit ? .semibold : .regular))
-                .foregroundStyle(countInk(count))
-                .accessibilityIdentifier("sendCardCount")
         }
         // A note the table writes over two leaves (plan Part 9).
         if LaunchFeatures.cardTable, CardTableNoteLayout.leaves(viewModel.message) != nil {

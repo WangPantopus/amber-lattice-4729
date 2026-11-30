@@ -28,6 +28,9 @@ struct HolidayCardLookStep: View {
     /// On an iPad, what ends the page (until when it can be taken back, the postage, a list's lines), at the foot of its
     /// second column when it has two; nil where the page's own stack puts it under the step (phones).
     var end: AnyView?
+    /// An iPad's desk held sideways (cards on big screens, in the web's shape): the front and the back where Write on
+    /// the back had them, and what they'll see in a column beside. Nil keeps the page as before.
+    var desk: HolidayCardWriteDesk?
     /// The envelope as their Mailbox draws it, and torn open on the morning
     /// they open it (a sealed card's seal lifted).
     private let envelope: MailPieceModel
@@ -52,7 +55,8 @@ struct HolidayCardLookStep: View {
         design: HolidayCardDesign,
         recipient: HolidayCardRecipient,
         preview: HolidayCardPreview,
-        end: AnyView? = nil
+        end: AnyView? = nil,
+        desk: HolidayCardWriteDesk? = nil
     ) {
         self.viewModel = viewModel
         self.cards = cards
@@ -60,6 +64,7 @@ struct HolidayCardLookStep: View {
         self.recipient = recipient
         self.preview = preview
         self.end = end
+        self.desk = desk
         // Their name, or the address typed: never their own address.
         let shut = MailPieceModel(
             mail: preview.piece,
@@ -82,7 +87,9 @@ struct HolidayCardLookStep: View {
 
     var body: some View {
         Group {
-            if WideLayout.isPad {
+            if let desk, desk.controlsBeside, !recipient.isEmail {
+                deskSections(desk)
+            } else if WideLayout.isPad {
                 // On an iPad window wide enough, two columns: their Mailbox and the card coming out of it on the left,
                 // the back and the end of the page on the right (an email: the email and its page, then their Mailbox
                 // once they join). One column, in this order, in a narrower window and at the accessibility sizes.
@@ -207,6 +214,10 @@ struct HolidayCardLookStep: View {
         case .christmasMorning:
             return "It comes on Christmas morning with the 7 a.m. mail. Use Back to change anything."
         default:
+            // Both sides already show on an iPad's desk held sideways (the web's words at that width).
+            if desk?.controlsBeside == true {
+                return "Everything \(first) will receive. Preview how it opens, or go Back to change anything."
+            }
             return "Open the envelope and turn the card over, the way \(first) will. Use Back to change anything."
         }
     }
@@ -293,26 +304,95 @@ struct HolidayCardLookStep: View {
         HStack(spacing: Spacing.s2) {
             HolidayCardTurnButton(showBack: $showBack, leafLift: $leafLift, note: note)
                 .accessibilityIdentifier("sendCardLookTurn")
-            Button {
-                if LaunchFeatures.cardTable {
-                    tableContent = lookContent
-                } else {
-                    openAgain()
-                }
-            } label: {
-                Text(LaunchFeatures.cardTable ? "Open it the way they will" : "Open it again")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(HolidayCardDesk.link(scheme))
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint(reduceMotion ? "Shows the picture side again." : "Shows the card sliding out of its envelope again.")
-            .accessibilityIdentifier("sendCardLookOpenAgain")
+            openTheirWay
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 18)
+    }
+
+    /// "Open it the way they will": the card table, as they'll open it.
+    private var openTheirWay: some View {
+        Button {
+            if LaunchFeatures.cardTable {
+                tableContent = lookContent
+            } else {
+                openAgain()
+            }
+        } label: {
+            Text(LaunchFeatures.cardTable ? "Open it the way they will" : "Open it again")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(HolidayCardDesk.link(scheme))
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(reduceMotion ? "Shows the picture side again." : "Shows the card sliding out of its envelope again.")
+        .accessibilityIdentifier("sendCardLookOpenAgain")
+    }
+
+    // MARK: An iPad's desk
+
+    /// Held sideways on an iPad's desk: the card coming out picture side up where Write on the back had its front, the
+    /// back beside it, and in the third column what they'll see, the words about opening it and the page's end (until
+    /// when it can be taken back, the postage). Nothing turns over: both sides show.
+    private func deskSections(_ desk: HolidayCardWriteDesk) -> some View {
+        HStack(alignment: .top, spacing: HolidayCardWriteDesk.gap) {
+            VStack(alignment: .leading, spacing: Spacing.s0) {
+                sectionLabel(sealed ? "On Christmas morning" : "When \(first) opens it")
+                risingCard
+                openTheirWay
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, Spacing.s3)
+            }
+            .frame(maxWidth: desk.cardWidth)
+            VStack(alignment: .leading, spacing: Spacing.s0) {
+                sectionLabel("On the back")
+                backOnly
+                    .rotationEffect(.degrees(1))
+                    .padding(.top, Spacing.s4)
+                ownMedia
+            }
+            .frame(maxWidth: desk.cardWidth)
+            VStack(alignment: .leading, spacing: Spacing.s0) {
+                heading
+                deskMailbox
+                if let end { end }
+            }
+            .frame(maxWidth: HolidayCardWriteDesk.controlsWidth)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// Their Mailbox on the day and, while it's sealed, what a tap before Christmas shows; then how it opens.
+    @ViewBuilder
+    private var deskMailbox: some View {
+        let day = HolidayCardWords.longDay(preview.arrivesOn)
+        sectionLabel("In \(HolidayCardWords.possessive(first)) Mailbox" + (day.isEmpty ? "" : " · \(day)"))
+            .padding(.top, 18)
+        mailboxFrame(label: "Today", showsLine: true) { EmptyView() }
+            .padding(.top, Spacing.s2)
+        if sealed {
+            sectionLabel("If \(first) taps it before Christmas")
+                .padding(.top, Spacing.s5)
+            HolidayCardSealedNotice(
+                from: from,
+                opensOn: preview.opensOn ?? card?.sealedUntil,
+                inDays: preview.sealedDays.map { HolidayCardWords.inDays(count: $0) }
+            )
+            .padding(.top, 10)
+        }
+        Text(
+            verbatim: sealed
+                ? "The seal lifts at 7 a.m. where \(first) lives. The card slides out of the envelope picture side up."
+                : "\(HolidayCardWords.kindWithArticle(card?.thankYou ?? viewModel.cardThankYou)) from "
+                + "\(HolidayCardWords.withoutPeriod(from)). It slides out of the envelope picture side up."
+        )
+        .font(.system(size: 14))
+        .foregroundStyle(HolidayCardDesk.soft(scheme))
+        .lineSpacing(3)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.top, Spacing.s4)
     }
 
     /// The opening once more, picture side up; with Reduce Motion nothing moves.
