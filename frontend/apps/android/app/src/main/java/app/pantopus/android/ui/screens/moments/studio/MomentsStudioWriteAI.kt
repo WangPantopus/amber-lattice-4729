@@ -39,6 +39,7 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.moments.MomentMediaFile
 import app.pantopus.android.data.moments.fieldcard.MomentFieldCardRepository
+import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.data.pulse.PulseReinventedFeature
 import app.pantopus.android.data.upload.UploadFile
@@ -102,7 +103,7 @@ class MomentsStudioWriteAIViewModel
         private val uploads: UploadRepository,
         private val fieldCards: MomentFieldCardRepository,
         private val network: NetworkMonitor,
-        feature: PulseReinventedFeature,
+        private val feature: PulseReinventedFeature,
     ) : ViewModel() {
         val on: StateFlow<Boolean> = feature.on
 
@@ -195,7 +196,11 @@ class MomentsStudioWriteAIViewModel
                 if (key != forKey) return@launch
                 when (result) {
                     is NetworkResult.Success -> took(state, result.data, set)
-                    is NetworkResult.Failure -> _phase.value = StudioWritePhase.Failed(messageOf(result.error))
+                    is NetworkResult.Failure -> {
+                        // The switch is off for this person now (CONTRACT 1): today's screens take over, as on a refused post.
+                        if (result.error.serverCode == OFF_CODE) feature.refusedOff()
+                        _phase.value = StudioWritePhase.Failed(messageOf(result.error))
+                    }
                 }
             }
         }
@@ -287,6 +292,7 @@ class MomentsStudioWriteAIViewModel
         companion object {
             private const val TEXT_CARD = "text-card"
             private const val FORBIDDEN = 403
+            private const val OFF_CODE = "PULSE_REINVENTED_OFF"
             private const val VENUE_LIMIT = 200
             private const val FALLBACK = "Couldn't write it. Try again, or write it yourself."
             private const val IN_DETAILS = "The words are in Details."
@@ -356,7 +362,7 @@ class MomentsStudioWriteAIViewModel
                 }
 
             private fun messageOf(error: NetworkError): String =
-                if (error.code == FORBIDDEN) {
+                if (error.code == FORBIDDEN && error.serverCode != OFF_CODE) {
                     "Pantopus AI is off for you. Turn it on in Settings."
                 } else {
                     error.readerMessage().ifBlank { FALLBACK }

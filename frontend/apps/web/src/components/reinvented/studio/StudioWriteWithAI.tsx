@@ -14,6 +14,7 @@ import { Loader2, Sparkles } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { AIPostSuggestion, AIPostSuggestionRequest } from '@pantopus/types';
 import { ALERT_KINDS, type StudioKind } from './postKinds';
+import { isSwitchedOff, useRereadSwitch } from '../switchOff';
 
 export type StudioWriteState =
   | { kind: 'idle' }
@@ -112,6 +113,7 @@ export function useStudioWrite({
   const latest = useRef(fields);
   latest.current = fields;
   const round = useRef(0);
+  const rereadSwitch = useRereadSwitch();
 
   useEffect(() => {
     round.current += 1;
@@ -168,9 +170,11 @@ export function useStudioWrite({
       setState({ kind: 'suggested', note: response.note ?? null });
     } catch (error) {
       if (round.current !== mine) return;
+      // The switch is off for this person now (CONTRACT 1): read it again, so the Studio goes back to today's screens.
+      if (isSwitchedOff(error)) void rereadSwitch();
       setState({ kind: 'failed', message: failureMessage(error) });
     }
-  }, [state.kind, busy, canUndo, before, audience, place, photo]);
+  }, [state.kind, busy, canUndo, before, audience, place, photo, rereadSwitch]);
 
   const undo = useCallback(() => {
     if (!canUndo || !before) return;

@@ -48,6 +48,7 @@ const rules = require('../services/ai/rules');
 const radonReport = require('../services/ai/radonReport');
 const postSuggestion = require('../services/ai/postSuggestion');
 const aiSetting = require('../services/pulse/aiSetting');
+const momentStore = require('../services/moments/momentStore');
 const cardNote = require('../services/ai/cardNote');
 const holidayCards = require('../services/holidayCards');
 const { areLaunchFeaturesEnabled, cardImprovementsOn } = require('../utils/featureFlags');
@@ -361,8 +362,14 @@ router.post('/draft/post-suggestion', verifyToken, aiDraftLimiter, draftBudget, 
   if (!studio && postSuggestion.STUDIO_TYPES.includes(req.body.postType)) {
     return res.status(400).json({ error: 'Validation failed', message: 'A Moment is written only from the Studio.' });
   }
-  // The Studio honours the person's own Pantopus AI switch (CONTRACT 7d): off, nothing goes to the model.
+  // The Studio is the new Pulse's (`pulse_reinvented`, decided by the server): a person whose switch is off gets the
+  // build's own answer, and the apps read the switch again. Then the person's own Pantopus AI switch (CONTRACT 7d): off,
+  // nothing goes to the model.
   if (studio) {
+    if (!(await momentStore.reinventedOn(req.user))) {
+      const off = momentStore.REINVENTED_OFF;
+      return res.status(off.status).json({ error: off.message, code: off.code, message: off.message });
+    }
     let on;
     try {
       on = await aiSetting.aiOnOrThrow(req.user.id);

@@ -115,6 +115,10 @@ final class MomentsStudioWriteAI {
             phase = .suggested(note: response.note)
         } catch {
             guard owner === model, forDraft == model.draft else { return }
+            // The switch is off for this person now (CONTRACT 1): read it again, so the Studio goes back to today's screens.
+            if case let APIError.clientError(403, body) = error, body?.contains("PULSE_REINVENTED_OFF") == true {
+                await PulseReinventedFlags.shared.recheck()
+            }
             phase = .failed(Self.message(for: error))
         }
     }
@@ -156,7 +160,9 @@ final class MomentsStudioWriteAI {
         let fallback = "Couldn't write it. Try again, or write it yourself."
         switch error {
         case let APIError.clientError(status, body):
-            if status == 403 { return "Pantopus AI is off for you. Turn it on in Settings." }
+            if status == 403, body?.contains("PULSE_REINVENTED_OFF") != true {
+                return "Pantopus AI is off for you. Turn it on in Settings."
+            }
             return APIError.friendlyClientMessage(body) ?? fallback
         case let APIError.server(_, body):
             return APIError.friendlyClientMessage(body) ?? fallback
