@@ -121,7 +121,6 @@ import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
-import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -805,13 +804,8 @@ private fun ReviewStep(
     // Under the marks editor, TalkBack reads only the editor.
     Box(modifier = Modifier.fillMaxSize().then(if (state.marking != null) Modifier.clearAndSetSemantics {} else Modifier)) {
         when (val media = state.media) {
-            is MomentMediaFile.Photo ->
-                AsyncImage(
-                    model = media.file,
-                    contentDescription = "Your photo",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
+            // Whole, as readers will see it: never cut to fill the screen (founder, 2026-11-29).
+            is MomentMediaFile.Photo -> MomentWholePhotoPreview(media.file)
             is MomentMediaFile.Video -> VideoStill(media, state.marks, state.placement)
             null ->
                 Box(
