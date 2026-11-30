@@ -8,12 +8,14 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BadgeCheck, Ellipsis, MapPin, Send, Share } from 'lucide-react';
 import { moments } from '@pantopus/api';
 import type { Moment, Point } from '@pantopus/api/endpoints/moments';
 import { queryKeys } from '@/lib/query-keys';
 import { MomentFace } from '@/components/moments/MomentFace';
+import { momentAuthorPath, opensProfile } from '@/components/moments/momentAuthor';
 import { messageOf, timeAgo } from '@/components/moments/momentState';
 import { SignalChoices } from '../viewer/studioViewer';
 import { withMentions, type MentionPerson } from '../mentions/Mentions';
@@ -66,6 +68,8 @@ export default function MomentColumn({
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const [room, setRoom] = useState('');
+  const router = useRouter();
+  const [opening, setOpening] = useState(false);
   useEffect(() => {
     const tick = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(tick);
@@ -162,13 +166,42 @@ export default function MomentColumn({
       }}
     >
       <header className="rp-mcol-by">
-        <MomentFace author={m.author} />
-        <div>
-          <strong>
-            {own ? 'Your Moment' : m.author.name} {m.author.verified && <BadgeCheck size={14} aria-label="Verified" />}
-          </strong>
-          <small>{where}</small>
-        </div>
+        {own || !opensProfile(m.author) ? (
+          <>
+            <MomentFace author={m.author} />
+            <div>
+              <strong>
+                {own ? 'Your Moment' : m.author.name} {m.author.verified && <BadgeCheck size={14} aria-label="Verified" />}
+              </strong>
+              <small>{where}</small>
+            </div>
+          </>
+        ) : (
+          // The face and the name open the author's profile, as in the viewer's header and the list.
+          <button
+            type="button"
+            className="rp-mcol-author"
+            aria-label={`Open ${m.author.name}’s profile`}
+            aria-busy={opening || undefined}
+            onClick={async () => {
+              if (opening) return;
+              setOpening(true);
+              try {
+                router.push(await momentAuthorPath(m.author));
+              } finally {
+                setOpening(false);
+              }
+            }}
+          >
+            <MomentFace author={m.author} />
+            <div>
+              <strong>
+                {m.author.name} {m.author.verified && <BadgeCheck size={14} aria-label="Verified" />}
+              </strong>
+              <small>{where}</small>
+            </div>
+          </button>
+        )}
       </header>
       {m.caption && <p className="rp-mcol-words">{withMentions(m.caption, mentions)}</p>}
       <div className="rp-mcol-actions">

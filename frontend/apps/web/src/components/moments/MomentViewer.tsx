@@ -4,10 +4,9 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/lib/query-keys';
-import { blocks, moments, users } from '@pantopus/api';
+import { blocks, moments } from '@pantopus/api';
 import type { Moment, Point } from '@pantopus/api/endpoints/moments';
 import { POST_REACTION_EMOJIS } from '@pantopus/ui-utils';
-import { buildUserProfilePath } from '@pantopus/utils';
 import {
   BadgeCheck,
   ChevronLeft,
@@ -34,6 +33,7 @@ import {
 } from 'lucide-react';
 import MomentDialog from './MomentDialog';
 import { MomentFace } from './MomentFace';
+import { momentAuthorPath, opensProfile } from './momentAuthor';
 import { colors, messageOf, timeAgo } from './momentState';
 import type { StudioViewerSlots } from '@/components/reinvented/viewer/slots';
 
@@ -234,6 +234,12 @@ export default function MomentViewer(props: Props) {
       setBusy(false);
     }
   };
+  // The author's profile, from the header's face and name and from Open profile in the menu; yours is your own page.
+  const openProfile = () =>
+    void act(async () => {
+      if (!moment) return;
+      window.location.assign(own ? '/app/profile' : await momentAuthorPath(moment.author));
+    });
   const closeSheet = () => {
     if (!busy) {
       setSheet(null);
@@ -336,26 +342,47 @@ export default function MomentViewer(props: Props) {
               ))}
             </div>
             <div className="mo-watch-by">
-              <MomentFace author={moment.author} />
-              <div>
-                <strong>
-                  {own ? 'Your Moment' : moment.author.name}{' '}
-                  {moment.author.verified && <BadgeCheck size={14} />}
-                </strong>
-                <small>
-                  {[
-                    moment.place_label,
-                    moment.earlier
-                      ? new Date(moment.created_at).toDateString() === new Date(now).toDateString()
-                        ? 'Earlier today'
-                        : 'Yesterday'
-                      : timeAgo(moment.created_at, now),
-                    left > 59 ? `${Math.ceil(left / 60)}h left` : `${left}m left`,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </small>
-              </div>
+              {(() => {
+                const by = (
+                  <>
+                    <MomentFace author={moment.author} />
+                    <div>
+                      <strong>
+                        {own ? 'Your Moment' : moment.author.name}{' '}
+                        {moment.author.verified && <BadgeCheck size={14} />}
+                      </strong>
+                      <small>
+                        {[
+                          moment.place_label,
+                          moment.earlier
+                            ? new Date(moment.created_at).toDateString() === new Date(now).toDateString()
+                              ? 'Earlier today'
+                              : 'Yesterday'
+                            : timeAgo(moment.created_at, now),
+                          left > 59 ? `${Math.ceil(left / 60)}h left` : `${left}m left`,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </small>
+                    </div>
+                  </>
+                );
+                // The face and the name open the author's profile, as Open profile in the menu does; your own
+                // Moment's and the Pantopus account's open nothing.
+                return own || !opensProfile(moment.author) ? (
+                  by
+                ) : (
+                  <button
+                    type="button"
+                    className="mo-watch-author"
+                    aria-label={`Open ${moment.author.name}’s profile`}
+                    disabled={busy}
+                    onClick={openProfile}
+                  >
+                    {by}
+                  </button>
+                );
+              })()}
               <button
                 aria-label={paused ? 'Play Moment' : 'Pause Moment'}
                 onClick={() => setPaused((p) => !p)}
@@ -516,21 +543,12 @@ export default function MomentViewer(props: Props) {
                 </div>
                 {sheet === 'menu' && (
                   <>
-                    <Action
-                      onClick={() =>
-                        void act(async () => {
-                          if (own) {
-                            window.location.assign('/app/profile');
-                            return;
-                          }
-                          const profile = await users.getProfileById(moment.author.id);
-                          window.location.assign(buildUserProfilePath(profile.username || moment.author.id));
-                        })
-                      }
-                    >
-                      <UserRound />
-                      Open profile
-                    </Action>
+                    {(own || opensProfile(moment.author)) && (
+                      <Action onClick={openProfile}>
+                        <UserRound />
+                        Open profile
+                      </Action>
+                    )}
                     {moment.state === 'live' && (
                       <Action
                         onClick={() =>

@@ -35,10 +35,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.data.api.models.moments.MomentAuthorDto
 import app.pantopus.android.data.api.models.moments.MomentDto
 import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.compose.placepicker.distanceLabel
+import app.pantopus.android.ui.screens.feed.pulse.PulseAuthorLink
 import app.pantopus.android.ui.screens.moments.components.MomentFace
 import app.pantopus.android.ui.screens.moments.components.drawMomentRing
 import app.pantopus.android.ui.theme.PantopusColors
@@ -141,7 +143,45 @@ internal data class ReinventedTileHooks(
     val here: ReinventedPoint?,
     val onShowOnMap: (ReinventedPoint) -> Unit,
     val onOpenMoment: (MomentDto) -> Unit,
+    /** The face and the name: the author's profile (a business's page). Null leaves them plain. */
+    val onOpenAuthor: ((PulseAuthorLink) -> Unit)? = null,
 )
+
+/**
+ * The profile a face in the list opens: none for the Pantopus account, nor for a made-up name (its id is the made-up
+ * name's, never the account's).
+ */
+internal fun MomentAuthorDto.authorLink(): PulseAuthorLink? =
+    when {
+        kind == "pantopus" || madeUpName || id.isBlank() -> null
+        kind == "business" -> PulseAuthorLink.Business(id)
+        else -> PulseAuthorLink.Person(id)
+    }
+
+/**
+ * The face and the name (founder, 2026-11-29: from a Moment to the person and the rest of what they posted): a button to
+ * the author's profile when the list gives one, else drawn plain inside the Moment's own tap.
+ */
+@Composable
+private fun TileAuthor(
+    moment: MomentDto,
+    hooks: ReinventedTileHooks,
+    spacing: Dp,
+    content: @Composable () -> Unit,
+) {
+    val link = moment.author.authorLink()
+    val open = hooks.onOpenAuthor
+    val tap =
+        if (link != null && open != null) {
+            Modifier
+                .clickable(role = Role.Button, onClickLabel = "Open their profile") { open(link) }
+                .semantics(mergeDescendants = true) { contentDescription = "${moment.who()}'s profile" }
+                .testTag("reinventedPulse.author.${moment.id}")
+        } else {
+            Modifier
+        }
+    Row(tap, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing)) { content() }
+}
 
 // The words
 
@@ -326,15 +366,17 @@ internal fun ReinventedMomentTile(
         ) {
             TilePicture(moment, hooks.nowMs, kept = false, modifier = Modifier.fillMaxWidth())
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TileFace(moment, 16.dp)
-                Text(
-                    text = moment.who(),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = PantopusColors.appText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                TileAuthor(moment, hooks, 6.dp) {
+                    TileFace(moment, 16.dp)
+                    Text(
+                        text = moment.who(),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = PantopusColors.appText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 moment.placeLabel?.takeIf { it.isNotBlank() }?.let { place ->
                     Text(
                         text = "· $place",
@@ -391,7 +433,7 @@ internal fun ReinventedMomentLead(
             horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
         ) {
             TilePicture(moment, hooks.nowMs, kept, Modifier.weight(1f))
-            LeadWords(moment, distance, hooks.onShowOnMap, Modifier.weight(1f).padding(start = Spacing.s1, top = Spacing.s1))
+            LeadWords(moment, distance, hooks, Modifier.weight(1f).padding(start = Spacing.s1, top = Spacing.s1))
         }
         cell.why?.let { WhyLine(it, Modifier) }
     }
@@ -401,11 +443,11 @@ internal fun ReinventedMomentLead(
 private fun LeadWords(
     moment: MomentDto,
     distance: String?,
-    onShowOnMap: (ReinventedPoint) -> Unit,
+    hooks: ReinventedTileHooks,
     modifier: Modifier,
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        TileAuthor(moment, hooks, Spacing.s2) {
             TileFace(moment, 30.dp)
             Text(
                 text = moment.who(),
@@ -427,7 +469,7 @@ private fun LeadWords(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                ShowOnMap(moment, onShowOnMap)
+                ShowOnMap(moment, hooks.onShowOnMap)
             }
         }
         distance?.let {

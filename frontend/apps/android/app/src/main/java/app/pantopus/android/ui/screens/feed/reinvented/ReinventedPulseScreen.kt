@@ -55,6 +55,7 @@ import app.pantopus.android.data.api.models.moments.MomentRingDto
 import app.pantopus.android.data.pulse.ReinventedBox
 import app.pantopus.android.data.pulse.ReinventedFilterQuery
 import app.pantopus.android.ui.screens.feed.living.LivingAtlasSearch
+import app.pantopus.android.ui.screens.feed.pulse.PulseAuthorLink
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
 import app.pantopus.android.ui.screens.feed.reinvented.after.MomentConvergenceListSheet
 import app.pantopus.android.ui.screens.feed.reinvented.after.MomentConvergenceState
@@ -101,6 +102,8 @@ data class ReinventedPulseActions(
     val onOpenPlan: (String) -> Unit,
     /** "Repost with your words": the composer with the post quoted; null leaves it out. */
     val onQuotePost: ((String) -> Unit)? = null,
+    /** A face or a name in the list: the author's profile (a business's page). Null leaves them plain. */
+    val onOpenAuthor: ((PulseAuthorLink) -> Unit)? = null,
 )
 
 /**
@@ -454,6 +457,7 @@ private fun ReinventedFollowPane(
             onShowOnMap = mapModel::flyTo,
             viewer = pane.viewModel.viewer,
             onOpenNoPlace = openNoPlace,
+            onOpenAuthor = pane.actions.onOpenAuthor,
         )
     val stripActions =
         ReinventedStripActions(onOpenMoment = pane.watch::moment, onOpenPlan = pane.actions.onOpenPlan, onOpenRing = pane.watch::ring)
@@ -527,6 +531,7 @@ private fun ReinventedListPane(
             viewer = viewModel.viewer,
             onOpenRun = watch::run,
             onOpenNoPlace = pane.onOpenNoPlace,
+            onOpenAuthor = actions.onOpenAuthor,
         )
     val stripActions = ReinventedStripActions(onOpenMoment = watch::moment, onOpenPlan = actions.onOpenPlan, onOpenRing = watch::ring)
     Box(modifier.pullRefresh(pull)) {

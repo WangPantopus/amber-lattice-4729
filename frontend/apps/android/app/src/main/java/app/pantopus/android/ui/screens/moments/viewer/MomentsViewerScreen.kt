@@ -1919,9 +1919,9 @@ private fun SheetButton(
     }
 }
 
-/** The profile [onOpenProfile] opens for this face; none for the Pantopus account. */
+/** The profile [onOpenProfile] opens for this face; none for the Pantopus account, nor a made-up name (its id is the made-up name's). */
 private fun MomentAuthorDto.profileOpener(onOpenProfile: (String, Boolean) -> Unit): (() -> Unit)? =
-    if (kind == "pantopus" || id.isBlank()) null else ({ onOpenProfile(id, kind == "business") })
+    if (kind == "pantopus" || madeUpName || id.isBlank()) null else ({ onOpenProfile(id, kind == "business") })
 
 @Composable
 private fun ViewerRow(

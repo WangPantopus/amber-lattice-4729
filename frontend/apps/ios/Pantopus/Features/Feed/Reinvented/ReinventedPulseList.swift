@@ -26,6 +26,8 @@ struct ReinventedPulseList: View {
     var onClearFilters: () -> Void = {}
     /// ✕ on the place searched in the lens (2026-11-29).
     var onClearPlace: () -> Void = {}
+    /// A post's or a Moment's face and name: the author's profile (a business's page). Nil leaves them plain.
+    var onOpenAuthor: ((PulseAuthorLink) -> Void)?
 
     /// Where the phone is, for "380 ft away" beside a Moment with a row to itself.
     @State private var here: CLLocation?
@@ -164,7 +166,7 @@ struct ReinventedPulseList: View {
                 if kept {
                     keptCard(cell)
                 } else {
-                    ReinventedMomentLead(cell: cell, here: here) { onOpenMoment(moment) }
+                    ReinventedMomentLead(cell: cell, here: here, onOpen: { onOpenMoment(moment) }, onAuthor: authorTap(moment))
                         .padding(.horizontal, Spacing.s3)
                 }
             case let .post(card, why):
@@ -210,7 +212,7 @@ struct ReinventedPulseList: View {
                 .foregroundStyle(Theme.Color.primaryTint)
                 .padding(.horizontal, Spacing.s3)
                 .padding(.top, Spacing.s3)
-            ReinventedMomentLead(cell: cell, kept: true, here: here) { onOpenMoment(moment) }
+            ReinventedMomentLead(cell: cell, kept: true, here: here, onOpen: { onOpenMoment(moment) }, onAuthor: authorTap(moment))
                 .padding(.horizontal, Spacing.s3)
                 .padding(.bottom, Spacing.s3)
         }
@@ -312,6 +314,8 @@ struct ReinventedPulseList: View {
                 onRSVP: card.attendees == nil ? nil : going,
                 onToggleSave: { Task { await cards.toggleSave(postId: postId) } },
                 onToggleRepost: { cards.openRepostChooser(postId: postId) },
+                // The author's photo and name open their profile, as in today's Pulse.
+                onOpenAuthor: card.authorLink.flatMap { link in onOpenAuthor.map { open in { open(link) } } },
                 repostChooser: PulseCardRepostChooser(
                     target: Binding(get: { cards.repostChooser }, set: { cards.repostChooser = $0 }),
                     onToggle: { postId in Task { await cards.toggleRepost(postId: postId) } },
@@ -382,7 +386,7 @@ extension ReinventedPulseList {
             }
             .padding(.horizontal, Spacing.s3)
         case let .lead(cell):
-            ReinventedMomentLead(cell: cell, here: here) { onOpenMoment(cell.moment) }
+            ReinventedMomentLead(cell: cell, here: here, onOpen: { onOpenMoment(cell.moment) }, onAuthor: authorTap(cell.moment))
                 .padding(.horizontal, Spacing.s3)
         case let .waiting(cell):
             HStack(alignment: .top, spacing: Spacing.s2) {
@@ -394,7 +398,13 @@ extension ReinventedPulseList {
     }
 
     private func tile(_ cell: ReinventedMomentCell) -> some View {
-        ReinventedMomentTile(cell: cell) { onOpenMoment(cell.moment) }
+        ReinventedMomentTile(cell: cell, onOpen: { onOpenMoment(cell.moment) }, onAuthor: authorTap(cell.moment))
             .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    /// A Moment's face and name open its author's profile (none for the Pantopus account or a made-up name).
+    private func authorTap(_ moment: MomentDTO) -> (() -> Void)? {
+        guard let onOpenAuthor, let link = ReinventedMomentWords.authorLink(moment.author) else { return nil }
+        return { onOpenAuthor(link) }
     }
 }

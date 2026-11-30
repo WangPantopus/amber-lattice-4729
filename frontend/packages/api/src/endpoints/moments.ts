@@ -25,6 +25,8 @@ export interface Author {
   initials: string;
   verified: boolean;
   kind: 'person' | 'business' | 'pantopus';
+  /** Posted under a made-up name: `id` and `name` are the made-up name's, never the account's. */
+  made_up_name?: boolean;
 }
 export interface Brief {
   id: string;
