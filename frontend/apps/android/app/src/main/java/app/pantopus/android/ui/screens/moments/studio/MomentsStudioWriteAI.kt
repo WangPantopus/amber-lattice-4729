@@ -211,7 +211,10 @@ class MomentsStudioWriteAIViewModel
             wrote = apply(state, now, answer.suggestion, set)
             touched = true
             _canUndo.value = true
-            _phase.value = StudioWritePhase.Suggested(answer.note?.trim()?.ifEmpty { null })
+            // A post's words with a photo are kept in its Details, not in the caption on the picture: say where they went.
+            val inDetails = if (state.media != null && state.studioPostKind(now) != null) IN_DETAILS else null
+            val note = answer.note?.trim()?.ifEmpty { null }
+            _phase.value = StudioWritePhase.Suggested(listOfNotNull(inDetails, note).joinToString(" ").ifEmpty { null })
         }
 
         /** Puts the words back as they were before the suggestion. */
@@ -286,6 +289,7 @@ class MomentsStudioWriteAIViewModel
             private const val FORBIDDEN = 403
             private const val VENUE_LIMIT = 200
             private const val FALLBACK = "Couldn't write it. Try again, or write it yourself."
+            private const val IN_DETAILS = "The words are in Details."
 
             /** A text card's and a caption's lengths (`MomentsComposeViewModel`'s MAX_TEXT and MAX_CAPTION). */
             private const val TEXT_LIMIT = 200
