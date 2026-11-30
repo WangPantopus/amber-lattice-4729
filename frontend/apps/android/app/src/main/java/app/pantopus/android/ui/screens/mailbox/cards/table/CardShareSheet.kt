@@ -207,10 +207,7 @@ private fun ShareSheetBody(
                     if (!card.sealed && format != ShareFormat.Link) {
                         NoteSwitch(card, mine, showNote) { showNote = it }
                     }
-                    // "Public link": your own card from Sent, with words, a page and no seal (founder, 2026-11-29).
-                    if (mine && card.publicLink != null && !card.sealed && card.note.isNotBlank() && !card.slug.isNullOrBlank()) {
-                        PublicSwitch(card, viewModel) { say = it }
-                    }
+                    if (offersPublicLink(card, mine)) PublicSwitch(card, viewModel) { say = it }
                     ActionTiles(
                         canDraw = drawn !is SharePictureState.Failed,
                         canDrawAll = picture !is CardPictureState.Failed,
@@ -381,6 +378,15 @@ private fun SizeChoice(
             }
         }
     }
+}
+
+/** "Public link": your own card from Sent, with words, a page and no seal (founder, 2026-11-29). */
+private fun offersPublicLink(
+    card: CardOnTable,
+    mine: Boolean,
+): Boolean {
+    val hasPage = !card.sealed && !card.slug.isNullOrBlank()
+    return mine && card.publicLink != null && hasPage && card.note.isNotBlank()
 }
 
 /**
