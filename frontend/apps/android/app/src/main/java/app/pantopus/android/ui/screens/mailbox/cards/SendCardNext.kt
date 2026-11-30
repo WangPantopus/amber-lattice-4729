@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.mailbox.HolidayCardArrivals
 import app.pantopus.android.data.api.models.mailbox.HolidayCardArrivalsFor
 import app.pantopus.android.data.api.models.mailbox.HolidayCardDesign
+import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
+import app.pantopus.android.data.api.models.mailbox.thankYouNow
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Spacing
 import coil.compose.AsyncImage
@@ -81,6 +83,26 @@ const val THANK_YOU_SHELF = "thank-you"
 
 /** Who it's for, above the email and link choices, with the card improvements (Wave 1: no account needed to open it). */
 internal const val NO_ACCOUNT_NEEDED = "They don’t need Pantopus. They can open and read it right away."
+
+/**
+ * Polish P4: under their address, or the link's envelope, the free card the server gives when someone joins from a card
+ * sent by email or link (mailStamps.rewardJoin). Only while the round and digital stamps are on and Christmas cards can
+ * be sent: a thank-you card shows it on December 27, not once only thank-you cards are open. Same words on all apps.
+ */
+internal fun HolidayCardsResponse.showsJoinReward(): Boolean = improved && postageEnabled && open && thankYouNow?.only != true
+
+/** "If they join from your card, you get one more free card." (polish P4), as quiet as the lines around it. */
+@Composable
+internal fun JoinRewardLine(modifier: Modifier = Modifier) {
+    Text(
+        "If they join from your card, you get one more free card.",
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        color = PantopusColors.cardTextQuiet,
+        modifier = modifier.testTag("sendCardJoinReward"),
+    )
+}
+
 private const val CHOOSE_WHO = "Choose who it’s for"
 
 /** Over Who it's for: the card chosen, small, with its caption and "Change" (back to Pick a card). */
@@ -146,6 +168,8 @@ internal fun envelopeName(raw: String): String? =
 internal fun LinkNameForm(
     form: SendCardForm,
     viewModel: SendCardViewModel,
+    /** "If they join from your card, you get one more free card." under the link's words (polish P4). */
+    joinReward: Boolean = false,
 ) {
     Column(modifier = Modifier.padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s4)) {
         Text(
@@ -180,6 +204,7 @@ internal fun LinkNameForm(
             color = PantopusColors.cardTextQuiet,
             modifier = Modifier.padding(top = Spacing.s3),
         )
+        if (joinReward) JoinRewardLine(Modifier.padding(top = Spacing.s2))
         CardButton(
             "Continue",
             onClick = viewModel::chooseLink,
