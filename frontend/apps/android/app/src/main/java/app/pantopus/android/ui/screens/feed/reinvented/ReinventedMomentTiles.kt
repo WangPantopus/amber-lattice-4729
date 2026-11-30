@@ -35,9 +35,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.api.models.moments.MomentAuthorDto
 import app.pantopus.android.data.api.models.moments.MomentDto
-import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.compose.placepicker.distanceLabel
