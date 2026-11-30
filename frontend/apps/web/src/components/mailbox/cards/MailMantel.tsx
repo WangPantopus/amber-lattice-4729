@@ -11,6 +11,7 @@
 import type { CSSProperties } from 'react';
 import type { MailItemV2 } from '@/types/mailbox';
 import { PaperFront } from './CardPaper';
+import { CardThumbFace, cardOwnCaption, shownThumb } from './CardFrontThumb';
 import { firstNameOf, seededRandom, TABLE_ART } from './cardArt';
 import styles from './MailMantel.module.css';
 
@@ -62,6 +63,8 @@ export default function MailMantel({ items, onOpen }: { items: MailItemV2[]; onO
           {cards.map((item, i) => {
             const card = item.card!;
             const left = FIRST_LEFT + i * (CARD_W + GAP);
+            // A photo card stands with its own photo in its frame where the read gives it (the card round); covered, its stock frame.
+            const thumb = shownThumb(card);
             return (
               <div key={item.id} role="listitem">
                 <span className={styles.foot} style={{ left }} aria-hidden="true" />
@@ -69,18 +72,22 @@ export default function MailMantel({ items, onOpen }: { items: MailItemV2[]; onO
                   type="button"
                   className={styles.card}
                   style={{ left, '--rz': `${turnOf(card.number).toFixed(2)}deg` } as CSSProperties}
-                  aria-label={`Card from ${firstNameOf(item.sender_display) || 'someone'}: ${card.caption || 'A Christmas card'}`}
+                  aria-label={`Card from ${firstNameOf(item.sender_display) || 'someone'}: ${cardOwnCaption(card) || 'A Christmas card'}`}
                   data-testid="mailMantelCard"
                   onClick={() => onOpen(item)}
                 >
-                  <PaperFront
-                    design={card.design}
-                    caption={card.caption}
-                    paper={card.paper}
-                    year={card.year}
-                    mailedOn={item.postmark?.date || item.created_at}
-                    className={styles.face}
-                  />
+                  {thumb ? (
+                    <CardThumbFace design={card.design} year={card.year} thumb={thumb} mailedOn={item.postmark?.date || item.created_at} className={styles.face} />
+                  ) : (
+                    <PaperFront
+                      design={card.design}
+                      caption={card.caption}
+                      paper={card.paper}
+                      year={card.year}
+                      mailedOn={item.postmark?.date || item.created_at}
+                      className={styles.face}
+                    />
+                  )}
                 </button>
               </div>
             );

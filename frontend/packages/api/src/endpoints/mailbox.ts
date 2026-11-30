@@ -5,7 +5,7 @@
 
 import apiClient, { get, post, put, del, patch } from '../client';
 import type { Mail, AdCampaign, ApiResponse } from '@pantopus/types';
-import type { CardTravel, CardTravelPostmark, MailCard, MailCardReply, MailItemV2 } from './mailboxV2';
+import type { CardFrontThumb, CardTravel, CardTravelPostmark, MailCard, MailCardReply, MailItemV2 } from './mailboxV2';
 import type { CardLinkFront } from './mailCompose';
 
 export interface MailboxSummary {
@@ -774,6 +774,16 @@ export async function getHolidayCardMediaBlob(
   return response.data;
 }
 
+/**
+ * A photo card's small photo for its row, the mantel or Sent (`CardFrontThumb.url`): the address the read gave, on this
+ * API's card-media routes only, read signed in.
+ */
+export async function getHolidayCardThumbBlob(path: string, signal?: AbortSignal): Promise<Blob> {
+  if (!/^\/api\/mailbox\/[^?#]*\/card-media\/[^/?#]+(\?size=small)?$/.test(path)) throw new Error('Not a card photo address');
+  const response = await apiClient.get<Blob>(path, { responseType: 'blob', signal });
+  return response.data;
+}
+
 export interface HolidayCards {
   /**
    * The card improvements of November 28 are on (server env CARD_IMPROVEMENTS): draw the new experience. Absent: the
@@ -1141,6 +1151,8 @@ export interface SentPiece {
     envelope?: 'cream';
     /** A photo card's front (Wave 4.2; the detail read only): its `photo` in this frame. */
     front?: { frame: CardFrame; caption: string | null } | null;
+    /** A photo card's own photo, small, for its Sent row (the round on): the sender's own, never covered. */
+    front_thumb?: CardFrontThumb | null;
     /** The picture's height in px at 960 px wide. */
     height?: number | null;
     /** Its public page, and the colour of the cloth it lies on (launch key card_table). */
@@ -1290,7 +1302,7 @@ export async function takeBackHolidayCard(cardId: string): Promise<{ taken_back:
 
 // ============ THE TRAVELLING CARD (server key card_travel) ============
 
-export type { CardTravel, CardTravelPostmark } from './mailboxV2';
+export type { CardFrontThumb, CardTravel, CardTravelPostmark } from './mailboxV2';
 
 /** A town from the Census lists the server carries: `id` is what saveCardTown takes. */
 export interface CardTown {

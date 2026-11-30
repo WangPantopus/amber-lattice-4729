@@ -13,6 +13,7 @@ import type { SentPiece } from '@pantopus/api';
 import { Loader2 } from 'lucide-react';
 import MailPiece from '../MailPiece';
 import { cardPicture } from '../cards/cardArt';
+import { CardThumbFace, shownThumb } from '../cards/CardFrontThumb';
 import { sentEnvelope, sentEnvelopeName, sentFirst, sentStatusLine, sentToLine, sentTravelLine } from './sentWords';
 import { launchFeatures } from '@/lib/featureFlags';
 
@@ -31,6 +32,8 @@ export default function SentRow({
   const href = `/app/mailbox/sent/${piece.id}`;
   const toLine = sentToLine(piece);
   const statusLine = sentStatusLine(piece);
+  // A photo card's own photo (the card round): the sender's, never covered.
+  const photo = shownThumb(piece.card);
   const theyHaveIt = launchFeatures.cardTable && piece.kind !== 'letter' && !piece.sealed && (piece.status === 'delivered' || piece.status === 'claimed');
   // Read out as a sentence: "Your card to Maya O. In their mailbox since Sat, Oct 31."
   const who = piece.by_link
@@ -63,7 +66,12 @@ export default function SentRow({
           sentTo={theyHaveIt || piece.card_reply ? sentFirst(piece) : null}
         />
         <span aria-hidden="true" className={`mt-2 flex items-center gap-2.5 ${piece.can_take_back ? 'pr-[124px]' : ''}`}>
-          {piece.card.design ? (
+          {piece.card.design && photo ? (
+            // A photo card: the sender's own photo in its frame (the card round), sealed for them or not.
+            <span className="block w-[30px] flex-shrink-0 -rotate-3 overflow-hidden rounded-[2px] shadow-[0_2px_6px_rgba(60,40,10,0.25)]" data-testid={`mailSentPhoto.${piece.id}`}>
+              <CardThumbFace design={piece.card.design} year={piece.card.year} thumb={photo} mailedOn={piece.envelope.postmarked_on ?? piece.sent_at} />
+            </span>
+          ) : piece.card.design ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={cardPicture(piece.card.design, 'thumb')}
