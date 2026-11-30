@@ -23,7 +23,7 @@ import { reactedPostPatch, serverReactionPatch } from '@/components/feed/PostRea
 import { studioViewer } from '../viewer/studioViewer';
 import { isSwitchedOff, useRereadSwitch } from '../switchOff';
 import { useBackWhenMissing } from '../serverBehind';
-import { MAP_TIME_WORDS, readAtlasBox, readExplore, readList, readMap, readNearest, readStrip, type Box, type ExploreItem, type ExplorePage, type ListMoment, type Chip, type ListItem, type ListPage, type MapData, type MapTime, type Point, type Reach } from './listApi';
+import { MAP_TIME_WORDS, nearestDistance, readAtlasBox, readExplore, readList, readMap, readNearest, readStrip, type Box, type ExploreItem, type ExplorePage, type ListMoment, type Chip, type ListItem, type ListPage, type MapData, type MapTime, type Point, type Reach } from './listApi';
 import MomentRow from './MomentRow';
 import { momentLooks } from './tileLooks';
 import PostRow from './PostRow';
@@ -1261,7 +1261,7 @@ export default function ReinventedPulse() {
         if (answer.box) {
           const b = answer.box;
           setRestoreView({ center: { latitude: (b.south + b.north) / 2, longitude: (b.west + b.east) / 2 }, zoom: 12, open: true, glide: true, box: b });
-          const away = (answer.miles ?? 0) > 25 ? `about ${answer.miles} miles away` : `within ${answer.miles} miles`;
+          const away = nearestDistance(answer.miles ?? 0);
           setLookNote({ text: `Nothing nearby yet. Showing the closest posts, ${away}.`, ms: 4000 });
         } else if (!filtered) {
           // With filters on, the filters' own empty words stay and say it.
