@@ -119,7 +119,7 @@ private fun Modifier.pinned(
 
 /** The grey cloth multiplied by the picture's colour, filling the screen with room to move against the tilt. */
 @Composable
-private fun TableCloth(
+internal fun TableCloth(
     state: CardTableState,
     art: CardTableArt,
     g: TableGeometry,
