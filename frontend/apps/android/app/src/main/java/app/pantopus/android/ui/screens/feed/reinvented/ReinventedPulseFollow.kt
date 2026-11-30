@@ -76,6 +76,8 @@ data class ReinventedFollowState(
     val stale: Boolean = false,
     /** The last read failed or took over 2 seconds: the last rows stay, and the header offers to try again. */
     val failed: Boolean = false,
+    /** The area the rows shown were read for; null until a first page came. */
+    val box: ReinventedBox? = null,
 )
 
 @HiltViewModel
@@ -200,7 +202,7 @@ class ReinventedFollowViewModel
             reading =
                 viewModelScope.launch {
                     when (val answer = repository.listInBox(area, chip, filters, cursor)) {
-                        is NetworkResult.Success -> show(answer.data, appending = true, revision = revision)
+                        is NetworkResult.Success -> show(answer.data, appending = true, revision = revision, area = area)
                         is NetworkResult.Failure -> _state.update { it.copy(list = it.list.copy(loadingMore = false)) }
                     }
                 }
@@ -215,7 +217,7 @@ class ReinventedFollowViewModel
             val seen = kept[id]
             if (seen != null) {
                 // Seen before in this visit: its rows at once, refreshed quietly behind them.
-                show(seen, appending = false, revision = cards.actionRevision)
+                show(seen, appending = false, revision = cards.actionRevision, area = area)
             } else if (_state.value.list.items.isNotEmpty()) {
                 _state.update { it.copy(stale = true, failed = false) }
             }
@@ -237,7 +239,7 @@ class ReinventedFollowViewModel
                             kept.remove(id)
                             kept[id] = answer.data
                             while (kept.size > KEPT_AREAS) kept.remove(kept.keys.first())
-                            show(answer.data, appending = false, revision = revision)
+                            show(answer.data, appending = false, revision = revision, area = area)
                             Timber.tag(TIMING).d("follow rows sinceRest=%d", SystemClock.elapsedRealtime() - restedAt)
                         }
                         is NetworkResult.Failure ->
@@ -256,6 +258,7 @@ class ReinventedFollowViewModel
             page: ReinventedListResponse,
             appending: Boolean,
             revision: Int,
+            area: ReinventedBox,
         ) {
             val fresh = page.items.filter { it.drawable }
             _state.update { now ->
@@ -263,6 +266,7 @@ class ReinventedFollowViewModel
                 now.copy(
                     count = if (appending) now.count else page.count,
                     countMore = if (appending) now.countMore else page.countMore,
+                    box = area,
                     stale = false,
                     failed = false,
                     list =
@@ -371,6 +375,10 @@ internal class ReinventedFollowArea(
         this.bottom = bottom
         read()
     }
+
+    /** The part of the map not under the top line or the sheet (pixels: left, top, right, bottom); null before it is known. */
+    val openPart: android.graphics.RectF?
+        get() = if (mapShows) android.graphics.RectF(left, top, right, bottom) else null
 
     /** Enough of the map is uncovered to follow it (none at full, under the sheet). */
     private val mapShows: Boolean get() = bottom - top >= MIN_OPEN_PX && right - left >= MIN_OPEN_PX

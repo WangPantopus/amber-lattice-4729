@@ -589,10 +589,14 @@ private fun ReinventedPulseLayout(
                 filtersModel,
                 // A place picked in the lens (2026-11-29): Close circle or Explore becomes Around me; the list follows it.
                 onPlace = { place ->
+                    mapModel.firstLook.moved()
                     if (state.reach != ReinventedPulseViewModel.AROUND) onPickReach(ReinventedPulseViewModel.AROUND, state.miles)
                     followModel.search(place)
                 },
-                onLocate = { followModel.clearPlace() },
+                onLocate = {
+                    mapModel.firstLook.moved()
+                    followModel.clearPlace()
+                },
             ),
         )
     val clearPlace = { followModel.clearPlace(home = true) }
@@ -611,6 +615,7 @@ private fun ReinventedPulseLayout(
     // A card swiped to, or a place tapped in the list: the map glides there.
     LaunchedEffect(flight) {
         val to = flight?.point ?: return@LaunchedEffect
+        mapModel.firstLook.moved()
         camera.animate(CameraUpdateFactory.newLatLng(LatLng(to.latitude, to.longitude)), FLY_MS)
     }
     BoxWithConstraints(
@@ -628,6 +633,7 @@ private fun ReinventedPulseLayout(
         LaunchedEffect(followOn) { followModel.follow(followOn) }
         val follow = rememberFollowArea(camera, followModel, followOn)
         val open = { item: ReinventedMapItem ->
+            mapModel.firstLook.moved()
             // Following, a first tap on a pin lights it and the map glides there (its row comes first); a second opens it.
             if (followOn && item !is ReinventedMapItem.Ticket && mapState.focused != item.id) {
                 mapModel.focus(item)
@@ -687,6 +693,12 @@ private fun ReinventedPulseLayout(
         if (guessSpotsOpen) ReinventedGuessSpotsSheet(mapState.guessSpots, onDismiss = { guessSpotsOpen = false })
         ReinventedFiltersHost(tools, mapState.time, mapModel, wide)
         val followState by followModel.state.collectAsStateWithLifecycle()
+        // The wider first look (2026-11-29): an empty opening view looks wider, once a visit; asking the map is a move too.
+        ReinventedFirstLookHooks(mapModel.firstLook, camera, followOn && searched == null, followState, pulseMap) { follow.openPart }
+        val asked by tools.ask.state.collectAsStateWithLifecycle()
+        LaunchedEffect(asked.q) { if (asked.q != null) mapModel.firstLook.moved() }
+        // The note goes under the filters' pill while one shows.
+        val noteTop = if (reinventedFilterLine(tools.applied, tools.filters, tools.rail.time) != null) LOOK_UNDER_PILL else 0.dp
         // Before the first answer for this area the line names only the time: never "Nothing here yet" before a read.
         val line =
             if (followOn) {
@@ -710,6 +722,7 @@ private fun ReinventedPulseLayout(
             val end: @Composable RowScope.() -> Unit = { retry() }
             ReinventedPanelLayout(height, onHeight, size, line, parts, end, follow::uncovered, lineDim, wideFilters) { top, left ->
                 ReinventedPhoneOverMap(tools, top, left, REINVENTED_PANEL, atlas.on, camera.isMoving, mapModel)
+                ReinventedFirstLookNote(mapModel.firstLook, top + noteTop, left)
             }
         } else {
             val sheetEnd: @Composable RowScope.(ReinventedHeight) -> Unit = { settled ->
@@ -719,6 +732,7 @@ private fun ReinventedPulseLayout(
             val phone = maxHeight to maxWidth
             ReinventedOverMap(height, onHeight, phone, line, parts, sheetEnd, follow::uncovered, lineDim) { top ->
                 ReinventedPhoneOverMap(tools, top, 0.dp, null, atlas.on, camera.isMoving, mapModel)
+                ReinventedFirstLookNote(mapModel.firstLook, top + noteTop)
             }
         }
     }
@@ -837,5 +851,6 @@ private fun openMapItem(
 
 private val ADD_SIZE = 58.dp
 private val GUESS_LIFT = 60.dp
+private val LOOK_UNDER_PILL = 48.dp
 private const val MINUTE_MS = 60_000L
 private const val FLY_MS = 600

@@ -57,6 +57,26 @@ data class ReinventedListItemDto(
     }
 }
 
+/**
+ * `GET /api/reinvented/nearest` (2026-11-29): where the nearest things this reader's map would show are, within 25 miles
+ * of their place, else within 100: a box fitting the nearest group and a round distance; [box] null when there are none.
+ */
+@JsonClass(generateAdapter = true)
+data class ReinventedNearestResponse(
+    val box: ReinventedNearestBoxDto? = null,
+    val miles: Int? = null,
+    val within: Int? = null,
+)
+
+/** The box of [ReinventedNearestResponse], in degrees. */
+@JsonClass(generateAdapter = true)
+data class ReinventedNearestBoxDto(
+    val south: Double,
+    val west: Double,
+    val north: Double,
+    val east: Double,
+)
+
 /** `GET /api/reinvented/list` (CONTRACT 6a): one page, by reach, chip and cursor. */
 @JsonClass(generateAdapter = true)
 data class ReinventedListResponse(
