@@ -725,7 +725,9 @@ private fun ReinventedPulseLayout(
                 list = list,
                 postWindow = { avoid -> ReinventedPostWindowHost(avoid) },
             )
-        if (guessSpotsOpen) ReinventedGuessSpotsSheet(mapState.guessSpots, onDismiss = { guessSpotsOpen = false })
+        if (guessSpotsOpen) {
+            ReinventedGuessSpotsSheet(mapState.guessSpots, onWatch = actions.onWatch, onDismiss = { guessSpotsOpen = false })
+        }
         ReinventedFiltersHost(tools, mapState.time, mapModel, wide)
         val followState by followModel.state.collectAsStateWithLifecycle()
         // The wider first look (2026-11-29): an empty opening view looks wider, once a visit; asking the map is a move too.
