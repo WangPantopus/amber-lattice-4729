@@ -71,6 +71,11 @@ sealed interface ReinventedMapItem {
 data class ReinventedMapState(
     /** Where the map opens: the phone's place, else the person's home; null until known. */
     val center: ReinventedPoint? = null,
+    /**
+     * Neither is coming (2026-11-30): no place from the phone and no home, as for a newcomer. The map then follows from
+     * where it opened, far out, instead of waiting for a place ([ReinventedPulseMap]); "See what's near me" asks for one.
+     */
+    val placeless: Boolean = false,
     val time: String = LIVE,
     val items: List<ReinventedMapItem> = emptyList(),
     /** The peek deck's cards: Heads-ups first, then what was nearest the map's middle when each first came. */
@@ -148,8 +153,14 @@ class ReinventedMapViewModel
             allowed = true
             if (_state.value.center == null) {
                 viewModelScope.launch {
-                    val home = places.home() ?: return@launch
-                    _state.update { it.copy(center = it.center ?: ReinventedPoint(home.latitude, home.longitude)) }
+                    val home = places.home()
+                    _state.update {
+                        when {
+                            it.center != null -> it
+                            home == null -> it.copy(placeless = true)
+                            else -> it.copy(center = ReinventedPoint(home.latitude, home.longitude))
+                        }
+                    }
                 }
             }
             readSoon(waitMs = 0L)
@@ -188,9 +199,12 @@ class ReinventedMapViewModel
         }
 
         /** Glides the map to a place (a card's place, a pin the deck moved to). */
-        fun flyTo(point: ReinventedPoint) {
+        fun flyTo(
+            point: ReinventedPoint,
+            zoomIn: Boolean = false,
+        ) {
             flights += 1
-            _flight.value = ReinventedFlight(point, flights)
+            _flight.value = ReinventedFlight(point, flights, zoomIn)
         }
 
         private fun readSoon(waitMs: Long) {
@@ -239,6 +253,8 @@ class ReinventedMapViewModel
 data class ReinventedFlight(
     val point: ReinventedPoint,
     val serial: Int,
+    /** "See what's near me" (2026-11-30): in to the zoom the map opens at, not the zoom it is at. */
+    val zoomIn: Boolean = false,
 )
 
 /**

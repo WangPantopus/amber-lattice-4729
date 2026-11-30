@@ -338,7 +338,11 @@ class MomentsRepository
 
         suspend fun create(body: CreateMomentBody): NetworkResult<MomentDto> =
             when (val result = safeApiCall { api.create(body) }) {
-                is NetworkResult.Success -> NetworkResult.Success(result.data.moment)
+                is NetworkResult.Success -> {
+                    // "Set your Home once" (2026-11-30): the tabs offer it after the composer closes.
+                    if (result.data.homePrompt) app.pantopus.android.ui.screens.feed.reinvented.ReinventedHomePromptOffers.offered()
+                    NetworkResult.Success(result.data.moment)
+                }
                 is NetworkResult.Failure -> result
             }
 

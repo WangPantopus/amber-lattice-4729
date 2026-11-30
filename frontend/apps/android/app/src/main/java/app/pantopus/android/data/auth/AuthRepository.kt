@@ -1028,6 +1028,8 @@ class AuthRepository
                         ),
                     )
                 PlacePendingStore.bind(response.user.id)
+                // A new account has no Home yet: its first launch can open on Pulse (founder, 2026-11-30).
+                app.pantopus.android.data.homes.RootTabOrder.markNewAccount(response.user.id)
                 pendingSignIn =
                     PendingSignIn(
                         email = normalizedEmail(email),

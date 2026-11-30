@@ -302,6 +302,8 @@ data class MomentsUnseenResponse(
 @JsonClass(generateAdapter = true)
 data class MomentEnvelope(
     val moment: MomentDto,
+    /** `POST /api/moments` only (2026-11-30): someone with no Home posted again near where they posted before. */
+    @Json(name = "home_prompt") val homePrompt: Boolean = false,
 )
 
 /** A point for place-preview; none (location off) asks only for the 18+ state and `has_connections` (contract v3.4). */

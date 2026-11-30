@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -160,6 +161,7 @@ private fun LoadedRows(
         // Always the first slot, empty until the strip comes: the strip then grows in place at the top instead of
         // landing above the row the list keeps in view.
         item(key = "top") { top?.invoke() }
+        nearMeItem(state.reach, actions.onNearMe)
         // Eyes on near you (CONTRACT 8f): only once the Ask chip is picked, never beside what opens the tab.
         if (state.chip == ASK_CHIP) item(key = "eyesOn") { EyesOnNearSection(actions.viewer) }
         // Relics near you (8g): only once the Spots chip is picked.
@@ -176,7 +178,8 @@ private fun LoadedRows(
         }
         // Windows (phase 4, `feed/living/LivingWindows.kt`), at the top of Close circle only.
         if (state.reach == ReinventedPulseViewModel.CLOSE) item(key = "windows") { LivingWindowsRow() }
-        if (state.items.isEmpty()) {
+        // Nothing of the reader's own area: no item, or only Explore's "Alive elsewhere" shelf after it (2026-11-30).
+        if (state.items.all { it.band == ReinventedPulseViewModel.ELSEWHERE_BAND }) {
             item(key = "empty") {
                 Column {
                     EmptyNote(state.reach, state.following)
@@ -500,3 +503,11 @@ private const val LARGE_TEXT_SCALE = 1.3f
 /** The chip whose list draws "Eyes on near you" over it. */
 private const val ASK_CHIP = "ask"
 private const val SPOTS_CHIP = "spots"
+
+/** "See what's near me" (2026-11-30), on Around me only: no Home and no location shared yet; asked on a tap. */
+private fun LazyListScope.nearMeItem(
+    reach: String,
+    onFound: (ReinventedPoint) -> Unit,
+) {
+    if (reach == ReinventedPulseViewModel.AROUND) item(key = "nearMe") { ReinventedNearMeChip(onFound) }
+}

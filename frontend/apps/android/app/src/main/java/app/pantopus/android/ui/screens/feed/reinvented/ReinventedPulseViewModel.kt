@@ -334,6 +334,9 @@ class ReinventedPulseViewModel
 
         companion object {
             const val AROUND = "around"
+
+            /** The band the server puts Explore's items under after a thin Around me (2026-11-30). */
+            const val ELSEWHERE_BAND = "elsewhere"
             const val CLOSE = "close"
             const val EXPLORE = "explore"
 

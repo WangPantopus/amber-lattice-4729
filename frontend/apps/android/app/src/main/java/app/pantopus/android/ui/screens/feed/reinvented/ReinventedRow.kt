@@ -183,6 +183,8 @@ data class ReinventedListActions(
     val onKeepExploring: () -> Unit = {},
     /** A row's place: the map glides there. */
     val onShowOnMap: (ReinventedPoint) -> Unit = {},
+    /** "See what's near me" found the phone (2026-11-30): the map flies there, in to the zoom it opens at. */
+    val onNearMe: (ReinventedPoint) -> Unit = {},
     /** The signed-in person ("Pass it on" is offered only under others' posts). */
     val viewer: String? = null,
     /** "Tonight in <town>" (8k): the film's Moments, played as one run in the viewer. */

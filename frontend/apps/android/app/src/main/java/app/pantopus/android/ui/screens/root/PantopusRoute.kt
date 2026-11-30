@@ -113,21 +113,30 @@ sealed class PantopusRoute(
          * The tabs the bar draws: the [entries] tabs, without Plans while the `plans` switch is off ([plansOn]) and
          * without Moments while the `moments` switch is off ([momentsOn]). For a person with a Home ([todayFirst];
          * founder decision 2026-11-21) Today and Place swap, so the bar starts Today · Place; the rest keep their order.
+         * For a person with no Home while "Pulse, reinvented" is on for them ([pulseFirst]; founder decision 2026-11-30)
+         * Pulse moves to the front: Pulse · Place · Today · Mail · Plans.
          */
         fun barTabs(
             plansOn: Boolean,
             momentsOn: Boolean = false,
             todayFirst: Boolean = false,
+            pulseFirst: Boolean = false,
         ): List<PantopusRoute> {
             val tabs = entries.filter { (it != Plans || plansOn) && (it != Moments || momentsOn) }
-            if (!todayFirst) return tabs
-            return tabs.map {
-                when (it) {
-                    Place -> Today
-                    Today -> Place
-                    else -> it
+            val ordered =
+                if (!todayFirst) {
+                    tabs
+                } else {
+                    tabs.map {
+                        when (it) {
+                            Place -> Today
+                            Today -> Place
+                            else -> it
+                        }
+                    }
                 }
-            }
+            val pulse = ordered.firstOrNull { it == Pulse || it == Nearby }
+            return if (pulseFirst && pulse != null) listOf(pulse) + (ordered - pulse) else ordered
         }
 
         /** Every root destination, bar tabs first — for `fromPath` lookups off the bar. */

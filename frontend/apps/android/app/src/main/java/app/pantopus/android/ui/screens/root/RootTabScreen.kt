@@ -2684,14 +2684,18 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     // is in use: a home set up now shows Today first the next time the app opens. As on iPhone.
     val tabOrder: RootTabOrderViewModel = hiltViewModel()
     val todayFirst = rememberSaveable { tabOrder.todayFirst() }
+    // A person with no Home while "Pulse, reinvented" is on for them gets Pulse first and opens on it (founder decision
+    // 2026-11-30), read once the same way. As on iPhone.
+    val pulseFirst = rememberSaveable { !todayFirst && tabOrder.pulseFirst() }
     val barTabs =
         remember(plansFlags.plans, momentsOn, pulseReinvented) {
-            PantopusRoute.barTabs(plansFlags.plans, momentsOn && !pulseReinvented, todayFirst)
+            PantopusRoute.barTabs(plansFlags.plans, momentsOn && !pulseReinvented, todayFirst, pulseFirst)
         }
-    // Opening on Today: Place stays the start of the stack (its host holds the session's home, and links, the homes
-    // sheet and Add Home reach it there), and Today opens over it as a tap on its tab does. Until the person first
-    // goes to Place it draws nothing and reads nothing ([todayOpening]). A link that is already opening goes first.
-    var todayOpening by rememberSaveable { mutableStateOf(todayFirst) }
+    // Opening on Today (or Pulse): Place stays the start of the stack (its host holds the session's home, and links,
+    // the homes sheet and Add Home reach it there), and the first tab opens over it as a tap on its tab does. Until the
+    // person first goes to Place it draws nothing and reads nothing ([todayOpening]). A link that is already opening
+    // goes first.
+    var todayOpening by rememberSaveable { mutableStateOf(todayFirst || pulseFirst) }
     var todayReached by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (!todayOpening || todayReached) return@LaunchedEffect
@@ -2701,7 +2705,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
         }
         // Once the stack has its start (Place): the tabs' NavHost is laid out after this effect is first scheduled.
         navController.currentBackStackEntryFlow.first()
-        navController.navigateToRootTab(PantopusRoute.Today, restoreState = false)
+        navController.navigateToRootTab(if (pulseFirst) PantopusRoute.plansOffTab else PantopusRoute.Today, restoreState = false)
         todayReached = true
     }
     // Christmas cards (TABCARD): while they're open (the Mailbox's "Send a Christmas card" row shows), Mail wears the
@@ -2718,6 +2722,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             // A card takes a photo of the person's own while cards are open and the memories key is on.
             cards = christmasCardsOpen && LaunchFeatures.holidayCardMemories,
         )
+    // "Set your Home once" (2026-11-30): offered once, after a post near where the person posted before.
+    app.pantopus.android.ui.screens.feed.reinvented.ReinventedHomePromptHost(
+        onSetHome = { navController.navigate(ChildRoutes.ADD_HOME) },
+    )
     ShareInLanding(places = shareInPlaces, name = currentHandle, nav = navController) { shared ->
         ChildRoutes.shareIn(appContext, shared, shareInPlaces)?.let { route ->
             // A Moment is made over the Moments map, so the person lands on it once it has posted (as on iPhone).
@@ -2783,7 +2791,13 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     // stays lit on the bar meanwhile. That's the last bar tab shown, however Messages opened (the chat button, a chat
     // push or link, a "Message" button), as on iPhone.
     var messagesReturnPath by rememberSaveable {
-        mutableStateOf(if (todayFirst) PantopusRoute.Today.path else PantopusRoute.Place.path)
+        mutableStateOf(
+            when {
+                pulseFirst -> PantopusRoute.plansOffTab.path
+                todayFirst -> PantopusRoute.Today.path
+                else -> PantopusRoute.Place.path
+            },
+        )
     }
     LaunchedEffect(currentRoute, barTabs) { if (currentRoute in barTabs) messagesReturnPath = currentRoute.path }
     val messagesReturnTab = PantopusRoute.fromPath(messagesReturnPath)?.takeIf { it in barTabs } ?: PantopusRoute.Place
@@ -3708,7 +3722,17 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         )
                     }
                 }
-                composable(PantopusRoute.Nearby.path) {
+                composable(
+                    PantopusRoute.Nearby.path,
+                    enterTransition = {
+                        if (todayOpening && initialState.destination.route == PantopusRoute.Place.path) EnterTransition.None else null
+                    },
+                ) {
+                    // Pulse is the first tab for a person with no Home (2026-11-30): Back on it leaves the app, as on Today.
+                    val pulseActivity = androidx.compose.ui.platform.LocalContext.current.findActivity()
+                    androidx.activity.compose.BackHandler(enabled = pulseFirst && topRoute == PantopusRoute.Nearby.path) {
+                        pulseActivity?.moveTaskToBack(true)
+                    }
                     // With the Pulse redesign on, Nearby is no longer a tab; its old route (saved state, a stale entry)
                     // opens Pulse. With it off this is the bar's Pulse tab (founder decision 2026-11-07): the October 13
                     // feed under the big List | Map switch and the side menu, with Plans its own tab beside it. The
@@ -3846,7 +3870,17 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         )
                     }
                 }
-                composable(PantopusRoute.Pulse.path) {
+                composable(
+                    PantopusRoute.Pulse.path,
+                    enterTransition = {
+                        if (todayOpening && initialState.destination.route == PantopusRoute.Place.path) EnterTransition.None else null
+                    },
+                ) {
+                    // Pulse is the first tab for a person with no Home (2026-11-30): Back on it leaves the app, as on Today.
+                    val pulseActivity = androidx.compose.ui.platform.LocalContext.current.findActivity()
+                    androidx.activity.compose.BackHandler(enabled = pulseFirst && topRoute == PantopusRoute.Pulse.path) {
+                        pulseActivity?.moveTaskToBack(true)
+                    }
                     // Nearby's other content lives here now: the neighborhood meter or "Set up a home" as one
                     // quiet-state card, and Connections (Beacons too, while that launch cut is off) in the top menu.
                     // With the Pulse redesign off the October 13 feed is the bar's Pulse tab on the `root/nearby` route
