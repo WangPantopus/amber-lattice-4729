@@ -484,3 +484,16 @@ extension ReinventedPulseModel {
         return PostMediaCover(postId: post.id, authorId: post.userId ?? "", placed: true)
     }
 }
+
+// MARK: - "Alive elsewhere" (2026-11-30)
+
+extension ReinventedPulseModel {
+    /// The band the server puts Explore's items under after a thin Around me.
+    static let elsewhereBand = "elsewhere"
+
+    /// Nothing of the reader's own area: no item, or only "Alive elsewhere · Explore", which the server adds after a
+    /// thin Around me. The wider first look looks past that shelf.
+    var isLocallyEmpty: Bool {
+        items.allSatisfy { $0.band == Self.elsewhereBand }
+    }
+}

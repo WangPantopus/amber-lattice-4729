@@ -74,7 +74,9 @@ extension MomentsComposerModel {
             // The Studio's items, dots and stamps go with the first part only (`forPart`).
             body = body.forPart(index)
             do {
-                try await made.append(MomentsAPI.send(createEndpoint(body, part: index), as: MomentEnvelope.self).moment)
+                let sent = try await MomentsAPI.send(createEndpoint(body, part: index), as: MomentEnvelope.self)
+                made.append(sent.moment)
+                ReinventedHomePrompt.shared.offer(if: sent.homePrompt)
             } catch let failure as MomentsFailure {
                 refused(failure)
                 return false
@@ -111,7 +113,9 @@ extension MomentsComposerModel {
     private func postText(location: MomentLocationBody) async -> Bool {
         let body = createBody(kind: .text, location: location, requestId: textRequestId.lowercased(), caption: "")
         do {
-            let created = try await MomentsAPI.send(createEndpoint(body, part: 0), as: MomentEnvelope.self).moment
+            let sent = try await MomentsAPI.send(createEndpoint(body, part: 0), as: MomentEnvelope.self)
+            let created = sent.moment
+            ReinventedHomePrompt.shared.offer(if: sent.homePrompt)
             saveChoices()
             MomentsUploader.shared.wentLive(created)
             return true

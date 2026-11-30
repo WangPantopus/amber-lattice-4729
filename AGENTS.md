@@ -63,6 +63,15 @@ PRs, screenshots and chat. Preserve unrelated local work.
   when it opens, from what it kept on the device the last time it read the
   person's homes, so the bar never moves while the app is in use; the desktop
   web sidebar keeps its order, and the web still opens on Place.
+  On November 30 the founder put Pulse first for a person with no home while
+  `pulse_reinvented` is on for them: Pulse · Place · Today on iOS, Android and
+  phone-width web, the apps open on Pulse and web sign-in lands on it; a new
+  account's first launch waits up to two seconds for the switch so the bar is
+  right from the start. Homeowners keep Today · Place. Pulse never opens empty
+  for them (the server follows a thin Around me with "Alive elsewhere ·
+  Explore", and "See what's near me" asks for the location only on a tap), and
+  Place asks for the home at the payoff: once, after a post near where they
+  posted before, "Set your Home once…".
   On November 26 the founder approved "Pulse, reinvented" behind one server switch, `pulse_reinvented` (a
   `FeatureFlag` row: off, chosen accounts, or everyone; never a build key or a launch-cut key), and on November 27
   asked for every phase of it to be built. While the switch is on for a person, Moments joins Pulse: the bar is

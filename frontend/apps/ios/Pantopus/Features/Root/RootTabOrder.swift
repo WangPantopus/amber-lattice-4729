@@ -18,6 +18,15 @@
 //  next time the app opens. An account new to this phone has no answer yet
 //  and gets Place first for that one launch.
 //
+//  Pulse goes first instead (founder decision 2026-11-30) for an account with
+//  no Home while "Pulse, reinvented" is on for it, as this phone last read
+//  both: a newcomer lands on the living map and its list, and Place asks for
+//  the home when it pays off. An address typed at the signed-out front door
+//  that is still waiting to be saved keeps Place first, where it is offered.
+//  Sign-up keeps "no Home" for the new account at once, and its first launch
+//  waits for the switch's first answer (at most `switchWait`) before the tabs
+//  are made, so a newcomer's very first launch already opens on Pulse.
+//
 
 import Foundation
 
@@ -37,11 +46,49 @@ enum RootTabOrder {
         return todayFirst(account: signedInAccount)
     }
 
+    /// The signed-in account has no Home, as its last home list on this phone (or its sign-up) says; false when this
+    /// phone doesn't know yet.
+    static func knownNoHome(defaults: UserDefaults = .standard) -> Bool {
+        guard let account = signedInAccount, defaults.object(forKey: key(account)) != nil else { return false }
+        return !defaults.bool(forKey: key(account))
+    }
+
+    /// Pulse is the first tab for `account`: no Home and the switch on, as this phone last read them, and no address
+    /// from the front door waiting to be saved.
+    static func pulseFirst(account: String?, defaults: UserDefaults = .standard) -> Bool {
+        guard let account, defaults.object(forKey: key(account)) != nil, !defaults.bool(forKey: key(account)),
+              PulseReinventedFlags.kept(account: account, defaults: defaults) == true else { return false }
+        return PlacePendingStore.read(defaults: defaults) == nil
+    }
+
+    /// The signed-in account's Pulse-first answer, for the tabs being made now (never in the UI test journeys).
+    static func pulseFirstForSignedInAccount() -> Bool {
+        guard ProcessInfo.processInfo.environment["UI_TESTS_STUB_API"] != "1" else { return false }
+        return pulseFirst(account: signedInAccount)
+    }
+
+    /// A new account has no Home: kept at sign-up, so its first launch already knows.
+    static func noteNewAccount(_ account: String, defaults: UserDefaults = .standard) {
+        defaults.set(false, forKey: key(account))
+    }
+
+    /// How long the first launch of an account with no Home waits for the switch before the tabs are made.
+    nonisolated static let switchWait: Duration = .seconds(2)
+
+    /// The signed-in account has no Home on this phone's word, but the switch has never been read here: the tabs wait
+    /// for its first answer, so they are made in the right order (Pulse first or not) from the start.
+    static func waitsForSwitch(defaults: UserDefaults = .standard) -> Bool {
+        guard ProcessInfo.processInfo.environment["UI_TESTS_STUB_API"] != "1", let account = signedInAccount,
+              defaults.object(forKey: key(account)) != nil, !defaults.bool(forKey: key(account)) else { return false }
+        return PulseReinventedFlags.kept(account: account, defaults: defaults) == nil
+    }
+
     /// The home list was read for the signed-in account: its answer is kept for the next launch.
     static func note(_ homes: MyHomesResponse, defaults: UserDefaults = .standard) {
         guard let account = signedInAccount else { return }
         let hasHome = homes.defaultHomeId != nil
-        guard defaults.bool(forKey: key(account)) != hasHome else { return }
+        // Kept even when it is "no Home", the default: Pulse first needs to know it (`pulseFirst`).
+        guard defaults.object(forKey: key(account)) == nil || defaults.bool(forKey: key(account)) != hasHome else { return }
         defaults.set(hasHome, forKey: key(account))
     }
 

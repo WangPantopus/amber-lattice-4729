@@ -107,6 +107,7 @@ extension MomentsComposerModel {
                 error = "Post could not be confirmed. Try again."
                 return false
             }
+            ReinventedHomePrompt.shared.offer(if: response.homePrompt)
             if let photo, await !sendStudioPhoto(photo, postId: postId) {
                 // The post is made: Post again sends the same request (its id), then the photo again.
                 error = "Post saved. The photo could not be confirmed. Try again."

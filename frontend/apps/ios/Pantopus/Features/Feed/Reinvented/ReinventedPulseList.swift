@@ -28,6 +28,8 @@ struct ReinventedPulseList: View {
     var onClearPlace: () -> Void = {}
     /// A post's or a Moment's face and name: the author's profile (a business's page). Nil leaves them plain.
     var onOpenAuthor: ((PulseAuthorLink) -> Void)?
+    /// The map "See what's near me" flies (2026-11-30); nil offers no chip.
+    var nearMeMap: ReinventedMapModel?
 
     /// Where the phone is, for "380 ft away" beside a Moment with a row to itself.
     @State private var here: CLLocation?
@@ -99,6 +101,10 @@ struct ReinventedPulseList: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.s3) {
                 Color.clear.frame(height: 0).id(Self.top)
+                // "See what's near me" (2026-11-30): no Home and no location shared yet; the location is asked on a tap.
+                if let nearMeMap, ReinventedNearMeChip.offered(reach: model.reach) {
+                    ReinventedNearMeChip(map: nearMeMap).padding(.horizontal, Spacing.s3)
+                }
                 // The place searched in the lens, at the top of its list (2026-11-29).
                 if model.reach == "around", let place = ReinventedSearchedPlace.shared.place {
                     ReinventedPlacePill(place: place, onClear: onClearPlace).padding(.horizontal, Spacing.s3)

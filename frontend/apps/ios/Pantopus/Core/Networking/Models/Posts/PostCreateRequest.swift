@@ -252,11 +252,15 @@ public struct PostMediaLocation: Encodable, Sendable, Hashable {
 public struct PostCreateResponse: Decodable, Sendable, Hashable {
     public let message: String?
     public let postId: String?
+    /// A Studio post (2026-11-30): someone with no Home posted again near where they posted before; the app offers to
+    /// set their Home once (`ReinventedHomePrompt`).
+    public var homePrompt = false
 
     private enum CodingKeys: String, CodingKey {
         case message
         case postId = "post_id"
         case post
+        case homePrompt = "home_prompt"
     }
 
     private struct NestedPostId: Decodable {
@@ -278,5 +282,6 @@ public struct PostCreateResponse: Decodable, Sendable, Hashable {
         } else {
             postId = nil
         }
+        homePrompt = (try? container.decodeIfPresent(Bool.self, forKey: .homePrompt)) ?? false
     }
 }

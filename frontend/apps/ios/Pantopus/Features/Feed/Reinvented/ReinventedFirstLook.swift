@@ -79,7 +79,7 @@ final class ReinventedFirstLook {
               !pulse.counting, !pulse.stale, pulse.load == .loaded, shown.span.latitudeDelta <= Self.farOut,
               Self.same(answered.region, shown), Self.box(box, liesIn: ReinventedMapBox(shown)) else { return }
         stage = .done
-        guard answered.empty, pulse.isEmpty else { return }
+        guard answered.empty, pulse.isLocallyEmpty else { return }
         stage = .asked
         let asked = moves
         Task { await ask(asked, at: shown) }
