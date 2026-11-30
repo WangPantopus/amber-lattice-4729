@@ -300,8 +300,10 @@ data class CardMediaRule(
     @Json(name = "max_bytes") val maxBytes: Long? = null,
     /** A photo is stored at most this many pixels on its long side. */
     @Json(name = "long_side") val longSide: Int? = null,
-    /** A voice greeting is at most this many seconds. */
+    /** A voice greeting or moving photo is at most this many seconds. */
     @Json(name = "max_seconds") val maxSeconds: Int? = null,
+    /** Only the photo rule includes the optional moving part. */
+    val live: CardMediaRule? = null,
 )
 
 /**
@@ -585,6 +587,7 @@ data class SendHolidayCardBody(
     val travel: Boolean? = null,
     /** A photo card's frame and caption (cards-next 4.2); null for every other card. */
     val front: CardFrontBody? = null,
+    @Json(name = "photo_live") val photoLive: String? = null,
 )
 
 /** `GET /api/mailbox/cards/share-video/:design` (the server's launch key `card_share_video`): where the picture's video is. */
@@ -645,6 +648,7 @@ data class SendHolidayCardListBody(
     val travel: Boolean? = null,
     /** A photo card's frame and caption (cards-next 4.2). */
     val front: CardFrontBody? = null,
+    @Json(name = "photo_live") val photoLive: String? = null,
 )
 
 /** A person or an address on a list, and its card's request ID. */

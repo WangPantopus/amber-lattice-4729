@@ -1182,7 +1182,7 @@ private fun photoCalls(
     val canAdd = LaunchFeatures.holidayCardMemories && cards.media?.photo?.usable == true && cards.mediaCanGo(form)
     if (!canAdd && form.photo == null) return null
     val drafts = viewModel.drafts
-    return CardPhotoCalls(drafts::addPhoto, drafts::retryPhoto, drafts::removePhoto, drafts::onPhotoAlt)
+    return CardPhotoCalls(drafts::addPhoto, drafts::retryPhoto, drafts::removePhoto, drafts::onPhotoAlt, drafts::toggleMotion)
 }
 
 /**

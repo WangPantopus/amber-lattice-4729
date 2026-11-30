@@ -257,6 +257,7 @@ class HolidayCardsRepository
             travel: Boolean = false,
             linkName: String? = null,
             front: CardFrontBody? = null,
+            photoLive: String? = null,
         ): CardLook {
             val body =
                 SendHolidayCardBody(
@@ -276,6 +277,7 @@ class HolidayCardsRepository
                     // "Let it travel" (travelling card plan Part 2): left out for an ordinary card.
                     travel = true.takeIf { travel },
                     front = front,
+                    photoLive = photoLive,
                 )
             val response =
                 when (val result = safeApiCall { api.preview(body) }) {
@@ -341,6 +343,7 @@ class HolidayCardsRepository
             travel: Boolean = false,
             linkName: String? = null,
             front: CardFrontBody? = null,
+            photoLive: String? = null,
         ): NetworkResult<SentHolidayCard> {
             val body =
                 SendHolidayCardBody(
@@ -360,6 +363,7 @@ class HolidayCardsRepository
                     // "Let it travel" (travelling card plan Part 2): left out for an ordinary card.
                     travel = true.takeIf { travel },
                     front = front,
+                    photoLive = photoLive,
                 )
             return when (val result = safeApiCall { api.send(body) }) {
                 is NetworkResult.Success -> {

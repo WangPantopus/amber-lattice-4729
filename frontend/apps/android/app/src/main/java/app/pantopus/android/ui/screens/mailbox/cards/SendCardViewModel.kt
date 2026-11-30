@@ -241,7 +241,7 @@ data class SendCardForm(
     fun backNote(postage: Boolean): String? = takenBackNote ?: (if (postage) TOOK_BACK_STAMP else TOOK_BACK).takeIf { tookBack }
 
     /** The photo and the greeting, where there are any, are uploaded: "Seal it" can go on. */
-    val mediaReady: Boolean get() = photo?.ready != false && voice?.ready != false
+    val mediaReady: Boolean get() = photo?.ready != false && photo?.motion?.waiting != true && voice?.ready != false
 
     /** This form with its card's request ID, made now if it has none yet. */
     fun withRequestId(): SendCardForm = if (requestId != null) this else copy(requestId = UUID.randomUUID().toString())
@@ -253,6 +253,9 @@ data class SendCardForm(
     fun withPictureOf(sent: SendCardForm?): SendCardForm =
         // A photo card's photo went with that card (cards-next 4.2): the next starts in the studio, empty.
         if (sent?.design == null || sent.design == PhotoFront.DESIGN) this else copy(design = sent.design, samePicture = true)
+
+    /** Only the print under a note may carry motion. A photo-card front is always a still. */
+    val photoLive: String? get() = photo?.motion?.sentId?.takeIf { design != PhotoFront.DESIGN && photo?.fileId != null }
 
     /** The photo card's front as it goes; null for any other card. */
     val sentFront: CardFrontBody? get() = photoFront?.takeIf { design == PhotoFront.DESIGN }
@@ -275,6 +278,7 @@ data class CardPhotoDraft(
     val failed: String? = null,
     /** The description screen readers read, up to [PHOTO_ALT_LIMIT] letters. */
     val alt: String = "",
+    val motion: CardMotionDraft? = null,
 ) {
     val ready: Boolean get() = stored != null
     val uploading: Boolean get() = stored == null && failed == null
@@ -284,6 +288,17 @@ data class CardPhotoDraft(
 
     /** The description as it goes: trimmed, or null when there's none. */
     val sentAlt: String? get() = alt.trim().takeIf { it.isNotEmpty() && stored != null }
+}
+
+/** The optional moving part of the print. Only the uploaded ID and the sender's choice survive a relaunch. */
+data class CardMotionDraft(
+    val local: File? = null,
+    val fileId: String? = null,
+    val failed: Boolean = false,
+    val sendMotion: Boolean = true,
+) {
+    val waiting: Boolean get() = sendMotion && !failed && fileId == null
+    val sentId: String? get() = fileId?.takeIf { sendMotion }
 }
 
 /**
@@ -357,7 +372,10 @@ class SendCardViewModel
         val noteHelp = CardNoteHelper(repo, network, viewModelScope, message = { _form.value.message }, write = ::onMessageChange)
 
         /** The card's own photo and greeting while it's written (memories plan steps 4 and 7). */
-        val drafts = SendCardMedia(viewModelScope, media, _form) { error, doing -> sendMessage(error, doing) }
+        val drafts =
+            SendCardMedia(viewModelScope, media, _form, {
+                cards.value?.media?.photo?.live?.takeIf { it.usable }?.maxBytes
+            }) { error, doing -> sendMessage(error, doing) }
 
         /** "Let it travel" and "Where does it start?" (travelling card plan Part 2). */
         internal val town = SendCardTown(cards, _form)
@@ -649,6 +667,7 @@ class SendCardViewModel
                     front = form.sentFront,
                     photo = (media ?: form.takeIf { it.sentFront != null })?.photo?.fileId,
                     photoAlt = media?.photo?.sentAlt,
+                    photoLive = media?.photoLive,
                     voice = media?.voice?.fileId,
                     emailsKeepArrival = keep,
                     travel = true.takeIf { town.travels(form) },
@@ -777,6 +796,7 @@ class SendCardViewModel
                         signature = form.signature,
                         photo = form.photo?.fileId,
                         photoAlt = form.photo?.sentAlt,
+                        photoLive = form.photoLive,
                         voice = form.voice?.fileId,
                         arrival = arrival,
                         toUserId = (to as? CardRecipient.Person)?.userId,
@@ -838,6 +858,7 @@ class SendCardViewModel
                         signature = form.signature,
                         photo = form.photo?.fileId,
                         photoAlt = form.photo?.sentAlt,
+                        photoLive = form.photoLive,
                         voice = form.voice?.fileId,
                         arrival = arrival,
                         toUserId = (to as? CardRecipient.Person)?.userId,
@@ -1067,6 +1088,13 @@ class SendCardViewModel
                     stored = CardMediaFile(saved.getString("id"), "photo", width, height),
                     progress = 1f,
                     alt = alt,
+                    motion =
+                        if (saved.has("sendMotion")) {
+                            val id = saved.optString("motionId").takeIf { it.isNotBlank() }
+                            CardMotionDraft(fileId = id, failed = id == null, sendMotion = saved.getBoolean("sendMotion"))
+                        } else {
+                            null
+                        },
                 )
             }.getOrNull()
 
@@ -1120,7 +1148,12 @@ class SendCardViewModel
             // The photo's stored file and its words, never the picture itself (the plan: raw media isn't kept).
             saved[KEY_PHOTO] =
                 form.photo?.stored?.takeIf { form.step != SendCardStep.Sent }?.let {
-                    JSONObject().put("id", it.fileId).put("w", it.width ?: 0).put("h", it.height ?: 0).toString()
+                    JSONObject().put("id", it.fileId).put("w", it.width ?: 0).put("h", it.height ?: 0).apply {
+                        form.photo.motion?.let { motion ->
+                            put("motionId", motion.fileId)
+                            put("sendMotion", motion.sendMotion)
+                        }
+                    }.toString()
                 }
             saved[KEY_PHOTO_ALT] = form.photo?.alt?.takeIf { form.step != SendCardStep.Sent && form.photo.ready }
             saved[KEY_VOICE] =

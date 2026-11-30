@@ -4,7 +4,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.RandomAccessFile
 import kotlin.math.max
 
@@ -53,28 +55,34 @@ object MomentMotionPhoto {
         photo: File,
     ): MomentMotionClip? =
         runCatching {
-            val length = clipLength(photo) ?: return null
-            val size = photo.length()
-            if (length <= 0 || length >= size || length > LARGEST_BYTES) return null
             val clip = MomentMedia.newFile(context, "mp4")
-            RandomAccessFile(photo, "r").use { input ->
-                input.seek(size - length)
-                FileOutputStream(clip).use { out ->
-                    val buffer = ByteArray(DEFAULT_BUFFER)
-                    var left = length
-                    while (left > 0) {
-                        val read = input.read(buffer, 0, minOf(buffer.size.toLong(), left).toInt())
-                        if (read <= 0) break
-                        out.write(buffer, 0, read)
-                        left -= read
-                    }
-                }
-            }
+            if (!copyVideo(photo, clip, LARGEST_BYTES)) return null
             readClip(context, clip) ?: run {
                 clip.delete()
                 null
             }
         }.getOrNull()
+
+    /** Copy just the embedded video, keeping its sound. Each caller applies the limits of its own upload route. */
+    fun copyVideo(
+        photo: File,
+        destination: File,
+        maxBytes: Long,
+    ): Boolean {
+        val length = clipLength(photo) ?: return false
+        val size = photo.length()
+        if (length !in 1 until size || length > maxBytes) return false
+        return try {
+            FileInputStream(photo).use { input ->
+                input.channel.position(size - length)
+                destination.outputStream().use { output -> input.copyTo(output, DEFAULT_BUFFER) }
+            }
+            true
+        } catch (_: IOException) {
+            destination.delete()
+            false
+        }
+    }
 
     /** The clip's length in bytes, from the photo's XMP; null when it isn't a motion photo. */
     private fun clipLength(photo: File): Long? {
