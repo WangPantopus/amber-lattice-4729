@@ -230,6 +230,9 @@ struct CardTableControls: View {
                 }
                 : nil,
             hintLink: model.hintLink.map { link in (link.identifier, { model.bookmark = link }) },
+            besideLink: model.besideLink.map { link in
+                CardTableMenuItem(title: link.title, identifier: link.identifier) { model.bookmark = link }
+            },
             // Over an enlarged card the hint needs its glass to read.
             hintOnGlass: model.isZoomed
         ) { model.primary() }
@@ -268,7 +271,11 @@ struct CardTableAct: View {
     var beside: CardTableMenuItem?
     /// The hint is a link ("Read the verse", plan 6.2; "Read it in print", plan Part 2): its identifier and action.
     var hintLink: (identifier: String, action: () -> Void)?
+    /// A second link on the hint's line ("Read the verse" beside "Read it in print", laid open on an iPad).
+    var besideLink: CardTableMenuItem?
     var hintOnGlass = false
+    /// The main button's identifier: the card table's, or the joined card's "Turn card over".
+    var primaryIdentifier = "cardTablePrimary"
     let action: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -283,17 +290,14 @@ struct CardTableAct: View {
             } else {
                 primaryButton
             }
-            if let hintLink {
-                // The link keeps the hint's height, so nothing moves; its finger area reaches 12 pt further.
-                Button(action: hintLink.action) {
-                    hintText
-                        .underline(color: MailPaper.tableCream.opacity(0.45))
-                        .padding(.vertical, 12)
-                        .contentShape(Rectangle())
-                        .padding(.vertical, -12)
+            if let hintLink, let besideLink {
+                // Side by side, or one under the other when they don't fit.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 24) { links(hintLink, besideLink) }
+                    VStack(spacing: 6) { links(hintLink, besideLink) }
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier(hintLink.identifier)
+            } else if let hintLink {
+                link(hintText, identifier: hintLink.identifier, action: hintLink.action)
             } else {
                 hintText
                     .accessibilityHidden(hint.isEmpty)
@@ -334,7 +338,7 @@ struct CardTableAct: View {
 
 private extension CardTableAct {
     var primaryButton: some View {
-        glassButton(title ?? " ", identifier: "cardTablePrimary", action: action)
+        glassButton(title ?? " ", identifier: primaryIdentifier, action: action)
             .accessibilityLabel(spoken ?? title ?? "")
             .opacity(title == nil ? 0 : 1)
             .disabled(title == nil)
@@ -381,6 +385,33 @@ private extension CardTableAct {
 
     var onGlass: Bool {
         dynamicTypeSize.isAccessibilitySize || hintOnGlass
+    }
+
+    /// A link on the hint's line. It keeps the hint's height, so nothing moves; its finger area reaches 12 pt further.
+    func link(_ text: some View, identifier: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            text
+                .underline(color: MailPaper.tableCream.opacity(0.45))
+                .padding(.vertical, 12)
+                .contentShape(Rectangle())
+                .padding(.vertical, -12)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
+    }
+
+    /// The hint's link and the one beside it.
+    @ViewBuilder
+    func links(_ hintLink: (identifier: String, action: () -> Void), _ beside: CardTableMenuItem) -> some View {
+        link(hintText, identifier: hintLink.identifier, action: hintLink.action)
+        link(
+            Text(beside.title)
+                .font(.system(size: hintSize))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(MailPaper.tableCream),
+            identifier: beside.identifier,
+            action: beside.action
+        )
     }
 
     var hintText: some View {

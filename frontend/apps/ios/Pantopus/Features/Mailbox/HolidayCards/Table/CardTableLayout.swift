@@ -12,7 +12,10 @@
 //  lower while its picture is up and moves up as it's turned over, which leaves
 //  the table under it for them: what a full-size card leaves, at least 124 pt
 //  (110 on a short screen). Open on the iPhone Duo, the two pages of the
-//  folded card meet at the hinge.
+//  folded card meet at the hinge. On a wide screen in landscape (an iPad), the
+//  front and the back lie side by side, a little apart (cards on big screens).
+//  With the round's switch on, a tablet's envelope keeps its whole flap on the
+//  screen.
 //
 
 import CoreGraphics
@@ -79,13 +82,16 @@ struct CardTableLayout: Equatable {
     ///   - bottomControls: how much the buttons take at the bottom, with the safe area.
     ///   - keepsMediaRoom: the card's own photo or voice greeting lies under it once it's turned over.
     ///   - wordsBottom: how far down the words at the top reach, from the screen's top.
+    ///   - showsWholeFlap: the laid-down card leaves room above it for the open flap's tip (a tablet with the round's
+    ///     switch on: cards on big screens, founder 2026-11-29), where a phone lets it run off the top.
     init(
         screen: CGSize,
         trailingStrip: CGFloat,
         safeTop: CGFloat,
         bottomControls: CGFloat,
         keepsMediaRoom: Bool = false,
-        wordsBottom: CGFloat
+        wordsBottom: CGFloat,
+        showsWholeFlap: Bool = false
     ) {
         self.screen = screen
         self.safeTop = safeTop
@@ -109,10 +115,14 @@ struct CardTableLayout: Equatable {
         let widest = min(width - side * 2, Self.cardCap(width: width))
         let shutRoom = height - safeTop - bottom - 88
         let shutLimit = shutRoom / (1.012 * 1392 / 1200)
+        // Laid down, the envelope's body ends at the card's lower edge, so its flap rises this many card widths above
+        // the card.
+        let flapRise = 1.012 * (512 + 1392) / 1200 - 1.2
+        let peekNeeded = showsWholeFlap ? flapRise : Self.leastPeek
         func fitted(above mediaRoom: CGFloat) -> CGFloat {
             max(0, min(
                 widest,
-                (room - mediaRoom) / (1.2 + Self.leastPeek),
+                (room - mediaRoom) / (1.2 + peekNeeded),
                 (height - underButtons - bottom - mediaRoom) / 1.2,
                 shutLimit
             ))
@@ -126,12 +136,12 @@ struct CardTableLayout: Equatable {
             : 0
         self.mediaRoom = mediaRoom
         let cardWidth = fitted(above: mediaRoom)
-        // Laid down, the envelope's body ends at the card's lower edge, so its flap rises 0.406 card widths above the
-        // card: past the top of the screen where the card nearly fills it. With more room than that (a small card on
-        // a tall screen), the card lies lower and all of the flap shows, up to 47% of the card's width above it.
-        let flapAbove = (1.012 * (512 + 1392) / 1200 - 1.2) * cardWidth
+        // The flap rises 0.406 card widths above the card: on a phone, past the top of the screen where the card
+        // nearly fills it. With more room than that (a small card on a tall screen, or a tablet keeping its whole
+        // flap), the card lies lower and all of the flap shows, up to 47% of the card's width above it.
+        let flapAbove = flapRise * cardWidth
         func laid(in room: CGFloat) -> (card: CGFloat, envelopeTip: CGFloat) {
-            let peek = min(max(room - cardWidth * 1.2, cardWidth * Self.leastPeek), cardWidth * 0.47)
+            let peek = min(max(room - cardWidth * 1.2, cardWidth * peekNeeded), cardWidth * 0.47)
             let spare = max(0, room - cardWidth * 1.2 - peek)
             let top = max(topGap + spare * 0.46 + peek, underButtons)
             return (top, top - max(peek, flapAbove))
@@ -176,16 +186,63 @@ enum CardTableFold: Equatable {
     /// Upright: the hinge runs across the screen, at this y. Only half closed (tabletop): flat, the fold reader says
     /// `single` (plan 6.4).
     case upright(hingeY: CGFloat, halfClosed: Bool)
+    /// Laid open on a wide screen in landscape (an iPad; cards on big screens, founder 2026-11-29, only with the
+    /// round's switch): the picture side and the note side side by side, a little apart either side of `spine`, their
+    /// tops at `top`, with the open flap above them. No hinge: nothing to read from the screen.
+    case laidOpen(spine: CGFloat, top: CGFloat, pageWidth: CGFloat)
 
     var isSpread: Bool {
         self != .single
     }
 
+    /// Laid open on a wide screen (an iPad), not the Duo's pages.
+    var isLaidOpen: Bool {
+        if case .laidOpen = self { return true }
+        return false
+    }
+
     var isHalfClosed: Bool {
         switch self {
-        case .single: false
+        case .single, .laidOpen: false
         case let .sideways(_, halfClosed), let .upright(_, halfClosed): halfClosed
         }
+    }
+
+    /// The space between the two sides laid open, for a side this wide.
+    static func laidOpenGap(_ pageWidth: CGFloat) -> CGFloat {
+        (pageWidth * 0.06).rounded()
+    }
+
+    /// How much of the open flap shows above the sides laid open, for a side this wide: half of it, as on the Duo.
+    static func laidOpenPeek(_ pageWidth: CGFloat) -> CGFloat {
+        pageWidth * 1.1 * 512 / 1200 * 0.5
+    }
+
+    /// The card laid open on a wide screen, or nil where it lies as on a phone: landscape, with room for two sides at
+    /// least 340 pt wide beside each other above the buttons. Each side is at most 470 pt wide (about the card's size
+    /// on the iPad Pro), the room going to showing both rather than to a bigger card; the two and the flap's peek sit
+    /// a little above the middle of the room over the buttons.
+    /// - Parameters:
+    ///   - screen: the whole screen.
+    ///   - safeTop: the top of the safe area.
+    ///   - sideInset: the safe area's wider side.
+    ///   - bottomControls: what the buttons take at the bottom, with the safe area.
+    static func laidOpen(screen: CGSize, safeTop: CGFloat, sideInset: CGFloat, bottomControls: CGFloat) -> CardTableFold? {
+        guard screen.width > screen.height else { return nil }
+        let side = max(24, sideInset)
+        let top = safeTop + 6
+        let bottom = screen.height - bottomControls - 16
+        // The peek and the side's height, and two sides and the gap between them.
+        let byHeight = (bottom - top) / (1.2 + laidOpenPeek(1))
+        let byWidth = (screen.width - side * 2) / (2 + laidOpenGap(100) / 100)
+        let width = min(470, byHeight, byWidth).rounded(.down)
+        guard width >= 340 else { return nil }
+        let spare = bottom - top - width * 1.2 - laidOpenPeek(width)
+        return .laidOpen(
+            spine: (screen.width / 2).rounded(),
+            top: (top + spare * 0.46 + laidOpenPeek(width)).rounded(),
+            pageWidth: width
+        )
     }
 
     /// The two pages and the flap above them, for this fold on a screen this wide. `bottomRoom`: when a button can
@@ -194,6 +251,20 @@ enum CardTableFold: Equatable {
         switch self {
         case .single:
             return nil
+        case let .laidOpen(spine, top, width):
+            // Fixed above the buttons, which keep their room whatever shows.
+            let gap = Self.laidOpenGap(width)
+            let height = width * 1.2
+            let flapWidth = width * 1.1
+            return CardTablePages(
+                pictureFrame: CGRect(x: spine - gap / 2 - width, y: top, width: width, height: height),
+                noteFrame: CGRect(x: spine + gap / 2, y: top, width: width, height: height),
+                spine: spine,
+                isSideways: true,
+                flapWidth: flapWidth,
+                flapTop: top - Self.laidOpenPeek(width),
+                gap: gap
+            )
         case let .sideways(hingeX, _):
             // Each page is as big as the whole card on an iPhone, from just under the top.
             var width: CGFloat = 391
@@ -239,4 +310,6 @@ struct CardTablePages: Equatable {
     /// The flap's width above the pages (sideways only).
     let flapWidth: CGFloat?
     let flapTop: CGFloat
+    /// The space between the two sides: none on the Duo, where they meet at the hinge; a little laid open.
+    var gap: CGFloat = 0
 }
