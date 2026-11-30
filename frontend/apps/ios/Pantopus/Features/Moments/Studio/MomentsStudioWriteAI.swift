@@ -115,10 +115,7 @@ final class MomentsStudioWriteAI {
             phase = .suggested(note: response.note)
         } catch {
             guard owner === model, forDraft == model.draft else { return }
-            // The switch is off for this person now (CONTRACT 1): read it again, so the Studio goes back to today's screens.
-            if case let APIError.clientError(403, body) = error, body?.contains("PULSE_REINVENTED_OFF") == true {
-                await PulseReinventedFlags.shared.recheck()
-            }
+            await Self.rereadSwitchIfOff(error)
             phase = .failed(Self.message(for: error))
         }
     }
@@ -154,6 +151,13 @@ final class MomentsStudioWriteAI {
     func keepEditing() {
         asking = false
         thenPost = nil
+    }
+
+    /// The switch is off for this person now (CONTRACT 1): read it again, so the Studio goes back to today's screens.
+    private static func rereadSwitchIfOff(_ error: any Error) async {
+        if case let APIError.clientError(403, body) = error, body?.contains("PULSE_REINVENTED_OFF") == true {
+            await PulseReinventedFlags.shared.recheck()
+        }
     }
 
     private static func message(for error: any Error) -> String {
