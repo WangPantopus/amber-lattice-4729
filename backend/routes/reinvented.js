@@ -56,6 +56,8 @@ const listSchema = Joi.object({
   shared: Joi.string().max(16),
   state: Joi.string().max(40),
   since: Joi.string().max(40),
+  // The map's time row (CONTRACT 6b; founder, 2026-11-30): the list keeps what the map draws for it. Checked by filters.parse.
+  time: Joi.string().max(16),
   // The map's box (CONTRACT 11a): all four or none, as the map takes them.
   south: Joi.number().min(-90).max(90),
   west: Joi.number().min(-180).max(180),
@@ -73,7 +75,7 @@ router.get('/list', async (req, res) => {
     const { error, value } = listSchema.validate(req.query || {}, { abortEarly: true, stripUnknown: true });
     if (error) return res.status(400).json({ error: error.details[0].message.replace(/"/g, ''), code: 'LIST_INVALID' });
     const {
-      kinds: _k, when: _w, from: _f, shared: _sh, state: _s, since: _si, south, west, north, east, no_place: noPlace, ...asked
+      kinds: _k, when: _w, from: _f, shared: _sh, state: _s, since: _si, time: _t, south, west, north, east, no_place: noPlace, ...asked
     } = value;
     // The map's box (CONTRACT 11a): all four sides or none; south < north and west < east, as the map takes it.
     const sides = BOX_SIDES.filter((side) => value[side] !== undefined).length;

@@ -7,6 +7,11 @@
 // (momentStore.mapRings) and people rings (peopleRings), marks from today's post map (feedService.getMapFeed, Place),
 // tickets from today's plan pins (plans/planMap.planPins: the Plans map's own rules, its area points, its `plans`
 // flag), guess spots from momentGuess. This file picks among them by time and puts them in one answer.
+//
+// The time row (founder, 2026-11-30): one rule for the map and its list (filters.timeRule). Live: posts of the last 24
+// hours, every Moment still live, today's plans. Today / This week: what was posted since the place's midnight / in the
+// last 7 days, everyone's Moments included. All time: everything. Tonight / This weekend: the events and plans on then.
+// A Heads-up follows it like any other post.
 
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -22,11 +27,10 @@ const list = require('./list');
 const postStudio = require('./postStudio');
 const filtersOf = require('./filters');
 
-const TIMES = ['live', 'today', 'week', 'all', 'tonight', 'weekend'];
+const { TIMES } = filtersOf;
 const BACK = ['today', 'week', 'all'];
-const FORWARD = ['tonight', 'weekend'];
+const FORWARD = filtersOf.FORWARD_TIMES;
 const MAX_MARKS = 200;
-const DAY_MS = 24 * 60 * 60 * 1000;
 const STRIP_MILES = 25;
 const MAX_LIVE_HERE = 10;
 const MAX_PLANS_SOON = 10;
@@ -41,12 +45,14 @@ function orEmpty(read, what, empty = []) {
   });
 }
 
-/** When the time row's back views start (ms), at the place's own midnight for `today`; null for no limit. */
-function backSince(time, box, now = Date.now()) {
-  if (time === 'week') return now - 7 * DAY_MS;
-  if (time !== 'today') return null;
-  const zone = timezoneFromCoordinates((box.south + box.north) / 2, (box.west + box.east) / 2, FALLBACK_ZONE);
-  return DateTime.fromMillis(now, { zone }).startOf('day').toMillis();
+/** The time zone of a box's middle: Today, Tonight and This weekend are the place's own. */
+function zoneOf(box) {
+  return timezoneFromCoordinates((box.south + box.north) / 2, (box.west + box.east) / 2, FALLBACK_ZONE);
+}
+
+/** The time row's rule for a box (filters.timeRule): what it keeps of posts, Moments and events. */
+function ruleFor(time, box, now = Date.now()) {
+  return filtersOf.timeRule(time, zoneOf(box), now);
 }
 
 // How many people one read may name; a reader with more connections is matched plan by plan instead.
@@ -106,17 +112,14 @@ async function ticketsFor(user, box, time) {
 
 /**
  * The Moments their authors kept as posts that stay ("Keep this?", CONTRACT 6b and 6d) in the box, where the reader's
- * own canSee allows them (store.shownKept), each drawn once: a live one is a ring where the rings show it (live, and
- * the reader's own in the back views), so `kept` holds the ended ones and, in the back views, others' live ones.
- * `since` limits them to the back views' window. Newest first, as the list carries them.
+ * own canSee allows them (store.shownKept), each drawn once: a live one is a ring (the rings show every live Moment of
+ * the time), so `kept` holds the ended ones, posted within the time like any post. Newest first, as the list carries them.
  */
-async function keptIn(userId, box, time, since) {
-  const back = BACK.includes(time);
+async function keptIn(userId, box, rule) {
   const found = await store.shownKept(userId, { box });
   await store.markOwn(found.map(({ row }) => row), userId);
   const entries = found
-    .filter(({ row }) => store.momentState(row) === 'ended' || (back && !store.isOwn(row, userId)))
-    .filter(({ row }) => since == null || Date.parse(store.shownAt(row)) >= since)
+    .filter(({ row }) => store.momentState(row) === 'ended' && filtersOf.momentInTime(store.shownAt(row), false, rule))
     .slice(0, MAX_MARKS);
   if (!entries.length) return [];
   // Each kept Moment's small thumbnail (PHASE-6 L, CONTRACT 11c) is signed beside its own read: the map stays one round.
@@ -198,11 +201,14 @@ async function filtered(answer, userId, filters) {
 async function mapFor(user, box, { time = 'live', filters = null } = {}) {
   const userId = user.id;
   const forward = FORWARD.includes(time);
-  const since = backSince(time, box);
+  const rule = ruleFor(time, box);
+  // Every Moment the reader may see that is still live and was posted within the time (each Moment, before the rings
+  // group them, so a ring holds only the time's own and the list lists the same ones).
+  const ringKeep = (row) => (filters?.shared !== 'connections' || row.audience === 'connections')
+    && filtersOf.momentInTime(store.shownAt(row), true, rule);
   const [rings, posts, tickets, spots, heights, float, stamps, kept] = await Promise.all([
-    forward ? [] : store.mapRings(userId, box, filters?.shared === 'connections'
-      ? { keep: (row) => row.audience === 'connections' } : {}),
-    // Read at every time: tonight and the weekend keep its Heads-ups (CONTRACT 10a, safety notices always show).
+    forward ? [] : store.mapRings(userId, box, { keep: ringKeep }),
+    // Read at every time: tonight and the weekend show the event posts on then.
     feedService.getMapFeed({ userId, surface: 'place', ...box, limit: MAX_MARKS }),
     orEmpty(ticketsFor(user, box, time), 'map_tickets'),
     // Guess spots are live Moments, like the rings: none on a view of what is still to come (tonight, the weekend).
@@ -211,24 +217,18 @@ async function mapFor(user, box, { time = 'live', filters = null } = {}) {
     store.floatOn(user),
     // A post made in the Studio shows its stamps (CONTRACT 6d), read alongside; a failed read only leaves them off.
     forward ? new Map() : orEmpty(postStudio.stampsInBox(box), 'map_stamps', new Map()),
-    forward ? [] : orEmpty(keptIn(userId, box, time, since), 'map_kept'),
+    forward ? [] : orEmpty(keptIn(userId, box, rule), 'map_kept'),
   ]);
-  // Back: the reader's own Moments posted in the window (an ended Moment of someone else stays ended).
-  const shownRings = BACK.includes(time)
-    ? rings.filter((ring) => ring.mine && (since == null || Date.parse(ring.newest_at) >= since))
-    : rings;
-  // A Heads-up the live view shows is on the map at every time (CONTRACT 10a): tonight and the weekend hold only those,
-  // and the back views keep one posted before their window.
-  const headsUp = (post) => post.post_type === 'alert';
+  // Posts within the time (Live: the last 24 hours; Tonight and the weekend: events on then), Heads-ups like any other.
   const marks = postStudio.withStamps(posts, stamps)
     .filter((post) => post.latitude != null && post.longitude != null)
-    .filter((post) => (forward ? headsUp(post) : since == null || headsUp(post) || Date.parse(post.created_at) >= since))
+    .filter((post) => filtersOf.postInTime(post, rule))
     .map(markOf)
     // Heads-ups first (drawn on top), then newest first, as the map reads them.
     .sort((a, b) => Number(b.heads_up) - Number(a.heads_up));
   const answer = {
     time,
-    rings: shownRings,
+    rings,
     marks,
     tickets,
     kept,
@@ -283,4 +283,4 @@ async function stripFor(user, { latitude = null, longitude = null } = {}) {
   return { live_here: liveHere, plans_soon: plansSoon, people };
 }
 
-module.exports = { mapFor, stripFor, TIMES, BACK, FORWARD, backSince, keptThumbs, keptPreview };
+module.exports = { mapFor, stripFor, TIMES, BACK, FORWARD, ruleFor, zoneOf, keptThumbs, keptPreview };

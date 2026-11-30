@@ -20,8 +20,10 @@ async function soundsIn(user, box, { time = 'live' } = {}) {
   if (map.FORWARD.includes(time)) return { sounds: [] };
   const store = momentStore();
   const userId = user.id;
-  const back = map.BACK.includes(time);
-  const since = map.backSince(time, box);
+  // The map's own rule for this time (filters.timeRule).
+  const rule = map.ruleFor(time, box);
+  // eslint-disable-next-line global-require
+  const { momentInTime } = require('./filters');
   const { data, error } = await supabaseAdmin.from('Post').select(store.MOMENT_SELECT).eq('is_story', true)
     .eq('audience', 'nearby').is('archived_at', null).eq('moderation_state', 'live')
     .eq('post_metadata->moment->sound->>kind', 'place')
@@ -39,11 +41,11 @@ async function soundsIn(user, box, { time = 'live' } = {}) {
     const own = store.isOwn(row, userId);
     if (!own && !(store.canSee(row, ctx) && store.listedFor(row, userId) && !reported.has(row.id))) return false;
     if (!own && !store.isPublished(row)) return false;
-    if (since != null && Date.parse(store.shownAt(row)) < since) return false;
     const state = store.momentState(row);
     const kept = Boolean(store.meta(row).kept_post_at);
-    // As the map shows them (6b): Live, the live ones and the kept ones that ended; back, the reader's own and the kept.
-    return back ? (own && state === 'live') || kept : state === 'live' || (state === 'ended' && kept);
+    // As the map shows them (6b): the live ones posted within the time, and the kept ones that ended.
+    if (state === 'live') return momentInTime(store.shownAt(row), true, rule);
+    return state === 'ended' && kept && momentInTime(store.shownAt(row), false, rule);
   });
   const answers = await store.serializeMoments(shown, userId, { keptPosts: true });
   const inBox = (m) => m.latitude != null && m.longitude != null && m.latitude >= box.south && m.latitude <= box.north
