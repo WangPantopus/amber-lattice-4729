@@ -343,8 +343,9 @@ export default function LookItOver({
                       type="button"
                       data-testid="sendCardLookOnTable"
                       onClick={() => setOnTable(true)}
-                      // Wide on the cloth, a cream pill that reads on the dark cloth (founder's review, fix 2).
-                      className={wide && onCloth ? ON_CLOTH_BUTTON : `${button} px-3.5 text-[#7c4a2d] hover:bg-black/5 [@media(prefers-color-scheme:dark)]:text-[#e8b996]`}
+                      // On the cloth while the round's switch is on, a cream pill that reads on the dark cloth, at every width
+                      // (founder's review, fix 2; on narrow screens too, coordinator, November 29).
+                      className={improved && onCloth ? ON_CLOTH_BUTTON : `${button} px-3.5 text-[#7c4a2d] hover:bg-black/5 [@media(prefers-color-scheme:dark)]:text-[#e8b996]`}
                     >
                       Open it the way they will
                     </button>
