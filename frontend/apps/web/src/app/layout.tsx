@@ -3,6 +3,7 @@ import QueryProvider from '@/lib/query-provider';
 import ToastContainer from '@/components/ui/ToastContainer';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import StylesheetsFirst from '@/components/StylesheetsFirst';
+import VisitorCounts from '@/components/VisitorCounts';
 import { SITE_TITLE } from '@/lib/siteTitle';
 import './globals.css';
 // Leaflet's stylesheet is imported by the map components themselves (components/map/leaflet-setup.ts and
@@ -47,6 +48,7 @@ export default function RootLayout({
         <QueryProvider>{children}</QueryProvider>
         <ToastContainer />
         <ConfirmDialog />
+        <VisitorCounts />
       </body>
     </html>
   );
