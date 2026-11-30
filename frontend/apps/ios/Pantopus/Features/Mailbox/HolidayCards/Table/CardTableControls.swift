@@ -51,7 +51,11 @@ struct CardTableControls: View {
         ZStack(alignment: .topLeading) {
             topRow
             words
-            bottom
+            if besideMode {
+                besideColumn
+            } else {
+                bottom
+            }
             if model.menuOpen {
                 menu
             }

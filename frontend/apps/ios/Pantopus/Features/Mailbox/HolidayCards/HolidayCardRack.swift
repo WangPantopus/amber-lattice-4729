@@ -109,6 +109,8 @@ struct HolidayCardRack: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sendCardLarge")
+        // An iPhone may turn sideways while a card is this large (option B, round on).
+        .cardTableTurns(HolidayCardDoors.shared.improved)
     }
 
     // MARK: Layouts
@@ -188,7 +190,9 @@ struct HolidayCardRack: View {
     /// name across the top. Upright, and in a narrow window, it's the phone's column.
     @MainActor
     static func liesBeside(_ screen: CGSize) -> Bool {
-        WideLayout.isPad && screen.width >= 900 && screen.width >= screen.height * 1.15
+        guard screen.width >= screen.height * 1.15 else { return false }
+        // An iPhone held sideways, with the round's switch on (cards on big screens, option B), lays it beside too.
+        return WideLayout.isPad ? screen.width >= 900 : HolidayCardDoors.shared.improved
     }
 
     /// The widest the card gets in the column: the table's (`CardTableLayout.cardCap`), and on a big upright iPad up to

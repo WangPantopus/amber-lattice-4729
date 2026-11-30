@@ -54,7 +54,8 @@ struct CardTableJoinedPage: View {
     private static func besideWidth(_ size: CGSize) -> CGFloat? {
         guard HolidayCardDoors.shared.improved, size.width > size.height else { return nil }
         let width = min(470, (size.width - 64 - besideGap) / 2, (size.height - 56 - besideBottom) / 1.2).rounded(.down)
-        return width >= 300 ? width : nil
+        // An iPhone held sideways is short: the two lie smaller there, still side by side.
+        return width >= (size.height < 600 ? 160 : 300) ? width : nil
     }
 
     private var card: MailCard? {
@@ -191,6 +192,8 @@ struct CardTableJoinedPage: View {
         }
         .environment(\.colorScheme, .dark)
         .onAppear(perform: land)
+        // An iPhone may turn sideways here too (option B, round on).
+        .cardTableTurns(HolidayCardDoors.shared.improved)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("cardJoined")
     }

@@ -189,7 +189,9 @@ enum CardTableFold: Equatable {
     /// Laid open on a wide screen in landscape (an iPad; cards on big screens, founder 2026-11-29, only with the
     /// round's switch): the picture side and the note side side by side, a little apart either side of `spine`, their
     /// tops at `top`, with the open flap above them. No hinge: nothing to read from the screen.
-    case laidOpen(spine: CGFloat, top: CGFloat, pageWidth: CGFloat)
+    /// `actionsBeside`: an iPhone held sideways (option B), the sides filling its height at the left with the buttons in a
+    /// column on the right, and no flap above them.
+    case laidOpen(spine: CGFloat, top: CGFloat, pageWidth: CGFloat, actionsBeside: Bool = false)
 
     var isSpread: Bool {
         self != .single
@@ -200,6 +202,15 @@ enum CardTableFold: Equatable {
         if case .laidOpen = self { return true }
         return false
     }
+
+    /// Laid open on an iPhone held sideways: the buttons in a column on the right.
+    var actionsBeside: Bool {
+        if case let .laidOpen(_, _, _, beside) = self { return beside }
+        return false
+    }
+
+    /// The column of buttons beside the sides on an iPhone held sideways.
+    static let besideColumn: CGFloat = 210
 
     var isHalfClosed: Bool {
         switch self {
@@ -229,6 +240,8 @@ enum CardTableFold: Equatable {
     ///   - bottomControls: what the buttons take at the bottom, with the safe area.
     static func laidOpen(screen: CGSize, safeTop: CGFloat, sideInset: CGFloat, bottomControls: CGFloat) -> CardTableFold? {
         guard screen.width > screen.height else { return nil }
+        // An iPhone held sideways: too short for the buttons under the sides.
+        if screen.height < 600 { return besideActions(screen: screen, safeTop: safeTop, sideInset: sideInset) }
         let side = max(24, sideInset)
         let top = safeTop + 6
         let bottom = screen.height - bottomControls - 16
@@ -245,17 +258,37 @@ enum CardTableFold: Equatable {
         )
     }
 
+    /// An iPhone held sideways (cards on big screens, option B): the two sides from the left, under the round buttons'
+    /// row and as tall as the rest of the screen allows, a little apart; the buttons in `besideColumn` at the right.
+    private static func besideActions(screen: CGSize, safeTop: CGFloat, sideInset: CGFloat) -> CardTableFold? {
+        let side = max(12, sideInset)
+        let left = side + 4
+        let right = screen.width - side - besideColumn - 16
+        let top = safeTop + 58
+        let bottom = screen.height - 24
+        let byWidth = (right - left) / (2 + laidOpenGap(100) / 100)
+        let width = min(470, byWidth, (bottom - top) / 1.2).rounded(.down)
+        guard width >= 160 else { return nil }
+        let gap = laidOpenGap(width)
+        return .laidOpen(
+            spine: (left + width + gap / 2).rounded(),
+            top: (top + (bottom - top - width * 1.2) / 2).rounded(),
+            pageWidth: width,
+            actionsBeside: true
+        )
+    }
+
     /// The two pages and the flap above them, for this fold on a screen this wide. `bottomRoom`: when a button can
     /// show under the open card, the pages end this far above the bottom (the buttons start 12 pt below the paper).
     func pages(screen: CGSize, bottomRoom: CGFloat? = nil) -> CardTablePages? {
         switch self {
         case .single:
             return nil
-        case let .laidOpen(spine, top, width):
-            // Fixed above the buttons, which keep their room whatever shows.
+        case let .laidOpen(spine, top, width, beside):
+            // Fixed above the buttons, which keep their room whatever shows. Sideways on an iPhone no flap shows.
             let gap = Self.laidOpenGap(width)
             let height = width * 1.2
-            let flapWidth = width * 1.1
+            let flapWidth: CGFloat? = beside ? nil : width * 1.1
             return CardTablePages(
                 pictureFrame: CGRect(x: spine - gap / 2 - width, y: top, width: width, height: height),
                 noteFrame: CGRect(x: spine + gap / 2, y: top, width: width, height: height),
