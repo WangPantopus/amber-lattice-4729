@@ -133,7 +133,7 @@ internal fun HolidayCardTablePage(
         sendBack = sendBack,
         next = next,
         reply = reply,
-        overlay = {
+        overlay = { photoUncovered ->
             // The reply sheet's card back prints a thank-you card's strip too (cards-next Wave 5).
             CompositionLocalProvider(LocalCardStrip provides card.strip) {
                 ReplyOverlay(
@@ -142,6 +142,7 @@ internal fun HolidayCardTablePage(
                     state = replyState,
                     replies = replies,
                     showsJoined = showsJoined,
+                    photoUncovered = photoUncovered,
                     onCloseJoined = { showsJoined = false },
                 )
             }
@@ -208,6 +209,7 @@ private fun ReplyOverlay(
     state: CardReplyState,
     replies: CardReplyViewModel,
     showsJoined: Boolean,
+    photoUncovered: Boolean,
     onCloseJoined: () -> Unit,
 ) {
     val zone = HolidayCardTimes.zone(null)
@@ -239,7 +241,7 @@ private fun ReplyOverlay(
         return
     }
     if (!showsJoined) return
-    val joined = state.exchange?.joined(viewerWrote = true) ?: return
+    val joined = state.exchange?.joined(viewerWrote = true, photoUncovered = photoUncovered) ?: return
     JoinedCardView(joined, onClose = onCloseJoined, closeLabel = "Close")
 }
 

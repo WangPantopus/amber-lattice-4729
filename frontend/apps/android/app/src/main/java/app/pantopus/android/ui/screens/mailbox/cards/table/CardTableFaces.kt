@@ -94,8 +94,8 @@ internal fun CardTableFront(
     /** A photo card's frame and caption (cards-next 4.2), drawn with [frontPhoto] as the front; veiled while covered. */
     front: MailCardFront? = null,
     frontPhoto: CardPrintPhoto? = null,
-    /** Who it's from, first name, for a covered photo's "Tap to view Maya's photo". */
-    from: String = "",
+    /** First name for "Tap to view Maya's photo" on an interactive front. A read-only front keeps the frame empty. */
+    from: String? = null,
 ) {
     val art = rememberCardFaceArt()
     val density = LocalDensity.current.density
@@ -104,7 +104,7 @@ internal fun CardTableFront(
     val picture = rememberCardPicture(design, wanted = front == null || shown != null, photo = shown)
     val strip = LocalCardStrip.current
     val words =
-        remember(design, caption, paper, year, mailedOn, front, frontPhoto, strip) {
+        remember(design, caption, paper, year, mailedOn, front, frontPhoto, strip, from) {
             CardFaceWords(
                 number = cardNumber(null, design),
                 // With a front, its own caption or none: "Merry Christmas" is only the stock picture's.
@@ -115,7 +115,7 @@ internal fun CardTableFront(
                 note = "",
                 from = "",
                 frame = front?.frame,
-                veil = PhotoFront.veilWords(from).takeIf { front != null && frontPhoto?.covered == true },
+                veil = from?.let(PhotoFront::veilWords)?.takeIf { front != null && frontPhoto?.covered == true },
                 photoAspect = frontPhoto?.ratio,
                 strip = strip,
             )

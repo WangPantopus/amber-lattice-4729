@@ -108,7 +108,7 @@ internal fun CardTableDialog(
      */
     reply: CardTableSendBack? = null,
     /** Laid over the table in its own window: the reply's sheet, or the joined card. */
-    overlay: (@Composable () -> Unit)? = null,
+    overlay: (@Composable (photoUncovered: Boolean) -> Unit)? = null,
     /** A travelling card's "Pass it on" beside "Turn it back" (travelling card plan Part 4); null for every other card. */
     passOn: CardTablePassOn? = null,
     /** A travelling card's "See its journey" in the quiet row and ⋯ (travelling card plan Part 4); null otherwise. */
@@ -118,8 +118,9 @@ internal fun CardTableDialog(
         val sender =
             TableSending(sending, sealAnswer, goneActions, onLetterOut, next = next, reply = reply, passOn = passOn, journey = journey)
         // A photo card is never shared (cards-next 4.2).
-        CardTable(card, firstOpen, onClose, onOpened, menu, message, mine, canShare && card.front == null, sendBack, sender)
-        overlay?.invoke()
+        val state = rememberTableState(card, firstOpen, sending)
+        CardTable(card, state, onClose, onOpened, menu, message, mine, canShare && card.front == null, sendBack, sender)
+        overlay?.invoke(state.frontUncovered)
     }
 }
 
@@ -172,7 +173,7 @@ private fun TableSending.hasQuietRow(sendBack: CardTableSendBack?): Boolean {
 @Composable
 private fun CardTable(
     card: CardOnTable,
-    firstOpen: Boolean,
+    state: CardTableState,
     onClose: () -> Unit,
     onOpened: () -> Unit,
     menu: List<CardTableMenuItem>,
@@ -184,7 +185,6 @@ private fun CardTable(
 ) {
     val reduceMotion = rememberReduceMotion()
     val calls = sending.calls
-    val state = rememberTableState(card, firstOpen, calls)
     SendingAnswers(state, sending.answer, onClose)
     val view = LocalView.current
     val context = LocalContext.current
