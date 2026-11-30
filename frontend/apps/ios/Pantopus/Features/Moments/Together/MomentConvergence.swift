@@ -190,7 +190,6 @@ struct MomentConvergenceView: View {
                 if let piece {
                     if !piece.bands.isEmpty { bands(piece.bands, height: 28) }
                     photos(piece.moments)
-                        .momentsProfileSheet($profile, systemScheme: colorScheme)
                     note("Never made up: it opens only when several people take Live photos of the real sky here.")
                     if sunset, !strip.isEmpty { skyStrip }
                 } else {
@@ -207,6 +206,8 @@ struct MomentConvergenceView: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
+        // Beside the scene's sheet: a sheet set on a view inside this one never shows while this one has its own.
+        .momentsProfileSheet($profile, systemScheme: colorScheme)
         .accessibilityIdentifier("together.convergence")
     }
 

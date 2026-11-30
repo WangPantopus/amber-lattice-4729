@@ -285,7 +285,7 @@ struct ReinventedPostWindowHost: View {
                     MomentPinboardView(id: board) { opened in leave { PinboardPrompt.shared.addPiece(to: opened) } }
                         .id(board)
                 } else if let kept = model.kept {
-                    ReinventedKeptItem(moment: kept) { model.close() }
+                    ReinventedKeptItem(moment: kept, onClose: { model.close() }, onAuthor: keptAuthor(kept))
                         .id(kept.id)
                 }
             }

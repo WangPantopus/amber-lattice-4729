@@ -118,3 +118,20 @@ extension ReinventedPostWindowHost {
         .accessibilityHidden(true)
     }
 }
+
+extension ReinventedPostWindowHost {
+    /// A kept Moment's name in the window: the window closes and the profile opens on the Pulse tab's stack, as a post's
+    /// author does from here (a business's page by its link). None for the Pantopus account or a made-up name.
+    func keptAuthor(_ moment: MomentDTO) -> (() -> Void)? {
+        guard let link = ReinventedMomentWords.authorLink(moment.author) else { return nil }
+        return {
+            model.close()
+            switch link {
+            case let .person(userId):
+                if let onRoute { onRoute(.publicProfile(userId: userId)) } else { DeepLinkRouter.shared.handle(path: "/u/\(userId)") }
+            case let .business(businessId):
+                DeepLinkRouter.shared.handle(path: "/business/\(businessId)")
+            }
+        }
+    }
+}
