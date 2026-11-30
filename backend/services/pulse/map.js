@@ -177,15 +177,19 @@ async function filtered(answer, userId, filters) {
     : null;
   const tests = filtersOf.testsFor(filters, { chips: list.CHIPS, people, forMap: true });
   const after = (at) => tests.since == null || Date.parse(at || '') > tests.since;
-  const moment = (authorId, at) => tests.moments && tests.byPerson(authorId) && after(at);
+  const moment = (authorId, at, audience = null) => tests.moments && tests.byPerson(authorId) && after(at)
+    && (audience == null || tests.byAudience(audience));
+  // Rings were narrowed to the audience as they were read (mapFor); a guess spot is a Moment for people nearby only.
+  const spots = filters.shared === 'connections' ? [] : answer.guess_spots;
   const plans = (!filters.kinds || filters.kinds.includes('plans')) && (!filters.state || filters.state.includes('room'));
   return {
     ...answer,
     rings: answer.rings.filter((ring) => moment(ring.author?.id, ring.newest_at)),
     marks: answer.marks.filter((mark) => tests.post(mark.post)),
     tickets: plans ? answer.tickets.filter((pin) => !filters.state || pin.is_full === false) : [],
-    kept: answer.kept.filter((entry) => moment(entry.moment?.author?.id, entry.moment?.share_at || entry.moment?.created_at)),
-    guess_spots: answer.guess_spots.filter((spot) => moment(spot.author?.id, spot.created_at)),
+    kept: answer.kept.filter((entry) => moment(entry.moment?.author?.id, entry.moment?.share_at || entry.moment?.created_at,
+      entry.moment?.audience || 'nearby')),
+    guess_spots: spots.filter((spot) => moment(spot.author?.id, spot.created_at)),
     ...filtersOf.echo(filters),
   };
 }
@@ -196,7 +200,8 @@ async function mapFor(user, box, { time = 'live', filters = null } = {}) {
   const forward = FORWARD.includes(time);
   const since = backSince(time, box);
   const [rings, posts, tickets, spots, heights, float, stamps, kept] = await Promise.all([
-    forward ? [] : store.mapRings(userId, box),
+    forward ? [] : store.mapRings(userId, box, filters?.shared === 'connections'
+      ? { keep: (row) => row.audience === 'connections' } : {}),
     // Read at every time: tonight and the weekend keep its Heads-ups (CONTRACT 10a, safety notices always show).
     feedService.getMapFeed({ userId, surface: 'place', ...box, limit: MAX_MARKS }),
     orEmpty(ticketsFor(user, box, time), 'map_tickets'),

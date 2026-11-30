@@ -1069,9 +1069,13 @@ async function shownUnplaced(viewerId, shared = null) {
     .map((row) => ({ row, point: { latitude: null, longitude: null } }));
 }
 
-/** Live Moments in view as rings (CONTRACT GET /api/moments/map), newest first. */
-async function mapRings(viewerId, box) {
-  return ringsOf(viewerId, await shownInBox(viewerId, box));
+/**
+ * Live Moments in view as rings (CONTRACT GET /api/moments/map), newest first. `keep(row)`: only those Moments (the new
+ * Pulse's `shared` filter), before they are grouped, so a ring holds and counts only what the filter keeps.
+ */
+async function mapRings(viewerId, box, { keep = null } = {}) {
+  const shown = await shownInBox(viewerId, box);
+  return ringsOf(viewerId, keep ? shown.filter((entry) => keep(entry.row)) : shown);
 }
 
 /**
