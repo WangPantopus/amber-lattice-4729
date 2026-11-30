@@ -281,6 +281,14 @@ struct MailPiecePlaceholder: View {
     let mailbox: MailboxRootViewModel
 
     var body: some View {
+        if mailbox.cardsLieInPane {
+            MailCardsPane(mailbox: mailbox)
+        } else {
+            nothingOpen
+        }
+    }
+
+    private var nothingOpen: some View {
         VStack(spacing: 14) {
             Icon(.mail, size: 30, strokeWidth: 1.8, color: Theme.Color.primaryInk)
                 .frame(width: 72, height: 72)
@@ -337,6 +345,7 @@ struct MailSplitView<Mailbox: View, Placeholder: View, Destination: View>: View 
         SideBySideSplit(leadingWidth: layout.columnWidth) {
             leadingColumn
                 .environment(\.openMailPieceId, path.openMailPieceId)
+                .environment(\.mailPaneIsEmpty, (path.searchingMail ? path.routes.dropFirst().first : path.routes.first) == nil)
                 .safeAreaPadding(.trailing, layout.hingeMargin)
         } detail: {
             RouteColumn(path: $path, skipping: path.searchingMail ? 1 : 0) { first in
