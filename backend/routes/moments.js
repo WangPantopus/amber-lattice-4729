@@ -43,6 +43,21 @@ async function keptMentions(ids, authorId, { penName: underPenName, audience, gu
   const kept = await mentions.keep(ids, authorId, { penName: underPenName, maySee: (id) => mentions.maySeeMoment(row, id) });
   return kept.length ? { mentions: kept } : {};
 }
+
+/**
+ * A video posted in parts is sealed as one (CONTRACT 8g): a later part of the series takes its first part's seal, so no
+ * part opens before the rest. The apps send "Seal it" with the first part only, and nothing else ever sealed the rest.
+ * The first part is there by now (checkPostingRules refuses a later part without it). Null for any other Moment.
+ */
+async function seriesSeal(authorId, series) {
+  if (!series || !(series.index > 1)) return null;
+  const { data, error } = await supabaseAdmin.from('Post').select('post_metadata')
+    .eq('user_id', authorId).eq('is_story', true).eq('post_metadata->moment->series->>id', series.id)
+    .eq('post_metadata->moment->series->>index', '1').limit(1);
+  if (error) throw new Error(`Failed to read the video's first part: ${error.message}`);
+  const first = data?.[0]?.post_metadata?.moment?.seal;
+  return first && seal.OPENS.includes(first.opens) ? { opens: first.opens, at: first.at || null } : null;
+}
 const playItems = require('../services/pulse/play');
 const stepDeck = require('../services/pulse/deck');
 const { normalizePostReaction, normalizePostSignal, shownReaction, shownSignal } = require('../utils/postReaction');
@@ -428,8 +443,9 @@ router.post('/', createLimiter, async (req, res) => {
     const composed = studio ? require('../services/pulse/composed').parse(req.body, { kind: body.kind }) : {};
     // Retake (CONTRACT 8e): start one (`retake.title`) or add a frame (`retake_of`); checked below, once the place is known.
     const retakeAsk = studio ? retake.parse(req.body) : null;
-    // Seal it (CONTRACT 8g): opens on a date, at a place or with rain; checked below, once the place is known.
-    const sealAsk = studio ? seal.parse(req.body) : null;
+    // Seal it (CONTRACT 8g): opens on a date, at a place or with rain; checked below, once the place is known. A later
+    // part of a video posted in parts takes its first part's seal (seriesSeal).
+    const sealAsk = studio ? (seal.parse(req.body) || await seriesSeal(req.user.id, body.series)) : null;
     // Pinboards (CONTRACT 8i): start one (`pinboard.prompt`) or add a piece (`pinboard_of`).
     const pinboardAsk = studio ? pinboard.parse(req.body) : null;
     // Guess the spot (CONTRACT 5a): a photo or video with a place; never at home (checked below, once home is known).

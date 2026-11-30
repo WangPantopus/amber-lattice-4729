@@ -164,15 +164,25 @@ function withVariety(page) {
   return out;
 }
 
-function encodeCursor(item) {
-  return Buffer.from(JSON.stringify({ v: 1, at: item.at, id: item.id })).toString('base64url');
+// The first page's own items ("Today, elsewhere" and the places followed), at most this many, which the cursor carries.
+const MAX_ABOVE = 20;
+
+/**
+ * Where the next page starts, and the ids the first page held above the newest ones (`x`): every later page leaves out
+ * exactly those, so an item marked or unmarked since is neither skipped nor shown twice.
+ */
+function encodeCursor(item, above = []) {
+  return Buffer.from(JSON.stringify({ v: 1, at: item.at, id: item.id, ...(above.length ? { x: above } : {}) })).toString('base64url');
 }
 
 function decodeCursor(text) {
   if (text == null || text === '') return null;
   try {
     const state = JSON.parse(Buffer.from(String(text), 'base64url').toString('utf8'));
-    if (state?.v === 1 && Number.isFinite(state.at) && UUID.test(String(state.id))) return state;
+    const above = state?.x;
+    const aboveOk = above === undefined
+      || (Array.isArray(above) && above.length <= MAX_ABOVE && above.every((id) => UUID.test(String(id))));
+    if (state?.v === 1 && Number.isFinite(state.at) && UUID.test(String(state.id)) && aboveOk) return state;
   } catch {
     // falls through
   }
@@ -222,15 +232,18 @@ async function exploreFor(userId, { latitude = null, longitude = null, cursor: c
   const all = [...moments_, ...posts];
   const readerTown = place ? await momentGuess.townKeyAt(place.latitude, place.longitude) : null;
   const elsewhere = all.filter((item) => item.townKey !== readerTown);
-  const marked = elsewhere.length ? await peopleWhoMarked(elsewhere) : new Map();
+  // A later page leaves out what the first page held above the newest ones, as the cursor carries it; worked out again
+  // here, the picks of now differ from the page the reader saw (one marked since was never sent, one unmarked came twice).
+  const carried = cursor?.x ? new Set(cursor.x.map(String)) : null;
+  const marked = elsewhere.length && !carried ? await peopleWhoMarked(elsewhere) : new Map();
   // Near a place the reader follows (CONTRACT 9c): up to 10, newest first, at most 2 per author, ahead of the rest.
   const nearFollowed = new Map(elsewhere.map((item) => [item.id, places.nearOf(followed, pointOf(item))]).filter(([, p]) => p));
-  const fromFollowed = byAuthorCap(elsewhere.filter((item) => nearFollowed.has(item.id)).sort(newestFirst), FOLLOWED_PER_AUTHOR)
-    .slice(0, FOLLOWED);
+  const fromFollowed = carried ? []
+    : byAuthorCap(elsewhere.filter((item) => nearFollowed.has(item.id)).sort(newestFirst), FOLLOWED_PER_AUTHOR).slice(0, FOLLOWED);
   const followedIds = new Set(fromFollowed.map((item) => item.id));
-  const picked = pickToday(elsewhere.filter((item) => !followedIds.has(item.id)), marked);
-  const pickedIds = new Set(picked.map((item) => item.id));
-  const rest = elsewhere.filter((item) => !pickedIds.has(item.id) && !followedIds.has(item.id)).sort(newestFirst)
+  const picked = carried ? [] : pickToday(elsewhere.filter((item) => !followedIds.has(item.id)), marked);
+  const above = carried || new Set([...followedIds, ...picked.map((item) => item.id)]);
+  const rest = elsewhere.filter((item) => !above.has(item.id)).sort(newestFirst)
     .filter((item) => below(item, cursor));
   const pageItems = rest.slice(0, PAGE);
   const more = rest.length > PAGE;
@@ -249,7 +262,7 @@ async function exploreFor(userId, { latitude = null, longitude = null, cursor: c
     items: shown.map((item) => entry(item, nearFollowed.has(item.id) ? followedWhy(nearFollowed.get(item.id))
       : item.town ? `New from ${item.town}` : 'New elsewhere')).filter(Boolean),
     // The page's oldest Moment, so the next page starts below everything this one held, whatever its order.
-    next_cursor: more ? encodeCursor(pageItems[pageItems.length - 1]) : null,
+    next_cursor: more ? encodeCursor(pageItems[pageItems.length - 1], [...above].slice(0, MAX_ABOVE)) : null,
     pause: more ? 'Keep exploring?' : null,
   };
 }

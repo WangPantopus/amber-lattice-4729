@@ -14,7 +14,19 @@ import { useMe } from '@/lib/me';
 import { messageOf } from '@/components/moments/momentState';
 import { isSwitchedOff, useRereadSwitch } from '../switchOff';
 import { isRouteGone, markServerBehind } from '../serverBehind';
-import { answerPlay, readAnswers, readPlay, removeAnswer, takeBackPlay, waitingItems, type PlayAnswer, type PlayFace, type PlayItem } from './playTypes';
+import {
+  answerPlay,
+  readAnswers,
+  readPlay,
+  removeAnswer,
+  reportAnswer,
+  REPORT_REASONS,
+  takeBackPlay,
+  waitingItems,
+  type PlayAnswer,
+  type PlayFace,
+  type PlayItem,
+} from './playTypes';
 import './play.css';
 
 // Moving words (§7k) and their letterings load only where such an item is drawn.
@@ -77,7 +89,16 @@ function useAnswer(moment: Moment, local?: Local) {
       setBusy(null);
     }
   }
-  return { send, busy, error };
+  /** Reads the items again (after a report, whose writer's faces and notes then leave the board). */
+  async function refresh() {
+    try {
+      if (local) local.set((await readPlay(moment.id)).play);
+      else await client.invalidateQueries({ queryKey: key });
+    } catch {
+      // The next read has it.
+    }
+  }
+  return { send, busy, error, refresh };
 }
 
 /** The items over the picture: the layer fills the picture's box, as the stamps' layer does. */
@@ -132,7 +153,13 @@ export default function PlayLayer({ moment, post = false }: { moment: Moment; po
           {item.kind === 'swatch' ? (
             <Swatch item={item} trying={trying[item.id] ?? null} onTry={(c) => setTrying({ ...trying, [item.id]: c })} />
           ) : (
-            <Card item={item} busy={answer.busy === item.id} send={(body) => answer.send(item.id, body)} owner={owner} />
+            <Card
+              item={item}
+              busy={answer.busy === item.id}
+              send={(body) => answer.send(item.id, body)}
+              owner={owner}
+              report={{ postId: moment.id, done: () => void answer.refresh() }}
+            />
           )}
           {answer.error?.item === item.id && (
             <p className="pl-error" role="alert">
@@ -153,17 +180,26 @@ interface CardProps<K extends PlayItem['kind']> {
 }
 
 /** One item's card. The Studio draws it with `open: false` and no results, as a preview of what readers get. */
+/** Reporting what others wrote on the post's items: its id, and what to do once a report is in (read the items again). */
+interface Reporting {
+  postId: string;
+  done(): void;
+}
+
 export function Card({
   item,
   busy,
   send,
   owner,
+  report,
 }: {
   item: PlayItem;
   busy: boolean;
   send(body: PlayAnswer | null): Promise<boolean>;
   /** The Moment's id when the reader is its author: their answers list. */
   owner?: string;
+  /** In the viewer and on a post (never the Studio's preview): a note or an answer can be reported. */
+  report?: Reporting;
 }) {
   switch (item.kind) {
     case 'poll':
@@ -173,15 +209,15 @@ export function Card({
     case 'board':
       return (
         <>
-          <Board item={item} busy={busy} send={send} />
-          {owner && (item.results?.count ?? 0) > 0 && <Answers postId={owner} item={item.id} what="notes" />}
+          <Board item={item} busy={busy} send={send} report={report} />
+          {owner && (item.results?.count ?? 0) > 0 && <Answers postId={owner} item={item.id} what="notes" report={report} />}
         </>
       );
     case 'question':
       return (
         <>
           <QuestionBox item={item} busy={busy} send={send} />
-          {owner && (item.results?.count ?? 0) > 0 && <Answers postId={owner} item={item.id} what="answers" />}
+          {owner && (item.results?.count ?? 0) > 0 && <Answers postId={owner} item={item.id} what="answers" report={report} />}
         </>
       );
     case 'guess':
@@ -261,7 +297,7 @@ function Poll({ item, busy, send }: CardProps<'poll'>) {
   );
 }
 
-function Faces({ faces, along }: { faces: PlayFace[]; along?: boolean }) {
+function Faces({ faces, along, onOpen }: { faces: PlayFace[]; along?: boolean; onOpen?(face: PlayFace | null): void }) {
   const [open, setOpen] = useState<number | null>(null);
   return (
     <>
@@ -278,7 +314,9 @@ function Faces({ faces, along }: { faces: PlayFace[]; along?: boolean }) {
             aria-label={label}
             onClick={(e) => {
               e.stopPropagation();
-              setOpen(open === i ? null : i);
+              const next = open === i ? null : i;
+              setOpen(next);
+              onOpen?.(next === null ? null : f);
             }}
           >
             {f.mine ? 'You' : f.person?.avatar_url ? (
@@ -372,11 +410,15 @@ function Slider({ item, busy, send }: CardProps<'slider'>) {
   );
 }
 
-function Board({ item, busy, send }: CardProps<'board'>) {
+function Board({ item, busy, send, report }: CardProps<'board'> & { report?: Reporting }) {
   const area = useRef<HTMLDivElement>(null);
   const [spot, setSpot] = useState<{ x: number; y: number } | null>(null),
     [note, setNote] = useState('');
+  // The face whose note is open: someone else's note can be reported from the line under the board.
+  const [opened, setOpened] = useState<PlayFace | null>(null),
+    [reported, setReported] = useState(false);
   const faces = (item.results?.faces || []).filter((f) => !(spot && f.mine));
+  const reportable = report && opened?.id && opened.note && !opened.mine && faces.some((f) => f.id === opened.id) ? opened : null;
   const count = item.results?.count ?? 0;
   function place(e: React.MouseEvent) {
     if (!item.open || busy || !area.current) return;
@@ -401,7 +443,13 @@ function Board({ item, busy, send }: CardProps<'board'>) {
           {item.x_axis.right}
         </span>
         <div ref={area} className="pl-board-area" onClick={place} aria-label={item.open ? 'Tap where you stand' : undefined}>
-          <Faces faces={faces} />
+          <Faces
+            faces={faces}
+            onOpen={(face) => {
+              setOpened(face);
+              setReported(false);
+            }}
+          />
           {spot && (
             <span className="pl-face" data-mine="true" style={{ left: `${spot.x * 100}%`, bottom: `${spot.y * 100}%` }}>
               You
@@ -409,6 +457,23 @@ function Board({ item, busy, send }: CardProps<'board'>) {
           )}
         </div>
       </div>
+      {reportable && report && (
+        <ReportLine
+          key={reportable.id}
+          what="note"
+          send={(reason) => reportAnswer(report.postId, item.id, reportable.id!, reason)}
+          done={() => {
+            setOpened(null);
+            setReported(true);
+            report.done();
+          }}
+        />
+      )}
+      {reported && (
+        <p className="pl-foot" role="status">
+          Reported. We’ll review it, and you won’t see their notes here.
+        </p>
+      )}
       {spot ? (
         <form
           className="pl-row"
@@ -617,11 +682,12 @@ function Countdown({ item }: { item: Extract<PlayItem, { kind: 'countdown' }> })
  * The author's side (§7b): the question box's answers, or the board's notes, newest first, each with who gave it (a
  * person the author isn't connected with still shows by name here: they answered under their own name) and Remove.
  */
-function Answers({ postId, item, what }: { postId: string; item: string; what: 'answers' | 'notes' }) {
+function Answers({ postId, item, what, report }: { postId: string; item: string; what: 'answers' | 'notes'; report?: Reporting }) {
   const client = useQueryClient();
   const account = useMe().data?.id;
   const [open, setOpen] = useState(false),
-    [removing, setRemoving] = useState<string | null>(null);
+    [removing, setRemoving] = useState<string | null>(null),
+    [reported, setReported] = useState(false);
   const list = useInfiniteQuery({
     queryKey: ['reinvented', 'play-answers', postId, item],
     queryFn: ({ pageParam, signal }) => readAnswers(postId, item, pageParam, signal),
@@ -652,15 +718,34 @@ function Answers({ postId, item, what }: { postId: string; item: string; what: '
           {list.isPending && <p className="pl-foot">Loading…</p>}
           {list.isError && <p className="pl-foot">Couldn’t load them. Try again.</p>}
           {!list.isPending && !rows.length && !list.isError && <p className="pl-foot">{what === 'notes' ? 'No notes yet.' : 'No answers yet.'}</p>}
+          {reported && (
+            <p className="pl-foot" role="status">
+              Reported. We’ll review it, and you won’t see that person’s {what} here.
+            </p>
+          )}
           <ul>
             {rows.map((a) => (
               <li key={a.id}>
                 <span>
                   <strong>{a.person?.first_name || a.person?.name || 'Someone'}</strong> {a.text ?? a.note}
                 </span>
-                <button type="button" className="pl-link" disabled={removing === a.id} onClick={() => void remove(a.id)}>
-                  Remove
-                </button>
+                <span className="pl-answer-actions">
+                  <button type="button" className="pl-link" disabled={removing === a.id} onClick={() => void remove(a.id)}>
+                    Remove
+                  </button>
+                  {report && a.person?.id !== account && (
+                    <ReportLine
+                      what={what === 'notes' ? 'note' : 'answer'}
+                      short
+                      send={(reason) => reportAnswer(postId, item, a.id, reason)}
+                      done={() => {
+                        setReported(true);
+                        void list.refetch();
+                        report.done();
+                      }}
+                    />
+                  )}
+                </span>
               </li>
             ))}
           </ul>
@@ -672,6 +757,54 @@ function Answers({ postId, item, what }: { postId: string; item: string; what: '
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * "Report this note" (or answer): one line, a reason (as the replies' report offers them) and Send, so the card never
+ * grows past the picture's bottom, where the viewer's own bar would cover it. The words go to Pantopus for review and
+ * stop showing to the reader. A reason alone sends nothing (a key moving through the list never reports).
+ */
+function ReportLine({ what, short = false, send, done }: { what: 'note' | 'answer'; short?: boolean; send(reason: string): Promise<unknown>; done(): void }) {
+  const reread = useRereadSwitch();
+  const [reason, setReason] = useState(''),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState('');
+  async function report() {
+    if (!reason || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await send(reason);
+      done();
+    } catch (e) {
+      if (isSwitchedOff(e)) void reread();
+      else setError(messageOf(e, 'Couldn’t send the report. Try again.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <span className="pl-report">
+      <select className="pl-report-pick" aria-label={`Why report this ${what}?`} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)}>
+        <option value="">{short ? 'Report…' : `Report this ${what}…`}</option>
+        {REPORT_REASONS.map(([value, label]) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
+      </select>
+      {reason && (
+        <button type="button" className="pl-link" disabled={busy} onClick={() => void report()}>
+          {busy ? 'Sending…' : 'Send'}
+        </button>
+      )}
+      {error && (
+        <span className="pl-error" role="alert">
+          {error}
+        </span>
+      )}
+    </span>
   );
 }
 

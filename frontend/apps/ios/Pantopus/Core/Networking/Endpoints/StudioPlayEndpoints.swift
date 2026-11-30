@@ -95,6 +95,17 @@ public enum StudioPlayEndpoints {
         Endpoint(method: .delete, path: "/api/reinvented/play/\(part(postId))/\(part(item))/answers/\(part(answer))")
     }
 
+    /// `POST /api/reinvented/play/:id/:item/answers/:answer/report` with `{ "reason": … }`: a board's note or a question
+    /// box's answer reported for review; it stops showing to the person who reported it.
+    /// Route `backend/routes/reinvented.js:307`.
+    static func reportAnswer(postId: String, item: String, answer: String, reason: String) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/reinvented/play/\(part(postId))/\(part(item))/answers/\(part(answer))/report",
+            body: MomentPlayReportBody(reason: reason)
+        )
+    }
+
     /// `GET /api/reinvented/settings` (CONTRACT 7d): the person's own choices, `pantopus_ai` among them.
     /// Route `backend/routes/reinvented.js:333`.
     static let settings = Endpoint(method: .get, path: "/api/reinvented/settings", cachePolicy: .reloadIgnoringLocalCacheData)

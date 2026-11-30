@@ -92,6 +92,9 @@ function purgeEnded() {
   return each((q) => q.lt('story_expires_at', endedBefore)
     .or('post_metadata->moment->>kind.neq.text,post_metadata->moment->>kept.eq.true')
     .is('post_metadata->moment->>purged_at', null)
+    // Nor one its author kept as a post that stays ("Keep this?"), posted before their switch was on (so not `kept`),
+    // unless moderation removed it or its author deleted it.
+    .or('post_metadata->moment->>kept_post_at.is.null,archive_reason.eq.moderation,archive_reason.eq.manual')
     .or('moderation_state.neq.held,archive_reason.eq.moderation')
     .or('post_metadata->moment->>kept.is.null,archive_reason.eq.moderation,archive_reason.eq.manual'),
   (row) => store.purgeFiles(row), 'purge');

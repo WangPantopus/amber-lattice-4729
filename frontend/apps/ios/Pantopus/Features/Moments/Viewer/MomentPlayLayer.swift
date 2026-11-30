@@ -346,10 +346,9 @@ struct MomentPlayAnswersList: View {
                             .font(.system(size: 13.5, weight: .semibold))
                             .buttonStyle(.borderless)
                             .accessibilityIdentifier("moments.play.answers.remove")
+                        MomentPlayReportButton(momentId: momentId, item: item, answerId: row.id) { Task { await load(reset: true) } }
                     }
-                    .swipeActions {
-                        Button("Remove", role: .destructive) { Task { await remove(row) } }
-                    }
+                    .swipeActions { Button("Remove", role: .destructive) { Task { await remove(row) } } }
                 }
                 if next != nil {
                     Button("Show more") { Task { await load(reset: false) } }

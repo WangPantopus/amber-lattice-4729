@@ -3,7 +3,7 @@
 // the picture as a stamp does (x, y, scale, rotation). Only for a reader whose switch is on: everyone else, and the apps
 // in the stores, see the plain picture and its words.
 
-import { del, get, put } from '@pantopus/api/client';
+import { del, get, post, put } from '@pantopus/api/client';
 
 export type PlayKind =
   | 'poll'
@@ -31,6 +31,8 @@ export interface PlayFace {
   x: number;
   y?: number;
   note?: string | null;
+  /** Someone else's note on a board: its answer's id, to report it (reportAnswer). */
+  id?: string;
   mine: boolean;
   person: PlayPerson | null;
 }
@@ -147,6 +149,24 @@ export function readAnswers(postId: string, item: string, cursor: string | null,
 /** The author removes one answer; the person who gave it isn't told. */
 export function removeAnswer(postId: string, item: string, answerId: string) {
   return del(`${path(postId, item)}/answers/${encodeURIComponent(answerId)}`);
+}
+
+/** The reasons a report takes, as the replies' report offers them. */
+export const REPORT_REASONS: [string, string][] = [
+  ['spam', 'Spam'],
+  ['harassment', 'Harassment'],
+  ['inappropriate', 'Inappropriate content'],
+  ['misinformation', 'Misinformation'],
+  ['safety', 'Safety concern'],
+  ['other', 'Other'],
+];
+
+/**
+ * Reports a board's note (any reader) or a question box's answer (its author) for review. The person who wrote it isn't
+ * told, and their notes and answers no longer show to the one who reported them.
+ */
+export function reportAnswer(postId: string, item: string, answerId: string, reason: string) {
+  return post<{ reported: boolean; already_reported: boolean }>(`${path(postId, item)}/answers/${encodeURIComponent(answerId)}/report`, { reason });
 }
 
 /** One post's or Moment's items as this reader may see them now (with its dots, §7c). */

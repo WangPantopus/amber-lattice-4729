@@ -436,7 +436,12 @@ async function magazine(userId, id, week = null, tz = null) {
     const key = String(item.author?.id || '');
     if (key) tally.set(key, { person: item.author, count: (tally.get(key)?.count || 0) + 1 });
   }
-  if (!week || week === span.day) markSeen(userId, circle.id, span.day, await seenWeeks(userId).catch(() => ({})));
+  if (!week || week === span.day) {
+    // Only over what was read: written over a read that failed, this circle's week was kept as the only one seen, and
+    // every other circle's magazine showed as new again.
+    const before = await seenWeeks(userId).catch(() => null);
+    if (before) markSeen(userId, circle.id, span.day, before);
+  }
   return {
     circle: { id: circle.id, name: circle.name },
     week: { from: span.from.toISODate(), to: span.to.minus({ days: 1 }).toISODate(), day: span.day },

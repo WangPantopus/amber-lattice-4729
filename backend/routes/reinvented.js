@@ -150,7 +150,8 @@ router.get('/strip', async (req, res) => {
 const exploreSchema = Joi.object({
   latitude: Joi.number().min(-90).max(90),
   longitude: Joi.number().min(-180).max(180),
-  cursor: Joi.string().max(500).allow(''),
+  // It carries the first page's own items too (explore.js encodeCursor): up to 20 ids.
+  cursor: Joi.string().max(2000).allow(''),
 }).and('latitude', 'longitude');
 
 /** GET /explore — "Today, elsewhere", then newest with variety, each with why it is there. */
@@ -295,6 +296,24 @@ router.delete('/play/:id/:item/answers/:answer', async (req, res) => {
     res.status(204).end();
   } catch (error) {
     sendError(res, error, 'play_remove');
+  }
+});
+
+const answerReports = require('../services/pulse/answerReports');
+
+/**
+ * POST /play/:id/:item/answers/:answer/report — { reason, details }: a board's note the reader was shown, or a question
+ * box's answer to its author, reported for review. It stops showing to the person who reported it.
+ */
+router.post('/play/:id/:item/answers/:answer/report', contentCreationLimiter, async (req, res) => {
+  try {
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+    res.json(await answerReports.report({
+      postId: req.params.id, itemId: req.params.item, answerId: req.params.answer, reporterId: req.user.id,
+      reason: body.reason, details: body.details,
+    }));
+  } catch (error) {
+    sendError(res, error, 'play_answer_report');
   }
 });
 

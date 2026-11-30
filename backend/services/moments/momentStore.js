@@ -733,7 +733,9 @@ function linkKeys(rows) {
 /** Whether a kept Moment (posted with the switch on, CONTRACT 6e) still has its files: not purged or deleted for good. */
 function keptFilesOf(row) {
   const m = meta(row);
-  return m.kept === true && !m.purged_at && Boolean(m.media);
+  // Or kept as a post that stays ("Keep this?", CONTRACT 6d), which a Moment posted before its author's switch was on
+  // can be too: it has no `kept`, and without this it showed no picture once it ended.
+  return (m.kept === true || Boolean(m.kept_post_at)) && !m.purged_at && Boolean(m.media);
 }
 
 /**
