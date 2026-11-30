@@ -200,6 +200,8 @@ export default function SentPieceView({ id }: { id: string }) {
           toName={pair.original?.to_name ?? sentEnvelopeName(piece)}
           mailedOn={pair.original?.sent_on ?? null}
           startOnTable
+          // The round's switch: on a wide table the reply lies beside the card (big-screens build).
+          improved={Boolean(holidayCards?.improved)}
           reply={{ note: pair.reply.note ?? '', fromName: pair.reply.from_name ?? '', signature: pair.reply.card_reply?.signature ?? null, writtenOn: pair.reply.sent_on }}
           closeLabel="Back to your card"
           onClose={() => setJoinedOpen(false)}

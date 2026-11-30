@@ -180,6 +180,8 @@
   left: calc(var(--card-x) + var(--card-w) - 1rem); top: calc(var(--card-top) + var(--card-h) * 0.58);
   width: min(14rem, calc(var(--card-x) - 1.5rem));
 }
+/* With the reply beside the card (a wide table), the greeting lies past the reply: the pair is 2.04 card widths across. */
+.stage[data-reply='beside'][data-media='beside'] .mediaVoice { left: calc(var(--card-x) + var(--card-w) * 2.04 - 1rem); }
 .turnShade { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
 .sheen {
   position: absolute; inset: -30%; pointer-events: none; will-change: transform; mix-blend-mode: soft-light;
@@ -353,6 +355,11 @@
 .replyLanded { transform: rotate(2deg); opacity: 1; }
 .replyOnNote { top: 92%; }
 .replyFront { z-index: 2; }
+/* A wide table while the round's switch is on (big-screens build, the founder's review of November 29): the reply lies
+   beside the card instead of on it, its top near the card's, 92% of the card's width and 12% of it to the card's right
+   (cardTableEngine's REPLY_BESIDE_ACROSS), so neither gets smaller. Note side up it stays where it is. */
+.stage[data-reply='beside'] .replySheet { left: 112%; top: 3%; width: 92%; }
+.stage[data-reply='beside'] .replyOnNote { top: 3%; }
 @media (prefers-reduced-motion: reduce) {
   .replySheet { transform: rotate(2deg); transition: opacity 0.2s ease; }
 }
