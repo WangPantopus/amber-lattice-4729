@@ -63,6 +63,21 @@ public struct ReinventedListResponse: Decodable, Sendable {
     }
 }
 
+/// `GET /api/reinvented/nearest` (2026-11-29): a box fitting the nearest group of things the reader's map would show,
+/// and a round distance to the nearest (`within` the 25 or 100 miles looked in); `box` nil when there are none.
+public struct ReinventedNearestResponse: Decodable, Sendable {
+    public struct Box: Decodable, Sendable, Hashable {
+        public let south: Double
+        public let west: Double
+        public let north: Double
+        public let east: Double
+    }
+
+    public let box: Box?
+    public let miles: Int?
+    public let within: Int?
+}
+
 /// A distance band: `{ "band": "town", "label": "Camas" }`.
 public struct ReinventedBandDTO: Decodable, Sendable, Hashable {
     public let band: String

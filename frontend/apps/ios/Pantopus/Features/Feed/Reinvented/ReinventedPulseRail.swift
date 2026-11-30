@@ -60,6 +60,7 @@ struct ReinventedPulseRail: View {
                     withAnimation(.snappy(duration: 0.2)) { card = town.listening ? .listen : nil }
                 }
                 railButton(.locateFixed, label: "Back to where I am", id: "myPlace", lit: false) {
+                    map.lookMoved()
                     ReinventedSearchedPlace.shared.clear()
                     card = nil
                     withAnimation(.easeInOut(duration: 0.5)) { map.position = .userLocation(fallback: .automatic) }

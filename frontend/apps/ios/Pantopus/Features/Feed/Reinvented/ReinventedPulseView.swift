@@ -48,6 +48,8 @@ struct ReinventedPulseView: View {
     @State private var postWindow = ReinventedPostWindowModel()
     /// Side by side now: Filters is a card at the right instead of a sheet (PHASE-6 §8 N).
     @State var wide = false
+    /// The wider first look (2026-11-29): an empty opening view looks for the nearest things, once a visit.
+    @State private var firstLook = ReinventedFirstLook()
 
     var body: some View {
         // Read in layout, so the first pass already picks over the map or beside it.
@@ -75,6 +77,15 @@ struct ReinventedPulseView: View {
                     pulse: model
                 )
             }
+            .modifier(ReinventedFirstLookNote(
+                look: firstLook,
+                map: map,
+                pulse: model,
+                inAtlas: inAtlas,
+                lensOpen: lensOpen,
+                top: topHeight,
+                leading: sideBySide ? ReinventedPulseWindowPlace.shared.frame?.maxX ?? 0 : 0
+            ))
             // The list follows what the map shows (PHASE-6 B): when the map rests, the sheet moves, or Atlas closes.
             .onChange(of: map.rests) { _, _ in follow(in: geo, sideBySide: sideBySide) }
             .onChange(of: height) { _, _ in follow(in: geo, sideBySide: sideBySide) }

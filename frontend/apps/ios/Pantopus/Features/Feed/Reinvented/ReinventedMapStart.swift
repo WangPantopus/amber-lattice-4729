@@ -18,9 +18,28 @@ extension ReinventedMapModel {
     /// Wider than this (degrees of latitude, about 220 km) is far out: nothing in reach fills it.
     private static let farOut = 2.0
 
+    /// The wider first look hearing this map's answers (2026-11-29, `ReinventedFirstLook`).
+    private static let looks = NSMapTable<ReinventedMapModel, ReinventedFirstLook>.weakToWeakObjects()
+
+    func watch(_ look: ReinventedFirstLook) {
+        Self.looks.setObject(look, forKey: self)
+    }
+
+    /// The person moved the map themselves (My place): the wider first look drops its answer.
+    func lookMoved() {
+        Self.looks.object(forKey: self)?.moved()
+    }
+
     /// The map's answer, or nil when it can't be read or is dropped because the map is moving to where things are.
     func answer(_ data: Data, in region: MKCoordinateRegion) -> ReinventedMapResponse? {
-        guard let map = try? JSONDecoder().decode(ReinventedMapResponse.self, from: data), !opensFarOut(map, region) else { return nil }
+        guard let map = try? JSONDecoder().decode(ReinventedMapResponse.self, from: data) else { return nil }
+        let look = Self.looks.object(forKey: self)
+        // Moved to where its pins are without the filters: that is this visit's first look, so no wider one.
+        if opensFarOut(map, region) {
+            look?.moved()
+            return nil
+        }
+        look?.mapAnswered(map, in: region)
         return map
     }
 
