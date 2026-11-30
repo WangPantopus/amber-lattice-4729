@@ -24,6 +24,8 @@ struct ReinventedPulseList: View {
     var onOpenRun: ([MomentRingDTO]) -> Void = { _ in }
     /// Nothing passed the filters (PHASE-5 B): clear them.
     var onClearFilters: () -> Void = {}
+    /// ✕ on the place searched in the lens (2026-11-29).
+    var onClearPlace: () -> Void = {}
 
     /// Where the phone is, for "380 ft away" beside a Moment with a row to itself.
     @State private var here: CLLocation?
@@ -95,6 +97,10 @@ struct ReinventedPulseList: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.s3) {
                 Color.clear.frame(height: 0).id(Self.top)
+                // The place searched in the lens, at the top of its list (2026-11-29).
+                if model.reach == "around", let place = ReinventedSearchedPlace.shared.place {
+                    ReinventedPlacePill(place: place, onClear: onClearPlace).padding(.horizontal, Spacing.s3)
+                }
                 // "Alive right now" is Moments: with only other kinds picked (Posts, the original Pulse), it steps aside,
                 // and so do the day's own photos and the town's film of Moments.
                 let momentsShow = ReinventedPulseFilterStore.shared.filters.showsMoments

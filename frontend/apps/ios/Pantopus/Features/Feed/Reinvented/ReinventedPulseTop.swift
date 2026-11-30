@@ -18,7 +18,14 @@ struct ReinventedPulseTopLine: View {
     @Binding var showsFilters: Bool
     let onMap: () -> Void
     let onAtlas: () -> Void
+    /// ✕ on the place searched in the lens (2026-11-29).
+    var onClearPlace: () -> Void = {}
     @State private var showsDial = false
+
+    /// The place searched in the lens, while Around me shows it.
+    private var searched: ReinventedSearchedPlace.Place? {
+        inAtlas || model.reach != "around" ? nil : ReinventedSearchedPlace.shared.place
+    }
 
     var body: some View {
         // The round buttons are 36 drawn in 44 to the finger, so 2 pt between them still leaves 10 between the circles:
@@ -27,6 +34,11 @@ struct ReinventedPulseTopLine: View {
             NavigationMenuButton(accessibilityIdentifier: "reinventedPulse.menu", floating: false)
                 .background(Circle().fill(.regularMaterial).frame(width: 36, height: 36))
             scopePill
+            // The place searched, beside the scope pill; the line has room for one name, so the scope pill keeps its icon.
+            if let searched {
+                ReinventedPlacePill(place: searched, onClear: onClearPlace)
+                Spacer(minLength: 0)
+            }
             viewSwitch
             lensButton
             MessagesButton(accessibilityIdentifier: "reinventedPulse.chat", floating: false)
@@ -55,11 +67,13 @@ struct ReinventedPulseTopLine: View {
                 Icon(scopeIcon, size: 14, strokeWidth: 2.2, color: Theme.Color.primaryTint)
                 // The town and its reach where it fits; on a narrow phone (the 375 pt iPhone SE read "Nearby · 25…"),
                 // the town alone: the reach stays in the dial it opens.
-                ViewThatFits(in: .horizontal) {
-                    scopeText(scopeTitle)
-                    scopeText(shortScopeTitle)
+                if searched == nil {
+                    ViewThatFits(in: .horizontal) {
+                        scopeText(scopeTitle)
+                        scopeText(shortScopeTitle)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 10)
             .frame(height: 36)

@@ -1,0 +1,293 @@
+//
+//  ReinventedPlaceSearch.swift
+//  Pantopus
+//
+//  The lens finds places too (founder, 2026-11-29), as the web's (`AskTheMap.tsx`): as the words are typed, up to four
+//  towns or places come first ("Seattle, WA", from the phone's own place search, the one Places you follow uses), and
+//  picking one takes the map there at a town's size; the list follows the map, so it lists that place. While a place is
+//  searched the full-height list keeps listing it, and a pill with ✕ names it in the top line and at the top of the list.
+//  ✕ flies the map back to the person's own place; the locate button or a new search clears it; a rest of the map with
+//  the place out of view (the person panned away) drops it. A fresh launch starts around the person.
+//
+
+import MapKit
+import Observation
+import SwiftUI
+
+/// The place searched in the lens, and the part of the map the list read for it last.
+@Observable
+@MainActor
+final class ReinventedSearchedPlace {
+    struct Place: Equatable {
+        let label: String
+        let latitude: Double
+        let longitude: Double
+
+        var coordinate: CLLocationCoordinate2D {
+            CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+        }
+
+        /// The town's name alone ("Seattle"), for the pill.
+        var name: String {
+            label.components(separatedBy: ",").first ?? label
+        }
+    }
+
+    static let shared = ReinventedSearchedPlace()
+
+    private(set) var place: Place?
+    /// The part of the map the list last read while the map showed: at full height the list keeps reading it.
+    @ObservationIgnored var box: ReinventedMapBox?
+    /// From the pick until a rest with the place in view: the rests on the way there never drop it.
+    @ObservationIgnored private var flying = false
+    /// The part of the map the list follows, at its last rest with the map in view (whatever the reach): a place picked
+    /// is flown into it, not under the sheet.
+    @ObservationIgnored var lastOpen: ReinventedMapBox?
+
+    func set(_ label: String, at coordinate: CLLocationCoordinate2D) {
+        place = Place(label: label, latitude: coordinate.latitude, longitude: coordinate.longitude)
+        box = nil
+        flying = true
+    }
+
+    func clear() {
+        if place != nil { place = nil }
+        box = nil
+        flying = false
+    }
+
+    /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
+    func signedOut() {
+        clear()
+    }
+
+    /// The map came to rest with `open` showing (the part the list follows): its box is kept for full height, and a
+    /// place out of view goes (the person panned away from it).
+    func rested(open: ReinventedMapBox?) {
+        guard let place, let open else { return }
+        let inView = place.latitude >= open.south && place.latitude <= open.north
+            && place.longitude >= open.west && place.longitude <= open.east
+        if inView {
+            flying = false
+            box = open
+        } else if !flying {
+            clear()
+        }
+    }
+}
+
+extension ReinventedMapModel {
+    /// About a town across the phone's map (the web's zoom 12, Android's `OPEN_ZOOM`).
+    static let townSpan = MKCoordinateSpan(latitudeDelta: 0.2, longitudeDelta: 0.2)
+
+    /// Flies the map to a place searched, at a town's size, into `open`'s middle when given (the part above the sheet).
+    func flyTown(to coordinate: CLLocationCoordinate2D, into open: ReinventedMapBox? = nil) {
+        let span = Self.townSpan
+        var centre = coordinate
+        if let region = shownRegion, let open, open.east - open.west < 360 {
+            // The open part's offset from the map's middle, scaled from today's span to the town's.
+            let latitude = coordinate.latitude
+                + (region.center.latitude - (open.south + open.north) / 2) * span.latitudeDelta / max(region.span.latitudeDelta, 1e-6)
+            let longitude = coordinate.longitude
+                + (region.center.longitude - (open.west + open.east) / 2) * span.longitudeDelta / max(region.span.longitudeDelta, 1e-6)
+            centre = CLLocationCoordinate2D(latitude: min(max(latitude, -85), 85), longitude: longitude)
+        }
+        withAnimation(.easeInOut(duration: 0.6)) {
+            position = .region(MKCoordinateRegion(center: centre, span: span))
+        }
+    }
+}
+
+/// A place the lens found: its name with its region ("Seattle, WA"), and the completion it came from.
+struct ReinventedFoundPlace: Identifiable {
+    let completion: MKLocalSearchCompletion
+    let label: String
+
+    var id: String {
+        label
+    }
+
+    /// Up to four towns or places, with their region; street addresses (a house number first) and "Search Nearby" left out.
+    static func found(_ results: [MKLocalSearchCompletion]) -> [ReinventedFoundPlace] {
+        var seen = Set<String>()
+        var out: [ReinventedFoundPlace] = []
+        for result in results {
+            let title = result.title.trimmingCharacters(in: .whitespaces)
+            guard !title.isEmpty, !(title.first?.isNumber ?? false), result.subtitle != "Search Nearby" else { continue }
+            let region = result.subtitle.components(separatedBy: ",").first?.trimmingCharacters(in: .whitespaces) ?? ""
+            let label = title.contains(",") || region.isEmpty ? title : "\(title), \(region)"
+            guard seen.insert(label).inserted else { continue }
+            out.append(ReinventedFoundPlace(completion: result, label: label))
+            if out.count == 4 { break }
+        }
+        return out
+    }
+}
+
+/// Under the open lens's field, once it holds words: the places found, each with a small Follow.
+struct ReinventedLensPlaces: View {
+    let words: String
+    let onPlace: (String, CLLocationCoordinate2D) -> Void
+    @State private var search = ReinventedPlaceSearch()
+    @State private var following: [String: Bool] = [:] // label: true once followed, false while saving
+    private let places = ReinventedPlacesYouFollow.shared
+
+    var body: some View {
+        let found = words.count >= 2 ? ReinventedFoundPlace.found(search.results) : []
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(found) { place in
+                row(place)
+                Divider()
+            }
+            if let error = places.error, !following.isEmpty {
+                Text(error)
+                    .pulseFont(sized: 12, weight: .semibold)
+                    .foregroundStyle(Theme.Color.error)
+                    .padding(.horizontal, Spacing.s3)
+                    .padding(.vertical, Spacing.s1)
+            }
+        }
+        .onChange(of: words, initial: true) { _, now in search.text = now.count >= 2 ? now : "" }
+    }
+
+    private func row(_ place: ReinventedFoundPlace) -> some View {
+        HStack(spacing: Spacing.s2) {
+            Button {
+                Task {
+                    guard let coordinate = await search.coordinate(of: place.completion) else { return }
+                    onPlace(place.label, coordinate)
+                }
+            } label: {
+                HStack(spacing: Spacing.s2) {
+                    Icon(.mapPin, size: 16, strokeWidth: 2.2, color: Theme.Color.primaryTint)
+                    Text(place.label)
+                        .pulseFont(sized: 14, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("reinventedPulse.lens.place")
+            followButton(place)
+        }
+        .padding(.horizontal, Spacing.s3)
+    }
+
+    private func followButton(_ place: ReinventedFoundPlace) -> some View {
+        let state = following[place.label]
+        return Button {
+            guard state == nil else { return }
+            following[place.label] = false
+            Task {
+                guard let coordinate = await search.coordinate(of: place.completion) else {
+                    following[place.label] = nil
+                    return
+                }
+                let done = await places.follow(label: place.completion.title, at: coordinate)
+                following[place.label] = done ? true : nil
+            }
+        } label: {
+            Text(state == true ? "Following" : "Follow")
+                .pulseFont(sized: 12, weight: .bold)
+                .foregroundStyle(state == nil ? Theme.Color.primaryTint : Theme.Color.appTextSecondary)
+                .padding(.horizontal, 10)
+                .frame(height: 30)
+                .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(state != nil)
+        .accessibilityLabel(state == true ? "Following \(place.label)" : "Follow \(place.label)")
+        .accessibilityIdentifier("reinventedPulse.lens.follow")
+    }
+}
+
+/// The place searched, as a pill with ✕ (the top line, and the top of the list).
+struct ReinventedPlacePill: View {
+    let place: ReinventedSearchedPlace.Place
+    let onClear: () -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Icon(.mapPin, size: 13, strokeWidth: 2.2, color: Theme.Color.primaryTint)
+            Text(place.name)
+                .pulseFont(sized: 13, weight: .semibold)
+                .foregroundStyle(Theme.Color.primaryTint)
+                .lineLimit(1)
+            Button(action: onClear) {
+                Icon(.x, size: 13, strokeWidth: 2.4, color: Theme.Color.primaryTint)
+                    .frame(width: 28, height: 28)
+                    .frame(width: 36, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .frame(width: 30, height: 32)
+            .accessibilityLabel("Stop showing \(place.label)")
+            .accessibilityIdentifier("reinventedPulse.place.clear")
+        }
+        .padding(.leading, 10)
+        .frame(height: 32)
+        .background(Capsule().fill(.regularMaterial))
+        .overlay(Capsule().fill(Theme.Color.primaryTint.opacity(0.12)).allowsHitTesting(false))
+        .fixedSize()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("reinventedPulse.place")
+    }
+}
+
+// MARK: - A place searched in the lens (2026-11-29)
+
+extension ReinventedPulseView {
+    /// What a place picked in the lens does; none in My Atlas.
+    var placePicker: ((String, CLLocationCoordinate2D) -> Void)? {
+        if inAtlas { return nil }
+        return { label, coordinate in pickPlace(label, coordinate) }
+    }
+
+    /// The part of the map not under the top line or the sheet (beside the list window, side by side); nil at full.
+    func openArea(in geo: GeometryProxy, sideBySide: Bool) -> ReinventedMapBox? {
+        guard sideBySide || height != .full, let region = map.shownRegion else { return nil }
+        if sideBySide {
+            // The window covers part of the map, wherever it was left (PHASE-6 §8 M): what shows is the largest open band
+            // beside it. The map runs under the safe area's insets too.
+            let inset = geo.safeAreaInsets
+            let screen = CGSize(
+                width: geo.size.width + inset.leading + inset.trailing,
+                height: geo.size.height + inset.top + inset.bottom
+            )
+            let window = ReinventedPulseWindowPlace.shared.frame?.offsetBy(dx: inset.leading, dy: inset.top)
+            return ReinventedMapBox(ReinventedPulseWindowArea.shown(region, screen: screen, besides: window))
+        }
+        // The map is drawn under the status bar and the tab bar too: what shows is between the top line and the sheet.
+        let inset = geo.safeAreaInsets
+        let whole = max(geo.size.height + inset.top + inset.bottom, 1)
+        let top = (inset.top + topHeight) / whole
+        let bottom = (inset.top + ReinventedPulseSheet<EmptyView, EmptyView, EmptyView>.top(
+            of: height, in: geo.size.height, fullTop: topHeight
+        )) / whole
+        return ReinventedMapBox(ReinventedPulseWindowArea.shown(region, from: top, to: bottom))
+    }
+
+    /// A place picked in the lens (2026-11-29): lit words clear, Close circle or Explore becomes Around me, and the map
+    /// flies there at a town's size; the list follows the map, so it lists that place.
+    func pickPlace(_ label: String, _ coordinate: CLLocationCoordinate2D) {
+        ReinventedMapAsk.shared.clear()
+        withAnimation(.snappy(duration: 0.2)) { lensOpen = false }
+        let searched = ReinventedSearchedPlace.shared
+        searched.set(label, at: coordinate)
+        if model.reach != "around" { Task { await model.pick(reach: "around", miles: model.miles) } }
+        if !wide, height == .full { setHeight(.half) }
+        map.flyTown(to: coordinate, into: searched.lastOpen)
+    }
+
+    /// ✕ on the place's pill: it goes, and the map flies back to where the person is.
+    func clearPlace() {
+        ReinventedSearchedPlace.shared.clear()
+        if !wide, height == .full { setHeight(.half) }
+        withAnimation(.easeInOut(duration: 0.5)) { map.position = .userLocation(fallback: .automatic) }
+    }
+}

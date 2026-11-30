@@ -60,6 +60,7 @@ struct ReinventedPulseRail: View {
                     withAnimation(.snappy(duration: 0.2)) { card = town.listening ? .listen : nil }
                 }
                 railButton(.locateFixed, label: "Back to where I am", id: "myPlace", lit: false) {
+                    ReinventedSearchedPlace.shared.clear()
                     card = nil
                     withAnimation(.easeInOut(duration: 0.5)) { map.position = .userLocation(fallback: .automatic) }
                 }
@@ -242,6 +243,10 @@ struct ReinventedLensField: View {
     let map: ReinventedMapModel
     let onClose: () -> Void
     let onSearchAtlas: (String) -> Void
+    /// A place picked (2026-11-29): the map goes there. Nil offers no places.
+    var onPlace: ((String, CLLocationCoordinate2D) -> Void)?
+    /// Where nothing on the map can be asked (Explore): the field finds places only.
+    var placesOnly = false
     @State private var text = ""
     @FocusState private var typing: Bool
     private let ask = ReinventedMapAsk.shared
@@ -250,7 +255,7 @@ struct ReinventedLensField: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: Spacing.s2) {
                 Icon(.search, size: 16, strokeWidth: 2.2, color: Theme.Color.appTextSecondary)
-                TextField("Ask the map or search", text: $text)
+                TextField(placesOnly ? "Find a town or a place" : "Ask the map or search", text: $text)
                     .pulseFont(sized: 14)
                     .foregroundStyle(Theme.Color.appText)
                     .submitLabel(.search)
@@ -273,8 +278,12 @@ struct ReinventedLensField: View {
             let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if !words.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
-                    suggestion(icon: .sparkles, "Ask the map: \u{201C}\(words)\u{201D}", id: "ask", action: askMap)
-                    Divider()
+                    // Places first (2026-11-29), then the words' own actions, unchanged.
+                    if let onPlace { ReinventedLensPlaces(words: words, onPlace: onPlace) }
+                    if !placesOnly {
+                        suggestion(icon: .sparkles, "Ask the map: \u{201C}\(words)\u{201D}", id: "ask", action: askMap)
+                        Divider()
+                    }
                     suggestion(icon: .bookmark, "Search your Atlas for \u{201C}\(words)\u{201D}", id: "atlas") {
                         onSearchAtlas(words)
                     }
@@ -287,7 +296,7 @@ struct ReinventedLensField: View {
 
     private func askMap() {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !words.isEmpty else { return }
+        guard !words.isEmpty, !placesOnly else { return }
         ask.ask(words, items: map.items)
         onClose()
     }
