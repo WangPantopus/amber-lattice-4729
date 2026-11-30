@@ -243,6 +243,7 @@ fun SendCardScreen(
                         cards = season,
                         chosen = form.design,
                         to = form.to,
+                        backNote = form.backNote(season.postageEnabled).takeIf { season.improved },
                         stamps = stamps?.balance,
                         onStamps = getStamps,
                         open = openCollection,

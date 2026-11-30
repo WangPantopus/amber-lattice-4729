@@ -202,6 +202,7 @@ internal fun PickShelves(
     cards: HolidayCardsResponse,
     chosen: String?,
     to: CardRecipient?,
+    backNote: String?,
     stamps: StampBalance?,
     onStamps: () -> Unit,
     open: String?,
@@ -223,7 +224,7 @@ internal fun PickShelves(
         val page = shelves.firstOrNull { it.collection.id == open }
         if (page == null) {
             places.SaveableStateProvider("shelves") {
-                ShelvesPage(shelves, picks, sizes, chosen, to, stamps, onStamps, onOpen = { onOpen(it) }, onLarge = onLarge)
+                ShelvesPage(shelves, picks, sizes, chosen, to, backNote, stamps, onStamps, onOpen = { onOpen(it) }, onLarge = onLarge)
             }
         } else {
             places.SaveableStateProvider("collection.${page.collection.id}") {
@@ -242,6 +243,7 @@ private fun ShelvesPage(
     sizes: ShelfSizes,
     chosen: String?,
     to: CardRecipient?,
+    backNote: String?,
     stamps: StampBalance?,
     onStamps: () -> Unit,
     onOpen: (String) -> Unit,
@@ -258,7 +260,10 @@ private fun ShelvesPage(
         modifier = Modifier.fillMaxSize().testTag("sendCardShelves"),
         contentPadding = PaddingValues(bottom = Spacing.s6),
     ) {
-        item(key = "to") { ToWithStamps(to, stamps, onStamps) }
+        item(key = "to") {
+            backNote?.let { DeskNote(it, Modifier.padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s2)) }
+            ToWithStamps(to, stamps, onStamps)
+        }
         if (picks.isNotEmpty()) {
             item(key = "picks") {
                 OpeningRow(picks, sizes, chosen, onLarge) { shelf ->
