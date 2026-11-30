@@ -4,9 +4,9 @@
 //
 //  Moment | Post, inside the new Pulse's + (the original Pulse beside Moments). A Moment fades in 24 hours and is made
 //  in the Studio; a Post stays and is made in today's Pulse composer (`PulseComposeFlowView`: up to 9 photos and videos,
-//  Live Photos, a title, 5,000 characters, every kind of post). A tap on + opens the Studio at once; a long press opens
-//  the composer; each shows one switch to the other, and what was being made goes with the person: the pictures, the
-//  words, a picked place and who it is for.
+//  Live Photos, a title, 5,000 characters, every kind of post). A tap on + asks which (`ReinventedCreateChooser`); a
+//  long press opens the composer at once; each shows one switch to the other, and what was being made goes with the
+//  person: the pictures, the words, a picked place and who it is for.
 //
 //  Only the new Pulse's + offers it (`MomentsComposerModel.offersPost`): the Moments tab's Studio, today's composer and
 //  the composer opened from anywhere else are as they were. Nothing here is read while `pulse_reinvented` is off.
@@ -38,6 +38,33 @@ final class ReinventedCreateSwitch {
     @ObservationIgnored private var pending: ReinventedPostDraft?
     /// The Studio's model that + opened: only it shows the switch (`MomentsComposerModel.offersPost`).
     @ObservationIgnored fileprivate weak var offered: MomentsComposerModel?
+    /// + was tapped: the new Pulse asks "Moment or Post?" (`ReinventedCreateChooser`).
+    var choosing = false
+    /// What was picked there; it opens once the sheet has gone (`openChosen`).
+    @ObservationIgnored private var chosen: ReinventedCreateKind?
+
+    /// + was tapped: the new Pulse asks whether this is a Moment that disappears or a Post that stays.
+    func ask() {
+        chosen = nil
+        choosing = true
+    }
+
+    /// A choice in the sheet: it closes, and what was picked opens once it has gone (`openChosen`).
+    func choose(_ kind: ReinventedCreateKind) {
+        chosen = kind
+        choosing = false
+    }
+
+    /// The sheet has gone: the Studio (a Moment) or the composer (a Post) opens, or nothing when it was swiped away.
+    func openChosen() {
+        let kind = chosen
+        chosen = nil
+        switch kind {
+        case .moment: openMoment()
+        case .post: openPost()
+        case nil: break
+        }
+    }
 
     /// Post was chosen (in the Studio, or by a long press on +): the Studio closes and the composer opens.
     func openPost(_ draft: ReinventedPostDraft = ReinventedPostDraft()) {
@@ -107,9 +134,10 @@ extension MomentsComposerModel {
     }
 }
 
-/// The new Pulse's +. A tap opens the Studio at once (a Moment, it fades in 24 hours); a long press opens today's Pulse
-/// composer (a Post, it stays). Not a `Button`: its tap would also fire as a long press lets go. One gesture decides:
-/// the long press first, and the tap only when the finger left before it.
+/// The new Pulse's +. A tap asks first: a Moment (it disappears in 24 hours, made in the Studio) or a Post (it stays,
+/// today's Pulse composer); `ReinventedCreateChooser`. A long press still opens the composer at once. Not a `Button`:
+/// its tap would also fire as a long press lets go. One gesture decides: the long press first, and the tap only when
+/// the finger left before it.
 struct ReinventedAddButton: View {
     /// In the sheet's header at full (PHASE-6 A4), still 44 pt to the finger.
     var small = false
@@ -127,14 +155,15 @@ struct ReinventedAddButton: View {
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                         ReinventedCreateSwitch.shared.openPost()
                     }
-                    .exclusively(before: TapGesture().onEnded { ReinventedCreateSwitch.shared.openMoment() })
+                    .exclusively(before: TapGesture().onEnded { ReinventedCreateSwitch.shared.ask() })
             )
             .accessibilityElement()
             .accessibilityAddTraits(.isButton)
-            .accessibilityLabel("Add a Moment")
-            .accessibilityHint("Touch and hold to write a post that stays.")
-            .accessibilityAction { ReinventedCreateSwitch.shared.openMoment() }
-            .accessibilityAction(named: "Write a post") { ReinventedCreateSwitch.shared.openPost() }
+            .accessibilityLabel("Create")
+            .accessibilityHint("Choose a Moment, which disappears in 24 hours, or a Post, which stays.")
+            .accessibilityAction { ReinventedCreateSwitch.shared.ask() }
+            .accessibilityAction(named: "Moment") { ReinventedCreateSwitch.shared.openMoment() }
+            .accessibilityAction(named: "Post") { ReinventedCreateSwitch.shared.openPost() }
             .accessibilityIdentifier("reinventedPulse.add")
     }
 }
