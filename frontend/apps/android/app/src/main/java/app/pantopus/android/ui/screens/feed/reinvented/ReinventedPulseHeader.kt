@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -67,6 +68,9 @@ internal fun ReinventedPulseHeader(
     lensActions: ReinventedLensActions = ReinventedLensActions({}, {}),
     onPullDown: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    /** A place searched in the lens (2026-11-29), its pill by the scope pill; ✕ calls [onClearPlace]. */
+    searched: ReinventedSearchedPlace? = null,
+    onClearPlace: () -> Unit = {},
 ) {
     var showsDial by rememberSaveable { mutableStateOf(false) }
     val pullDown by rememberUpdatedState(onPullDown)
@@ -85,7 +89,7 @@ internal fun ReinventedPulseHeader(
         // PHASE-6 A1: one row, 44 dp: the side menu, the scope pill, Map | Atlas, the lens, the chat button. The time row,
         // Ask the map and Listen live in the rail at the right edge, and the chips are the Filters sheet's kinds.
         TopLine(
-            TopLineParts(height, state, atlas, onList, lens, lensActions),
+            TopLineParts(height, state, atlas, onList, lens, lensActions, searched, onClearPlace),
             onOpenMenu = onOpenMenu,
             onDial = { showsDial = true },
             onHeight = onHeight,
@@ -119,6 +123,8 @@ private class TopLineParts(
     val onList: Boolean,
     val lens: ReinventedLens,
     val lensActions: ReinventedLensActions,
+    val searched: ReinventedSearchedPlace? = null,
+    val onClearPlace: () -> Unit = {},
 )
 
 /** The phone's top line, one row 44 dp high; while the lens is open, its field takes the row. */
@@ -145,7 +151,15 @@ private fun TopLine(
             Floating(!parts.onList) {
                 NavigationMenuButton(onClick = onOpenMenu, testTag = "reinventedPulse.menu", modifier = Modifier.size(44.dp))
             }
-            ScopePill(parts.state, onClick = onDial, modifier = Modifier.weight(1f), compact = true)
+            // A place searched: its pill by the scope pill, which keeps its icon (the line has room for one name).
+            val searched = parts.searched?.takeIf { !parts.atlas && parts.state.reach == ReinventedPulseViewModel.AROUND }
+            if (searched != null) {
+                ScopePill(parts.state, onClick = onDial, compact = true, iconOnly = true)
+                ReinventedPlacePill(searched, parts.onClearPlace, Modifier.weight(1f, fill = false))
+                Spacer(Modifier.weight(0.001f))
+            } else {
+                ScopePill(parts.state, onClick = onDial, modifier = Modifier.weight(1f), compact = true)
+            }
             SmallSwitch(parts.height, parts.atlas, narrow, onHeight, onAtlas)
             ReinventedLensButton(parts.lens, floating = !parts.onList)
             Floating(!parts.onList) { MessagesButton(testTag = "reinventedPulse.chat", modifier = Modifier.size(44.dp)) }
@@ -250,6 +264,7 @@ private fun ScopePill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    iconOnly: Boolean = false,
 ) {
     val title = scopeTitle(state)
     val shape = RoundedCornerShape(percent = 50)
@@ -274,15 +289,17 @@ private fun ScopePill(
                 else -> PantopusIcon.MapPin
             }
         PantopusIconImage(icon = icon, contentDescription = null, size = 16.dp, strokeWidth = 2.2f, tint = PantopusColors.primary600)
-        Text(
-            text = title,
-            fontSize = if (compact) 14.sp else 16.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = PantopusColors.appText,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        if (!iconOnly) {
+            Text(
+                text = title,
+                fontSize = if (compact) 14.sp else 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = PantopusColors.appText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
         PantopusIconImage(icon = PantopusIcon.ChevronDown, contentDescription = null, size = 16.dp, tint = PantopusColors.appText)
     }
 }

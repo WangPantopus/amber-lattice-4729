@@ -48,8 +48,11 @@ import com.google.maps.android.compose.CameraPositionState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -96,6 +99,32 @@ class ReinventedFollowViewModel
         private val _toast = MutableStateFlow<String?>(null)
         val toast: StateFlow<String?> = _toast.asStateFlow()
 
+        private val _searched = MutableStateFlow<ReinventedSearchedPlace?>(null)
+
+        /** A place searched in the lens (2026-11-29): the list lists it, at full too. Kept for the visit (Back finds it). */
+        val searched: StateFlow<ReinventedSearchedPlace?> = _searched.asStateFlow()
+
+        /** From the pick until a rest with the place in view: the rests on the way there never drop it. */
+        private var flying = false
+
+        /** A place picked in the lens: the map is flying there. */
+        fun search(place: ReinventedSearchedPlace) {
+            _searched.value = place
+            flying = true
+        }
+
+        private val _flyHome = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+        /** ✕ on the place's pill: the map flies back to the person's own place. */
+        val flyHome: SharedFlow<Unit> = _flyHome.asSharedFlow()
+
+        /** ✕ (then [home]: the map flies back to the person's own place), My place, or another reach: the place goes. */
+        fun clearPlace(home: Boolean = false) {
+            _searched.value = null
+            flying = false
+            if (home) _flyHome.tryEmit(Unit)
+        }
+
         private val viewerId: String? get() = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
 
         /** The posts' cards (today's Pulse cards and taps), as the whole list has its own. */
@@ -136,6 +165,14 @@ class ReinventedFollowViewModel
 
         /** The map came to rest on [next], its part not under the top line or the sheet. */
         fun moved(next: ReinventedBox) {
+            // The place searched: kept while in view; once the person pans it out of view, it goes.
+            _searched.value?.let { place ->
+                if (next.holds(place)) {
+                    flying = false
+                } else if (!flying) {
+                    clearPlace()
+                }
+            }
             if (next == box) return
             box = next
             restedAt = SystemClock.elapsedRealtime()
@@ -369,9 +406,13 @@ internal class ReinventedFollowArea(
         read()
     }
 
+    /** Enough of the map is uncovered to follow it (none at full, under the sheet). */
+    private val mapShows: Boolean get() = bottom - top >= MIN_OPEN_PX && right - left >= MIN_OPEN_PX
+
     /** The map rested (or following began): ask for what it shows uncovered. */
     fun read() {
-        if (!on || camera.isMoving) return
+        // The sheet at full leaves no map to follow: the list keeps the last area (a place searched, 2026-11-29).
+        if (!on || camera.isMoving || !mapShows) return
         camera.boxIn(left, top, right, bottom)?.let(model::moved)
     }
 }
@@ -417,6 +458,9 @@ internal fun CameraPositionState.boxIn(
 
 /** A longitude difference brought into -180..180. */
 private fun wrapLongitude(degrees: Double): Double = ((degrees + MAX_LNG) % FULL_TURN + FULL_TURN) % FULL_TURN - MAX_LNG
+
+/** Less of the map than this in view (pixels) is none: the sheet at full. */
+private const val MIN_OPEN_PX = 80f
 
 private const val MAX_LAT = 90.0
 private const val MAX_LNG = 180.0

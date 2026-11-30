@@ -81,10 +81,11 @@ internal class ReinventedLens(
 @Composable
 internal fun rememberReinventedLens(): ReinventedLens = rememberSaveable(saver = ReinventedLens.Saver) { ReinventedLens() }
 
-/** What the lens's two suggestions do with its words. */
+/** What the lens's suggestions do with its words; [onPlace] takes the map to a place found (2026-11-29), null for none. */
 internal class ReinventedLensActions(
     val onAsk: (String) -> Unit,
     val onSearchAtlas: (String) -> Unit,
+    val onPlace: ((ReinventedSearchedPlace) -> Unit)? = null,
 )
 
 private val LENS_LOOK =
@@ -164,7 +165,7 @@ internal fun RowScope.ReinventedLensField(
     )
 }
 
-/** Under the open lens, once it holds words: "Ask the map: …" first, then the person's Atlas. */
+/** Under the open lens, once it holds words: the places found first (2026-11-29), "Ask the map: …", then the person's Atlas. */
 @Composable
 internal fun ReinventedLensSuggestions(
     lens: ReinventedLens,
@@ -184,6 +185,12 @@ internal fun ReinventedLensSuggestions(
                 .padding(vertical = 4.dp)
                 .testTag("reinventedPulse.lens.suggestions"),
     ) {
+        actions.onPlace?.let { onPlace ->
+            ReinventedLensPlaces(words, onPlace = { place ->
+                onPlace(place)
+                lens.close()
+            })
+        }
         Suggestion(PantopusIcon.MapPin, "Ask the map: “$words”", "reinventedPulse.lens.ask") {
             focusManager.clearFocus()
             actions.onAsk(words)

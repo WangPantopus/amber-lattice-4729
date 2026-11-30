@@ -85,8 +85,8 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** The zoom the map opens at: a town and what's around it. */
-private const val OPEN_ZOOM = 12.5f
+/** The zoom the map opens at: a town and what's around it (also where a place searched in the lens is shown). */
+internal const val OPEN_ZOOM = 12.5f
 
 /**
  * The one map (PHASE-1 §2 piece 7, flat first: board B4): a ring is a Moment (today's ring pin), a mark on the ground is
