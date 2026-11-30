@@ -11,7 +11,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
-import { BookOpen, ChevronDown, LocateFixed, Map as MapGlyph, Menu, Plus, Search, X } from 'lucide-react';
+import { BookOpen, ChevronDown, LocateFixed, Map as MapGlyph, MapPin, Menu, Plus, Search, X } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { Post } from '@pantopus/api';
 import { useMe } from '@/lib/me';
@@ -46,7 +46,7 @@ import { useLinkedMoment, useLinkedSky } from './momentLinks';
 import { useHandBackToMoments } from '../handBack';
 import { FEED_POST_CREATED_EVENT, PULSE_STUDIO_OPEN_EVENT, openFeedComposer, type FeedComposerDraft } from '@/lib/feedComposerEvents';
 import { readBeams, readSounds } from './mapLight';
-import AskTheMap, { type Lit } from './AskTheMap';
+import AskTheMap, { type FoundPlace, type Lit } from './AskTheMap';
 import FollowedPlaces, { useFollow } from './FollowedPlaces';
 import Constellations from './Constellations';
 import Echoes from '../echoes/Echoes';
@@ -100,6 +100,9 @@ interface Back {
   reach?: Reach;
   circle?: { id: string; name: string } | null;
   miles?: number;
+  /** A place searched in the lens, and the part of the map the list read for it last (2026-11-29). */
+  searched?: FoundPlace | null;
+  searchBox?: Box | null;
 }
 function readBack(): Back | null {
   try {
@@ -297,10 +300,32 @@ export default function ReinventedPulse() {
   // PHASE-6 B: at peek and half (and in the wide panel) the list is what is on the map now, the part not under the top line
   // or the list (CONTRACT 11a, Around me only); at full it is the reach's whole list as before (the map is covered).
   const [openBox, setOpenBox] = useState<Box | null>(null);
+  // A place searched in the lens ("Seattle, WA"; founder, 2026-11-29): the map went there and the list lists it, at full too
+  // (the map covered), from the part of the map the list last read for it. Kept for Back; a fresh open starts around the person.
+  const [searched, setSearched] = useState<FoundPlace | null>(back?.reach !== 'close' ? back?.searched ?? null : null);
+  const [searchBox, setSearchBox] = useState<Box | null>(back?.reach !== 'close' && back?.searched ? back?.searchBox ?? null : null);
+  // The map is in view (not under the sheet at full).
+  const mapOpen = wide || rest !== 'full';
   // The list follows the map at peek and half, and beside the wide panel (PHASE-6 B); `following` once the map has its box.
-  const followsMap = view === 'pulse' && reach === 'around' && (wide || rest !== 'full');
-  const following = followsMap && !!openBox;
-  const listBox = following ? openBox : null;
+  // At full it is the reach's whole list as before, unless a place was searched: then it keeps listing that place.
+  const followsMap = view === 'pulse' && reach === 'around' && (mapOpen || !!searched);
+  const followedBox = mapOpen ? openBox : searchBox ?? openBox;
+  const following = followsMap && !!followedBox;
+  const listBox = following ? followedBox : null;
+  useEffect(() => {
+    if (searched && mapOpen && openBox && view === 'pulse') setSearchBox(openBox);
+  }, [searched, mapOpen, openBox, view]);
+  // Close circle or The world: the place searched goes (a search from there comes back to Around me with its own).
+  useEffect(() => {
+    if (reach !== 'around') {
+      setSearched(null);
+      setSearchBox(null);
+    }
+  }, [reach]);
+  // Whether the person's hand moved the map since the place was searched, and what the box check below reads.
+  const handSince = useRef(false);
+  const searchedNow = useRef({ searched, mapOpen });
+  searchedNow.current = { searched, mapOpen };
   // "No place" in the sheet's header (CONTRACT 11b): posts and Moments without a place follow the placed ones. Off at first.
   const [noPlace, setNoPlace] = useState(false);
   const key = useMemo(
@@ -479,6 +504,12 @@ export default function ReinventedPulse() {
     if (r.north > r.south && r.east > r.west) setBox(r);
     const o = roundBox(open);
     if (o.north > o.south && o.east > o.west) setOpenBox((was) => (was && was.south === o.south && was.west === o.west && was.north === o.north && was.east === o.east ? was : o));
+    // Panned by hand until the place searched is out of view: its pill goes (the list keeps following the map).
+    const { searched: s, mapOpen: seen } = searchedNow.current;
+    if (s && seen && handSince.current && o.north > o.south && !(s.latitude >= open.south && s.latitude <= open.north && s.longitude >= open.west && s.longitude <= open.east)) {
+      setSearched(null);
+      setSearchBox(null);
+    }
   }, []);
 
   const pages = shownData?.pages;
@@ -670,13 +701,13 @@ export default function ReinventedPulse() {
             rowTop = el.getBoundingClientRect().top - box.top;
           }
         }
-        const kept: Back = { at: Date.now(), view: mapView.current?.() ?? null, rest, row, rowTop, reach, circle, miles };
+        const kept: Back = { at: Date.now(), view: mapView.current?.() ?? null, rest, row, rowTop, reach, circle, miles, searched, searchBox };
         window.sessionStorage.setItem(BACK_KEY, JSON.stringify(kept));
       } catch {
         /* storage blocked: Back opens the new Pulse as new */
       }
     },
-    [view, reach, rest, circle, miles],
+    [view, reach, rest, circle, miles, searched, searchBox],
   );
   // From 1,024 px a post opens in a window on the map (PHASE-6 O); narrower, its own page as before.
   const [postWin, setPostWin] = useState<string | null>(null);
@@ -911,6 +942,37 @@ export default function ReinventedPulse() {
     },
     [account, follow],
   );
+  // A place picked in the lens: lit words clear, Close circle or The world becomes Around me, and the map flies there at a
+  // town's size (zoom 12); the list follows the map, so it lists that place.
+  const pickPlace = (p: FoundPlace) => {
+    setLit(null);
+    setLensOpen(false);
+    const there: MapView = { center: { latitude: p.latitude, longitude: p.longitude }, zoom: 12, open: true, glide: true };
+    if (reach !== 'around') {
+      changeReach('around');
+      setCircle(null);
+      // Coming to Around me, the map goes to the place, not back to where Around me was.
+      leaveExplore.current = there;
+    } else setRestoreView(there);
+    setSearched({ label: p.label, latitude: p.latitude, longitude: p.longitude });
+    setSearchBox(null);
+    handSince.current = false;
+    // The map was covered: the sheet steps down to half, so the place is in view.
+    setRest((r) => (r === 'full' ? 'half' : r));
+  };
+  // ✕ on the place's pill, the locate button or a new search: the place goes. ✕ flies the map back to the person's own place.
+  function clearSearched(flyHome = false) {
+    setSearched(null);
+    setSearchBox(null);
+    if (!flyHome) return;
+    const own = point ?? (home ? { latitude: home.lat, longitude: home.lng } : null);
+    if (own) setRestoreView({ center: own, zoom: 12, open: true, glide: true });
+    setRest((r) => (r === 'full' ? 'half' : r));
+  }
+  // The person's own hand on the map (PulseMap.onTouched).
+  const onTouched = useCallback(() => {
+    handSince.current = true;
+  }, []);
   const flyTo = useCallback((p: Point) => {
     setFly({ ...p, serial: Date.now() });
     // The map was covered: the sheet steps down to half, so the place is in view.
@@ -1048,6 +1110,7 @@ export default function ReinventedPulse() {
   };
   // My place (the rail): back to where the person shared they are, else their home, else ask the browser where.
   const myPlace = () => {
+    clearSearched();
     const at = point ?? (home ? { latitude: home.lat, longitude: home.lng } : null);
     if (at) setFly({ ...at, serial: Date.now() });
     else locate((p) => setFly({ ...p, serial: Date.now() }));
@@ -1219,6 +1282,18 @@ export default function ReinventedPulse() {
     setTime('live');
   };
 
+  // The place searched, as a pill with ✕: in the top line by the scope pill, and at the top of the list.
+  const placePill = (className: string) =>
+    searched && view === 'pulse' && reach === 'around' ? (
+      <p className={className} role="status">
+        <MapPin size={13} aria-hidden />
+        <span>{searched.label.split(',')[0]}</span>
+        <button type="button" aria-label={`Stop showing ${searched.label}`} onClick={() => clearSearched(true)}>
+          <X size={13} aria-hidden />
+        </button>
+      </p>
+    ) : null;
+
   const topLine = (
     <div className="rp-top" data-phone={phoneTop || undefined} onPointerDown={onTopDown} onClickCapture={onTopClick}>
       {phoneTop && (
@@ -1244,7 +1319,8 @@ export default function ReinventedPulse() {
           }}
         >
           <span className="rp-scope-dot" data-reach={reach} aria-hidden />
-          <strong>{placeName}</strong>
+          {/* At a phone's width the place searched stands in for the name (the line has room for one of them). */}
+          {phoneTop && searched && view === 'pulse' && reach === 'around' ? <span className="sr-only">{placeName}</span> : <strong>{placeName}</strong>}
           {!phoneTop && (
             <span className="rp-scope-reach">{reach === 'around' && miles < 25 ? `${REACH_NAMES.around} · ${miles} mi` : REACH_NAMES[reach]}</span>
           )}
@@ -1270,6 +1346,7 @@ export default function ReinventedPulse() {
           />
         )}
       </div>
+      {placePill('rp-place-pill')}
 
       {/* At a phone's width the line also holds the menu, the bell and Messages: Map | Atlas draws as two small icons there so
           the place pill keeps the town's name readable (LEAD-7's look, 08:39). */}
@@ -1296,7 +1373,8 @@ export default function ReinventedPulse() {
         </button>
       </div>
 
-      {canFilter && (
+      {/* In The world too: there the lens finds places only (a place picked comes back to Around me). */}
+      {view === 'pulse' && (
         <button
           type="button"
           className="rp-lens"
@@ -1312,13 +1390,13 @@ export default function ReinventedPulse() {
           <Search size={18} aria-hidden />
         </button>
       )}
-      {canFilter && lensOpen && (
+      {view === 'pulse' && lensOpen && (
         // The lens is one field: the words typed ask the map ("Ask the map: …"); the pins that match light up.
         <div className="rp-lens-card">
           {/* One field for both jobs: the typed words ask the map, or search people and places in today's Discover (as the
               app's own search does); at a phone's width, where that search stepped aside, it is offered with no words too. */}
           <AskTheMap
-            box={box}
+            box={canFilter ? box : null}
             time={time}
             data={map.data}
             lit={lit}
@@ -1326,6 +1404,10 @@ export default function ReinventedPulse() {
             onLit={setLit}
             onSearch={(words) => router.push(words ? `/app/discover?q=${encodeURIComponent(words)}` : '/app/discover')}
             searchAlways={phoneTop}
+            near={fallback ? { lat: fallback.latitude, lng: fallback.longitude } : null}
+            onPlace={view === 'pulse' ? pickPlace : undefined}
+            onFollow={account ? follow : undefined}
+            placesOnly={!canFilter}
           />
         </div>
       )}
@@ -1633,6 +1715,7 @@ export default function ReinventedPulse() {
               {reach === 'around' && account && shows('spots') && (
                 <RelicsNear account={account} point={point} offer={chip === 'spots'} />
               )}
+              {placePill('rp-place-pill rp-place-row')}
               {(items.length === 0 || onlyHeadsUps) && (
                 <div className="rp-empty">
                   <p>
@@ -1796,6 +1879,7 @@ export default function ReinventedPulse() {
           onMoving={onMoving}
           restore={restoreView}
           view={mapView}
+          onTouched={onTouched}
           float={view === 'pulse' && reach !== 'explore' && !!map.data?.heights_on && !!map.data?.float_on}
           lit={view === 'pulse' && reach !== 'explore' ? lit : null}
           sounds={listening && view === 'pulse' && reach !== 'explore' ? sounds.data?.sounds ?? null : null}

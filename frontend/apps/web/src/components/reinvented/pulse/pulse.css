@@ -351,6 +351,67 @@
 .rp-top .rp-scope {
   min-width: 0;
 }
+/* A place searched in the lens (2026-11-29): its pill sits beside the scope pill, and the scope pill gives way first. */
+.rp-top .rp-scope-wrap:has(+ .rp-place-pill) {
+  margin-right: 0;
+}
+.rp-place-pill {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 45%;
+  height: 28px;
+  margin: 0;
+  padding: 0 0 0 9px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--rp-brand) 14%, transparent);
+  color: var(--rp-brand);
+  font-size: 12px;
+  font-weight: 700;
+}
+.rp-top .rp-place-pill {
+  margin-right: auto;
+}
+.rp-top[data-phone] .rp-place-pill {
+  max-width: none;
+}
+.rp-place-pill svg {
+  flex: none;
+}
+.rp-place-pill span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rp-place-pill button {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+}
+/* 44 px to the finger, past the 28 px pill. */
+.rp-place-pill button::before {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+/* At the top of the list: the same pill, on the sheet. */
+.rp-place-row {
+  display: flex;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  margin: 4px 12px 8px;
+}
 .rp-top .rp-scope strong {
   min-width: 0;
 }
