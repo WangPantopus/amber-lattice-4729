@@ -38,6 +38,12 @@ import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlin.math.sin
 
+/** A sent card's public link: its id, and the link's id while it's public. */
+data class CardPublicLink(
+    val cardId: String,
+    val publicId: String?,
+)
+
 /**
  * A card on the table (launch key `card_table`): everything the moment needs. The sender's [from] and the recipient's
  * [to] are as they're printed on the envelope. A sealed card's [note] is empty: the server keeps it until Christmas.
@@ -94,6 +100,11 @@ data class CardOnTable(
     val name: String? = null,
     val strip: String? = null,
     val cream: Boolean = false,
+    /**
+     * A card you sent, from Sent: its id and its public link's id (null while private), for the share sheet's "Public
+     * link" (2026-11-29: Christmas cards can be public, private by default). Null for every other card.
+     */
+    val publicLink: CardPublicLink? = null,
 ) {
     /** A photo card whose photo can be drawn now; a covered one shows its veil. */
     val frontPhotoShown: CardPrintPhoto? get() = frontPhoto?.takeIf { front != null && !it.covered }

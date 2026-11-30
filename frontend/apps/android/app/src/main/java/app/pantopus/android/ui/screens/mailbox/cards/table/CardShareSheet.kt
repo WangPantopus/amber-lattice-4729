@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -205,6 +206,10 @@ private fun ShareSheetBody(
                     }
                     if (!card.sealed && format != ShareFormat.Link) {
                         NoteSwitch(card, mine, showNote) { showNote = it }
+                    }
+                    // "Public link": your own card from Sent, with words, a page and no seal (founder, 2026-11-29).
+                    if (mine && card.publicLink != null && !card.sealed && card.note.isNotBlank() && !card.slug.isNullOrBlank()) {
+                        PublicSwitch(card, viewModel) { say = it }
                     }
                     ActionTiles(
                         canDraw = drawn !is SharePictureState.Failed,
@@ -375,6 +380,76 @@ private fun SizeChoice(
                 )
             }
         }
+    }
+}
+
+/**
+ * "Public link", private by default: on, anyone with the link reads the card's words and your first name on its page;
+ * off, its link stops working. Says how it went through [onSay].
+ */
+@Composable
+private fun PublicSwitch(
+    card: CardOnTable,
+    viewModel: CardShareViewModel,
+    onSay: (String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val changes by viewModel.publicChanges.collectAsStateWithLifecycle()
+    val isPublic = remember(changes, card) { viewModel.publicIdFor(card) != null }
+    var busy by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("cardSharePublicRow"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                "Public link",
+                fontSize = 14.5.sp,
+                lineHeight = 1.35.em,
+                fontWeight = FontWeight.SemiBold,
+                color = PantopusColors.tableCream,
+            )
+            Text(
+                if (isPublic) {
+                    "Anyone with the link can read your words and first name. Your address never shows."
+                } else {
+                    "Only the person you sent it to can read your words. The link shows the picture."
+                },
+                fontSize = 12.5.sp,
+                lineHeight = 1.3.em,
+                color = PantopusColors.tableCreamFaint,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        Switch(
+            checked = isPublic,
+            enabled = !busy,
+            onCheckedChange = { on ->
+                busy = true
+                scope.launch {
+                    val done = viewModel.setPublic(card, on)
+                    busy = false
+                    onSay(
+                        when {
+                            !done -> "Couldn't change who can see your card. Try again."
+                            on -> "Anyone with the link can read your card now."
+                            else -> "Your card is private again. Its link stopped working."
+                        },
+                    )
+                }
+            },
+            colors =
+                SwitchDefaults.colors(
+                    checkedTrackColor = PantopusColors.cardWax,
+                    checkedThumbColor = PantopusColors.tableCream,
+                    checkedBorderColor = PantopusColors.cardWax,
+                    uncheckedTrackColor = PantopusColors.tableCream18,
+                    uncheckedThumbColor = PantopusColors.tableCream,
+                    uncheckedBorderColor = PantopusColors.tableCream18,
+                ),
+            modifier = Modifier.semantics { contentDescription = "Public link" }.testTag("cardSharePublic"),
+        )
     }
 }
 
@@ -707,6 +782,8 @@ private suspend fun shareLink(
     card: CardOnTable,
     viewModel: CardShareViewModel,
 ): String {
+    // A public card's link is its own page, which shows its words.
+    if (viewModel.publicIdFor(card) != null) return viewModel.cardPageLink(card)
     val journey = card.travel?.journey?.takeIf { card.travels && !card.sealed } ?: return viewModel.cardPageLink(card)
     return CardTravel.journeyUrl(journey)
 }

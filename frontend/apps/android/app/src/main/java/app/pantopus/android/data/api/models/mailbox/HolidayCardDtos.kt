@@ -779,6 +779,18 @@ data class TakeBackHolidayCardResponse(
     @Json(name = "taken_back") val takenBack: Boolean = false,
 )
 
+/** `PUT /api/mailbox/cards/:id/public`'s body: whether anyone with the link may read the card. */
+@JsonClass(generateAdapter = true)
+data class CardPublicRequest(
+    @Json(name = "public") val isPublic: Boolean,
+)
+
+/** The card's public link id after `PUT /cards/:id/public`; null while private. */
+@JsonClass(generateAdapter = true)
+data class CardPublicResponse(
+    @Json(name = "public_id") val publicId: String? = null,
+)
+
 /**
  * `POST /api/mailbox/cards/preview` (the body of sending one): exactly what the other person will see, from the same
  * checks and lookups as sending it. Nothing is stored or sent. A person's card: the piece as their Mailbox draws it and
@@ -945,6 +957,8 @@ data class SentCardFace(
     /** A photo card's front (cards-next 4.2): its own photo drawn in this frame. */
     val front: app.pantopus.android.data.api.models.mailbox.v2.MailCardFront? = null,
     @Json(name = "front_thumb") val frontThumb: MailCardFrontThumb? = null,
+    /** Its public link's id while its sender made it public (`PUT /cards/:id/public`); null while private. */
+    @Json(name = "public_id") val publicId: String? = null,
     /**
      * A thank-you card (cards-next Wave 5): `kind: thank_you`, what to call it, what's printed under its picture (the
      * Sent page only) and its envelope (`cream`). A Christmas card has none of these.

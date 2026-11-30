@@ -1158,6 +1158,8 @@ export interface SentPiece {
     /** Its public page, and the colour of the cloth it lies on (launch key card_table). */
     slug?: string | null;
     table?: string | null;
+    /** Its public link's id while the sender made it public (PUT /cards/:id/public); null or absent: private. */
+    public_id?: string | null;
     /** The table it opens on (absent from servers before it: decide by number). */
     mood?: HolidayCardMood | null;
     /** The whole verse on a Christmas with Jesus Christ picture ("Read the verse"); not while it's sealed. */
@@ -1293,6 +1295,14 @@ export async function sendCardReply(cardId: string, body: CardReplyBody): Promis
 /** POST /api/mailbox/cards/:id/reply/take-back: the caller's reply, before the 7 a.m. pickup. */
 export async function takeBackCardReply(cardId: string): Promise<{ taken_back: true; card_id: string }> {
   return post<{ taken_back: true; card_id: string }>(`/api/mailbox/cards/${encodeURIComponent(cardId)}/reply/take-back`);
+}
+
+/**
+ * PUT /api/mailbox/cards/:id/public: the sender lets anyone with the link read their card (its words and first name)
+ * or makes it private again. Private by default; `public_id` is the link's id, null while private.
+ */
+export async function setHolidayCardPublic(cardId: string, isPublic: boolean): Promise<{ public_id: string | null }> {
+  return put<{ public_id: string | null }>(`/api/mailbox/cards/${encodeURIComponent(cardId)}/public`, { public: isPublic });
 }
 
 /** POST /api/mailbox/cards/:id/take-back: before the 7 a.m. pickup (by email: before they open it). */

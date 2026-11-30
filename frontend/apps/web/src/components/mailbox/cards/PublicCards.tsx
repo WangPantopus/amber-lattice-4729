@@ -4,7 +4,8 @@
 // The public card pages (on with Christmas cards), where someone who came from a
 // shared picture or an ad sees a card and can send one: the table in the picture's
 // own colour, the card lying on it, and the way to send it. Never a person's name
-// or note. Signing up from here credits whoever shared the link. On a phone the
+// or note, except on a card its sender made public (`shared`, 2026-11-29): its words
+// and their first name. Signing up from here credits whoever shared the link. On a phone the
 // first way is the app, and getting it here carries the card through the install.
 // ============================================================
 
@@ -105,7 +106,11 @@ function SendThisCard({ designId, inviteCode, asLink = false }: { designId: stri
     : <Link href={href} className={styles.primary} data-testid="publicCardSend">Send this card to someone</Link>;
 }
 
-export function PublicCardPage({ design, year, inviteCode, store = null }: { design: PublicDesign; year: number; inviteCode: string | null; store?: PublicCardsStore | null }) {
+export function PublicCardPage({ design, year, inviteCode, store = null, shared = null }: {
+  design: PublicDesign; year: number; inviteCode: string | null; store?: PublicCardsStore | null;
+  /** A card its sender made public: its words and their first name, shown beside the picture. */
+  shared?: { note: string; from: string | null } | null;
+}) {
   // A thank-you card (Wave 5): the cream linen envelope, "THANK YOU" under its picture (one page serves every year it
   // is open, so no year), and its own words.
   const thanks = design.kind === 'thank_you';
@@ -136,6 +141,12 @@ export function PublicCardPage({ design, year, inviteCode, store = null }: { des
               screen; under the first button when the words are under the card, so that button stays on the first
               screen beside a card as wide as the phone (SPEC E3). */}
           {design.verse ? <blockquote className={`${styles.verseText} ${styles.verseBeside}`} data-testid="publicCardVerse">{design.verse}</blockquote> : null}
+          {shared && (shared.note.trim() || shared.from) ? (
+            <div className={styles.shared} data-testid="publicCardShared">
+              {shared.note.trim() ? <p className={`${styles.sharedNote} ${cardHand.className}`}>{shared.note.trim()}</p> : null}
+              {shared.from ? <p className={`${styles.sharedFrom} ${cardHand.className}`}>— {shared.from}</p> : null}
+            </div>
+          ) : null}
           <p className={styles.line}>{thanks ? 'A thank-you card you can send on Pantopus' : 'A Christmas card you can send on Pantopus'}</p>
         </div>
         <div className={styles.actions}>

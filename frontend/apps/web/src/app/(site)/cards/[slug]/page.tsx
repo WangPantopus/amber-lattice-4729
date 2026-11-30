@@ -12,7 +12,7 @@ import { notFound } from 'next/navigation';
 import { SITE_URL } from '@/lib/site/jsonLd';
 import { tableEdge } from '@/components/mailbox/cards/cardArt';
 import { PublicCardPage, PublicCardsTrouble } from '@/components/mailbox/cards/PublicCards';
-import { cardsStoreLink, fetchPublicCardDesigns, getStoreDownloadCta, openThankYou, publicShelvesOn, shareRefFrom, storePlatform } from '@/lib/publicShare';
+import { cardsStoreLink, fetchPublicCardDesigns, fetchPublicSharedCard, getStoreDownloadCta, openThankYou, publicShelvesOn, shareRefFrom, storePlatform } from '@/lib/publicShare';
 import type { PublicCardsStore } from '@/components/mailbox/cards/PublicCards';
 import { cardDescription, cardLd, cardTrailLd, cardsJsonLd, collectionOf, hasTwin } from '../_lib/structuredData';
 
@@ -23,8 +23,21 @@ export const dynamic = 'force-dynamic';
 
 type CardPageProps = {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ ref?: string | string[] }>;
+  searchParams: Promise<{ ref?: string | string[]; card?: string | string[] }>;
 };
+
+/**
+ * A card its sender made public (founder, 2026-11-29: Christmas cards can be public, private by default): its link is
+ * this page with `?card=<its public id>`, and the page shows its words and the sender's first name beside the picture.
+ * Null for any other visit, a link its sender turned off, or one for a different picture.
+ */
+async function sharedCardFor(slug: string, searchParams: CardPageProps['searchParams']) {
+  const raw = (await searchParams).card;
+  const id = Array.isArray(raw) ? raw[0] : raw;
+  if (!id) return null;
+  const card = await fetchPublicSharedCard(id);
+  return card && card.slug === slug ? card : null;
+}
 
 async function designFor(slug: string) {
   const { data, status } = await fetchPublicCardDesigns();
@@ -39,14 +52,16 @@ async function designFor(slug: string) {
   return { design, collection, twin, shelves, year: data?.year ?? new Date().getFullYear(), status };
 }
 
-export async function generateMetadata({ params }: CardPageProps): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: CardPageProps): Promise<Metadata> {
   const { slug } = await params;
   const { design, collection, twin } = await designFor(slug);
   if (!design) return { metadataBase: new URL(SITE_URL), title: 'Christmas cards on Pantopus', robots: { index: false, follow: true } };
+  const shared = await sharedCardFor(slug, searchParams);
   // A caption ends with a full stop, or a question mark; the First Christmas ones end with their verse's reference.
   const sentence = /[.!?]$/.test(design.caption) ? design.caption : `${design.caption}.`;
   const kind = design.kind === 'thank_you' ? 'thank-you card' : 'Christmas card';
-  const title = `${sentence} A ${kind} on Pantopus${twin ? ` (card ${design.number})` : ''}`;
+  // A public card's link names its sender (first name only) and is never indexed: it is one person's card.
+  const title = shared?.from ? `A ${kind} from ${shared.from}` : `${sentence} A ${kind} on Pantopus${twin ? ` (card ${design.number})` : ''}`;
   const description = cardDescription(design, collection, twin);
   const url = `/cards/${design.slug}`;
   const image = { url: `/holiday-cards/share/${design.id}-link.jpg`, width: 1200, height: 630, alt: `A ${kind}: ${design.caption}` };
@@ -55,7 +70,7 @@ export async function generateMetadata({ params }: CardPageProps): Promise<Metad
     title,
     description,
     alternates: { canonical: url },
-    robots: { index: true, follow: true },
+    robots: shared ? { index: false, follow: true } : { index: true, follow: true },
     openGraph: { type: 'website', url, siteName: 'Pantopus', title, description, images: [image] },
     twitter: { card: 'summary_large_image', title, description, images: [image.url] },
   };
@@ -76,10 +91,11 @@ export default async function OneCardPage({ params, searchParams }: CardPageProp
     return <PublicCardsTrouble />;
   }
   const inviteCode = shareRefFrom((await searchParams).ref);
+  const shared = await sharedCardFor(slug, searchParams);
   const store = await phoneStore(`/app/mailbox/cards?design=${encodeURIComponent(design.id)}`, inviteCode);
   return (
     <>
-      <PublicCardPage design={design} year={year} inviteCode={inviteCode} store={store} />
+      <PublicCardPage design={design} year={year} inviteCode={inviteCode} store={store} shared={shared} />
       {/* For search engines, what this card is (data only; nothing drawn). */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(cardLd({ design, collection, shelves, twin })) }} />
       <script
