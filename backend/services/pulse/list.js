@@ -14,6 +14,8 @@
 //
 // Phase 6 (CONTRACT 11): with the map's box the list is what the map shows there (the map's own reads), nearest the box's
 // middle first; with `no_place` the reader's own and connections' posts and Moments without a place follow as one more band.
+// Around me's first page also says how many there are (`no_place_count`, and `no_place_count_more` past the cap; 2026-11-29),
+// counted by the same read that lists them, so the apps can offer them in one row at the list's end.
 
 const feedService = require('../feedService');
 const store = require('../moments/momentStore');
@@ -352,6 +354,8 @@ async function listFor(userId, {
   placeRead?.catch(() => {});
   const filtered = filters ? await filteredShape(userId, filters, { placeRead }) : null;
   const shape = filtered ? filtered.shape : CHIPS[chip];
+  // Without a place (2026-11-29): Around me's first page counts them beside its own reads, never after them.
+  const noPlaceCountRead = firstPage && reach === 'around' ? noPlaceCount(userId, { shape, filtered, chip }) : null;
   // Which Pulse read scopes the reader has is read once for every post read below.
   const scopeAccessRead = postScopeAccess(userId);
   scopeAccessRead.catch(() => {});
@@ -428,7 +432,7 @@ async function listFor(userId, {
   if (!place) {
     return {
       reach, miles, place: null, needs_place: true, chips: firstPage ? ['all'] : null, bands: [], items: [],
-      next_cursor: null, end: null, ...filtersOf.echo(filters),
+      next_cursor: null, end: null, ...filtersOf.echo(filters), ...(await noPlaceCountRead),
     };
   }
   const townRead = momentPlace.townAt(place.latitude, place.longitude).catch(() => momentPlace.FALLBACK_LABEL);
@@ -563,7 +567,7 @@ async function listFor(userId, {
   }
   return answer({
     userId, reach, miles, chip, chipsRead, readyRead, place: { label: town }, bands: shownBands, items, next, studioInBox, recentPasses,
-    filters,
+    filters, extra: await noPlaceCountRead,
   });
 }
 
@@ -604,6 +608,10 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
   const bands = noPlace ? [NO_PLACE_BAND] : [];
   const filteredRead = filters ? filteredShape(userId, filters, { placeRead: Promise.resolve(middle) }) : null;
   filteredRead?.catch(() => {});
+  // Without a place (2026-11-29): the first page counts them beside the box's own reads.
+  const noPlaceCountRead = from ? null : Promise.resolve(filteredRead)
+    .then((filtered) => noPlaceCount(userId, { shape: filtered ? filtered.shape : CHIPS[chip], filtered, chip }));
+  noPlaceCountRead?.catch(() => {});
   if (from?.stage === 'np') {
     const filtered = await filteredRead;
     const np = await noPlacePage(userId, { shape: filtered ? filtered.shape : CHIPS[chip], filtered, chip, mark: from.mark, room: limit });
@@ -667,7 +675,10 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
   return answer({
     userId, reach: 'around', miles, chip, chipsRead, readyRead, place: null, bands, items, next, studioInBox, recentPasses,
     filters, endLine: BOX_END,
-    extra: { count: firstPage ? all.length : null, ...(firstPage && posts.length >= MAP_CAP ? { count_more: true } : {}) },
+    extra: {
+      count: firstPage ? all.length : null, ...(firstPage && posts.length >= MAP_CAP ? { count_more: true } : {}),
+      ...(await noPlaceCountRead),
+    },
   });
 }
 
@@ -684,15 +695,34 @@ async function noPlacePage(userId, { shape, filtered, chip, mark, room }) {
       ? peopleRead.then((people) => withKept(store.shownOfPeople(userId, people), store.shownKept(userId, { people })))
       : [],
   ]);
+  const unplacedMoments = keptByFilters(moments.filter((entry) => entry.point?.latitude == null || entry.point?.longitude == null), filtered);
   const all = [
     ...unplaced.posts.filter((post) => postPasses(post, { shape, filtered, chip })).map((post) => ({
       type: 'post', key: { at: micros(post.created_at), id: post.id }, post,
     })),
-    ...keptByFilters(moments.filter((entry) => entry.point?.latitude == null || entry.point?.longitude == null), filtered).slice(0, MAX_NO_PLACE).map((entry) => momentItem(entry)),
+    ...unplacedMoments.slice(0, MAX_NO_PLACE).map((entry) => momentItem(entry)),
   ].sort(newerFirst);
   const left = all.filter((item) => below(item.key, mark));
   const items = left.slice(0, room);
-  return { items, more: left.length > room, mark: items.length ? items[items.length - 1].key : mark };
+  return {
+    items, more: left.length > room, mark: items.length ? items[items.length - 1].key : mark,
+    // Everything this part lists (from its top), and whether its reads stopped at their cap.
+    total: all.length, capped: Boolean(unplaced.hasMore) || unplacedMoments.length > MAX_NO_PLACE,
+  };
+}
+
+/**
+ * How many posts and Moments without a place Around me's part for them would list (noPlacePage from its top: the same
+ * people, reads, chip and filters), for the first page's row (2026-11-29): `no_place_count`, and `no_place_count_more`
+ * when a read stopped at its cap. A failed read says nothing (no row), never fails the page.
+ */
+async function noPlaceCount(userId, { shape, filtered, chip }) {
+  try {
+    const np = await noPlacePage(userId, { shape, filtered, chip, mark: null, room: 0 });
+    return { no_place_count: np.total, ...(np.capped ? { no_place_count_more: true } : {}) };
+  } catch {
+    return {};
+  }
 }
 
 /**
