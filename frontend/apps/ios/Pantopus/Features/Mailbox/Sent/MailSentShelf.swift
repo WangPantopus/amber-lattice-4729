@@ -175,7 +175,14 @@ private struct MailSentRow: View {
                         MailPieceView(model: .sent(piece))
                             .mailOpenOutline(id: piece.id)
                         HStack(spacing: 10) {
-                            if !piece.isLetter {
+                            if let thumb = CardFrontThumb.shown(piece.card.frontThumb) {
+                                // A photo card: its own photo in its frame (the round on).
+                                CardFrontThumbFace(thumb: thumb, year: piece.card.year)
+                                    .frame(width: 30)
+                                    .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
+                                    .shadow(color: MailPaper.cardShadow.opacity(0.25), radius: 3, x: 0, y: 2)
+                                    .rotationEffect(.degrees(-3))
+                            } else if !piece.isLetter {
                                 HolidayCardPictureView(
                                     design: piece.card.design, paper: piece.card.paper, height: piece.card.height, thumb: true
                                 )

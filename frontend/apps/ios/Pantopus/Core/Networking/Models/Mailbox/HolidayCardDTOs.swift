@@ -402,6 +402,48 @@ public struct CardFront: Codable, Sendable, Hashable {
     }
 }
 
+/// A photo card's front as a list, the mantel and a Sent row draw it (`front_thumb`, only while the card round is on;
+/// the founder's review of November 29): its frame and caption, and when shown its photo's size and `url`, the small
+/// copy's address on this API (`…/card-media/<file>?size=small`). Covered: a stranger's photo the reader hasn't
+/// uncovered on the table, which carries no photo. Absent for every other card, while sealed, and with the round off.
+public struct CardFrontThumb: Decodable, Sendable, Hashable {
+    public let frame: String
+    public let caption: String?
+    public let covered: Bool
+    public let fileId: String?
+    public let width: Int?
+    public let height: Int?
+    public let url: String?
+
+    /// The photo can be drawn: not covered, and its small copy's address given.
+    public var shown: Bool {
+        !covered && url != nil
+    }
+
+    /// The photo's shape (width over height), 4:3 when the server didn't say.
+    public var aspect: CGFloat {
+        guard let width, let height, width > 0, height > 0 else { return 4 / 3 }
+        return CGFloat(width) / CGFloat(height)
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        frame = (try? c.decodeIfPresent(String.self, forKey: .frame)) ?? "heirloom"
+        caption = try? c.decodeIfPresent(String.self, forKey: .caption)
+        url = try? c.decodeIfPresent(String.self, forKey: .url)
+        // Only a front that says it is shown and carries its address is drawn.
+        covered = (try? c.decodeIfPresent(Bool.self, forKey: .covered)) ?? true
+        fileId = try? c.decodeIfPresent(String.self, forKey: .fileId)
+        width = try? c.decodeIfPresent(Int.self, forKey: .width)
+        height = try? c.decodeIfPresent(Int.self, forKey: .height)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case frame, caption, covered, width, height, url
+        case fileId = "file_id"
+    }
+}
+
 public extension HolidayCardDesign {
     /// The photo card as a design the flow can hold (it is never in `designs`): the server's stock fields, so lists,
     /// envelopes and older builds draw its stock picture at this id.
@@ -1144,10 +1186,21 @@ public struct MailCard: Decodable, Sendable, Hashable {
     public let sendThankYou: CardSendThankYou?
     /// A museum painting's credit line (`HolidayCardDesign.credit`), for the card's info; nil for every other card.
     public let credit: String?
+    /// A photo card's front as its row and the mantel draw it (`front_thumb`, the card round's switch on); nil for every
+    /// other card, while sealed, and with the switch off.
+    public let frontThumb: CardFrontThumb?
+
+    /// What the card's front says, in words: a photo card's own caption (none if it has none), else the design's.
+    public var ownCaption: String? {
+        guard let frontThumb else { return caption }
+        let own = frontThumb.caption?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return own.isEmpty ? nil : own
+    }
 
     private enum CodingKeys: String, CodingKey {
         case design, number, caption, paper, height, holiday, year, arrival, sealed, slug, table, verse, signature
         case photo, voice, travel, mood, front, credit
+        case frontThumb = "front_thumb"
         case sendThankYou = "send_thank_you"
         case sealedUntil = "sealed_until"
         case joinedFor = "joined_for"
@@ -1178,10 +1231,12 @@ public struct MailCard: Decodable, Sendable, Hashable {
         thankYou = reply.thankYou
         sendThankYou = nil
         credit = nil
+        frontThumb = nil
     }
 
     /// A card not sent yet, as its envelope is drawn while it's being sealed (a thank-you card's on the cream one).
-    init(design: HolidayCardDesign, year: Int, sealed: Bool, thankYou: CardThankYou? = nil) {
+    /// `frontThumb`: a photo card's own front in its sender's Sent row (the round on).
+    init(design: HolidayCardDesign, year: Int, sealed: Bool, thankYou: CardThankYou? = nil, frontThumb: CardFrontThumb? = nil) {
         self.design = design.id
         number = design.number
         caption = design.caption
@@ -1205,6 +1260,7 @@ public struct MailCard: Decodable, Sendable, Hashable {
         self.thankYou = thankYou
         sendThankYou = nil
         credit = design.credit
+        self.frontThumb = frontThumb
     }
 
     private init(copying card: MailCard, sealed: Bool) {
@@ -1231,6 +1287,7 @@ public struct MailCard: Decodable, Sendable, Hashable {
         thankYou = card.thankYou
         sendThankYou = card.sendThankYou
         credit = card.credit
+        frontThumb = card.frontThumb
     }
 
     /// The same card on the morning its seal lifts.
@@ -1263,6 +1320,7 @@ public struct MailCard: Decodable, Sendable, Hashable {
         thankYou = CardThankYou.read(decoder)
         sendThankYou = try? c.decodeIfPresent(CardSendThankYou.self, forKey: .sendThankYou)
         credit = try? c.decodeIfPresent(String.self, forKey: .credit)
+        frontThumb = sealed ? nil : try? c.decodeIfPresent(CardFrontThumb.self, forKey: .frontThumb)
     }
 }
 

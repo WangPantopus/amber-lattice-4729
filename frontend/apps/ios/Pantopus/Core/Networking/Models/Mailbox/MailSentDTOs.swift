@@ -150,6 +150,8 @@ public struct MailSentPiece: Decodable, Sendable, Hashable, Identifiable {
         public let front: CardFront?
         /// A thank-you card's own words and envelope (Wave 5); nil for a Christmas card.
         public let thankYou: CardThankYou?
+        /// A photo card's own front for its row (`front_thumb`, the card round's switch on), never covered; nil otherwise.
+        public let frontThumb: CardFrontThumb?
 
         public init(from decoder: any Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -167,10 +169,12 @@ public struct MailSentPiece: Decodable, Sendable, Hashable, Identifiable {
             mood = try? c.decodeIfPresent(String.self, forKey: .mood)
             front = try? c.decodeIfPresent(CardFront.self, forKey: .front)
             thankYou = CardThankYou.read(decoder)
+            frontThumb = try? c.decodeIfPresent(CardFrontThumb.self, forKey: .frontThumb)
         }
 
         private enum CodingKeys: String, CodingKey {
             case design, number, caption, paper, height, year, slug, table, signature, photo, voice, mood, front
+            case frontThumb = "front_thumb"
         }
     }
 

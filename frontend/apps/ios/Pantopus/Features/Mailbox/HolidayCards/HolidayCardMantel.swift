@@ -22,6 +22,8 @@ struct HolidayCardMantel: View {
         let year: Int
         let mailedOn: String?
         let fromFirstName: String
+        /// A photo card's own front (the round on), drawn in place of the stock picture when shown.
+        var thumb: CardFrontThumb?
     }
 
     let cards: [Card]
@@ -121,7 +123,7 @@ struct HolidayCardMantel: View {
     private func standing(_ card: Card) -> some View {
         let wall = scheme == .dark ? MailPaper.mantelWallShadowDark : MailPaper.mantelWallShadowLight
         return Button { onOpen(card.id) } label: {
-            CardTableFrontPage(design: card.design, caption: card.caption, paper: card.paper, year: card.year, mailedOn: card.mailedOn)
+            face(card)
                 .frame(width: Self.cardWidth, height: Self.cardHeight)
                 // Tipped back 11° about its lower edge (a perspective of 520), and turned by its own number.
                 .rotation3DEffect(
@@ -147,9 +149,22 @@ struct HolidayCardMantel: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Card from \(card.fromFirstName): \(card.caption)")
+        // A photo card's own caption, or "A Christmas card" when it has none (never the stock "Merry Christmas").
+        .accessibilityLabel(
+            "Card from \(card.fromFirstName): \(card.thumb != nil && card.caption.isEmpty ? "A Christmas card" : card.caption)"
+        )
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("mailMantelCard")
+    }
+
+    /// The card's front: a photo card's own photo in its frame when the read gives it shown, else its picture.
+    @ViewBuilder
+    private func face(_ card: Card) -> some View {
+        if let thumb = CardFrontThumb.shown(card.thumb) {
+            CardFrontThumbFace(thumb: thumb, year: card.year, mailedOn: card.mailedOn)
+        } else {
+            CardTableFrontPage(design: card.design, caption: card.caption, paper: card.paper, year: card.year, mailedOn: card.mailedOn)
+        }
     }
 
     /// Between −2.4° and +2.4°, from the card's number with the seeded numbers the note's words use: the second draw
@@ -192,11 +207,12 @@ extension HolidayCardMantel {
                 id: item.id,
                 design: card.design,
                 number: card.number,
-                caption: card.caption ?? "",
+                caption: card.ownCaption ?? "",
                 paper: card.paper,
                 year: card.year,
                 mailedOn: mailedOn,
-                fromFirstName: HolidayCardWords.firstName(item.senderDisplay)
+                fromFirstName: HolidayCardWords.firstName(item.senderDisplay),
+                thumb: card.frontThumb
             )
         }
     }

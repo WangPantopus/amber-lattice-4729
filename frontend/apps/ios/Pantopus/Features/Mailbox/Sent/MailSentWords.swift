@@ -257,7 +257,8 @@ extension MailPieceModel {
                 design: design,
                 year: piece.card.year,
                 sealed: piece.sealed,
-                thankYou: piece.card.thankYou
+                thankYou: piece.card.thankYou,
+                frontThumb: piece.card.frontThumb
             ),
             isPostmarked: posted != nil,
             cardIsWithThem: !piece.isLetter && !piece.sealed && (piece.status == .delivered || piece.status == .claimed)

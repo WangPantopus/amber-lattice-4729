@@ -345,6 +345,11 @@ extension CardTableModel {
         photoFrontUncovered = true
         Task { @MainActor [weak self] in
             self?.photoFrontImage = await CardPhotoFrontImage.load(front.source)
+            // Read for them, the photo is theirs to see in the list and on the mantel too (`front_thumb`, the round on):
+            // the Mailbox reads its rows again when it's back.
+            if HolidayCardDoors.shared.improved, case let .piece(mailId, _) = front.source {
+                NotificationCenter.default.post(name: .mailboxMailChanged, object: mailId)
+            }
         }
     }
 }
