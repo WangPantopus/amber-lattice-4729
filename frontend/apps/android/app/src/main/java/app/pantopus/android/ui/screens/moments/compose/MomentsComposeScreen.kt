@@ -805,13 +805,8 @@ private fun ReviewStep(
     // Under the marks editor, TalkBack reads only the editor.
     Box(modifier = Modifier.fillMaxSize().then(if (state.marking != null) Modifier.clearAndSetSemantics {} else Modifier)) {
         when (val media = state.media) {
-            is MomentMediaFile.Photo ->
-                AsyncImage(
-                    model = media.file,
-                    contentDescription = "Your photo",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
+            // Whole, as readers will see it: never cut to fill the screen (founder, 2026-11-29).
+            is MomentMediaFile.Photo -> MomentWholePhotoPreview(media.file)
             is MomentMediaFile.Video -> VideoStill(media, state.marks, state.placement)
             null ->
                 Box(

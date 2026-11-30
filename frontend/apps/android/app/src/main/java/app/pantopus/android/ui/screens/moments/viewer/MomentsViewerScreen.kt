@@ -1210,7 +1210,8 @@ private fun PeekPage(
                                 if (video) MomentImages.posterKey(moment.id) else MomentImages.mediaKey(moment.id),
                             ),
                         contentDescription = null,
-                        contentScale = ContentScale.Crop,
+                        // A photo whole, as it shows once the drag ends; a video's first picture as its video plays.
+                        contentScale = if (video) ContentScale.Crop else ContentScale.Fit,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

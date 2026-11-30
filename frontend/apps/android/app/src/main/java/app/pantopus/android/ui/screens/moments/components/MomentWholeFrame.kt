@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.drawable.toBitmap
 import app.pantopus.android.data.api.models.moments.MomentDto
 import app.pantopus.android.ui.screens.moments.compose.marks.MomentPlacementPainter
@@ -43,7 +44,10 @@ internal val LocalMomentLetterboxPx = staticCompositionLocalOf { 0f }
  * drawn whole, `whole: true`) shows exactly as its author approved it, on every screen shape: its picture as large as
  * fits, never cut, on its backdrop (its author's two colours, or ones read from the picture as Resize reads them),
  * carried on above and below it. [content] (the picture and what lies on it: stamps, dots, items) lies over the
- * picture's own frame there, as it lies over a picture that fills the screen. Anything else: [content] as today.
+ * picture's own frame there, as it lies over a picture that fills the screen. Since 2026-11-29 every photo and video
+ * Moment whose size is known is drawn so, whatever the reader's switch and with or without `whole` (founder: never cut
+ * a picture to fill the screen; a wide one lost most of itself, faces included); a placed video lies on its canvas for
+ * a reader whose switch is on (MomentPlacedStage). Anything else: [content] as today.
  */
 @Composable
 fun MomentWholeFrame(
@@ -51,11 +55,12 @@ fun MomentWholeFrame(
     on: Boolean,
     content: @Composable () -> Unit,
 ) {
-    // A placed video lies on the 9:16 canvas (CONTRACT 10c): the frame is the canvas, the video on it (MomentPlacedStage).
-    val laid = moment.laidOutSize()
+    // A placed video lies on the 9:16 canvas (CONTRACT 10c) for a reader whose switch is on: the frame is the canvas, the
+    // video on it (MomentPlacedStage). Any other reader sees the video at its own size.
+    val laid = if (on) moment.laidOutSize() else moment.width?.let { w -> moment.height?.let { h -> IntSize(w, h) } }
     val width = laid?.width ?: 0
     val height = laid?.height ?: 0
-    val whole = on && moment.whole && moment.kind in WHOLE_KINDS && width > 0 && height > 0
+    val whole = width > 0 && height > 0 && moment.kind in WHOLE_KINDS
     if (!whole) {
         // Depth windows (PHASE-4 piece 8): the picture and its layers in a depth window; flat (as today) where depth is off.
         MomentDepthWindow(moment, on) { content() }
