@@ -339,6 +339,39 @@ const PHOTO_CARD = Object.freeze({
   slug: null, table: '#1c2233', mood: 'nostalgia',
 });
 const PHOTO_CARD_FRAMES = ['heirloom', 'midnight', 'arch'];
+// The decorated styles (founder, 2026-11-30), only ever on the photo card: each prints its own greeting or verse and
+// the year, and the sender's line becomes the family line; the apps draw them (styles.json, served art). A style
+// travels in `front.style` beside `front.frame`, which is always one of the three: the style's own fallback `frame`,
+// which apps that don't know the style draw instead. `mood` is the table it opens on (written on the Mail row at send
+// when it isn't nostalgia; cardView). An id is never reused or renamed: stored cards keep it. GET /cards lists them in
+// the studio's order (`styles`); Joy, Noel and Peace are the one Gilded Word's three words.
+const PHOTO_CARD_STYLES = [
+  ['moonlit', 'midnight', 'nostalgia'],
+  ['linen', 'midnight', 'nostalgia'],
+  ['joy', 'heirloom', 'nostalgia'],
+  ['noel', 'heirloom', 'nostalgia'],
+  ['peace', 'heirloom', 'nostalgia'],
+  ['wreath', 'heirloom', 'nostalgia'],
+  ['garland', 'arch', 'nostalgia'],
+  ['holly', 'heirloom', 'nostalgia'],
+  ['snowfall', 'midnight', 'nostalgia'],
+  ['lights', 'heirloom', 'nostalgia'],
+  ['plaid', 'heirloom', 'nostalgia'],
+  ['john316', 'heirloom', 'reverence'],
+  ['adore', 'midnight', 'reverence'],
+  ['luke211', 'heirloom', 'reverence'],
+  ['isaiah96', 'midnight', 'reverence'],
+  ['glory', 'heirloom', 'reverence'],
+  ['emmanuel', 'heirloom', 'reverence'],
+  ['joyworld', 'heirloom', 'reverence'],
+  ['silent', 'midnight', 'reverence'],
+].map(([id, frame, mood]) => Object.freeze({ id, frame, mood }));
+const PHOTO_CARD_STYLE_BY_ID = new Map(PHOTO_CARD_STYLES.map((style) => [style.id, style]));
+const TABLE_MOODS = ['reverence', 'santa', 'nostalgia'];
+if (PHOTO_CARD_STYLE_BY_ID.size !== PHOTO_CARD_STYLES.length || PHOTO_CARD_STYLES.some((style) => PHOTO_CARD_FRAMES.includes(style.id)
+  || !PHOTO_CARD_FRAMES.includes(style.frame) || !TABLE_MOODS.includes(style.mood) || !/^[a-z0-9-]{1,40}$/.test(style.id))) {
+  throw new Error('PHOTO_CARD_STYLES: each id once, none a frame, each with one of the frames and one of the moods');
+}
 const PHOTO_CARD_CAPTION_LIMIT = 42;
 // The shapes a photo card's photo is cropped to on the device (width to height); the server checks the stored
 // photo is one of them, within PHOTO_CARD_SHAPE_SLACK.
@@ -347,7 +380,9 @@ const PHOTO_CARD_SHAPE_SLACK = 0.02;
 const isPhotoCardDesign = (id) => String(id || '') === PHOTO_CARD.id;
 /** What GET /cards tells the apps of the photo card (`photo_card`). */
 const photoCardControls = () => ({ design: PHOTO_CARD.id, frames: PHOTO_CARD_FRAMES, default_frame: PHOTO_CARD_FRAMES[0],
-  caption_limit: PHOTO_CARD_CAPTION_LIMIT, shapes: PHOTO_CARD_SHAPES });
+  caption_limit: PHOTO_CARD_CAPTION_LIMIT, shapes: PHOTO_CARD_SHAPES,
+  // The decorated styles' ids, in the studio's order, after the three frames. Apps from before them never read it.
+  styles: PHOTO_CARD_STYLES.map((style) => style.id) });
 /** Whether a photo this wide and high is one of the photo card's shapes. */
 function photoCardShape(width, height) {
   const ratio = Number(width) / Number(height);
@@ -355,17 +390,27 @@ function photoCardShape(width, height) {
   return PHOTO_CARD_SHAPES.find((shape) => Math.abs(ratio / (shape.w / shape.h) - 1) <= PHOTO_CARD_SHAPE_SLACK) || null;
 }
 /**
- * A photo card's front as a send gives it ({ frame, caption }): the frame one of the three, the caption optional, on
- * one line, spaces folded and trimmed, at most PHOTO_CARD_CAPTION_LIMIT letters. { front: { frame, caption } }
- * (caption '' for none) or { refusal: 'CARD_FRONT_FRAME_UNKNOWN' | 'CARD_FRONT_CAPTION_TOO_LONG' }.
+ * A photo card's front as a send gives it ({ frame, style, caption }): with a `style`, one of PHOTO_CARD_STYLES and the
+ * frame the style's own, whatever frame was sent (none is needed); without one, the frame one of the three. The caption
+ * optional, on one line, spaces folded and trimmed, at most PHOTO_CARD_CAPTION_LIMIT letters. { front: { frame, caption } }
+ * or { front: { frame, style, caption } } (caption '' for none), or { refusal: 'CARD_FRONT_STYLE_UNKNOWN' |
+ * 'CARD_FRONT_FRAME_UNKNOWN' | 'CARD_FRONT_CAPTION_TOO_LONG' }.
  */
 function cleanFront(raw) {
-  const frame = typeof raw?.frame === 'string' ? raw.frame : '';
+  const asked = typeof raw?.style === 'string' && raw.style ? raw.style : null;
+  const style = asked ? PHOTO_CARD_STYLE_BY_ID.get(asked) : null;
+  if (asked && !style) return { refusal: 'CARD_FRONT_STYLE_UNKNOWN' };
+  const frame = style ? style.frame : (typeof raw?.frame === 'string' ? raw.frame : '');
   if (!PHOTO_CARD_FRAMES.includes(frame)) return { refusal: 'CARD_FRONT_FRAME_UNKNOWN' };
   // eslint-disable-next-line no-control-regex
   const caption = typeof raw.caption === 'string' ? raw.caption.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim() : '';
   if ([...caption].length > PHOTO_CARD_CAPTION_LIMIT) return { refusal: 'CARD_FRONT_CAPTION_TOO_LONG' };
-  return { front: { frame, caption } };
+  return { front: { frame, ...(style ? { style: style.id } : {}), caption } };
+}
+/** The table a photo card's front opens on when it isn't the photo card's own (nostalgia): a style's; else null. */
+function photoCardMood(front) {
+  const mood = PHOTO_CARD_STYLE_BY_ID.get(String(front?.style || ''))?.mood;
+  return mood && mood !== PHOTO_CARD.mood ? mood : null;
 }
 
 // "Pick a card" prints a verse card's whole verse under the card, and the Android app makes every card of a collection
@@ -774,11 +819,16 @@ async function sendThankYou(mail, readerId, now = new Date()) {
   }
 }
 
-/** A photo card's front as its private stored copy keeps it ({ frame, caption }), beside the note; else null. */
+/**
+ * A photo card's front as its private stored copy keeps it ({ frame, caption }, and `style` when it has one while the
+ * card round is on: off, every read is as before the styles, the style's fallback frame alone), beside the note; else
+ * null.
+ */
 function frontOf(payload) {
   const front = payload?.body?.payload?.front;
-  return front && PHOTO_CARD_FRAMES.includes(front.frame)
-    ? { frame: front.frame, caption: typeof front.caption === 'string' ? front.caption : '' } : null;
+  if (!front || !PHOTO_CARD_FRAMES.includes(front.frame)) return null;
+  const style = cardImprovementsOn() && PHOTO_CARD_STYLE_BY_ID.has(String(front.style || '')) ? front.style : null;
+  return { frame: front.frame, ...(style ? { style } : {}), caption: typeof front.caption === 'string' ? front.caption : '' };
 }
 
 /** A sealed card as the letter readers return it: the short note instead of its own, and no stored copy. */
@@ -888,8 +938,11 @@ function cardView(mail, now = new Date()) {
     // The card's public page (/cards/<slug>) and the colour of the cloth it lies on (launch key card_table).
     slug: design?.slug || null,
     table: design?.table || null,
-    // The table it opens on: reverence, santa or nostalgia (apps without it decide by number).
-    mood: design?.mood || null,
+    // The table it opens on: reverence, santa or nostalgia (apps without it decide by number). A photo card in a style
+    // that opens on another table keeps that table's name on its row (photoCardMood), sealed or not, read while the card
+    // round is on.
+    mood: (cardImprovementsOn() && isPhotoCardDesign(card.design) && TABLE_MOODS.includes(card.mood) && card.mood)
+      || design?.mood || null,
     holiday: card.holiday || SEASON.holiday,
     year: card.year || SEASON.year,
     // A thank-you card: what it is, its name, the line under its picture and its envelope. A Christmas card has none.
@@ -964,8 +1017,10 @@ function mediaView(mail, sealed) {
       covered: mail.card_photo_covered !== false,
       live: live ? { file_id: live.file_id, mime_type: live.mime_type || null, duration_ms: live.duration_ms ?? null } : null } : null,
     voice: voice ? { file_id: voice.file_id, duration_ms: voice.duration_ms ?? null } : null,
-    // A photo card's front: the photo above is drawn in this frame, with this line under it.
-    ...(photo && media.front ? { front: { frame: media.front.frame, caption: media.front.caption || null } } : {}),
+    // A photo card's front: the photo above is drawn in this frame (or this style, with the frame as its stand-in),
+    // with this line under it.
+    ...(photo && media.front ? { front: { frame: media.front.frame, ...(media.front.style ? { style: media.front.style } : {}),
+      caption: media.front.caption || null } } : {}),
   };
 }
 
@@ -1211,7 +1266,7 @@ module.exports = {
   REPLY_TAG, REPLY_SUBJECT, isReply, replyRowId, replyDigest, replyView, uuidOf,
   CARD_TAG, MESSAGE_LIMIT, SUBJECT, SEALED_NOTE, SEASON, COLLECTIONS, OPENING, DESIGNS, pickACardDesign, PERSON_ARRIVALS, EMAIL_ARRIVALS,
   EMAIL_ARRIVALS_ALL, PERSON_ARRIVALS_ALL, TO_NAME_LIMIT, cleanToName,
-  PHOTO_CARD, isPhotoCardDesign, photoCardControls, photoCardShape, cleanFront, frontOf, designOf, joinedFor,
+  PHOTO_CARD, isPhotoCardDesign, photoCardControls, photoCardShape, cleanFront, photoCardMood, frontOf, designOf, joinedFor,
   THANK_YOU, isThankYouDesign, isThankYou, thankYouOpen, thankYouSendable, sendingOpen, thankYouControls, thankYouPublic,
   kindFields, cardWords, subjectOf, replySubjectOf, collectionOf, pictureDesign, sendThankYou,
   SIGNATURE_BOX, SIGNATURE_MAX_BYTES, cleanSignature, signatureOf, mediaOf, mediaView,
