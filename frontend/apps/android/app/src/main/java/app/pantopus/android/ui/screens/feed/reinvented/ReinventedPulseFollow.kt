@@ -5,15 +5,10 @@ package app.pantopus.android.ui.screens.feed.reinvented
 import android.graphics.Point
 import android.os.SystemClock
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,8 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -69,7 +62,7 @@ import kotlin.math.roundToLong
  * after 2 seconds without an answer, or on a failure, they stop being dimmed and the sheet's header offers "Couldn't
  * refresh · Try again" (PHASE-6 H). The last answer for each of the last 20 areas is kept for the visit: an area seen
  * before shows its kept rows at once and refreshes quietly behind them. At full the list is the reach's whole list, as
- * before. "No place" adds what has no location (11b).
+ * before. Without a place, opened from the row at the list's end, adds what has no location (11b; 2026-11-29).
  */
 
 /** What the following list shows: the rows as the list draws them, how many the map holds there, and whether it is old. */
@@ -179,7 +172,7 @@ class ReinventedFollowViewModel
             readSoon(waitMs = SETTLE_MS)
         }
 
-        /** The chip or the filters changed (PHASE-5 B, with "No place"). */
+        /** The chip or the filters changed (PHASE-5 B, with Without a place). */
         fun filter(
             query: ReinventedFilterQuery?,
             chip: String,
@@ -279,6 +272,9 @@ class ReinventedFollowViewModel
                             chip = chip,
                             items = items,
                             bands = if (appending) now.list.bands else page.bands,
+                            noPlaceCount = if (appending) now.list.noPlaceCount else page.noPlaceCount ?: 0,
+                            noPlaceCountMore = if (appending) now.list.noPlaceCountMore else page.noPlaceCountMore,
+                            following = true,
                             cursor = page.nextCursor,
                             end = page.end,
                             loadingMore = false,
@@ -345,36 +341,6 @@ internal fun ReinventedFollowList(
         modifier = modifier.alpha(dim).testTag("reinventedPulse.follow"),
         top = top,
     )
-}
-
-/** "No place" in the sheet's header: posts and Moments without a location follow, under "Without a place". */
-@Composable
-internal fun ReinventedNoPlaceToggle(
-    on: Boolean,
-    onToggle: (Boolean) -> Unit,
-) {
-    val shape = RoundedCornerShape(percent = 50)
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier =
-            Modifier
-                .heightIn(min = 44.dp)
-                .toggleable(value = on, role = Role.Switch, onValueChange = onToggle)
-                .testTag("reinventedPulse.sheet.noPlace"),
-    ) {
-        Text(
-            "No place",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (on) Color.White else PantopusColors.appText,
-            modifier =
-                Modifier
-                    .clip(shape)
-                    .background(if (on) PantopusColors.primary600 else PantopusColors.appSurface)
-                    .border(1.dp, if (on) Color.Transparent else PantopusColors.appBorder, shape)
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-        )
-    }
 }
 
 /**

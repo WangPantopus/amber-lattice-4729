@@ -144,6 +144,7 @@ fun ReinventedPulseScreen(
     val atlasState by atlasModel.state.collectAsStateWithLifecycle()
     val atlasHook = rememberAtlasHook(atlas, atlasState, atlasModel) { atlas = it }
     val searched = rememberSearchedPlace(followModel, state.reach)
+    val openNoPlace = rememberOpenNoPlace(filtersModel)
     val list: @Composable (Modifier, Boolean) -> Unit = ReinventedPulseScreenList@{ modifier, following ->
         if (atlas) {
             ReinventedAtlasList(atlasState, atlasModel::openMoment, atlasModel::loadMore, atlasModel::retry, modifier) {
@@ -154,7 +155,7 @@ fun ReinventedPulseScreen(
         // At full the reach's whole list, unless a place was searched (2026-11-29): then it keeps listing that place.
         if ((following || searched != null) && state.reach == ReinventedPulseViewModel.AROUND) {
             ReinventedFollowPane(
-                FollowPane(followModel, viewModel, mapModel, watch, actions) { followModel.clearPlace(home = true) },
+                FollowPane(followModel, viewModel, mapModel, watch, actions, openNoPlace) { followModel.clearPlace(home = true) },
                 nowMs = nowMs,
                 listState = followListState,
                 pinPicked = pinPicked,
@@ -169,6 +170,7 @@ fun ReinventedPulseScreen(
             watch = watch,
             actions = actions,
             onToMiddle = { if (height == ReinventedHeight.List) height = ReinventedHeight.Middle },
+            onOpenNoPlace = openNoPlace,
             modifier = modifier,
         )
     }
@@ -201,6 +203,13 @@ fun ReinventedPulseScreen(
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         ReinventedToast(toast, onDismiss = viewModel::dismissToast)
     }
+}
+
+/** Without a place (CONTRACT 11b; 2026-11-29): the row at Around me's end opens them for the rest of the visit; null once open. */
+@Composable
+private fun rememberOpenNoPlace(filtersModel: ReinventedFiltersViewModel): (() -> Unit)? {
+    val noPlace by filtersModel.noPlace.collectAsStateWithLifecycle()
+    return { filtersModel.noPlace(true) }.takeIf { !noPlace }
 }
 
 /** The following list's posts have their own cards (PHASE-6 B): their menus, Repost sheets and toast. */
@@ -264,7 +273,7 @@ private fun ReadsFiltered(
     val filters by filtersModel.filters.collectAsStateWithLifecycle()
     val noPlace by filtersModel.noPlace.collectAsStateWithLifecycle()
     val filtered = filters.query(time, filtersModel.since, list = true)
-    // "No place" (PHASE-6 B, CONTRACT 11b) rides with the list's filters only.
+    // Without a place (PHASE-6 B, CONTRACT 11b), opened from the list's row, rides with the list's filters only.
     val listQuery = if (noPlace) (filtered ?: ReinventedFilterQuery()).copy(noPlace = true) else filtered
     val mapQuery = filters.query(time, filtersModel.since, list = false)
     // The filters' kinds go as `kinds` (Heads-ups always show with them): the list's chip stays All.
@@ -374,6 +383,8 @@ private class FollowPane(
     val mapModel: ReinventedMapViewModel,
     val watch: ReinventedWatch,
     val actions: ReinventedPulseActions,
+    /** The row "2 from your people, without a place ›" (2026-11-29); null once they are open. */
+    val onOpenNoPlace: (() -> Unit)? = null,
     /** ✕ on the place searched (2026-11-29). */
     val onClearPlace: () -> Unit = {},
 )
@@ -443,6 +454,7 @@ private fun ReinventedFollowPane(
             onShowCircle = { pane.viewModel.pickReach(ReinventedPulseViewModel.CLOSE, pane.viewModel.state.value.miles) },
             onShowOnMap = mapModel::flyTo,
             viewer = pane.viewModel.viewer,
+            onOpenNoPlace = pane.onOpenNoPlace,
         )
     val stripActions =
         ReinventedStripActions(onOpenMoment = pane.watch::moment, onOpenPlan = pane.actions.onOpenPlan, onOpenRing = pane.watch::ring)
@@ -488,6 +500,7 @@ private fun ReinventedListPane(
     watch: ReinventedWatch,
     actions: ReinventedPulseActions,
     onToMiddle: () -> Unit,
+    onOpenNoPlace: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val state = pane.state
@@ -513,6 +526,7 @@ private fun ReinventedListPane(
             onKeepExploring = viewModel::keepExploring,
             viewer = viewModel.viewer,
             onOpenRun = watch::run,
+            onOpenNoPlace = onOpenNoPlace,
         )
     val stripActions = ReinventedStripActions(onOpenMoment = watch::moment, onOpenPlan = actions.onOpenPlan, onOpenRing = watch::ring)
     Box(modifier.pullRefresh(pull)) {
@@ -673,7 +687,6 @@ private fun ReinventedPulseLayout(
         if (guessSpotsOpen) ReinventedGuessSpotsSheet(mapState.guessSpots, onDismiss = { guessSpotsOpen = false })
         ReinventedFiltersHost(tools, mapState.time, mapModel, wide)
         val followState by followModel.state.collectAsStateWithLifecycle()
-        val noPlace by filtersModel.noPlace.collectAsStateWithLifecycle()
         // Before the first answer for this area the line names only the time: never "Nothing here yet" before a read.
         val line =
             if (followOn) {
@@ -681,10 +694,10 @@ private fun ReinventedPulseLayout(
             } else {
                 reinventedSheetLine(mapState.items.size, mapState.time, atlas.on)
             }
-        val noPlaceToggle: @Composable () -> Unit = {
-            // PHASE-6 H: after a failed or slow read the last rows stay and the header offers to try again.
+        // PHASE-6 H: after a failed or slow read the last rows stay and the header offers to try again. (Without a place is
+        // a row at the list's end now, 2026-11-29.)
+        val retry: @Composable () -> Unit = {
             if (followOn && followState.failed) ReinventedFollowRetry(followModel::refresh)
-            if (!atlas.on && state.reach == ReinventedPulseViewModel.AROUND) ReinventedNoPlaceToggle(noPlace, filtersModel::noPlace)
         }
         val lineDim = followOn && followState.stale
         if (wide) {
@@ -694,13 +707,13 @@ private fun ReinventedPulseLayout(
                 ReinventedWideFilters(tools.filtersOpen, enabled = !atlas.on) { modifier, onClose ->
                     ReinventedFiltersCard(tools, mapState.time, mapModel, modifier, onClose)
                 }
-            val end: @Composable RowScope.() -> Unit = { noPlaceToggle() }
+            val end: @Composable RowScope.() -> Unit = { retry() }
             ReinventedPanelLayout(height, onHeight, size, line, parts, end, follow::uncovered, lineDim, wideFilters) { top, left ->
                 ReinventedPhoneOverMap(tools, top, left, REINVENTED_PANEL, atlas.on, camera.isMoving, mapModel)
             }
         } else {
             val sheetEnd: @Composable RowScope.(ReinventedHeight) -> Unit = { settled ->
-                noPlaceToggle()
+                retry()
                 if (settled == ReinventedHeight.List) ReinventedSheetHeaderAdd(onAdd)
             }
             val phone = maxHeight to maxWidth

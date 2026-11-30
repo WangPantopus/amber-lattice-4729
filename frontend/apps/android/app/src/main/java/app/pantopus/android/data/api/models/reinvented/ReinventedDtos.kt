@@ -76,6 +76,12 @@ data class ReinventedListResponse(
     val count: Int? = null,
     /** CONTRACT 11a: the map's cap was reached (more posts are there than the map draws). */
     @Json(name = "count_more") val countMore: Boolean = false,
+    /**
+     * Around me's first page (2026-11-29): how many posts and Moments without a place the reader's people have for them;
+     * null on later pages, other reaches or an older server. [noPlaceCountMore] when the count stopped at its cap.
+     */
+    @Json(name = "no_place_count") val noPlaceCount: Int? = null,
+    @Json(name = "no_place_count_more") val noPlaceCountMore: Boolean = false,
     /** CONTRACT 10a: the filters the server applied, whenever any was sent; the plain line is written from it. */
     val filters: ReinventedAppliedFiltersDto? = null,
 )
