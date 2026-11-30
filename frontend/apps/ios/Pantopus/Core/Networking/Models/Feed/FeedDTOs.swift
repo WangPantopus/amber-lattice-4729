@@ -8,6 +8,19 @@
 
 import Foundation
 
+/// Whether a post's audience lets its link open for anyone, signed out: everything but what its author kept to
+/// themselves, their household or their connections, or to verified homes (a `read_scope` other than public). The
+/// server sends its own answer as `allow_external_share` (backend/services/pulse/readAccess.js isPubliclyShareable)
+/// and checks again before the share sheet opens; this only keeps a Share button off a post it would refuse.
+public enum PostShareAudience {
+    private static let closed: Set<String> = ["private", "household", "connections", "followers"]
+
+    public static func isOpen(readScope: String?, visibility: String?, audience: String?) -> Bool {
+        if let readScope { return readScope == "public" }
+        return !closed.contains(visibility ?? "") && !closed.contains(audience ?? "")
+    }
+}
+
 /// One row in `/api/posts/feed`. The backend serializer projects every
 /// `Post` column the feed needs; this DTO keeps the fields the Pulse UI
 /// actually reads.
@@ -27,8 +40,7 @@ public struct FeedPostDTO: Decodable, Sendable, Hashable, Identifiable {
     public var canShareExternally: Bool {
         guard !isSeeded, allowExternalShare != false,
               moderationState == nil || moderationState == "live" else { return false }
-        if let readScope { return readScope == "public" }
-        return visibility == "public" || audience == "public"
+        return PostShareAudience.isOpen(readScope: readScope, visibility: visibility, audience: audience)
     }
 
     public let createdAt: String

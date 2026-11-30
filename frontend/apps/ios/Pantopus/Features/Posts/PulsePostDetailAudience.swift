@@ -6,8 +6,9 @@ extension PulsePostDetailViewModel {
         guard case let .loaded(content) = state, !content.post.isRemovedByModerator,
               content.post.allowExternalShare != false,
               content.post.moderationState == nil || content.post.moderationState == "live" else { return false }
-        if let scope = content.post.readScope { return scope == "public" }
-        return content.post.visibility == "public" || content.post.audience == "public"
+        return PostShareAudience.isOpen(
+            readScope: content.post.readScope, visibility: content.post.visibility, audience: content.post.audience
+        )
     }
 
     func authorizeShare() async -> Bool {

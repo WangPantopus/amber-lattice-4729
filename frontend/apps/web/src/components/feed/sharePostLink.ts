@@ -10,12 +10,20 @@ type PostShareAccess = {
   archive_reason?: string | null;
 };
 
+const CLOSED_AUDIENCES = new Set(['private', 'household', 'connections', 'followers']);
+
+/**
+ * Whether a post's link opens for anyone, signed out: everything but what its author kept to themselves, their
+ * household or their connections, or to verified homes (a `read_scope` other than public). The server sends its own
+ * answer as `allow_external_share` (backend/services/pulse/readAccess.js isPubliclyShareable) and checks again before
+ * the link is handed out.
+ */
 export function canSharePost(post: PostShareAccess): boolean {
-  if (post.audience === 'household' || post.allow_external_share === false
+  if (post.allow_external_share === false
     || post.archive_reason === 'moderation'
     || (post.moderation_state != null && post.moderation_state !== 'live')) return false;
-  return post.read_scope != null ? post.read_scope === 'public'
-    : post.visibility === 'public' || post.audience === 'public';
+  if (post.read_scope != null) return post.read_scope === 'public';
+  return !CLOSED_AUDIENCES.has(post.visibility ?? '') && !CLOSED_AUDIENCES.has(post.audience ?? '');
 }
 
 /** Preserve native cancel; fall back to a copied link when native sharing is unavailable. */

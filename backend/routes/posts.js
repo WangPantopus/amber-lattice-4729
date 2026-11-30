@@ -3352,6 +3352,8 @@ router.get('/:id', optionalAuth, async (req, res) => {
     applyPostLocationPrivacy(post, userId);
     const responsePost = await serializePostForViewer({
       ...post,
+      // Whether its link opens for anyone (services/pulse/readAccess.js isPubliclyShareable), for the Share buttons.
+      allow_external_share: isPubliclyShareable(post),
       ...photoBasisFields(post),
       media_urls: normalizeMediaUrls(post.media_urls),
       media_thumbnails: normalizeAlignedMediaUrls(post.media_thumbnails),
@@ -4312,11 +4314,12 @@ router.post('/:id/share', verifyToken, validate(sharePostSchema), async (req, re
     const post = await requireVisiblePost({ postId, userId, res, select: POST_REFS_SELECT });
     if (!post) return;
 
-    // Only a public post has a link that works outside the app. Reposting stays open to anyone who can
-    // see the post, but an external share never lets everyone else read it.
+    // Only a post anyone may read from its link (isPubliclyShareable: everything but what its author kept to
+    // themselves, their household or their connections) has a link that works outside the app. Reposting stays open
+    // to anyone who can see the post, but an external share never lets everyone else read it.
     if (shareType === 'external' && (!isPubliclyShareable(post) || !(await canViewPost(post, null)))) {
       return res.status(403).json({
-        error: "This post isn't public, so it can't be shared outside Pantopus.",
+        error: "Only the people its author chose can read this post, so it can't be shared outside Pantopus.",
         code: 'SHARE_NOT_ALLOWED',
       });
     }

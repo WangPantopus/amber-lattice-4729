@@ -19,7 +19,7 @@ const {
   snapToNeighborhoodCells,
 } = require('../utils/locationPrivacy');
 const s3 = require('./s3Service');
-const { readablePosts, postScopeAccess } = require('./pulse/readAccess');
+const { readablePosts, postScopeAccess, isPubliclyShareable } = require('./pulse/readAccess');
 const { unpublishedBusinessIds } = require('../utils/visibilityPolicy');
 const { localDisplayNames } = require('../utils/identityProfiles');
 const penName = require('./penName');
@@ -209,7 +209,8 @@ function normalizeFeedPostRow(row, likedPostIds = new Set(), savedPostIds = new 
     post_format: row.post_format || 'standard',
     visibility: row.visibility || 'neighborhood',
     read_scope: row.read_scope ?? null,
-    allow_external_share: row.allow_external_share ?? null,
+    // Whether its link opens for anyone (services/pulse/readAccess.js), which is what the apps' Share buttons read.
+    allow_external_share: isPubliclyShareable(row),
     moderation_state: row.moderation_state ?? null,
     visibility_scope: row.visibility_scope || 'neighborhood',
     location_precision: row.location_precision || 'approx_area',
