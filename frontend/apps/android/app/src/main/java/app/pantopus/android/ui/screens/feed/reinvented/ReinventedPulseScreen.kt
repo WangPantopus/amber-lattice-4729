@@ -95,8 +95,10 @@ data class ReinventedPulseActions(
     val onOpenPost: (String) -> Unit,
     /** The viewer, once a Moment or a ring is queued in it. */
     val onWatch: () -> Unit,
-    /** + : the Studio, as the Moments tab's + opens it. */
+    /** + then Moment: the Studio, as the Moments tab's + opens it. */
     val onCompose: () -> Unit,
+    /** + then Post: today's Pulse composer, as it opens from elsewhere in the app. */
+    val onWritePost: () -> Unit,
     /** A plan's own screen in Plans. */
     val onOpenPlan: (String) -> Unit,
     /** "Repost with your words": the composer with the post quoted; null leaves it out. */
@@ -643,10 +645,23 @@ private fun ReinventedPulseLayout(
                 openPin(item, atlas, actions, onOpenMoment, onOpenRing)
             }
         }
-        // + opens a Studio with nothing of phase 3 chosen (a Retake's frame opens it through TogetherStudioOpener).
-        val onAdd = {
-            TogetherStudio.reset()
-            actions.onCompose()
+        // + asks first (the founder, 2026-11-29): a Moment, which disappears, or a Post, which stays. What was picked opens
+        // once the sheet has gone: a Moment a Studio with nothing of phase 3 chosen (a Retake's frame opens it through
+        // TogetherStudioOpener), a Post today's Pulse composer. Swiped away, nothing opens.
+        var choosing by rememberSaveable { mutableStateOf(false) }
+        val onAdd = { choosing = true }
+        if (choosing) {
+            ReinventedCreateChooser { kind ->
+                choosing = false
+                when (kind) {
+                    ReinventedCreateKind.Moment -> {
+                        TogetherStudio.reset()
+                        actions.onCompose()
+                    }
+                    ReinventedCreateKind.Post -> actions.onWritePost()
+                    null -> Unit
+                }
+            }
         }
         val parts =
             ReinventedLayoutParts(
@@ -802,14 +817,14 @@ private fun BoxScope.ReinventedOverMap(
     if (settled != ReinventedHeight.List || sheet.targetValue != ReinventedHeight.List) overMap(header)
 }
 
-/** + : the Studio, as the Moments tab's + opens it. */
+/** + : asks "Moment or Post?" ([ReinventedCreateChooser]), then opens the Studio or the Pulse composer. */
 @Composable
 private fun AddButton(
-    onCompose: () -> Unit,
+    onAdd: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     FloatingActionButton(
-        onClick = onCompose,
+        onClick = onAdd,
         containerColor = PantopusColors.primary600,
         shape = CircleShape,
         modifier =
@@ -817,7 +832,7 @@ private fun AddButton(
                 .padding(end = Spacing.s4, bottom = Spacing.s4)
                 .size(ADD_SIZE)
                 .testTag("reinventedPulse.add")
-                .semantics { contentDescription = "Add a Moment" },
+                .semantics { contentDescription = "Create" },
     ) {
         PantopusIconImage(icon = PantopusIcon.Plus, contentDescription = null, size = 26.dp, strokeWidth = 2.6f, tint = Color.White)
     }
