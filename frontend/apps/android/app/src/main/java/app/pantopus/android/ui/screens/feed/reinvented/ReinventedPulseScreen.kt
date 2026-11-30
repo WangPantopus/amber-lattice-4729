@@ -599,7 +599,7 @@ private fun ReinventedPulseLayout(
                 list = list,
             )
         if (guessSpotsOpen) ReinventedGuessSpotsSheet(mapState.guessSpots, onDismiss = { guessSpotsOpen = false })
-        ReinventedFiltersHost(tools, mapState.time, mapModel)
+        ReinventedFiltersHost(tools, mapState.time, mapModel, wide)
         val followState by followModel.state.collectAsStateWithLifecycle()
         val noPlace by filtersModel.noPlace.collectAsStateWithLifecycle()
         // Before the first answer for this area the line names only the time: never "Nothing here yet" before a read.
@@ -617,7 +617,13 @@ private fun ReinventedPulseLayout(
         val lineDim = followOn && followState.stale
         if (wide) {
             val size = maxWidth to maxHeight
-            ReinventedPanelLayout(height, onHeight, size, line, parts, { noPlaceToggle() }, follow::uncovered, lineDim) { top, left ->
+            // PHASE-6 N: Filters float as a card at the right, brought in by the right edge or the rail's button.
+            val wideFilters =
+                ReinventedWideFilters(tools.filtersOpen, enabled = !atlas.on) { modifier, onClose ->
+                    ReinventedFiltersCard(tools, mapState.time, mapModel, modifier, onClose)
+                }
+            val end: @Composable RowScope.() -> Unit = { noPlaceToggle() }
+            ReinventedPanelLayout(height, onHeight, size, line, parts, end, follow::uncovered, lineDim, wideFilters) { top, left ->
                 ReinventedPhoneOverMap(tools, top, left, REINVENTED_PANEL, atlas.on, camera.isMoving, mapModel)
             }
         } else {

@@ -2,11 +2,10 @@
 
 package app.pantopus.android.ui.screens.feed.reinvented
 
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,18 +29,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,8 +52,6 @@ import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.theme.PantopusColors
-import app.pantopus.android.ui.theme.PantopusIcon
-import app.pantopus.android.ui.theme.PantopusIconImage
 
 /*
  * PHASE-6 E (the founder's points 8 and 9, 2026-11-28): on a window 700 dp wide or more (a tablet either way up, an open
@@ -67,7 +66,6 @@ import app.pantopus.android.ui.theme.PantopusIconImage
 /** The panel's width, its gap to the window's edges, and the tab left showing when it is folded away. */
 internal val REINVENTED_PANEL = 380.dp
 private val PANEL_GAP = 12.dp
-private val PANEL_TAB = 28.dp
 
 /** The narrowest window that shows the panel. */
 private val PANEL_WINDOW = 700.dp
@@ -97,12 +95,13 @@ internal class ReinventedLayoutParts(
 )
 
 /**
- * The wide window: the map behind everything, the panel at the left with its line and list, its fold tab, the top line
- * at the top left, + at the bottom right; [overMap] draws the rail and the pill, right of [left] (the panel's edge).
- * [onUncovered] gets the map's uncovered part in pixels (left, top, right, bottom) once the panel rests.
+ * The wide window: the map behind everything, the list window over it (moved by its header, PHASE-6 M; in and out by the
+ * edges, its header's fling and its tab, PHASE-6 N), the top line at the top left, + at the bottom right, the Filters card
+ * at the right while it is in ([filters]); [overMap] draws the rail and the pill, right of [left] (the uncovered side).
+ * [onUncovered] gets the map's uncovered part in pixels (left, top, right, bottom) once the window rests.
  */
 @Composable
-@Suppress("LongParameterList") // Its rest, the parts, the panel's line and end, and what goes over the map.
+@Suppress("LongParameterList", "LongMethod") // Its rest, the parts, the window's line and end, the Filters card, the map's extras.
 internal fun BoxScope.ReinventedPanelLayout(
     height: ReinventedHeight,
     onHeight: (ReinventedHeight) -> Unit,
@@ -112,6 +111,7 @@ internal fun BoxScope.ReinventedPanelLayout(
     panelEnd: @Composable RowScope.() -> Unit,
     onUncovered: (left: Float, top: Float, right: Float, bottom: Float) -> Unit,
     lineDim: Boolean,
+    filters: ReinventedWideFilters,
     overMap: @Composable BoxScope.(top: Dp, left: Dp) -> Unit,
 ) {
     val (width, full) = size
@@ -130,53 +130,134 @@ internal fun BoxScope.ReinventedPanelLayout(
     val rest = place.restRect(room)
     val shown = place.shown(room)
     val shownHeight = place.shownHeight(room)
-    val away by animateDpAsState(if (open) 0.dp else -(shown.x + window + WINDOW_MARGIN), spring(dampingRatio = 0.86f), label = "panel")
+    // PHASE-6 N: put away, it slides wholly off at the side it went to (from where a fling let it go), and its tab stays.
+    val aside = AwaySide(place.awayRight, room, rest)
+    val target = if (open) 0.dp else aside.gone(rest.left)
+    val away = remember(place) { Animatable(target, Dp.VectorConverter) }
+    LaunchedEffect(target) {
+        if (!open && place.moved != Offset.Zero) {
+            // Flung: it slides from where the finger let it go, not from its rest.
+            away.snapTo(place.shown(room).x - rest.left)
+            place.moved = Offset.Zero
+        }
+        away.animateTo(target, spring(dampingRatio = 0.86f))
+    }
     // What the list follows, and where the map keeps its middle: the largest open band beside the window where it rests
-    // (never re-laid while it moves); all of the map but the tab while it is folded away.
-    val band = if (open) reinventedOpenBand(width, full, rest) else DpRect(PANEL_TAB, 0.dp, width, full)
-    parts.map(PaddingValues(start = band.left, top = band.top, end = width - band.right, bottom = full - band.bottom))
+    // (never re-laid while it moves); all of the map but the tab while it is away.
+    val band = if (open) reinventedOpenBand(width, full, rest) else aside.uncovered
     LaunchedEffect(band, place.rested) {
         with(density) { onUncovered(band.left.toPx(), band.top.toPx(), band.right.toPx(), band.bottom.toPx()) }
     }
     // The pill and "Guess the spot" stand on the wider side beside the window, where it is drawn.
     val beside =
         when {
-            !open -> PANEL_TAB
+            !open -> aside.uncovered.left
             shown.x >= width - shown.x - window -> 0.dp
             else -> shown.x + window
         }
-    val shape = RoundedCornerShape(20.dp)
-    Box(
-        modifier =
-            Modifier
-                .offset(x = shown.x + away, y = shown.y)
-                .width(window)
-                .height(shownHeight)
-                .shadow(8.dp, shape)
-                .clip(shape)
-                .background(PantopusColors.appBg.copy(alpha = 0.96f))
-                .testTag("reinventedPulse.panel"),
-    ) {
-        // Laid out at its rest height only: while the bottom handle is dragged the window's edge moves over the list, and
-        // the list is laid out again once, when it is let go.
-        Column(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).height(rest.bottom - rest.top)) {
-            // The header is the window's handle: a drag moves it anywhere over the map, a double tap sends it home.
-            WindowHeader(line, lineDim, Modifier.reinventedWindowHandle(place, room), panelEnd)
-            // PHASE-6 C: the list one step smaller, as in the phone's sheet.
-            val listModifier = Modifier.fillMaxWidth().weight(1f)
-            ReinventedOneStepDown { parts.list(listModifier, open) }
-            Spacer(Modifier.height(WINDOW_FOOTER))
-        }
-        ReinventedWindowHeightHandle(place, room, Modifier.align(Alignment.BottomCenter))
+    val putAway = { right: Boolean ->
+        place.awayRight = right
+        place.keep()
+        onHeight(ReinventedHeight.Map)
     }
-    parts.postWindow(this, if (open) rest else DpRect(0.dp, 0.dp, PANEL_TAB, full))
-    val tabAt = if (open) (shown.x + window) to (shown.y + shownHeight / 2 - 32.dp) else 0.dp to (full / 2 - 32.dp)
-    FoldTab(open, onHeight, Modifier.align(Alignment.TopStart).offset(x = tabAt.first, y = tabAt.second))
-    parts.header(Modifier.width(REINVENTED_PANEL + PANEL_GAP).onSizeChanged { headerPx = it.height })
-    parts.mapExtras(this, Modifier.align(Alignment.BottomStart).padding(start = beside + 16.dp, bottom = 16.dp))
-    parts.add(Modifier.align(Alignment.BottomEnd).navigationBarsPadding())
-    overMap(header, beside)
+    val flung by rememberUpdatedState(putAway)
+    val drawn = DpRect(shown.x, shown.y, shown.x + window, shown.y + shownHeight)
+    var card by remember { mutableStateOf<DpRect?>(null) }
+    val edges = rememberReinventedWideEdges(size, open, drawn, filters, card, { onHeight(ReinventedHeight.Middle) }) { putAway(false) }
+    Box(Modifier.matchParentSize().then(edges)) {
+        // The edge observer and the map share the same touch path for pans and pinches.
+        parts.map(PaddingValues(start = band.left, top = band.top, end = width - band.right, bottom = full - band.bottom))
+        val shape = RoundedCornerShape(20.dp)
+        Box(
+            modifier =
+                Modifier
+                    .offset(x = shown.x + away.value, y = shown.y)
+                    .width(window)
+                    .height(shownHeight)
+                    .shadow(8.dp, shape)
+                    .clip(shape)
+                    .background(PantopusColors.appBg.copy(alpha = 0.96f))
+                    .testTag("reinventedPulse.panel"),
+        ) {
+            // Laid out at its rest height only: while the bottom handle is dragged the window's edge moves over the list,
+            // and the list is laid out again once, when it is let go.
+            Column(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).height(rest.bottom - rest.top)) {
+                // The header is the window's handle: a drag moves it anywhere over the map, a double tap sends it home, and
+                // a fling toward a side edge that would carry half of it past puts it away there (PHASE-6 N).
+                val nearRight = rest.left + window / 2 > width / 2
+                val handle =
+                    Modifier
+                        .reinventedWindowHandle(place, room) { right -> flung(right) }
+                        .semantics {
+                            customActions =
+                                listOf(
+                                    CustomAccessibilityAction("Put the list away") {
+                                        putAway(nearRight)
+                                        true
+                                    },
+                                )
+                        }
+                WindowHeader(line, lineDim, handle, panelEnd)
+                // PHASE-6 C: the list one step smaller, as in the phone's sheet.
+                val listModifier = Modifier.fillMaxWidth().weight(1f)
+                ReinventedOneStepDown { parts.list(listModifier, open) }
+                Spacer(Modifier.height(WINDOW_FOOTER))
+            }
+            ReinventedWindowHeightHandle(place, room, Modifier.align(Alignment.BottomCenter))
+        }
+        parts.postWindow(this, if (open) rest else aside.tab)
+        if (!open) {
+            val back = { onHeight(ReinventedHeight.Middle) }
+            ReinventedAwayTab(aside.side, reinventedLineCount(line), lineDim, back, Modifier.align(aside.align).offset(y = aside.tab.top))
+        }
+        parts.header(Modifier.width(REINVENTED_PANEL + PANEL_GAP).onSizeChanged { headerPx = it.height })
+        parts.mapExtras(this, Modifier.align(Alignment.BottomStart).padding(start = beside + 16.dp, bottom = 16.dp))
+        parts.add(Modifier.align(Alignment.BottomEnd).navigationBarsPadding())
+        overMap(header, beside)
+        // PHASE-6 N: the Filters card at the right, under the top line and left of the rail, while it is in.
+        if (filters.open.value) ReinventedWideFiltersCard(filters, DpRect(0.dp, header + 8.dp, width, room.bottom)) { card = it }
+    }
 }
+
+/** PHASE-6 N: where the list window goes when put away at the right ([right]) or the left, and where its tab stays. */
+private class AwaySide(
+    right: Boolean,
+    room: ReinventedWindowRoom,
+    rest: DpRect,
+) {
+    val side = if (right) ReinventedSide.Right else ReinventedSide.Left
+    val align = if (right) Alignment.TopEnd else Alignment.TopStart
+
+    /** Where the window's left goes: wholly past the edge, its shadow too. */
+    private val past = if (right) room.width + AWAY_PAST else -(room.window + AWAY_PAST)
+
+    /** How far it slides from where it is drawn ([from], its left) to be off the screen. */
+    fun gone(from: Dp): Dp = past - from
+
+    /**
+     * The tab's top: level with the middle of where the window rested, so at the right it stays clear of the rail's round
+     * buttons; never under the top line, and clear of + at the bottom.
+     */
+    private val tabTop =
+        minOf(
+            maxOf((rest.top + rest.bottom) / 2 - EDGE_TAB_HIGH / 2, room.top + RAIL_CLEAR),
+            maxOf(room.bottom - EDGE_TAB_HIGH - ADD_CLEAR, room.top),
+        )
+
+    /** The map left uncovered (all but the tab's strip), and the tab, for a post's window to keep clear of. */
+    val uncovered = if (right) DpRect(0.dp, 0.dp, room.width - EDGE_TAB, room.full) else DpRect(EDGE_TAB, 0.dp, room.width, room.full)
+    val tab =
+        if (right) {
+            DpRect(room.width - EDGE_TAB, tabTop, room.width, tabTop + EDGE_TAB_HIGH)
+        } else {
+            DpRect(0.dp, tabTop, EDGE_TAB, tabTop + EDGE_TAB_HIGH)
+        }
+}
+
+/** How far past the edge a window put away goes; how far down the rail's round buttons reach; + and its gap. */
+private val AWAY_PAST = 24.dp
+private val RAIL_CLEAR = 224.dp
+private val ADD_CLEAR = 70.dp
 
 /** The list window's header: its line ("23 here · Live"), what goes at its end, and [handle] (moving the window). */
 @Composable
@@ -207,42 +288,5 @@ private fun WindowHeader(
             modifier = Modifier.weight(1f).alpha(if (lineDim) 0.5f else 1f).testTag("reinventedPulse.sheet.line"),
         )
         panelEnd()
-    }
-}
-
-/** The tab on the panel's right edge: folds the panel away to the map, or brings it back. */
-@Composable
-private fun FoldTab(
-    open: Boolean,
-    onHeight: (ReinventedHeight) -> Unit,
-    modifier: Modifier,
-) {
-    val shape = RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp)
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier =
-            modifier
-                .size(width = PANEL_TAB + 16.dp, height = 64.dp)
-                .clickable(role = Role.Button) { onHeight(if (open) ReinventedHeight.Map else ReinventedHeight.Middle) }
-                .semantics { contentDescription = if (open) "Fold the list away" else "Show the list" }
-                .testTag("reinventedPulse.panel.tab"),
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier =
-                Modifier
-                    .align(Alignment.CenterStart)
-                    .size(width = PANEL_TAB, height = 56.dp)
-                    .clip(shape)
-                    .background(PantopusColors.appSurface)
-                    .border(1.dp, PantopusColors.appBorder, shape),
-        ) {
-            PantopusIconImage(
-                icon = if (open) PantopusIcon.ChevronLeft else PantopusIcon.ChevronRight,
-                contentDescription = null,
-                size = 16.dp,
-                tint = PantopusColors.appText,
-            )
-        }
     }
 }

@@ -50,6 +50,7 @@ import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.pulse.ReinventedFilterQuery
 import app.pantopus.android.data.pulse.ReinventedFilterStore
 import app.pantopus.android.data.pulse.ReinventedKeptFilters
+import app.pantopus.android.ui.screens.feed.reinvented.after.keepsSheetStill
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -323,16 +324,44 @@ internal fun ReinventedFiltersSheet(
         containerColor = PantopusColors.appBg,
         modifier = Modifier.testTag("reinventedPulse.filters"),
     ) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp)
-                    .navigationBarsPadding()
-                    .padding(bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
+        val edge = Modifier.navigationBarsPadding()
+        // PHASE-6 G: the sheet moves only by its handle; the groups scroll inside it at every rest.
+        Box(Modifier.keepsSheetStill()) {
+            ReinventedFiltersBody(filters, time, canFresh, onFilters, onTime, onClear, onDismiss, kinds, onUsed, edge)
+        }
+    }
+}
+
+/**
+ * What, When, From and State, and Clear and Done at the foot, in their own scroll: the phone's sheet ([edge] its bottom
+ * inset) and, on a wide window, the floating Filters card (PHASE-6 N), whose ✕ beside the title is [onClose].
+ */
+@Composable
+@Suppress("LongParameterList", "LongMethod") // As the sheet, with the edge and the card's close.
+internal fun ReinventedFiltersBody(
+    filters: ReinventedFilters,
+    time: String,
+    canFresh: Boolean,
+    onFilters: (ReinventedFilters) -> Unit,
+    onTime: (String) -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+    kinds: List<String>,
+    onUsed: (String) -> Unit,
+    edge: Modifier,
+    onClose: (() -> Unit)? = null,
+) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .then(edge)
+                .padding(bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        if (onClose == null) {
             Text(
                 "Filters",
                 fontSize = 15.sp,
@@ -340,50 +369,77 @@ internal fun ReinventedFiltersSheet(
                 color = PantopusColors.appText,
                 modifier = Modifier.semantics { heading() },
             )
-            Group("What") {
-                kinds.forEach { kind ->
-                    val on = kind in filters.kinds
-                    Choice(reinventedChipTitle(kind), on, "reinventedPulse.filters.kind.$kind") {
-                        if (!on) onUsed(kind)
-                        onFilters(filters.copy(kinds = if (on) filters.kinds - kind else filters.kinds + kind))
-                    }
+        } else {
+            CardTitle(onClose)
+        }
+        Group("What") {
+            kinds.forEach { kind ->
+                val on = kind in filters.kinds
+                Choice(reinventedChipTitle(kind), on, "reinventedPulse.filters.kind.$kind") {
+                    if (!on) onUsed(kind)
+                    onFilters(filters.copy(kinds = if (on) filters.kinds - kind else filters.kinds + kind))
                 }
             }
-            Group("When") {
-                WHENS.forEach { (key, words) -> Choice(words, time == key, "reinventedPulse.filters.when.$key") { onTime(key) } }
+        }
+        Group("When") {
+            WHENS.forEach { (key, words) -> Choice(words, time == key, "reinventedPulse.filters.when.$key") { onTime(key) } }
+        }
+        Group("From") {
+            Choice("Everyone", filters.from == EVERYONE, "reinventedPulse.filters.from.everyone") {
+                onFilters(filters.copy(from = EVERYONE))
             }
-            Group("From") {
-                Choice("Everyone", filters.from == EVERYONE, "reinventedPulse.filters.from.everyone") {
-                    onFilters(filters.copy(from = EVERYONE))
+            Choice("Connections only", filters.from == CONNECTIONS, "reinventedPulse.filters.from.connections") {
+                onFilters(filters.copy(from = CONNECTIONS))
+            }
+        }
+        Group("State") {
+            STATES.forEach { (key, words) ->
+                val on = key in filters.state
+                Choice(words, on, "reinventedPulse.filters.state.$key") {
+                    onFilters(filters.copy(state = if (on) filters.state - key else filters.state + key))
                 }
-                Choice("Connections only", filters.from == CONNECTIONS, "reinventedPulse.filters.from.connections") {
-                    onFilters(filters.copy(from = CONNECTIONS))
-                }
             }
-            Group("State") {
-                STATES.forEach { (key, words) ->
-                    val on = key in filters.state
-                    Choice(words, on, "reinventedPulse.filters.state.$key") {
-                        onFilters(filters.copy(state = if (on) filters.state - key else filters.state + key))
-                    }
-                }
-                // Only once a last visit is kept here: it is sent as `since`.
-                Choice(
-                    "New since your last visit",
-                    filters.fresh,
-                    "reinventedPulse.filters.state.fresh",
-                    enabled = canFresh || filters.fresh,
-                ) { onFilters(filters.copy(fresh = !filters.fresh)) }
-            }
-            Text(
-                "Safety notices always show.",
-                fontSize = 12.sp,
-                color = PantopusColors.appTextSecondary,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                FootButton("Clear", false, "reinventedPulse.filters.clear", onClear, Modifier.weight(1f))
-                FootButton("Done", true, "reinventedPulse.filters.done", onDismiss, Modifier.weight(1f))
-            }
+            // Only once a last visit is kept here: it is sent as `since`.
+            Choice(
+                "New since your last visit",
+                filters.fresh,
+                "reinventedPulse.filters.state.fresh",
+                enabled = canFresh || filters.fresh,
+            ) { onFilters(filters.copy(fresh = !filters.fresh)) }
+        }
+        Text(
+            "Safety notices always show.",
+            fontSize = 12.sp,
+            color = PantopusColors.appTextSecondary,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FootButton("Clear", false, "reinventedPulse.filters.clear", onClear, Modifier.weight(1f))
+            FootButton("Done", true, "reinventedPulse.filters.done", onDismiss, Modifier.weight(1f))
+        }
+    }
+}
+
+/** The floating card's title row: "Filters" and its ✕ (44 dp to the finger). */
+@Composable
+private fun CardTitle(onClose: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Text(
+            "Filters",
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = PantopusColors.appText,
+            modifier = Modifier.weight(1f).semantics { heading() },
+        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier
+                    .size(44.dp)
+                    .clickable(role = Role.Button, onClick = onClose)
+                    .semantics { contentDescription = "Close the filters" }
+                    .testTag("reinventedPulse.filters.close"),
+        ) {
+            PantopusIconImage(icon = PantopusIcon.X, contentDescription = null, size = 16.dp, tint = PantopusColors.appTextSecondary)
         }
     }
 }
