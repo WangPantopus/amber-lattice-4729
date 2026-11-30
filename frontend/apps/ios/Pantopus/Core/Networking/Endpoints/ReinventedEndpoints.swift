@@ -70,6 +70,19 @@ public enum ReinventedEndpoints {
         return Endpoint(method: .get, path: "/api/reinvented/map", query: query, cachePolicy: .reloadIgnoringLocalCacheData)
     }
 
+    /// `GET /api/reinvented/nearest` (2026-11-29): where the nearest things this reader's map would show are, within 25
+    /// miles of their place, else 100; read once when Around me's first view is empty, with the map's time and filters.
+    /// Route `backend/routes/reinvented.js:152` (nearest).
+    static func nearest(at point: (latitude: Double, longitude: Double)?, time: String, filters: [String: String]?) -> Endpoint {
+        var query = ["time": time]
+        if let point {
+            query["latitude"] = String(format: "%.5f", point.latitude)
+            query["longitude"] = String(format: "%.5f", point.longitude)
+        }
+        if let filters { query.merge(filters) { old, _ in old } }
+        return Endpoint(method: .get, path: "/api/reinvented/nearest", query: query, cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
     /// `GET /api/reinvented/kept/:id` (CONTRACT 11d): one kept Moment by its id, live or ended, as the map's `kept`
     /// carries it. For a Moment held only by its id that has ended: its own read (`GET /api/moments/:id`) answers 410
     /// once it ends, kept or not. Route `backend/routes/reinvented.js:602`.
