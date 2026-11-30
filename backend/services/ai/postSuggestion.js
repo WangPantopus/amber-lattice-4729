@@ -21,6 +21,11 @@ const POST_TYPES = [
   'general', 'personal_update', 'announcement', 'service_offer', 'resources_howto', 'progress_wins',
 ];
 
+// Kinds only the new Pulse's Studio asks for (`studio: true`): a Moment's caption.
+const STUDIO_TYPES = ['moment'];
+// A Moment's caption is up to 100 characters (the Studio's caption limit).
+const MOMENT_CAPTION_MAX = 100;
+
 // The fields each kind of post fills besides the body, as the prompt describes them.
 // Every other kind fills a title.
 const KIND_FIELDS = {
@@ -30,7 +35,10 @@ const KIND_FIELDS = {
   lost_found: ['lostFoundType', 'lastSeenLocation', 'lastSeenDate'],
   alert: ['title', 'safetyAlertKind'],
   deal: ['title', 'businessName', 'dealExpiresAt'],
+  moment: [],
 };
+// A Studio post has no title: only these kinds' other fields.
+const STUDIO_DROPS = ['title'];
 
 // What the person may already have filled in, as the request names it and as the prompt shows it.
 const WRITTEN_FIELDS = [
@@ -131,15 +139,25 @@ function tagList(tags) {
   return [...kept];
 }
 
+/** A caption cut to `max` characters at a word, without a dangling comma or dash. */
+function caption(value, max) {
+  const text = line(value, 5000);
+  if (!text || text.length <= max) return text || '';
+  const cut = text.slice(0, max + 1);
+  const at = cut.lastIndexOf(' ');
+  return (at > max / 2 ? cut.slice(0, at) : text.slice(0, max)).replace(/[\s,;:–—-]+$/, '').trim();
+}
+
 /**
  * What the composer fills in from a reading: the body, and the fields the kind of post
  * uses. Everything else is null. An event's times are wall-clock times still to come
  * (its end after its start), a deal ends today or later, and a lost-and-found day isn't
  * in the future: anything else is left for the person to set.
  */
-function composerFields(reading, { postType, timeZone, now = new Date() }) {
+function composerFields(reading, { postType, timeZone, studio = false, now = new Date() }) {
   const today = localNow(timeZone, now);
   const uses = new Set(KIND_FIELDS[postType] || ['title']);
+  if (studio) STUDIO_DROPS.forEach((field) => uses.delete(field));
   const pick = (field, value) => (uses.has(field) ? value : null);
 
   const eventDate = isRealMinute(reading.eventDate) && reading.eventDate > today.minute ? reading.eventDate : null;
@@ -148,7 +166,7 @@ function composerFields(reading, { postType, timeZone, now = new Date() }) {
 
   return {
     title: pick('title', line(reading.title, 255)),
-    body: paragraphs(reading.body, 5000),
+    body: postType === 'moment' ? caption(reading.body, MOMENT_CAPTION_MAX) : paragraphs(reading.body, studio ? 500 : 5000),
     eventDate: pick('eventDate', eventDate),
     eventEndDate: pick('eventEndDate', eventEndDate),
     eventVenue: pick('eventVenue', line(reading.eventVenue, 255)),
@@ -176,6 +194,7 @@ module.exports = {
   MAX_PHOTOS,
   MAX_PHOTO_BYTES,
   POST_TYPES,
+  STUDIO_TYPES,
   hasWords,
   photoBlocks,
   requestText,

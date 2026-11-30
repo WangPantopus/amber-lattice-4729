@@ -74,6 +74,7 @@ import { usePenNameMe } from '@/components/penName/penName';
 import StampLayer, { STAMP_TINT, StampIcon } from '../stamps/StampLayer';
 import { MAX_PLAY, PLAY_MAKERS, PlayEditLayer, PlayMaker, playWire, swatchBox, type PlayStart } from '../play/PlayEdit';
 import { suggestPlay } from './suggest';
+import { StudioPostThis, StudioWriteChip, useStudioWrite } from './StudioWriteWithAI';
 import type { PlayItem, PlayKind } from '../play/playTypes';
 import { SoundPanel } from '../sound/SoundPanel';
 import { timedWords, uploadSound, type Recording } from '../sound/record';
@@ -1620,6 +1621,40 @@ export default function Studio({
     }
     if (posted) onDone(`${kindName(postType)} posted to Pulse.`);
   }
+  // "Write it with AI" (today's composer card, in the Studio; StudioWriteWithAI.tsx): the caption, a text card's words,
+  // or a post's words and details. The place it may name is never a street address: the venue picked, where it was
+  // taken, or at home only the town.
+  const writeName =
+    noPlace || !p
+      ? null
+      : placement === 'place' && venue
+        ? p.places.find((v) => v.key === venue)?.label || nearby.find((v) => v.place_id === venue)?.name || null
+        : p.at_home || area || underPenName
+          ? p.area?.label || p.area_label || null
+          : p.place_label || null;
+  const writeAI = useStudioWrite({
+    on: suggestAiOn && mode !== 'none',
+    key: mode === 'text' ? 'text' : file,
+    photo: mode === 'media' && file && !isVideo ? file : null,
+    // Who it goes to as it posts: no location (or a post with no place) is friends only; a made-up name is nearby.
+    audience: postKind ? (postPlaced ? 'nearby' : 'connections') : noPlace ? 'connections' : underPenName ? 'nearby' : audience,
+    place: writeName && !/\d/.test(writeName) ? writeName : null,
+    busy: !!busy,
+    fields: {
+      words,
+      setWords: (next) => (mode === 'text' ? setText(next) : setCaption(next)),
+      limit: mode === 'text' ? 200 : postKind ? 500 : 100,
+      postKind,
+      eventStart,
+      setEventStart,
+      eventEnd,
+      setEventEnd,
+      eventVenue,
+      setEventVenue,
+      setLostType,
+      setAlertKind,
+    },
+  });
   // Post: a setting that still needs the person opens the drawer at it, with the reason, instead of failing. The reason
   // stays only while it still holds (today's composer's words).
   const phoneDigits = phone.replace(/\D/g, '').length;
@@ -1640,7 +1675,9 @@ export default function Studio({
                   ? 'Enter a valid phone number.'
                   : '';
   function tryPost() {
-    if (!blocker) return void (postKind ? submitPost(postKind) : submit());
+    const go = () => void (postKind ? submitPost(postKind) : submit());
+    // Pantopus AI wrote parts of the words: "Post this?" first, once (StudioWriteWithAI.tsx).
+    if (!blocker) return void (writeAI.asksFirst(go) || go());
     setError('');
     setAskedPost(true);
     setDrawerOpen(true);
@@ -1666,7 +1703,7 @@ export default function Studio({
         at && placeName
           ? { ...at, locationName: placeName, source: 'search', ...(venue.startsWith('osm:') ? { geocodePlaceId: venue } : {}) }
           : null,
-      audience: audience === 'connections' ? 'connections' : 'nearby',
+      audience,
       penName: underPenName,
     });
   }
@@ -3102,6 +3139,7 @@ export default function Studio({
             </div>
           )}
 
+          <StudioPostThis w={writeAI} />
           {discarding && (
             <div className="st-panel" role="alertdialog" aria-modal="true" aria-labelledby="st-discard-title">
               <h3 id="st-discard-title">Discard this Moment?</h3>
@@ -3255,6 +3293,7 @@ export default function Studio({
                       placeholder={postKind === 'ask_local' ? 'Ask something' : postKind ? 'Say what it’s about' : 'Add a caption'}
                     />
                   )}
+                  {!tool && <StudioWriteChip w={writeAI} moment={!postKind && mode !== 'text'} />}
                   {suggestion && !tool && (
                     <div className="st-kind-row" role="group" aria-label="Illuminate suggests">
                       <span className="st-kind-offer">

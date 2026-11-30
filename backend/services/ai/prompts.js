@@ -253,6 +253,22 @@ tags: up to 3 short lowercase topics (one or two words each) that fit the post, 
 
 note: one short sentence for them, or null. Use it when the photos fit another kind of post better ("This looks like a found pet. A Lost & Found post would reach more neighbors."), or when something important is missing that they should add ("Add the time the sale starts."). If there is nothing to write a post from, leave the body empty and say in the note what would help.`;
 
+// The new Pulse's Studio (`studio: true`, behind `pulse_reinvented`) asks with one more paragraph; today's composer
+// is sent POST_SUGGESTION_SYSTEM exactly as it is.
+const POST_SUGGESTION_STUDIO = `
+
+This post is made in the Studio, over the photo or as a card of words. It has no title: write everything the post says in the body, under 500 characters, and leave title null.`;
+
+const POST_SUGGESTION_MOMENT = `
+
+This is a Moment: a photo, a video or a few words shared for a day. Write only its caption: one short line in the body, under 90 characters, in their voice, the way people caption their own photos. No title, no hashtags, and leave every other field null. Start from their words when they wrote any; with only a photo, say plainly what it shows ("Fog lifting off the lake this morning"). The note is null unless they should add something only they know.`;
+
+/** The system prompt for a suggestion: today's composer's as it is, the Studio's with its paragraph. */
+function postSuggestionSystem({ studio, postType } = {}) {
+  if (studio !== true) return POST_SUGGESTION_SYSTEM;
+  return POST_SUGGESTION_SYSTEM + (postType === 'moment' ? POST_SUGGESTION_MOMENT : POST_SUGGESTION_STUDIO);
+}
+
 // ── Mail Summarization ─────────────────────────────────────────────────────
 
 const MAIL_SUMMARY_SYSTEM =`You are Pantopus, a mail management assistant. Analyze the mail content and return ONLY valid JSON.
@@ -579,6 +595,7 @@ module.exports = {
   POST_DRAFT_SYSTEM,
   POST_DRAFT_PLACE_SYSTEM,
   POST_SUGGESTION_SYSTEM,
+  postSuggestionSystem,
   MAIL_SUMMARY_SYSTEM,
   PLACE_BRIEF_SYSTEM,
   MAIL_OPENING_SYSTEM,

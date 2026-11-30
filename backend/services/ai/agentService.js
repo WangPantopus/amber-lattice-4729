@@ -1305,7 +1305,7 @@ async function suggestPost({ files = [], fields, userId }) {
     const response = await complete({
       client,
       model: DRAFT_MODEL,
-      system: prompts.POST_SUGGESTION_SYSTEM,
+      system: prompts.postSuggestionSystem(fields),
       messages: [{ role: 'user', content }],
       schema: schemas.claudeSchemas.postSuggestion,
       effort: DRAFT_EFFORT,
@@ -1319,7 +1319,7 @@ async function suggestPost({ files = [], fields, userId }) {
       // Treated as invalid below.
     }
     const suggestion = reading && typeof reading === 'object' && typeof reading.body === 'string'
-      ? postSuggestion.composerFields(reading, { postType: fields.postType, timeZone })
+      ? postSuggestion.composerFields(reading, { postType: fields.postType, timeZone, studio: fields.studio === true })
       : null;
     const valid = Boolean(suggestion) && schemas.validatePostSuggestion(suggestion);
     await log({
