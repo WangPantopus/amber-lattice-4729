@@ -68,6 +68,7 @@ import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.ui.components.PerforatedStamp
 import app.pantopus.android.ui.components.Postmark
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardArt
+import app.pantopus.android.ui.screens.mailbox.cards.table.CardFrontThumbnail
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardRowPostage
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardRowSeal
 import app.pantopus.android.ui.screens.mailbox.cards.table.cardPen
@@ -270,12 +271,14 @@ private fun CardTakenOut(
                     .clip(cardShape)
                     .background(HolidayCardArt.paper(card.paper)),
         ) {
-            AsyncImage(
-                model = HolidayCardArt.picture(card.design, thumb = true),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.padding(2.dp).fillMaxWidth().fillMaxHeight(0.86f).clip(RoundedCornerShape(1.dp)),
-            )
+            CardFrontThumbnail(card.frontThumb, card.paper, card.year, card.mailedOn) {
+                AsyncImage(
+                    model = HolidayCardArt.picture(card.design, thumb = true),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.padding(2.dp).fillMaxWidth().fillMaxHeight(0.86f).clip(RoundedCornerShape(1.dp)),
+                )
+            }
         }
         card.replyFrom?.let { ReplySlip(it) }
     }

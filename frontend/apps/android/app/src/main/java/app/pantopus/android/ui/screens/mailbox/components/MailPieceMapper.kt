@@ -130,7 +130,9 @@ object MailPieceMapper {
             MailPieceCard(
                 design = it.design,
                 sealed = it.sealed,
-                caption = it.caption,
+                caption = it.frontThumb?.rowCaption ?: it.caption,
+                frontThumb = if (it.sealed) null else it.frontThumb,
+                mailedOn = row.postmark?.date,
                 paper = it.paper,
                 number = it.number,
                 year = it.year,
@@ -302,7 +304,8 @@ object MailPieceMapper {
         // "7:00 a.m." already ends the sentence.
         // A thank-you card says so (cards-next Wave 5).
         val kind = card.name?.takeIf { card.isThankYou }?.replaceFirstChar { it.uppercase() } ?: "Christmas card"
-        return "$kind from $from$state$came".let { if (it.endsWith(".")) it else "$it." }
+        val description = "$kind from $from$state$came".let { if (it.endsWith(".")) it else "$it." }
+        return if (viewed && !card.sealed && card.frontThumb != null) "$description ${card.frontThumb.rowCaption}" else description
     }
 
     /** "$184.00" (a bill's dollars and cents); another currency keeps its code ("12.50 CAD"). */

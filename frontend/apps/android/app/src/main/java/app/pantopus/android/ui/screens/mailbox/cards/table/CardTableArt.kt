@@ -247,7 +247,7 @@ internal fun rememberCardPicture(
         var tries = 0
         while (isActive) {
             val older = tries >= NEW_COPY_TRIES && tries % 2 == 1
-            val picture = photo?.let { PhotoFront.read(context, it.url) } ?: CardPictures.read(context, design, useOlderCopy = older)
+            val picture = if (photo != null) PhotoFront.read(context, photo) else CardPictures.read(context, design, useOlderCopy = older)
             if (picture != null) {
                 value = CardPictureState.Loaded(picture)
                 return@produceState

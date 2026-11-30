@@ -63,6 +63,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.pantopus.android.data.mailbox.HolidayCardsRepository
+import app.pantopus.android.data.mailbox.MailboxRepository
 import app.pantopus.android.ui.screens.feed.rememberTouchExplorationEnabled
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.rememberReduceMotion
@@ -210,8 +212,7 @@ private fun CardTable(
     // A thank-you card lies on the cream linen envelope the welcome letter has (cards-next Wave 5).
     val art = rememberCardTableArt(letter = card.letter || card.cream)
     val faceArt = rememberCardFaceArt()
-    // A photo card (cards-next 4.2): its own photo is the front, nothing to read while it's covered.
-    val picture = rememberCardPicture(card.design, wanted = state.pictureWanted, photo = state.frontPhotoNow)
+    val picture = rememberTablePicture(state)
     // The envelope arrives with its art and the card's picture in hand, or after a moment without the picture.
     var pictureWaitOver by rememberSaveable(card.id) { mutableStateOf(card.sealed) }
     LaunchedEffect(card.id) {
@@ -316,6 +317,18 @@ private fun CardTable(
         OpenedPhoto(openedPhoto)
     }
     if (sharing) CardShareSheet(card, mine || calls != null, onClose = { sharing = false })
+}
+
+/** The full photo read records the uncovering. Refresh the drawer and mantel from the server's new row. */
+@Composable
+private fun rememberTablePicture(state: CardTableState): CardPictureState {
+    val picture = rememberCardPicture(state.card.design, wanted = state.pictureWanted, photo = state.frontPhotoNow)
+    LaunchedEffect(state, state.frontUncovered, picture) {
+        if (state.frontUncovered && picture is CardPictureState.Loaded && HolidayCardsRepository.latest.value?.improved == true) {
+            MailboxRepository.announceMailChanged(state.card.id)
+        }
+    }
+    return picture
 }
 
 /** The table rests under the share sheet and under its opened photo; Back closes the photo first. */

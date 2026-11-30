@@ -137,6 +137,7 @@ data class MailCard(
      * Null while it's sealed and on every other card.
      */
     val front: MailCardFront? = null,
+    @Json(name = "front_thumb") val frontThumb: MailCardFrontThumb? = null,
     /** A thank-you card (cards-next Wave 5): `thank_you`, what to call it, its strip and its envelope (`cream`). */
     val kind: String? = null,
     val name: String? = null,
@@ -160,6 +161,19 @@ data class MailCardSendThankYouTo(
     @Json(name = "user_id") val userId: String,
     val name: String = "",
 )
+
+/** The private small front in a Mailbox or Sent row. A covered front has only its frame and caption. */
+@JsonClass(generateAdapter = true)
+data class MailCardFrontThumb(
+    val frame: String = "heirloom",
+    val caption: String? = null,
+    val covered: Boolean = true,
+    val url: String? = null,
+    val width: Int? = null,
+    val height: Int? = null,
+) {
+    val rowCaption: String get() = caption?.trim().orEmpty().ifBlank { "A Christmas card" }
+}
 
 /** `card.front`: `heirloom`, `midnight` or `arch`, and the sender's line under the photo (null: none). */
 @JsonClass(generateAdapter = true)

@@ -56,6 +56,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.pantopus.android.R
+import app.pantopus.android.data.api.models.mailbox.v2.MailCardFrontThumb
+import app.pantopus.android.ui.screens.mailbox.cards.table.CardFrontThumbnail
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardSeed
 import app.pantopus.android.ui.screens.mailbox.cards.table.cardNumber
 import app.pantopus.android.ui.screens.mailbox.components.MailPieceModel
@@ -74,6 +76,8 @@ data class MantelCard(
     val year: Int,
     val from: String,
     val openedAt: Instant?,
+    val frontThumb: MailCardFrontThumb? = null,
+    val mailedOn: String? = null,
 )
 
 /**
@@ -105,6 +109,8 @@ fun mantelCards(
                 year = card.year ?: season,
                 from = piece.from,
                 openedAt = HolidayCardTimes.parse(card.openedAt),
+                frontThumb = card.frontThumb,
+                mailedOn = card.mailedOn,
             )
         }.distinctBy { it.id }
         .sortedByDescending { it.openedAt ?: Instant.EPOCH }
@@ -241,7 +247,7 @@ private fun MantelCardStanding(
                     }
                 }.testTag("mailMantelCard"),
     ) {
-        MantelFace(card)
+        CardFrontThumbnail(card.frontThumb, card.paper, card.year, card.mailedOn) { MantelFace(card) }
     }
 }
 

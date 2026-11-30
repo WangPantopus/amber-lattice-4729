@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -32,14 +33,48 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.LineHeightStyle
+import app.pantopus.android.BuildConfig
 import app.pantopus.android.R
 import app.pantopus.android.data.api.models.mailbox.CardSignature
 import app.pantopus.android.data.api.models.mailbox.v2.MailCardFront
+import app.pantopus.android.data.api.models.mailbox.v2.MailCardFrontThumb
 import app.pantopus.android.ui.screens.mailbox.cards.CardLeaves
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardArt
 import app.pantopus.android.ui.screens.mailbox.cards.LocalCardStrip
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.rememberReduceMotion
+import java.time.Year
+
+private val smallCardMediaPath = Regex("""/api/mailbox/(?:sent/)?[a-fA-F0-9-]+/card-media/[a-fA-F0-9-]+\?size=small""")
+
+/** The same photo front as the table, loaded from the small, authenticated card-media route in this row. */
+@Composable
+internal fun CardFrontThumbnail(
+    thumb: MailCardFrontThumb?,
+    paper: String?,
+    year: Int?,
+    mailedOn: String?,
+    modifier: Modifier = Modifier,
+    stock: @Composable () -> Unit,
+) {
+    val path = thumb?.url?.takeIf(smallCardMediaPath::matches)
+    if (thumb == null || thumb.covered || path == null) {
+        stock()
+        return
+    }
+    key(path) {
+        CardTableFront(
+            design = PhotoFront.DESIGN,
+            caption = thumb.caption,
+            paper = paper,
+            year = year ?: Year.now().value,
+            mailedOn = mailedOn,
+            modifier = modifier,
+            front = MailCardFront(thumb.frame, thumb.caption),
+            frontPhoto = CardPrintPhoto(BuildConfig.PANTOPUS_API_BASE_URL.trimEnd('/') + path, thumb.width, thumb.height, alt = null),
+        )
+    }
+}
 
 /** The note's pen as a font: La Belle Aurore (SIL Open Font License, `assets/licenses`). */
 internal val cardPen = FontFamily(Font(R.font.la_belle_aurore))

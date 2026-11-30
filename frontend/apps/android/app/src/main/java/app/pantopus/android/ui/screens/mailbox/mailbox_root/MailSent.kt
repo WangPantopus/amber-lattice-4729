@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,6 +18,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -40,6 +43,7 @@ import app.pantopus.android.ui.screens.mailbox.cards.CardButton
 import app.pantopus.android.ui.screens.mailbox.cards.CardButtonKind
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardTimes
 import app.pantopus.android.ui.screens.mailbox.cards.TiltedThumb
+import app.pantopus.android.ui.screens.mailbox.cards.table.CardFrontThumbnail
 import app.pantopus.android.ui.screens.mailbox.components.MailKind
 import app.pantopus.android.ui.screens.mailbox.components.MailPiece
 import app.pantopus.android.ui.screens.mailbox.components.MailPieceCard
@@ -426,7 +430,19 @@ object MailSentWords {
         val theyHaveIt = !card.sealed && (card.status == "delivered" || card.status == "claimed")
         if (!LaunchFeatures.cardTable || !theyHaveIt) return this
         val first = card.toName?.trim()?.substringBefore(' ')?.takeIf { it.isNotEmpty() } ?: "them"
-        return copy(opened = true, card = face.copy(caption = card.card?.caption, paper = card.card?.paper, sentTo = first))
+        val sentFace = card.card
+        return copy(
+            opened = true,
+            card =
+                face.copy(
+                    caption = sentFace?.frontThumb?.rowCaption ?: sentFace?.caption,
+                    paper = sentFace?.paper,
+                    sentTo = first,
+                    year = sentFace?.year,
+                    frontThumb = sentFace?.frontThumb,
+                    mailedOn = card.envelope?.postmarkedOn,
+                ),
+        )
     }
 
     /**
@@ -579,7 +595,7 @@ private fun SentRow(
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(onClickLabel = "Open the mail", onClick = onOpen)
                     .clearAndSetSemantics {
-                        contentDescription = spoken
+                        contentDescription = row.card.card?.frontThumb?.let { "$spoken ${it.rowCaption}" } ?: spoken
                         role = Role.Button
                     },
         ) {
@@ -590,7 +606,17 @@ private fun SentRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 row.card.card?.let { face ->
-                    face.design?.let { TiltedThumb(it, width = 30.dp, tilt = -3f, pictureHeight = face.height, paper = face.paper) }
+                    face.design?.let { design ->
+                        CardFrontThumbnail(
+                            face.frontThumb,
+                            face.paper,
+                            face.year,
+                            row.card.envelope?.postmarkedOn,
+                            Modifier.width(30.dp).rotate(-3f).shadow(4.dp, RoundedCornerShape(2.dp)),
+                        ) {
+                            TiltedThumb(design, width = 30.dp, tilt = -3f, pictureHeight = face.height, paper = face.paper)
+                        }
+                    }
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(row.title, fontSize = 13.sp, lineHeight = 18.sp, color = PantopusColors.appTextStrong)
