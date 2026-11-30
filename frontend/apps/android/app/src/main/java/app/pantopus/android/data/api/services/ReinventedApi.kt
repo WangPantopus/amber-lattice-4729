@@ -55,6 +55,7 @@ interface ReinventedApi {
         @Query("kinds") kinds: String? = null,
         @Query("when") whenTime: String? = null,
         @Query("from") from: String? = null,
+        @Query("shared") shared: String? = null,
         @Query("state") state: String? = null,
         @Query("since") since: String? = null,
         // CONTRACT 11a: the map's box (all four or none), with `around`: the list is what the map shows there.
@@ -81,6 +82,7 @@ interface ReinventedApi {
         // CONTRACT 10a, the filters (the map takes no `when`: its time row is its When); each left out while null.
         @Query("kinds") kinds: String? = null,
         @Query("from") from: String? = null,
+        @Query("shared") shared: String? = null,
         @Query("state") state: String? = null,
         @Query("since") since: String? = null,
     ): ReinventedMapResponse
@@ -96,6 +98,7 @@ interface ReinventedApi {
         @Query("time") time: String,
         @Query("kinds") kinds: String? = null,
         @Query("from") from: String? = null,
+        @Query("shared") shared: String? = null,
         @Query("state") state: String? = null,
         @Query("since") since: String? = null,
     ): ReinventedNearestResponse

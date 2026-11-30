@@ -66,7 +66,8 @@ import javax.inject.Inject
 /*
  * PHASE-5 B on Android, in PHASE-6 A2's rail: the filters of the new Pulse (CONTRACT 10a). A Filters button first in the
  * rail, with a count while anything is on; a sheet from the bottom with What (kinds, several at once), When (the map's
- * time: "When" and the time row are one setting), From (everyone or connections only) and State (unanswered Asks, plans
+ * time: "When" and the time row are one setting), From (everyone or connections only), Posted to (all, or posted to
+ * connections only: founder, 2026-11-30) and State (unanswered Asks, plans
  * with room, new since the last visit). The same filters hold on the list and the map; one plain line under the top line
  * says what is on, with one tap to clear. Heads-ups always show (the server keeps them in). The choice is kept on this
  * phone for this person. With nothing on, every read is exactly as before.
@@ -81,16 +82,20 @@ private val STATES = listOf("unanswered" to "Unanswered Asks", "room" to "Plans 
 private const val EVERYONE = "everyone"
 private const val CONNECTIONS = "connections"
 
-/** What is filtered: the kinds, who from, the states, and "New since your last visit". */
+/** What is filtered: the kinds, who from, who it was posted to, the states, and "New since your last visit". */
 data class ReinventedFilters(
     val kinds: List<String> = emptyList(),
     val from: String = EVERYONE,
+    /** Posted to: [EVERYONE] (all) or [CONNECTIONS] (posted to connections only). [from] is who wrote it. */
+    val shared: String = EVERYONE,
     val state: List<String> = emptyList(),
     val fresh: Boolean = false,
 ) {
     /** How many are on, the When included while it isn't Now. */
     fun count(time: String): Int {
-        val others = (if (from == CONNECTIONS) 1 else 0) + (if (fresh) 1 else 0) + if (time != ReinventedMapState.LIVE) 1 else 0
+        val others =
+            (if (from == CONNECTIONS) 1 else 0) + (if (shared == CONNECTIONS) 1 else 0) + (if (fresh) 1 else 0) +
+                if (time != ReinventedMapState.LIVE) 1 else 0
         return kinds.size + state.size + others
     }
 
@@ -109,6 +114,7 @@ data class ReinventedFilters(
                 kinds = kinds.takeIf { it.isNotEmpty() }?.joinToString(","),
                 whenTime = time.takeIf { list && it in setOf("today", "tonight", "weekend") },
                 from = CONNECTIONS.takeIf { from == CONNECTIONS },
+                shared = CONNECTIONS.takeIf { shared == CONNECTIONS },
                 state = state.takeIf { it.isNotEmpty() }?.joinToString(","),
                 since = since.takeIf { fresh },
             )
@@ -121,6 +127,7 @@ data class ReinventedFilters(
         if (kinds.isNotEmpty()) parts += kinds.joinToString(", ") { reinventedChipTitle(it) }
         if (time != ReinventedMapState.LIVE) parts += reinventedWhenWords(time)
         if (from == CONNECTIONS) parts += "Connections only"
+        if (shared == CONNECTIONS) parts += "Posted to connections"
         state.forEach { s -> STATES.firstOrNull { it.first == s }?.let { parts += it.second } }
         if (fresh) parts += "New since your last visit"
         return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
@@ -141,6 +148,7 @@ internal fun reinventedFilterLine(
     applied.kinds?.takeIf { it.isNotEmpty() }?.let { kinds -> parts += kinds.joinToString(", ") { reinventedChipTitle(it) } }
     if (time != ReinventedMapState.LIVE) parts += reinventedWhenWords(time)
     if (applied.from == CONNECTIONS) parts += "Connections only"
+    if (applied.shared == CONNECTIONS) parts += "Posted to connections"
     applied.state.orEmpty().forEach { s -> STATES.firstOrNull { it.first == s }?.let { parts += it.second } }
     if (applied.since != null) parts += "New since your last visit"
     return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
@@ -196,6 +204,7 @@ class ReinventedFiltersViewModel
                     ReinventedFilters(
                         kinds = it.kinds.filter { k -> k in REINVENTED_KINDS },
                         from = if (it.from == CONNECTIONS) CONNECTIONS else EVERYONE,
+                        shared = if (it.shared == CONNECTIONS) CONNECTIONS else EVERYONE,
                         state = it.state.filter { s -> STATES.any { st -> st.first == s } },
                         fresh = it.fresh && since != null,
                     )
@@ -224,7 +233,7 @@ class ReinventedFiltersViewModel
         fun keep(time: String) {
             val id = person ?: return
             val now = _filters.value
-            store.write(id, ReinventedKeptFilters(now.kinds, now.from, now.state, now.fresh, time))
+            store.write(id, ReinventedKeptFilters(now.kinds, now.from, now.state, now.fresh, time, shared = now.shared))
         }
 
         fun clear(time: String) = set(ReinventedFilters(), time)
@@ -304,7 +313,7 @@ internal fun ReinventedFiltersButton(
     }
 }
 
-/** The sheet with What, When, From and State, and Clear and Done at its foot. */
+/** The sheet with What, When, From, Posted to and State, and Clear and Done at its foot. */
 @Composable
 @Suppress("LongParameterList") // The choice, its callbacks, and the kinds in the person's order.
 internal fun ReinventedFiltersSheet(
@@ -333,7 +342,7 @@ internal fun ReinventedFiltersSheet(
 }
 
 /**
- * What, When, From and State, and Clear and Done at the foot, in their own scroll: the phone's sheet ([edge] its bottom
+ * What, When, From, Posted to and State, and Clear and Done at the foot, in their own scroll: the phone's sheet ([edge] its bottom
  * inset) and, on a wide window, the floating Filters card (PHASE-6 N), whose ✕ beside the title is [onClose].
  */
 @Composable
@@ -390,6 +399,14 @@ internal fun ReinventedFiltersBody(
             }
             Choice("Connections only", filters.from == CONNECTIONS, "reinventedPulse.filters.from.connections") {
                 onFilters(filters.copy(from = CONNECTIONS))
+            }
+        }
+        Group("Posted to") {
+            Choice("All", filters.shared == EVERYONE, "reinventedPulse.filters.shared.everyone") {
+                onFilters(filters.copy(shared = EVERYONE))
+            }
+            Choice("Connections only", filters.shared == CONNECTIONS, "reinventedPulse.filters.shared.connections") {
+                onFilters(filters.copy(shared = CONNECTIONS))
             }
         }
         Group("State") {

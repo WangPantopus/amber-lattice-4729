@@ -112,6 +112,7 @@ data class ReinventedAppliedFiltersDto(
     val kinds: List<String>? = null,
     @Json(name = "when") val whenKey: String? = null,
     val from: String? = null,
+    val shared: String? = null,
     val state: List<String>? = null,
     val since: String? = null,
 )

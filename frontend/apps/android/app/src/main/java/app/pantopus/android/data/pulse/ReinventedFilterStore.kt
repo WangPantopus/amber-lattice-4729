@@ -31,6 +31,7 @@ class ReinventedFilterStore
             return ReinventedKeptFilters(
                 kinds = list("kinds"),
                 from = fields["from"] ?: "everyone",
+                shared = fields["shared"] ?: "everyone",
                 state = list("state"),
                 fresh = fields["fresh"] == "1",
                 time = fields["time"],
@@ -45,6 +46,7 @@ class ReinventedFilterStore
                 listOf(
                     "kinds=" + kept.kinds.joinToString(","),
                     "from=" + kept.from,
+                    "shared=" + kept.shared,
                     "state=" + kept.state.joinToString(","),
                     "fresh=" + if (kept.fresh) "1" else "0",
                     "time=" + kept.time.orEmpty(),
@@ -83,10 +85,12 @@ class ReinventedFilterStore
         }
     }
 
-/** What is kept: the kinds, who from, the states, "New since your last visit", and the time row's choice. */
+/** What is kept: the kinds, who from, who it was posted to, the states, "New since your last visit", and the time row's choice. */
 data class ReinventedKeptFilters(
     val kinds: List<String>,
     val from: String,
+    /** Posted to: `everyone` (all) or `connections` (posted to connections only; founder, 2026-11-30). */
+    val shared: String = "everyone",
     val state: List<String>,
     val fresh: Boolean,
     val time: String?,
@@ -100,6 +104,8 @@ data class ReinventedFilterQuery(
     val kinds: String? = null,
     val whenTime: String? = null,
     val from: String? = null,
+    /** `connections`: only what was posted to connections; null for all. */
+    val shared: String? = null,
     val state: String? = null,
     val since: String? = null,
     /** CONTRACT 11b, the list only: the posts and Moments without a place follow, under "Without a place". */
