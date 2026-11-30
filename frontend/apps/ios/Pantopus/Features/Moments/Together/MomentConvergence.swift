@@ -173,11 +173,21 @@ struct MomentConvergenceView: View {
     @State private var piece: ConvergenceDTO?
     @State private var strip: [SkyStripDTO.Day] = []
     @State private var failed = false
-    /// A photo tapped: the scene from every phone that caught it (the crowd freeze, 8i).
-    @State private var scene: CrowdOpen?
-    /// A name tapped: that person's profile, in a sheet over the piece.
-    @State private var profile: MomentsViewerProfile?
-    @Environment(\.colorScheme) private var colorScheme
+    /// What opens over the piece, one at a time in one sheet: the scene from every phone that caught a photo (the crowd
+    /// freeze, 8i), or the profile of a name tapped.
+    @State private var shown: Shown?
+
+    enum Shown: Identifiable {
+        case scene(CrowdOpen)
+        case profile(MomentsViewerProfile)
+
+        var id: String {
+            switch self {
+            case let .scene(open): "scene:\(open.id)"
+            case let .profile(profile): "profile:\(profile.id)"
+            }
+        }
+    }
 
     private var sunset: Bool {
         id.hasPrefix("sunset:")
@@ -201,13 +211,19 @@ struct MomentConvergenceView: View {
         }
         .background(Theme.Color.appBg)
         .task(id: id) { await read() }
-        .sheet(item: $scene) { open in
-            MomentCrowdView(id: open.id)
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
+        .sheet(item: $shown) { item in
+            switch item {
+            case let .scene(open):
+                MomentCrowdView(id: open.id)
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+            case let .profile(profile):
+                MomentsProfilePage(profile: profile) { shown = nil }
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+                    .presentationBackground(Theme.Color.appBg)
+            }
         }
-        // Beside the scene's sheet: a sheet set on a view inside this one never shows while this one has its own.
-        .momentsProfileSheet($profile, systemScheme: colorScheme)
         .accessibilityIdentifier("together.convergence")
     }
 
@@ -261,7 +277,7 @@ struct MomentConvergenceView: View {
                         }
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md))
                         .contentShape(Rectangle())
-                        .onTapGesture { scene = CrowdOpen(id: moment.id) }
+                        .onTapGesture { shown = .scene(CrowdOpen(id: moment.id)) }
                         .accessibilityElement()
                         .accessibilityLabel(moment.caption ?? "\(moment.author.name)’s photo")
                         .accessibilityHint("See the scene from every phone")
@@ -280,7 +296,7 @@ struct MomentConvergenceView: View {
             .foregroundStyle(Theme.Color.appTextSecondary)
             .lineLimit(1)
         if let open = MomentsViewerProfile(moment.author) {
-            Button { profile = open } label: {
+            Button { shown = .profile(open) } label: {
                 name.frame(minHeight: 28, alignment: .leading).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
