@@ -23,7 +23,8 @@ val MomentsComposeUiState.pinsHere: Boolean
     get() = sky && pinsAtPlace && place?.canPin == true && !noLocationOn && (venue != null || place?.skyPlace != null)
 
 /** It shows only its area: under the Sky at home, where it never shows the spot; before it, "Show the area instead". */
-val MomentsComposeUiState.floats: Boolean get() = if (sky) skyAtHome else showArea
+val MomentsComposeUiState.floats: Boolean
+    get() = if (sky) skyAtHome || (madeUp && !noLocationOn && !pinsHere) else showArea
 
 /** The place's name while it pins at one: "Esther Short Park". */
 val MomentsComposeUiState.skyPlaceName: String? get() = if (pinsHere) venue?.name ?: place?.skyPlace?.label else null

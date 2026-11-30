@@ -327,7 +327,7 @@ data class MomentsComposeUiState(
     val canFindPlace: Boolean get() = (if (sky) place?.canPin == true else !showArea) && pin != null && !noLocationOn
 
     /** The venue that names the Moment: only for an exact pin. */
-    val pickedVenue: MomentVenue? get() = venue?.takeIf { !showArea }
+    val pickedVenue: MomentVenue? get() = venue?.takeIf { if (madeUp && sky) pinsHere else !showArea }
 
     /** How far from the pin the picker's places may be (the server's number, else 1500 m). */
     val pickWithinM: Int get() = place?.pickWithinM ?: DEFAULT_PICK_WITHIN_M
@@ -1300,7 +1300,17 @@ class MomentsComposeViewModel
             _state.update {
                 when {
                     on == it.madeUp -> it
-                    on -> it.copy(madeUp = true, audience = "nearby", noLocation = false, showArea = it.showArea || !it.sky)
+                    on ->
+                        it.copy(
+                            madeUp = true,
+                            audience = "nearby",
+                            noLocation = false,
+                            showArea = it.showArea || !it.sky,
+                            placeKey = null,
+                            venue = null,
+                            pinsAtPlace = false,
+                            findingPlace = false,
+                        )
                     else -> it.copy(madeUp = false)
                 }
             }
