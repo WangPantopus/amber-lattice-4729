@@ -628,6 +628,47 @@
   color: var(--rp-muted);
 }
 
+/* The wider first look's note (2026-11-29): under the top line and its pill, clear of the rail at the right; it comes in, stays
+   and fades over its own time (--rp-look-ms), or simply shows and goes with reduced motion. */
+.rp-first-look {
+  position: absolute;
+  z-index: 585;
+  left: 50%;
+  max-width: min(420px, calc(100% - 120px));
+  margin: 0;
+  padding: 8px 14px;
+  border: 1px solid var(--rp-glass-line);
+  border-radius: 16px;
+  background: var(--rp-glass);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  backdrop-filter: blur(14px) saturate(1.4);
+  box-shadow: var(--rp-float);
+  color: var(--rp-ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+  animation: rp-look var(--rp-look-ms, 4000ms) ease forwards;
+}
+@keyframes rp-look {
+  0% {
+    opacity: 0;
+  }
+  8%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rp-first-look {
+    animation: none;
+  }
+}
+
 /* The flat map's zoom buttons (the map without a globe) sit left of the rail, under the top line. */
 .rp-board .leaflet-top.leaflet-right {
   top: 56px;
