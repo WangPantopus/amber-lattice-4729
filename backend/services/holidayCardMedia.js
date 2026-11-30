@@ -598,17 +598,20 @@ async function frontThumbs(rows, { readerId, own = false, now = new Date() }) {
   return thumbs;
 }
 
-// One small copy is made at a time, as one upload is decoded at a time.
+// One small copy is made at a time, as one upload is decoded at a time: the stored photo is read inside its turn, so
+// only one full-size photo is in memory however many small copies are asked for at once.
 let smallQueue = Promise.resolve();
 /** A stored photo's small copy (SMALL), a JPEG with no metadata. */
-async function smallCopy(file) {
-  const object = await s3.getObjectStream(file.file_path, bucketOf(file));
-  const chunks = [];
-  for await (const chunk of object.body) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  const run = smallQueue.then(() => sharp(Buffer.concat(chunks), { limitInputPixels: MAX_INPUT_PIXELS })
-    .resize(SMALL.long_side, SMALL.long_side, { fit: 'inside', withoutEnlargement: true })
-    .jpeg({ quality: SMALL.quality, mozjpeg: true })
-    .toBuffer());
+function smallCopy(file) {
+  const run = smallQueue.then(async () => {
+    const object = await s3.getObjectStream(file.file_path, bucketOf(file));
+    const chunks = [];
+    for await (const chunk of object.body) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    return sharp(Buffer.concat(chunks), { limitInputPixels: MAX_INPUT_PIXELS })
+      .resize(SMALL.long_side, SMALL.long_side, { fit: 'inside', withoutEnlargement: true })
+      .jpeg({ quality: SMALL.quality, mozjpeg: true })
+      .toBuffer();
+  });
   smallQueue = run.catch(() => {});
   return run;
 }
