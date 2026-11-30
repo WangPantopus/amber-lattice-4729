@@ -69,8 +69,11 @@ import app.pantopus.android.ui.screens.moments.components.stampFrame
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeUiState
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeViewModel
 import app.pantopus.android.ui.screens.moments.studio.RailTool
+import app.pantopus.android.ui.screens.moments.studio.StudioRoom
+import app.pantopus.android.ui.screens.moments.studio.StudioWholeView
 import app.pantopus.android.ui.screens.moments.studio.rememberStudioPicture
 import app.pantopus.android.ui.screens.moments.studio.studioPair
+import app.pantopus.android.ui.screens.moments.studio.wholeGeometry
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -429,8 +432,10 @@ private fun BlurChip(
  * drawn by hand: then a drag on the picture draws one, and "Done" goes back to the sheet.
  */
 @Composable
-fun MomentsStudioBlurLayer(
+internal fun MomentsStudioBlurLayer(
     state: MomentsComposeUiState,
+    whole: StudioWholeView?,
+    room: StudioRoom,
     viewModel: MomentsStudioBlurViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -439,7 +444,8 @@ fun MomentsStudioBlurLayer(
     if (!on || !state.offersBlur || !shown) return
     val picture = rememberStudioPicture(state)
     BoxWithConstraints(modifier = Modifier.fillMaxSize().testTag("moments.studio.blur.layer")) {
-        val frame = stampFrame(picture, constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
+        val screen = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
+        val frame = whole?.let { wholeGeometry(state, it, screen, room).second } ?: stampFrame(picture, screen.width, screen.height)
         var drawing by remember { mutableStateOf<MomentBlurBox?>(null) }
         val dash = with(LocalDensity.current) { floatArrayOf(6.dp.toPx(), 4.dp.toPx()) }
         val line = with(LocalDensity.current) { 2.dp.toPx() }
