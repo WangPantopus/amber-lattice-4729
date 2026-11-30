@@ -30,6 +30,10 @@ final class HolidayCardDoors {
     /// The side menu's line under it: "Until December 31", or the last day of the thank-you cards (nil when they
     /// have none).
     private(set) var entryUntil: String? = HolidayCardDoors.christmasUntil
+    /// The card round's switch (`improved`, `CARD_IMPROVEMENTS`) on the last read, for the screens that open from a
+    /// piece of mail rather than from the cards' read: the card table's wide layouts on iPad (cards on big screens,
+    /// 2026-11-29). Remembered per account like `isOpen`; false signed out.
+    private(set) var improved = false
 
     static let christmasEntry = "Send a Christmas card"
     static let christmasUntil = "Until December 31"
@@ -61,6 +65,7 @@ final class HolidayCardDoors {
             lastChecked = nil
             recipients = [:]
             if isOpen { isOpen = false }
+            if improved { improved = false }
             return
         }
         if newAccount != account {
@@ -69,6 +74,8 @@ final class HolidayCardDoors {
             recipients = [:]
             let remembered = defaults.bool(forKey: Self.key(newAccount))
             if isOpen != remembered { isOpen = remembered }
+            let wasImproved = defaults.bool(forKey: Self.improvedKey(newAccount))
+            if improved != wasImproved { improved = wasImproved }
             showEntry(defaults.string(forKey: Self.entryKey(newAccount)).map { ($0, defaults.string(forKey: Self.untilKey(newAccount))) })
         }
         if !force, let lastChecked, Date().timeIntervalSince(lastChecked) < Self.recheckAfter { return }
@@ -125,6 +132,8 @@ final class HolidayCardDoors {
         if isOpen != open { isOpen = open }
         if !open { recipients = [:] }
         defaults.set(open, forKey: Self.key(account))
+        if improved != cards.improved { improved = cards.improved }
+        defaults.set(cards.improved, forKey: Self.improvedKey(account))
         // Only thank-you cards open: their words, kept for the first frame after a relaunch.
         let thanks = cards.onlyThankYou.map { ($0.entry, $0.closesOn.map { "Until \(HolidayCardWords.monthDay($0))" }) }
         showEntry(thanks)
@@ -142,6 +151,10 @@ final class HolidayCardDoors {
 
     private static func key(_ account: String) -> String {
         "pantopus.holidayCards.open.\(account)"
+    }
+
+    private static func improvedKey(_ account: String) -> String {
+        "pantopus.holidayCards.improved.\(account)"
     }
 
     private static func entryKey(_ account: String) -> String {

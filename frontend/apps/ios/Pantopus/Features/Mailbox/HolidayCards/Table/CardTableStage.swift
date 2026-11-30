@@ -42,7 +42,8 @@ struct CardTableStage: View {
             CardTableVignette(spread: pose.spread)
                 .frame(width: layout.screen.width, height: layout.screen.height)
                 .zIndex(31)
-            if let pages, pose.spread > 0 {
+            // The Duo's real fold; two sides laid apart have none.
+            if let pages, pages.gap == 0, pose.spread > 0 {
                 CardTableCrease(pages: pages, screen: layout.screen, spread: pose.spread, halfClosed: model.fold.isHalfClosed)
                     .zIndex(31.5)
             }

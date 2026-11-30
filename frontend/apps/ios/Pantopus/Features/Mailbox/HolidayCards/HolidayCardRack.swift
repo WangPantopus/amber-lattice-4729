@@ -87,7 +87,8 @@ struct HolidayCardRack: View {
                     sideways(screen: screen, insets: insets, hingeX: hingeX)
                 case let .upright(hingeY, _):
                     tabletop(screen: screen, insets: insets, hingeY: hingeY)
-                case .single:
+                // Laid open is the card table's own choice; the reader never says it.
+                case .single, .laidOpen:
                     if Self.liesBeside(screen) {
                         beside(screen: screen, insets: insets)
                     } else {

@@ -91,10 +91,17 @@ extension CardTableModel {
 
     /// The bookmark the hint opens, when the hint is a link: "Read it in print" in place of "double-tap the card to
     /// enlarge it" on the note side, "Read the verse" on the picture side. The open Duo shows both sides; a verse card
-    /// keeps its verse link there.
+    /// keeps its verse link there. Laid open on an iPad, "Read it in print" leads and the verse's link is beside it
+    /// (`besideLink`).
     var hintLink: CardTableBookmark? {
-        if readsInPrint, !largerText, !(fold.isSpread && readsVerse) { return .print }
+        if readsInPrint, !largerText, !(fold.isSpread && !fold.isLaidOpen && readsVerse) { return .print }
         return readsVerse ? .verse : nil
+    }
+
+    /// Laid open on an iPad, a verse card's "Read the verse" beside "Read it in print" (cards on big screens, the
+    /// founder's bar: Pass it on, Write back, Read it in print, See its journey).
+    var besideLink: CardTableBookmark? {
+        fold.isLaidOpen && hintLink == .print && readsVerse ? .verse : nil
     }
 
     /// The quiet buttons that may show under the main one once the card has been turned over (on the open Duo both

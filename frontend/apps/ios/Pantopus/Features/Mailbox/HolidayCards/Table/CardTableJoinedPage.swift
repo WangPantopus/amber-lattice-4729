@@ -4,7 +4,9 @@
 //
 //  The joined card (experience plan Part 3): the card they sent, picture side up, with the reply sheet lying over its
 //  lower part, turned 2°; a tap on either brings it to the front. On the iPhone Duo open like a book, the card lies on
-//  the left page and the reply on the right. Opened from the reader's table, a reply in the Mailbox, and both Sent pages.
+//  the left page and the reply on the right. On a wide screen in landscape (an iPad, with the round's switch: cards on
+//  big screens, founder 2026-11-29) the two lie side by side at full size, and "Turn card over" or a tap on the card
+//  turns it to the note it carried. Opened from the reader's table, a reply in the Mailbox, and both Sent pages.
 //
 
 import SwiftUI
@@ -32,6 +34,8 @@ struct CardTableJoinedPage: View {
     private static let tallness: CGFloat = 1.2 * (sheetTop + 1)
 
     @State private var replyInFront = true
+    /// Side by side: the card shows the note it carried.
+    @State private var cardTurned = false
     @State private var menuOpen = false
     @State private var landed = false
     @State private var readsInPrint = false
@@ -39,6 +43,19 @@ struct CardTableJoinedPage: View {
     @State private var haptics = CardTableHaptics()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .subheadline) private var linkSize: CGFloat = 15
+    @ScaledMetric(relativeTo: .subheadline) private var primarySize: CGFloat = 15
+
+    /// Side by side: the space between the card and the reply, and what the button and the link under them take.
+    private static let besideGap: CGFloat = 40
+    private static let besideBottom: CGFloat = 120
+
+    /// How wide the card and the reply are side by side, or nil where they lie one over the other: landscape with the
+    /// round's switch on and room for two at least 300 pt wide; at most 470 pt each, as on the card table.
+    private static func besideWidth(_ size: CGSize) -> CGFloat? {
+        guard HolidayCardDoors.shared.improved, size.width > size.height else { return nil }
+        let width = min(470, (size.width - 64 - besideGap) / 2, (size.height - 56 - besideBottom) / 1.2).rounded(.down)
+        return width >= 300 ? width : nil
+    }
 
     private var card: MailCard? {
         pair.card.card
@@ -93,12 +110,16 @@ struct CardTableJoinedPage: View {
             let room = CGSize(width: geo.size.width, height: geo.size.height - 56 - 80)
             // The card and the sheet, which lies over only the card's printed strip, so the whole picture shows.
             let width = max(120, min(room.width - 40, room.height / Self.tallness, 420))
+            let beside = Self.besideWidth(geo.size)
             ZStack(alignment: .top) {
                 HolidayCardTableCloth(table: card?.table)
                 // The Duo open like a book: the card on the left page, the reply on the right (as the table's pages).
                 if case let .sideways(hingeX, true) = CardTableFoldReader.fold(geo, insets: EdgeInsets()) {
                     bookView(hingeX: hingeX, room: room)
                         .padding(.top, 56)
+                } else if let beside {
+                    besideView(width: beside)
+                        .padding(.top, 56 + max(0, (geo.size.height - 56 - Self.besideBottom - beside * 1.2) * 0.46))
                 } else {
                     pairView(width: width)
                         .padding(.top, 56 + max(0, (room.height - width * Self.tallness) / 2))
@@ -122,17 +143,31 @@ struct CardTableJoinedPage: View {
                             .accessibilityIdentifier("cardJoinedToast")
                     }
                     Spacer(minLength: 0)
-                    Button { readsInPrint = true } label: {
-                        Text(CardTableBookmark.print.title)
-                            .font(.system(size: linkSize))
-                            .foregroundStyle(MailPaper.tableCream)
-                            .underline(color: MailPaper.tableCream.opacity(0.45))
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
+                    if beside != nil, card != nil {
+                        // Side by side: the card can be turned over, as on its table.
+                        CardTableAct(
+                            title: cardTurned ? "Turn card back" : "Turn card over",
+                            hint: CardTableBookmark.print.title,
+                            primarySize: primarySize,
+                            hintSize: linkSize,
+                            hintLink: ("cardJoinedReadInPrint", { readsInPrint = true }),
+                            primaryIdentifier: "cardJoinedTurnCard",
+                            action: turnCard
+                        )
+                        .padding(.bottom, Spacing.s4)
+                    } else {
+                        Button { readsInPrint = true } label: {
+                            Text(CardTableBookmark.print.title)
+                                .font(.system(size: linkSize))
+                                .foregroundStyle(MailPaper.tableCream)
+                                .underline(color: MailPaper.tableCream.opacity(0.45))
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("cardJoinedReadInPrint")
+                        .padding(.bottom, Spacing.s4)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("cardJoinedReadInPrint")
-                    .padding(.bottom, Spacing.s4)
                 }
                 .padding(.horizontal, 12)
                 .padding(.top, 8)
@@ -282,5 +317,80 @@ struct CardTableJoinedPage: View {
             sounds.play(.down)
             haptics.tap(.soft)
         }
+    }
+}
+
+// MARK: Side by side (cards on big screens)
+
+private extension CardTableJoinedPage {
+    /// What VoiceOver says of the card turned over: the note it carried.
+    var cardBackWords: String {
+        "\(HolidayCardWords.firstName(pair.card.fromName)) wrote: \(pair.card.note ?? "")"
+    }
+
+    /// The card's note side, as it came.
+    func cardBack(_ card: MailCard) -> some View {
+        CardTableBack(
+            paperGrain: CardTableSmallArt.shared.paperGrain,
+            paper: card.paper,
+            note: pair.card.note ?? "",
+            fromName: HolidayCardWords.firstName(pair.card.fromName),
+            year: card.year,
+            number: card.number,
+            signature: card.signature,
+            grainOpacity: 0.7,
+            strip: card.thankYou?.strip
+        )
+    }
+
+    /// Side by side on a wide screen: the card on the left, which turns over to the note it carried, and the reply on the
+    /// right, turned 2° as it lay down.
+    func besideView(width: CGFloat) -> some View {
+        HStack(alignment: .top, spacing: Self.besideGap) {
+            if let card {
+                Button(action: turnCard) {
+                    HolidayCardFlip(showBack: cardTurned) {
+                        cardFace(card)
+                            .frame(width: width, height: width * 1.2)
+                    } back: {
+                        cardBack(card)
+                            .frame(width: width, height: width * 1.2)
+                    }
+                    .shadow(color: .black.opacity(0.42), radius: 8, x: 2, y: 6)
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(cardTurned ? cardBackWords : cardWords)
+                .accessibilityHint("Turns the card over")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityIdentifier("cardJoinedCard")
+            }
+            CardTableBack(
+                paperGrain: CardTableSmallArt.shared.paperGrain,
+                paper: reply?.paper,
+                note: pair.reply.note ?? "",
+                fromName: HolidayCardWords.firstName(pair.reply.fromName),
+                year: reply?.year ?? card?.year ?? 2026,
+                number: reply?.number,
+                signature: reply?.signature,
+                grainOpacity: 0.7,
+                strip: card?.thankYou?.strip
+            )
+            .frame(width: width, height: width * 1.2)
+            .shadow(color: .black.opacity(0.45), radius: 10, x: 3, y: 8)
+            .rotationEffect(.degrees(2))
+            .offset(y: landed || reduceMotion ? 0 : -900)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(HolidayCardWords.firstName(pair.reply.fromName)) wrote back: \(pair.reply.note ?? "")")
+            .accessibilityIdentifier("cardJoinedReply")
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// Side by side: the card turns over, with the sound of the card on the table and a light tap.
+    func turnCard() {
+        cardTurned.toggle()
+        sounds.play(.slide)
+        haptics.tap(.light)
     }
 }

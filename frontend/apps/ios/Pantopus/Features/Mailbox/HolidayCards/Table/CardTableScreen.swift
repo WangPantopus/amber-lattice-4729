@@ -46,7 +46,25 @@ struct CardTableScreen: View {
                 width: geo.size.width + insets.leading + insets.trailing,
                 height: geo.size.height + insets.top + insets.bottom
             )
-            let fold = CardTableFoldReader.fold(geo, insets: insets)
+            let bottomControls = max(
+                actHeight,
+                model.largerText ? printActHeight : 0,
+                model.travelButtons.passOn == nil ? 0 : passActHeight
+            ) + insets.bottom + 8
+            // The round's switch (cards on big screens, founder 2026-11-29): on a wide screen in landscape the card
+            // lies open, front and back side by side; a tablet keeps the envelope's whole flap on the screen. Not
+            // while a card is being sealed, which is about its envelope.
+            let improved = HolidayCardDoors.shared.improved
+            let read = CardTableFoldReader.fold(geo, insets: insets)
+            let laidOpen = improved && model.sending == nil && read == .single
+                ? CardTableFold.laidOpen(
+                    screen: screen,
+                    safeTop: insets.top,
+                    sideInset: max(insets.leading, insets.trailing),
+                    bottomControls: bottomControls
+                )
+                : nil
+            let fold = laidOpen ?? read
             // Closed, the Duo's system strip takes the right side; open, the mail is centred on the hinge.
             let strip = fold.isSpread ? 0 : insets.trailing + insets.leading
             let safeArea = EdgeInsets(top: insets.top, leading: insets.leading, bottom: insets.bottom, trailing: insets.trailing)
@@ -54,13 +72,13 @@ struct CardTableScreen: View {
                 screen: screen,
                 trailingStrip: strip,
                 safeTop: insets.top,
-                bottomControls: max(actHeight, model.largerText ? printActHeight : 0, model.travelButtons.passOn == nil ? 0 : passActHeight)
-                    + insets.bottom + 8,
+                bottomControls: bottomControls,
                 // The card's own photo and greeting keep room under the turned-over card on a phone (memories plan
                 // step 4); nothing lies there while a card is being sealed.
                 keepsMediaRoom: model.sending == nil
                     && CardTableMediaLayer.liesUnderCard(model.content, screen: screen, strip: strip, fold: fold),
-                wordsBottom: insets.top + 54 + wordsHeight
+                wordsBottom: insets.top + 54 + wordsHeight,
+                showsWholeFlap: improved && screen.width - strip >= 560
             )
             ZStack(alignment: .topLeading) {
                 MailPaper.tableNight
