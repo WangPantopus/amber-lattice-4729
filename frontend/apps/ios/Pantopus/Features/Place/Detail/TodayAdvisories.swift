@@ -51,6 +51,21 @@ enum TodayClock {
 // MARK: - Ranking and windows
 
 enum TodayAlerts {
+    /// "Camas, WA": the home's town, the most a shared alert says about where it is; nil without both.
+    static func town(city: String, state: String) -> String? {
+        let city = city.trimmingCharacters(in: .whitespacesAndNewlines)
+        let state = state.trimmingCharacters(in: .whitespacesAndNewlines)
+        return city.isEmpty || state.isEmpty ? nil : "\(city), \(state)"
+    }
+
+    /// The public page that shows the town's weather, air and alerts to anyone, signed out (`/start?address=`), which
+    /// a shared alert links to (founder, 2026-11-29: what can be public is shareable). Never the home's street.
+    static func shareURL(town: String) -> URL? {
+        var parts = URLComponents(string: "https://pantopus.com/start")
+        parts?.queryItems = [URLQueryItem(name: "address", value: town)]
+        return parts?.url
+    }
+
     /// Most severe first, then the one ending soonest; the server's order breaks ties.
     static func ranked(_ alerts: [PlaceWeatherAlert]) -> [PlaceWeatherAlert] {
         let sorted = alerts.enumerated().sorted { lhs, rhs in
@@ -135,6 +150,8 @@ struct TodayAdvisorySummary: View {
     /// The alerts section's provider ("National Weather Service").
     let source: String?
     let calendar: Calendar
+    /// The home's town ("Camas, WA"), which a shared alert names and links to; nil hides Share.
+    var town: String?
     @State private var open: Set<String> = []
     @State private var showsAll = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -235,6 +252,17 @@ struct TodayAdvisorySummary: View {
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(Theme.Color.primaryInk)
                     .frame(minHeight: 44)
+            }
+            if let town, let link = TodayAlerts.shareURL(town: town) {
+                let event = alert.event.isEmpty ? "Weather alert" : alert.event
+                // One text with the link in it (as on Android and the web), so Copy keeps the link too.
+                ShareLink(item: "\(event) for \(town)\n\(link.absoluteString)") {
+                    Text("Share")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(Theme.Color.primaryInk)
+                        .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("today.advisory.share")
             }
             PlaceSourceNote(name: source ?? "Source unavailable", asOf: "live")
                 .padding(.top, -6)

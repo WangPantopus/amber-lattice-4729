@@ -295,7 +295,13 @@ fun PlaceTodayDetailContent(
         Unit
     }
     // 3. What's in effect now, before anything else.
-    TodayAdvisorySummary(active, alertsEnv?.source, now, Modifier.padding(bottom = 12.dp))
+    TodayAdvisorySummary(
+        active,
+        alertsEnv?.source,
+        now,
+        Modifier.padding(bottom = 12.dp),
+        town = alertTown(intel.place.city, intel.place.state),
+    )
     // 4. The sky, the hours ahead, the source and Weather details.
     TodayWeatherSection(
         intel,
