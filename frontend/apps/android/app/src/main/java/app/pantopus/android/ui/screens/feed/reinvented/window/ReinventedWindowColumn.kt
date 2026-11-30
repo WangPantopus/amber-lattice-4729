@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -39,12 +40,18 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -496,6 +503,7 @@ private fun ColumnReply(
  * The box at the column's foot. Escape in it leaves the field first (the words stay; the next Escape closes the window),
  * and the arrow keys move in the words, never to the next Moment.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Suppress("LongParameterList") // The box's own inputs, each read once.
 @Composable
 private fun ColumnReplyBox(
@@ -508,6 +516,17 @@ private fun ColumnReplyBox(
     onSend: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val leaveField: (KeyEvent) -> Boolean = { event ->
+        val escape = focused && event.key == Key.Escape
+        if (escape && event.type == KeyEventType.KeyDown) {
+            keyboard?.hide()
+            focusManager.clearFocus(force = true)
+            windowFocus.requestFocus()
+        }
+        escape
+    }
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s3, vertical = Spacing.s2),
         verticalAlignment = Alignment.CenterVertically,
@@ -529,11 +548,9 @@ private fun ColumnReplyBox(
                     .onFocusChanged {
                         focused = it.isFocused
                         onFocus(it.isFocused)
-                    }.onPreviewKeyEvent { event ->
-                        if (event.key != Key.Escape || !focused) return@onPreviewKeyEvent false
-                        runCatching { windowFocus.requestFocus() }
-                        true
-                    }.onKeyEvent { it.key == Key.DirectionLeft || it.key == Key.DirectionRight }
+                    }.onPreInterceptKeyBeforeSoftKeyboard(leaveField)
+                    .onPreviewKeyEvent(leaveField)
+                    .onKeyEvent { it.key == Key.DirectionLeft || it.key == Key.DirectionRight }
                     .testTag("reinventedPulse.window.replyField"),
             decorationBox = { field ->
                 Box {
