@@ -872,7 +872,8 @@ private fun sentTrailTitle(
     return when (step.step) {
         "sealed" -> "Sealed by you"
         "picked_up" -> "Picked up by the carrier"
-        "delivered" -> "Delivered with $first’s $round mail"
+        // Right away (Wave 3.3, only while the card round is on) didn't wait for any mail.
+        "delivered" -> if (card.arrival == "now") "Delivered right away" else "Delivered with $first’s $round mail"
         "opens" -> "Opens on Christmas morning"
         // Once claimed, Sent names the person instead of the address it went to (as the web says it).
         "emailed" -> "${if (letter) "Sent" else "Emailed"} to $contactTo"
