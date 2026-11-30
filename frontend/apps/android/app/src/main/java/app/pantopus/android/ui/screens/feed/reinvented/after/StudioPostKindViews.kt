@@ -125,14 +125,16 @@ fun StudioPostKindRow(
 @Composable
 fun rememberStudioPost(
     state: MomentsComposeUiState,
+    readyForKind: suspend (MomentsComposeUiState) -> MomentsComposeUiState?,
     onDone: () -> Unit,
     viewModel: StudioPostViewModel = hiltViewModel(),
     momentPost: () -> Unit,
 ): () -> Unit {
     val now by rememberUpdatedState(state)
+    val ready by rememberUpdatedState(readyForKind)
     val done by rememberUpdatedState(onDone)
     val moment by rememberUpdatedState(momentPost)
-    return remember(viewModel) { { if (!viewModel.post(now) { done() }) moment() } }
+    return remember(viewModel) { { if (!viewModel.post(now, ready) { done() }) moment() } }
 }
 
 @Composable

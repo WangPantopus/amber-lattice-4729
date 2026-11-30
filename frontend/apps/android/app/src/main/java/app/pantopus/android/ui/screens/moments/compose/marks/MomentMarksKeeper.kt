@@ -162,6 +162,12 @@ internal class MomentMarksKeeper(
         return withContext(Dispatchers.Default) { MomentMarksFlatten.flatten(context, picture, marks, placement).also(made) }
     }
 
+    /** A Kind's Post waits for this exact edit. A retake, replacement or subsequent render invalidates it. */
+    suspend fun awaitStudioPicture(): Boolean {
+        val selectedDraw = drawing
+        return awaitDrawn() && drawing === selectedDraw
+    }
+
     /** Post waiting for the marks to be drawn in: false when that failed or was called off (Retake, closing). */
     suspend fun awaitDrawn(): Boolean {
         val job = drawing ?: return drawnOk

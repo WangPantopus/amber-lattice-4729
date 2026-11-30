@@ -260,7 +260,10 @@ fun MomentsComposeScreen(
                         onAudience = viewModel::setAudience,
                         onCaption = viewModel::setCaption,
                         onText = viewModel::setText,
-                        onPost = rememberStudioPost(state, onDone = { close() }) { viewModel.post(motion = StudioMotion.selection(state)) },
+                        onPost =
+                            rememberStudioPost(state, viewModel::readyForStudioKind, onDone = { close() }) {
+                                viewModel.post(motion = StudioMotion.selection(state))
+                            },
                         onPlace = viewModel::pickPlace,
                         onFindPlace = { viewModel.findPlace(true) },
                         onNoLocation = viewModel::setNoLocation,
