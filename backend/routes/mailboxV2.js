@@ -515,11 +515,14 @@ router.get('/drawer/:drawer', verifyToken, async (req, res) => {
 
     // The database's order is the order: newest delivery first, the Counter soonest due first.
     const timeZone = (await mailDelivery.personTimeZone(userId)) || mailDelivery.FALLBACK_TIME_ZONE;
+    // A photo card's own photo in its frame, for the row and the mantel (the card round; holidayCardMedia.frontThumbs).
+    const frontThumbs = await cardMedia.frontThumbs(mail || [], { readerId: userId });
     const enrichedMail = (await nameMailSenders(mail || [], userId)).map(m => mailPiece.present(presentMailSender({
       ...m,
       sender_display: resolveSenderDisplay(m),
       sender_trust: resolveSenderTrust(m),
       package: packageData[m.id] || null,
+      ...(frontThumbs.has(m.id) ? { card_front_thumb: frontThumbs.get(m.id) } : {}),
     }, userId), { timeZone }));
 
     // A bundle's pieces (on the Counter, in the Vault, Archived) say which bundle they came in.

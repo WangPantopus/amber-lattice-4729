@@ -4488,9 +4488,11 @@ router.get('/sent', verifyToken, async (req, res) => {
       .limit(limit + 1);
     if (error) throw new Error(error.message);
     const page = (data || []).slice(0, limit);
-    const contexts = await sentContexts(page, userId);
+    // A photo card's own photo in its frame for its row (the card round; holidayCardMedia.frontThumbs), never covered.
+    const [contexts, frontThumbs] = await Promise.all([sentContexts(page, userId),
+      cardMedia.frontThumbs(page, { readerId: userId, own: true, now })]);
     return res.json({
-      items: page.map((mail, i) => holidayCards.sentPiece(mail, { ...contexts[i], now })),
+      items: page.map((mail, i) => holidayCards.sentPiece(mail, { ...contexts[i], frontThumb: frontThumbs.get(mail.id) || null, now })),
       next: (data || []).length > limit ? sentCursor(page[page.length - 1]) : null,
     });
   } catch (err) {
@@ -4716,6 +4718,8 @@ router.get('/:id/card-media/:fileId', verifyToken, async (req, res) => {
       return cardMedia.notFound(res);
     }
     const file = await cardMedia.boundFile(req.params.fileId, mail.id);
+    // A covered photo card's photo is read only after their tap: their list and mantel draw it from then on.
+    if (file) await cardMedia.noteUncovered(mail, userId, file);
     return file ? await cardMedia.send(req, res, file) : cardMedia.notFound(res);
   } catch (err) {
     logger.error('Card media read error', { error: err.message, mailId: id, userId });
