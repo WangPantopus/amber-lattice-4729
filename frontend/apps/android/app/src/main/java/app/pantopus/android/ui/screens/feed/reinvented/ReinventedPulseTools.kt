@@ -55,6 +55,10 @@ internal class ReinventedToolsInput(
     val mapModel: ReinventedMapViewModel,
     val camera: CameraPositionState,
     val filtersModel: ReinventedFiltersViewModel,
+    /** A place picked in the lens (2026-11-29): the reach and the following list take it; the map flies here. */
+    val onPlace: (ReinventedSearchedPlace) -> Unit = {},
+    /** My place: the place searched goes. */
+    val onLocate: () -> Unit = {},
 )
 
 @Composable
@@ -77,6 +81,16 @@ internal fun rememberPhoneTools(input: ReinventedToolsInput): ReinventedPhoneToo
                 atlasSearch.search(words)
                 if (input.height == ReinventedHeight.Map) input.onHeight(ReinventedHeight.Middle)
             },
+            // A place picked: lit words clear, the map flies there at the zoom it opens at, and the list follows it.
+            onPlace = { place ->
+                ask.clear()
+                if (atlas.on) atlas.onToggle(false)
+                input.onPlace(place)
+                if (input.height == ReinventedHeight.List) input.onHeight(ReinventedHeight.Middle)
+                scope.launch {
+                    input.camera.animate(CameraUpdateFactory.newLatLngZoom(LatLng(place.latitude, place.longitude), OPEN_ZOOM), MY_PLACE_MS)
+                }
+            },
         )
     val filters by input.filtersModel.filters.collectAsStateWithLifecycle()
     val filtersOpen = rememberSaveable { mutableStateOf(false) }
@@ -90,6 +104,7 @@ internal fun rememberPhoneTools(input: ReinventedToolsInput): ReinventedPhoneToo
             // The rail's button opens Filters and, on a wide window where the card floats beside it, puts it away again.
             onFilters = { filtersOpen.value = !filtersOpen.value },
             onMyPlace = {
+                input.onLocate()
                 input.mapState.center?.let { at ->
                     scope.launch { input.camera.animate(CameraUpdateFactory.newLatLng(LatLng(at.latitude, at.longitude)), MY_PLACE_MS) }
                 }

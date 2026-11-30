@@ -314,8 +314,8 @@ private const val FIND_WAIT_MS = 400L
 private const val MAX_FIND = 60
 private const val MOST_FOUND = 6
 
-/** Up to six places for [words] from the phone's own geocoder; none where the phone has no geocoder. */
-private suspend fun findPlaces(
+/** Up to six places for [words] from the phone's own geocoder; none where the phone has no geocoder (also the Pulse lens's). */
+internal suspend fun findPlaces(
     context: Context,
     words: String,
 ): List<LivingFoundPlace> =

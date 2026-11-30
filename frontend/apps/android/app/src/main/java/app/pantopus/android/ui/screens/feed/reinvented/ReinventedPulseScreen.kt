@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,6 +33,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -141,6 +143,7 @@ fun ReinventedPulseScreen(
     var atlas by rememberSaveable { mutableStateOf(false) }
     val atlasState by atlasModel.state.collectAsStateWithLifecycle()
     val atlasHook = rememberAtlasHook(atlas, atlasState, atlasModel) { atlas = it }
+    val searched = rememberSearchedPlace(followModel, state.reach)
     val list: @Composable (Modifier, Boolean) -> Unit = ReinventedPulseScreenList@{ modifier, following ->
         if (atlas) {
             ReinventedAtlasList(atlasState, atlasModel::openMoment, atlasModel::loadMore, atlasModel::retry, modifier) {
@@ -148,9 +151,10 @@ fun ReinventedPulseScreen(
             }
             return@ReinventedPulseScreenList
         }
-        if (following && state.reach == ReinventedPulseViewModel.AROUND) {
+        // At full the reach's whole list, unless a place was searched (2026-11-29): then it keeps listing that place.
+        if ((following || searched != null) && state.reach == ReinventedPulseViewModel.AROUND) {
             ReinventedFollowPane(
-                FollowPane(followModel, viewModel, mapModel, watch, actions),
+                FollowPane(followModel, viewModel, mapModel, watch, actions) { followModel.clearPlace(home = true) },
                 nowMs = nowMs,
                 listState = followListState,
                 pinPicked = pinPicked,
@@ -370,7 +374,35 @@ private class FollowPane(
     val mapModel: ReinventedMapViewModel,
     val watch: ReinventedWatch,
     val actions: ReinventedPulseActions,
+    /** ✕ on the place searched (2026-11-29). */
+    val onClearPlace: () -> Unit = {},
 )
+
+/** The place searched in the lens (2026-11-29); Close circle or Explore lets it go (a search there comes back to Around me). */
+@Composable
+private fun rememberSearchedPlace(
+    followModel: ReinventedFollowViewModel,
+    reach: String,
+): ReinventedSearchedPlace? {
+    val searched by followModel.searched.collectAsStateWithLifecycle()
+    LaunchedEffect(reach) { if (reach != ReinventedPulseViewModel.AROUND) followModel.clearPlace() }
+    return searched
+}
+
+/** The following list's top: the place searched (2026-11-29) over Alive right now. */
+private fun followTop(
+    searched: ReinventedSearchedPlace?,
+    onClearPlace: () -> Unit,
+    strip: (@Composable () -> Unit)?,
+): (@Composable () -> Unit)? {
+    if (searched == null) return strip
+    return {
+        Column {
+            ReinventedPlaceRow(searched, onClearPlace)
+            strip?.invoke()
+        }
+    }
+}
 
 /**
  * The list while it follows the map: what is on the map now, Alive right now first, pulled down to read again. A first
@@ -388,6 +420,7 @@ private fun ReinventedFollowPane(
 ) {
     val strip by pane.viewModel.strip.collectAsStateWithLifecycle()
     val follow by pane.follow.state.collectAsStateWithLifecycle()
+    val searched by pane.follow.searched.collectAsStateWithLifecycle()
     LaunchedEffect(follow.list.items) {
         if (pinPicked.value && !follow.stale) {
             pinPicked.value = false
@@ -425,7 +458,12 @@ private fun ReinventedFollowPane(
             nowMs,
             listState,
             listActions,
-            top = strip?.takeIf { !it.isEmpty }?.let { alive -> { ReinventedAliveStrip(alive, stripActions) } },
+            top =
+                followTop(
+                    searched,
+                    pane.onClearPlace,
+                    strip?.takeIf { !it.isEmpty }?.let { alive -> { ReinventedAliveStrip(alive, stripActions) } },
+                ),
         )
         PullRefreshIndicator(false, pull, Modifier.align(Alignment.TopCenter))
     }
@@ -525,7 +563,37 @@ private fun ReinventedPulseLayout(
     val flight by mapModel.flight.collectAsStateWithLifecycle()
     val camera = rememberReinventedCamera()
     // PHASE-6 A1, A2 and PHASE-5 B: the lens, Ask the map and Listen, the filters and the rail.
-    val tools = rememberPhoneTools(ReinventedToolsInput(height, onHeight, atlas, mapState, mapModel, camera, filtersModel))
+    val tools =
+        rememberPhoneTools(
+            ReinventedToolsInput(
+                height,
+                onHeight,
+                atlas,
+                mapState,
+                mapModel,
+                camera,
+                filtersModel,
+                // A place picked in the lens (2026-11-29): Close circle or Explore becomes Around me; the list follows it.
+                onPlace = { place ->
+                    if (state.reach != ReinventedPulseViewModel.AROUND) onPickReach(ReinventedPulseViewModel.AROUND, state.miles)
+                    followModel.search(place)
+                },
+                onLocate = { followModel.clearPlace() },
+            ),
+        )
+    val clearPlace = { followModel.clearPlace(home = true) }
+    // ✕ on the place's pill: the map flies back to the person's own place (the sheet steps down from full to show it).
+    val heightNow by rememberUpdatedState(height)
+    val onHeightNow by rememberUpdatedState(onHeight)
+    val centerNow by rememberUpdatedState(mapState.center)
+    LaunchedEffect(followModel) {
+        followModel.flyHome.collect {
+            if (heightNow == ReinventedHeight.List) onHeightNow(ReinventedHeight.Middle)
+            centerNow?.let { at ->
+                camera.animate(CameraUpdateFactory.newLatLngZoom(LatLng(at.latitude, at.longitude), OPEN_ZOOM), FLY_MS)
+            }
+        }
+    }
     // A card swiped to, or a place tapped in the list: the map glides there.
     LaunchedEffect(flight) {
         val to = flight?.point ?: return@LaunchedEffect
@@ -540,7 +608,9 @@ private fun ReinventedPulseLayout(
         val wide = reinventedPanel(maxWidth)
         // PHASE-6 B: Around me's list is what the map shows now: at peek and half on a phone, in the open panel when wide.
         val followable = !atlas.on && state.reach == ReinventedPulseViewModel.AROUND
-        val followOn = followable && height != (if (wide) ReinventedHeight.Map else ReinventedHeight.List)
+        val searched by followModel.searched.collectAsStateWithLifecycle()
+        // At full, only while a place is searched (2026-11-29): the list keeps the area it last read for it.
+        val followOn = followable && (height != (if (wide) ReinventedHeight.Map else ReinventedHeight.List) || searched != null)
         LaunchedEffect(followOn) { followModel.follow(followOn) }
         val follow = rememberFollowArea(camera, followModel, followOn)
         val open = { item: ReinventedMapItem ->
@@ -575,6 +645,8 @@ private fun ReinventedPulseLayout(
                         lensActions = tools.lensActions,
                         onPullDown = { if (!atlas.on) tools.filtersOpen.value = true },
                         modifier = modifier,
+                        searched = searched,
+                        onClearPlace = clearPlace,
                     )
                 },
                 map = { padding ->

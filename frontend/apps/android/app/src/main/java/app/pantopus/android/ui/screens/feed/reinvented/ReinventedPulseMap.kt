@@ -34,6 +34,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,8 +86,8 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** The zoom the map opens at: a town and what's around it. */
-private const val OPEN_ZOOM = 12.5f
+/** The zoom the map opens at: a town and what's around it (also where a place searched in the lens is shown). */
+internal const val OPEN_ZOOM = 12.5f
 
 /**
  * The one map (PHASE-1 §2 piece 7, flat first: board B4): a ring is a Moment (today's ring pin), a mark on the ground is
@@ -107,8 +108,9 @@ internal fun ReinventedPulseMap(
     var ready by remember { mutableStateOf(false) }
     val light = rememberLivingLight(state, camera)
     val center = state.center
-    // The map opens on the phone's place (or the home) once it is known, and never jumps there again.
-    var centered by remember { mutableStateOf(false) }
+    // The map opens on the phone's place (or the home) once it is known, and never jumps there again: kept with the
+    // camera's own saved place, so coming back from a post (or a place searched in the lens) stays where the map was.
+    var centered by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(center, ready) {
         if (center == null || centered || !ready) return@LaunchedEffect
         centered = true
