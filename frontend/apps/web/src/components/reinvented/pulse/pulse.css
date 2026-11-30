@@ -839,10 +839,8 @@
 .rp-count[data-dim] {
   opacity: 0.5;
 }
-/* "Couldn't refresh · Try again" and "No place" (CONTRACT 11b) in the sheet's header: 44 px tall boxes to the finger, the
-   28 px pill drawn inside (LEAD-7's look of 05:26 measured No place at 74 by 42). */
-.rp-retry,
-.rp-noplace {
+/* "Couldn't refresh · Try again" in the sheet's header: a 44 px tall box to the finger, the 28 px pill drawn inside. */
+.rp-retry {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
@@ -853,8 +851,7 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.rp-retry > span,
-.rp-noplace > span {
+.rp-retry > span {
   display: inline-flex;
   align-items: center;
   min-height: 28px;
@@ -865,15 +862,37 @@
   background: color-mix(in srgb, #b45309 14%, transparent);
   color: #92400e;
 }
-.rp-noplace > span {
+/* Posts and Moments without a place (CONTRACT 11b; 2026-11-29): one row at the end of Around me, and in its empty state,
+   that opens them in place under "Without a place". */
+.rp-noplace-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: calc(100% - 24px);
+  min-height: 48px;
+  margin: 12px 12px 4px;
+  padding: 0 12px 0 14px;
   border: 1px solid var(--rp-line);
+  border-radius: 14px;
   background: var(--rp-paper);
+  color: var(--rp-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.rp-noplace-row > span {
+  flex: 1;
+  min-width: 0;
+}
+.rp-noplace-row > svg {
+  flex: none;
   color: var(--rp-muted);
 }
-.rp-noplace[aria-checked='true'] > span {
-  border-color: var(--rp-ink);
-  background: var(--rp-ink);
-  color: var(--rp-paper);
+.rp-empty .rp-noplace-row {
+  width: 100%;
+  margin: 12px 0 0;
 }
 /* While the list follows the map (PHASE-6 B): the old area's rows stay, dimmed, until the new area's are there; the row
    chosen from the map (or that flew the map) is lit with its pin. */
