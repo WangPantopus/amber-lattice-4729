@@ -2,12 +2,17 @@ package app.pantopus.android.data.moments
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
+import android.media.MediaMuxer
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
 import kotlin.math.max
 
 /** A motion photo's clip, taken out of its photo: the MP4, how long it runs, and one or two frames for the picture check. */
@@ -53,15 +58,74 @@ object MomentMotionPhoto {
     fun clipOf(
         context: Context,
         photo: File,
-    ): MomentMotionClip? =
-        runCatching {
-            val clip = MomentMedia.newFile(context, "mp4")
-            if (!copyVideo(photo, clip, LARGEST_BYTES)) return null
-            readClip(context, clip) ?: run {
-                clip.delete()
-                null
+    ): MomentMotionClip? {
+        val clip = MomentMedia.newFile(context, "mp4")
+        val read =
+            runCatching {
+                val length = boundedClipLength(photo, LARGEST_BYTES) ?: return@runCatching null
+                FileInputStream(photo).use { input ->
+                    val extractor = MediaExtractor()
+                    try {
+                        extractor.setDataSource(input.fd, photo.length() - length, length)
+                        writeStudioClip(extractor, clip, length.toInt())
+                    } finally {
+                        extractor.release()
+                    }
+                }
+                if (clip.length() in 1..LARGEST_BYTES) readClip(context, clip) else null
+            }.getOrNull()
+        if (read == null) clip.delete()
+        return read
+    }
+
+    /** Only the picture and sound tracks go in the new container. A location, camera name or metadata track stays on the device. */
+    private fun writeStudioClip(
+        extractor: MediaExtractor,
+        clip: File,
+        maxSampleBytes: Int,
+    ) {
+        val muxer = MediaMuxer(clip.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        try {
+            val tracks = IntArray(extractor.trackCount)
+            for (index in tracks.indices) {
+                val format = extractor.getTrackFormat(index)
+                val mime = format.getString(MediaFormat.KEY_MIME).orEmpty()
+                if (!mime.startsWith("video/") && !mime.startsWith("audio/")) continue
+                if (mime.startsWith("video/") && format.containsKey(MediaFormat.KEY_ROTATION)) {
+                    muxer.setOrientationHint(format.getInteger(MediaFormat.KEY_ROTATION))
+                }
+                tracks[index] = muxer.addTrack(format)
+                extractor.selectTrack(index)
             }
-        }.getOrNull()
+            muxer.start()
+            copySamples(extractor, muxer, tracks, maxSampleBytes)
+            muxer.stop()
+        } finally {
+            muxer.release()
+        }
+    }
+
+    private fun copySamples(
+        extractor: MediaExtractor,
+        muxer: MediaMuxer,
+        tracks: IntArray,
+        maxSampleBytes: Int,
+    ) {
+        val sample = ByteBuffer.allocateDirect(maxSampleBytes)
+        val info = MediaCodec.BufferInfo()
+        while (extractor.sampleTrackIndex >= 0) {
+            sample.clear()
+            val size = extractor.readSampleData(sample, 0)
+            if (size < 0) break
+            val flags = extractor.sampleFlags
+            val unsupported = MediaExtractor.SAMPLE_FLAG_ENCRYPTED or MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME
+            check(flags and unsupported == 0)
+            val sync = if (flags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+            info.set(0, size, extractor.sampleTime, sync)
+            muxer.writeSampleData(tracks[extractor.sampleTrackIndex], sample, info)
+            extractor.advance()
+        }
+    }
 
     /** Copy just the embedded video, keeping its sound. Each caller applies the limits of its own upload route. */
     fun copyVideo(
@@ -69,9 +133,8 @@ object MomentMotionPhoto {
         destination: File,
         maxBytes: Long,
     ): Boolean {
-        val length = clipLength(photo) ?: return false
+        val length = boundedClipLength(photo, maxBytes) ?: return false
         val size = photo.length()
-        if (length !in 1 until size || length > maxBytes) return false
         return try {
             FileInputStream(photo).use { input ->
                 input.channel.position(size - length)
@@ -83,6 +146,11 @@ object MomentMotionPhoto {
             false
         }
     }
+
+    private fun boundedClipLength(
+        photo: File,
+        maxBytes: Long,
+    ): Long? = clipLength(photo)?.takeIf { it in 1 until photo.length() && it <= maxBytes }
 
     /** The clip's length in bytes, from the photo's XMP; null when it isn't a motion photo. */
     private fun clipLength(photo: File): Long? {
