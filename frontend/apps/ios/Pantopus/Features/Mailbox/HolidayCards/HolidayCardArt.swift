@@ -61,7 +61,7 @@ enum HolidayCardPicture {
         return URL(string: InviteLinks.publicPageURLString(path: "/holiday-cards/card/\(design).jpg"))
     }
 
-    /// "christmas-2026-18", or "christmas-2026-18-thumb" for the smaller copy.
+    /// "christmas-2026-23", or "christmas-2026-23-thumb" for the smaller copy.
     static func name(_ design: String, thumb: Bool) -> String {
         thumb ? "\(design)-thumb" : design
     }

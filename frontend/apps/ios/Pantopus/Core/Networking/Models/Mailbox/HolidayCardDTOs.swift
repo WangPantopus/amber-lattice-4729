@@ -642,7 +642,7 @@ public struct HolidayCardDesign: Decodable, Sendable, Hashable, Identifiable {
     public var credit: String?
 }
 
-/// A collection of the season's pictures ("Christmas with Friends"): who
+/// A collection of the season's pictures ("Christmas with Santa"): who
 /// it's for, and its pictures in grid order. A picture can move between
 /// collections; its number never changes.
 public struct HolidayCardCollection: Decodable, Sendable, Hashable, Identifiable {
