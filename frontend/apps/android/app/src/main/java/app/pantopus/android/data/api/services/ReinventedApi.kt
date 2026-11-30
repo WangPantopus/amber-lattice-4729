@@ -92,6 +92,7 @@ interface ReinventedApi {
      * the map opens on an empty view; the map's time and filters. Route `backend/routes/reinvented.js` (nearest).
      */
     @GET("api/reinvented/nearest")
+    @Suppress("LongParameterList") // The reader's point, the time and the filters.
     suspend fun nearest(
         @Query("latitude") latitude: String?,
         @Query("longitude") longitude: String?,
