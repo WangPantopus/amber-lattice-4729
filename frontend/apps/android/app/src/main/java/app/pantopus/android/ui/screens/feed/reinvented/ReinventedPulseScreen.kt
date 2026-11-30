@@ -164,13 +164,12 @@ fun ReinventedPulseScreen(
             return@ReinventedPulseScreenList
         }
         ReinventedListPane(
-            pane = ReinventedPane(state, cards, nowMs, listState),
+            pane = ReinventedPane(state, cards, nowMs, listState, openNoPlace),
             viewModel = viewModel,
             mapModel = mapModel,
             watch = watch,
             actions = actions,
             onToMiddle = { if (height == ReinventedHeight.List) height = ReinventedHeight.Middle },
-            onOpenNoPlace = openNoPlace,
             modifier = modifier,
         )
     }
@@ -487,6 +486,8 @@ private data class ReinventedPane(
     val cards: List<PulsePostCardContent>,
     val nowMs: Long,
     val listState: LazyListState,
+    /** The row "2 from your people, without a place ›" (2026-11-29); null once they are open. */
+    val onOpenNoPlace: (() -> Unit)? = null,
 )
 
 /** The list with Alive right now over it, pulled down to read everything again. */
@@ -500,7 +501,6 @@ private fun ReinventedListPane(
     watch: ReinventedWatch,
     actions: ReinventedPulseActions,
     onToMiddle: () -> Unit,
-    onOpenNoPlace: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val state = pane.state
@@ -526,7 +526,7 @@ private fun ReinventedListPane(
             onKeepExploring = viewModel::keepExploring,
             viewer = viewModel.viewer,
             onOpenRun = watch::run,
-            onOpenNoPlace = onOpenNoPlace,
+            onOpenNoPlace = pane.onOpenNoPlace,
         )
     val stripActions = ReinventedStripActions(onOpenMoment = watch::moment, onOpenPlan = actions.onOpenPlan, onOpenRing = watch::ring)
     Box(modifier.pullRefresh(pull)) {
