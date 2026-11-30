@@ -52,6 +52,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.pantopus.android.data.api.models.mailbox.CardLive
 import app.pantopus.android.data.api.models.mailbox.CardPhoto
 import app.pantopus.android.data.api.models.mailbox.CardVoice
 import app.pantopus.android.ui.components.keepsKeyboard
@@ -82,6 +83,7 @@ internal fun WritePhoto(
     onRetry: () -> Unit,
     onRemove: () -> Unit,
     onAlt: (String) -> Unit,
+    onToggleMotion: () -> Unit,
 ) {
     if (photo == null) {
         CardButton(
@@ -98,9 +100,8 @@ internal fun WritePhoto(
         horizontalArrangement = Arrangement.spacedBy(Spacing.s4),
         verticalAlignment = Alignment.Top,
     ) {
-        val stored = photo.stored
         CardPrint(
-            photo = stored?.let { CardPrintPhoto.own(CardPhoto(it.fileId, it.width, it.height, photo.alt)) },
+            photo = photo.uploadedPrint(),
             local = photo.local,
             localRatio = if (photo.width != null && photo.height != null) photo.width.toFloat() / photo.height else null,
             fromFirst = fromFirst,
@@ -131,7 +132,39 @@ internal fun WritePhoto(
             PhotoButton("Remove", "sendCardPhotoRemove", onRemove)
         }
     }
-    if (photo.ready) PhotoDescription(photo.alt, onAlt)
+    if (photo.ready) {
+        photo.motion?.let { MotionPhotoStatus(it, onToggleMotion) }
+        PhotoDescription(photo.alt, onAlt)
+    }
+}
+
+private fun CardPhotoDraft.uploadedPrint(): CardPrintPhoto? {
+    val file = stored ?: return null
+    val live = motion?.sentId?.let { CardLive(it) }
+    return CardPrintPhoto.own(CardPhoto(file.fileId, file.width, file.height, alt, live = live))
+}
+
+@Composable
+private fun MotionPhotoStatus(
+    motion: CardMotionDraft,
+    toggle: () -> Unit,
+) {
+    val status =
+        when {
+            motion.failed -> "The moving part couldn’t be added. Your card will carry the still photo."
+            !motion.sendMotion -> "Goes as a still photo."
+            motion.waiting -> "Motion Photo: adding its moving part…"
+            else -> "Motion Photo: they can press and hold it to see it move, with its sound."
+        }
+    Text(
+        status,
+        fontSize = 13.sp,
+        color = DeskInk.quiet,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("sendCardMotionStatus"),
+    )
+    if (!motion.failed) {
+        PhotoButton(if (motion.sendMotion) "Send as a still" else "Send as a Motion Photo", "sendCardMotionToggle", toggle)
+    }
 }
 
 /** "Describe the photo (optional, for screen readers)": up to 200 letters, sent with the card as the print's words. */
@@ -183,6 +216,7 @@ internal class CardPhotoCalls(
     val onRetry: () -> Unit,
     val onRemove: () -> Unit,
     val onAlt: (String) -> Unit,
+    val onToggleMotion: () -> Unit,
 )
 
 /** Why "Seal it" waits: the note first, then the photo and the greeting until uploaded (a failed one: again or removed). */
@@ -195,6 +229,7 @@ internal fun sealWaits(
         message.isBlank() -> "Write a few words on the back first."
         photo?.failed != null -> "The photo didn’t upload. Try again, or remove it."
         voice?.failed != null -> "The greeting didn’t upload. Try again, or remove it."
+        photo?.motion?.waiting == true && photo.ready -> "Waiting for the Motion Photo to finish uploading."
         photo?.ready == false -> "Waiting for the photo to finish uploading."
         voice?.ready == false -> "Waiting for the greeting to finish uploading."
         else -> null
@@ -230,6 +265,7 @@ internal fun PhotoUnderTheNote(
         onRetry = calls.onRetry,
         onRemove = calls.onRemove,
         onAlt = calls.onAlt,
+        onToggleMotion = calls.onToggleMotion,
     )
 }
 

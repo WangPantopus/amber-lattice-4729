@@ -8,6 +8,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.HolidayCardsApi
 import app.pantopus.android.data.moments.MomentMedia
+import app.pantopus.android.data.moments.MomentMotionPhoto
 import app.pantopus.android.data.moments.ProgressBody
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -16,7 +17,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
-import java.io.FileOutputStream
+import java.io.IOException
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -26,6 +27,7 @@ data class PreparedPhoto(
     val file: File,
     val width: Int,
     val height: Int,
+    val motion: File? = null,
 )
 
 /**
@@ -44,26 +46,59 @@ class CardMediaUploads
         private fun folder(): File = File(context.cacheDir, FOLDER).apply { mkdirs() }
 
         /** The picked photo, upright, as a JPEG at most [PHOTO_LONG_SIDE] px on its long side; null when it can't be read. */
-        suspend fun preparePhoto(uri: Uri): PreparedPhoto? =
-            withContext(Dispatchers.IO) {
-                val picked = File(folder(), "picked-${UUID.randomUUID()}")
-                try {
-                    context.contentResolver.openInputStream(uri)?.use { input -> FileOutputStream(picked).use { input.copyTo(it) } }
-                        ?: return@withContext null
-                    val bitmap = MomentMedia.decodeUpright(picked, PHOTO_LONG_SIDE) ?: return@withContext null
-                    val out = File(folder(), "photo-${UUID.randomUUID()}.jpg")
-                    FileOutputStream(out).use { bitmap.compress(Bitmap.CompressFormat.JPEG, PHOTO_QUALITY, it) }
-                    val prepared = PreparedPhoto(out, bitmap.width, bitmap.height)
-                    bitmap.recycle()
-                    prepared
-                } catch (_: Exception) {
-                    null
-                } finally {
-                    picked.delete()
+        suspend fun preparePhoto(
+            uri: Uri,
+            motionMaxBytes: Long? = null,
+        ): PreparedPhoto? {
+            val id = UUID.randomUUID()
+            val dir = File(context.cacheDir, FOLDER)
+            val still = File(dir, "photo-$id.jpg")
+            val motion = File(dir, "motion-$id.mp4")
+            var prepared: PreparedPhoto? = null
+            try {
+                prepared =
+                    withContext(Dispatchers.IO) {
+                        val picked = File(folder(), "picked-$id")
+                        try {
+                            context.contentResolver.openInputStream(uri)?.use { input -> picked.outputStream().use { input.copyTo(it) } }
+                                ?: return@withContext null
+                            preparePrint(picked, still, motion, motionMaxBytes)
+                        } finally {
+                            picked.delete()
+                        }
+                    }
+                return prepared
+            } catch (_: IOException) {
+                return null
+            } catch (_: SecurityException) {
+                return null
+            } finally {
+                // Replacing the photo can cancel the handoff from the IO dispatcher after the files were written.
+                if (prepared == null) {
+                    still.delete()
+                    motion.delete()
                 }
             }
+        }
 
-        /** `POST /api/mailbox/cards/media`: [file] as the card's [kind] (`photo` or `voice`), [onProgress] 0 to 1 as it goes. */
+        private fun preparePrint(
+            picked: File,
+            still: File,
+            motion: File,
+            motionMaxBytes: Long?,
+        ): PreparedPhoto? {
+            val bitmap = MomentMedia.decodeUpright(picked, PHOTO_LONG_SIDE) ?: return null
+            try {
+                val written = still.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, PHOTO_QUALITY, it) }
+                if (!written) return null
+                val clip = motionMaxBytes?.let { limit -> motion.takeIf { MomentMotionPhoto.copyVideo(picked, it, limit) } }
+                return PreparedPhoto(still, bitmap.width, bitmap.height, clip)
+            } finally {
+                bitmap.recycle()
+            }
+        }
+
+        /** `POST /api/mailbox/cards/media`: [file] as the card's [kind] (`photo`, `live` or `voice`), [onProgress] 0 to 1 as it goes. */
         suspend fun upload(
             kind: String,
             file: File,
