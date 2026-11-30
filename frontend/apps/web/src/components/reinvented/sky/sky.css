@@ -91,6 +91,44 @@
   color: #fff;
   font-size: 11px;
   font-weight: 650;
+  /* Its shade lets a tap reach the picture under it; only the name is its own button. */
+  pointer-events: none;
+}
+.sk-shot {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.sk-shot:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -3px;
+}
+.sk-author {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.sk-author:hover {
+  text-decoration: underline;
+}
+.sk-author:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
 }
 .sk-strip {
   display: grid;

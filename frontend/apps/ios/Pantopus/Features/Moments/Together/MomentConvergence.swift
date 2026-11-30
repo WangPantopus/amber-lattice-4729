@@ -173,8 +173,21 @@ struct MomentConvergenceView: View {
     @State private var piece: ConvergenceDTO?
     @State private var strip: [SkyStripDTO.Day] = []
     @State private var failed = false
-    /// A photo tapped: the scene from every phone that caught it (the crowd freeze, 8i).
-    @State private var scene: CrowdOpen?
+    /// What opens over the piece, one at a time in one sheet: the scene from every phone that caught a photo (the crowd
+    /// freeze, 8i), or the profile of a name tapped.
+    @State private var shown: Shown?
+
+    enum Shown: Identifiable {
+        case scene(CrowdOpen)
+        case profile(MomentsViewerProfile)
+
+        var id: String {
+            switch self {
+            case let .scene(open): "scene:\(open.id)"
+            case let .profile(profile): "profile:\(profile.id)"
+            }
+        }
+    }
 
     private var sunset: Bool {
         id.hasPrefix("sunset:")
@@ -198,10 +211,18 @@ struct MomentConvergenceView: View {
         }
         .background(Theme.Color.appBg)
         .task(id: id) { await read() }
-        .sheet(item: $scene) { open in
-            MomentCrowdView(id: open.id)
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
+        .sheet(item: $shown) { item in
+            switch item {
+            case let .scene(open):
+                MomentCrowdView(id: open.id)
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+            case let .profile(profile):
+                MomentsProfilePage(profile: profile) { shown = nil }
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+                    .presentationBackground(Theme.Color.appBg)
+            }
         }
         .accessibilityIdentifier("together.convergence")
     }
@@ -255,18 +276,35 @@ struct MomentConvergenceView: View {
                             }
                         }
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md))
-                    Text(moment.author.name)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(1)
+                        .contentShape(Rectangle())
+                        .onTapGesture { shown = .scene(CrowdOpen(id: moment.id)) }
+                        .accessibilityElement()
+                        .accessibilityLabel(moment.caption ?? "\(moment.author.name)’s photo")
+                        .accessibilityHint("See the scene from every phone")
+                        .accessibilityAddTraits(.isButton)
+                    authorName(moment)
                 }
-                .contentShape(Rectangle())
-                .onTapGesture { scene = CrowdOpen(id: moment.id) }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(moment.caption ?? "\(moment.author.name)’s photo")
-                .accessibilityHint("See the scene from every phone")
-                .accessibilityAddTraits(.isButton)
             }
+        }
+    }
+
+    /// Whose photo it is: their profile, unless it is the Pantopus account's or a made-up name's (then plain words).
+    @ViewBuilder
+    private func authorName(_ moment: MomentDTO) -> some View {
+        let name = Text(moment.author.name)
+            .font(.system(size: 12.5, weight: .semibold))
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .lineLimit(1)
+        if let open = MomentsViewerProfile(moment.author) {
+            Button { shown = .profile(open) } label: {
+                name.frame(minHeight: 28, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(moment.author.name)'s profile")
+            .accessibilityHint("Opens their profile")
+            .accessibilityIdentifier("together.convergence.author.\(moment.id)")
+        } else {
+            name.accessibilityHidden(true)
         }
     }
 

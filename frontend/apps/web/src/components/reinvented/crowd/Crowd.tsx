@@ -10,6 +10,7 @@ import { useQuery } from '@tanstack/react-query';
 import { get } from '@pantopus/api/client';
 import type { Moment } from '@pantopus/api/endpoints/moments';
 import { isSwitchedOff } from '../switchOff';
+import AuthorName from '@/components/moments/AuthorName';
 import './crowd.css';
 
 export function useCrowd(id: string | null) {
@@ -88,7 +89,7 @@ export default function CrowdView({ id, onClose }: { id: string; onClose(): void
               {/* eslint-disable-next-line @next/next/no-img-element -- a signed picture of the Moment */}
               {src ? <img src={src} alt={m.caption || `${m.author?.name || 'Someone'}’s view`} /> : null}
               <span className="cw-tag">
-                {m.author?.name} · {new Date(m.created_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' })}
+                <AuthorName author={m.author} className="cw-author" /> · {new Date(m.created_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' })}
               </span>
             </div>
             <label className="cw-scrub">

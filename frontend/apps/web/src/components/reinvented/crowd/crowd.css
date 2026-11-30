@@ -85,6 +85,22 @@
   font-size: 12px;
   font-weight: 700;
 }
+/* The name in the tag opens its author's profile. */
+.cw-author {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.cw-author:hover {
+  text-decoration: underline;
+}
+.cw-author:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
 .cw-by {
   display: flex;
   align-items: center;
