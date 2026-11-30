@@ -39,10 +39,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.BuildConfig
-import app.pantopus.android.data.api.models.mailbox.ThankYouRules
-import app.pantopus.android.data.api.models.mailbox.thankYouNow
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.mailbox.HolidayCardsRepository
+import app.pantopus.android.data.mailbox.ThankYouCardEntry
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
@@ -51,7 +50,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -118,8 +116,8 @@ class ChristmasCardDoorsViewModel
         val open: StateFlow<Boolean> = cards.open.stateIn(viewModelScope, SharingStarted.Eagerly, cards.openNow())
 
         /** Only thank-you cards are open (cards-next Wave 5): the side menu's row says so; null otherwise. */
-        val thankYouOnly: StateFlow<ThankYouRules?> =
-            cards.latest.map { it?.thankYouNow?.takeIf { rules -> rules.only } }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+        val thankYouOnly: StateFlow<ThankYouCardEntry?> =
+            cards.thankYouEntry.stateIn(viewModelScope, SharingStarted.Eagerly, cards.rememberedThankYouEntry())
 
         private val _sendableTo = MutableStateFlow<String?>(null)
 
@@ -300,7 +298,7 @@ fun ChristmasMenuRow(
 }
 
 /** "Until January 15", the last day thank-you cards can be sent, from the server; a year-round shelf: "Any time of year". */
-fun thankYouUntil(rules: ThankYouRules): String {
+fun thankYouUntil(rules: ThankYouCardEntry): String {
     val day = rules.closesOn?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return "Any time of year"
     return "Until " + day.format(DateTimeFormatter.ofPattern("MMMM d", Locale.US))
 }

@@ -56,6 +56,12 @@ import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** The two fields the side menu and chat need when only thank-you cards are open. */
+data class ThankYouCardEntry(val entry: String, val closesOn: String?)
+
+private fun HolidayCardsResponse?.thankYouEntry(): ThankYouCardEntry? =
+    this?.thankYouNow?.takeIf { it.only }?.let { ThankYouCardEntry(it.entry, it.closesOn) }
+
 /**
  * Christmas cards (launch keys `holiday_cards` + `mailbox`): the season's pictures and today's card, sending one card a
  * day, taking it back, emailing it again, and the people a card can go to. [latest] is what the Mailbox's "Send a
@@ -85,18 +91,34 @@ class HolidayCardsRepository
          * answer once read, and until then the answer this phone last read for that account. Another account's answer
          * never counts.
          */
-        val open: Flow<Boolean> = combine(latestFlow, answeredForFlow) { cards, answeredFor -> openFor(cards, answeredFor) }
+        val open: Flow<Boolean> =
+            combine(latestFlow, answeredForFlow, auth.state) { cards, answeredFor, session ->
+                openFor(cards, answeredFor, (session as? AuthRepository.State.SignedIn)?.user?.id)
+            }
 
         /** [open] now, for a first frame. */
-        fun openNow(): Boolean = openFor(latestFlow.value, answeredForFlow.value)
+        fun openNow(): Boolean = openFor(latestFlow.value, answeredForFlow.value, signedInAccount())
 
         private fun openFor(
             cards: HolidayCardsResponse?,
             answeredFor: String?,
+            account: String?,
         ): Boolean {
-            if (!LaunchFeatures.holidayCards || !LaunchFeatures.mailbox) return false
-            val account = signedInAccount() ?: return false
+            if (!LaunchFeatures.holidayCards || !LaunchFeatures.mailbox || account == null) return false
             return if (answeredFor == account) cardsOpen(cards) else prefs.getBoolean(OPEN_KEY + account, false)
+        }
+
+        val thankYouEntry: Flow<ThankYouCardEntry?> =
+            combine(latestFlow, answeredForFlow, auth.state) { cards, answeredFor, session ->
+                val account = (session as? AuthRepository.State.SignedIn)?.user?.id
+                if (account != null && account == answeredFor) cards.thankYouEntry() else rememberedThankYouEntry(account)
+            }
+
+        /** A failed first read keeps the account's last seasonal words along with its open flag. */
+        fun rememberedThankYouEntry(account: String? = signedInAccount()): ThankYouCardEntry? {
+            if (account == null) return null
+            val entry = prefs.getString(THANK_YOU_ENTRY_KEY + account, null) ?: return null
+            return ThankYouCardEntry(entry, prefs.getString(THANK_YOU_CLOSE_KEY + account, null))
         }
 
         /** The welcome strip was shut (×) on this phone for the signed-in account (cards-next Wave 4.1). */
@@ -126,7 +148,12 @@ class HolidayCardsRepository
                 lastReadAt = System.currentTimeMillis()
                 // After [latestFlow], so [open] never shows a moment of "closed" between the two.
                 answeredForFlow.value = account
-                prefs.edit().putBoolean(OPEN_KEY + account, cardsOpen(latestFlow.value)).apply()
+                val entry = latestFlow.value.thankYouEntry()
+                prefs.edit()
+                    .putBoolean(OPEN_KEY + account, cardsOpen(latestFlow.value))
+                    .putString(THANK_YOU_ENTRY_KEY + account, entry?.entry)
+                    .putString(THANK_YOU_CLOSE_KEY + account, entry?.closesOn)
+                    .apply()
             }
             return result
         }
@@ -478,6 +505,8 @@ class HolidayCardsRepository
 
             private const val PREFS = "pantopus.holiday_cards"
             private const val OPEN_KEY = "open."
+            private const val THANK_YOU_ENTRY_KEY = "thank_you_entry."
+            private const val THANK_YOU_CLOSE_KEY = "thank_you_closes."
             private const val WAITING_ASKED_KEY = "waiting_asked."
             private const val WELCOME_SHUT_KEY = "welcome_shut."
 
