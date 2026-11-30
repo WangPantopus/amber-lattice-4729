@@ -118,7 +118,7 @@ struct ReinventedPulseView: View {
             ReinventedPulseFiltersSheet(map: map) { showsFilters = false }
         }
         .sheet(item: $keptItem) { moment in
-            ReinventedKeptItem(moment: moment) { keptItem = nil }
+            ReinventedKeptItem(moment: moment, onClose: { keptItem = nil }, onAuthor: keptAuthor(moment))
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
@@ -448,6 +448,15 @@ extension ReinventedPulseView {
                 onClearPlace: clearPlace,
                 onOpenAuthor: openAuthor
             )
+        }
+    }
+
+    /// A kept Moment's sheet: who posted it opens their profile once the sheet is down.
+    private func keptAuthor(_ moment: MomentDTO) -> (() -> Void)? {
+        guard let link = ReinventedMomentWords.authorLink(moment.author) else { return nil }
+        return {
+            keptItem = nil
+            openAuthor(link)
         }
     }
 

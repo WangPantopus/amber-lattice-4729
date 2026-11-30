@@ -142,7 +142,7 @@ fun ReinventedPulseScreen(
         }
     }
     val nowMs = rememberMinuteClock()
-    val watch = remember(viewModel, actions) { ReinventedWatch(viewModel, actions.onWatch) }
+    val watch = remember(viewModel, actions) { ReinventedWatch(viewModel, actions.onWatch, actions.onOpenAuthor) }
     var atlas by rememberSaveable { mutableStateOf(false) }
     val atlasState by atlasModel.state.collectAsStateWithLifecycle()
     val atlasHook = rememberAtlasHook(atlas, atlasState, atlasModel) { atlas = it }
@@ -332,6 +332,8 @@ private fun rememberMinuteClock(): Long {
 private class ReinventedWatch(
     private val viewModel: ReinventedPulseViewModel,
     private val onWatch: () -> Unit,
+    /** A kept card's byline: its author's profile (the card closes first). */
+    private val onOpenAuthor: ((PulseAuthorLink) -> Unit)? = null,
 ) {
     /** A kept Moment whose time is over, shown as its kept card (never today's viewer's "ended"). */
     var kept by mutableStateOf<MomentDto?>(null)
@@ -360,7 +362,14 @@ private class ReinventedWatch(
     /** The kept card while one is open. */
     @Composable
     fun KeptCard() {
-        kept?.let { ReinventedKeptCardSheet(it) { kept = null } }
+        val author =
+            onOpenAuthor?.let { open ->
+                { link: PulseAuthorLink ->
+                    kept = null
+                    open(link)
+                }
+            }
+        kept?.let { ReinventedKeptCardSheet(it, onOpenAuthor = author) { kept = null } }
     }
 
     /** A pinboard's piece (8i) plays as itself, not as its board, which waits under the viewer. */

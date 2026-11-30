@@ -13,6 +13,8 @@ import SwiftUI
 struct ReinventedKeptItem: View {
     let moment: MomentDTO
     let onClose: () -> Void
+    /// Who posted it opens their profile; nil leaves it plain.
+    var onAuthor: (() -> Void)?
 
     var body: some View {
         ScrollView {
@@ -25,20 +27,21 @@ struct ReinventedKeptItem: View {
                     .frame(height: 420)
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .accessibilityHidden(true)
-                HStack(spacing: Spacing.s2) {
-                    MomentAvatar(author: moment.author, size: 28)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(moment.author.name)
-                            .pulseFont(15, weight: .semibold)
-                            .foregroundStyle(Theme.Color.appText)
-                            .lineLimit(1)
-                        Text(when)
-                            .pulseFont(12)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .lineLimit(1)
+                ReinventedMomentAuthor(moment: moment, onAuthor: onAuthor) {
+                    HStack(spacing: Spacing.s2) {
+                        MomentAvatar(author: moment.author, size: 28)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(moment.author.name)
+                                .pulseFont(15, weight: .semibold)
+                                .foregroundStyle(Theme.Color.appText)
+                                .lineLimit(1)
+                            Text(when)
+                                .pulseFont(12)
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                                .lineLimit(1)
+                        }
                     }
                 }
-                .accessibilityElement(children: .combine)
                 if let caption = moment.caption, !caption.isEmpty {
                     Text(caption)
                         .pulseFont(15)
