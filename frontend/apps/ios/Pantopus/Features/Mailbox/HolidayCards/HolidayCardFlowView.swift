@@ -289,7 +289,12 @@ struct HolidayCardFlowView: View {
             guard HolidayCardPad.hasTwoColumns(width: width, typeSize: dynamicTypeSize) else { return .phone }
             if padDesk, viewModel.step == .write || lookDesk != nil { return .desk }
             return .twoColumns
-        case .to, .sent:
+        case .to:
+            // An iPad's desk: the chosen card beside the search, as Write lays its front (one shape).
+            guard padDesk, viewModel.design != nil,
+                  HolidayCardPad.hasTwoColumns(width: width, typeSize: dynamicTypeSize) else { return .phone }
+            return .desk
+        case .sent:
             return .phone
         }
     }
@@ -338,6 +343,12 @@ struct HolidayCardFlowView: View {
     /// Write on the back's sides and controls on an iPad's desk; nil where the card turns over as before.
     private var writeDesk: HolidayCardWriteDesk? {
         guard padRoom == .desk, viewModel.step == .write else { return nil }
+        return HolidayCardWriteDesk(content: deskContent, height: height)
+    }
+
+    /// Who it's for on an iPad's desk: the chosen card the size Write gives its front.
+    private var toDesk: HolidayCardWriteDesk? {
+        guard padRoom == .desk, viewModel.step == .to else { return nil }
         return HolidayCardWriteDesk(content: deskContent, height: height)
     }
 
@@ -471,7 +482,7 @@ struct HolidayCardFlowView: View {
     private func step(_ cards: HolidayCardsResponse) -> some View {
         switch viewModel.step {
         case .to:
-            HolidayCardToStep(viewModel: viewModel)
+            HolidayCardToStep(viewModel: viewModel, desk: toDesk)
         case .pick:
             HolidayCardPickStep(viewModel: viewModel, cards: cards)
         case .write:
