@@ -119,11 +119,15 @@ internal fun ReinventedPulseMap(
     // No place from the phone and no home (a newcomer, 2026-11-30): the map follows from where it opened, far out,
     // rather than wait for a place that isn't coming; the list shows what is there, then "Alive elsewhere".
     LaunchedEffect(state.placeless, ready) { if (state.placeless && ready && !centered) centered = true }
-    // Each box is read once the map is still.
-    LaunchedEffect(camera.isMoving, ready, centered) {
+    // Each box is read once the map is still: the whole map the screen shows, under the top line and the sheet too
+    // (founder, 2026-11-30). The visible region stops at the map's padding, so a pin standing just under the sheet's
+    // edge, its picture above it, was never read nor drawn.
+    var mapSize by remember { mutableStateOf(IntSize.Zero) }
+    LaunchedEffect(camera.isMoving, ready, centered, mapSize) {
         if (camera.isMoving || !ready || !centered) return@LaunchedEffect
+        val whole = mapSize.takeIf { it.width > 0 && it.height > 0 }?.let { camera.boxIn(0f, 0f, it.width.toFloat(), it.height.toFloat()) }
         val bounds = camera.projection?.visibleRegion?.latLngBounds ?: return@LaunchedEffect
-        onMoved(bounds.livingBox())
+        onMoved(whole ?: bounds.livingBox())
     }
     val properties =
         remember(context, light.dark) {
@@ -136,7 +140,7 @@ internal fun ReinventedPulseMap(
         remember {
             MapUiSettings(myLocationButtonEnabled = false, zoomControlsEnabled = false, compassEnabled = false, mapToolbarEnabled = false)
         }
-    Box(modifier = modifier.fillMaxSize().testTag("reinventedPulse.map")) {
+    Box(modifier = modifier.fillMaxSize().onSizeChanged { mapSize = it }.testTag("reinventedPulse.map")) {
         GoogleMap(
             modifier = Modifier.fillMaxSize().semantics { contentDescription = "Map of Pulse near you" },
             cameraPositionState = camera,
