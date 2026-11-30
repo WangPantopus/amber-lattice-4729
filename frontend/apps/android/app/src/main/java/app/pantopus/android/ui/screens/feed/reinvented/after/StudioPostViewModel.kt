@@ -12,6 +12,7 @@ import app.pantopus.android.data.posts.PulsePostsRefreshNotifier
 import app.pantopus.android.data.pulse.StudioPostRepository
 import app.pantopus.android.ui.screens.moments.compose.ComposePin
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeUiState
+import app.pantopus.android.ui.screens.moments.studio.StudioMotion
 import app.pantopus.android.ui.screens.moments.studio.sentStamps
 import app.pantopus.android.ui.screens.moments.studio.stampElevation
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -83,11 +84,12 @@ class StudioPostViewModel
             StudioPostState.draft.value = draft.copy(requestId = requestId)
             _posting.value = true
             _note.value = null
+            val motion = StudioMotion.selection(state)
             viewModelScope.launch {
                 val ready = readyForKind(state)
                 if (ready == null) {
                     _note.value = "The picture could not be confirmed. Try again."
-                } else if (send(ready, kind, draft.copy(requestId = requestId))) {
+                } else if (send(ready, kind, draft.copy(requestId = requestId), motion)) {
                     StudioPostState.reset()
                     onDone()
                 }
@@ -100,6 +102,7 @@ class StudioPostViewModel
             state: MomentsComposeUiState,
             kind: StudioPostKind,
             draft: StudioPostDraft,
+            motion: StudioMotion.Selection?,
         ): Boolean {
             val placed = !state.noLocationOn && (state.audience == "nearby" || state.madeUp)
             val pin = state.pin
@@ -120,7 +123,7 @@ class StudioPostViewModel
                             _note.value = "Post could not be confirmed. Try again."
                             false
                         }
-                        photo != null && !repository.sendPhoto(postId, photo) -> {
+                        photo != null && !repository.sendPhoto(postId, photo) { motion?.fileFor(state) } -> {
                             // The post is made: Post again sends the same request (its id), then the photo again.
                             _note.value = "Post saved. The photo could not be confirmed. Try again."
                             false

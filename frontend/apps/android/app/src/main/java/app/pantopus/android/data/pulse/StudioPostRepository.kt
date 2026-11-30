@@ -5,14 +5,15 @@ import app.pantopus.android.data.api.models.posts.PostCreateRequest
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.StudioPostApi
+import app.pantopus.android.data.api.services.UploadApi
 import app.pantopus.android.data.moments.MomentMedia
 import app.pantopus.android.data.moments.serverCode
-import app.pantopus.android.data.upload.UploadRepository
 import com.squareup.moshi.Moshi
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -27,7 +28,7 @@ class StudioPostRepository
     constructor(
         @ApplicationContext private val context: Context,
         private val api: StudioPostApi,
-        private val uploads: UploadRepository,
+        private val uploads: UploadApi,
         private val feature: PulseReinventedFeature,
         private val moshi: Moshi,
     ) {
@@ -55,6 +56,7 @@ class StudioPostRepository
         suspend fun sendPhoto(
             postId: String,
             photo: File,
+            keptClip: () -> File?,
         ): Boolean {
             val prepared =
                 try {
@@ -67,10 +69,16 @@ class StudioPostRepository
                     return false
                 }
             return try {
-                val bytes = withContext(Dispatchers.IO) { prepared.readBytes() }
-                feature.on.value && uploads.uploadPostMedia(postId, listOf(bytes)) is NetworkResult.Success
-            } catch (_: java.io.IOException) {
-                false
+                if (!feature.on.value) return false
+                val parts =
+                    buildList {
+                        add(MultipartBody.Part.createFormData("files", "photo.jpg", prepared.asRequestBody("image/jpeg".toMediaType())))
+                        keptClip()?.let { clip ->
+                            add(MultipartBody.Part.createFormData("files", "motion.mp4", clip.asRequestBody("video/mp4".toMediaType())))
+                            add(MultipartBody.Part.createFormData("media", """[{"fileIndex":0,"liveVideoIndex":1}]"""))
+                        }
+                    }
+                safeApiCall { uploads.uploadPostMedia(postId, parts) } is NetworkResult.Success
             } finally {
                 prepared.delete()
             }
