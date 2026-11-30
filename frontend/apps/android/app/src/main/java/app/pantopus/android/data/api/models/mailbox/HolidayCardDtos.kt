@@ -1,6 +1,7 @@
 package app.pantopus.android.data.api.models.mailbox
 
 import app.pantopus.android.data.api.models.mailbox.v2.MailCard
+import app.pantopus.android.data.api.models.mailbox.v2.MailCardFrontThumb
 import app.pantopus.android.data.api.models.mailbox.v2.MailCardPostmark
 import app.pantopus.android.data.api.models.mailbox.v2.MailPostmark
 import com.squareup.moshi.Json
@@ -943,6 +944,7 @@ data class SentCardFace(
     val voice: CardVoice? = null,
     /** A photo card's front (cards-next 4.2): its own photo drawn in this frame. */
     val front: app.pantopus.android.data.api.models.mailbox.v2.MailCardFront? = null,
+    @Json(name = "front_thumb") val frontThumb: MailCardFrontThumb? = null,
     /**
      * A thank-you card (cards-next Wave 5): `kind: thank_you`, what to call it, what's printed under its picture (the
      * Sent page only) and its envelope (`cream`). A Christmas card has none of these.

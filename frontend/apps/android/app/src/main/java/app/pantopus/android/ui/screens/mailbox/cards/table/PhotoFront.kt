@@ -28,7 +28,7 @@ internal object PhotoFront {
     const val MIDNIGHT = "midnight"
     const val ARCH = "arch"
 
-    /** The photo card's design id; lists, the mantel and Sent rows draw its stock picture. */
+    /** The photo card's design id, also used for its stock picture while covered. */
     const val DESIGN = "christmas-2026-photo"
 
     /** The paper a frame is printed on; null: the card's own (Heirloom Cream). */
@@ -131,12 +131,14 @@ internal object PhotoFront {
     /** The photo for the front, read from its reader-checked route and held in memory only (never on disk). */
     suspend fun read(
         context: Context,
-        url: String,
+        photo: CardPrintPhoto,
     ): CardPicture? {
         val request =
             ImageRequest
                 .Builder(context)
-                .data(url)
+                .data(photo.url)
+                // A tap on a covered photo must reach the card-media route, even if this phone has seen it before.
+                .memoryCachePolicy(if (photo.covered) CachePolicy.WRITE_ONLY else CachePolicy.ENABLED)
                 .size(Size.ORIGINAL)
                 .allowHardware(false)
                 .diskCachePolicy(CachePolicy.DISABLED)
