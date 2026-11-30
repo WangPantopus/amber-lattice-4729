@@ -18,6 +18,7 @@
 // counted by the same read that lists them, so the apps can offer them in one row at the list's end.
 
 const feedService = require('../feedService');
+const logger = require('../../utils/logger');
 const store = require('../moments/momentStore');
 const momentPlace = require('../moments/momentPlace');
 const { resolveLocation } = require('../context/locationResolver');
@@ -71,6 +72,11 @@ const MAP_CAP = 200;
 // Without a place (CONTRACT 11b): the band they follow under, and how many of each (posts, Moments) at most.
 const NO_PLACE_BAND = { band: 'no_place', label: 'Without a place' };
 const MAX_NO_PLACE = 100;
+// Nobody meets an empty Pulse (2026-11-30): Around me with fewer things than this is followed by up to ELSEWHERE_MAX of
+// Explore's, under this band.
+const THIN = 3;
+const ELSEWHERE_MAX = 10;
+const ELSEWHERE_BAND = { band: 'elsewhere', label: 'Alive elsewhere · Explore' };
 
 // How many reads of each kind one page may take when the reads keep coming back with nothing to show.
 const MAX_ROUNDS = 4;
@@ -320,8 +326,42 @@ async function readerPlace(userId, latitude, longitude) {
 /**
  * GET /api/reinvented/list for `userId` (CONTRACT 6a). `query`: { reach, miles, chip, latitude, longitude, cursor,
  * limit }, already checked by the route.
+ *
+ * Nobody meets an empty Pulse (founder, 2026-11-30): Around me's whole list on one page, with every kind and no filter,
+ * holding fewer than THIN things (or no place at all: no home, no point sent, no saved place) is followed by Explore's
+ * first page as one more band, "Alive elsewhere · Explore". `needs_place` stays as it was, so the apps can still offer
+ * "See what's near me".
  */
-async function listFor(userId, {
+async function listFor(userId, query) {
+  const page = await listPage(userId, query);
+  const { reach = 'around', chip = 'all', cursor = null, filters = null } = query;
+  if (reach !== 'around' || cursor || chip !== 'all' || filters || page.next_cursor) return page;
+  const local = page.count ?? page.items.length;
+  if (local >= THIN) return page;
+  return withElsewhere(userId, page, query);
+}
+
+/** `page` with Explore's first page after its own items, under ELSEWHERE_BAND; `page` as it was when Explore fails. */
+async function withElsewhere(userId, page, { latitude = null, longitude = null }) {
+  let found;
+  try {
+    // eslint-disable-next-line global-require
+    found = await require('./explore').exploreFor(userId, { latitude, longitude });
+  } catch (error) {
+    // Only the shelf is left off: the list still answers.
+    logger.warn('reinvented.list_elsewhere_failed', { error: error.message });
+    return page;
+  }
+  const have = new Set(page.items.map((item) => item.id));
+  const elsewhere = [...(found.followed || []), ...(found.picked || []), ...(found.items || [])]
+    .filter((entry) => entry && !have.has(entry.id) && have.add(entry.id))
+    .slice(0, ELSEWHERE_MAX)
+    .map(({ why: _why, ...entry }) => ({ ...entry, band: ELSEWHERE_BAND.band }));
+  if (!elsewhere.length) return page;
+  return { ...page, bands: [...page.bands, ELSEWHERE_BAND], items: [...page.items, ...elsewhere] };
+}
+
+async function listPage(userId, {
   reach = 'around', miles = MAX_MILES, chip = 'all', latitude = null, longitude = null, cursor = null, limit = 20, circle = null,
   filters = null, box = null, noPlace: noPlaceAsked = false,
 }) {
