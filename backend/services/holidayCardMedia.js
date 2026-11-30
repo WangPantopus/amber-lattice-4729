@@ -570,32 +570,90 @@ async function noteUncovered(mail, readerId, file) {
  * (the lists show only what has arrived): once its seal has lifted, from their connection or once they uncovered it on
  * the table; else { frame, caption, covered: true } and nothing of the photo. Nothing at all while it is sealed. `own`
  * (Sent): the sender's own cards, never covered, also while sealed for the other person. Empty while the card round is
- * off. A row whose stored copy can't be read is left out, and draws the stock picture as before.
+ * off. A row whose stored copy can't be read is left out, and draws the stock picture as before; so is every row when
+ * the page's reads fail. Never throws, so a list can start it before its other reads and wait for it last.
+ *
+ * However many photo cards a page holds, its reads go out together: the stored copies (their rows in one read, then
+ * the copies side by side), and for the person they went to one read of who among the senders is their connection
+ * (uncoveredSenders) and one of blocks (blockedBeforeDeliveryOf). Two round trips in all.
  */
 async function frontThumbs(rows, { readerId, own = false, now = new Date() }) {
   const thumbs = new Map();
-  if (!cardImprovementsOn() || !readerId) return thumbs;
-  const photoCards = (rows || []).filter((mail) => mail?.object_id && holidayCards.isCard(mail)
-    && holidayCards.isPhotoCardDesign(mail.mail_extracted.card.design)
-    && (own ? !holidayCards.notDeliveredOf(mail)
-      : String(mail.recipient_user_id) === String(readerId) && !holidayCards.isSealed(mail, now)));
-  await Promise.all(photoCards.map(async (mail) => {
-    try {
-      if (!own && await blockedBeforeDelivery(mail)) return;
-      const { payload } = await mailObjects.readPayload(mail.object_id);
-      const media = holidayCards.mediaOf(payload);
+  try {
+    if (!cardImprovementsOn() || !UUID.test(String(readerId || ''))) return thumbs;
+    const photoCards = (rows || []).filter((mail) => mail?.object_id && holidayCards.isCard(mail)
+      && holidayCards.isPhotoCardDesign(mail.mail_extracted.card.design)
+      && (own ? !holidayCards.notDeliveredOf(mail)
+        : String(mail.recipient_user_id) === String(readerId) && !holidayCards.isSealed(mail, now)));
+    if (!photoCards.length) return thumbs;
+    const stillCovered = own ? [] : photoCards.filter((mail) => !photoUncovered(mail));
+    const [payloads, open, blocked] = await Promise.all([
+      mailObjects.readPayloads(photoCards.map((mail) => mail.object_id)),
+      stillCovered.length ? uncoveredSenders(readerId, stillCovered.map((mail) => mail.sender_user_id)) : new Set(),
+      own ? new Set() : blockedBeforeDeliveryOf(photoCards, readerId),
+    ]);
+    for (const mail of photoCards) {
+      const media = blocked.has(mail.id) ? null : holidayCards.mediaOf(payloads.get(String(mail.object_id))?.payload);
       const photo = media?.photo?.file_id ? media.photo : null;
-      if (!photo || !media.front) return;
+      if (!photo || !media.front) continue;
       const front = { frame: media.front.frame, caption: media.front.caption || null };
-      const covered = !own && !photoUncovered(mail) && await photoCovered(readerId, mail.sender_user_id);
+      const covered = !own && !photoUncovered(mail) && !open.has(String(mail.sender_user_id));
       thumbs.set(mail.id, covered ? { ...front, covered: true } : { ...front, covered: false, file_id: photo.file_id,
         width: photo.width ?? null, height: photo.height ?? null,
         url: `/api/mailbox/${own ? 'sent/' : ''}${mail.id}/card-media/${photo.file_id}?size=small` });
-    } catch (error) {
-      logger.warn('Photo card front not read for a list', { mailId: mail.id, error: error.message });
     }
-  }));
-  return thumbs;
+    return thumbs;
+  } catch (error) {
+    logger.warn('Photo card fronts not read for a list', { error: error.message });
+    return new Map();
+  }
+}
+
+/**
+ * Of these senders, those whose card photos are not covered for `readerId` (photoCovered for many at once, in one
+ * read): the reader themselves and their connections now. A Set of ids; when it can't be told, only the reader.
+ */
+async function uncoveredSenders(readerId, senderIds) {
+  const open = new Set();
+  const others = [];
+  for (const id of new Set(senderIds.map((value) => String(value || '')))) {
+    if (id === String(readerId)) open.add(id);
+    else if (UUID.test(id)) others.push(id);
+  }
+  if (!others.length) return open;
+  const list = others.join(',');
+  const { data, error } = await supabaseAdmin.from('Relationship').select('requester_id, addressee_id').eq('status', 'accepted')
+    .or(`and(requester_id.eq.${readerId},addressee_id.in.(${list})),and(requester_id.in.(${list}),addressee_id.eq.${readerId})`);
+  if (error) {
+    logger.warn('Card photo cover not decided', { error: error.message });
+    return open;
+  }
+  for (const row of data || []) open.add(String(String(row.requester_id) === String(readerId) ? row.addressee_id : row.requester_id));
+  return open;
+}
+
+/**
+ * Of these cards to `readerId`, those whose two people's block came before the card was delivered (blockedBeforeDelivery
+ * for many at once, in one read): a Set of their ids. Throws when it can't be told (frontThumbs then draws none).
+ */
+async function blockedBeforeDeliveryOf(mails, readerId) {
+  const dated = mails.filter((mail) => mail.sender_user_id && mail.recipient_user_id && mail.delivered_at);
+  const senders = [...new Set(dated.map((mail) => String(mail.sender_user_id)))].filter((id) => UUID.test(id));
+  if (!senders.length) return new Set();
+  const list = senders.join(',');
+  const { data, error } = await supabaseAdmin.from('UserBlock').select('blocker_user_id, blocked_user_id, created_at')
+    .or(`and(blocker_user_id.eq.${readerId},blocked_user_id.in.(${list})),and(blocker_user_id.in.(${list}),blocked_user_id.eq.${readerId})`);
+  if (error) throw new Error(error.message);
+  const blocked = new Set();
+  const reader = String(readerId);
+  for (const mail of dated) {
+    const other = String(mail.sender_user_id);
+    const deliveredAt = Date.parse(mail.delivered_at);
+    const between = (block) => (String(block.blocker_user_id) === reader && String(block.blocked_user_id) === other)
+      || (String(block.blocker_user_id) === other && String(block.blocked_user_id) === reader);
+    if ((data || []).some((block) => between(block) && Date.parse(block.created_at) < deliveredAt)) blocked.add(mail.id);
+  }
+  return blocked;
 }
 
 // One small copy is made at a time, as one upload is decoded at a time: the stored photo is read inside its turn, so

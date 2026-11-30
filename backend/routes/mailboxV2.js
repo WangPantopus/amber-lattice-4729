@@ -498,6 +498,10 @@ router.get('/drawer/:drawer', verifyToken, async (req, res) => {
       return res.status(500).json({ error: "Couldn't load your mail. Try again in a moment.", code: 'MAIL_UNAVAILABLE' });
     }
 
+    // A photo card's own photo in its frame, for the row and the mantel (the card round; holidayCardMedia.frontThumbs):
+    // started now, so its reads go out alongside the packages, the time zone and the senders' names. It never throws.
+    const frontThumbsRead = cardMedia.frontThumbs(mail || [], { readerId: userId });
+
     // For packages, join MailPackage data
     const packageMailIds = (mail || []).filter(m => m.mail_object_type === 'package').map(m => m.id);
     let packageData = {};
@@ -515,9 +519,9 @@ router.get('/drawer/:drawer', verifyToken, async (req, res) => {
 
     // The database's order is the order: newest delivery first, the Counter soonest due first.
     const timeZone = (await mailDelivery.personTimeZone(userId)) || mailDelivery.FALLBACK_TIME_ZONE;
-    // A photo card's own photo in its frame, for the row and the mantel (the card round; holidayCardMedia.frontThumbs).
-    const frontThumbs = await cardMedia.frontThumbs(mail || [], { readerId: userId });
-    const enrichedMail = (await nameMailSenders(mail || [], userId)).map(m => mailPiece.present(presentMailSender({
+    const named = await nameMailSenders(mail || [], userId);
+    const frontThumbs = await frontThumbsRead;
+    const enrichedMail = named.map(m => mailPiece.present(presentMailSender({
       ...m,
       sender_display: resolveSenderDisplay(m),
       sender_trust: resolveSenderTrust(m),

@@ -83,10 +83,34 @@ async function extractedOf(mail) {
 async function readPayload(objectId) {
   const { data: row, error } = await db.from('MailObject').select('*').eq('id', objectId).single();
   if (error || !row?.object_key) throw failure('The letter could not be read.');
+  return payloadOf(row);
+}
+
+// A MailObject row's stored letter, as readPayload answers it.
+async function payloadOf(row) {
   const text = await readText(row);
   let payload;
   try { payload = JSON.parse(text); } catch (_) { payload = { body: { content: text } }; }
   return { metadata: clientFields(row), payload };
+}
+
+/**
+ * Several stored letters at once (a list's photo cards, holidayCardMedia.frontThumbs): their rows in one read, then
+ * their letters side by side. A Map of each MailObject id to what readPayload answers; one that can't be read is left
+ * out. Throws when the rows can't be read.
+ */
+async function readPayloads(objectIds) {
+  const ids = [...new Set((objectIds || []).filter((id) => UUID.test(String(id || ''))).map(String))];
+  const found = new Map();
+  if (!ids.length) return found;
+  const { data, error } = await db.from('MailObject').select('*').in('id', ids);
+  if (error) throw failure('The letters could not be read.');
+  await Promise.all((data || []).filter((row) => row?.object_key).map(async (row) => {
+    try {
+      found.set(String(row.id), await payloadOf(row));
+    } catch (_) { /* left out: that card draws as before */ }
+  }));
+  return found;
 }
 
 // A letter with no stored copy keeps its whole body in Mail.content, which has no format column: tags mean HTML.
@@ -136,4 +160,4 @@ function textContent(content, format) {
   return text.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-module.exports = { PROVIDER, store, remove, readText, clientFields, readPayload, hydrateMail, storedFormat, textContent };
+module.exports = { PROVIDER, store, remove, readText, clientFields, readPayload, readPayloads, hydrateMail, storedFormat, textContent };
