@@ -273,28 +273,6 @@ final class ReinventedPulseModel {
         await refresh()
     }
 
-    /// The line under the list after a post moved the list to where the post is (`showPosted`), until it fades.
-    private(set) var postedNote: String?
-
-    /// A post was just made: the list it is in opens with it at its top. One sent to connections only is in Close
-    /// circle, one sent to people nearby in Around me; on the other list it was missing, as if it hadn't posted. Moved,
-    /// a line says where it went; on its own list already, the list reads again so the post shows.
-    func showPosted(_ created: PulsePostCreated) async {
-        let home = created.toConnections ? "close" : "around"
-        guard reach != home else {
-            await refresh()
-            return
-        }
-        postedNote = created.toConnections
-            ? "Posted to your connections. It's here in Close circle."
-            : "Posted for people near you. It's here in Around me."
-        await pick(reach: home, miles: miles)
-    }
-
-    func clearPostedNote() {
-        postedNote = nil
-    }
-
     private func read(cursor: String?, area: String? = nil) async {
         if cursor == nil, items.isEmpty { load = .loading }
         // A tap made while this read is out keeps its value over what the read brings.
