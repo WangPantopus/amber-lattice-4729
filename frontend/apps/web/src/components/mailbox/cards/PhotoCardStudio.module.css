@@ -1,0 +1,23 @@
+/* The photo-card studio on a wide window (big-screens build, approved by the founder on November 29, 2026): the photo
+   card large at the left, never larger than 520 px wide nor taller than the window allows; its shape, style, caption and
+   "Use this photo card" at the right, the button on screen. Phones and narrower or shorter windows keep the one column. */
+@media (min-width: 1000px) and (min-height: 600px) {
+  .studio .column {
+    max-width: min(1120px, calc(100% - 64px));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 380px;
+    grid-template-rows: repeat(8, auto) 1fr auto;
+    column-gap: 64px;
+    align-content: start;
+    padding-top: 12px;
+  }
+  .studio .head { grid-column: 1 / -1; }
+  .studio .card {
+    grid-column: 1; grid-row: 2 / span 9; justify-self: center;
+    max-width: min(520px, calc((100vh - 140px) * 0.84)); margin-top: 24px;
+  }
+  .studio .column > :not(.head):not(.card) { grid-column: 2; }
+  .studio .hint { margin-top: 64px; text-align: left; }
+  .studio .shapes { justify-content: flex-start; }
+  .studio .use { margin-top: 28px; }
+}
