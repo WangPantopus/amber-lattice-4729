@@ -34,6 +34,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.ai.readerMessage
 import app.pantopus.android.data.api.models.ai.AIPostSuggestionDto
+import app.pantopus.android.data.api.models.ai.AIPostSuggestionResponse
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.moments.MomentMediaFile
 import app.pantopus.android.data.moments.fieldcard.MomentFieldCardRepository
@@ -45,9 +47,9 @@ import app.pantopus.android.ui.screens.compose.listing.ListingPhotoProcessor
 import app.pantopus.android.ui.screens.compose.pulse.AIPostConfirmDialog
 import app.pantopus.android.ui.screens.compose.pulse.PulseSafetyAlertKind
 import app.pantopus.android.ui.screens.feed.reinvented.after.StudioPostDraft
+import app.pantopus.android.ui.screens.feed.reinvented.after.StudioPostKind
 import app.pantopus.android.ui.screens.feed.reinvented.after.StudioPostState
 import app.pantopus.android.ui.screens.feed.reinvented.after.studioPostKind
-import app.pantopus.android.ui.screens.feed.reinvented.after.StudioPostKind
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeUiState
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -60,6 +62,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.LocalDateTime
 import javax.inject.Inject
 
@@ -164,68 +167,51 @@ class MomentsStudioWriteAIViewModel
         ) {
             follow(state)
             if (_phase.value == StudioWritePhase.Writing || state.posting) return
-            if (!network.isOnline.value) {
-                _phase.value = StudioWritePhase.Failed("You're offline. Try again when you're back online.")
-                return
-            }
-            val draft = StudioPostState.draft.value
-            val kind = state.studioPostKind(draft)
             // "Try again" right after a suggestion starts over from what the person wrote, not from the suggestion.
-            val written = (if (_canUndo.value) before?.let { wordsOf(state, it.caption, it.text, it.post) } else null) ?: wordsOf(state)
-            val words = written.trim()
+            val written = if (_canUndo.value) before?.let { wordsOf(state, it.caption, it.text, it.post) } else null
+            val words = (written ?: wordsOf(state)).trim()
             val photo = (state.media as? MomentMediaFile.Photo)?.file
-            if (photo == null && words.isEmpty()) {
-                _phase.value = StudioWritePhase.Failed("Add a photo or a few words first.")
+            val blocker =
+                when {
+                    !network.isOnline.value -> "You're offline. Try again when you're back online."
+                    photo == null && words.isEmpty() -> "Add a photo or a few words first."
+                    else -> null
+                }
+            if (blocker != null) {
+                _phase.value = StudioWritePhase.Failed(blocker)
                 return
             }
-            val request =
-                buildMap {
-                    put("postType", kind?.wire ?: "moment")
-                    put("studio", "true")
-                    put("audience", if (toFriends(state)) "connections" else "nearby")
-                    if (words.isNotEmpty()) put("body", words)
-                    if (kind == StudioPostKind.EVENT && draft.venue.isNotBlank()) put("eventVenue", draft.venue.trim())
-                    placeOf(state)?.let { put("place", it) }
-                }
+            val request = requestOf(state, words)
             val key = forKey
             _phase.value = StudioWritePhase.Writing
             viewModelScope.launch {
-                // The photo goes as a JPEG of at most 1600 px, re-encoded without its EXIF (where and when it was taken).
-                val files =
-                    withContext(Dispatchers.Default) {
-                        listOfNotNull(
-                            photo?.let { runCatching { it.readBytes() }.getOrNull() }
-                                ?.let { ListingPhotoProcessor.uploadData(it) }
-                                ?.let { UploadFile("photo-0.jpg", "image/jpeg", it) },
-                        )
-                    }
+                val files = jpegOf(photo)
                 if (photo != null && files.isEmpty() && words.isEmpty()) {
                     _phase.value = StudioWritePhase.Failed("Couldn't read that photo. Try another one, or write a few words.")
                     return@launch
                 }
-                when (val result = uploads.suggestPost(files, request)) {
-                    is NetworkResult.Success -> {
-                        // The person moved on to another picture: the words are not theirs to fill now.
-                        if (key != forKey) return@launch
-                        val now = StudioPostState.draft.value
-                        if (before == null || !_canUndo.value) before = Before(state.caption, state.text, now)
-                        wrote = apply(state, now, result.data.suggestion, set)
-                        touched = true
-                        _canUndo.value = true
-                        _phase.value = StudioWritePhase.Suggested(result.data.note?.trim()?.ifEmpty { null })
-                    }
-                    is NetworkResult.Failure -> {
-                        if (key != forKey) return@launch
-                        val message =
-                            if (result.error.code == FORBIDDEN) {
-                                "Pantopus AI is off for you. Turn it on in Settings."
-                            } else {
-                                result.error.readerMessage().ifBlank { FALLBACK }
-                            }
-                        _phase.value = StudioWritePhase.Failed(message)
-                    }
+                val result = uploads.suggestPost(files, request)
+                // The person moved on to another picture: the words are not theirs to fill now.
+                if (key != forKey) return@launch
+                when (result) {
+                    is NetworkResult.Success -> took(state, result.data, set)
+                    is NetworkResult.Failure -> _phase.value = StudioWritePhase.Failed(messageOf(result.error))
                 }
             }
+        }
+
+        /** The suggestion came: into the Studio's fields, with Undo and its note. */
+        private fun took(
+            state: MomentsComposeUiState,
+            answer: AIPostSuggestionResponse,
+            set: StudioWriteTargets,
+        ) {
+            val now = StudioPostState.draft.value
+            if (before == null || !_canUndo.value) before = Before(state.caption, state.text, now)
+            wrote = apply(state, now, answer.suggestion, set)
+            touched = true
+            _canUndo.value = true
+            _phase.value = StudioWritePhase.Suggested(answer.note?.trim()?.ifEmpty { null })
         }
 
         /** Puts the words back as they were before the suggestion. */
@@ -277,34 +263,22 @@ class MomentsStudioWriteAIViewModel
             suggestion: AIPostSuggestionDto,
             set: StudioWriteTargets,
         ): String {
-            val words = suggestion.body.trim()
             val kind = state.studioPostKind(draft)
-            var post = draft
-            when {
-                words.isEmpty() -> Unit
-                state.media == null -> set.text(words.take(TEXT_LIMIT))
-                kind == null -> set.caption(words.take(CAPTION_LIMIT))
-                else -> post = post.copy(words = words.take(StudioPostDraft.WORDS_LIMIT))
-            }
-            when (kind) {
-                StudioPostKind.EVENT -> {
-                    val start = post.eventStart ?: wallClock(suggestion.eventDate)
-                    val end = post.eventEnd ?: wallClock(suggestion.eventEndDate)?.takeIf { start == null || it.isAfter(start) }
-                    val venue = post.venue.ifBlank { suggestion.eventVenue?.trim()?.take(VENUE_LIMIT).orEmpty() }
-                    post = post.copy(eventStart = start, eventEnd = end, venue = venue)
+            val limit =
+                when {
+                    state.media == null -> TEXT_LIMIT
+                    kind == null -> CAPTION_LIMIT
+                    else -> StudioPostDraft.WORDS_LIMIT
                 }
-                StudioPostKind.LOST_FOUND -> suggestion.lostFoundType?.let { post = post.copy(found = it == "found") }
-                StudioPostKind.ALERT ->
-                    suggestion.safetyAlertKind?.let(PulseSafetyAlertKind::fromKey)?.let { post = post.copy(alertKind = it) }
-                else -> Unit
+            val words = suggestion.body.trim().take(limit)
+            if (words.isEmpty()) return wordsOf(state)
+            when {
+                state.media == null -> set.text(words)
+                kind == null -> set.caption(words)
             }
+            val post = withDetails(if (state.media != null && kind != null) draft.copy(words = words) else draft, kind, suggestion)
             if (post != draft) StudioPostState.draft.value = post
-            return when {
-                words.isEmpty() -> wordsOf(state)
-                state.media == null -> words.take(TEXT_LIMIT)
-                kind == null -> words.take(CAPTION_LIMIT)
-                else -> words.take(StudioPostDraft.WORDS_LIMIT)
-            }
+            return words
         }
 
         companion object {
@@ -342,10 +316,66 @@ class MomentsStudioWriteAIViewModel
                 if (state.noLocationOn) return null
                 val place = state.place ?: return null
                 val name =
-                    state.pickedVenue?.name
-                        ?: if (place.atHome || state.showArea || state.madeUp) place.areaLabel else state.pickedPlace?.label ?: place.placeLabel
+                    when {
+                        state.pickedVenue != null -> state.pickedVenue?.name
+                        place.atHome || state.showArea || state.madeUp -> place.areaLabel
+                        else -> state.pickedPlace?.label ?: place.placeLabel
+                    }
                 return name?.trim()?.takeIf { it.isNotEmpty() && it.none(Char::isDigit) }
             }
+
+            /** The request, with the words: the kind (a Moment unless one is picked), who it goes to and the place. */
+            private fun requestOf(
+                state: MomentsComposeUiState,
+                words: String,
+            ): Map<String, String> {
+                val draft = StudioPostState.draft.value
+                val kind = state.studioPostKind(draft)
+                return buildMap {
+                    put("postType", kind?.wire ?: "moment")
+                    put("studio", "true")
+                    put("audience", if (toFriends(state)) "connections" else "nearby")
+                    if (words.isNotEmpty()) put("body", words)
+                    if (kind == StudioPostKind.EVENT && draft.venue.isNotBlank()) put("eventVenue", draft.venue.trim())
+                    placeOf(state)?.let { put("place", it) }
+                }
+            }
+
+            /** The photo as a JPEG of at most 1600 px, re-encoded without its EXIF (where and when it was taken). */
+            private suspend fun jpegOf(photo: File?): List<UploadFile> =
+                withContext(Dispatchers.Default) {
+                    listOfNotNull(
+                        photo?.let { runCatching { it.readBytes() }.getOrNull() }
+                            ?.let { ListingPhotoProcessor.uploadData(it) }
+                            ?.let { UploadFile("photo-0.jpg", "image/jpeg", it) },
+                    )
+                }
+
+            private fun messageOf(error: NetworkError): String =
+                if (error.code == FORBIDDEN) {
+                    "Pantopus AI is off for you. Turn it on in Settings."
+                } else {
+                    error.readerMessage().ifBlank { FALLBACK }
+                }
+
+            /** A post's details from the suggestion: an event's times and venue, lost or found, a heads-up's kind. */
+            private fun withDetails(
+                post: StudioPostDraft,
+                kind: StudioPostKind?,
+                suggestion: AIPostSuggestionDto,
+            ): StudioPostDraft =
+                when (kind) {
+                    StudioPostKind.EVENT -> {
+                        val start = post.eventStart ?: wallClock(suggestion.eventDate)
+                        val end = post.eventEnd ?: wallClock(suggestion.eventEndDate)?.takeIf { start == null || it.isAfter(start) }
+                        val venue = post.venue.ifBlank { suggestion.eventVenue?.trim()?.take(VENUE_LIMIT).orEmpty() }
+                        post.copy(eventStart = start, eventEnd = end, venue = venue)
+                    }
+                    StudioPostKind.LOST_FOUND -> suggestion.lostFoundType?.let { post.copy(found = it == "found") } ?: post
+                    StudioPostKind.ALERT ->
+                        suggestion.safetyAlertKind?.let(PulseSafetyAlertKind::fromKey)?.let { post.copy(alertKind = it) } ?: post
+                    else -> post
+                }
 
             /** `YYYY-MM-DDTHH:MM` on this phone's clock. */
             private fun wallClock(value: String?): LocalDateTime? = value?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
@@ -371,20 +401,8 @@ fun MomentsStudioWriteChip(
     LaunchedEffect(state.media, state.caption, state.text, draft) { viewModel.follow(state) }
     if (!on || ai != true) return
     val words = MomentsStudioWriteAIViewModel.wordsOf(state, post = draft)
-    if (state.media !is MomentsMediaPhoto && words.isBlank()) return
+    if (state.media !is MomentMediaFile.Photo && words.isBlank()) return
     val moment = state.media != null && state.studioPostKind(draft) == null
-    val title =
-        when (phase) {
-            StudioWritePhase.Writing -> "Writing…"
-            StudioWritePhase.Idle -> if (moment) "Write a caption with AI" else "Write it with AI"
-            else -> "Try again"
-        }
-    val line =
-        when (val now = phase) {
-            is StudioWritePhase.Suggested -> now.note
-            is StudioWritePhase.Failed -> now.message
-            else -> null
-        }
     Column(
         modifier = Modifier.padding(start = Spacing.s4, end = Spacing.s4, bottom = Spacing.s3),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -396,55 +414,93 @@ fun MomentsStudioWriteChip(
                     .background(PantopusColors.momentCaptionPill),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier =
-                    Modifier
-                        .heightIn(min = 44.dp)
-                        .clickable(
-                            enabled = phase != StudioWritePhase.Writing && !state.posting,
-                            role = Role.Button,
-                        ) { viewModel.write(state, set) }
-                        .padding(horizontal = Spacing.s3)
-                        .semantics { contentDescription = "$title. $HINT" }
-                        .testTag("moments.studio.writeAI"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-            ) {
-                if (phase == StudioWritePhase.Writing) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
-                } else {
-                    PantopusIconImage(icon = PantopusIcon.Sparkles, contentDescription = null, size = 16.dp, strokeWidth = 2.2f, tint = Color.White)
-                }
-                Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            WriteButton(writeTitle(phase, moment), phase == StudioWritePhase.Writing, enabled = !state.posting) {
+                viewModel.write(state, set)
             }
-            if (phase is StudioWritePhase.Suggested && canUndo) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier =
-                        Modifier
-                            .heightIn(min = 44.dp)
-                            .clickable(role = Role.Button) { viewModel.undo(set) }
-                            .padding(start = Spacing.s2, end = Spacing.s3)
-                            .testTag("moments.studio.writeAI.undo"),
-                ) {
-                    Text("Undo", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
+            if (phase is StudioWritePhase.Suggested && canUndo) UndoButton { viewModel.undo(set) }
         }
-        line?.let {
-            Text(
-                text = it,
-                color = Color.White,
-                fontSize = 13.sp,
-                modifier =
-                    Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(PantopusColors.momentCaptionPill)
-                        .padding(horizontal = Spacing.s3, vertical = 6.dp)
-                        .testTag("moments.studio.writeAI.note"),
+        writeLine(phase)?.let { WriteNote(it) }
+    }
+}
+
+private fun writeTitle(
+    phase: StudioWritePhase,
+    moment: Boolean,
+): String =
+    when (phase) {
+        StudioWritePhase.Writing -> "Writing…"
+        StudioWritePhase.Idle -> if (moment) "Write a caption with AI" else "Write it with AI"
+        else -> "Try again"
+    }
+
+private fun writeLine(phase: StudioWritePhase): String? =
+    when (phase) {
+        is StudioWritePhase.Suggested -> phase.note
+        is StudioWritePhase.Failed -> phase.message
+        else -> null
+    }
+
+@Composable
+private fun WriteButton(
+    title: String,
+    writing: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .heightIn(min = 44.dp)
+                .clickable(enabled = enabled && !writing, role = Role.Button, onClick = onClick)
+                .padding(horizontal = Spacing.s3)
+                .semantics { contentDescription = "$title. $HINT" }
+                .testTag("moments.studio.writeAI"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        if (writing) {
+            CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+        } else {
+            PantopusIconImage(
+                icon = PantopusIcon.Sparkles,
+                contentDescription = null,
+                size = 16.dp,
+                strokeWidth = 2.2f,
+                tint = Color.White,
             )
         }
+        Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
+}
+
+@Composable
+private fun UndoButton(onClick: () -> Unit) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier =
+            Modifier
+                .heightIn(min = 44.dp)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(start = Spacing.s2, end = Spacing.s3)
+                .testTag("moments.studio.writeAI.undo"),
+    ) {
+        Text("Undo", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun WriteNote(text: String) {
+    Text(
+        text = text,
+        color = Color.White,
+        fontSize = 13.sp,
+        modifier =
+            Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(PantopusColors.momentCaptionPill)
+                .padding(horizontal = Spacing.s3, vertical = 6.dp)
+                .testTag("moments.studio.writeAI.note"),
+    )
 }
 
 /** The Studio's Post through "Post this?": [post] runs at once unless Pantopus AI wrote parts of the words. */
@@ -474,8 +530,6 @@ fun StudioWritePostThis(
         onKeepEditing = viewModel::keepEditing,
     )
 }
-
-private typealias MomentsMediaPhoto = MomentMediaFile.Photo
 
 /** What TalkBack adds to the chip's words. */
 private const val HINT = "Pantopus AI suggests the words from your photo and what you wrote. You check them before posting."
