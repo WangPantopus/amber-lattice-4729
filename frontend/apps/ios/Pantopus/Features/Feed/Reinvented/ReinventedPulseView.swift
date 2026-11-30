@@ -111,6 +111,21 @@ struct ReinventedPulseView: View {
             await model.refresh()
         }
         .task { await strip.read() }
+        // A post made in the composer: the list it is in opens (Close circle or Around me) and says where it went.
+        .onReceive(NotificationCenter.default.publisher(for: .pulsePostsDidChange)) { note in
+            guard let created = note.userInfo?[PulsePostsRefresh.createdKey] as? PulsePostCreated else { return }
+            map.reread()
+            Task { await model.showPosted(created) }
+        }
+        .overlay(alignment: .bottom) {
+            if let note = model.postedNote {
+                ToastView(message: ToastMessage(text: note, kind: .success))
+                    .padding(.bottom, Spacing.s10)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .dismissToast(after: note, minimum: 4) { model.clearPostedNote() }
+                    .accessibilityIdentifier("reinventedPulse.postedNote")
+            }
+        }
         .onChange(of: filterStore.filters) { _, _ in applyFilters() }
         .onChange(of: map.time) { _, _ in applyFilters() }
         // On a phone (or a narrow window) Filters is a sheet; side by side, a card at the right (`filtersCard`).

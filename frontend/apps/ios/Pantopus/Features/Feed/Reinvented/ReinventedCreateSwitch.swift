@@ -105,6 +105,7 @@ final class ReinventedCreateSwitch {
         if let draft {
             let words = draft.body.trimmingCharacters(in: .whitespacesAndNewlines)
             model.audience = draft.toConnections ? .connections : .nearby
+            model.keepsAudience = true
             if let first = draft.photos.first, let file = Self.file(of: first) {
                 request.shared = MomentsSharedMedia(file: file, isVideo: first.mimeType?.hasPrefix("video") == true)
                 model.caption = words

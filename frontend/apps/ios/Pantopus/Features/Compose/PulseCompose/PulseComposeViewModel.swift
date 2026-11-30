@@ -1100,7 +1100,12 @@ public final class PulseComposeViewModel {
                 )
             }
             shouldDismiss = true
-            PulsePostsRefresh.notifyPostsDidChange(postId: postId)
+            if createdVisibility != nil {
+                // A new post: the new Pulse opens the list it is in and says where it went.
+                PulsePostsRefresh.notifyPostCreated(PulsePostCreated(postId: postId, toConnections: postedToConnections))
+            } else {
+                PulsePostsRefresh.notifyPostsDidChange(postId: postId)
+            }
             Analytics.track(.formPulseComposeSubmit(intent: activeIntent.rawValue, result: .success))
             return true
         } catch {

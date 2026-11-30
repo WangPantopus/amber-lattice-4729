@@ -108,6 +108,10 @@ final class MomentsComposerModel {
     var showArea = false
     var hours = 24
     var audience: MomentAudience = .nearby
+    /// Who it is for came with what the person was making (Moment | Post, `ReinventedCreateSwitch.openMoment`): the
+    /// last "Who sees it" kept on the phone doesn't replace it when the Studio opens (`restoreChoices`). Replaced, a
+    /// post being written for people nearby came back from the Studio as a Connections draft.
+    @ObservationIgnored var keepsAudience = false
     var caption = "" {
         didSet { if caption.count > Self.captionLimit { caption = String(caption.prefix(Self.captionLimit)) } }
     }

@@ -45,7 +45,7 @@ import { mergePostPatch, useRepostToggle } from '@/components/feed/repost';
 import { endedPiece, knownEnded, nextShown, pieceNow, readPieces } from '../pinboard/pieceState';
 import { useLinkedMoment, useLinkedSky } from './momentLinks';
 import { useHandBackToMoments } from '../handBack';
-import { FEED_POST_CREATED_EVENT, PULSE_STUDIO_OPEN_EVENT, openFeedComposer, type FeedComposerDraft } from '@/lib/feedComposerEvents';
+import { FEED_POST_CREATED_EVENT, PULSE_STUDIO_OPEN_EVENT, openFeedComposer, type FeedComposerDraft, type FeedPostCreatedDetail } from '@/lib/feedComposerEvents';
 import { readBeams, readSounds } from './mapLight';
 import AskTheMap, { type FoundPlace, type Lit } from './AskTheMap';
 import FollowedPlaces, { useFollow } from './FollowedPlaces';
@@ -214,6 +214,19 @@ export default function ReinventedPulse() {
   // videos). It asks first (CreateChooser), on every window width, and each then shows one switch to the other.
   // `studioStart`: what the composer held when the person chose Moment.
   const [studioStart, setStudioStart] = useState<FeedComposerDraft | null>(null);
+  // A post was just made: the list it is in opens with it at its top. One sent to connections only is in Close circle,
+  // one sent to people nearby in Around me; on the other list it was missing, as if it hadn't posted. Moved, the toast
+  // says where it went. Kept in a ref so the listener below reads this render's reach.
+  const postedTo = useRef<(lists: FeedPostCreatedDetail['lists']) => void>(() => {});
+  useEffect(() => {
+    postedTo.current = (lists) => {
+      if (!lists || lists === reach) return;
+      changeReach(lists);
+      setToast(lists === 'close'
+        ? 'Posted to your connections. It’s here in Close circle.'
+        : 'Posted for people near you. It’s here in Around me.');
+    };
+  });
   const [choosing, setChoosing] = useState(false);
   const create = useCallback(() => setChoosing(true), []);
   const closeChooser = useCallback(() => setChoosing(false), []);
@@ -227,8 +240,11 @@ export default function ReinventedPulse() {
       setStudioStart((event as CustomEvent<FeedComposerDraft | null>).detail ?? null);
       setCreating(true);
     };
-    // A Post made in the composer is in the list and on the map at once.
-    const posted = () => void client.invalidateQueries({ queryKey: ['reinvented'] });
+    // A Post made in the composer is in the list and on the map at once, and the list it is in opens (postedTo).
+    const posted = (event: Event) => {
+      void client.invalidateQueries({ queryKey: ['reinvented'] });
+      postedTo.current((event as CustomEvent<FeedPostCreatedDetail | null>).detail?.lists ?? null);
+    };
     window.addEventListener(PULSE_STUDIO_OPEN_EVENT, toStudio);
     window.addEventListener(FEED_POST_CREATED_EVENT, posted);
     return () => {
