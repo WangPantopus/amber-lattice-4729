@@ -59,10 +59,12 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.mailbox.HolidayCardsRepository
 import app.pantopus.android.data.mailbox.MailboxRepository
 import app.pantopus.android.ui.screens.feed.rememberTouchExplorationEnabled
@@ -258,35 +260,28 @@ private fun CardTable(
         SideEffect { state.geometry = geometry }
         // A new window size (the phone turned, a fold opened) brings an enlarged card back to its size.
         LaunchedEffect(geometry) { state.resetZoom(immediate = true) }
-        val step = state.step
-        val primaryLabel = state.primaryLabel
-        val showsTurnTip =
-            LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE &&
-                LocalConfiguration.current.screenHeightDp < 480
-        if (art != null) {
+        val layout = tableLayout(state, maxWidth, maxHeight)
+        val laidOpen = layout == TableLayout.OpenPages
+        if (art != null && laidOpen) {
+            TableCloth(state, art, geometry)
+            CardTableLandscape(
+                state,
+                readingActions(sending, sendBack),
+                sending.passOn?.passedLine,
+                onOpenPhoto = { openedPhoto.value = it },
+            )
+        } else if (art != null) {
             CardTableScene(
                 state = state,
                 art = art,
                 faceArt = faceArt,
                 picture = picture,
                 geometry = geometry,
-                modifier =
-                    Modifier
-                        .graphicsLayer { alpha = fade.value }
-                        .tableGestures(state, geometry)
-                        .clearAndSetSemantics {
-                            contentDescription = state.sending?.sceneWords ?: sceneWords(card, step)
-                            if (step == TableStep.Out) {
-                                onClick(label = primaryLabel) {
-                                    state.primary()
-                                    true
-                                }
-                            }
-                        }.testTag("cardTableScene"),
+                modifier = Modifier.graphicsLayer { alpha = fade.value }.tableSceneGestures(state, geometry),
             )
         }
         PictureProblem(state, picture)
-        TableMedia(state, card, geometry, reduceMotion, onOpenPhoto = { openedPhoto.value = it })
+        if (!laidOpen) TableMedia(state, card, geometry, reduceMotion, onOpenPhoto = { openedPhoto.value = it })
         val insets =
             with(density) {
                 PaddingValues(top = safeTop.toDp(), bottom = safeBottom.toDp())
@@ -304,7 +299,8 @@ private fun CardTable(
             canShare = canShare,
             menu = allItems,
             touchExploring = rememberTouchExplorationEnabled(),
-            showsTurnTip = showsTurnTip,
+            showsTurnTip = layout == TableLayout.TurnTip,
+            laidOpen = laidOpen,
             onClose = onClose,
             onShare = { sharing = true },
             sendBack = sendBack,
@@ -318,6 +314,52 @@ private fun CardTable(
     }
     if (sharing) CardShareSheet(card, mine || calls != null, onClose = { sharing = false })
 }
+
+private enum class TableLayout { Standard, TurnTip, OpenPages }
+
+@Composable
+private fun tableLayout(
+    state: CardTableState,
+    width: Dp,
+    height: Dp,
+): TableLayout {
+    val season by HolidayCardsRepository.latest.collectAsStateWithLifecycle()
+    val config = LocalConfiguration.current
+    val sidewaysPhone = width > height && height < 600.dp && config.smallestScreenWidthDp < 600
+    return when {
+        sidewaysPhone && season?.improved == true && state.sending == null && !state.card.letter ->
+            if (state.step == TableStep.Out && !state.card.sealed) TableLayout.OpenPages else TableLayout.Standard
+        config.orientation == Configuration.ORIENTATION_LANDSCAPE && config.screenHeightDp < 480 -> TableLayout.TurnTip
+        else -> TableLayout.Standard
+    }
+}
+
+private fun Modifier.tableSceneGestures(
+    state: CardTableState,
+    geometry: TableGeometry,
+): Modifier =
+    tableGestures(state, geometry).clearAndSetSemantics {
+        contentDescription = state.sending?.sceneWords ?: sceneWords(state.card, state.step)
+        if (state.step == TableStep.Out) {
+            onClick(label = state.primaryLabel) {
+                state.primary()
+                true
+            }
+        }
+    }.testTag("cardTableScene")
+
+/** Reading actions for the column beside the pages, with the reply first when one is available. */
+private fun readingActions(
+    sending: TableSending,
+    sendBack: CardTableSendBack?,
+): List<CardTableMenuItem> =
+    buildList {
+        sending.reply?.let { add(CardTableMenuItem(it.title, "cardTableWriteBack", it.onClick)) }
+        sending.passOn?.let { pass -> pass.label?.let { add(CardTableMenuItem(it, "cardTablePassOn", pass.onClick)) } }
+        sending.journey?.let { add(CardTableMenuItem(it.title, "cardTableJourney", it.onClick)) }
+        sending.next?.let { add(CardTableMenuItem(openTheNextCard(it.waiting), "cardTableNextCard", it.onClick)) }
+        sendBack?.let { add(CardTableMenuItem(it.title, "cardTableSendBack", it.onClick)) }
+    }
 
 /** The full photo read records the uncovering. Refresh the drawer and mantel from the server's new row. */
 @Composable
