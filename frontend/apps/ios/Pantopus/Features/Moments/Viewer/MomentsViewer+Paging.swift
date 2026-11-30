@@ -149,7 +149,18 @@ extension MomentsViewer {
         if peek.brief.kind == .text, let moment = peek.moment {
             MomentsTextCard(text: moment.text ?? "", background: moment.background)
         } else if let picture = peek.picture {
-            Image(uiImage: picture).resizable().scaledToFill()
+            if peek.brief.kind == .photo, let moment = peek.moment,
+               !(PulseReinventedFlags.shared.isOn && moment.layers.beforeAfter != nil) {
+                // Whole, as it shows once the swipe ends.
+                MomentWholePicture(moment: moment, image: picture)
+            } else if peek.brief.kind == .photo {
+                ZStack {
+                    Color(white: 0.08)
+                    Image(uiImage: picture).resizable().scaledToFit()
+                }
+            } else {
+                Image(uiImage: picture).resizable().scaledToFill()
+            }
         } else {
             Color(white: 0.08)
         }

@@ -249,8 +249,8 @@ struct MomentMarksCanvas: View {
     }
 }
 
-/// A photo filling its frame as the viewer shows it (centered, cropped), with its marks on it; a placed one (Resize) as
-/// its canvas.
+/// A photo as the viewer shows it, with its marks on it: as taken, whole in its frame on its own colours (never cut to
+/// fill it); a placed one (Resize) as its canvas.
 struct MomentsMarkedPhoto: View {
     let image: UIImage
     let marks: MomentMarks
@@ -266,13 +266,30 @@ struct MomentsMarkedPhoto: View {
                 marks: marks
             ) { MomentsPlacedImage(image: image) }
         } else {
+            MomentsWholeAsTaken(image: image, marks: marks)
+        }
+    }
+}
+
+/// A photo as taken, whole in its frame (fitted, never cut) on its own top and bottom colours, as the viewer shows it
+/// (`MomentWholePicture`), with its marks over the picture itself.
+struct MomentsWholeAsTaken: View {
+    let image: UIImage
+    let marks: MomentMarks
+    @State private var colors: MomentPlacement.Backdrop?
+
+    var body: some View {
+        let shown = colors ?? .dark
+        ZStack {
+            LinearGradient(colors: [Color(uiColor: shown.top), Color(uiColor: shown.bottom)], startPoint: .top, endPoint: .bottom)
             Image(uiImage: image)
                 .resizable()
-                .scaledToFill()
+                .scaledToFit()
                 .overlay {
                     if !marks.isEmpty { MomentMarksCanvas(marks: marks) }
                 }
         }
+        .task(id: ObjectIdentifier(image)) { colors = MomentPlacementDrawing.backdrop(of: image) }
     }
 }
 

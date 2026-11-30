@@ -25,53 +25,25 @@ struct MomentPhotoSurface: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if flags.isOn, moment.layers.whole, moment.layers.beforeAfter == nil {
-            // See the picture first (phase 5, CONTRACT 10c): the author's whole picture, fitted, on its backdrop.
-            MomentWholePicture(moment: moment, image: image)
-        } else if flags.isOn, let pair = moment.layers.beforeAfter {
+        if flags.isOn, let pair = moment.layers.beforeAfter {
             MomentBeforeAfterView(picture: image, item: pair)
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("\(moment.author.shortName)'s before and after")
                 .accessibilityIdentifier("moments.viewer.photo")
                 .overlay { MomentLayersOverlay(moment: moment, picture: MomentBeforeAfterHalves.size(of: image.size)) }
-        } else if flags.isOn, let motion = moment.layers.motion, motion.url != nil {
-            // A Live Photo's motion (phase 5 C, CONTRACT 10b): once, silently, as it opens; again with its sound while held.
-            Color.clear
-                .overlay {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .accessibilityLabel("\(moment.author.shortName)'s photo")
-                        .accessibilityIdentifier("moments.viewer.photo")
-                        .overlay { MomentMotionLayer(motion: motion, fills: true) }
+        } else if flags.isOn, !moment.layers.whole, MomentDepth.shows(reduceMotion: reduceMotion) {
+            // Depth windows (phase 4) fill the screen: only on a picture that loses next to nothing that way.
+            GeometryReader { geo in
+                if MomentWholePicture.fillsUncut(image.size, in: geo.size) {
+                    MomentDepthWindow(moment: moment, image: image)
+                } else {
+                    MomentWholePicture(moment: moment, image: image)
                 }
-                .clipped()
-                .overlay { MomentLayersOverlay(moment: moment, picture: image.size) }
-                .overlay(alignment: .bottomLeading) { MomentMotionMark().padding(.leading, 16).padding(.bottom, 120) }
-        } else if flags.isOn, MomentDepth.shows(reduceMotion: reduceMotion) {
-            // Depth windows (phase 4): tilt to look around; flat with Reduce Motion, in Low Power Mode, or when slow.
-            MomentDepthWindow(moment: moment, image: image)
-        } else if flags.isOn, !moment.layers.dots.isEmpty || !moment.layers.play.isEmpty {
-            // Dots and items open cards: they are laid over the frame that shows, not the photo's overflow, so a card
-            // stays on the screen on a wide photo.
-            Color.clear
-                .overlay {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .accessibilityLabel("\(moment.author.shortName)'s photo")
-                        .accessibilityIdentifier("moments.viewer.photo")
-                }
-                .clipped()
-                .overlay { MomentLayersOverlay(moment: moment, picture: image.size) }
+            }
         } else {
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFill()
-                .accessibilityLabel("\(moment.author.shortName)'s photo")
-                .accessibilityIdentifier("moments.viewer.photo")
-                // "Pulse, reinvented": its stamps, only while the switch is on for you.
-                .overlay { MomentLayersOverlay(moment: moment, picture: image.size) }
+            // Every photo whole, never cut to fill the screen (founder, 2026-11-29): fitted on its backdrop, with its
+            // Live motion, stamps, items, dots and pins laid over the picture itself.
+            MomentWholePicture(moment: moment, image: image)
         }
     }
 }
