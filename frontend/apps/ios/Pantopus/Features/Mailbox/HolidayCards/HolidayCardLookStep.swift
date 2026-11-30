@@ -87,8 +87,8 @@ struct HolidayCardLookStep: View {
 
     var body: some View {
         Group {
-            if let desk, desk.controlsBeside, !recipient.isEmail {
-                deskSections(desk)
+            if let desk, !recipient.isEmail {
+                if desk.controlsBeside { deskSections(desk) } else { stackedDeskSections(desk) }
             } else if WideLayout.isPad {
                 // On an iPad window wide enough, two columns: their Mailbox and the card coming out of it on the left,
                 // the back and the end of the page on the right (an email: the email and its page, then their Mailbox
@@ -214,8 +214,8 @@ struct HolidayCardLookStep: View {
         case .christmasMorning:
             return "It comes on Christmas morning with the 7 a.m. mail. Use Back to change anything."
         default:
-            // Both sides already show on an iPad's desk held sideways (the web's words at that width).
-            if desk?.controlsBeside == true {
+            // Both sides already show on the desk (the web's words at that width).
+            if desk != nil {
                 return "Everything \(first) will receive. Preview how it opens, or go Back to change anything."
             }
             return "Open the envelope and turn the card over, the way \(first) will. Use Back to change anything."
@@ -361,6 +361,39 @@ struct HolidayCardLookStep: View {
             }
             .frame(maxWidth: HolidayCardWriteDesk.controlsWidth)
         }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// The open Duo: the card coming out and its back side by side, as on Write on the back, and under them what they'll
+    /// see, how it opens and the page's end.
+    private func stackedDeskSections(_ desk: HolidayCardWriteDesk) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s0) {
+            HStack(alignment: .top, spacing: HolidayCardWriteDesk.gap) {
+                VStack(alignment: .leading, spacing: Spacing.s0) {
+                    sectionLabel(sealed ? "On Christmas morning" : "When \(first) opens it")
+                    risingCard
+                    openTheirWay
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, Spacing.s3)
+                }
+                .frame(maxWidth: desk.cardWidth)
+                VStack(alignment: .leading, spacing: Spacing.s0) {
+                    sectionLabel("On the back")
+                    backOnly
+                        .rotationEffect(.degrees(1))
+                        .padding(.top, Spacing.s4)
+                    ownMedia
+                }
+                .frame(maxWidth: desk.cardWidth)
+            }
+            VStack(alignment: .leading, spacing: Spacing.s0) {
+                heading
+                deskMailbox
+                if let end { end }
+            }
+            .padding(.top, Spacing.s6)
+        }
+        .frame(maxWidth: desk.cardWidth * 2 + HolidayCardWriteDesk.gap)
         .frame(maxWidth: .infinity)
     }
 
