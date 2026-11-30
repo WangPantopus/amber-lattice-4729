@@ -129,6 +129,39 @@ router.get('/map', async (req, res) => {
   }
 });
 
+// The wider first look (2026-11-29): where the nearest things are, when the map opens on an empty view.
+const nearest = require('../services/pulse/nearest');
+
+const nearestSchema = Joi.object({
+  latitude: Joi.number().min(-90).max(90),
+  longitude: Joi.number().min(-180).max(180),
+  time: Joi.string().valid(...pulseMap.TIMES).default('live'),
+  // Filters (CONTRACT 10a), as the map takes them; the map's `time` is its When.
+  kinds: Joi.string().max(80),
+  when: Joi.string().max(16),
+  from: Joi.string().max(16),
+  state: Joi.string().max(40),
+  since: Joi.string().max(40),
+}).and('latitude', 'longitude');
+
+/**
+ * GET /nearest — { box, miles, within } for the nearest group of things this reader's map would show within 25 miles of
+ * their place, else within 100 miles; { box: null } when there is none. Read by the apps once, only when the map's
+ * opening view is empty.
+ */
+router.get('/nearest', async (req, res) => {
+  try {
+    const { error, value } = nearestSchema.validate(req.query || {}, { abortEarly: true, stripUnknown: true });
+    if (error) return res.status(400).json({ error: error.details[0].message.replace(/"/g, ''), code: 'NEAREST_INVALID' });
+    const filters = pulseFilters.parse(req.query, { forMap: true, code: 'NEAREST_INVALID' });
+    res.json(await nearest.nearestFor(req.user, {
+      latitude: value.latitude ?? null, longitude: value.longitude ?? null, time: value.time, ...(filters ? { filters } : {}),
+    }));
+  } catch (error) {
+    sendError(res, error, 'nearest');
+  }
+});
+
 const stripSchema = Joi.object({
   latitude: Joi.number().min(-90).max(90),
   longitude: Joi.number().min(-180).max(180),
