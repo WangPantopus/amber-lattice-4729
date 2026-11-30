@@ -192,7 +192,16 @@ extension ReinventedPostDraft {
         case let .photo(image):
             draft.body = model.caption
             if let data = image.jpegData(compressionQuality: 0.9) {
-                draft.photos = [PulseComposePhoto(data: data, mimeType: "image/jpeg", filename: "photo.jpg")]
+                // A Live Photo with "Motion on" stays one in the Post: its clip goes as the composer's own pick sends it.
+                var motion: Data?
+                if model.studioKeepsMotion, let clip = model.studioMotionClip { motion = await MomentsStudioLiveClip.mp4(clip.file) }
+                let photo = PulseComposePhoto(
+                    data: data,
+                    mimeType: "image/jpeg",
+                    filename: motion == nil ? "photo.jpg" : "live-photo.jpg",
+                    liveVideo: motion
+                )
+                draft.photos = [photo]
             }
         case let .video(url):
             draft.body = model.caption
@@ -219,17 +228,28 @@ extension ReinventedPostDraft {
             } else {
                 guard let image = await MomentsLibraryLoader.image(for: asset), let data = image.jpegData(compressionQuality: 0.9)
                 else { continue }
+                // A Live Photo keeps its motion, as the composer's own picker keeps it (the clip without its metadata).
+                let motion = await liveClip(of: asset)
                 photos.append(PulseComposePhoto(
                     data: data,
                     capturedLatitude: asset.location?.coordinate.latitude,
                     capturedLongitude: asset.location?.coordinate.longitude,
                     capturedAt: asset.creationDate,
                     mimeType: "image/jpeg",
-                    filename: "photo.jpg"
+                    filename: motion == nil ? "photo.jpg" : "live-photo.jpg",
+                    liveVideo: motion
                 ))
             }
         }
         return photos
+    }
+
+    /// A Live Photo's clip as MP4 for the post; nil for any other photo or a clip the server wouldn't take.
+    @MainActor
+    private static func liveClip(of asset: PHAsset) async -> Data? {
+        guard asset.mediaSubtypes.contains(.photoLive), let clip = await MomentsStudioMotionClip.copy(of: asset) else { return nil }
+        defer { try? FileManager.default.removeItem(at: clip.file) }
+        return await MomentsStudioLiveClip.mp4(clip.file)
     }
 }
 

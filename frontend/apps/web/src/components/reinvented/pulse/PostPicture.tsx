@@ -10,6 +10,7 @@ import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { Post } from '@pantopus/api';
 import { resolvePostMediaSlots, useShownMedia } from '@/components/feed/PostMediaGrid';
+import LivePhotoTile from '@/components/feed/LivePhotoTile';
 import { studioPostPicture } from './StudioPostPicture';
 
 /** A post with a picture or a video of its own (a plan keeps its own page): it opens as a picture with its column. */
@@ -72,6 +73,9 @@ export default function PostPicture({ post }: { post: Post }) {
           onPlay={giveBack}
           onPause={giveBack}
         />
+      ) : slot.kind === 'live' ? (
+        // A Live Photo plays its clip while held, or once from its LIVE pill: today's tile, as the full-screen viewer has it.
+        <LivePhotoTile key={url} stillUrl={url} videoUrl={slot.liveUrl} fit="contain" showsDot={false} showsReplayPill className="rp-postpic-live" />
       ) : (
         // eslint-disable-next-line @next/next/no-img-element -- the post's own signed picture
         <img key={url} className="rp-postpic-media" src={url} alt={post.title || post.content?.slice(0, 80) || 'The post’s picture'} onError={() => media.onUnavailable?.(url)} />
