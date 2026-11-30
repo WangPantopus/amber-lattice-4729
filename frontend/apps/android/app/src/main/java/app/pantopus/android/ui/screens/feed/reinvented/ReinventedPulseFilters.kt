@@ -233,7 +233,17 @@ class ReinventedFiltersViewModel
         fun keep(time: String) {
             val id = person ?: return
             val now = _filters.value
-            store.write(id, ReinventedKeptFilters(now.kinds, now.from, now.state, now.fresh, time, shared = now.shared))
+            store.write(
+                id,
+                ReinventedKeptFilters(
+                    kinds = now.kinds,
+                    from = now.from,
+                    shared = now.shared,
+                    state = now.state,
+                    fresh = now.fresh,
+                    time = time,
+                ),
+            )
         }
 
         fun clear(time: String) = set(ReinventedFilters(), time)
