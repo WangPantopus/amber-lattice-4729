@@ -12,40 +12,6 @@ import Photos
 import SwiftUI
 import UIKit
 
-/// What a card's share links say.
-enum CardTableShareLinks {
-    /// The card's public page, carrying the person's invite code so sign-ups credit them. A sealed card links to the
-    /// page of all cards, so its picture stays a surprise.
-    /// `publicId`: a card its sender made public links to its own page, which shows its words (2026-11-29).
-    @MainActor
-    static func cardPage(_ content: CardTableContent, inviteCode: String?, publicId: String? = nil) -> String {
-        var path = "/cards"
-        var query: [String] = []
-        if !content.sealed, let slug = content.slug, !slug.isEmpty {
-            path += "/\(slug)"
-            if let publicId { query.append("card=\(publicId)") }
-        }
-        if let inviteCode, !inviteCode.isEmpty {
-            query.append("ref=\(inviteCode.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? inviteCode)")
-        }
-        if !query.isEmpty { path += "?" + query.joined(separator: "&") }
-        return InviteLinks.publicPageURLString(path: path)
-    }
-
-    /// Facebook reads the Link preview from the card's page.
-    static func facebookSharer(_ page: String) -> URL? {
-        let encoded = page.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? page
-        return URL(string: "https://www.facebook.com/sharer/sharer.php?u=\(encoded)")
-    }
-
-    /// The free Meta app ID in this build, if there's one: it makes a Story one tap.
-    static var metaAppID: String? {
-        let id = Bundle.main.object(forInfoDictionaryKey: "PantopusMetaAppID") as? String
-        guard let id, !id.isEmpty, !id.hasPrefix("$(") else { return nil }
-        return id
-    }
-}
-
 // swiftlint:disable:next type_body_length
 struct CardTableShareSheet: View {
     let content: CardTableContent
@@ -65,7 +31,6 @@ struct CardTableShareSheet: View {
     /// "Public link" as changed here; until then the card's own (`content.publicLink`).
     @State private var changedPublicId: String?
     @State private var publicChanged = false
-    @State private var publicBusy = false
     @State private var filmURL: URL?
     @ScaledMetric(relativeTo: .title2) private var titleSize: CGFloat = 21
     @ScaledMetric(relativeTo: .footnote) private var sizeLabel: CGFloat = 13.5
@@ -109,7 +74,15 @@ struct CardTableShareSheet: View {
                     preview
                     sizes
                     if !content.sealed, format != .link { noteRow }
-                    if offersPublicLink { publicRow }
+                    if offersPublicLink, let link = content.publicLink {
+                        CardSharePublicRow(
+                            link: link, publicId: publicId, titleSize: noteTitle, lineSize: noteLine
+                        ) { changed, words in
+                            changedPublicId = changed
+                            publicChanged = true
+                            say = words
+                        }
+                    }
                     actions
                 }
                 if let say {
@@ -228,43 +201,6 @@ struct CardTableShareSheet: View {
         .tint(MailPaper.tableWax)
         .frame(minHeight: 44)
         .accessibilityIdentifier("cardShareShowNote")
-    }
-
-    /// Private by default; on, anyone with the link reads the card's words and your first name on its page.
-    private var publicRow: some View {
-        Toggle(isOn: Binding(get: { publicId != nil }, set: { on in Task { await setPublic(on) } })) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Public link")
-                    .font(.system(size: noteTitle, weight: .semibold))
-                    .foregroundStyle(MailPaper.tableCream)
-                Text(publicId != nil
-                    ? "Anyone with the link can read your words and first name. Your address never shows."
-                    : "Only the person you sent it to can read your words. The link shows the picture.")
-                    .font(.system(size: noteLine))
-                    .lineSpacing(2)
-                    .foregroundStyle(MailPaper.tableCreamFaint)
-            }
-        }
-        .tint(MailPaper.tableWax)
-        .disabled(publicBusy)
-        .frame(minHeight: 44)
-        .accessibilityIdentifier("cardSharePublic")
-    }
-
-    private func setPublic(_ on: Bool) async {
-        guard let link = content.publicLink, !publicBusy else { return }
-        publicBusy = true
-        defer { publicBusy = false }
-        do {
-            let answer: CardPublicResponse = try await APIClient.shared.request(
-                HolidayCardEndpoints.setPublic(cardId: link.cardId, isPublic: on)
-            )
-            changedPublicId = answer.publicId
-            publicChanged = true
-            say = on ? "Anyone with the link can read your card now." : "Your card is private again. Its link stopped working."
-        } catch {
-            say = "Couldn’t change who can see your card. Try again."
-        }
     }
 
     private var noteWords: String {
