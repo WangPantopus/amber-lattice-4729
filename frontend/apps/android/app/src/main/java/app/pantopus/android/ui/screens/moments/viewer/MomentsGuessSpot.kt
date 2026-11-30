@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -147,11 +148,11 @@ fun MomentGuessPill(
     Row(
         modifier =
             modifier
-                .height(34.dp)
+                .heightIn(min = 34.dp)
                 .clip(RoundedCornerShape(17.dp))
                 .background(if (open) PantopusColors.primary600 else PantopusColors.momentCaptionPill)
                 .then(if (open) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier)
-                .padding(horizontal = 12.dp)
+                .padding(horizontal = 12.dp, vertical = 4.dp)
                 .testTag("moments.viewer.guess")
                 .clearAndSetSemantics {
                     contentDescription = words
@@ -161,7 +162,7 @@ fun MomentGuessPill(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         PantopusIconImage(icon = PantopusIcon.MapPin, contentDescription = null, size = 15.dp, strokeWidth = 2.2f, tint = Color.White)
-        Text(text = words, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(text = words, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
