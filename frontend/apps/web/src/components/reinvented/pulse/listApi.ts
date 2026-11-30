@@ -52,6 +52,10 @@ export interface ListPage {
   /** With the map's box (CONTRACT 11a), on the first page: how many the box holds; `count_more` when the map's cap was met. */
   count?: number | null;
   count_more?: boolean;
+  /** Around me's first page (2026-11-29): how many posts and Moments without a place the reader's people have for them, and
+   * `no_place_count_more` when a read stopped at its cap. Absent from an older server. */
+  no_place_count?: number;
+  no_place_count_more?: boolean;
 }
 
 export interface Point {

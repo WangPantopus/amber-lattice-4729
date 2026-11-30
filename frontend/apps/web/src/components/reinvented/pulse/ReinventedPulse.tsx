@@ -11,7 +11,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
-import { BookOpen, ChevronDown, LocateFixed, Map as MapGlyph, MapPin, Menu, Plus, Search, X } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronRight, LocateFixed, Map as MapGlyph, MapPin, Menu, Plus, Search, X } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { Post } from '@pantopus/api';
 import { useMe } from '@/lib/me';
@@ -326,7 +326,7 @@ export default function ReinventedPulse() {
   const handSince = useRef(false);
   const searchedNow = useRef({ searched, mapOpen });
   searchedNow.current = { searched, mapOpen };
-  // "No place" in the sheet's header (CONTRACT 11b): posts and Moments without a place follow the placed ones. Off at first.
+  // Without a place (CONTRACT 11b): opened from the row at the list's end, they follow the placed ones. Closed at first.
   const [noPlace, setNoPlace] = useState(false);
   const key = useMemo(
     () =>
@@ -1247,6 +1247,18 @@ export default function ReinventedPulse() {
     !!hasNextPage,
   );
 
+  // Posts and Moments without a place (CONTRACT 11b; 2026-11-29): one row at the end of Around me, and in its empty state,
+  // with how many the reader's people have; it opens them in place under "Without a place", read with `no_place=1` paging.
+  // No row when there are none (or a server that doesn't count them); opened, it stays open for the visit.
+  const noPlaceCount = first?.no_place_count ?? 0;
+  const noPlaceRow =
+    view === 'pulse' && reach === 'around' && !noPlace && noPlaceCount > 0 ? (
+      <button type="button" className="rp-noplace-row" onClick={() => setNoPlace(true)}>
+        <span>{`${noPlaceCount}${first?.no_place_count_more ? '+' : ''} from your people, without a place`}</span>
+        <ChevronRight size={18} aria-hidden />
+      </button>
+    ) : null;
+
   const whenWord = time === 'live' ? 'Now' : MAP_TIME_WORDS[time];
   // The sheet's one line: how many are listed here, and when.
   // The put-away list window's tab shows the count (PHASE-6 N).
@@ -1589,19 +1601,10 @@ export default function ReinventedPulse() {
         topInset={topInset}
         line={sheetLine}
         tools={
-          view === 'pulse' && reach !== 'explore' && (trouble || reach === 'around') ? (
-            <>
-              {trouble && (
-                <button type="button" className="rp-retry" onClick={() => void list.refetch()}>
-                  <span>Couldn’t refresh · Try again</span>
-                </button>
-              )}
-              {reach === 'around' && (
-                <button type="button" className="rp-noplace" role="switch" aria-checked={noPlace} onClick={() => setNoPlace((on) => !on)}>
-                  <span>No place</span>
-                </button>
-              )}
-            </>
+          view === 'pulse' && reach !== 'explore' && trouble ? (
+            <button type="button" className="rp-retry" onClick={() => void list.refetch()}>
+              <span>Couldn’t refresh · Try again</span>
+            </button>
           ) : undefined
         }
         create={
@@ -1724,7 +1727,7 @@ export default function ReinventedPulse() {
                       : filtered
                       ? `Nothing matches these filters ${following ? 'on this part of the map' : reach === 'close' ? 'in your circle' : 'around you'} right now.`
                       : following
-                        ? 'Nothing on this part of the map right now. Move the map, or turn on No place.'
+                        ? 'Nothing on this part of the map right now. Move the map, or search for a place.'
                         : reach === 'close'
                         ? 'Nothing from your circle right now. Their Moments and posts show here as they share them.'
                         : 'Nothing around you right now. Post the first Moment, or ask something.'}
@@ -1752,6 +1755,7 @@ export default function ReinventedPulse() {
                       )}
                     </div>
                   )}
+                  {items.length === 0 && noPlaceRow}
                 </div>
               )}
               <ol className="rp-items" data-stale={stale || undefined}>
@@ -1838,6 +1842,8 @@ export default function ReinventedPulse() {
               </ol>
               <div ref={sentinel} className="rp-sentinel" />
               {isFetchingNextPage && <p className="rp-muted rp-center">Loading more…</p>}
+              {/* After the last placed item: the reader's people's posts and Moments without a place, opened in place. */}
+              {items.length > 0 && !hasNextPage && noPlaceRow}
               {/* The end of the list, the reach's ("… Keep exploring?", CONTRACT 6a) or the map's ("That's everything on the map
                   here."), offers the way to Explore (round 7, g7). */}
               {!hasNextPage && last?.end && (
