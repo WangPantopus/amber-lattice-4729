@@ -4,12 +4,13 @@
 // count, then the kinds as quick taps), a sheet from the bottom with What, When, From, Posted to and State, and one plain line that
 // says what is on, with one tap to clear. The same filters hold on List and on Map; the map's time row is the When. The
 // choice is kept on this device for this person; "New since your last visit" is the time this person last opened Pulse
-// here. Heads-ups always show, whatever is filtered (the server keeps them in).
+// here. A Heads-up is a post like any other: What and the time narrow it too (founder, 2026-11-30). The list sends the
+// map's time row as `time`, so it lists what the map draws.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDialogFocusTrap } from '@/lib/useDialogFocusTrap';
 import { SlidersHorizontal, X } from 'lucide-react';
-import { CHIP_WORDS, type Chip, type MapTime } from './listApi';
+import { CHIP_WORDS, MAP_TIME_WORDS, type Chip, type MapTime } from './listApi';
 
 export type Kind = Exclude<Chip, 'all'>;
 export const KINDS: readonly Kind[] = ['live', 'posts', 'ask', 'spots', 'learn', 'plans', 'sports'];
@@ -29,13 +30,10 @@ export interface Filters {
 }
 export const NO_FILTERS: Filters = { kinds: [], from: 'everyone', shared: 'everyone', state: [], fresh: false };
 
-/** The sheet's When: the map's time row's four that the list can follow too ("When" and the time row are one setting). */
-const WHENS: { time: MapTime; label: string }[] = [
-  { time: 'live', label: 'Now' },
-  { time: 'today', label: 'Today' },
-  { time: 'tonight', label: 'Tonight' },
-  { time: 'weekend', label: 'This weekend' },
-];
+/** The sheet's When: the map's time row, the same six ("When" and the time row are one setting). */
+const WHENS: { time: MapTime; label: string }[] = (['live', 'today', 'week', 'all', 'tonight', 'weekend'] as const).map(
+  (time) => ({ time, label: MAP_TIME_WORDS[time] }),
+);
 const STATE_WORDS: Record<FilterState, string> = { unanswered: 'Unanswered Asks', room: 'Plans with room' };
 
 const isKind = (v: unknown): v is Kind => typeof v === 'string' && (KINDS as readonly string[]).includes(v);
@@ -47,17 +45,23 @@ export function filterCount(f: Filters, time: MapTime) {
     + (f.fresh ? 1 : 0) + (time !== 'live' ? 1 : 0);
 }
 
-/** The list's own `when` for the time row's choice; the list has none for This week and All time. */
+/** The list's `when` for a server that doesn't read `time` yet: it had none for Live, This week and All time. */
 function listWhen(time: MapTime): string | null {
   return time === 'today' || time === 'tonight' || time === 'weekend' ? time : null;
 }
 
-/** §10a's fields for the list (`list`) or the map (no `when`: its time row is its `time`). Null when nothing is on. */
+/**
+ * §10a's fields for the list (`list`: with the map's time row as `time`, so it keeps what the map draws, and `when` beside
+ * it) or the map (neither: its time row is its own `time`; null when nothing is on).
+ */
 export function filterParams(f: Filters, time: MapTime, since: string | null, on: 'list' | 'map'): Record<string, string> | null {
   const p: Record<string, string> = {};
   if (f.kinds.length) p.kinds = f.kinds.join(',');
-  const when = on === 'list' ? listWhen(time) : null;
-  if (when) p.when = when;
+  if (on === 'list') {
+    p.time = time;
+    const when = listWhen(time);
+    if (when) p.when = when;
+  }
   if (f.from === 'connections') p.from = 'connections';
   if (f.shared === 'connections') p.shared = 'connections';
   if (f.state.length) p.state = f.state.join(',');
@@ -69,7 +73,7 @@ export function filterParams(f: Filters, time: MapTime, since: string | null, on
 export function filterWords(f: Filters, time: MapTime): string {
   const parts: string[] = [];
   if (f.kinds.length) parts.push(f.kinds.map((k) => CHIP_WORDS[k]).join(', '));
-  if (time !== 'live') parts.push(WHENS.find((w) => w.time === time)?.label ?? (time === 'week' ? 'This week' : 'All time'));
+  if (time !== 'live') parts.push(MAP_TIME_WORDS[time]);
   if (f.from === 'connections') parts.push('Connections only');
   if (f.shared === 'connections') parts.push('Posted to connections');
   for (const s of f.state) parts.push(STATE_WORDS[s]);
