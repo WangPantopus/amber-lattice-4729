@@ -1,8 +1,8 @@
 'use strict';
 
 // Pulse, reinvented, phase 5: filters on the list and the map (coord CONTRACT 10a, PHASE-5 piece B). Several kinds at
-// once, when, from (everyone or connections), state (unanswered Asks, plans with room) and since (new since the last
-// visit). All optional and additive: a request that sends none of them is answered exactly as before, and today's single
+// once, when, from (everyone or connections), shared (posted to everyone or to connections only; founder, 2026-11-30),
+// state (unanswered Asks, plans with room) and since (new since the last visit). All optional and additive: a request that sends none of them is answered exactly as before, and today's single
 // `chip` keeps working. Heads-ups always come with any filter. Nothing here decides who may see what: it only narrows
 // what today's reads already let the reader see.
 
@@ -13,8 +13,10 @@ const { SYSTEM_ACCOUNT_ID } = require('../penName/owner');
 const KINDS = ['live', 'posts', 'learn', 'spots', 'ask', 'plans', 'sports'];
 const WHENS = ['now', 'today', 'tonight', 'weekend'];
 const FROMS = ['everyone', 'connections'];
+// Who a post or Moment was posted to: everyone it reaches (no narrowing) or connections only. `from` asks who wrote it.
+const SHAREDS = ['everyone', 'connections'];
 const STATES = ['unanswered', 'room'];
-const FIELDS = ['kinds', 'when', 'from', 'state', 'since'];
+const FIELDS = ['kinds', 'when', 'from', 'shared', 'state', 'since'];
 const FALLBACK_ZONE = 'America/Los_Angeles';
 
 function fail(status, code, message) {
@@ -41,7 +43,7 @@ function parse(query, { forMap = false, code = 'LIST_INVALID' } = {}) {
     throw fail(400, code, 'Choose kinds or a chip, not both.');
   }
   if (forMap && q.when != null && q.when !== '') throw fail(400, code, 'The map takes its time row as its when.');
-  const out = { kinds: null, when: null, from: null, state: null, since: null };
+  const out = { kinds: null, when: null, from: null, shared: null, state: null, since: null };
   if (q.kinds != null && q.kinds !== '') out.kinds = names(q.kinds, KINDS, 'kinds', code);
   if (q.when != null && q.when !== '') {
     if (!WHENS.includes(String(q.when))) throw fail(400, code, `when takes ${WHENS.join(', ')}.`);
@@ -50,6 +52,10 @@ function parse(query, { forMap = false, code = 'LIST_INVALID' } = {}) {
   if (q.from != null && q.from !== '') {
     if (!FROMS.includes(String(q.from))) throw fail(400, code, `from takes ${FROMS.join(' or ')}.`);
     out.from = String(q.from);
+  }
+  if (q.shared != null && q.shared !== '') {
+    if (!SHAREDS.includes(String(q.shared))) throw fail(400, code, `shared takes ${SHAREDS.join(' or ')}.`);
+    out.shared = String(q.shared);
   }
   if (q.state != null && q.state !== '') out.state = names(q.state, STATES, 'state', code);
   if (q.since != null && q.since !== '') {
@@ -66,13 +72,16 @@ function parse(query, { forMap = false, code = 'LIST_INVALID' } = {}) {
  * Chip-only: no `filters` echo and no cursor mark, so the answer and its pages are as a plain chip's were.
  */
 function chipOnly(chip) {
-  return { kinds: [chip], when: null, from: null, state: null, since: null, chipOnly: true };
+  return { kinds: [chip], when: null, from: null, shared: null, state: null, since: null, chipOnly: true };
 }
 
 function signature(filters) {
   if (!filters || filters.chipOnly) return null;
-  return [filters.kinds?.join('+') || '', filters.when || '', filters.from || '', filters.state?.join('+') || '', filters.since || '']
-    .join('|');
+  const parts = [filters.kinds?.join('+') || '', filters.when || '', filters.from || '', filters.state?.join('+') || '',
+    filters.since || ''];
+  // Added last, and only when set, so a cursor made before `shared` existed still reads as the same filters.
+  if (filters.shared && filters.shared !== 'everyone') parts.push(`shared=${filters.shared}`);
+  return parts.join('|');
 }
 
 /** The windows `when` means at a place (ms): today from midnight, tonight from 5 pm, the weekend's Saturday and Sunday. */
@@ -98,6 +107,16 @@ function eventSpan(post) {
 }
 
 /**
+ * Whether a post was posted to connections only: it goes to connections and not to the area (a post sent to the area
+ * that also crossed to connections reached everyone). Read from where the server sent it, else its audience.
+ */
+function postedToConnectionsOnly(post) {
+  const targets = post?.distribution_targets;
+  if (Array.isArray(targets)) return targets.includes('connections') && !targets.includes('place');
+  return post?.audience === 'connections';
+}
+
+/**
  * The tests one request's filters make (CONTRACT 10a), given what the reader's reads know: `chips` (list.js's CHIPS),
  * `people` (a Set of the reader's own id and their connections' ids, needed only for `from=connections`) and `zone` (the
  * place's time zone, for `when`). Returns { moments, post(post), moment(row, shownAt) }:
@@ -113,6 +132,9 @@ function testsFor(filters, { chips, people = null, zone = null, now = Date.now()
     const id = String(userId || '');
     return id !== SYSTEM_ACCOUNT_ID && Boolean(people?.has(id));
   };
+  // `shared=connections`: a Moment's own audience (`connections` or `nearby`), a post's where it was sent.
+  const toConnectionsOnly = filters.shared === 'connections';
+  const byAudience = (audience) => !toConnectionsOnly || audience === 'connections';
   const inChip = (name, post) => {
     const shape = chips[name]?.posts;
     if (!shape) return false;
@@ -129,6 +151,7 @@ function testsFor(filters, { chips, people = null, zone = null, now = Date.now()
     if (!kindsWantPosts) return false;
     if (filters.kinds && !filters.kinds.some((name) => inChip(name, p))) return false;
     if (!byPerson(p.user_id)) return false;
+    if (toConnectionsOnly && !postedToConnectionsOnly(p)) return false;
     const created = Date.parse(p.created_at || '');
     if (since != null && !(created > since)) return false;
     if (windows && filters.when === 'today' && !(created >= windows.today.from)) return false;
@@ -149,13 +172,14 @@ function testsFor(filters, { chips, people = null, zone = null, now = Date.now()
   const moment = (row, shownAt) => {
     if (!momentsAllowed || !row) return false;
     if (!byPerson(row.user_id)) return false;
+    if (!byAudience(row.audience)) return false;
     const at = Date.parse(shownAt || row.created_at || '');
     if (since != null && !(at > since)) return false;
     if (!forMap && windows && filters.when === 'today' && !(at >= windows.today.from)) return false;
     return true;
   };
 
-  return { moments: momentsAllowed, posts: true, post, moment, byPerson, since };
+  return { moments: momentsAllowed, posts: true, post, moment, byPerson, byAudience, since };
 }
 
 /** The answer's echo of what was applied (CONTRACT 10a), or nothing when no filter was sent. */
@@ -163,4 +187,4 @@ function echo(filters) {
   return filters && !filters.chipOnly ? { filters: { ...filters } } : {};
 }
 
-module.exports = { KINDS, WHENS, FROMS, STATES, FIELDS, parse, signature, testsFor, windowsAt, eventSpan, echo, chipOnly };
+module.exports = { KINDS, WHENS, FROMS, SHAREDS, STATES, FIELDS, parse, signature, testsFor, windowsAt, eventSpan, echo, chipOnly };

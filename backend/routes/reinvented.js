@@ -53,6 +53,7 @@ const listSchema = Joi.object({
   kinds: Joi.string().max(80),
   when: Joi.string().max(16),
   from: Joi.string().max(16),
+  shared: Joi.string().max(16),
   state: Joi.string().max(40),
   since: Joi.string().max(40),
   // The map's box (CONTRACT 11a): all four or none, as the map takes them.
@@ -72,7 +73,7 @@ router.get('/list', async (req, res) => {
     const { error, value } = listSchema.validate(req.query || {}, { abortEarly: true, stripUnknown: true });
     if (error) return res.status(400).json({ error: error.details[0].message.replace(/"/g, ''), code: 'LIST_INVALID' });
     const {
-      kinds: _k, when: _w, from: _f, state: _s, since: _si, south, west, north, east, no_place: noPlace, ...asked
+      kinds: _k, when: _w, from: _f, shared: _sh, state: _s, since: _si, south, west, north, east, no_place: noPlace, ...asked
     } = value;
     // The map's box (CONTRACT 11a): all four sides or none; south < north and west < east, as the map takes it.
     const sides = BOX_SIDES.filter((side) => value[side] !== undefined).length;
@@ -109,6 +110,7 @@ const mapSchema = Joi.object({
   kinds: Joi.string().max(80),
   when: Joi.string().max(16),
   from: Joi.string().max(16),
+  shared: Joi.string().max(16),
   state: Joi.string().max(40),
   since: Joi.string().max(40),
 });
@@ -118,7 +120,7 @@ router.get('/map', async (req, res) => {
   try {
     const { error, value } = mapSchema.validate(req.query || {}, { abortEarly: true, stripUnknown: true });
     if (error) return res.status(400).json({ error: error.details[0].message.replace(/"/g, ''), code: 'MAP_INVALID' });
-    const { time, zoom: _zoom, kinds: _k, when: _w, from: _f, state: _s, since: _si, ...box } = value;
+    const { time, zoom: _zoom, kinds: _k, when: _w, from: _f, shared: _sh, state: _s, since: _si, ...box } = value;
     if (box.south >= box.north || box.west >= box.east) {
       return res.status(400).json({ error: 'Send a map area with south < north and west < east.', code: 'MAP_INVALID' });
     }
@@ -140,6 +142,7 @@ const nearestSchema = Joi.object({
   kinds: Joi.string().max(80),
   when: Joi.string().max(16),
   from: Joi.string().max(16),
+  shared: Joi.string().max(16),
   state: Joi.string().max(40),
   since: Joi.string().max(40),
 }).and('latitude', 'longitude');
@@ -1038,7 +1041,7 @@ router.get('/sounds', async (req, res) => {
     if (error) return res.status(400).json({ error: error.details[0].message.replace(/"/g, ''), code: 'SOUNDS_INVALID' });
     // The map's filters ride along on the map's own query (the apps send one set of parameters for both): place sounds
     // are none of the kinds they pick, so they are set aside here, by name, and never reach the read as part of the box.
-    const { time, zoom: _zoom, kinds: _k, when: _w, from: _f, state: _s, since: _si, ...box } = value;
+    const { time, zoom: _zoom, kinds: _k, when: _w, from: _f, shared: _sh, state: _s, since: _si, ...box } = value;
     if (box.south >= box.north || box.west >= box.east) {
       return res.status(400).json({ error: 'Send a map area with south < north and west < east.', code: 'SOUNDS_INVALID' });
     }

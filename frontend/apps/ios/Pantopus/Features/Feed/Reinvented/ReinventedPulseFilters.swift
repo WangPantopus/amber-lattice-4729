@@ -4,7 +4,8 @@
 //
 //  "Pulse, reinvented" phase 5 piece B and phase 6 (PHASE-5 §2 B, PHASE-6 §2 A2; CONTRACT 10a), as the web's
 //  (`filters.tsx`): the filters of the new Pulse, the same on the list and the map. What (kinds, several at once),
-//  When (the map's time row: one setting for both), From (everyone or connections only) and State (unanswered Asks,
+//  When (the map's time row: one setting for both), From (everyone or connections only), Posted to (all, or posted to
+//  connections only: founder, 2026-11-30) and State (unanswered Asks,
 //  plans with room, new since your last visit). The choice is kept on this phone for this person, with the time they
 //  last opened Pulse here ("new since your last visit" sends it as `since`). Heads-ups always show: the server keeps them
 //  in. With nothing on, the list and the map send what they sent before. Only read while `pulse_reinvented` is on.
@@ -18,6 +19,9 @@ struct ReinventedPulseFilters: Codable, Equatable {
     var kinds: [String] = []
     /// `everyone` or `connections`.
     var from = "everyone"
+    /// Posted to: nil (all) or `connections` (posted to connections only). Optional, so a choice kept before it existed
+    /// still reads.
+    var shared: String?
     /// `unanswered`, `room`.
     var state: [String] = []
     /// New since your last visit.
@@ -81,6 +85,7 @@ final class ReinventedPulseFilterStore {
            let saved = try? JSONDecoder().decode(Kept.self, from: data) {
             kept.kinds = saved.filters.kinds.filter(ReinventedPulseFilters.kinds.contains)
             kept.from = saved.filters.from == "connections" ? "connections" : "everyone"
+            kept.shared = saved.filters.shared == "connections" ? "connections" : nil
             kept.state = saved.filters.state.filter { $0 == "unanswered" || $0 == "room" }
             kept.fresh = saved.filters.fresh && since != nil
             if ReinventedMapModel.times.contains(where: { $0.key == saved.time }) { keptTime = saved.time }
@@ -128,8 +133,8 @@ final class ReinventedPulseFilterStore {
 
     /// How many are on, the When included when it isn't Now.
     func count(time: String) -> Int {
-        filters.kinds.count + (filters.from == "connections" ? 1 : 0) + filters.state.count + (filters.fresh ? 1 : 0)
-            + (time == "live" ? 0 : 1)
+        filters.kinds.count + (filters.from == "connections" ? 1 : 0) + (filters.shared == "connections" ? 1 : 0)
+            + filters.state.count + (filters.fresh ? 1 : 0) + (time == "live" ? 0 : 1)
     }
 
     /// CONTRACT 10a's fields for the list (`when` too) or the map (its time row is its `time`). Nil when nothing is on,
@@ -139,6 +144,7 @@ final class ReinventedPulseFilterStore {
         if !filters.kinds.isEmpty { query["kinds"] = filters.kinds.joined(separator: ",") }
         if forList, ["today", "tonight", "weekend"].contains(time) { query["when"] = time }
         if filters.from == "connections" { query["from"] = "connections" }
+        if filters.shared == "connections" { query["shared"] = "connections" }
         if !filters.state.isEmpty { query["state"] = filters.state.joined(separator: ",") }
         if filters.fresh, let since { query["since"] = since }
         return query.isEmpty ? nil : query
@@ -150,6 +156,7 @@ final class ReinventedPulseFilterStore {
         if !filters.kinds.isEmpty { parts.append(filters.kinds.map(Self.kindTitle).joined(separator: ", ")) }
         if time != "live" { parts.append(ReinventedMapModel.times.first { $0.key == time }?.title ?? time) }
         if filters.from == "connections" { parts.append("Connections only") }
+        if filters.shared == "connections" { parts.append("Posted to connections") }
         if filters.state.contains("unanswered") { parts.append("Unanswered Asks") }
         if filters.state.contains("room") { parts.append("Plans with room") }
         if filters.fresh { parts.append("New since your last visit") }
@@ -198,7 +205,7 @@ final class ReinventedPulseFilterStore {
     }()
 }
 
-/// The Filters sheet from the bottom: What, When, From, State; Clear and Done. Side by side (PHASE-6 §8 N) the same
+/// The Filters sheet from the bottom: What, When, From, Posted to, State; Clear and Done. Side by side (PHASE-6 §8 N) the same
 /// groups sit in a card over the map with a bar of their own (`inCard`): a navigation bar there would join the Pulse
 /// tab's own, and Clear and Done would not show.
 struct ReinventedPulseFiltersSheet: View {
@@ -279,7 +286,7 @@ struct ReinventedPulseFiltersSheet: View {
         .padding(.horizontal, Spacing.s4)
     }
 
-    /// What, When, From and State, in their own scroll.
+    /// What, When, From, Posted to and State, in their own scroll.
     private var groups: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s5) {
@@ -312,6 +319,15 @@ struct ReinventedPulseFiltersSheet: View {
                         title: { $0 == "everyone" ? "Everyone" : "Connections only" },
                         on: { $0 == picked.from },
                         tap: { picked.from = $0 }
+                    )
+                }
+                group("Posted to") {
+                    chips(
+                        "shared",
+                        ["everyone", "connections"],
+                        title: { $0 == "everyone" ? "All" : "Connections only" },
+                        on: { $0 == (picked.shared ?? "everyone") },
+                        tap: { picked.shared = $0 == "connections" ? "connections" : nil }
                     )
                 }
                 group("State") {

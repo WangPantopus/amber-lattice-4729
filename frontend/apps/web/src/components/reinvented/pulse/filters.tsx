@@ -1,7 +1,7 @@
 'use client';
 
 // Filters on the new Pulse (PHASE-5 piece B; coord/CONTRACT.md §10a): one row under the header (a Filters button with a
-// count, then the kinds as quick taps), a sheet from the bottom with What, When, From and State, and one plain line that
+// count, then the kinds as quick taps), a sheet from the bottom with What, When, From, Posted to and State, and one plain line that
 // says what is on, with one tap to clear. The same filters hold on List and on Map; the map's time row is the When. The
 // choice is kept on this device for this person; "New since your last visit" is the time this person last opened Pulse
 // here. Heads-ups always show, whatever is filtered (the server keeps them in).
@@ -21,11 +21,13 @@ export type FilterState = 'unanswered' | 'room';
 export interface Filters {
   kinds: Kind[];
   from: 'everyone' | 'connections';
+  /** Posted to: everyone it reached (no narrowing) or connections only (founder, 2026-11-30). `from` is who wrote it. */
+  shared: 'everyone' | 'connections';
   state: FilterState[];
   /** New since your last visit. */
   fresh: boolean;
 }
-export const NO_FILTERS: Filters = { kinds: [], from: 'everyone', state: [], fresh: false };
+export const NO_FILTERS: Filters = { kinds: [], from: 'everyone', shared: 'everyone', state: [], fresh: false };
 
 /** The sheet's When: the map's time row's four that the list can follow too ("When" and the time row are one setting). */
 const WHENS: { time: MapTime; label: string }[] = [
@@ -41,7 +43,8 @@ const TIMES: readonly MapTime[] = ['all', 'week', 'today', 'live', 'tonight', 'w
 
 /** How many filters are on, the When included when it isn't Now. */
 export function filterCount(f: Filters, time: MapTime) {
-  return f.kinds.length + (f.from === 'connections' ? 1 : 0) + f.state.length + (f.fresh ? 1 : 0) + (time !== 'live' ? 1 : 0);
+  return f.kinds.length + (f.from === 'connections' ? 1 : 0) + (f.shared === 'connections' ? 1 : 0) + f.state.length
+    + (f.fresh ? 1 : 0) + (time !== 'live' ? 1 : 0);
 }
 
 /** The list's own `when` for the time row's choice; the list has none for This week and All time. */
@@ -56,6 +59,7 @@ export function filterParams(f: Filters, time: MapTime, since: string | null, on
   const when = on === 'list' ? listWhen(time) : null;
   if (when) p.when = when;
   if (f.from === 'connections') p.from = 'connections';
+  if (f.shared === 'connections') p.shared = 'connections';
   if (f.state.length) p.state = f.state.join(',');
   if (f.fresh && since) p.since = since;
   return Object.keys(p).length ? p : null;
@@ -67,6 +71,7 @@ export function filterWords(f: Filters, time: MapTime): string {
   if (f.kinds.length) parts.push(f.kinds.map((k) => CHIP_WORDS[k]).join(', '));
   if (time !== 'live') parts.push(WHENS.find((w) => w.time === time)?.label ?? (time === 'week' ? 'This week' : 'All time'));
   if (f.from === 'connections') parts.push('Connections only');
+  if (f.shared === 'connections') parts.push('Posted to connections');
   for (const s of f.state) parts.push(STATE_WORDS[s]);
   if (f.fresh) parts.push('New since your last visit');
   return parts.join(' · ');
@@ -117,6 +122,7 @@ export function useKeptFilters(account: string | null, time: MapTime, setTime: (
         setFilters({
           kinds: Array.isArray(kept.kinds) ? kept.kinds.filter(isKind) : [],
           from: kept.from === 'connections' ? 'connections' : 'everyone',
+          shared: kept.shared === 'connections' ? 'connections' : 'everyone',
           state: Array.isArray(kept.state) ? kept.state.filter((s): s is FilterState => s === 'unanswered' || s === 'room') : [],
           // "New since your last visit" is on only while a last visit is kept here (it sends that time as `since`).
           fresh: kept.fresh === true && !!lastVisit,
@@ -214,7 +220,7 @@ export function FilterRow({
   );
 }
 
-/** The sheet from the bottom: What (several at once), When, From, State. */
+/** The sheet from the bottom: What (several at once), When, From, Posted to, State. */
 export function FilterSheet({
   filters,
   time,
@@ -300,6 +306,13 @@ export function FilterSheet({
           <div className="rp-filter-chips">
             {chip(filters.from === 'everyone', 'Everyone', () => onFilters({ ...filters, from: 'everyone' }))}
             {chip(filters.from === 'connections', 'Connections only', () => onFilters({ ...filters, from: 'connections' }))}
+          </div>
+        </section>
+        <section role="group" aria-label="Posted to">
+          <h3>Posted to</h3>
+          <div className="rp-filter-chips">
+            {chip(filters.shared === 'everyone', 'All', () => onFilters({ ...filters, shared: 'everyone' }))}
+            {chip(filters.shared === 'connections', 'Connections only', () => onFilters({ ...filters, shared: 'connections' }))}
           </div>
         </section>
         <section role="group" aria-label="State">
