@@ -254,8 +254,7 @@ private fun List<MomentPlayItemDto>.waitForAnswer(): Boolean =
 
 /** The picture the items sit on: one half of a before and after; none for a text card. */
 private fun MomentDto.playPicture(): IntSize? =
-    width
-        ?.let { w -> height?.let { h -> IntSize(w, h) } }
+    laidOutSize()
         ?.takeIf { kind != "text" }
         ?.let { if (beforeAfter != null) halfOf(it) else it }
 
