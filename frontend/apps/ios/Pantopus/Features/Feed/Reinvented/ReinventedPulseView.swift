@@ -448,7 +448,8 @@ extension ReinventedPulseView {
                 onOpenRun: playRun,
                 onClearFilters: clearFilters,
                 onClearPlace: clearPlace,
-                onOpenAuthor: openAuthor
+                onOpenAuthor: openAuthor,
+                nearMeMap: map
             )
         }
     }

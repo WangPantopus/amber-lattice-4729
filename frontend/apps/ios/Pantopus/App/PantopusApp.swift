@@ -192,7 +192,7 @@ struct RootView: View {
                         .readableColumn()
                         .id(hint.userId)
                 case .signedIn:
-                    RootTabView()
+                    RootTabsWhenOrdered()
                 }
             }
             // While covered the subtree takes no touches and drops out of the
@@ -330,6 +330,34 @@ struct RootView: View {
               let planId = next.planId,
               DeepLinkRouter.shared.activeContentArrival == nil else { return }
         DeepLinkRouter.shared.handle(path: "/plans/\(planId)")
+    }
+}
+
+/// The signed-in tabs, made once their order is known (founder, 2026-11-30). An account with no Home whose
+/// "Pulse, reinvented" switch this phone has never read (a newcomer's first launch, right after sign-up) shows the
+/// splash until the switch's first answer, at most `RootTabOrder.switchWait`, so the bar is made Pulse first or not
+/// from the start and never moves. Every other launch makes the tabs at once.
+private struct RootTabsWhenOrdered: View {
+    @Environment(AuthManager.self) private var auth
+    @State private var waiting = RootTabOrder.waitsForSwitch()
+
+    var body: some View {
+        if waiting {
+            SplashView().task {
+                if case let .signedIn(user) = auth.state {
+                    await withTaskGroup(of: Void.self) { group in
+                        let account = user.id
+                        group.addTask { @MainActor in await PulseReinventedFlags.shared.refresh(account: account) }
+                        group.addTask { try? await Task.sleep(for: RootTabOrder.switchWait) }
+                        await group.next()
+                        group.cancelAll()
+                    }
+                }
+                waiting = false
+            }
+        } else {
+            RootTabView()
+        }
     }
 }
 

@@ -405,6 +405,20 @@ public struct MomentsMineResponse: Decodable, Sendable {
 
 public struct MomentEnvelope: Decodable, Sendable {
     public let moment: MomentDTO
+    /// `POST /api/moments` only (2026-11-30): someone with no Home posted again near where they posted before; the app
+    /// offers to set their Home once (`ReinventedHomePrompt`).
+    public let homePrompt: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case moment
+        case homePrompt = "home_prompt"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        moment = try c.decode(MomentDTO.self, forKey: .moment)
+        homePrompt = (try? c.decodeIfPresent(Bool.self, forKey: .homePrompt)) ?? false
+    }
 }
 
 /// `GET /api/reinvented/kept/:id`: `{ kept: { moment, … } }`. Only the Moment is read here.

@@ -105,7 +105,13 @@ final class PulseReinventedFlags {
         PulseTrackSwitch.applied(on) // the Pulse track's phone-side pieces (the widget) follow the switch
     }
 
-    private static func key(_ account: String) -> String {
+    /// The switch's last answer for `account` on this phone, or nil when this phone has never read it (the tab order
+    /// reads it once, before the tabs are made: `RootTabOrder`).
+    nonisolated static func kept(account: String, defaults: UserDefaults = .standard) -> Bool? {
+        defaults.object(forKey: key(account)) == nil ? nil : defaults.bool(forKey: key(account))
+    }
+
+    private nonisolated static func key(_ account: String) -> String {
         "pantopus.pulseReinvented.flag.\(account)"
     }
 }
