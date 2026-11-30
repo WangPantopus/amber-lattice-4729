@@ -33,7 +33,9 @@ const { S3_BUCKET, CARD_MEDIA_BUCKET, S3_STORAGE_NAMESPACE } = require('../confi
 const s3 = require('./s3Service');
 const { removePhotoMetadata } = require('./photoMetadata');
 const { UnreadableVideoError, removeVideoMetadata } = require('./videoMetadata');
-const { areLaunchFeaturesEnabled } = require('../utils/featureFlags');
+const holidayCards = require('./holidayCards');
+const mailObjects = require('./mailObjectStorage');
+const { areLaunchFeaturesEnabled, cardImprovementsOn } = require('../utils/featureFlags');
 const logger = require('../utils/logger');
 
 const CONTEXT = 'holiday_card_media';
@@ -526,6 +528,94 @@ async function photoCovered(readerId, senderId) {
   return !data?.length;
 }
 
+// ---- A photo card's photo in lists, on the mantel and in Sent rows (the card round; founder, November 29) ----
+
+// The small copy they draw (`?size=small` on the card-media routes): the stored photo made at most 640 px on its long
+// side as it is read, never stored, so it is wherever the photo is and nowhere else.
+const SMALL = { long_side: 640, quality: 80 };
+
+/**
+ * Whether the person a photo card went to uncovered its photo on the table (their tap on "Photo from {name}. Tap to
+ * show."): the server's own mark on the card (noteUncovered), which no read shows (mailPiece.present).
+ */
+const photoUncovered = (mail) => mail?.mail_extracted?.card?.photo_uncovered === true;
+
+/**
+ * Remembers that the person a photo card went to uncovered its photo, as its photo is read for them (GET
+ * /api/mailbox/:id/card-media/:fileId), which the apps do only after the tap on a covered photo (memories contract
+ * section 10: nothing is prefetched). Their list and mantel then draw it (frontThumbs). Only while the card
+ * round is on, only while the photo is still covered for them, once. Never throws: the photo is read either way.
+ */
+async function noteUncovered(mail, readerId, file) {
+  if (!cardImprovementsOn() || file?.metadata?.kind !== 'photo' || photoUncovered(mail)) return;
+  if (!holidayCards.isPhotoCardDesign(mail?.mail_extracted?.card?.design)) return;
+  try {
+    if (!(await photoCovered(readerId, mail.sender_user_id))) return;
+    const { data, error } = await supabaseAdmin.from('Mail').select('mail_extracted').eq('id', mail.id).maybeSingle();
+    if (error) throw new Error(error.message);
+    const card = data?.mail_extracted?.card;
+    if (!card || card.photo_uncovered === true) return;
+    const { error: writeError } = await supabaseAdmin.from('Mail')
+      .update({ mail_extracted: { ...data.mail_extracted, card: { ...card, photo_uncovered: true } } }).eq('id', mail.id);
+    if (writeError) throw new Error(writeError.message);
+  } catch (error) {
+    logger.warn('Card photo uncover not kept', { mailId: mail?.id, error: error.message });
+  }
+}
+
+/**
+ * A photo card's front as a list, the mantel and a Sent row draw it (`card.front_thumb`), for each of `rows` that is
+ * one: a Map of the row's id to { frame, caption, covered: false, file_id, width, height, url }, `url` the photo's small
+ * copy (SMALL) through the route its table reads it by, `width` and `height` the photo's own. For the person it went to
+ * (the lists show only what has arrived): once its seal has lifted, from their connection or once they uncovered it on
+ * the table; else { frame, caption, covered: true } and nothing of the photo. Nothing at all while it is sealed. `own`
+ * (Sent): the sender's own cards, never covered, also while sealed for the other person. Empty while the card round is
+ * off. A row whose stored copy can't be read is left out, and draws the stock picture as before.
+ */
+async function frontThumbs(rows, { readerId, own = false, now = new Date() }) {
+  const thumbs = new Map();
+  if (!cardImprovementsOn() || !readerId) return thumbs;
+  const photoCards = (rows || []).filter((mail) => mail?.object_id && holidayCards.isCard(mail)
+    && holidayCards.isPhotoCardDesign(mail.mail_extracted.card.design)
+    && (own ? !holidayCards.notDeliveredOf(mail)
+      : String(mail.recipient_user_id) === String(readerId) && !holidayCards.isSealed(mail, now)));
+  await Promise.all(photoCards.map(async (mail) => {
+    try {
+      if (!own && await blockedBeforeDelivery(mail)) return;
+      const { payload } = await mailObjects.readPayload(mail.object_id);
+      const media = holidayCards.mediaOf(payload);
+      const photo = media?.photo?.file_id ? media.photo : null;
+      if (!photo || !media.front) return;
+      const front = { frame: media.front.frame, caption: media.front.caption || null };
+      const covered = !own && !photoUncovered(mail) && await photoCovered(readerId, mail.sender_user_id);
+      thumbs.set(mail.id, covered ? { ...front, covered: true } : { ...front, covered: false, file_id: photo.file_id,
+        width: photo.width ?? null, height: photo.height ?? null,
+        url: `/api/mailbox/${own ? 'sent/' : ''}${mail.id}/card-media/${photo.file_id}?size=small` });
+    } catch (error) {
+      logger.warn('Photo card front not read for a list', { mailId: mail.id, error: error.message });
+    }
+  }));
+  return thumbs;
+}
+
+// One small copy is made at a time, as one upload is decoded at a time: the stored photo is read inside its turn, so
+// only one full-size photo is in memory however many small copies are asked for at once.
+let smallQueue = Promise.resolve();
+/** A stored photo's small copy (SMALL), a JPEG with no metadata. */
+function smallCopy(file) {
+  const run = smallQueue.then(async () => {
+    const object = await s3.getObjectStream(file.file_path, bucketOf(file));
+    const chunks = [];
+    for await (const chunk of object.body) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    return sharp(Buffer.concat(chunks), { limitInputPixels: MAX_INPUT_PIXELS })
+      .resize(SMALL.long_side, SMALL.long_side, { fit: 'inside', withoutEnlargement: true })
+      .jpeg({ quality: SMALL.quality, mozjpeg: true })
+      .toBuffer();
+  });
+  smallQueue = run.catch(() => {});
+  return run;
+}
+
 /**
  * Whether a block between the card's two people came before it was delivered (contract section 8's backstop): such a
  * piece is never readable, whatever the withdrawal at the block did. Throws when it can't be told (callers refuse).
@@ -558,9 +648,23 @@ function byteRange(header, size) {
 
 const notFound = (res) => res.status(404).json({ error: 'This isn’t here any more.', code: 'CARD_MEDIA_NOT_FOUND' });
 
-/** Answers a file's bytes from storage: private, no-store, a byte range for a voice or a Live Photo's moving part. */
+/**
+ * Answers a file's bytes from storage: private, no-store, a byte range for a voice or a Live Photo's moving part. A
+ * photo asked for with `?size=small` while the card round is on: its small copy (SMALL; the stored photo when one can't
+ * be made).
+ */
 async function send(req, res, file) {
   res.set('Cache-Control', 'private, no-store');
+  if (cardImprovementsOn() && req.query?.size === 'small' && file.metadata?.kind === 'photo') {
+    const small = await smallCopy(file).catch((error) => {
+      logger.warn('Card photo small copy not made', { fileId: file.id, error: error.message });
+      return null;
+    });
+    if (small) {
+      res.set({ 'Content-Disposition': 'inline', 'X-Content-Type-Options': 'nosniff', 'Content-Length': String(small.length) });
+      return res.type('image/jpeg').end(small);
+    }
+  }
   const size = Number(file.file_size);
   const ranged = file.metadata?.kind === 'voice' || file.metadata?.kind === 'live';
   const range = ranged ? byteRange(req.headers.range, size) : null;
@@ -754,5 +858,6 @@ module.exports = {
   CONTEXT, STORAGE_CONTRACT, PREFIX, PHOTO, VOICE, LIVE, ALT_LIMIT, DRAFT_MS,
   memoriesOn, voiceOn, controls, cardPhoto, cardLive, movieDurationMs, liveTooLarge, looksLikeVideo, storeUpload, mediaRef, expiresAt,
   checkRefs, cleanAlt, digestMedia, bind, unbind, bindList, unbindList, boundFile, boundMailIds, ownFile, photoCovered, blockedBeforeDelivery, send,
+  SMALL, photoUncovered, noteUncovered, frontThumbs,
   removeFiles, removeForMail, removeWithdrawnBetween, cleanup, notFound, photoTooLarge,
 };

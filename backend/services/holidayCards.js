@@ -906,6 +906,9 @@ function cardView(mail, now = new Date()) {
     // lifted (mediaView); null otherwise, and the apps draw the stock picture. A catalog card has no `front`.
     ...(isPhotoCardDesign(card.design) ? { front: null } : {}),
     ...mediaView(mail, sealed),
+    // A photo card's front for a list and the mantel (holidayCardMedia.frontThumbs; the drawer list sets
+    // card_front_thumb while the card round is on). Absent otherwise.
+    ...(mail.card_front_thumb ? { front_thumb: mail.card_front_thumb } : {}),
     // The reader joined for this card (joinedFor; the routes that read one piece set card_joined_for). Absent otherwise.
     ...(mail.card_joined_for ? { joined_for: true } : {}),
     // "Send a thank-you card" for this Christmas card (sendThankYou, set the same way). Absent otherwise.
@@ -1070,9 +1073,10 @@ function instant(at) {
  * claimed, then the name neighbors see the person by. `senderName`: the name on the envelope (the sender's Local Profile,
  * as the recipient sees it). `zone`: the clock their days are told by (theirs; the sender's own for a card by email
  * nobody has claimed). `toHousehold`: a letter to a Home itself, whose `toName` ("their household") is said whole, never
- * as a first name. Never the recipient's ids, address or time zone, nor anything they did with it.
+ * as a first name. Never the recipient's ids, address or time zone, nor anything they did with it. `frontThumb`: a photo
+ * card's own front for its Sent row (holidayCardMedia.frontThumbs, while the card round is on), else null.
  */
-function sentPiece(mail, { toName, toHousehold = false, senderName, zone, travel = null, now = new Date() }) {
+function sentPiece(mail, { toName, toHousehold = false, senderName, zone, travel = null, frontThumb = null, now = new Date() }) {
   const notDelivered = notDeliveredOf(mail);
   if (notDelivered) {
     // Couldn't be delivered: its picture and the name it went to, nothing of when or why.
@@ -1126,7 +1130,9 @@ function sentPiece(mail, { toName, toHousehold = false, senderName, zone, travel
       // The whole verse on a Christmas with Jesus Christ picture ("Read the verse"), not while it's sealed (cardView).
       verse: view.verse || null,
       // A thank-you card: what it is, its name, the line under its picture and its envelope (kindFields).
-      ...kindFields(card) },
+      ...kindFields(card),
+      // A photo card: the sender's own photo in its frame, with their line (frontThumb). Absent otherwise.
+      ...(frontThumb ? { front_thumb: frontThumb } : {}) },
     // A reply they wrote (card_replies): the card it answers, and its own take-back, which goes through
     // POST /cards/:card_id/reply/take-back (the piece stays a letter, with can_take_back false, for builds that don't know
     // replies).
