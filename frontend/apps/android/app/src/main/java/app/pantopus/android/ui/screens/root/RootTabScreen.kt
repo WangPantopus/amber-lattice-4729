@@ -168,6 +168,7 @@ import app.pantopus.android.ui.screens.feed.pulse.PulseIntent
 import app.pantopus.android.ui.screens.feed.reinvented.ReinventedPulseActions
 import app.pantopus.android.ui.screens.feed.reinvented.ReinventedPulseGateViewModel
 import app.pantopus.android.ui.screens.feed.reinvented.ReinventedPulseScreen
+import app.pantopus.android.ui.screens.feed.reinvented.window.ReinventedPostLinks
 import app.pantopus.android.ui.screens.feed.rememberTouchExplorationEnabled
 import app.pantopus.android.ui.screens.following.FollowingScreen
 import app.pantopus.android.ui.screens.gigs.GigSearchScreen
@@ -3752,6 +3753,20 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                     onOpenPlan = { planId -> navController.navigate(PlansRoutes.plan(planId)) },
                                     onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
                                     onOpenAuthor = { link -> navController.navigate(ChildRoutes.pulseAuthor(link)) },
+                                    // PHASE-6 O: what leaves a post's or a Moment's floating window goes where today's pages send it.
+                                    postLinks =
+                                        ReinventedPostLinks(
+                                            onOpenProfile = { userId -> navController.navigate(ChildRoutes.publicProfile(userId)) },
+                                            onEdit = { postId -> navController.navigate(ChildRoutes.editPost(postId)) },
+                                            onOpenBusiness = { business -> navController.navigate(ChildRoutes.businessProfile(business)) },
+                                            onAsk = { context -> navController.navigate(ChildRoutes.askPantopus(context)) },
+                                            plansOn = plansFlags.plans,
+                                            onOpenSavedPosts = { navController.navigate(ChildRoutes.myPosts(MyPostsTab.SAVED)) },
+                                            onOpenMomentAuthor = { userId, business ->
+                                                val page = ChildRoutes.publicProfile(userId)
+                                                navController.navigate(if (business) ChildRoutes.businessProfile(userId) else page)
+                                            },
+                                        ),
                                 ),
                             scrollToTop = nearbyReselects,
                         )
