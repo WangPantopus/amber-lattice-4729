@@ -59,8 +59,11 @@ final class ReinventedPulseModel {
     /// PHASE-6 B: the part of the map not under the top line or the sheet, while the sheet rests at peek or half and the
     /// reach is Around me; the list is then what the map shows there (CONTRACT 11a). Nil: the reach's whole list.
     private(set) var box: ReinventedMapBox?
-    /// "No place": posts and Moments without a place follow the placed ones (CONTRACT 11b).
+    /// Without a place (CONTRACT 11b): opened from the row at Around me's end, they follow the placed ones for the visit.
     private(set) var noPlace = false
+    /// Around me's first page (2026-11-29): how many of the reader's people's posts and Moments have no place, for that row.
+    private(set) var noPlaceCount = 0
+    private(set) var noPlaceCountMore = false
     /// How many things the box holds (first page), and whether the map's cap was reached; nil without a box.
     private(set) var count: Int?
     private(set) var countMore = false
@@ -93,7 +96,7 @@ final class ReinventedPulseModel {
     private var cursor: String?
     @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private var following: Task<Void, Never>?
-    /// The last first page per area, filters and "No place", for this visit: the last 20 areas (PHASE-6 B, H).
+    /// The last first page per area, filters and Without a place, for this visit: the last 20 areas (PHASE-6 B, H).
     @ObservationIgnored private var kept: [String: ReinventedListResponse] = [:]
     @ObservationIgnored private var keptOrder: [String] = []
     /// Counts first-page reads, so a 2-second watch knows whether its read is still the one out.
@@ -216,13 +219,6 @@ final class ReinventedPulseModel {
             }
             await refresh()
         }
-    }
-
-    /// "No place" on or off.
-    func show(noPlace: Bool) async {
-        guard noPlace != self.noPlace else { return }
-        self.noPlace = noPlace
-        await refresh()
     }
 
     /// A box to about ten metres, or the reach's whole list.
@@ -395,6 +391,8 @@ final class ReinventedPulseModel {
             if box == nil || page.placeLabel != nil { placeLabel = page.placeLabel }
             count = box == nil ? nil : page.count
             countMore = box != nil && page.countMore
+            noPlaceCount = reach == "around" ? page.noPlaceCount ?? 0 : 0
+            noPlaceCountMore = page.noPlaceCountMore
         }
         cursor = page.nextCursor
         end = page.end
@@ -419,6 +417,13 @@ final class ReinventedPulseModel {
 // MARK: - The list that follows the map (PHASE-6 H)
 
 extension ReinventedPulseModel {
+    /// Without a place opened (the row at Around me's end) or closed.
+    func show(noPlace: Bool) async {
+        guard noPlace != self.noPlace else { return }
+        self.noPlace = noPlace
+        await refresh()
+    }
+
     /// The row that shows `row` in the list now: itself, or for a piece of a Retake, a sky piece or a pinboard, the
     /// group's one row (keyed by whichever piece of it comes first in this area's list).
     private func shownRow(_ row: String) -> String? {

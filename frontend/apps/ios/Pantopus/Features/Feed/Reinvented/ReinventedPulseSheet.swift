@@ -22,7 +22,7 @@ struct ReinventedPulseSheet<Content: View, Add: View, Accessory: View>: View {
     let line: String
     /// Dimmed while the list's new read is out (PHASE-6 H: never an old number shown as new).
     var lineDimmed = false
-    /// Small, right-aligned in the header: "No place" (PHASE-6 A3).
+    /// Small, right-aligned in the header: "Couldn’t refresh · Try again" (PHASE-6 H).
     let accessory: Accessory
     /// The list, or My Atlas.
     let content: Content

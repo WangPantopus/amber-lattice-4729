@@ -28,12 +28,18 @@ public struct ReinventedListResponse: Decodable, Sendable {
     public let count: Int?
     /// The map's cap was reached: more are there than it draws.
     public let countMore: Bool
+    /// Around me's first page (2026-11-29): how many posts and Moments without a place the reader's people have for them;
+    /// nil on later pages, other reaches or an older server. `noPlaceCountMore` when the count stopped at its cap.
+    public let noPlaceCount: Int?
+    public let noPlaceCountMore: Bool
 
     private enum CodingKeys: String, CodingKey {
         case reach, miles, place, chips, bands, items, end, count
         case nextCursor = "next_cursor"
         case needsPlace = "needs_place"
         case countMore = "count_more"
+        case noPlaceCount = "no_place_count"
+        case noPlaceCountMore = "no_place_count_more"
     }
 
     private enum PlaceKeys: String, CodingKey { case label }
@@ -52,6 +58,8 @@ public struct ReinventedListResponse: Decodable, Sendable {
         needsPlace = (try? c.decodeIfPresent(Bool.self, forKey: .needsPlace)) ?? false
         count = try? c.decodeIfPresent(Int.self, forKey: .count)
         countMore = (try? c.decodeIfPresent(Bool.self, forKey: .countMore)) ?? false
+        noPlaceCount = try? c.decodeIfPresent(Int.self, forKey: .noPlaceCount)
+        noPlaceCountMore = (try? c.decodeIfPresent(Bool.self, forKey: .noPlaceCountMore)) ?? false
     }
 }
 
