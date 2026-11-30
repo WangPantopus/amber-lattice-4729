@@ -192,9 +192,11 @@ fun MailSentCardScreen(
                         // Only while another card can go now (a stamp left, or today's card not used), with a picture
                         // Pick a card has now: never one taken out of Pantopus (founder, 2026-11-30), whose Write step
                         // would be empty. The photo card's opens the studio, as before.
-                        val design = shown.card.card?.design
-                        val offered = design == PhotoFront.DESIGN || cards?.forSending()?.designOf(design) != null
-                        if (onSendAgain != null && design != null && offered && cards.canSendAnother(null)) {
+                        val design =
+                            shown.card.card?.design?.takeIf {
+                                it == PhotoFront.DESIGN || cards?.forSending()?.designOf(it) != null
+                            }
+                        if (onSendAgain != null && design != null && cards.canSendAnother(null)) {
                             CardButton(
                                 SEND_THIS_CARD_AGAIN,
                                 onClick = { onSendAgain(design) },
