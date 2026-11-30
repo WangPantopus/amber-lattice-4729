@@ -31,6 +31,15 @@ struct HolidayCardFlowView: View {
     /// The flow's own width: on an iPad window at least `WideLayout.minimumScreenWidth` wide, the window's (or the Mail
     /// pane's) whole width (`wideColumnsScreen()`).
     @State private var width: CGFloat = 0
+    /// The flow's own height without the keyboard, for how large the cards on an iPad's desk can be: the tallest seen
+    /// at this width, so the cards don't shrink while the keyboard is up (a turn or a resize measures it again).
+    @State private var height: CGFloat = 0
+    /// The page's scroller, for keeping the caret above the keyboard on an iPad's desk.
+    @State private var scroller: ScrollViewProxy?
+    /// Where the desk last scrolled the caret to, as a share of the back's height.
+    @State private var caretShown: CGFloat?
+    /// The page's visible height (less with the keyboard up).
+    @State private var pageHeight: CGFloat = 0
     private static let top = "sendCardTop"
 
     /// Cards cost digital stamps for this person.
@@ -105,6 +114,8 @@ struct HolidayCardFlowView: View {
                     .id(Self.top)
                 }
                 .scrollDismissesKeyboard(.interactively)
+                .onAppear { self.scroller = scroller }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
                 // Each step starts at its top (Look it over is long).
                 .onChange(of: viewModel.step) { scroller.scrollTo(Self.top, anchor: .top) }
                 // Back from the card rack on another card than the one tapped: the grid shows it, ticked. The card
@@ -127,7 +138,13 @@ struct HolidayCardFlowView: View {
         .environment(\.colorScheme, desk)
         // An iPad window wide enough: Pick a card is a page across it (its shelves, grid and collection pages).
         .environment(\.holidayCardWidePage, padRoom == .page)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+            height = size.width == width ? max(height, size.height) : size.height
+            width = size.width
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            caretShown = nil
+        }
         .background {
             if atTable {
                 HolidayCardTableCloth(table: viewModel.design?.table)
@@ -224,6 +241,11 @@ struct HolidayCardFlowView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("sendCardTitle")
+                // An iPad's desk: the stamps as a pill beside the dots, as on the web.
+                if padDesk, postageOn, !shelves {
+                    StampPill(store: viewModel.stamps) { viewModel.showsStampBooks = true }
+                        .padding(.trailing, heading.dots == nil ? 14 : 6)
+                }
                 if let step = heading.dots {
                     StepDots(current: step, order: viewModel.steps)
                         .padding(.trailing, 14)
@@ -233,7 +255,7 @@ struct HolidayCardFlowView: View {
             .padding(.top, Spacing.s2)
             // On an iPad, Back in the window's top-left corner and the dots in its top-right.
             .topBarSpansWindow()
-            if postageOn, !shelves {
+            if postageOn, !shelves, !padDesk {
                 if WideLayout.isPad {
                     // Over the step's column: the first of two columns, else no wider than a phone's page.
                     let room = column
@@ -264,7 +286,9 @@ struct HolidayCardFlowView: View {
         case .pick:
             return HolidayCardPad.isPage(width: width) ? .page : .phone
         case .write, .seal, .look:
-            return HolidayCardPad.hasTwoColumns(width: width, typeSize: dynamicTypeSize) ? .twoColumns : .phone
+            guard HolidayCardPad.hasTwoColumns(width: width, typeSize: dynamicTypeSize) else { return .phone }
+            if padDesk, viewModel.step == .write || lookDesk != nil { return .desk }
+            return .twoColumns
         case .to, .sent:
             return .phone
         }
@@ -277,7 +301,59 @@ struct HolidayCardFlowView: View {
         case .phone: (width: 560, margin: Spacing.s4)
         case .page: (width: HolidayCardPad.pageWidth, margin: HolidayCardPad.margin)
         case .twoColumns: (width: HolidayCardPad.twoColumnsWidth, margin: HolidayCardPad.twoColumnsMargin)
+        case .desk: (width: HolidayCardWriteDesk.widest, margin: HolidayCardPad.twoColumnsMargin)
         }
+    }
+
+    /// An iPad with the round's switch on (cards on big screens, founder 2026-11-29): the flow fills the window, the
+    /// velvet desk as on the web and the card table. The stamps are a pill beside the dots, and Write on the back lays
+    /// the front and the back side by side (`HolidayCardWriteDesk`).
+    private var padDesk: Bool {
+        WideLayout.isPad && viewModel.improved
+    }
+
+    /// On an iPad's desk, keeps the line being written above the keyboard: the back's top at the top of the page while
+    /// the line fits under it, else scrolled just far enough that the line and the one after it show. Once the keyboard
+    /// is up, and again only when the caret has moved a line or so.
+    private func showCaret(_ caret: CGFloat) {
+        guard padRoom == .desk, let cardWidth = writeDesk?.cardWidth else { return }
+        let first = caretShown == nil
+        guard first || abs(caret - (caretShown ?? 0)) > 0.04 else { return }
+        caretShown = caret
+        let card = cardWidth / CardTableShape.aspect
+        Task { @MainActor in
+            // The first time, after the keyboard has come up and the page has its new height.
+            if first { try? await Task.sleep(for: .milliseconds(400)) }
+            // How far down the back the page must start for the line to show, as `scrollTo`'s anchor: the back's point
+            // at that share lies at the same share of the page.
+            let hidden = card - pageHeight
+            let top = max(0, caret * card + card * 0.12 - pageHeight)
+            let anchor = hidden > 0 ? min(1, top / hidden) : 0
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
+                scroller?.scrollTo(HolidayCardWriteStep.deskBackId, anchor: UnitPoint(x: 0.5, y: anchor))
+            }
+        }
+    }
+
+    /// Write on the back's sides and controls on an iPad's desk; nil where the card turns over as before.
+    private var writeDesk: HolidayCardWriteDesk? {
+        guard padRoom == .desk, viewModel.step == .write else { return nil }
+        return HolidayCardWriteDesk(content: deskContent, height: height)
+    }
+
+    /// Look it over on an iPad's desk held sideways, for one person on Pantopus (an email, a link and a list keep their
+    /// two columns): the front and the back where Write had them, the rest beside. Its pinned "Seal and send" takes room
+    /// under the sides.
+    private var lookDesk: HolidayCardWriteDesk? {
+        guard padDesk, viewModel.step == .look, let recipient = viewModel.recipient, recipient.entries == nil,
+              !recipient.isEmail, HolidayCardPad.hasTwoColumns(width: width, typeSize: dynamicTypeSize) else { return nil }
+        let desk = HolidayCardWriteDesk(content: deskContent, height: height, reserve: HolidayCardWriteDesk.lookFooter)
+        return desk.controlsBeside ? desk : nil
+    }
+
+    /// The desk's content width: the window less its margins, up to the widest.
+    private var deskContent: CGFloat {
+        min(HolidayCardWriteDesk.widest, width - 2 * HolidayCardPad.twoColumnsMargin)
     }
 
     /// Who the card is for while Look it over shows (its footer pins under it).
@@ -400,7 +476,9 @@ struct HolidayCardFlowView: View {
             HolidayCardPickStep(viewModel: viewModel, cards: cards)
         case .write:
             if let design = viewModel.design {
-                HolidayCardWriteStep(viewModel: viewModel, cards: cards, design: design)
+                HolidayCardWriteStep(viewModel: viewModel, cards: cards, design: design, desk: writeDesk) { caret in
+                    showCaret(caret)
+                }
             }
         case .seal:
             if let design = viewModel.design, let recipient = viewModel.recipient {
@@ -418,7 +496,8 @@ struct HolidayCardFlowView: View {
                         design: design,
                         recipient: recipient,
                         preview: preview,
-                        end: AnyView(HolidayCardLookEnd(viewModel: viewModel, byEmail: recipient.isEmail).padding(.top, Spacing.s3))
+                        end: AnyView(HolidayCardLookEnd(viewModel: viewModel, byEmail: recipient.isEmail).padding(.top, Spacing.s3)),
+                        desk: lookDesk
                     )
                 } else {
                     HolidayCardLookStep(viewModel: viewModel, cards: cards, design: design, recipient: recipient, preview: preview)
@@ -529,6 +608,37 @@ enum HolidayCardPadRoom {
     case page
     /// The card in one column and its words and buttons in the other.
     case twoColumns
+    /// Write on the back on an iPad's desk: the front and the back side by side, the controls beside or under them.
+    case desk
+}
+
+/// Write on the back on an iPad's desk (cards on big screens, founder 2026-11-29, in the web's shape): the front and
+/// the back side by side, each up to 470 pt wide, so the note is written while the picture shows. The controls go in a
+/// third column beside them in a window at least `besideFrom` wide (iPads held sideways), with the sides sized to the
+/// window's height so "Seal it" is on screen; under them in a narrower one (an iPad held upright), as the web at 1024.
+struct HolidayCardWriteDesk: Equatable {
+    /// The widest the desk's content gets.
+    static let widest: CGFloat = 1400
+    static let largest: CGFloat = 470
+    static let gap: CGFloat = 24
+    /// The controls' column beside the sides.
+    static let controlsWidth: CGFloat = 340
+    static let besideFrom: CGFloat = 1060
+    /// What the header, the "To" line and the margins take above and below the sides beside their controls.
+    static let chrome: CGFloat = 190
+    /// Look it over's label over the sides and its "Seal and send" pinned under the page.
+    static let lookFooter: CGFloat = 150
+
+    let cardWidth: CGFloat
+    let controlsBeside: Bool
+
+    /// `reserve`: more of the height taken around the sides (Look it over's label and pinned footer).
+    init(content: CGFloat, height: CGFloat, reserve: CGFloat = 0) {
+        controlsBeside = content >= Self.besideFrom
+        let byWidth = controlsBeside ? (content - Self.controlsWidth - 2 * Self.gap) / 2 : (content - Self.gap) / 2
+        let byHeight = controlsBeside && height > 0 ? (height - Self.chrome - reserve) / 1.2 : .infinity
+        cardWidth = max(240, min(Self.largest, byWidth, byHeight)).rounded(.down)
+    }
 }
 
 /// The card flow's measures on an iPad (founder, 2026-11-23: "take advantage of the iPad screen", and of Pick a card,

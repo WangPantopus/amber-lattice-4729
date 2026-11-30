@@ -932,7 +932,7 @@ public struct HubTabRoot: View {
     /// one stack.
     @ViewBuilder
     private func mailTab(_ layout: MailSideBySideLayout?) -> some View {
-        if let layout, laidOpenBookletId == nil || laidOpenBookletId != path.openMailPieceId {
+        if let layout, !cardFlowFillsTab, laidOpenBookletId == nil || laidOpenBookletId != path.openMailPieceId {
             MailSplitView(path: $path, layout: layout) {
                 stackRoot
             } placeholder: {
@@ -946,6 +946,17 @@ public struct HubTabRoot: View {
             laidOpenBooklet
         } else {
             oneColumn
+        }
+    }
+
+    /// The card send flow fills the Mail tab on an iPad while the round's switch is on (cards on big screens, founder
+    /// 2026-11-29: a full-screen cover, the velvet desk across the window as on the web and the card table, not a pane
+    /// beside the Mailbox). The Mailbox steps aside until Back or Done; the open Duo keeps its halves.
+    private var cardFlowFillsTab: Bool {
+        guard WideLayout.isPad, mailTabMailboxModel.christmasCards?.improved == true else { return false }
+        return path.routes.contains { route in
+            if case .christmasCards = route { return true }
+            return false
         }
     }
 
