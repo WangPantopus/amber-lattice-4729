@@ -10,7 +10,7 @@
 
 import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
 import { SITE_URL } from '@/lib/site/jsonLd';
 import { PublicCardsTrouble, PublicCollectionPage } from '@/components/mailbox/cards/PublicCards';
 import { cardsStoreLink, fetchPublicCardDesigns, getStoreDownloadCta, openThankYou, publicShelvesOn, shareRefFrom, storePlatform } from '@/lib/publicShare';
@@ -60,13 +60,15 @@ export const viewport: Viewport = { width: 'device-width', initialScale: 1, them
 
 export default async function CollectionPage({ params, searchParams }: CollectionPageProps) {
   const { slug } = await params;
-  const { status, collection, designs: all, thanks } = await collectionFor(slug);
+  const { data, status, collection, designs: all, thanks } = await collectionFor(slug);
+  const inviteCode = shareRefFrom((await searchParams).ref);
   if (!collection) {
+    // A collection taken out of Pantopus (founder, 2026-11-30): its old page goes to all the cards, keeping the invite.
+    if (data?.retired?.collections.includes(slug)) permanentRedirect(inviteCode ? `/cards?ref=${encodeURIComponent(inviteCode)}` : '/cards');
     // Not a collection's name, or cards or the shelves are off. Anything else: the server didn't answer.
     if (status === 200 || status === 404) notFound();
     return <PublicCardsTrouble />;
   }
-  const inviteCode = shareRefFrom((await searchParams).ref);
   const store = await phoneStore('/app/mailbox/cards', inviteCode);
   const designs = cardsInPageOrder(all, [collection], true);
   return (

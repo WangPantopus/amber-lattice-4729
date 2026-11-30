@@ -2123,8 +2123,9 @@ async function checkCardSender(senderId, body, now, { listRowIds = null } = {}) 
   // A thank-you card (the card round, Wave 5) is a design only while the round is on; whether its days have come is
   // told by the sender's clock, below, where the season is.
   const thankYou = cardImprovementsOn() && holidayCards.isThankYouDesign(body.design);
+  // A retired picture (holidayCards RETIRED_NUMBERS) is no card to send any more, as an unknown id isn't.
   const design = photoCard ? holidayCards.PHOTO_CARD
-    : thankYou ? holidayCards.designOf(body.design) : holidayCards.designById(body.design);
+    : thankYou ? holidayCards.designOf(body.design) : holidayCards.pickableDesign(body.design);
   if (!design) return refuse(400, 'Pick one of the Christmas cards.', 'CARD_DESIGN_UNKNOWN');
   if (thankYou && body.travel === true) {
     return refuse(400, 'A thank-you card doesn’t travel. Turn that off to send it.', 'CARD_THANK_YOU_NO_TRAVEL');
@@ -2585,6 +2586,13 @@ router.get('/cards/designs', (req, res) => {
       ({ id, number, slug, caption, paper, collection, table, mood, ...(verse ? { verse } : {}), ...(credit ? { credit } : {}) })),
     // The shelves, a page per collection (launch key card_shelves). Absent: today's pages.
     ...(cardShelvesOn() ? { shelves: true } : {}),
+    // The pictures and collections taken out of Pantopus (founder, 2026-11-30), never among the fields above: only so
+    // the website sends their old pages (/cards/<slug>, /cards/collection/<slug>) to /cards, and still draws a card
+    // already sent with one whose sender made it public (/cards/<slug>?card=<id>). Older websites ignore it.
+    retired: {
+      collections: holidayCards.RETIRED_COLLECTION_SLUGS,
+      designs: holidayCards.RETIRED_DESIGNS.map(({ id, number, slug, caption, paper, table, mood }) => ({ id, number, slug, caption, paper, table, mood })),
+    },
     // Thank-you cards (the card round, Wave 5), for the website's pages: every thank-you collection there is, each
     // with its days and whether it is open now by Pacific time (nobody is signed in here), and their designs. The
     // fields above stay Christmas alone. Absent while the round is off.

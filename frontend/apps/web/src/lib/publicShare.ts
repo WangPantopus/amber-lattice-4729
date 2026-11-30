@@ -82,7 +82,22 @@ export type PublicCardDesigns = {
     designs: { id: string; number: number | null; slug: string; caption: string; paper: string; collection?: string | null; table: string;
       mood?: 'reverence' | 'santa' | 'nostalgia' | null }[];
   };
+  /**
+   * The pictures and collections taken out of Pantopus (founder, 2026-11-30), never among the fields above: their old
+   * pages go to /cards, except a card already sent with one whose sender made it public (`?card=`), which still shows.
+   */
+  retired?: {
+    /** The collections' old public names (/cards/collection/<slug>). */
+    collections: string[];
+    designs: { id: string; number: number; slug: string; caption: string; paper: string; table: string;
+      mood?: 'reverence' | 'santa' | 'nostalgia' | null }[];
+  };
 };
+
+/** A picture taken out of Pantopus (the public list's `retired`), by its old page's name; null for any other. */
+export function retiredDesign(data: Pick<PublicCardDesigns, 'retired'> | null, slug: string) {
+  return data?.retired?.designs.find((design) => design.slug === slug) ?? null;
+}
 
 /** The shelves are on (server key card_shelves, card shelves SPEC Part D) and the collections carry their facts. */
 export function publicShelvesOn(data: Pick<PublicCardDesigns, 'shelves' | 'collections'>): boolean {

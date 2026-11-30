@@ -49,6 +49,8 @@ const designIdOf = (number) => `christmas-2026-${String(number).padStart(2, '0')
 // On 2026-11-28 the founder added the museum paintings as three collections of their own and put them ahead of every
 // collection there was ("Put all of the new museum cards ahead of all existing cards"): Christmas in the Great
 // Paintings, Christmas in the Snow, Christmas Long Ago, then the nine above exactly as they were. Additions only.
+// On 2026-11-30 the founder took out two of them and every card in them, Christmas at Grandma’s House (44–49) and
+// Christmas with Friends (18–22, 26, 31): their pictures are RETIRED below, and ten collections are left.
 const COLLECTIONS = [
   { id: 'great-paintings', name: 'Christmas in the Great Paintings', short: 'Great Paintings', slug: 'great-paintings',
     line: 'The Christmas story, as the masters painted it.',
@@ -73,12 +75,8 @@ const COLLECTIONS = [
   { id: 'as-a-kid', name: 'Christmas as a Kid', short: 'As a Kid', slug: 'as-a-kid',
     line: 'For families with kids, and anyone who misses being one.',
     numbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 105], pick: 1 },
-  { id: 'grandmas-house', name: 'Christmas at Grandma’s House', short: 'Grandma’s House', slug: 'grandmas-house',
-    line: 'For grandparents, and the grandkids who still come home.', numbers: [44, 45, 46, 47, 48, 49], pick: 47 },
   { id: 'memories', name: 'Christmas Memories', short: 'Memories', slug: 'memories',
     line: 'For anyone who misses the little things.', numbers: [38, 39, 40, 41, 42, 43, 101, 102, 103, 104], pick: 101 },
-  { id: 'with-friends', name: 'Christmas with Friends', short: 'Friends', slug: 'friends',
-    line: 'For the friends who feel like family.', numbers: [18, 19, 20, 21, 22, 26, 31], pick: 22 },
   { id: 'love-stories', name: 'Christmas Love Stories', short: 'Love Stories', slug: 'love-stories',
     line: 'For the one you love, near or far.', numbers: [23, 24, 25, 27, 28, 29, 30], pick: 27 },
   { id: 'in-your-twenties', name: 'Christmas in Your Twenties', short: 'Your Twenties', slug: 'your-twenties',
@@ -97,12 +95,20 @@ const COLLECTIONS = [
 // change again without an app build.
 // The three collections of museum paintings come first here too (founder, 2026-11-28), then the order there was.
 const OPENING = ['great-paintings', 'in-the-snow', 'long-ago',
-  'first-christmas', 'memories', 'in-the-city', 'with-santa', 'as-a-kid', 'grandmas-house', 'with-friends',
-  'love-stories', 'in-your-twenties'];
+  'first-christmas', 'memories', 'in-the-city', 'with-santa', 'as-a-kid', 'love-stories', 'in-your-twenties'];
 if (OPENING.length !== COLLECTIONS.length || !COLLECTIONS.every((c) => OPENING.includes(c.id))) {
   throw new Error('OPENING must name every collection once');
 }
 const COLLECTION_OF_DESIGN = new Map(COLLECTIONS.flatMap((c) => c.designs.map((design) => [design, c.id])));
+// The pictures taken out of Pantopus (founder, 2026-11-30: "delete and take down" Christmas at Grandma’s House and
+// Christmas with Friends, and both categories). Nobody can find, pick, browse or search them: they are in no collection
+// and not in DESIGNS, so not in either card list, the public pages, the sitemap, the AI's cards or the share films.
+// Cards already sent with them still draw, open, get a reply and travel as before, so each keeps its record (by id and
+// number, designById) and its pictures on the website, and its number is never given to another picture.
+// RETIRED_COLLECTION_SLUGS: the public names the two collections had (/cards/collection/<slug>), which the website
+// sends to /cards, as it does the retired pictures' own pages (GET /cards/designs `retired`).
+const RETIRED_NUMBERS = new Set([18, 19, 20, 21, 22, 26, 31, 44, 45, 46, 47, 48, 49]);
+const RETIRED_COLLECTION_SLUGS = ['grandmas-house', 'friends'];
 // Every other collection: nostalgia.
 const MOOD_OF_COLLECTION = { 'great-paintings': 'reverence', 'first-christmas': 'reverence', 'with-santa': 'santa' };
 
@@ -200,7 +206,8 @@ const MUSEUM_DESIGNS = [
   [134, 'A cold morning, a warm house.', 'a-cold-morning-a-warm-house', '#3b4c6e', 'Currier & Ives · c. 1863 · Library of Congress'],
   [135, 'Everyone’s out on the pond.', 'everyones-out-on-the-pond', '#3b4c6e', 'Currier & Ives · 1862 · Library of Congress'],
 ].map(([number, caption, slug, table, credit]) => [number, caption, '#f7f0e2', 1024, slug, table, credit]);
-const DESIGNS = [
+// Every picture there has been, retired ones too, by number: DESIGNS below is the ones anyone can pick.
+const ALL_DESIGNS = [
   ['Home for Christmas.', '#f7eee0', 1054, 'home-for-christmas', '#2c4071'],
   ['One more run?', '#f7efe1', 1054, 'one-more-run', '#3b4c6e'],
   ['Don’t open until Christmas.', '#f4eee0', 1034, 'dont-open-until-christmas', '#6e4b30'],
@@ -317,13 +324,22 @@ const DESIGNS = [
     ...(credit ? { credit } : {}),
   };
 });
-const DESIGN_BY_ID = new Map(DESIGNS.map((design) => [design.id, design]));
-// The list is in number order with no number twice, every picture is in one collection, and every collection's
-// pictures are on the list (so a number kept for a later picture can't be in a collection by mistake).
-if (DESIGN_BY_ID.size !== DESIGNS.length || DESIGNS.some((design, i) => i > 0 && design.number <= DESIGNS[i - 1].number)) {
+// The pictures anyone can pick (Pick a card, the public pages, the AI), and the retired ones only sent cards use.
+const DESIGNS = ALL_DESIGNS.filter((design) => !RETIRED_NUMBERS.has(design.number));
+const RETIRED_DESIGNS = ALL_DESIGNS.filter((design) => RETIRED_NUMBERS.has(design.number));
+// Every picture a card can be drawn from, by id: a card already sent with a retired picture still finds it.
+const DESIGN_BY_ID = new Map(ALL_DESIGNS.map((design) => [design.id, design]));
+// The list is in number order with no number twice (a retired number stays taken), every picture anyone can pick is in
+// one collection, a retired one in none, and every collection's pictures are ones anyone can pick (so a number kept
+// for a later picture, or a retired one, can't be in a collection by mistake).
+if (DESIGN_BY_ID.size !== ALL_DESIGNS.length || ALL_DESIGNS.some((design, i) => i > 0 && design.number <= ALL_DESIGNS[i - 1].number)) {
   throw new Error('DESIGNS must be in number order, each number once');
 }
-if (DESIGNS.some((design) => !design.collection) || [...COLLECTION_OF_DESIGN.keys()].some((id) => !DESIGN_BY_ID.has(id))) {
+if (RETIRED_DESIGNS.length !== RETIRED_NUMBERS.size || RETIRED_DESIGNS.some((design) => design.collection)) {
+  throw new Error('Every retired picture is one there was, and in no collection');
+}
+if (DESIGNS.some((design) => !design.collection)
+  || [...COLLECTION_OF_DESIGN.keys()].some((id) => !DESIGN_BY_ID.has(id) || RETIRED_NUMBERS.has(DESIGN_BY_ID.get(id).number))) {
   throw new Error('Every card is in one collection, and every collection names only cards there are');
 }
 
@@ -586,8 +602,14 @@ const replySubjectOf = (cardOrDesign) => (isThankYouDesign(cardOrDesign?.design 
 const collectionOf = (design) => COLLECTIONS.find((c) => c.id === design?.collection)
   || THANK_YOU_COLLECTIONS.find((c) => c.id === design?.collection) || null;
 
+/** Any picture a Christmas card can be drawn from, a retired one too (cards already sent with it), by its id. */
 function designById(id) {
   return DESIGN_BY_ID.get(String(id || '')) || null;
+}
+/** A picture anyone can pick now (a new card, the AI's cards, a link into Pick a card): never a retired one. */
+function pickableDesign(id) {
+  const design = designById(id);
+  return design && !RETIRED_NUMBERS.has(design.number) ? design : null;
 }
 /**
  * The design a stored card is drawn from: one of the season's pictures, or the photo card. Reading a card uses this
@@ -1270,7 +1292,7 @@ module.exports = {
   THANK_YOU, isThankYouDesign, isThankYou, thankYouOpen, thankYouSendable, sendingOpen, thankYouControls, thankYouPublic,
   kindFields, cardWords, subjectOf, replySubjectOf, collectionOf, pictureDesign, sendThankYou,
   SIGNATURE_BOX, SIGNATURE_MAX_BYTES, cleanSignature, signatureOf, mediaOf, mediaView,
-  designById, isCard, isByLink, cardLinkToken, cardEmailToken, EMAIL_TRIES, emailTrouble, emailPicture, emailWent, emailSendAt, requestRowId, requestDigest, isSealed, sealedView, christmasMorning, seasonOpen, dayStart,
+  designById, pickableDesign, RETIRED_DESIGNS, RETIRED_COLLECTION_SLUGS, isCard, isByLink, cardLinkToken, cardEmailToken, EMAIL_TRIES, emailTrouble, emailPicture, emailWent, emailSendAt, requestRowId, requestDigest, isSealed, sealedView, christmasMorning, seasonOpen, dayStart,
   daysBetween, arrivalsFor,
   personDelivery, emailDelivery, cardView, pickupAt, sentSummary, sentCards, notDeliveredOf, sentStatus, sentPiece, sentTrail, sentLine,
 };
