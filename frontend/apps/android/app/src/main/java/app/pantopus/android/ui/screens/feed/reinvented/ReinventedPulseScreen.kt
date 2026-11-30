@@ -144,7 +144,6 @@ fun ReinventedPulseScreen(
     val atlasState by atlasModel.state.collectAsStateWithLifecycle()
     val atlasHook = rememberAtlasHook(atlas, atlasState, atlasModel) { atlas = it }
     val searched = rememberSearchedPlace(followModel, state.reach)
-    val openNoPlace = rememberOpenNoPlace(filtersModel)
     val list: @Composable (Modifier, Boolean) -> Unit = ReinventedPulseScreenList@{ modifier, following ->
         if (atlas) {
             ReinventedAtlasList(atlasState, atlasModel::openMoment, atlasModel::loadMore, atlasModel::retry, modifier) {
@@ -155,7 +154,7 @@ fun ReinventedPulseScreen(
         // At full the reach's whole list, unless a place was searched (2026-11-29): then it keeps listing that place.
         if ((following || searched != null) && state.reach == ReinventedPulseViewModel.AROUND) {
             ReinventedFollowPane(
-                FollowPane(followModel, viewModel, mapModel, watch, actions, openNoPlace) { followModel.clearPlace(home = true) },
+                FollowPane(followModel, viewModel, mapModel, watch, actions, filtersModel) { followModel.clearPlace(home = true) },
                 nowMs = nowMs,
                 listState = followListState,
                 pinPicked = pinPicked,
@@ -164,7 +163,7 @@ fun ReinventedPulseScreen(
             return@ReinventedPulseScreenList
         }
         ReinventedListPane(
-            pane = ReinventedPane(state, cards, nowMs, listState, openNoPlace),
+            pane = ReinventedPane(state, cards, nowMs, listState, rememberOpenNoPlace(filtersModel)),
             viewModel = viewModel,
             mapModel = mapModel,
             watch = watch,
@@ -382,8 +381,8 @@ private class FollowPane(
     val mapModel: ReinventedMapViewModel,
     val watch: ReinventedWatch,
     val actions: ReinventedPulseActions,
-    /** The row "2 from your people, without a place ›" (2026-11-29); null once they are open. */
-    val onOpenNoPlace: (() -> Unit)? = null,
+    /** Without a place (2026-11-29): the row "2 from your people, without a place ›" opens them. */
+    val filters: ReinventedFiltersViewModel,
     /** ✕ on the place searched (2026-11-29). */
     val onClearPlace: () -> Unit = {},
 )
@@ -431,6 +430,7 @@ private fun ReinventedFollowPane(
     val strip by pane.viewModel.strip.collectAsStateWithLifecycle()
     val follow by pane.follow.state.collectAsStateWithLifecycle()
     val searched by pane.follow.searched.collectAsStateWithLifecycle()
+    val openNoPlace = rememberOpenNoPlace(pane.filters)
     LaunchedEffect(follow.list.items) {
         if (pinPicked.value && !follow.stale) {
             pinPicked.value = false
@@ -453,7 +453,7 @@ private fun ReinventedFollowPane(
             onShowCircle = { pane.viewModel.pickReach(ReinventedPulseViewModel.CLOSE, pane.viewModel.state.value.miles) },
             onShowOnMap = mapModel::flyTo,
             viewer = pane.viewModel.viewer,
-            onOpenNoPlace = pane.onOpenNoPlace,
+            onOpenNoPlace = openNoPlace,
         )
     val stripActions =
         ReinventedStripActions(onOpenMoment = pane.watch::moment, onOpenPlan = pane.actions.onOpenPlan, onOpenRing = pane.watch::ring)
