@@ -75,6 +75,18 @@ export interface MapView {
   open?: boolean;
   /** Flown to with the map's fly (a place searched in the lens), not shown at once as a view come Back to is. */
   glide?: boolean;
+  /** Flown to so this box fills the part left open (the wider first look); `center` and `zoom` then are only fallbacks. */
+  box?: Box;
+}
+
+/** The zoom (Leaflet's scale) at which `box` fits `width` by `height` pixels, at most 14. */
+function zoomToFit(box: Box, width: number, height: number): number {
+  const y = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+  const lngSpan = Math.max(box.east - box.west, 1e-6);
+  const ySpan = Math.max(Math.abs(y(box.north) - y(box.south)), 1e-6);
+  const byWidth = Math.log2((Math.max(width, 80) * 360) / (lngSpan * 256));
+  const byHeight = Math.log2((Math.max(height, 80) * 2 * Math.PI) / (ySpan * 256));
+  return Math.max(2, Math.min(14, Math.min(byWidth, byHeight)));
 }
 
 /** How far inside the map's open part (its edges, the top line, the rail, the sheet, the list window) a picked pin stays. */
@@ -565,7 +577,15 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
     const cover = (insets.current = coveredInsets(ref.current));
     // A place searched in the lens: the map flies there, its point in the middle of the part left open.
     if (restore.glide) {
-      map.flyTo(restore.center, restore.zoom, (cover.bottom - cover.top) / 2, false, (cover.left - cover.right) / 2);
+      const el = ref.current;
+      const fit = restore.box && el ? restore.box : null;
+      const center = fit ? { latitude: (fit.south + fit.north) / 2, longitude: (fit.west + fit.east) / 2 } : restore.center;
+      // The part left open, less 40 px of air each way; a part not laid out yet (a cover over all of it) reads as the whole map.
+      const open = (whole: number, covered: number) => (whole - covered >= 160 ? whole - covered : whole) - 80;
+      const zoom = fit && el
+        ? zoomToFit(fit, open(el.clientWidth, cover.left + cover.right), open(el.clientHeight, cover.top + cover.bottom))
+        : restore.zoom;
+      map.flyTo(center, zoom, (cover.bottom - cover.top) / 2, false, (cover.left - cover.right) / 2);
       return;
     }
     // The kept point back in the middle of the part left open now; the re-centre after the sheet settles pans only what changes.

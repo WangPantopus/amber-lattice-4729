@@ -23,7 +23,7 @@ import { reactedPostPatch, serverReactionPatch } from '@/components/feed/PostRea
 import { studioViewer } from '../viewer/studioViewer';
 import { isSwitchedOff, useRereadSwitch } from '../switchOff';
 import { useBackWhenMissing } from '../serverBehind';
-import { MAP_TIME_WORDS, readAtlasBox, readExplore, readList, readMap, readStrip, type Box, type ExploreItem, type ExplorePage, type ListMoment, type Chip, type ListItem, type ListPage, type MapData, type MapTime, type Point, type Reach } from './listApi';
+import { MAP_TIME_WORDS, readAtlasBox, readExplore, readList, readMap, readNearest, readStrip, type Box, type ExploreItem, type ExplorePage, type ListMoment, type Chip, type ListItem, type ListPage, type MapData, type MapTime, type Point, type Reach } from './listApi';
 import MomentRow from './MomentRow';
 import { momentLooks } from './tileLooks';
 import PostRow from './PostRow';
@@ -138,7 +138,10 @@ export default function ReinventedPulse() {
   // Around me's own view, kept as it is left for Close circle or Explore: coming back to Around me from either brings the
   // map home to it (the last look: Close circle → Around me kept the circle's world view until a reload).
   const aroundView = useRef<MapView | null>(null);
+  // Each move the person makes (a hand on the map, a search, a reach, a fly to a row): the wider first look drops its answer.
+  const moved = useRef(0);
   const changeReach = (r: Reach) => {
+    moved.current += 1;
     if (r === reach) return setReach(r);
     const home0 = point ?? (home ? { latitude: home.lat, longitude: home.lng } : null);
     const homeView: MapView | null = home0 ? { center: home0, zoom: 13, open: true } : null;
@@ -945,6 +948,7 @@ export default function ReinventedPulse() {
   // A place picked in the lens: lit words clear, Close circle or The world becomes Around me, and the map flies there at a
   // town's size (zoom 12); the list follows the map, so it lists that place.
   const pickPlace = (p: FoundPlace) => {
+    moved.current += 1;
     setLit(null);
     setLensOpen(false);
     const there: MapView = { center: { latitude: p.latitude, longitude: p.longitude }, zoom: 12, open: true, glide: true };
@@ -971,9 +975,11 @@ export default function ReinventedPulse() {
   }
   // The person's own hand on the map (PulseMap.onTouched).
   const onTouched = useCallback(() => {
+    moved.current += 1;
     handSince.current = true;
   }, []);
   const flyTo = useCallback((p: Point) => {
+    moved.current += 1;
     setFly({ ...p, serial: Date.now() });
     // The map was covered: the sheet steps down to half, so the place is in view.
     setRest((r) => (r === 'full' ? 'half' : r));
@@ -1110,6 +1116,7 @@ export default function ReinventedPulse() {
   };
   // My place (the rail): back to where the person shared they are, else their home, else ask the browser where.
   const myPlace = () => {
+    moved.current += 1;
     clearSearched();
     const at = point ?? (home ? { latitude: home.lat, longitude: home.lng } : null);
     if (at) setFly({ ...at, serial: Date.now() });
@@ -1230,6 +1237,45 @@ export default function ReinventedPulse() {
     if (firstShown) setFitFor(fitBase);
   }, [firstShown, fitBase]);
   const fitKey = `${fitBase}|${fitFor === fitBase ? 'read' : ''}`;
+
+  // The wider first look (2026-11-29). Only Around me's first view of this visit (never a view come Back to, Close circle or
+  // The world): when the list's first page and the map's own answer for the view it settled on are both empty, the server is
+  // asked once where the nearest things are (within 25 miles, else 100). The map flies there with a note; with nothing within
+  // 100 miles it stays and a note says so. Any move of the person's before the answer drops it.
+  const firstLook = useRef<'wait' | 'done'>(back?.view || back?.reach === 'close' ? 'done' : 'wait');
+  const [lookNote, setLookNote] = useState<{ text: string; ms: number } | null>(null);
+  useEffect(() => {
+    if (firstLook.current !== 'wait' || !account) return;
+    if (reach !== 'around' || view !== 'pulse' || searched || moved.current > 0 || first?.needs_place) {
+      firstLook.current = 'done';
+      return;
+    }
+    if (!firstShown || fitFor !== fitBase || !map.data || map.isPlaceholderData || map.isFetching) return;
+    firstLook.current = 'done';
+    const d = map.data;
+    if (items.length || d.rings.length || d.marks.length || d.kept?.length || d.tickets.length) return;
+    const asked = moved.current;
+    void readNearest(point, time, mapFilters)
+      .then((answer) => {
+        if (moved.current !== asked) return;
+        if (answer.box) {
+          const b = answer.box;
+          setRestoreView({ center: { latitude: (b.south + b.north) / 2, longitude: (b.west + b.east) / 2 }, zoom: 12, open: true, glide: true, box: b });
+          const away = (answer.miles ?? 0) > 25 ? `about ${answer.miles} miles away` : `within ${answer.miles} miles`;
+          setLookNote({ text: `Nothing nearby yet. Showing the closest posts, ${away}.`, ms: 4000 });
+        } else if (!filtered) {
+          // With filters on, the filters' own empty words stay and say it.
+          setLookNote({ text: 'No posts here yet. Be the first.', ms: 3000 });
+        }
+      })
+      // An older server (404) or a failed read: the map stays where it opened, as before.
+      .catch(() => {});
+  }, [account, reach, view, searched, first?.needs_place, firstShown, fitFor, fitBase, map.data, map.isPlaceholderData, map.isFetching, items.length, point, time, mapFilters, filtered]);
+  useEffect(() => {
+    if (!lookNote) return undefined;
+    const t = window.setTimeout(() => setLookNote(null), lookNote.ms);
+    return () => window.clearTimeout(t);
+  }, [lookNote]);
   const fallback = point ?? (home ? { latitude: home.lat, longitude: home.lng } : null);
   // The band's label over each listed item where the band changes, and how each fading Moment is drawn: two tiles to a row,
   // the odd one of a run with a row to itself (tileLooks.ts). A band's label ends a run.
@@ -1555,6 +1601,12 @@ export default function ReinventedPulse() {
       {/* The map's layer comes last in the page (it is drawn behind everything by its z-index), so Tab reaches the top line,
           the rail and the list before the map's own stops (LEAD-8's look, 10:3x: 95 map stops came first). */}
       {topLine}
+      {/* The wider first look's note, under the top line and clear of the rail; it fades by itself. */}
+      {lookNote && (
+        <p className="rp-first-look" role="status" aria-live="polite" style={{ top: topInset + 10, ['--rp-look-ms' as string]: `${lookNote.ms}ms` }}>
+          {lookNote.text}
+        </p>
+      )}
       {words && (
         <p className="rp-filter-pill" role="status">
           <span>{words}</span>

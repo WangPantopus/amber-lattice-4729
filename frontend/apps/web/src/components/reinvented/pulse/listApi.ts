@@ -205,6 +205,24 @@ export function readMap(box: Box, time: MapTime, signal?: AbortSignal, filters: 
   return get<MapData>('/api/reinvented/map', { ...box, time, ...(filters || {}) }, { signal });
 }
 
+/**
+ * The wider first look (2026-11-29): where the nearest things this reader's map would show are, within 25 miles of their
+ * place, else within 100: a box fitting the nearest group and a round distance; `box: null` when there are none. Read once,
+ * only when the map opens on an empty view. A server without the route answers 404 (the caller then does nothing).
+ */
+export interface Nearest {
+  box: Box | null;
+  miles?: number;
+  within?: number;
+}
+export function readNearest(point: Point | null, time: MapTime, filters: Record<string, string> | null, signal?: AbortSignal): Promise<Nearest> {
+  return get<Nearest>(
+    '/api/reinvented/nearest',
+    { ...(point ? { latitude: point.latitude, longitude: point.longitude } : {}), time, ...(filters || {}) },
+    { signal },
+  );
+}
+
 /** A plan's time as its ticket says it: "Now", "Tonight 6", "Today 10", "Sat 9". */
 export function ticketWhen(t: MapTicket, now: number): string {
   const start = Date.parse(t.starts_at);
