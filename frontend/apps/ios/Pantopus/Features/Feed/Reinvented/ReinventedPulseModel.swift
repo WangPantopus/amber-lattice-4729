@@ -54,7 +54,7 @@ final class ReinventedPulseModel {
     private(set) var chip = "all"
     /// One of the person's circles inside Close circle (CONTRACT 8d); nil is all their connections.
     private(set) var circle: ReinventedCirclePick?
-    /// The filters on (CONTRACT 10a), sent instead of the chip; nil sends today's request.
+    /// The filters on (CONTRACT 10a), sent instead of the chip, with the map's time row; nil sends today's request.
     private(set) var filters: [String: String]?
     /// PHASE-6 B: the part of the map not under the top line or the sheet, while the sheet rests at peek or half and the
     /// reach is Around me; the list is then what the map shows there (CONTRACT 11a). Nil: the reach's whole list.

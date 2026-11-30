@@ -167,10 +167,30 @@ struct ReinventedPulseWindowArea: Equatable {
         return bands.max { $0.width * $0.height < $1.width * $1.height } ?? whole
     }
 
-    /// The part of the map's `region` that shows beside the window (`openPart`), for the list to follow.
-    static func shown(_ region: MKCoordinateRegion, screen: CGSize, besides window: CGRect?) -> MKCoordinateRegion {
+    /// How far a pin's picture reaches from its spot: a pin stands on its spot (its bottom middle), 48 pt tall and 48
+    /// wide. The list counts every pin whose picture shows at all (founder, 2026-11-30: a pin plainly on the map while
+    /// the list said nothing was there, its spot just under the sheet's edge).
+    static let pinHeight: CGFloat = 48
+    static let pinHalfWidth: CGFloat = 24
+
+    /// `open` grown by a pin's reach, so a pin whose picture shows in it counts: down by a pin's height, a half pin to
+    /// each side, held to the screen.
+    static func reachingPins(_ open: CGRect, screen: CGSize) -> CGRect {
+        CGRect(x: open.minX - pinHalfWidth, y: open.minY, width: open.width + 2 * pinHalfWidth, height: open.height + pinHeight)
+            .intersection(CGRect(origin: .zero, size: screen))
+    }
+
+    /// The part of the map's `region` that shows beside the window (`openPart`), for the list to follow; `pins`: grown
+    /// to every pin whose picture shows there (`reachingPins`).
+    static func shown(
+        _ region: MKCoordinateRegion,
+        screen: CGSize,
+        besides window: CGRect?,
+        pins: Bool = false
+    ) -> MKCoordinateRegion {
         guard screen.width > 0, screen.height > 0 else { return region }
-        let open = openPart(of: screen, besides: window)
+        let part = openPart(of: screen, besides: window)
+        let open = pins ? reachingPins(part, screen: screen) : part
         let lonSpan = region.span.longitudeDelta, latSpan = region.span.latitudeDelta
         let west = region.center.longitude - lonSpan / 2, north = region.center.latitude + latSpan / 2
         let x0 = open.minX / screen.width, x1 = open.maxX / screen.width

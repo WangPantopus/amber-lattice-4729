@@ -36,6 +36,12 @@ struct ReinventedMapBox: Equatable {
         }
     }
 
+    /// Whether a point lies in the box (a box as wide as the world holds every longitude).
+    func holds(_ coordinate: CLLocationCoordinate2D) -> Bool {
+        coordinate.latitude >= south && coordinate.latitude <= north
+            && coordinate.longitude >= west && coordinate.longitude <= east
+    }
+
     /// Two places within about ten metres of each other: a map already there does not move.
     static func near(_ one: CLLocationCoordinate2D, _ other: CLLocationCoordinate2D) -> Bool {
         abs(one.latitude - other.latitude) < 1e-4 && abs(one.longitude - other.longitude) < 1e-4

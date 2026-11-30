@@ -7,8 +7,9 @@
 //  When (the map's time row: one setting for both), From (everyone or connections only), Posted to (all, or posted to
 //  connections only: founder, 2026-11-30) and State (unanswered Asks,
 //  plans with room, new since your last visit). The choice is kept on this phone for this person, with the time they
-//  last opened Pulse here ("new since your last visit" sends it as `since`). Heads-ups always show: the server keeps them
-//  in. With nothing on, the list and the map send what they sent before. Only read while `pulse_reinvented` is on.
+//  last opened Pulse here ("new since your last visit" sends it as `since`). A Heads-up is a post like any other: What and
+//  the time narrow it too (founder, 2026-11-30). The list sends the map's time row as `time`, so it lists what the map
+//  draws. Only read while `pulse_reinvented` is on.
 //
 
 import Foundation
@@ -64,10 +65,10 @@ final class ReinventedPulseFilterStore {
     @ObservationIgnored private var kindTaps: [String: Int] = [:]
     @ObservationIgnored private var account: String?
 
-    /// The When of the sheet: the map's time row's four that the list follows too.
-    static let whens: [(time: String, title: String)] = [
-        ("live", "Now"), ("today", "Today"), ("tonight", "Tonight"), ("weekend", "This weekend")
-    ]
+    /// The When of the sheet: the map's time row, the same six (the list follows it too).
+    static var whens: [(time: String, title: String)] {
+        ReinventedMapModel.times.map { (time: $0.key, title: $0.title) }
+    }
 
     /// Reads this person's kept choice (once per person) and keeps this visit as the next one's "last visit".
     func read() {
@@ -137,12 +138,16 @@ final class ReinventedPulseFilterStore {
             + filters.state.count + (filters.fresh ? 1 : 0) + (time == "live" ? 0 : 1)
     }
 
-    /// CONTRACT 10a's fields for the list (`when` too) or the map (its time row is its `time`). Nil when nothing is on,
-    /// so the request is today's.
+    /// CONTRACT 10a's fields for the list (the map's `time` too) or the map (its time row is its own `time`). Nil when
+    /// nothing is on for the map, so its request is today's. The list always sends the time row (founder, 2026-11-30:
+    /// the list keeps what the map draws), and `when` beside it for a server that doesn't read `time` yet.
     func params(time: String, forList: Bool) -> [String: String]? {
         var query: [String: String] = [:]
         if !filters.kinds.isEmpty { query["kinds"] = filters.kinds.joined(separator: ",") }
-        if forList, ["today", "tonight", "weekend"].contains(time) { query["when"] = time }
+        if forList {
+            query["time"] = time
+            if ["today", "tonight", "weekend"].contains(time) { query["when"] = time }
+        }
         if filters.from == "connections" { query["from"] = "connections" }
         if filters.shared == "connections" { query["shared"] = "connections" }
         if !filters.state.isEmpty { query["state"] = filters.state.joined(separator: ",") }
@@ -247,7 +252,6 @@ struct ReinventedPulseFiltersSheet: View {
         .onAppear {
             whatOrder = store.kindsByUse
             picked = store.filters
-            // The sheet's When has four; This week and All time (from the time strip) read as Now here until changed.
             time = map.time
         }
         .presentationDetents([.medium, .large])
@@ -344,9 +348,6 @@ struct ReinventedPulseFiltersSheet: View {
                     ) { picked.fresh.toggle() }
                         .disabled(store.since == nil)
                 }
-                Text("Heads-ups always show, whatever is filtered.")
-                    .pulseFont(sized: 12)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
             }
             .padding(Spacing.s4)
         }
@@ -439,5 +440,12 @@ struct ReinventedPulseFiltersSheet: View {
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("reinventedPulse.filters.\(id)")
+    }
+}
+
+extension ReinventedPulseModel {
+    /// Whether the list's filters narrow anything: the map's time row alone at Live does not.
+    var narrowed: Bool {
+        (filters ?? [:]).contains { $0.key != "time" || $0.value != "live" }
     }
 }
