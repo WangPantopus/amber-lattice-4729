@@ -289,41 +289,51 @@ struct MomentsStudioBar: View {
                 if blocker.inDrawer { openDrawer() }
                 return
             }
-            // Cutouts become part of the picture before it goes up; only once the post may go (I-H13): drawn in before
-            // the check, a post sent back for a missing detail had cutouts that could no longer be moved or taken off.
-            model.drawInStudioCutouts()
-            Task {
-                if model.studioPostKind != nil {
-                    if await model.postStudioKind() { onPosted() }
-                } else if await model.post() {
-                    onPosted()
-                } else if !model.studioStamps.isEmpty {
-                    // Stamps are the Studio's own: refused, the switch may be off now (CONTRACT 1). Read it again; off,
-                    // today's composer takes the draft (`MomentsComposerChoice`).
-                    await PulseReinventedFlags.shared.recheck()
-                }
-            }
+            // Pantopus AI wrote parts of the words: "Post this?" first, once (`MomentsStudioWriteAI`).
+            if MomentsStudioWriteAI.shared.asksFirst(model, then: send) { return }
+            send()
         } label: {
-            ZStack {
-                HStack(spacing: 6) {
-                    Text(postWord)
-                        .font(.system(size: 15, weight: .bold))
-                    Icon(.arrowRight, size: 16, strokeWidth: 2.4, color: .white)
-                }
-                .foregroundStyle(.white)
-                .opacity(model.isPosting ? 0 : 1)
-                if model.isPosting { ProgressView().tint(.white) }
-            }
-            .padding(.horizontal, 18)
-            .frame(minHeight: 44)
-            .background(Capsule().fill(Theme.Color.primarySolid))
-            .opacity(model.canPost && !blocksPost && !model.studioBlurring ? 1 : 0.5)
-            .contentShape(Capsule())
+            postLabel
         }
         .buttonStyle(.plain)
         .disabled(!model.canPost || blocksPost || model.studioBlurring)
         .accessibilityLabel(model.postLabel)
         .accessibilityIdentifier("moments.studio.post")
+    }
+
+    private func send() {
+        // Cutouts become part of the picture before it goes up; only once the post may go (I-H13): drawn in before
+        // the check, a post sent back for a missing detail had cutouts that could no longer be moved or taken off.
+        model.drawInStudioCutouts()
+        Task {
+            if model.studioPostKind != nil {
+                if await model.postStudioKind() { onPosted() }
+            } else if await model.post() {
+                onPosted()
+            } else if !model.studioStamps.isEmpty {
+                // Stamps are the Studio's own: refused, the switch may be off now (CONTRACT 1). Read it again; off,
+                // today's composer takes the draft (`MomentsComposerChoice`).
+                await PulseReinventedFlags.shared.recheck()
+            }
+        }
+    }
+
+    private var postLabel: some View {
+        ZStack {
+            HStack(spacing: 6) {
+                Text(postWord)
+                    .font(.system(size: 15, weight: .bold))
+                Icon(.arrowRight, size: 16, strokeWidth: 2.4, color: .white)
+            }
+            .foregroundStyle(.white)
+            .opacity(model.isPosting ? 0 : 1)
+            if model.isPosting { ProgressView().tint(.white) }
+        }
+        .padding(.horizontal, 18)
+        .frame(minHeight: 44)
+        .background(Capsule().fill(Theme.Color.primarySolid))
+        .opacity(model.canPost && !blocksPost && !model.studioBlurring ? 1 : 0.5)
+        .contentShape(Capsule())
     }
 
     /// "Post", or "Post 2 of 3" while several picked together go one by one.

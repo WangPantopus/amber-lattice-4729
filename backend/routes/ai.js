@@ -47,6 +47,8 @@ const { glance, GlanceError } = require('../services/ai/glance');
 const rules = require('../services/ai/rules');
 const radonReport = require('../services/ai/radonReport');
 const postSuggestion = require('../services/ai/postSuggestion');
+const aiSetting = require('../services/pulse/aiSetting');
+const momentStore = require('../services/moments/momentStore');
 const cardNote = require('../services/ai/cardNote');
 const holidayCards = require('../services/holidayCards');
 const { areLaunchFeaturesEnabled, cardImprovementsOn } = require('../utils/featureFlags');
@@ -338,7 +340,11 @@ function postPhotosUpload(req, res, next) {
 }
 
 const draftPostSuggestionSchema = Joi.object({
-  postType: Joi.string().valid(...postSuggestion.POST_TYPES).required(),
+  // `moment` (a Moment's caption) only from the Studio.
+  postType: Joi.string().valid(...postSuggestion.POST_TYPES, ...postSuggestion.STUDIO_TYPES).required(),
+  // Sent by the new Pulse's Studio only (behind `pulse_reinvented`): the person's own Pantopus AI choice is honoured,
+  // and the post has no title. Today's composer never sends it, so its requests are answered as before.
+  studio: Joi.boolean().optional(),
   audience: Joi.string().valid('nearby', 'connections').optional(),
   // What the person has filled in so far.
   title: Joi.string().max(255).allow('').optional(),
@@ -352,6 +358,26 @@ const draftPostSuggestionSchema = Joi.object({
 });
 
 router.post('/draft/post-suggestion', verifyToken, aiDraftLimiter, draftBudget, postPhotosUpload, validate(draftPostSuggestionSchema), asyncHandler(async (req, res) => {
+  const studio = req.body.studio === true;
+  if (!studio && postSuggestion.STUDIO_TYPES.includes(req.body.postType)) {
+    return res.status(400).json({ error: 'Validation failed', message: 'A Moment is written only from the Studio.' });
+  }
+  // The Studio is the new Pulse's (`pulse_reinvented`, decided by the server): a person whose switch is off gets the
+  // build's own answer, and the apps read the switch again. Then the person's own Pantopus AI switch (CONTRACT 7d): off,
+  // nothing goes to the model.
+  if (studio) {
+    if (!(await momentStore.reinventedOn(req.user))) {
+      const off = momentStore.REINVENTED_OFF;
+      return res.status(off.status).json({ error: off.message, code: off.code, message: off.message });
+    }
+    let on;
+    try {
+      on = await aiSetting.aiOnOrThrow(req.user.id);
+    } catch (err) {
+      return res.status(err.status || 503).json({ error: err.code || 'PANTOPUS_AI_UNAVAILABLE', code: err.code, message: err.message });
+    }
+    if (!on) return res.status(403).json({ error: aiSetting.OFF.code, code: aiSetting.OFF.code, message: aiSetting.OFF.message });
+  }
   const files = req.files || [];
   if (!files.length && !postSuggestion.hasWords(req.body)) {
     return res.status(400).json({ error: 'NOTHING_TO_GO_ON', message: 'Add a photo or a few words first.' });

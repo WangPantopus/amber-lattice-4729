@@ -182,9 +182,13 @@ internal fun MomentsStudioStep(
     waitingPicked: StateFlow<List<android.net.Uri>> = MutableStateFlow(emptyList()),
     onPickNext: (android.net.Uri) -> Unit = {},
     onLeaveOut: (android.net.Uri) -> Unit = {},
+    // "Write it with AI" (MomentsStudioWriteAI): a text card's words.
+    onText: (String) -> Unit = {},
     gate: MomentsStudioGateViewModel = hiltViewModel(),
     penNames: PenNameChoiceViewModel = hiltViewModel(),
 ) {
+    // Post goes through "Post this?" when Pantopus AI wrote parts of the words (MomentsStudioWriteAI).
+    val post = rememberStudioWritePost(state, onPost)
     var drawer by rememberSaveable { mutableStateOf(false) }
     // "Stamps and Play" (step 3): the tray of stamps Pantopus checked.
     var tray by rememberSaveable { mutableStateOf(false) }
@@ -355,6 +359,8 @@ internal fun MomentsStudioStep(
                     playForm = true
                 },
             )
+            // "Write it with AI" (today's composer card, in the Studio): the caption, a text card's words, or a post's.
+            MomentsStudioWriteChip(state, StudioWriteTargets(caption = onCaption, text = onText))
             // "Guess the spot" picked: what others will see.
             StudioGuessLine(state)
             // A whole photo: Fill or Fit, and Reset (PHASE-5 A).
@@ -395,7 +401,7 @@ internal fun MomentsStudioStep(
                     postAs = postAs,
                     refused = refused,
                     onOpenDrawer = { drawer = true },
-                    onPost = onPost,
+                    onPost = post,
                 )
             }
         }
@@ -447,7 +453,7 @@ internal fun MomentsStudioStep(
                     onHours = onHours,
                     onAudience = onAudience,
                     onCaption = onCaption,
-                    onPost = onPost,
+                    onPost = post,
                     modifier = Modifier.testTag("moments.studio.drawer"),
                     onPlace = onPlace,
                     onFindPlace = onFindPlace,
@@ -536,6 +542,8 @@ internal fun MomentsStudioStep(
         }
         // The first time, today's name screen (the one Pulse's "Post as" opens): a name kept here is picked at once.
         if (setupOpen) PenNameSetupSheet(replace = false, onDone = penNames::onTaken, onDismiss = penNames::dismissSetup)
+        // "Post this?" before words Pantopus AI wrote go out (MomentsStudioWriteAI).
+        StudioWritePostThis(state)
     }
 }
 

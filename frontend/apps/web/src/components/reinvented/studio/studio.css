@@ -1316,3 +1316,57 @@
   left: 50%;
   margin: 0 0 0 -18px;
 }
+
+/* "Write it with AI" in the Studio (StudioWriteWithAI.tsx): a dark chip beside Illuminate's light one, so the two read
+   apart, with Undo and Pantopus AI's one-sentence note. */
+.st-write {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.st-write-main,
+.st-write-undo {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(15, 23, 42, 0.72);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.st-write-main:disabled {
+  opacity: 0.85;
+}
+.st-write-note {
+  flex-basis: 100%;
+  font-size: 13px;
+  color: #f1f5f9;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+.st-spin {
+  animation: st-write-spin 0.9s linear infinite;
+}
+@keyframes st-write-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-spin {
+    animation: none;
+  }
+}
+.st-write-quote {
+  margin: 8px 0 12px;
+  padding: 8px 12px;
+  border-left: 3px solid rgba(255, 255, 255, 0.4);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 40vh;
+  overflow-y: auto;
+}

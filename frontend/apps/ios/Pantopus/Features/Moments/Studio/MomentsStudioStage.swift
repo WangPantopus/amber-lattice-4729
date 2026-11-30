@@ -99,6 +99,8 @@ struct MomentsStudioStage: View {
                 .padding(.bottom, Spacing.s3)
             // Illuminate's suggestion (phase 2, CONTRACT 7i): one chip, worked out on the phone.
             MomentsStudioSuggestChip(model: model, openDrawer: openDrawer, openTray: openTray)
+            // "Write it with AI" (today's composer card, in the Studio): the caption, or a post's words and details.
+            MomentsStudioWriteChip(model: model)
             if model.studioGuess, model.offersGuess {
                 MomentsStudioGuessNote()
                     .padding(.horizontal, Spacing.s4)
