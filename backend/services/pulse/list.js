@@ -16,6 +16,9 @@
 // middle first; with `no_place` the reader's own and connections' posts and Moments without a place follow as one more band.
 // Around me's first page also says how many there are (`no_place_count`, and `no_place_count_more` past the cap; 2026-11-29),
 // counted by the same read that lists them, so the apps can offer them in one row at the list's end.
+//
+// The map's time row (founder, 2026-11-30): sent as `time`, the list keeps what the map draws for it (filters.timeRule),
+// with the map's box or without it; a Heads-up follows What and the time like any other post.
 
 const feedService = require('../feedService');
 const logger = require('../../utils/logger');
@@ -274,30 +277,38 @@ function postTypesFor(filters) {
   if (filters.state) {
     narrow([...(filters.state.includes('unanswered') ? ['ask_local'] : []), ...(filters.state.includes('room') ? ['event'] : [])]);
   }
-  if (filters.when === 'tonight' || filters.when === 'weekend') narrow(['event']);
-  return types ? [...new Set([...types, 'alert'])] : null;
+  const forward = filters.time ? filtersOf.FORWARD_TIMES.includes(filters.time)
+    : filters.when === 'tonight' || filters.when === 'weekend';
+  if (forward) narrow(['event']);
+  return types ? [...new Set(types)] : null;
 }
 
 /**
- * The list's shape for a request's filters: whether Moments are read, and the posts' types and test, plus the tests
- * themselves for the Moments. Reads only what the filters need: the reader's connections for `from=connections`, the
- * place's time zone for `when`.
+ * The list's shape for a request's filters: whether Moments are read, and the posts' types and test (no posts when the
+ * filters want none), plus the tests themselves for the Moments. Reads only what the filters need: the reader's
+ * connections for `from=connections`, the place's time zone for `when` and `time`.
  */
 async function filteredShape(userId, filters, { placeRead }) {
+  const needsZone = Boolean(filters.time) || (filters.when && filters.when !== 'now');
   const [ids, place] = await Promise.all([
     filters.from === 'connections' ? store.connectionIds(userId) : null,
-    filters.when && filters.when !== 'now' && placeRead ? placeRead.catch(() => null) : null,
+    needsZone && placeRead ? placeRead.catch(() => null) : null,
   ]);
   const people = ids ? new Set([String(userId), ...ids.map(String)]) : null;
   const zone = place ? timezoneFromCoordinates(place.latitude, place.longitude, null) : null;
   const tests = filtersOf.testsFor(filters, { chips: CHIPS, people, zone });
-  return { tests, shape: { moments: tests.moments, posts: { postTypes: postTypesFor(filters), keep: tests.post } } };
+  const types = postTypesFor(filters);
+  // The reads start at the time's start (Live: the last 24 hours), so a quiet window costs no rounds over older posts.
+  const createdAfter = tests.rule?.since != null ? new Date(tests.rule.since).toISOString() : null;
+  const posts = !tests.posts || (types && !types.length) ? null
+    : { postTypes: types, keep: tests.post, ...(createdAfter ? { createdAfter } : {}) };
+  return { tests, shape: { moments: tests.moments, posts } };
 }
 
 /** The Moments (entries or items, each with its `row`) a request's filters keep; all of them without filters. */
 function keptByFilters(list, filtered) {
   if (!filtered) return list;
-  return list.filter((entry) => filtered.tests.moment(entry.row, store.shownAt(entry.row)));
+  return list.filter((entry) => filtered.tests.moment(entry.row, store.shownAt(entry.row), store.momentState(entry.row) === 'live'));
 }
 
 // ─── The list ──────────────────────────────────────────────────────────────
@@ -335,7 +346,10 @@ async function readerPlace(userId, latitude, longitude) {
 async function listFor(userId, query) {
   const page = await listPage(userId, query);
   const { reach = 'around', chip = 'all', cursor = null, filters = null } = query;
-  if (reach !== 'around' || cursor || chip !== 'all' || filters || page.next_cursor) return page;
+  // The time row alone narrows nothing the shelf is for: Explore follows when what is here is thin. Not under Tonight or
+  // This weekend: those list what is still to come, and Explore's Moments are live now.
+  if (reach !== 'around' || cursor || chip !== 'all' || filtersOf.narrows(filters) || page.next_cursor
+    || filtersOf.FORWARD_TIMES.includes(filters?.time)) return page;
   const local = page.count ?? page.items.length;
   if (local >= THIN) return page;
   return withElsewhere(userId, page, query);
@@ -389,7 +403,7 @@ async function listPage(userId, {
   // Filters (CONTRACT 10a): the chip's shape becomes the filters' own (several kinds, when, from, state, since, with the
   // Heads-ups always); without any, the chip's shape as before.
   // Around me's place is read beside what the filters need (the reader's connections), not after it.
-  const placeRead = reach === 'around' || (filters?.when && filters.when !== 'now')
+  const placeRead = reach === 'around' || filters?.time || (filters?.when && filters.when !== 'now')
     ? readerPlace(userId, latitude, longitude) : null;
   placeRead?.catch(() => {});
   const filtered = filters ? await filteredShape(userId, filters, { placeRead }) : null;
@@ -403,8 +417,9 @@ async function listPage(userId, {
   // eslint-disable-next-line global-require
   const recentPasses = require('./passOn').recentPasses();
   recentPasses.catch(() => {});
-  // An All first page says its chips from the posts its own reads saw (chipsFromPage); every read is noted here.
-  const chipsFromReads = firstPage && chip === 'all' && !filtered;
+  // An All first page says its chips from the posts its own reads saw (chipsFromPage); every read is noted here. The
+  // time row alone keeps that: the chips then say what the time holds.
+  const chipsFromReads = firstPage && chip === 'all' && !filtersOf.narrows(filters);
   const seen = [];
   let complete = true;
   const noted = (read) => {
@@ -668,7 +683,11 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
   const recentPasses = require('./passOn').recentPasses();
   recentPasses.catch(() => {});
   const distance = (point) => Math.round(haversineMeters(middle.latitude, middle.longitude, point.latitude, point.longitude) * 10) / 10;
-  const momentsRead = withKept(store.shownInBox(userId, box), store.shownKept(userId, { box }));
+  // With the time row (`time`), as the map draws them: the live ones, then the kept ones that ended (a live kept one is
+  // a ring on the map).
+  const keptRead = store.shownKept(userId, { box });
+  const momentsRead = withKept(store.shownInBox(userId, box), filters?.time
+    ? keptRead.then((kept) => kept.filter((entry) => store.momentState(entry.row) === 'ended')) : keptRead);
   // The page's Moments are among the `limit` nearest Moments after the cursor: they are made ready as soon as the
   // Moments are read, beside the posts' read, not after it (the opening time, as 6a's prepare).
   const placedMomentsRead = Promise.all([momentsRead, filteredRead]).then(([moments, filtered]) => {
@@ -708,9 +727,14 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
   }
   // The chips this box has (first page): from everything the map shows here, before the chip or filters.
   const firstPage = !from;
+  // With the time row, from what the time holds there.
+  const rule = filtered?.tests.rule || null;
+  const timedPosts = rule ? placedPosts.filter((post) => filtersOf.postInTime(post, rule)) : placedPosts;
+  const timedMoments = rule ? placedMoments.filter((entry) => filtersOf.momentInTime(store.shownAt(entry.row),
+    store.momentState(entry.row) === 'live', rule)) : placedMoments;
   const chipsRead = firstPage ? Promise.resolve([
-    placedMoments.length ? 'live' : null,
-    ...POST_CHIPS.filter((name) => placedPosts.some((post) => inChip(name, post))),
+    timedMoments.length ? 'live' : null,
+    ...POST_CHIPS.filter((name) => timedPosts.some((post) => inChip(name, post))),
   ]) : null;
   return answer({
     userId, reach: 'around', miles, chip, chipsRead, readyRead, place: null, bands, items, next, studioInBox, recentPasses,

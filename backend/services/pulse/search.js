@@ -18,6 +18,8 @@ const parsePostGISPoint = require('../../utils/parsePostGISPoint');
 const momentStore = () => require('../moments/momentStore');
 // eslint-disable-next-line global-require
 const feedService = () => require('../feedService');
+// eslint-disable-next-line global-require
+const filtersOf = () => require('./filters');
 
 const MAP_LIMIT = 200;
 const ATLAS_PAGE = 20;
@@ -155,25 +157,25 @@ async function askMap(user, { q, box, time = 'live' }) {
   const map = require('./map');
   if (map.FORWARD.includes(time)) return { matches: [], more: false };
   const userId = user.id;
-  const since = map.backSince(time, box);
-  const back = map.BACK.includes(time);
+  // The map's own rule for this time (filters.timeRule): Live, the last 24 hours of posts and every live Moment.
+  const rule = map.ruleFor(time, box);
+  const since = rule.since;
   const found = await candidates(userId, groups, {
     p_south: box.south, p_west: box.west, p_north: box.north, p_east: box.east, p_order: 'matched', p_limit: MAP_LIMIT + 1,
-    // Today and This week: only what was shown inside the window is a candidate. Picked from all time first, the 200
-    // best could all be older than the window, and the ask answered nothing though today's posts matched.
+    // Only what was shown inside the window is a candidate. Picked from all time first, the 200 best could all be older
+    // than the window, and the ask answered nothing though today's posts matched. (A Moment live for more than a day,
+    // one kept until answered, is left out of Live's ask by this.)
     p_since: since == null ? null : new Date(since).toISOString(),
   });
   const page = found.slice(0, MAP_LIMIT);
   const store = momentStore();
   const recent = (at) => since == null || Date.parse(at) >= since;
-  // What the map shows for this time (6b): Live, the live Moments and the kept ones that ended; back, the reader's own
-  // Moments of the window and the kept ones (others' only once ended or kept), all within the window.
-  const keep = (row, own) => {
+  // What the map shows for this time (6b): the live Moments posted within it, and the kept ones that ended.
+  const keep = (row) => {
     const state = store.momentState(row);
     const kept = Boolean(store.meta(row).kept_post_at);
-    if (!recent(store.shownAt(row))) return false;
-    if (!back) return state === 'live' || (state === 'ended' && kept);
-    return (own && state === 'live') || (kept && (state === 'ended' || !own));
+    if (state === 'live') return filtersOf().momentInTime(store.shownAt(row), true, rule);
+    return state === 'ended' && kept && filtersOf().momentInTime(store.shownAt(row), false, rule);
   };
   const [moments, posts] = await Promise.all([
     shownMoments(page.filter((c) => c.kind === 'moment').map((c) => c.post_id), userId, keep),

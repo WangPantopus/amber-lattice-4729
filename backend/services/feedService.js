@@ -1539,6 +1539,8 @@ async function getListFeed({
   minRadiusMeters = null,
   globalPins = true,
   withReachedAt = false,
+  // Pulse, reinvented's list with the map's time row: only posts written at or after this ISO time are read.
+  createdAfter = null,
 }) {
   // 1. Validate surface
   if (!FEED_SURFACES.includes(surface)) {
@@ -1664,6 +1666,7 @@ async function getListFeed({
     // 6. postType and topic filters (topic=sports is its own lane, above)
     if (postType) query = query.eq('post_type', postType);
     if (postTypes?.length) query = query.in('post_type', postTypes);
+    if (createdAfter) query = query.gte('created_at', createdAfter);
     if (topic) query = query.eq('topic', topic);
     // 7. tags filter
     if (tags?.length) query = query.overlaps('tags', tags);
