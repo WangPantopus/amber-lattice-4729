@@ -39,10 +39,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -50,7 +52,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -67,7 +68,10 @@ import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.pulse.StudioRepository
 import app.pantopus.android.ui.screens.moments.components.MomentBeforeAfterLayer
 import app.pantopus.android.ui.screens.moments.components.MomentImages
+import app.pantopus.android.ui.screens.moments.components.MomentPlacedStage
+import app.pantopus.android.ui.screens.moments.components.MomentWholeFrame
 import app.pantopus.android.ui.screens.moments.components.halfOf
+import app.pantopus.android.ui.screens.moments.components.laidOutSize
 import app.pantopus.android.ui.screens.moments.components.rememberMomentImage
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -207,10 +211,11 @@ fun MomentsStudioEdit(
     val values = remember(moment.id) { moment.editValues() }
     // Before and after: the stamps sit on one half's frame (CONTRACT 7g).
     val picture =
-        moment.width
-            ?.let { w -> moment.height?.let { h -> IntSize(w, h) } }
+        moment.laidOutSize()
             ?.let { if (moment.beforeAfter != null) halfOf(it) else it }
     val screen = rememberScreenSize()
+    var stage by remember(moment.id) { mutableStateOf(Size.Zero) }
+    val fullReach = moment.whole && moment.beforeAfter == null && picture != null
     val wet =
         remember(moment.id) {
             moment.takenHere && moment.liveUntil?.let { runCatching { Instant.parse(it) }.getOrNull() }?.isAfter(Instant.now()) == true
@@ -218,24 +223,34 @@ fun MomentsStudioEdit(
     val close = { if (draft.changed) draft.asksDiscard = true else onClose() }
     BackHandler(enabled = !draft.tray) { close() }
     Box(modifier = Modifier.fillMaxSize().background(Color.Black).takesEveryTouch().testTag("moments.studio.edit")) {
-        AsyncImage(
-            model = rememberMomentImage(moment.mediaUrl ?: moment.posterUrl, MomentImages.mediaKey(moment.id)),
-            contentDescription = "Your Moment",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
-        MomentBeforeAfterLayer(moment, still = true)
-        StampsOnPicture(
-            shown = draft.stamps.filter { it.kind in values },
-            all = draft.stamps,
-            values = values,
-            picture = picture,
-            wet = wet,
-            enabled = !draft.saving,
-            picked = draft.picked,
-            onPick = { draft.picked = it },
-            onStamps = { draft.stamps = it },
-        )
+        MomentWholeFrame(moment, on = true, depth = false) {
+            Box(modifier = Modifier.fillMaxSize().onSizeChanged { stage = Size(it.width.toFloat(), it.height.toFloat()) }) {
+                MomentPlacedStage(moment, on = true) {
+                    val video = moment.kind == "video"
+                    val url = if (video) moment.posterUrl else moment.mediaUrl
+                    val key = if (video) MomentImages.posterKey(moment.id) else MomentImages.mediaKey(moment.id)
+                    AsyncImage(
+                        model = rememberMomentImage(url, key),
+                        contentDescription = "Your Moment",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                MomentBeforeAfterLayer(moment, still = true)
+                StampsOnPicture(
+                    shown = draft.stamps.filter { it.kind in values },
+                    all = draft.stamps,
+                    values = values,
+                    picture = picture,
+                    wet = wet,
+                    fullReach = fullReach,
+                    enabled = !draft.saving,
+                    picked = draft.picked,
+                    onPick = { draft.picked = it },
+                    onStamps = { draft.stamps = it },
+                )
+            }
+        }
         EditFades()
         EditClose(onClick = close, modifier = Modifier.statusBarsPadding().padding(start = Spacing.s4, top = 11.dp))
         // The one tool an edit has: the picture can't change, so no Text, Draw or Resize.
@@ -270,7 +285,8 @@ fun MomentsStudioEdit(
                 draft.stamps = draft.stamps.filterNot { it.kind == kind }
                 if (draft.picked == kind) draft.picked = null
             } else {
-                draft.stamps = draft.stamps + firstSpot(kind, draft.stamps, picture, screen)
+                val frame = stage.takeIf { it.width > 0 && it.height > 0 } ?: screen
+                draft.stamps = draft.stamps + firstSpot(kind, draft.stamps, picture, frame, fullReach, screen.width)
                 draft.picked = kind
                 draft.tray = false
             }

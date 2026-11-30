@@ -53,6 +53,7 @@ internal val LocalMomentLetterboxPx = staticCompositionLocalOf { 0f }
 fun MomentWholeFrame(
     moment: MomentDto,
     on: Boolean,
+    depth: Boolean = on,
     content: @Composable () -> Unit,
 ) {
     // A placed video lies on the 9:16 canvas (CONTRACT 10c) for a reader whose switch is on: the frame is the canvas, the
@@ -63,7 +64,7 @@ fun MomentWholeFrame(
     val whole = width > 0 && height > 0 && moment.kind in WHOLE_KINDS
     if (!whole) {
         // Depth windows (PHASE-4 piece 8): the picture and its layers in a depth window; flat (as today) where depth is off.
-        MomentDepthWindow(moment, on) { content() }
+        MomentDepthWindow(moment, depth) { content() }
     } else {
         val backdrop = rememberWholeBackdrop(moment)
         BoxWithConstraints(modifier = Modifier.fillMaxSize().testTag("moments.viewer.whole")) {
@@ -90,7 +91,7 @@ fun MomentWholeFrame(
             ) {
                 // Only what is drawn inside the frame moves; the frame's box and the backdrop stay put (STUDIO-AND-20).
                 CompositionLocalProvider(LocalMomentLetterboxPx provides frame.top) {
-                    MomentDepthWindow(moment, on, clip = true) { content() }
+                    MomentDepthWindow(moment, depth, clip = true) { content() }
                 }
             }
         }

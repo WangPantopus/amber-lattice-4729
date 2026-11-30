@@ -110,6 +110,7 @@ import app.pantopus.android.ui.screens.moments.components.stampHalf
 import app.pantopus.android.ui.screens.moments.components.stampPlaced
 import app.pantopus.android.ui.screens.moments.compose.ComposePin
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeUiState
+import app.pantopus.android.ui.screens.moments.compose.marks.LabelBox
 import app.pantopus.android.ui.screens.moments.compose.marks.MomentLook
 import app.pantopus.android.ui.screens.moments.compose.marks.MomentMarkRules
 import app.pantopus.android.ui.screens.moments.compose.marks.MomentPlacement
@@ -362,6 +363,7 @@ internal fun StudioStampLayer(
 internal fun StampsOnPicture(
     shown: List<MomentStampPlacement>,
     all: List<MomentStampPlacement>,
+    fullReach: Boolean = false,
     values: Map<String, MomentStampValueDto>,
     picture: IntSize?,
     wet: Boolean,
@@ -373,7 +375,7 @@ internal fun StampsOnPicture(
     if (shown.isEmpty()) return
     BoxWithConstraints(modifier = Modifier.fillMaxSize().testTag("moments.studio.stamps")) {
         val frame = stampFrame(picture, constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
-        val box = MomentMarkRules.labelBox(frame.width / max(frame.height, 1f))
+        val box = stampBounds(frame, fullReach)
         // A tap on the picture away from every stamp lets go of the picked one.
         if (picked != null) {
             Box(modifier = Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onPick(null) } })
@@ -394,6 +396,11 @@ internal fun StampsOnPicture(
         }
     }
 }
+
+private fun stampBounds(
+    frame: Rect,
+    fullReach: Boolean,
+): LabelBox = if (fullReach) LabelBox(0f, 0f, 1f, 1f) else MomentMarkRules.labelBox(frame.width / max(frame.height, 1f))
 
 /** One stamp on the Studio's picture, with its gestures. */
 @Composable
@@ -877,10 +884,12 @@ internal fun firstSpot(
     placed: List<MomentStampPlacement>,
     picture: IntSize?,
     screen: Size,
+    fullReach: Boolean = false,
+    visibleWidth: Float = screen.width,
 ): MomentStampPlacement {
     val frame = stampFrame(picture, screen.width, screen.height)
-    val box = MomentMarkRules.labelBox(frame.width / max(frame.height, 1f))
-    val scale = (screen.width / max(frame.width, 1f)).toDouble().coerceIn(0.25, 4.0)
+    val box = stampBounds(frame, fullReach)
+    val scale = (visibleWidth / max(frame.width, 1f)).toDouble().coerceIn(0.25, 4.0)
     return if (kind == MomentStampKinds.POSTMARK) {
         MomentStampPlacement(kind, (box.left + box.width * 0.22f).toDouble(), (box.top + box.height * 0.45f).toDouble(), scale, -9.0)
     } else {
