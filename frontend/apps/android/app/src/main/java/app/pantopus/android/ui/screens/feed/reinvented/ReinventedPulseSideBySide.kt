@@ -145,7 +145,6 @@ internal fun BoxScope.ReinventedPanelLayout(
     // What the list follows, and where the map keeps its middle: the largest open band beside the window where it rests
     // (never re-laid while it moves); all of the map but the tab while it is away.
     val band = if (open) reinventedOpenBand(width, full, rest) else aside.uncovered
-    parts.map(PaddingValues(start = band.left, top = band.top, end = width - band.right, bottom = full - band.bottom))
     LaunchedEffect(band, place.rested) {
         with(density) { onUncovered(band.left.toPx(), band.top.toPx(), band.right.toPx(), band.bottom.toPx()) }
     }
@@ -166,6 +165,8 @@ internal fun BoxScope.ReinventedPanelLayout(
     var card by remember { mutableStateOf<DpRect?>(null) }
     val edges = rememberReinventedWideEdges(size, open, drawn, filters, card, { onHeight(ReinventedHeight.Middle) }) { putAway(false) }
     Box(Modifier.matchParentSize().then(edges)) {
+        // The edge observer and the map share the same touch path for pans and pinches.
+        parts.map(PaddingValues(start = band.left, top = band.top, end = width - band.right, bottom = full - band.bottom))
         val shape = RoundedCornerShape(20.dp)
         Box(
             modifier =
