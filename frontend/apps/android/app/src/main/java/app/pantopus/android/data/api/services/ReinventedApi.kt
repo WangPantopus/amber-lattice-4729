@@ -58,6 +58,8 @@ interface ReinventedApi {
         @Query("shared") shared: String? = null,
         @Query("state") state: String? = null,
         @Query("since") since: String? = null,
+        // The map's time row (founder, 2026-11-30): the list keeps what the map draws for it.
+        @Query("time") time: String? = null,
         // CONTRACT 11a: the map's box (all four or none), with `around`: the list is what the map shows there.
         @Query("south") south: String? = null,
         @Query("west") west: String? = null,

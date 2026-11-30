@@ -137,7 +137,9 @@ internal fun momentTimeLeft(
 internal fun reinventedChipTitle(chip: String): String =
     when (chip) {
         "all" -> "All"
-        "live" -> "Live"
+        // What's kinds: Moments fade, Posts stay (as on the iPhone; the time row has its own "Live").
+        "live" -> "Moments"
+        "posts" -> "Posts"
         "learn" -> "Learn"
         "spots" -> "Spots"
         "ask" -> "Ask"
@@ -154,13 +156,19 @@ internal fun reinventedEmptyTitle(reach: String): String =
         else -> "Quiet around here right now"
     }
 
+/** [plans]: the plans' tickets on the part of the map the list follows, which open from the map (the list holds none). */
 internal fun reinventedEmptyLine(
     reach: String,
     following: Boolean = false,
+    plans: Int = 0,
 ): String =
     when {
         reach == ReinventedPulseViewModel.EXPLORE ->
             "Explore shows only what people chose to share with everyone. Check back later today."
+        following && reach == ReinventedPulseViewModel.AROUND && plans == 1 ->
+            "No posts or Moments here right now. The plan on the map opens from its ticket."
+        following && reach == ReinventedPulseViewModel.AROUND && plans > 1 ->
+            "No posts or Moments here right now. The $plans plans on the map open from their tickets."
         following && reach == ReinventedPulseViewModel.AROUND ->
             "Nothing on this part of the map right now. Move the map, or search for a place."
         else -> "Post a Moment with + and it shows here first. Or widen what Pulse shows from the pill at the top."

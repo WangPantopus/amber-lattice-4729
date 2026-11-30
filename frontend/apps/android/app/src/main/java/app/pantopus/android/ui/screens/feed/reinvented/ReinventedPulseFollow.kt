@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -304,17 +305,33 @@ class ReinventedFollowViewModel
         }
     }
 
+/** A pin's height and width on the map (its picture, 46 dp), for the part of the map the list follows. */
+private val PIN_REACH = 46.dp
+
 /** A Moment or a post the list can draw. */
 private val ReinventedListItemDto.drawable: Boolean
     get() =
         (type == ReinventedPulseViewModel.MOMENT && moment != null) || (type == ReinventedPulseViewModel.POST && post != null)
 
-/** The peek line's count: "23 here", "200+ here". */
+/**
+ * The plans' tickets on the part of the map the list follows ([box]). The list holds posts and Moments, so its count and
+ * its empty note name them, never "nothing here" beside a ticket on the map.
+ */
+internal fun reinventedPlansIn(
+    items: List<ReinventedMapItem>,
+    box: ReinventedBox?,
+): Int {
+    box ?: return 0
+    return items.count { it is ReinventedMapItem.Ticket && it.latitude in box.south..box.north && it.longitude in box.west..box.east }
+}
+
+/** The peek line's count: "23 here", "200+ here"; [plans] the tickets on the map there ([reinventedPlansIn]). */
 internal fun reinventedFollowLine(
     state: ReinventedFollowState,
     time: String,
+    plans: Int = 0,
 ): String? {
-    val count = state.count ?: return null
+    val count = (state.count ?: return null) + plans
     val title = reinventedWhenWords(time)
     return when {
         count == 0 -> "Nothing here yet · $title"
@@ -332,12 +349,13 @@ internal fun ReinventedFollowList(
     actions: ReinventedListActions,
     modifier: Modifier = Modifier,
     top: (@Composable () -> Unit)? = null,
+    plansHere: Int = 0,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val cards by model.cards.cards.collectAsStateWithLifecycle()
     val dim by animateFloatAsState(if (state.stale) 0.6f else 1f, label = "follow")
     ReinventedPulseList(
-        state.list,
+        state.list.copy(plansHere = plansHere),
         cards,
         nowMs,
         listState,
@@ -357,6 +375,13 @@ internal class ReinventedFollowArea(
     private val model: ReinventedFollowViewModel,
 ) {
     var on: Boolean = false
+
+    /**
+     * How far a pin's picture reaches from its spot, in pixels: a pin stands on its spot (its bottom middle), 46 dp tall
+     * and wide. The list counts every pin whose picture shows (founder, 2026-11-30: a pin plainly on the map while the list
+     * said nothing was there, its spot just under the sheet's edge).
+     */
+    var pinPx: Float = 0f
     private var left = 0f
     private var top = 0f
     private var right = 0f
@@ -387,7 +412,10 @@ internal class ReinventedFollowArea(
     fun read() {
         // The sheet at full leaves no map to follow: the list keeps the last area (a place searched, 2026-11-29).
         if (!on || camera.isMoving || !mapShows) return
-        camera.boxIn(left, top, right, bottom)?.let(model::moved)
+        // Every pin whose picture shows: down by a pin's height (its spot may sit under the sheet's edge), half a pin to
+        // each side.
+        val half = pinPx / 2
+        camera.boxIn(left - half, top, right + half, bottom + pinPx)?.let(model::moved)
     }
 }
 
@@ -398,7 +426,11 @@ internal fun rememberFollowArea(
     on: Boolean,
 ): ReinventedFollowArea {
     val area = remember(camera, model) { ReinventedFollowArea(camera, model) }
-    SideEffect { area.on = on }
+    val pinPx = with(LocalDensity.current) { PIN_REACH.toPx() }
+    SideEffect {
+        area.on = on
+        area.pinPx = pinPx
+    }
     LaunchedEffect(on) { if (on) area.read() }
     return area
 }

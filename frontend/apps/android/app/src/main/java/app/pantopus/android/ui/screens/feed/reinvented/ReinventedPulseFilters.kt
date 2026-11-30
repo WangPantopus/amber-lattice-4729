@@ -69,15 +69,16 @@ import javax.inject.Inject
  * time: "When" and the time row are one setting), From (everyone or connections only), Posted to (all, or posted to
  * connections only: founder, 2026-11-30) and State (unanswered Asks, plans
  * with room, new since the last visit). The same filters hold on the list and the map; one plain line under the top line
- * says what is on, with one tap to clear. Heads-ups always show (the server keeps them in). The choice is kept on this
- * phone for this person. With nothing on, every read is exactly as before.
+ * says what is on, with one tap to clear. A Heads-up is a post like any other: What and the time narrow it too (founder,
+ * 2026-11-30). The list sends the map's time row as `time`, so it lists what the map draws. The choice is kept on this
+ * phone for this person.
  */
 
-/** The kinds, as the chips are named (CONTRACT 6a's chips but All). */
-internal val REINVENTED_KINDS = listOf("live", "learn", "spots", "ask", "plans", "sports")
+/** The kinds, as the chips are named (CONTRACT 6a's chips but All): Moments (`live`, they fade) and Posts (they stay) first. */
+internal val REINVENTED_KINDS = listOf("live", "posts", "learn", "spots", "ask", "plans", "sports")
 
-/** The sheet's When: the time row's four that the list can follow too. */
-private val WHENS = listOf("live" to "Now", "today" to "Today", "tonight" to "Tonight", "weekend" to "This weekend")
+/** Moments and Posts lead What, side by side, whatever was used most (as on the iPhone). */
+private val LEAD_KINDS = listOf("live", "posts")
 private val STATES = listOf("unanswered" to "Unanswered Asks", "room" to "Plans with room")
 private const val EVERYONE = "everyone"
 private const val CONNECTIONS = "connections"
@@ -100,9 +101,9 @@ data class ReinventedFilters(
     }
 
     /**
-     * CONTRACT 10a's fields for the list (with `when`) or the map (without); null while none is on. A lone kind goes as
-     * `kinds` too, never as today's chip: a plain chip leaves the Heads-ups out, and they always show (PHASE-5 B); `kinds`
-     * lists what the chip lists (Eyes on near you included).
+     * CONTRACT 10a's fields for the list (with the map's `time`, and `when` for a server that doesn't read `time` yet) or
+     * the map (neither: its time row is its own `time`; null while none is on). A lone kind goes as `kinds` too, never as
+     * today's chip; `kinds` lists what the chip lists (Eyes on near you included).
      */
     fun query(
         time: String,
@@ -113,6 +114,7 @@ data class ReinventedFilters(
             ReinventedFilterQuery(
                 kinds = kinds.takeIf { it.isNotEmpty() }?.joinToString(","),
                 whenTime = time.takeIf { list && it in setOf("today", "tonight", "weekend") },
+                time = time.takeIf { list },
                 from = CONNECTIONS.takeIf { from == CONNECTIONS },
                 shared = CONNECTIONS.takeIf { shared == CONNECTIONS },
                 state = state.takeIf { it.isNotEmpty() }?.joinToString(","),
@@ -254,7 +256,7 @@ class ReinventedFiltersViewModel
          */
         fun kindsMostUsed(): List<String> {
             val uses = person?.let(store::uses).orEmpty()
-            return REINVENTED_KINDS.sortedByDescending { uses[it] ?: 0 }
+            return LEAD_KINDS + REINVENTED_KINDS.filterNot { it in LEAD_KINDS }.sortedByDescending { uses[it] ?: 0 }
         }
 
         /** A kind was turned on in the card: counted for its order. */
@@ -401,7 +403,8 @@ internal fun ReinventedFiltersBody(
             }
         }
         Group("When") {
-            WHENS.forEach { (key, words) -> Choice(words, time == key, "reinventedPulse.filters.when.$key") { onTime(key) } }
+            // The map's time row, the same six: one setting for both.
+            REINVENTED_TIMES.forEach { (key, words) -> Choice(words, time == key, "reinventedPulse.filters.when.$key") { onTime(key) } }
         }
         Group("From") {
             Choice("Everyone", filters.from == EVERYONE, "reinventedPulse.filters.from.everyone") {
@@ -434,11 +437,6 @@ internal fun ReinventedFiltersBody(
                 enabled = canFresh || filters.fresh,
             ) { onFilters(filters.copy(fresh = !filters.fresh)) }
         }
-        Text(
-            "Safety notices always show.",
-            fontSize = 12.sp,
-            color = PantopusColors.appTextSecondary,
-        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             FootButton("Clear", false, "reinventedPulse.filters.clear", onClear, Modifier.weight(1f))
             FootButton("Done", true, "reinventedPulse.filters.done", onDismiss, Modifier.weight(1f))

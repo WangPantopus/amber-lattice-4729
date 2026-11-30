@@ -382,6 +382,8 @@ data class ReinventedPulseState(
     val noPlaceCountMore: Boolean = false,
     /** The list is what the map shows (PHASE-6 B): moving the map, or searching a place, finds more. */
     val following: Boolean = false,
+    /** Following the map: the plans' tickets on that part of it (the list holds posts and Moments only). */
+    val plansHere: Int = 0,
 ) {
     /** Explore has more and waits for "Keep exploring?". */
     val pausedForMore: Boolean

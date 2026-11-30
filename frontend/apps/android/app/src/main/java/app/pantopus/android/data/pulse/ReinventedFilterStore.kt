@@ -97,12 +97,13 @@ data class ReinventedKeptFilters(
 )
 
 /**
- * CONTRACT 10a's fields for one read; null fields are not sent. The list sends [whenTime]; the map does not (its time row
- * is its When).
+ * CONTRACT 10a's fields for one read; null fields are not sent. The list sends [whenTime] and the map's time row as
+ * [time] (it keeps what the map draws); the map sends neither (its time row is its own `time`).
  */
 data class ReinventedFilterQuery(
     val kinds: String? = null,
     val whenTime: String? = null,
+    val time: String? = null,
     val from: String? = null,
     /** `connections`: only what was posted to connections; null for all. */
     val shared: String? = null,
