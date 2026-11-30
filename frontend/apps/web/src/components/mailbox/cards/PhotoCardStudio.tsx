@@ -15,6 +15,7 @@ import type { CardFrame, CardShape, HolidayCards } from '@pantopus/api';
 import PhotoCardFront, { FRAME_NAMES, type PhotoFront } from './PhotoCardFront';
 import { TABLE_ART, WAX } from './cardArt';
 import { useDarkPage } from './useDarkPage';
+import styles from './PhotoCardStudio.module.css';
 
 type PhotoCardConfig = NonNullable<HolidayCards['photo_card']>;
 export type PhotoCardMade = { file: File; frame: CardFrame; caption: string; shape: CardShape; aspect: number };
@@ -231,11 +232,12 @@ export default function PhotoCardStudio({ config, year, busy = false, error = nu
       aria-modal="true"
       aria-labelledby={titleId}
       data-testid="photoCardStudio"
-      className="fixed inset-0 z-[1200] overflow-y-auto text-[#f6ecd9]"
+      className={`fixed inset-0 z-[1200] overflow-y-auto text-[#f6ecd9] ${styles.studio}`}
       style={{ backgroundColor: '#2a2320', backgroundImage: `url(${TABLE_ART}table-cloth.webp)`, backgroundBlendMode: 'multiply', backgroundSize: 'cover', colorScheme: 'dark' }}
     >
-      <div className="mx-auto flex min-h-full w-full max-w-[440px] flex-col px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-[max(10px,env(safe-area-inset-top))]">
-        <div className="flex items-center gap-2">
+      {/* On a wide window the card lies large at the left and its controls are at the right (PhotoCardStudio.module.css). */}
+      <div className={`mx-auto flex min-h-full w-full max-w-[440px] flex-col px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-[max(10px,env(safe-area-inset-top))] ${styles.column}`}>
+        <div className={`flex items-center gap-2 ${styles.head}`}>
           <button type="button" onClick={onClose} aria-label="Close" className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d8b76f]" data-testid="photoCardClose">
             <X className="h-5 w-5" aria-hidden />
           </button>
@@ -243,15 +245,15 @@ export default function PhotoCardStudio({ config, year, busy = false, error = nu
           <span className="w-11" aria-hidden />
         </div>
 
-        <div className="mx-auto mt-4 w-full max-w-[340px] rotate-[-1deg] drop-shadow-[0_10px_22px_rgba(0,0,0,0.5)]">
+        <div className={`mx-auto mt-4 w-full max-w-[340px] rotate-[-1deg] drop-shadow-[0_10px_22px_rgba(0,0,0,0.5)] ${styles.card}`}>
           <PhotoCardFront front={front} year={year} />
         </div>
-        {photo ? <p className="mt-3 text-center text-[13px] text-[#f6ecd9]/75">Drag to move it. Pinch or scroll to zoom.</p> : null}
+        {photo ? <p className={`mt-3 text-center text-[13px] text-[#f6ecd9]/75 ${styles.hint}`}>Drag to move it. Pinch or scroll to zoom.</p> : null}
         <span className="sr-only" aria-live="polite">{photo ? `${SHAPE_NAMES[shape]}, ${FRAME_NAMES[frame]}` : ''}</span>
 
         <input ref={input} type="file" accept="image/*" className="hidden" data-testid="photoCardInput" onChange={(event) => { choose(event.target.files?.[0]); event.target.value = ''; }} />
         {photo ? (
-          <div className="mt-3 flex flex-wrap items-center justify-center gap-2" role="group" aria-label="Shape">
+          <div className={`mt-3 flex flex-wrap items-center justify-center gap-2 ${styles.shapes}`} role="group" aria-label="Shape">
             {config.shapes.map((s) => (
               <button key={s.id} type="button" aria-pressed={shape === s.id} onClick={() => changeShape(s.id)} className={chip(shape === s.id)} data-testid={`photoCardShape.${s.id}`}>
                 {SHAPE_NAMES[s.id]}
@@ -291,7 +293,7 @@ export default function PhotoCardStudio({ config, year, busy = false, error = nu
         <span id={`${titleId}-left`} className="sr-only">{left} letters left</span>
 
         {problem || error ? <p role="alert" className="mt-3 text-center text-[14px] text-[#ffd9cf]">{problem ?? error}</p> : null}
-        <div className="mt-auto pt-6">
+        <div className={`mt-auto pt-6 ${styles.use}`}>
           <button type="button" disabled={!photo || making || busy} onClick={() => void use()} data-testid="photoCardUse"
             className="flex h-12 w-full items-center justify-center gap-2 rounded-xl text-[16px] font-semibold text-[#fff7ed] transition hover:brightness-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d8b76f] disabled:opacity-50"
             style={{ backgroundColor: WAX }}>
