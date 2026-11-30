@@ -149,12 +149,14 @@ struct ReinventedPulseView: View {
             await model.refresh()
             await strip.read()
         })
+        // + asks "Moment or Post?" first; what was picked opens once the sheet has gone.
+        .modifier(ReinventedCreateChoiceSheet())
         .modifier(MomentRetakeListSheet())
         .modifier(MomentConvergenceListSheet())
         .modifier(MomentPinboardListSheet())
     }
 
-    /// One camera (PHASE-1 §2.11): + opens the Studio. Its "+ Ask / Kind" comes with that piece.
+    /// + asks "Moment or Post?" (`ReinventedCreateChooser`), then opens the Studio or the Pulse composer.
     private var addButton: some View {
         addButton(small: false)
     }

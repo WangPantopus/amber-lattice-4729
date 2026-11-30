@@ -35,6 +35,7 @@ import ExploreView from './ExploreView';
 import AtlasView, { AtlasItem, dropFromAtlas } from './AtlasView';
 import AliveStrip from './AliveStrip';
 import KeptCard from './KeptCard';
+import CreateChooser, { type CreateKind } from './CreateChooser';
 import PostWindow from './PostWindow';
 import PostPane from './PostPane';
 import MomentColumn from './MomentColumn';
@@ -209,12 +210,16 @@ export default function ReinventedPulse() {
   const [miles, setMiles] = useState(typeof back?.miles === 'number' ? back.miles : 25);
   const [toast, setToast] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  // "+" makes a Moment (it fades in 24 h: the Studio) or a Post (it stays: the Pulse composer, up to 9 photos and
-  // videos). A phone-width window opens the Studio at once; from 700 px the composer opens (no camera is asked for),
-  // and each shows one switch to the other. `studioStart`: what the composer held when the person chose Moment.
+  // "+" makes a Moment (it disappears in 24 h: the Studio) or a Post (it stays: the Pulse composer, up to 9 photos and
+  // videos). It asks first (CreateChooser), on every window width, and each then shows one switch to the other.
+  // `studioStart`: what the composer held when the person chose Moment.
   const [studioStart, setStudioStart] = useState<FeedComposerDraft | null>(null);
-  const create = useCallback(() => {
-    if (window.matchMedia('(min-width: 700px)').matches) openFeedComposer({ momentSwitch: true });
+  const [choosing, setChoosing] = useState(false);
+  const create = useCallback(() => setChoosing(true), []);
+  const closeChooser = useCallback(() => setChoosing(false), []);
+  const chooseCreate = useCallback((kind: CreateKind) => {
+    setChoosing(false);
+    if (kind === 'post') openFeedComposer({ momentSwitch: true });
     else setCreating(true);
   }, []);
   useEffect(() => {
@@ -1661,7 +1666,7 @@ export default function ReinventedPulse() {
         }
         create={
           !creating && (
-            <button type="button" className="rp-create" aria-label="Create" title="Create" onClick={create}>
+            <button type="button" className="rp-create" aria-label="Create" aria-haspopup="dialog" title="Create" onClick={create}>
               <Plus size={22} strokeWidth={2.6} aria-hidden />
             </button>
           )
@@ -1918,7 +1923,7 @@ export default function ReinventedPulse() {
       </PulseSheet>
 
       {wide && !creating && (
-        <button type="button" className="rp-create" aria-label="Create" title="Create" onClick={create}>
+        <button type="button" className="rp-create" aria-label="Create" aria-haspopup="dialog" title="Create" onClick={create}>
           <Plus size={22} strokeWidth={2.6} aria-hidden />
         </button>
       )}
@@ -2033,6 +2038,7 @@ export default function ReinventedPulse() {
           floating={floating}
         />
       )}
+      <CreateChooser open={choosing} onClose={closeChooser} onChoose={chooseCreate} />
       {creating && account && (
         <Composer
           account={account}
