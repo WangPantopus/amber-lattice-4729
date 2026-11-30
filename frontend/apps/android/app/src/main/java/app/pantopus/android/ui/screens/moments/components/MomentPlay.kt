@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -91,7 +93,8 @@ fun Modifier.centredBetween(
     scale: Float,
 ): Modifier =
     layout { measurable, constraints ->
-        val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+        val availableHeight = ((bottom - top) / scale).roundToInt().coerceIn(1, constraints.maxHeight.coerceAtLeast(1))
+        val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0, maxHeight = availableHeight))
         layout(constraints.maxWidth, constraints.maxHeight) {
             val half = placeable.height * scale / 2f
             val centre = y.coerceIn(top + half, (bottom - half).coerceAtLeast(top + half))
@@ -187,8 +190,9 @@ fun MomentPlayLayer(
         val unit = minOf(frame.width, box) / density / BASE_WIDTH_DP
         val edge = 60 * density
         // Cards stay between the viewer's name row and chips (over the top of every Moment) and the picture's foot.
-        val top = HEADER_DP * density
-        val bottom = constraints.maxHeight - FOOT_DP * density
+        val letterbox = LocalMomentLetterboxPx.current
+        val top = (HEADER_DP * density - letterbox).coerceAtLeast(0f)
+        val bottom = constraints.maxHeight - (FOOT_DP * density - letterbox).coerceAtLeast(0f)
         items.forEach { item ->
             val size = (item.scale.toFloat() * unit).coerceIn(0.4f, 2.5f)
             val x = (frame.left + item.x.toFloat() * frame.width).coerceIn(edge, (box - edge).coerceAtLeast(edge))
@@ -227,7 +231,7 @@ fun MomentPlayLayer(
                                 awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                                 front = item.id
                             }
-                        },
+                        }.verticalScroll(rememberScrollState()),
             )
         }
     }

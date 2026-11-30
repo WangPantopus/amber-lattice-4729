@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -32,6 +34,9 @@ import kotlin.math.min
 
 /** A whole Moment's backdrop is read from a copy this small when its author's colours didn't come with it. */
 private const val BACKDROP_READ_PX = 96
+
+/** Distance in pixels from the viewer edge to a vertically centred whole picture, above and below. */
+internal val LocalMomentLetterboxPx = staticCompositionLocalOf { 0f }
 
 /**
  * "Pulse, reinvented" (PHASE-5 A, CONTRACT 10c), for a reader whose switch is [on]: a whole Moment (a photo, or a video
@@ -79,7 +84,9 @@ fun MomentWholeFrame(
                         .size(with(density) { frame.width.toDp() }, with(density) { frame.height.toDp() }),
             ) {
                 // Only what is drawn inside the frame moves; the frame's box and the backdrop stay put (STUDIO-AND-20).
-                MomentDepthWindow(moment, on, clip = true) { content() }
+                CompositionLocalProvider(LocalMomentLetterboxPx provides frame.top) {
+                    MomentDepthWindow(moment, on, clip = true) { content() }
+                }
             }
         }
     }
