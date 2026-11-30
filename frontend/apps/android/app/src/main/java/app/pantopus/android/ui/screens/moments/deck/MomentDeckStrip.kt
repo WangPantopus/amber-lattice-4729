@@ -19,6 +19,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -314,17 +315,21 @@ private fun StepBars(
     plays: (String) -> Boolean,
     onOpen: (String) -> Unit,
 ) {
+    // Changing steps during a drag must keep the finger that started it.
+    val scrubTo by rememberUpdatedState<(String) -> Unit> { id ->
+        if (id != showing && plays(id)) onOpen(id)
+    }
     Row(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier =
             Modifier
                 .fillMaxWidth()
                 .height(28.dp)
-                .pointerInput(steps, showing) {
+                .pointerInput(steps) {
                     detectHorizontalDragGestures { change, _ ->
                         val share = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, LAST_SHARE)
                         val id = steps[(share * steps.size).toInt()]
-                        if (id != showing && plays(id)) onOpen(id)
+                        scrubTo(id)
                     }
                 },
     ) {
