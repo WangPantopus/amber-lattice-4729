@@ -142,6 +142,8 @@ struct CardTableScreen: View {
             model.setShowing(true)
         }
         .onDisappear { model.setShowing(false) }
+        // An iPhone may turn sideways while a card lies here (option B, round on); sealing stays upright.
+        .cardTableTurns(HolidayCardDoors.shared.improved && model.sending == nil)
         .onChange(of: reduceMotion) { _, new in
             model.reduceMotion = new
             model.refreshRunning()
