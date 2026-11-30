@@ -405,3 +405,30 @@ extension ReinventedPulseModel {
             : "Posted for people near you. It's here in Around me."
     }
 }
+
+/// A post made in the composer (`PulsePostsRefresh.notifyPostCreated`): the new Pulse opens the list it is in (Close
+/// circle or Around me, `ReinventedPulseModel.showPosted`) and, when that moved the list, says where it went until the
+/// line fades.
+struct ReinventedPostedNote: ViewModifier {
+    let pulse: ReinventedPulseModel
+    let map: ReinventedMapModel
+    @State private var note: String?
+
+    func body(content: Content) -> some View {
+        content
+            .onReceive(NotificationCenter.default.publisher(for: .pulsePostsDidChange)) { change in
+                guard let created = change.userInfo?[PulsePostsRefresh.createdKey] as? PulsePostCreated else { return }
+                map.reread()
+                Task { note = await pulse.showPosted(created) }
+            }
+            .overlay(alignment: .bottom) {
+                if let note {
+                    ToastView(message: ToastMessage(text: note, kind: .success))
+                        .padding(.bottom, Spacing.s10)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .dismissToast(after: note, minimum: 4) { self.note = nil }
+                        .accessibilityIdentifier("reinventedPulse.postedNote")
+                }
+            }
+    }
+}

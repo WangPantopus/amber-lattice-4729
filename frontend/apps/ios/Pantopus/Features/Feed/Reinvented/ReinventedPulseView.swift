@@ -50,8 +50,6 @@ struct ReinventedPulseView: View {
     @State var wide = false
     /// The wider first look (2026-11-29): an empty opening view looks for the nearest things, once a visit.
     @State private var firstLook = ReinventedFirstLook()
-    /// Where a post just made went, when that moved the list (`ReinventedPulseModel.showPosted`), until it fades.
-    @State private var postedNote: String?
 
     var body: some View {
         // Read in layout, so the first pass already picks over the map or beside it.
@@ -114,20 +112,7 @@ struct ReinventedPulseView: View {
         }
         .task { await strip.read() }
         // A post made in the composer: the list it is in opens (Close circle or Around me) and says where it went.
-        .onReceive(NotificationCenter.default.publisher(for: .pulsePostsDidChange)) { note in
-            guard let created = note.userInfo?[PulsePostsRefresh.createdKey] as? PulsePostCreated else { return }
-            map.reread()
-            Task { postedNote = await model.showPosted(created) }
-        }
-        .overlay(alignment: .bottom) {
-            if let note = postedNote {
-                ToastView(message: ToastMessage(text: note, kind: .success))
-                    .padding(.bottom, Spacing.s10)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .dismissToast(after: note, minimum: 4) { postedNote = nil }
-                    .accessibilityIdentifier("reinventedPulse.postedNote")
-            }
-        }
+        .modifier(ReinventedPostedNote(pulse: model, map: map))
         .onChange(of: filterStore.filters) { _, _ in applyFilters() }
         .onChange(of: map.time) { _, _ in applyFilters() }
         // On a phone (or a narrow window) Filters is a sheet; side by side, a card at the right (`filtersCard`).
