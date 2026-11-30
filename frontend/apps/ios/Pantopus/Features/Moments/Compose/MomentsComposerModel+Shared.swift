@@ -39,6 +39,7 @@ extension MomentsComposerModel {
             let tagged = await MediaLocationExtractor.imageLocation(from: data)
             // The draft and its export first (they start from no place), then where and when the file says.
             use(photo: image)
+            placeWholeByDefault(image)
             takenAt = tagged?.capturedAt
             capture = tagged.map {
                 MediaCaptureLocation(latitude: $0.latitude, longitude: $0.longitude, capturedAt: $0.capturedAt ?? Date())

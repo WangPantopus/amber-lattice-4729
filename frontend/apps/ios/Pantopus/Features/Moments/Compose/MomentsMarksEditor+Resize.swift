@@ -57,14 +57,14 @@ private struct MomentsResizeFooter: View {
     }
 }
 
-/// Reset, off while the picture is as taken.
+/// Reset, off while the picture is where Reset puts it (as taken, or whole when it started so).
 private struct MomentsResizeReset: View {
     let marking: MomentsMarking
     /// Reset's icon grows with its word.
     @ScaledMetric(relativeTo: .subheadline) private var iconSize: CGFloat = 16
 
     var body: some View {
-        let asTaken = marking.editingPlacement == nil
+        let asTaken = marking.atResetPlacement
         Button { marking.resetPlacement() } label: {
             HStack(spacing: 6) {
                 Icon(.rotateCcw, size: iconSize, strokeWidth: 2.4, color: .white)

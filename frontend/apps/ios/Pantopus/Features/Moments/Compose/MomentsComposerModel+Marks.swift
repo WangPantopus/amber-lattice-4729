@@ -30,6 +30,11 @@ final class MomentsMarking {
     private(set) var marks = MomentMarks()
     /// Where Done left the picture on the canvas (Resize, `+Resize`); nil: as taken.
     private(set) var placement: MomentPlacement?
+    /// The picture started whole on the canvas (`placeWholeByDefault`): Reset puts it back whole, not as taken.
+    var resetsToWhole = false
+    /// A photo from the album or another app starts whole on the canvas: set by today's composer and "Your day", never
+    /// by the Studio, whose first screen shows every photo whole already. Kept when the marks are cleared.
+    @ObservationIgnored var wholeByDefault = false
     /// While the editor is open: where the picture is being moved to, nil while it's at cover. Resize changes it through
     /// `place(_:)`, which moves the marks when the picture changes state.
     var editingPlacement: MomentPlacement?
@@ -109,7 +114,7 @@ final class MomentsMarking {
         marks = MomentMarks()
         editing = MomentMarks()
         (placement, editingPlacement, backdrop, gesture) = (nil, nil, nil, nil)
-        (resizeTouched, resizeMoving) = (false, false)
+        (resizeTouched, resizeMoving, resetsToWhole) = (false, false, false)
         isOpen = false
         asksCancel = false
         asksRetake = false

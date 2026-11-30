@@ -141,7 +141,7 @@ extension MomentsMarking {
     /// Reset: back to cover, which is as taken.
     func resetPlacement() {
         gesture = nil
-        place(.cover(aspect: pictureAspect))
+        place(resetTarget)
     }
 }
 

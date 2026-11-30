@@ -271,6 +271,8 @@ final class YourDayModel {
     private static func post(_ photo: YourDayPhoto, audience: MomentAudience, date: String, id: String) async -> String? {
         let model = MomentsComposerModel()
         model.restoreChoices()
+        // Posted whole, as the person saw it on the card: never cut to fill the Moment's tall frame.
+        model.wholeByDefault = true
         await model.use(shared: photo.file, isVideo: false)
         guard model.draft != nil else { return model.error ?? "Couldn't open that photo." }
         // Taken at home, or not known (the composer's own preview failed, or the card's had not said away): shown as its

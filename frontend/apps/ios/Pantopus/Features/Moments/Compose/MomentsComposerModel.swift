@@ -300,7 +300,7 @@ final class MomentsComposerModel {
             }
             capture = point
             draft = .photo(image)
-            prepare([{ folder in try MomentsMediaExport.photo(image, into: folder) }])
+            prepareLibraryPhoto(image)
         }
         if let point { await preview(latitude: point.latitude, longitude: point.longitude) }
     }
@@ -433,6 +433,13 @@ final class MomentsComposerModel {
 // MARK: - Text, Draw and Resize's Done
 
 extension MomentsComposerModel {
+    /// A photo from the album made the draft: exported as taken, then placed whole when its shape asks for it
+    /// (`placeWholeByDefault`).
+    func prepareLibraryPhoto(_ image: UIImage) {
+        prepare([{ folder in try MomentsMediaExport.photo(image, into: folder) }])
+        placeWholeByDefault(image)
+    }
+
     /// The marks editor's Done (`+Marks`): the photo, at most 2048 px, carries `marks`, and goes up as the 9:16 canvas
     /// when it's placed (Resize). The draft and its export change in one step, and the export draws them in off the
     /// main thread, so a Post tapped next waits for them.
