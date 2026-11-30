@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.moments.MomentAuthorDto
 import app.pantopus.android.data.api.models.moments.MomentDto
+import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.compose.placepicker.distanceLabel
@@ -156,6 +157,22 @@ internal fun MomentAuthorDto.authorLink(): PulseAuthorLink? =
         kind == "pantopus" || madeUpName || id.isBlank() -> null
         kind == "business" -> PulseAuthorLink.Business(id)
         else -> PulseAuthorLink.Person(id)
+    }
+
+/**
+ * A name shown outside the list (the sky's group view, the scene from every phone): the profile through the app's own
+ * link, which opens it on the stack. None for the Pantopus account or a made-up name.
+ */
+internal fun MomentAuthorDto.profileByLink(): (() -> Unit)? =
+    authorLink()?.let { link ->
+        {
+            DeepLinkRouter.handle(
+                when (link) {
+                    is PulseAuthorLink.Person -> "/u/${link.userId}"
+                    is PulseAuthorLink.Business -> "/business/${link.businessId}"
+                },
+            )
+        }
     }
 
 /**

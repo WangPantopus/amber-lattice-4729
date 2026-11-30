@@ -12,6 +12,7 @@ import { get } from '@pantopus/api/client';
 import type { Moment } from '@pantopus/api/endpoints/moments';
 import { isSwitchedOff, useRereadSwitch } from '../switchOff';
 import CrowdView from '../crowd/Crowd';
+import AuthorName from '@/components/moments/AuthorName';
 import './sky.css';
 
 export interface ConvergenceInfo {
@@ -104,10 +105,15 @@ export default function ConvergenceView({ id, onClose }: { id: string; onClose()
               {c.moments.map((m) => {
                 const src = m.kind === 'video' ? m.poster_url : m.media_url;
                 return (
-                  <figure key={m.id} role="button" tabIndex={0} aria-label={`See the scene from every phone, from ${m.author?.name || 'this'} view`} onClick={() => setScene(m.id)} onKeyDown={(e) => e.key === 'Enter' && setScene(m.id)}>
-                    {/* eslint-disable-next-line @next/next/no-img-element -- a signed picture of the Moment */}
-                    {src ? <img src={src} alt={m.caption || `${m.author?.name || 'Someone'}’s photo`} loading="lazy" /> : <span className="sk-empty" />}
-                    <figcaption>{m.author?.name}</figcaption>
+                  <figure key={m.id}>
+                    {/* The picture opens the scene from every phone; the name under it opens its author's profile. */}
+                    <button type="button" className="sk-shot" aria-label={`See the scene from every phone, from ${m.author?.name || 'this'} view`} onClick={() => setScene(m.id)}>
+                      {/* eslint-disable-next-line @next/next/no-img-element -- a signed picture of the Moment */}
+                      {src ? <img src={src} alt={m.caption || `${m.author?.name || 'Someone'}’s photo`} loading="lazy" /> : <span className="sk-empty" />}
+                    </button>
+                    <figcaption>
+                      <AuthorName author={m.author} className="sk-author" />
+                    </figcaption>
                   </figure>
                 );
               })}

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -55,6 +56,7 @@ import app.pantopus.android.data.api.models.reinvented.shownConvergence
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.pulse.TogetherRepository
 import app.pantopus.android.ui.screens.feed.reinvented.MomentPicture
+import app.pantopus.android.ui.screens.feed.reinvented.profileByLink
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -262,30 +264,51 @@ private fun Photos(
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), modifier = Modifier.fillMaxWidth()) {
                 pair.forEach { moment ->
                     val whose = moment.author.firstName ?: moment.author.name ?: "Someone"
-                    Column(
-                        modifier =
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        // The picture opens the scene from every phone; the name under it opens its author's profile.
+                        Box(
                             Modifier
-                                .weight(1f)
+                                .fillMaxWidth()
+                                .aspectRatio(PHOTO_RATIO)
+                                .clip(RoundedCornerShape(Radii.md))
                                 .clickable(role = Role.Button) { onOpen(moment) }
                                 .semantics(mergeDescendants = true) {
                                     contentDescription = "${moment.caption ?: "$whose’s photo"}. See the scene from every phone"
                                 },
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(PHOTO_RATIO).clip(RoundedCornerShape(Radii.md))) {
+                        ) {
                             MomentPicture(moment, Modifier.fillMaxSize())
                         }
-                        Text(
-                            whose,
-                            fontSize = 12.5.sp,
-                            color = PantopusColors.appTextSecondary,
-                        )
+                        PhotoAuthor(moment, whose)
                     }
                 }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
+}
+
+/** Whose photo it is: their profile, unless it is the Pantopus account's or a made-up name's (then plain words). */
+@Composable
+private fun PhotoAuthor(
+    moment: MomentDto,
+    whose: String,
+) {
+    val open = moment.author.profileByLink()
+    Text(
+        whose,
+        fontSize = 12.5.sp,
+        color = PantopusColors.appTextSecondary,
+        modifier =
+            if (open == null) {
+                Modifier
+            } else {
+                Modifier
+                    .heightIn(min = 28.dp)
+                    .clickable(role = Role.Button, onClickLabel = "Open their profile") { open() }
+                    .semantics { contentDescription = "${moment.author.name ?: whose}'s profile" }
+                    .testTag("together.sky.author.${moment.id}")
+            },
+    )
 }
 
 /** "This place's sunsets": one line of bands a day, for 30 days. */

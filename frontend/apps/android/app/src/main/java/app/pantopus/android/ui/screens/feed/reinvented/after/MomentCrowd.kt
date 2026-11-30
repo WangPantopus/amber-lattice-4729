@@ -49,6 +49,7 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.moments.MomentDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.pulse.TogetherRepository
+import app.pantopus.android.ui.screens.feed.reinvented.profileByLink
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -259,7 +260,14 @@ private fun SceneFrame(scene: MomentCrowdState.Scene) {
                 Modifier
                     .padding(Spacing.s2)
                     .clip(RoundedCornerShape(percent = 50))
-                    .background(Color.Black.copy(alpha = 0.5f))
+                    // The tag opens its author's profile (not the Pantopus account's or a made-up name's).
+                    .then(
+                        moment.author.profileByLink()?.let { open ->
+                            Modifier
+                                .clickable(role = Role.Button, onClickLabel = "Open their profile") { open() }
+                                .semantics { contentDescription = "$whose's profile" }
+                        } ?: Modifier,
+                    ).background(Color.Black.copy(alpha = 0.5f))
                     .padding(horizontal = 10.dp, vertical = 5.dp)
                     .testTag("together.crowd.whose"),
         )

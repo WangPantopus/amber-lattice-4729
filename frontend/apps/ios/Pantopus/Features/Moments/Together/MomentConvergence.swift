@@ -175,6 +175,9 @@ struct MomentConvergenceView: View {
     @State private var failed = false
     /// A photo tapped: the scene from every phone that caught it (the crowd freeze, 8i).
     @State private var scene: CrowdOpen?
+    /// A name tapped: that person's profile, in a sheet over the piece.
+    @State private var profile: MomentsViewerProfile?
+    @Environment(\.colorScheme) private var colorScheme
 
     private var sunset: Bool {
         id.hasPrefix("sunset:")
@@ -187,6 +190,7 @@ struct MomentConvergenceView: View {
                 if let piece {
                     if !piece.bands.isEmpty { bands(piece.bands, height: 28) }
                     photos(piece.moments)
+                        .momentsProfileSheet($profile, systemScheme: colorScheme)
                     note("Never made up: it opens only when several people take Live photos of the real sky here.")
                     if sunset, !strip.isEmpty { skyStrip }
                 } else {
@@ -255,18 +259,35 @@ struct MomentConvergenceView: View {
                             }
                         }
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md))
-                    Text(moment.author.name)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(1)
+                        .contentShape(Rectangle())
+                        .onTapGesture { scene = CrowdOpen(id: moment.id) }
+                        .accessibilityElement()
+                        .accessibilityLabel(moment.caption ?? "\(moment.author.name)’s photo")
+                        .accessibilityHint("See the scene from every phone")
+                        .accessibilityAddTraits(.isButton)
+                    authorName(moment)
                 }
-                .contentShape(Rectangle())
-                .onTapGesture { scene = CrowdOpen(id: moment.id) }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(moment.caption ?? "\(moment.author.name)’s photo")
-                .accessibilityHint("See the scene from every phone")
-                .accessibilityAddTraits(.isButton)
             }
+        }
+    }
+
+    /// Whose photo it is: their profile, unless it is the Pantopus account's or a made-up name's (then plain words).
+    @ViewBuilder
+    private func authorName(_ moment: MomentDTO) -> some View {
+        let name = Text(moment.author.name)
+            .font(.system(size: 12.5, weight: .semibold))
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .lineLimit(1)
+        if let open = MomentsViewerProfile(moment.author) {
+            Button { profile = open } label: {
+                name.frame(minHeight: 28, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(moment.author.name)'s profile")
+            .accessibilityHint("Opens their profile")
+            .accessibilityIdentifier("together.convergence.author.\(moment.id)")
+        } else {
+            name.accessibilityHidden(true)
         }
     }
 

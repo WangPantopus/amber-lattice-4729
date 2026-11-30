@@ -156,6 +156,9 @@ struct MomentCrowdView: View {
     @State private var scene: MomentCrowdStore.Scene?
     @State private var loaded = false
     @State private var at: Double?
+    /// The name tapped: that person's profile, in a sheet over the scene.
+    @State private var profile: MomentsViewerProfile?
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         ScrollView {
@@ -186,6 +189,7 @@ struct MomentCrowdView: View {
             scene = MomentCrowdStore.shared.scenes[id]
             loaded = true
         }
+        .momentsProfileSheet($profile, systemScheme: colorScheme)
         .accessibilityIdentifier("together.crowd")
     }
 
@@ -205,17 +209,8 @@ struct MomentCrowdView: View {
         .frame(height: Self.pictureHeight)
         .background(Color.black)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
-        .overlay(alignment: .topLeading) {
-            Text([moment.author.name, moment.createdAtDate?.formatted(date: .omitted, time: .standard)].compactMap { $0 }
-                .joined(separator: " · "))
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(Color.black.opacity(0.5)))
-                .padding(Spacing.s2)
-        }
         .accessibilityLabel(moment.caption ?? "\(moment.author.name)’s view")
+        .overlay(alignment: .topLeading) { tag(moment) }
         if last > 0 {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Walk around it")
@@ -230,6 +225,30 @@ struct MomentCrowdView: View {
                 .accessibilityValue("\(moment.author.name)’s view")
                 .accessibilityIdentifier("together.crowd.scrub")
             }
+        }
+    }
+}
+
+extension MomentCrowdView {
+    /// Whose view and when; the tag opens their profile, unless it is the Pantopus account's or a made-up name's.
+    @ViewBuilder
+    func tag(_ moment: MomentDTO) -> some View {
+        let words = Text([moment.author.name, moment.createdAtDate?.formatted(date: .omitted, time: .standard)].compactMap { $0 }
+            .joined(separator: " · "))
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(Color.black.opacity(0.5)))
+        if let open = MomentsViewerProfile(moment.author) {
+            Button { profile = open } label: { words }
+                .buttonStyle(.plain)
+                .padding(Spacing.s2)
+                .accessibilityLabel("\(moment.author.name)'s profile")
+                .accessibilityHint("Opens their profile")
+                .accessibilityIdentifier("together.crowd.author")
+        } else {
+            words.padding(Spacing.s2).accessibilityHidden(true)
         }
     }
 }

@@ -13,8 +13,11 @@ import SwiftUI
 struct ReinventedKeptItem: View {
     let moment: MomentDTO
     let onClose: () -> Void
-    /// Who posted it opens their profile; nil leaves it plain.
+    /// Who posted it opens their profile on the host's stack; without one (the iPad's floating post window) the profile
+    /// opens in a sheet over this, as from a Moment's viewer.
     var onAuthor: (() -> Void)?
+    @State private var profile: MomentsViewerProfile?
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         ScrollView {
@@ -27,7 +30,7 @@ struct ReinventedKeptItem: View {
                     .frame(height: 420)
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .accessibilityHidden(true)
-                ReinventedMomentAuthor(moment: moment, onAuthor: onAuthor) {
+                ReinventedMomentAuthor(moment: moment, onAuthor: authorTap) {
                     HStack(spacing: Spacing.s2) {
                         MomentAvatar(author: moment.author, size: 28)
                         VStack(alignment: .leading, spacing: 1) {
@@ -56,7 +59,13 @@ struct ReinventedKeptItem: View {
             .padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)
+        .momentsProfileSheet($profile, systemScheme: colorScheme)
         .accessibilityIdentifier("reinventedPulse.keptItem")
+    }
+
+    /// The host's way to the profile, else this sheet's own; none for the Pantopus account or a made-up name.
+    private var authorTap: (() -> Void)? {
+        onAuthor ?? MomentsViewerProfile(moment.author).map { open in { profile = open } }
     }
 
     /// "Thursday · 3:10 PM · Camas": the day and time it was posted, and where.
