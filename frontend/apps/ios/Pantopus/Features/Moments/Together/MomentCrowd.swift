@@ -156,11 +156,19 @@ struct MomentCrowdView: View {
     @State private var scene: MomentCrowdStore.Scene?
     @State private var loaded = false
     @State private var at: Double?
-    /// The name tapped: that person's profile, in a sheet over the scene.
+    /// The name tapped: that person's profile, shown in the scene's place; its back returns to the scene. (A sheet over
+    /// this one closed the scene on the simulator.)
     @State private var profile: MomentsViewerProfile?
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
+        if let profile {
+            MomentsProfilePage(profile: profile) { self.profile = nil }
+        } else {
+            scenePage
+        }
+    }
+
+    private var scenePage: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -189,7 +197,6 @@ struct MomentCrowdView: View {
             scene = MomentCrowdStore.shared.scenes[id]
             loaded = true
         }
-        .momentsProfileSheet($profile, systemScheme: colorScheme)
         .accessibilityIdentifier("together.crowd")
     }
 
