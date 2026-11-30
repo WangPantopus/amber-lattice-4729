@@ -9,6 +9,8 @@
 //  - Winter Arch: an alabaster mat, the photo under a gently rounded top arch, a quiet serif caption below.
 // The face keeps the paper front's size (5:6, 1cqw = 1% of its width), so every table, preview and print lays it out
 // as any card. PaperFront draws it in place of the stock picture where a PhotoFrontContext names its design.
+// A decorated style (photo-styles contract) is drawn by the styles' lazy chunk (photoStyles/) around the same photo
+// box; a style this build doesn't know, or one whose chunk couldn't load, draws its fallback frame.
 // ============================================================
 
 import { createContext, type CSSProperties, type ReactNode } from 'react';
@@ -16,6 +18,7 @@ import type { CardFrame } from '@pantopus/api';
 import { PAPER_SERIF, postmarkDay } from './cardArt';
 import { cardHand } from './cardFont';
 import paper from './CardPaper.module.css';
+import { usePhotoStyles } from './photoStyles';
 import styles from './PhotoCardFront.module.css';
 
 /** What a PaperFront of the photo card's design draws instead of its stock picture. */
@@ -23,6 +26,8 @@ export type PhotoFront = {
   /** The photo card's design id (`photo_card.design`, christmas-2026-photo). */
   design: string;
   frame: CardFrame;
+  /** A decorated style (photo-styles contract); `frame` is its fallback. */
+  style?: string | null;
   caption: string | null;
   /** The photo's width / height (its crop's shape); null until it is known. */
   aspect: number | null;
@@ -33,6 +38,8 @@ export type PhotoFront = {
   /** The studio's crop in place of the photo: it fills the photo's box. */
   crop?: ReactNode;
   alt?: string | null;
+  /** Small, in a list (a row, the mantel, Sent, the studio's row): the small style files, and nothing said of its own. */
+  small?: boolean;
 };
 
 export const PhotoFrontContext = createContext<PhotoFront | null>(null);
@@ -61,7 +68,8 @@ const AREA: Record<CardFrame, { left: number; top: number; width: number; height
 
 /** The photo's box inside its frame's area: as large as fits, centred, at the photo's own shape. */
 export function photoBox(frame: CardFrame, aspect: number | null) {
-  const area = AREA[frame];
+  // A frame this build doesn't know is drawn as Heirloom Cream, never an error.
+  const area = AREA[frame] ?? AREA.heirloom;
   const ratio = aspect && aspect > 0 ? aspect : 4 / 5;
   if (ratio >= area.width / area.height) {
     const height = area.width / ratio;
@@ -87,13 +95,56 @@ export default function PhotoCardFront({
   /** What moves over the face on the table (sheen, shade). */
   children?: ReactNode;
 }) {
-  const { frame, caption } = front;
+  const { kit, failed } = usePhotoStyles(Boolean(front.style));
+  const decorated = front.style && kit ? kit.styleOf(front.style) : null;
+  const frame: CardFrame = AREA[front.frame] ? front.frame : 'heirloom';
+  const { caption } = front;
   const box = photoBox(frame, front.aspect);
   const text = (caption || '').trim();
   const hand = frame === 'heirloom';
   const captionSize = hand ? Math.min(4.8, 70 / Math.max(1, text.length * 0.53)) : Math.min(4.2, 82 / Math.max(1, text.length * 0.55));
   const day = postmarkDay(mailedOn || new Date().toISOString());
   const boxStyle: CSSProperties = { left: `${box.left}cqw`, top: `${box.top}cqw`, width: `${box.width}cqw`, height: `${box.height}cqw` };
+  const inBox = front.crop ?? (front.covered ? (
+    <button type="button" className={styles.veil} data-ui onClick={front.covered.onUncover} data-testid="photoCardUncover">
+      <span>Tap to view {front.covered.name}’s photo</span>
+    </button>
+  ) : front.src ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={front.src} alt={front.alt || ''} className={styles.photo} draggable={false} />
+  ) : <div className={styles.waiting} aria-hidden="true" />);
+  if (decorated && kit) {
+    const shape = kit.shapeOf(decorated, front.aspect);
+    return (
+      <kit.StyleFace
+        style={decorated}
+        shape={shape}
+        caption={caption}
+        year={year}
+        photo={inBox}
+        windowClassName={styles.box}
+        small={front.small}
+        decorative={front.small}
+        spoken={kit.spokenFront(decorated, caption)}
+        className={className}
+        cssStyle={style}
+      >
+        {children}
+      </kit.StyleFace>
+    );
+  }
+  if (front.style && !kit && !failed) {
+    // The style's drawing is on its way (one small chunk): the paper, so nothing shifts, until it comes.
+    return (
+      <div className={`${paper.face} ${className}`} style={style} data-frame="loading">
+        <div className={paper.inner} style={{ backgroundColor: '#efe8da' }}>
+          <div className={`${paper.grain} ${paper.grainFront}`} />
+          <div className={paper.edges} />
+          {children}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className={`${paper.face} ${className}`} style={{ '--card-serif': PAPER_SERIF, ...style } as CSSProperties} data-frame={frame}>
       <div className={`${paper.inner} ${styles[frame]}`}>
@@ -101,14 +152,7 @@ export default function PhotoCardFront({
           <div className={styles.hairline} style={{ left: `${box.left - 1.6}cqw`, top: `${box.top - 1.6}cqw`, width: `${box.width + 3.2}cqw`, height: `${box.height + 3.2}cqw` }} />
         ) : null}
         <div className={`${styles.box} ${styles[`box_${frame}`]}`} style={boxStyle} data-testid="photoCardBox">
-          {front.crop ?? (front.covered ? (
-            <button type="button" className={styles.veil} data-ui onClick={front.covered.onUncover} data-testid="photoCardUncover">
-              <span>Tap to view {front.covered.name}’s photo</span>
-            </button>
-          ) : front.src ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={front.src} alt={front.alt || ''} className={styles.photo} draggable={false} />
-          ) : <div className={styles.waiting} aria-hidden="true" />)}
+          {inBox}
         </div>
         {text ? (
           <div className={`${styles.caption} ${styles[`caption_${frame}`]} ${hand ? cardHand.className : ''}`} style={{ fontSize: `${captionSize}cqw` }} data-testid="photoCardCaption">{text}</div>

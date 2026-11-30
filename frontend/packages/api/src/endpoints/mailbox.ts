@@ -822,6 +822,8 @@ export interface HolidayCards {
     default_frame: CardFrame;
     caption_limit: number;
     shapes: { id: CardShape; w: number; h: number }[];
+    /** The decorated styles (photo-styles contract), in the studio's order; absent: the frames only. */
+    styles?: string[];
   };
   /** Which of a card's own photo and voice can be added now (launch key holiday_card_memories), and their limits. */
   media?: {
@@ -973,8 +975,11 @@ export async function sendHolidayCard(data: {
    * characters; left out for none.
    */
   to: { user_id: string } | { email: string } | { link: true; name?: string };
-  /** A photo card (Wave 4.2, design `photo_card.design`): `photo` is its front, in this frame, with this caption. */
-  front?: { frame: CardFrame; caption?: string };
+  /**
+   * A photo card (Wave 4.2, design `photo_card.design`): `photo` is its front, in this frame, with this caption. With a
+   * decorated `style`, `frame` is the style's fallback (a server without styles makes the card in that frame).
+   */
+  front?: { frame: CardFrame; style?: string; caption?: string };
   /**
    * One per card draft, sent again with every look and retry of it: a repeat of a send answers with the card it
    * stored (200), CARD_TAKEN_BACK once that card was taken back, or CARD_REQUEST_SENT (with `card`) when the draft
@@ -1052,7 +1057,7 @@ export interface HolidayCardList {
   photo_live?: string;
   voice?: string;
   /** A photo card (Wave 4.2): as on one card. */
-  front?: { frame: CardFrame; caption?: string };
+  front?: { frame: CardFrame; style?: string; caption?: string };
   /** Each address keeps the list's choice (send it when the server offers `arrivals.email_all`). */
   emails_keep_arrival?: boolean;
   /** "Let it travel" (server key card_travel): each card starts a journey of its own. */
@@ -1149,8 +1154,8 @@ export interface SentPiece {
     name?: string;
     strip?: string;
     envelope?: 'cream';
-    /** A photo card's front (Wave 4.2; the detail read only): its `photo` in this frame. */
-    front?: { frame: CardFrame; caption: string | null } | null;
+    /** A photo card's front (Wave 4.2; the detail read only): its `photo` in this frame, or its decorated style. */
+    front?: { frame: CardFrame; style?: string; caption: string | null } | null;
     /** A photo card's own photo, small, for its Sent row (the round on): the sender's own, never covered. */
     front_thumb?: CardFrontThumb | null;
     /** The picture's height in px at 960 px wide. */

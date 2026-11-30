@@ -74,11 +74,13 @@ export function CardThumbFace({ design, year, thumb, mailedOn = null, className 
       front={{
         design,
         frame: thumb.frame,
+        style: thumb.style ?? null,
         caption: thumb.caption,
         aspect: thumb.width && thumb.height ? thumb.width / thumb.height : null,
         src,
         // Decorative here: the row, the mantel's button and Sent's link say what the card is.
         alt: null,
+        small: true,
       }}
       year={year ?? new Date().getFullYear()}
       mailedOn={mailedOn}

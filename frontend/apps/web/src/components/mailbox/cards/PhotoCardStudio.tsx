@@ -6,6 +6,9 @@
 // the chosen shape, the shape taken from the photo's orientation with a one-tap change; "Change photo"; STYLE with the
 // three frames; FRONT CAPTION (optional, to `caption_limit`); and "Use this photo card", which crops the photo here, on
 // the device, to that shape and hands it to the flow's own photo upload.
+// While the server offers decorated styles (`photo_card.styles`, photo-styles contract), STYLE is a row of still
+// previews that scrolls sideways (the styles' lazy chunk): Photo only's three frames, then the styles by family. A
+// style with a shape of its own re-fits the crop to it; the caption becomes the style's family line.
 // ============================================================
 
 import { useCallback, useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
@@ -14,11 +17,13 @@ import { ImagePlus, Loader2, X } from 'lucide-react';
 import type { CardFrame, CardShape, HolidayCards } from '@pantopus/api';
 import PhotoCardFront, { FRAME_NAMES, type PhotoFront } from './PhotoCardFront';
 import { TABLE_ART, WAX } from './cardArt';
+import { usePhotoStyles } from './photoStyles';
 import { useDarkPage } from './useDarkPage';
 import styles from './PhotoCardStudio.module.css';
 
 type PhotoCardConfig = NonNullable<HolidayCards['photo_card']>;
-export type PhotoCardMade = { file: File; frame: CardFrame; caption: string; shape: CardShape; aspect: number };
+/** `frame` is the style's fallback when a decorated `style` is chosen (sent with it, for a server without styles). */
+export type PhotoCardMade = { file: File; frame: CardFrame; style: string | null; caption: string; shape: CardShape; aspect: number };
 
 const SHAPE_NAMES: Record<CardShape, string> = { portrait: 'Portrait', square: 'Square', landscape: 'Landscape' };
 
@@ -164,6 +169,13 @@ export default function PhotoCardStudio({ config, year, busy = false, error = nu
   const [problem, setProblem] = useState<string | null>(null);
   const [shape, setShape] = useState<CardShape>(config.shapes[0]?.id ?? 'portrait');
   const [frame, setFrame] = useState<CardFrame>(config.default_frame);
+  const [styleId, setStyleId] = useState<string | null>(null);
+  const [gildedWord, setGildedWord] = useState('joy');
+  const offered = config.styles?.length ? config.styles : null;
+  // The styles' chunk; if it can't be loaded, the three frames as today.
+  const { kit, failed: stylesFailed } = usePhotoStyles(Boolean(offered));
+  const chosen = kit && styleId ? kit.styleOf(styleId) : null;
+  const gilded = kit && offered ? offered.map((id) => kit.styleOf(id)).filter((s) => s?.group === 'gilded') : [];
   const [caption, setCaption] = useState('');
   const [crop, setCrop] = useState<Crop>({ zoom: 1, x: 0, y: 0 });
   const [making, setMaking] = useState(false);
@@ -192,6 +204,16 @@ export default function PhotoCardStudio({ config, year, busy = false, error = nu
   };
   const onCrop = useCallback((next: Crop) => setCrop(next), []);
   const changeShape = (next: CardShape) => { setShape(next); setCrop({ zoom: 1, x: 0, y: 0 }); };
+  // A style with a shape of its own (a round wreath, an arch) re-fits the crop to it; the shapes it can't take go.
+  const fixedShape = chosen && chosen.shape !== 'any' && config.shapes.some((s) => s.id === chosen.shape) ? (chosen.shape as CardShape) : null;
+  const shapesShown = fixedShape ? config.shapes.filter((s) => s.id === fixedShape) : config.shapes;
+  const pickStyle = (next: { frame: CardFrame; style: string | null }) => {
+    setFrame(next.frame);
+    setStyleId(next.style);
+    const picked = kit && next.style ? kit.styleOf(next.style) : null;
+    if (picked?.group === 'gilded') setGildedWord(picked.id);
+    if (picked && picked.shape !== 'any' && picked.shape !== shape && config.shapes.some((s) => s.id === picked.shape)) changeShape(picked.shape as CardShape);
+  };
 
   const use = async () => {
     if (!photo || !image.current || making || busy) return;
@@ -200,7 +222,7 @@ export default function PhotoCardStudio({ config, year, busy = false, error = nu
     try {
       const blob = await cropToShape(image.current, clampCrop(crop, photo.ratio, boxRatio), shapeSpec, 2400);
       const file = new File([blob], 'photo-card.jpg', { type: 'image/jpeg' });
-      onUse({ file, frame, caption: caption.trim(), shape, aspect: boxRatio });
+      onUse({ file, frame: chosen ? chosen.fallback : frame, style: chosen ? chosen.id : null, caption: caption.trim(), shape, aspect: boxRatio });
     } catch {
       setProblem('Couldn’t make the photo card from this photo. Try another photo.');
     } finally {
@@ -211,6 +233,7 @@ export default function PhotoCardStudio({ config, year, busy = false, error = nu
   const front: PhotoFront = {
     design: 'studio',
     frame,
+    style: chosen ? chosen.id : null,
     caption: caption.trim() || null,
     aspect: boxRatio,
     src: null,
@@ -249,12 +272,22 @@ export default function PhotoCardStudio({ config, year, busy = false, error = nu
           <PhotoCardFront front={front} year={year} />
         </div>
         {photo ? <p className={`mt-3 text-center text-[13px] text-[#f6ecd9]/75 ${styles.hint}`}>Drag to move it. Pinch or scroll to zoom.</p> : null}
-        <span className="sr-only" aria-live="polite">{photo ? `${SHAPE_NAMES[shape]}, ${FRAME_NAMES[frame]}` : ''}</span>
+        <span className="sr-only" aria-live="polite">{photo ? `${SHAPE_NAMES[shape]}, ${chosen ? (chosen.groupName ? `${chosen.groupName}, ${chosen.word}` : chosen.name) : FRAME_NAMES[frame] ?? ''}` : ''}</span>
+        {chosen?.group === 'gilded' && gilded.length > 1 ? (
+          // Gilded Word's word: Joy, Noel or Peace, under the preview.
+          <div className={`mt-3 flex items-center justify-center gap-2 ${styles.shapes}`} role="radiogroup" aria-label="Word" data-testid="photoCardWords">
+            {gilded.map((g) => g && (
+              <button key={g.id} type="button" role="radio" aria-checked={chosen.id === g.id} onClick={() => pickStyle({ frame: g.fallback, style: g.id })} className={chip(chosen.id === g.id)} data-testid={`photoCardWord.${g.id}`}>
+                {g.word}
+              </button>
+            ))}
+          </div>
+        ) : null}
 
         <input ref={input} type="file" accept="image/*" className="hidden" data-testid="photoCardInput" onChange={(event) => { choose(event.target.files?.[0]); event.target.value = ''; }} />
         {photo ? (
           <div className={`mt-3 flex flex-wrap items-center justify-center gap-2 ${styles.shapes}`} role="group" aria-label="Shape">
-            {config.shapes.map((s) => (
+            {shapesShown.map((s) => (
               <button key={s.id} type="button" aria-pressed={shape === s.id} onClick={() => changeShape(s.id)} className={chip(shape === s.id)} data-testid={`photoCardShape.${s.id}`}>
                 {SHAPE_NAMES[s.id]}
               </button>
@@ -266,6 +299,21 @@ export default function PhotoCardStudio({ config, year, busy = false, error = nu
         ) : null}
 
         <p className="mt-5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#f6ecd9]/80">Style</p>
+        {offered && kit ? (
+          <kit.StyleRow
+            frames={config.frames}
+            styles={offered}
+            pick={{ frame, style: chosen ? chosen.id : null }}
+            gildedWord={gildedWord}
+            year={year}
+            photo={photo?.url ?? null}
+            aspect={boxRatio}
+            onPick={pickStyle}
+          />
+        ) : offered && !stylesFailed ? (
+          // The previews are on their way (one small chunk).
+          <div className="mt-2 h-[132px] rounded-xl bg-white/5" aria-hidden="true" />
+        ) : (
         <div className="mt-2 grid grid-cols-3 gap-2" role="radiogroup" aria-label="Style">
           {config.frames.map((f) => (
             <button key={f} type="button" role="radio" aria-checked={frame === f} onClick={() => setFrame(f)} data-testid={`photoCardFrame.${f}`}
@@ -274,9 +322,10 @@ export default function PhotoCardStudio({ config, year, busy = false, error = nu
             </button>
           ))}
         </div>
+        )}
 
         <label htmlFor={`${titleId}-caption`} className="mt-5 flex items-baseline justify-between text-[11px] font-semibold uppercase tracking-[0.08em] text-[#f6ecd9]/80">
-          <span>Front caption <span className="normal-case tracking-normal text-[#f6ecd9]/60">(optional)</span></span>
+          <span>{chosen ? 'Family line' : 'Front caption'} <span className="normal-case tracking-normal text-[#f6ecd9]/60">(optional)</span></span>
           <span className="tracking-normal" aria-hidden>{left}</span>
         </label>
         <input
@@ -284,7 +333,7 @@ export default function PhotoCardStudio({ config, year, busy = false, error = nu
           type="text"
           value={caption}
           onChange={(event) => setCaption(foldCaption(event.target.value, config.caption_limit))}
-          placeholder="Merry Christmas from the Riveras"
+          placeholder={chosen ? 'The Huber Family' : 'Merry Christmas from the Riveras'}
           autoComplete="off"
           data-testid="photoCardCaptionInput"
           aria-describedby={`${titleId}-left`}
