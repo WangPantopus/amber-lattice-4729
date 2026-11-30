@@ -1768,9 +1768,11 @@ router.get('/campaigns', verifyToken, async (req, res) => {
 
 const CARD_ARRIVALS = [...new Set([...holidayCards.PERSON_ARRIVALS, ...holidayCards.EMAIL_ARRIVALS])];
 const CARD_SIGNATURE_FIELD = Joi.object().unknown(true).allow(null);
-// A photo card's front (the card round, Wave 4): its frame and the sender's line under the photo. Only its shape is
-// checked here; checkCardSender checks the rest (holidayCards.cleanFront). Read only with the photo card's design.
-const CARD_FRONT_FIELD = Joi.object({ frame: Joi.string().max(40), caption: Joi.string().allow('', null).max(400) }).allow(null);
+// A photo card's front (the card round, Wave 4): its frame, its decorated style (photo styles; the frame is then the
+// server's own) and the sender's line under the photo. Only its shape is checked here; checkCardSender checks the rest
+// (holidayCards.cleanFront). Read only with the photo card's design.
+const CARD_FRONT_FIELD = Joi.object({ frame: Joi.string().max(40), style: Joi.string().allow('', null).max(40),
+  caption: Joi.string().allow('', null).max(400) }).allow(null);
 const CARD_MEDIA_FIELDS = {
   photo: Joi.string().uuid().allow(null),
   photo_alt: Joi.string().allow('', null).max(800),
@@ -2138,6 +2140,7 @@ async function checkCardSender(senderId, body, now, { listRowIds = null } = {}) 
     if (asked.refusal === 'CARD_FRONT_CAPTION_TOO_LONG') {
       return refuse(400, `Keep the line under your photo to ${holidayCards.photoCardControls().caption_limit} letters.`, asked.refusal);
     }
+    // An unknown frame or style (CARD_FRONT_FRAME_UNKNOWN, CARD_FRONT_STYLE_UNKNOWN).
     if (asked.refusal) return refuse(400, 'Choose a style for your photo card.', asked.refusal);
     front = asked.front;
   } else if (cardImprovementsOn() && body.front) {
@@ -2269,6 +2272,9 @@ async function checkCardRecipient(senderId, body, now, from, { earlierAddresses 
     // apps from before it read on every card.
     year: holidayCards.isThankYouDesign(design.id) ? Number(mailDelivery.localDate(now, senderZone).slice(0, 4)) : holidayCards.SEASON.year,
     arrival, sealed_until: null, take_back_until: null, to_name: null,
+    // A photo card in a style that opens on another table (a faith style's candlelit one): that table's name, never the
+    // style or the line, which stay in its private copy (holidayCards.photoCardMood, cardView).
+    ...(holidayCards.photoCardMood(from.front) ? { mood: holidayCards.photoCardMood(from.front) } : {}),
   };
   // A card that travels (card_travel): a journey of its own when it starts one, or the pass-on's place in its journey.
   if (travel) card.travel = travel;

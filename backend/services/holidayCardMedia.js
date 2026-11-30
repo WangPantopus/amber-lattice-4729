@@ -596,7 +596,8 @@ async function frontThumbs(rows, { readerId, own = false, now = new Date() }) {
       const media = blocked.has(mail.id) ? null : holidayCards.mediaOf(payloads.get(String(mail.object_id))?.payload);
       const photo = media?.photo?.file_id ? media.photo : null;
       if (!photo || !media.front) continue;
-      const front = { frame: media.front.frame, caption: media.front.caption || null };
+      const front = { frame: media.front.frame, ...(media.front.style ? { style: media.front.style } : {}),
+        caption: media.front.caption || null };
       const covered = !own && !photoUncovered(mail) && !open.has(String(mail.sender_user_id));
       thumbs.set(mail.id, covered ? { ...front, covered: true } : { ...front, covered: false, file_id: photo.file_id,
         width: photo.width ?? null, height: photo.height ?? null,
