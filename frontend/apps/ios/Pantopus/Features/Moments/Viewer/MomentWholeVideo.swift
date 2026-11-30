@@ -6,15 +6,18 @@
 //  a video its author marked `whole` and placed (`placement`) is shown as they approved it, never cut, on every screen
 //  shape: laid on its 9:16 canvas as placed (Resize's own `MomentPlacedCanvas`), the canvas fitted as large as it fits. Its backdrop is the Moment's two colours, or the poster's own top and
 //  bottom ones. Stamps, items and dots sit over the canvas for a placed video, over the video's own box otherwise
-//  (LEAD-6, 02:46). Only while the switch is on for the reader; any other video is today's, untouched: one line in
-//  today's viewer hands it to `MomentWholeVideoFrame`, which gives today's view back unchanged.
+//  (LEAD-6, 02:46). A placed one only while the switch is on for the reader. Since 2026-11-29 every other video whose
+//  size is known is shown whole too, fitted by its own size, whatever the switch (founder: never cut a picture to fill
+//  the screen; a video taken across lost most of itself). One line in today's viewer hands it to
+//  `MomentWholeVideoFrame`; a video whose size is not known is today's, untouched.
 //
 
 import AVFoundation
 import SwiftUI
 import UIKit
 
-/// Today's video view, or, for a reader whose switch is on and a Moment marked `whole`, the whole video.
+/// The whole video: placed on its canvas for a reader whose switch is on, else fitted by its own size; today's view only
+/// for a video whose size is not known.
 struct MomentWholeVideoFrame: ViewModifier {
     let moment: MomentDTO
     let player: AVPlayer
@@ -22,8 +25,9 @@ struct MomentWholeVideoFrame: ViewModifier {
     @State private var flags = PulseReinventedFlags.shared
 
     func body(content: Content) -> some View {
-        // Only a whole video with a place on its canvas that reads; anything else (none, or a malformed one) is today's.
-        if flags.isOn, moment.layers.whole, moment.layers.placement != nil, let size = moment.pictureSize {
+        // A placed video only for a reader whose switch is on; one with no place on a canvas, always (fitted whole).
+        let placedForReader = flags.isOn && moment.layers.whole && moment.layers.placement != nil
+        if let size = moment.pictureSize, placedForReader || moment.layers.placement == nil {
             MomentWholeVideo(moment: moment, player: player, poster: poster, size: size)
         } else {
             content
