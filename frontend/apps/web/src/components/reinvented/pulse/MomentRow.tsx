@@ -5,9 +5,11 @@
 // Moment inside its card). A picture with no border fades; a card with a border stays. The picture is cut around its
 // stamps, so the stamps its author placed stay on the part one sees.
 
-import type { KeyboardEvent } from 'react';
+import { useState, type KeyboardEvent } from 'react';
+import { useRouter } from 'next/navigation';
 import { MapPin, MessageCircle, Play } from 'lucide-react';
 import { MomentFace } from '@/components/moments/MomentFace';
+import { momentAuthorPath, opensProfile } from '@/components/moments/momentAuthor';
 import { colors } from '@/components/moments/momentState';
 import StampLayer from '../stamps/StampLayer';
 import BeforeAfter, { beforeAfterOf } from '../play/BeforeAfter';
@@ -87,6 +89,18 @@ export default function MomentRow({ moment: m, look, now, onOpen, onPlace, from 
   const replyCount = replies?.shown ? replies.count : 0;
   const counts = (m.signal_counts || []).filter((s) => isSignal(s.signal) && s.count > 0).slice(0, 3);
   const open = () => onOpen(m.id);
+  // The face and the name open the author's profile, where their other posts and Moments are (founder, 2026-11-29).
+  const router = useRouter();
+  const [opening, setOpening] = useState(false);
+  const openAuthor = async () => {
+    if (opening) return;
+    setOpening(true);
+    try {
+      router.push(await momentAuthorPath(m.author));
+    } finally {
+      setOpening(false);
+    }
+  };
   const onKey = (e: KeyboardEvent) => {
     if (e.target !== e.currentTarget) return;
     if (e.key === 'Enter' || e.key === ' ') {
@@ -140,8 +154,23 @@ export default function MomentRow({ moment: m, look, now, onOpen, onPlace, from 
       </div>
       <div className="rp-moment-words">
         <p className="rp-moment-by">
-          <MomentFace author={m.author} fresh={!m.seen} />
-          <strong>{who}</strong>
+          {opensProfile(m.author) ? (
+            <button
+              type="button"
+              className="rp-moment-author"
+              onClick={() => void openAuthor()}
+              aria-busy={opening || undefined}
+              aria-label={`Open ${m.author.name}’s profile`}
+            >
+              <MomentFace author={m.author} fresh={!m.seen} />
+              <strong>{who}</strong>
+            </button>
+          ) : (
+            <>
+              <MomentFace author={m.author} fresh={!m.seen} />
+              <strong>{who}</strong>
+            </>
+          )}
           {look === 'tile' && m.place_label && <span>· {m.place_label}</span>}
         </p>
         {look === 'lead' && m.place_label && <p className="rp-moment-place">{m.place_label}</p>}

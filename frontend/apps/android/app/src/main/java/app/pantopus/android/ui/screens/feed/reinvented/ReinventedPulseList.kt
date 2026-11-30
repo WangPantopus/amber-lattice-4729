@@ -53,6 +53,7 @@ import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.screens.feed.living.LivingFollowedPlaces
 import app.pantopus.android.ui.screens.feed.living.LivingWindowsRow
+import app.pantopus.android.ui.screens.feed.pulse.PulseAuthorLink
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCard
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
 import app.pantopus.android.ui.screens.feed.reinvented.after.EyesOnNearSection
@@ -140,7 +141,7 @@ private fun LoadedRows(
     val lines = remember(rows, growing, single) { reinventedLines(rows, growing, single) }
     val hooks =
         remember(nowMs, state.here, actions) {
-            ReinventedTileHooks(nowMs, state.here, actions.onShowOnMap, actions.onOpenMoment)
+            ReinventedTileHooks(nowMs, state.here, actions.onShowOnMap, actions.onOpenMoment, actions.onOpenAuthor)
         }
     // More is read as the end of what shows nears, never while a read is out.
     val nearEnd by remember {
@@ -231,7 +232,7 @@ private fun WholeRow(
             val cell = ReinventedCell(row.moment)
             if (row.kept) KeptCard(cell, hooks) else ReinventedMomentLead(cell, hooks, Modifier.padding(horizontal = Spacing.s3))
         }
-        is ReinventedRow.Post -> PostThatStays(row.card, actions.cards, row.travel, actions.viewer)
+        is ReinventedRow.Post -> PostThatStays(row.card, actions.cards, row.travel, actions.viewer, actions.onOpenAuthor)
         is ReinventedRow.Heading -> Heading(row.words)
         is ReinventedRow.Why -> WhyLine(row.words)
     }
@@ -373,6 +374,7 @@ private fun PostThatStays(
     actions: ProfilePostCardActions,
     travel: PulseTravelDto? = null,
     viewer: String? = null,
+    onOpenAuthor: ((PulseAuthorLink) -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(Radii.lg)
     Column(
@@ -406,6 +408,8 @@ private fun PostThatStays(
             onOverflow = { actions.onOptions(card.id) }.takeIf { profilePostHasOptions(card) },
             onToggleSave = { actions.onToggleSave(card.id) },
             onToggleRepost = { actions.onToggleRepost(card.id) },
+            // The author's photo and name open their profile, as in today's Pulse.
+            onOpenAuthor = card.authorLink?.let { link -> onOpenAuthor?.let { open -> { open(link) } } },
             onOpenQuoted = actions.onOpenQuoted,
         )
         PulsePassItOn(card.id, travel, viewer)

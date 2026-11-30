@@ -55,6 +55,7 @@ import app.pantopus.android.data.api.models.moments.MomentRingDto
 import app.pantopus.android.data.pulse.ReinventedBox
 import app.pantopus.android.data.pulse.ReinventedFilterQuery
 import app.pantopus.android.ui.screens.feed.living.LivingAtlasSearch
+import app.pantopus.android.ui.screens.feed.pulse.PulseAuthorLink
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
 import app.pantopus.android.ui.screens.feed.reinvented.after.MomentConvergenceListSheet
 import app.pantopus.android.ui.screens.feed.reinvented.after.MomentConvergenceState
@@ -101,6 +102,8 @@ data class ReinventedPulseActions(
     val onOpenPlan: (String) -> Unit,
     /** "Repost with your words": the composer with the post quoted; null leaves it out. */
     val onQuotePost: ((String) -> Unit)? = null,
+    /** A face or a name in the list: the author's profile (a business's page). Null leaves them plain. */
+    val onOpenAuthor: ((PulseAuthorLink) -> Unit)? = null,
 )
 
 /**
@@ -139,7 +142,7 @@ fun ReinventedPulseScreen(
         }
     }
     val nowMs = rememberMinuteClock()
-    val watch = remember(viewModel, actions) { ReinventedWatch(viewModel, actions.onWatch) }
+    val watch = remember(viewModel, actions) { ReinventedWatch(viewModel, actions.onWatch, actions.onOpenAuthor) }
     var atlas by rememberSaveable { mutableStateOf(false) }
     val atlasState by atlasModel.state.collectAsStateWithLifecycle()
     val atlasHook = rememberAtlasHook(atlas, atlasState, atlasModel) { atlas = it }
@@ -329,6 +332,8 @@ private fun rememberMinuteClock(): Long {
 private class ReinventedWatch(
     private val viewModel: ReinventedPulseViewModel,
     private val onWatch: () -> Unit,
+    /** A kept card's byline: its author's profile (the card closes first). */
+    private val onOpenAuthor: ((PulseAuthorLink) -> Unit)? = null,
 ) {
     /** A kept Moment whose time is over, shown as its kept card (never today's viewer's "ended"). */
     var kept by mutableStateOf<MomentDto?>(null)
@@ -357,7 +362,14 @@ private class ReinventedWatch(
     /** The kept card while one is open. */
     @Composable
     fun KeptCard() {
-        kept?.let { ReinventedKeptCardSheet(it) { kept = null } }
+        val author =
+            onOpenAuthor?.let { open ->
+                { link: PulseAuthorLink ->
+                    kept = null
+                    open(link)
+                }
+            }
+        kept?.let { ReinventedKeptCardSheet(it, onOpenAuthor = author) { kept = null } }
     }
 
     /** A pinboard's piece (8i) plays as itself, not as its board, which waits under the viewer. */
@@ -454,6 +466,7 @@ private fun ReinventedFollowPane(
             onShowOnMap = mapModel::flyTo,
             viewer = pane.viewModel.viewer,
             onOpenNoPlace = openNoPlace,
+            onOpenAuthor = pane.actions.onOpenAuthor,
         )
     val stripActions =
         ReinventedStripActions(onOpenMoment = pane.watch::moment, onOpenPlan = pane.actions.onOpenPlan, onOpenRing = pane.watch::ring)
@@ -527,6 +540,7 @@ private fun ReinventedListPane(
             viewer = viewModel.viewer,
             onOpenRun = watch::run,
             onOpenNoPlace = pane.onOpenNoPlace,
+            onOpenAuthor = actions.onOpenAuthor,
         )
     val stripActions = ReinventedStripActions(onOpenMoment = watch::moment, onOpenPlan = actions.onOpenPlan, onOpenRing = watch::ring)
     Box(modifier.pullRefresh(pull)) {

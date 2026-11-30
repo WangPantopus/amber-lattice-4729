@@ -3726,6 +3726,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                     onCompose = { navController.navigate(MomentsRoutes.compose()) },
                                     onOpenPlan = { planId -> navController.navigate(PlansRoutes.plan(planId)) },
                                     onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
+                                    onOpenAuthor = { link -> navController.navigate(ChildRoutes.pulseAuthor(link)) },
                                 ),
                             scrollToTop = nearbyReselects,
                         )

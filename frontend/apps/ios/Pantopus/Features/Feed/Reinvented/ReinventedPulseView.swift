@@ -118,7 +118,7 @@ struct ReinventedPulseView: View {
             ReinventedPulseFiltersSheet(map: map) { showsFilters = false }
         }
         .sheet(item: $keptItem) { moment in
-            ReinventedKeptItem(moment: moment) { keptItem = nil }
+            ReinventedKeptItem(moment: moment, onClose: { keptItem = nil }, onAuthor: keptAuthor(moment))
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
@@ -447,8 +447,29 @@ extension ReinventedPulseView {
                 onRefreshStrip: { await strip.read() },
                 onOpenRun: playRun,
                 onClearFilters: clearFilters,
-                onClearPlace: clearPlace
+                onClearPlace: clearPlace,
+                onOpenAuthor: openAuthor
             )
+        }
+    }
+
+    /// A kept Moment's sheet: who posted it opens their profile once the sheet is down.
+    private func keptAuthor(_ moment: MomentDTO) -> (() -> Void)? {
+        guard let link = ReinventedMomentWords.authorLink(moment.author) else { return nil }
+        return {
+            keptItem = nil
+            openAuthor(link)
+        }
+    }
+
+    /// A face or a name in the list: the person's profile on the Pulse tab's stack (by its link without one), a
+    /// business's page by its link, as today's Pulse opens them (`RouteStack.open(_:sideBySide:)`).
+    private func openAuthor(_ link: PulseAuthorLink) {
+        switch link {
+        case let .person(userId):
+            if let onRoute { onRoute(.publicProfile(userId: userId)) } else { DeepLinkRouter.shared.handle(path: "/u/\(userId)") }
+        case let .business(businessId):
+            DeepLinkRouter.shared.handle(path: "/business/\(businessId)")
         }
     }
 
