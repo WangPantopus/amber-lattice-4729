@@ -837,6 +837,28 @@ function signedOutPostView(post) {
   return view;
 }
 
+// A Moment as the public post page reads a post (SIGNED_OUT_POST_FIELDS): its words, its picture (a video's poster),
+// the place it shows, its author's name and when it was posted. `post_metadata.moment` tells the page it is a Moment.
+function signedOutMomentView(moment) {
+  const picture = moment.kind === 'video' ? moment.poster_url : moment.media_url || moment.poster_url;
+  const author = moment.author || null;
+  return {
+    id: moment.id,
+    title: null,
+    content: moment.text || moment.caption || '',
+    post_type: 'moment',
+    state: null,
+    media_urls: picture ? [picture] : [],
+    media_live_urls: [],
+    ref_task_id: null,
+    ref_listing_id: null,
+    location_name: moment.place_label || null,
+    created_at: moment.created_at,
+    post_metadata: { moment: { kind: moment.kind, expires_at: moment.expires_at || null } },
+    creator: author ? { name: author.name || null, avatar_url: author.avatar_url || null } : null,
+  };
+}
+
 function readerPostView(post) {
   return {
     ...Object.fromEntries(READER_POST_FIELDS.map((field) => [field, post[field] ?? null])), post_metadata: sourceMetadata(post),
@@ -3293,6 +3315,14 @@ router.get('/:id', optionalAuth, async (req, res) => {
     }
     if (!post) return res.status(404).json({ error: 'Post not found' });
 
+    // A Moment for everyone nearby opens from its link too (founder, 2026-11-29), by the Moments rules
+    // (momentStore.openMomentSignedOut), in this page's signed-out shape. Signed in, it opens in Moments.
+    if (!userId && post.is_story === true) {
+      const moment = await require('../services/moments/momentStore').openMomentSignedOut(id);
+      if (!moment) return res.status(404).json({ error: 'Post not found' });
+      return res.json({ post: signedOutMomentView(moment) });
+    }
+
     const hasAccess = await canViewPost(post, userId, undefined, blocked);
     if (!hasAccess) return res.status(403).json({ error: 'You do not have access to this post' });
 
@@ -3352,6 +3382,8 @@ router.get('/:id', optionalAuth, async (req, res) => {
     applyPostLocationPrivacy(post, userId);
     const responsePost = await serializePostForViewer({
       ...post,
+      // Whether its link opens for anyone (services/pulse/readAccess.js isPubliclyShareable), for the Share buttons.
+      allow_external_share: isPubliclyShareable(post),
       ...photoBasisFields(post),
       media_urls: normalizeMediaUrls(post.media_urls),
       media_thumbnails: normalizeAlignedMediaUrls(post.media_thumbnails),
@@ -4312,11 +4344,12 @@ router.post('/:id/share', verifyToken, validate(sharePostSchema), async (req, re
     const post = await requireVisiblePost({ postId, userId, res, select: POST_REFS_SELECT });
     if (!post) return;
 
-    // Only a public post has a link that works outside the app. Reposting stays open to anyone who can
-    // see the post, but an external share never lets everyone else read it.
+    // Only a post anyone may read from its link (isPubliclyShareable: everything but what its author kept to
+    // themselves, their household or their connections) has a link that works outside the app. Reposting stays open
+    // to anyone who can see the post, but an external share never lets everyone else read it.
     if (shareType === 'external' && (!isPubliclyShareable(post) || !(await canViewPost(post, null)))) {
       return res.status(403).json({
-        error: "This post isn't public, so it can't be shared outside Pantopus.",
+        error: "Only the people its author chose can read this post, so it can't be shared outside Pantopus.",
         code: 'SHARE_NOT_ALLOWED',
       });
     }

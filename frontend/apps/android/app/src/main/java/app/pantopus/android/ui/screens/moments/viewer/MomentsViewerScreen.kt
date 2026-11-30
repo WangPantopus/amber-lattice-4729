@@ -101,6 +101,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -116,6 +117,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -223,6 +225,7 @@ fun MomentsViewerScreen(
     StageSystemBars()
     StageKeyboardResize()
     val toast = remember { ToastController() }
+    val clipboard = LocalClipboardManager.current
     LaunchedEffect(Unit) { viewModel.messages.collect { toast.show(it) } }
     // After a mute, a note with Undo (MOMLEAD 22:10Z), gone after a few seconds.
     var mutedNote by remember { mutableStateOf<MutedAuthor?>(null) }
@@ -818,6 +821,14 @@ fun MomentsViewerScreen(
                     onPlace = if (ring?.ring?.noLocation == false) viewModel::showPlace else null,
                     // The face and the name open the author's profile; your own Moment's header opens nothing.
                     onAuthor = ring?.ring?.author?.takeIf { !mine }?.profileOpener(onOpenProfile),
+                    onCopyLink =
+                        moment?.takeIf { it.state == "live" }?.let { live ->
+                            {
+                                menuOpen = false
+                                clipboard.setText(AnnotatedString("https://pantopus.com/app/moments/${live.id}"))
+                                toast.show("Moment link copied")
+                            }
+                        },
                 )
                 // Under the name: "Live from here", then "Taken here", and the weather for a Moment the app's camera took
                 // at its spot (API v4.1); "Taken Oct 3" for a photo taken more than a day before it was posted (v3.3).
@@ -1360,6 +1371,8 @@ private fun ViewerHeader(
     onPlace: (() -> Unit)? = null,
     /** The face and the name open the author's profile; none on your own Moment, the Pantopus account's or a page coming in. */
     onAuthor: (() -> Unit)? = null,
+    /** "Copy link", as on the web and iPhone: a live Moment's link; null hides it. */
+    onCopyLink: (() -> Unit)? = null,
 ) {
     val ring = state.ring?.ring
     val opensAuthor =
@@ -1513,6 +1526,7 @@ private fun ViewerHeader(
                     containerColor = PantopusColors.momentMenuSurface,
                     modifier = Modifier.semantics { testTagsAsResourceId = true },
                 ) {
+                    if (onCopyLink != null) CopyLinkMenuItem(onCopyLink)
                     if (mine) {
                         OwnMenuItems(onSave = onSave, onDelete = onDelete, onEdit = onEdit)
                         return@DropdownMenu
@@ -1558,6 +1572,20 @@ private fun ViewerHeader(
             modifier = Modifier.testTag("moments.viewer.close"),
         )
     }
+}
+
+/**
+ * "Copy link" (as on the web and iPhone): the Moment's `/app/moments/<id>` link. Anyone can open one for everyone nearby,
+ * signed in or not (founder, 2026-11-29); one for connections opens only for them.
+ */
+@Composable
+private fun CopyLinkMenuItem(onCopyLink: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text("Copy link", color = Color.White) },
+        leadingIcon = { PantopusIconImage(icon = PantopusIcon.Link, contentDescription = null, size = 18.dp, tint = Color.White) },
+        onClick = onCopyLink,
+        modifier = Modifier.testTag("moments.menu.copyLink"),
+    )
 }
 
 /** Your own Moment's More menu (founder 11-15, as on iPhone): what Seen by also offers, where a person looks first. */

@@ -8,6 +8,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 // MARK: - Gestures and the … menu
 
@@ -210,6 +211,7 @@ extension MomentsViewer {
         if MomentMailIt.offers(model.moment, mine: model.isMine), let moment = model.moment {
             Button("Mail it") { MomentMailIt.open(moment, from: model) }.accessibilityIdentifier("moments.menu.mailIt")
         }
+        copyLinkButton
         Button("Save to Photos") {
             let moment = model.moment
             let card = moment?.kind == .text ? MomentsCardPicture.render(text: moment?.text ?? "", background: moment?.background) : nil
@@ -226,8 +228,23 @@ extension MomentsViewer {
         if model.isMine { ownMenu } else { theirMenu }
     }
 
+    /// "Copy link", as on the web: a live Moment's link, `/app/moments/<id>`. Anyone can open one for everyone nearby,
+    /// signed in or not (founder, 2026-11-29); one for connections opens only for them.
+    @ViewBuilder
+    private var copyLinkButton: some View {
+        if let moment = model.moment, moment.state == .live,
+           let link = URL(string: "https://pantopus.com/app/moments/\(moment.id)") {
+            Button("Copy link") {
+                UIPasteboard.general.url = link
+                model.show(.init(text: "Moment link copied"))
+            }
+            .accessibilityIdentifier("moments.menu.copyLink")
+        }
+    }
+
     @ViewBuilder
     private var theirMenu: some View {
+        copyLinkButton
         Button("Report", role: .destructive) { showsReport = true }
             .accessibilityIdentifier("moments.menu.report")
         Button(muteLabel) {

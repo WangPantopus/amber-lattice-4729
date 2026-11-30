@@ -23,6 +23,9 @@ const PUBLIC_ALIASES: Array<[RegExp, (id: string) => string]> = [
   [/^\/app\/gigs\/([^/]+)$/, (id) => `/gigs/${id}`],
   [/^\/app\/marketplace\/([^/]+)$/, (id) => `/listing/${id}`],
   [/^\/app\/feed\/post\/([^/]+)$/, (id) => `/posts/${id}`],
+  // A Moment's link (founder, 2026-11-29: public unless kept to connections): the post page shows a live Moment for
+  // everyone nearby to anyone signed out; signed in, it plays in Moments.
+  [/^\/app\/moments\/([0-9a-fA-F-]{36})$/, (id) => `/posts/${id}`],
 ];
 
 // Launch cuts #3/#4: the public listing and task pages are hidden. The task

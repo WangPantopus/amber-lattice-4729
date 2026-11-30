@@ -27,8 +27,7 @@ public struct FeedPostDTO: Decodable, Sendable, Hashable, Identifiable {
     public var canShareExternally: Bool {
         guard !isSeeded, allowExternalShare != false,
               moderationState == nil || moderationState == "live" else { return false }
-        if let readScope { return readScope == "public" }
-        return visibility == "public" || audience == "public"
+        return PostShareAudience.isOpen(readScope: readScope, visibility: visibility, audience: audience)
     }
 
     public let createdAt: String

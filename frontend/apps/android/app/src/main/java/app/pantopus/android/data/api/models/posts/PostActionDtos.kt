@@ -84,7 +84,14 @@ data class PostSkyAreaDto(
     @Json(name = "radius_m") val radiusM: Double? = null,
 )
 
-/** Mirrors the server's audience gate; a stale copy still needs permission before opening the chooser. */
+private val CLOSED_SHARE_AUDIENCES = setOf("private", "household", "connections", "followers")
+
+/**
+ * Mirrors the server's audience gate: a post's link opens for anyone, signed out, unless its author kept it to
+ * themselves, their household or their connections, or to verified homes (a `read_scope` other than public). The
+ * server sends its own answer as `allow_external_share` (backend/services/pulse/readAccess.js isPubliclyShareable);
+ * a stale copy still needs permission before opening the chooser.
+ */
 internal fun permitsExternalPostShare(
     readScope: String?,
     visibility: String?,
@@ -94,4 +101,8 @@ internal fun permitsExternalPostShare(
 ): Boolean =
     allowExternalShare != false &&
         (moderationState == null || moderationState == "live") &&
-        if (readScope != null) readScope == "public" else visibility == "public" || audience == "public"
+        if (readScope != null) {
+            readScope == "public"
+        } else {
+            visibility !in CLOSED_SHARE_AUDIENCES && audience !in CLOSED_SHARE_AUDIENCES
+        }
