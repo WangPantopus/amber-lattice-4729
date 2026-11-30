@@ -92,8 +92,11 @@ public struct MailboxRootView: View {
         .overlay(alignment: .bottomTrailing) {
             // Writing letters (Mail extras, off for the first launch).
             if let fab = viewModel.fab {
+                // An iPad with the round's switch on (cards on big screens): up and in, off the row the tab bar covers.
+                let up = WideLayout.isPad && viewModel.christmasCards?.improved == true
                 FABButton(action: fab)
                     .padding(Spacing.s4)
+                    .padding(EdgeInsets(top: 0, leading: 0, bottom: up ? Spacing.s10 : 0, trailing: up ? Spacing.s2 : 0))
                     // On an iPad the keyboard is usually the piece's beside the Mailbox (a card being written): the
                     // button stays in the Mailbox's corner instead of riding up over the mail.
                     .ignoresSafeArea(.keyboard, edges: WideLayout.isPad ? .bottom : [])
@@ -246,6 +249,7 @@ public struct MailboxRootView: View {
 /// closed Home box, the Counter's tags and the Vault's folders.
 private struct MailboxPieceList: View {
     let viewModel: MailboxRootViewModel
+    @Environment(\.mailPaneIsEmpty) private var paneIsEmpty
 
     var body: some View {
         if viewModel.showsSent {
@@ -261,14 +265,16 @@ private struct MailboxPieceList: View {
             .padding(.top, Spacing.s5)
         } else {
             VStack(alignment: .leading, spacing: Spacing.s0) {
+                // On an iPad with the round's switch on these lie in the empty pane beside the list (`MailCardsPane`).
+                let inPane = paneIsEmpty && viewModel.cardsLieInPane
                 // The mantel (experience plan Part 7): this season's opened cards, first in your own mail.
-                let mantel = viewModel.mantelCards
+                let mantel = inPane ? [] : viewModel.mantelCards
                 if !mantel.isEmpty {
                     HolidayCardMantel(cards: mantel) { viewModel.openMail($0) }
                         .padding(.bottom, Spacing.s1)
                 }
                 // The welcome strip under the mantel (cards-next 4.1, only while the cards' read carries `welcome`).
-                if let welcome = viewModel.cardWelcome {
+                if !inPane, let welcome = viewModel.cardWelcome {
                     HolidayCardWelcomeStrip(
                         welcome: welcome,
                         stamps: viewModel.christmasCards?.stamps,
@@ -281,7 +287,7 @@ private struct MailboxPieceList: View {
                     .padding(.top, Spacing.s2)
                 }
                 // Christmas cards (holiday_cards): the way in, at the top of your own mail.
-                if viewModel.showsChristmasCardRow, let cards = viewModel.christmasCards {
+                if !inPane, viewModel.showsChristmasCardRow, let cards = viewModel.christmasCards {
                     HolidayCardRow(cards: cards) { viewModel.openChristmasCards() }
                         .padding(.horizontal, Spacing.s4)
                         .padding(.top, Spacing.s4)
