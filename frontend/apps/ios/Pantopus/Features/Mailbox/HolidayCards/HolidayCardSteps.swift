@@ -52,6 +52,12 @@ enum HolidayCardDesk {
     static func wax(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Theme.Color.error : MailPaper.wax
     }
+
+    /// The same for the links and counts that used the wax red as it is (Who it's for, the letters count): the lighter
+    /// red in dark mode only while the round is on, so with it off they're exactly as before (polish, November 29).
+    static func wax(_ scheme: ColorScheme, improved: Bool) -> Color {
+        improved ? wax(scheme) : MailPaper.wax
+    }
 }
 
 // MARK: - Step 1: who it's for
@@ -83,6 +89,11 @@ struct HolidayCardToStep: View {
             )
             .ignoresSafeArea()
         }
+    }
+
+    /// Its links' wax red on the desk: readable in dark mode while the round is on; as before with it off.
+    private var linkInk: Color {
+        HolidayCardDesk.wax(scheme, improved: viewModel.improved)
     }
 
     /// Under the search: with `improved` they can read it before joining (Wave 1).
@@ -143,10 +154,10 @@ struct HolidayCardToStep: View {
                 viewModel.byEmail = true
             } label: {
                 HStack(spacing: Spacing.s2) {
-                    Icon(.mail, size: 18, color: MailPaper.wax)
+                    Icon(.mail, size: 18, color: linkInk)
                     Text(many ? "Not on Pantopus? Add their email" : "Not on Pantopus? Send it to their email")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(MailPaper.wax)
+                        .foregroundStyle(linkInk)
                         .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44)
@@ -165,10 +176,10 @@ struct HolidayCardToStep: View {
                 } label: {
                     VStack(spacing: 2) {
                         HStack(spacing: Spacing.s2) {
-                            Icon(.link, size: 18, color: MailPaper.wax)
+                            Icon(.link, size: 18, color: linkInk)
                             Text("Send it by link.")
                                 .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(MailPaper.wax)
+                                .foregroundStyle(linkInk)
                         }
                         Text(HolidayCardWords.linkLine(improved: viewModel.improved))
                             .font(.system(size: 13))
@@ -312,7 +323,7 @@ struct HolidayCardToStep: View {
                     } label: {
                         Text("Choose from contacts")
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(MailPaper.wax)
+                            .foregroundStyle(linkInk)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                     }
@@ -400,7 +411,7 @@ extension HolidayCardToStep {
             } label: {
                 Text("Change")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(MailPaper.wax)
+                    .foregroundStyle(linkInk)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
@@ -897,6 +908,11 @@ struct HolidayCardWriteStep: View {
 
     /// Everything under the card: turning it over and the letters left, help, the photo and greeting, signing, and
     /// "Seal it".
+    /// The letters count: wax red once the note is full, muted before.
+    private func countInk(_ count: Int) -> Color {
+        count >= cards.messageLimit ? HolidayCardDesk.wax(scheme, improved: viewModel.improved) : HolidayCardDesk.muted(scheme)
+    }
+
     @ViewBuilder
     private func controls(count: Int, empty: Bool) -> some View {
         HStack {
@@ -909,7 +925,7 @@ struct HolidayCardWriteStep: View {
             Spacer(minLength: Spacing.s2)
             Text("\(count) of \(cards.messageLimit) letters")
                 .font(.system(size: 13, weight: count >= cards.messageLimit ? .semibold : .regular))
-                .foregroundStyle(count >= cards.messageLimit ? MailPaper.wax : HolidayCardDesk.muted(scheme))
+                .foregroundStyle(countInk(count))
                 .accessibilityIdentifier("sendCardCount")
         }
         // A note the table writes over two leaves (plan Part 9).
