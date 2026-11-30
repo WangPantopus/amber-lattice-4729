@@ -113,16 +113,27 @@
   .lookTop > section { margin-left: 0; margin-right: 0; }
   .lookBottom { grid-column: -2; grid-row: 2; min-width: 0; margin-top: 18px; }
   .lookBottom > [data-testid='sendCardPinned'] { padding-left: 0; padding-right: 0; }
-  .lookCards { grid-column: 1; grid-row: 1 / -1; min-width: 0; padding-bottom: 28px; }
+  .lookCards {
+    grid-column: 1; grid-row: 1 / -1; min-width: 0; padding-bottom: 28px;
+    display: grid; grid-template-columns: minmax(0, 1fr); align-content: start;
+  }
   .lookCards > section { margin-left: 0; margin-right: 0; }
   .lookCards > section:first-child { margin-top: 14px; }
+  /* A card to a person: its front, its back under it, and (sealed) what they see if they tap it before Christmas. */
+  .lookCards > section.lookFront { grid-row: 1; margin-top: 14px; }
+  .lookCards > section.lookBack { grid-row: 2; }
+  .lookCards > section.lookSealed { grid-row: 3; margin-top: 28px; }
 }
 @media (min-width: 1360px) {
   .look, .look[data-kind='email'] { grid-template-columns: minmax(0, var(--card-w)) minmax(0, var(--card-w)) var(--side); }
   .lookCards {
-    grid-column: 1 / span 2; display: grid; grid-template-columns: minmax(0, var(--card-w)) minmax(0, var(--card-w));
-    column-gap: var(--gap); align-items: start; align-content: start;
+    grid-column: 1 / span 2; grid-template-columns: minmax(0, var(--card-w)) minmax(0, var(--card-w));
+    column-gap: var(--gap); align-items: start;
   }
   .lookCards > section { margin-top: 14px; }
   .lookAfter { grid-column: 1 / -1; }
+  /* The front at the left; its back beside it, and under the back the sealed notice. */
+  .lookCards > section.lookFront { grid-column: 1; grid-row: 1 / span 2; }
+  .lookCards > section.lookBack { grid-column: 2; grid-row: 1; margin-top: 14px; }
+  .lookCards > section.lookSealed { grid-column: 2; grid-row: 2; margin-top: 28px; }
 }

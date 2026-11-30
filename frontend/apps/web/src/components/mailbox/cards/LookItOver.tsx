@@ -301,7 +301,7 @@ export default function LookItOver({
           </section>
   );
   const sealedPart = sealed ? (
-            <section aria-label={`If ${first} taps it before Christmas`} className="mx-4 mt-7">
+            <section aria-label={`If ${first} taps it before Christmas`} className={wide ? `mx-4 mt-7 ${wideStyles.lookSealed}` : 'mx-4 mt-7'}>
               <h3 className={sectionLabel}>If {first} taps it before Christmas</h3>
               <SealedNotice
                 from={from}
@@ -312,7 +312,7 @@ export default function LookItOver({
             </section>
           ) : null;
   const frontPart = (
-          <section aria-label={sealed ? 'On Christmas morning' : `When ${first} opens it`} className="mx-4 mt-7">
+          <section aria-label={sealed ? 'On Christmas morning' : `When ${first} opens it`} className={wide ? `mx-4 mt-7 ${wideStyles.lookFront}` : 'mx-4 mt-7'}>
             <h3 className={sectionLabel}>{sealed ? 'On Christmas morning' : `When ${first} opens it`}</h3>
             <p className={`mt-1.5 ${onCloth ? `text-[15px] leading-[22px] ${ON_CLOTH_TEXT}` : body}`}>
               {sealed
@@ -364,7 +364,7 @@ export default function LookItOver({
           </section>
   );
   const backPart = (
-          <section aria-label="On the back" className="mx-4 mt-6">
+          <section aria-label="On the back" className={wide ? `mx-4 mt-6 ${wideStyles.lookBack}` : 'mx-4 mt-6'}>
             <h3 className={sectionLabel}>On the back</h3>
             <div className={launchFeatures.cardTable ? 'mt-3.5' : 'mx-auto mt-3.5 max-w-[300px]'}>
               <Back piece={piece} forName={first} />
@@ -381,10 +381,11 @@ export default function LookItOver({
         <div className={wideStyles.lookTop}>
           {headPart}
           {byEmail ? null : mailPart}
-          {byEmail ? null : sealedPart}
         </div>
+        {/* What they'll see when they open it lies with the card, the sealed notice too, so the right column stays short
+            enough for "Seal and send" to stay in sight. */}
         <div className={wideStyles.lookCards}>
-          {byEmail ? <>{emailPart}{linkPart}{afterPart}</> : <>{frontPart}{backPart}</>}
+          {byEmail ? <>{emailPart}{linkPart}{afterPart}</> : <>{sealedPart}{frontPart}{backPart}</>}
         </div>
         {theWayTheyWill}
       </div>
