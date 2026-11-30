@@ -293,7 +293,7 @@ private fun LinkLook(
             }
             LetterCardPrint(card, from.substringBefore(' '), "you", modifier = Modifier.padding(top = Spacing.s3, start = Spacing.s2))
         }
-        OpenTheWayTheyWill(card, from, to = null, modifier = Modifier.fillMaxWidth().padding(top = Spacing.s3))
+        OpenTheWayTheyWill(card, from, to = linkName, modifier = Modifier.fillMaxWidth().padding(top = Spacing.s3))
     }
 }
 

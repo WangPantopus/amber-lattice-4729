@@ -326,12 +326,15 @@ object MailSentWords {
         postageEnabled: Boolean,
     ): Boolean = postageEnabled && card.travel?.passedOn != true
 
+    /** A waiting link without a name can come back from the server addressed to "them". */
+    fun nameOnEnvelope(card: SentCard): String? =
+        card.toName?.takeUnless { it.isBlank() || (card.byLink && card.status != "claimed" && it == "them") }
+
     /** "To Maya O. · Christmas card"; by email "To d***@example.com · by email". */
     fun title(card: SentCard): String {
-        val to = card.toName?.takeIf { it.isNotBlank() } ?: "them"
-        // A link's own name on its envelope (the card improvements, Wave 3.2) shows while it waits; without one, as before.
-        val named = card.status == "claimed" || !card.toName.isNullOrBlank()
-        if (card.byLink) return if (named) "To $to · by link" else "To whoever opens your link"
+        val name = nameOnEnvelope(card)
+        val to = name ?: "them"
+        if (card.byLink) return if (name != null || card.status == "claimed") "To $to · by link" else "To whoever opens your link"
         val kind = if (card.kind == "letter") "Letter" else card.name?.replaceFirstChar { it.uppercase() } ?: "Christmas card"
         return if (card.byEmail && card.kind != "letter") "To $to · by email" else "To $to · $kind"
     }
@@ -453,10 +456,7 @@ object MailSentWords {
         val design = card.card?.design.orEmpty()
         val posted = card.envelope?.postmarkedOn?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
         val from = card.envelope?.from?.takeIf { it.isNotBlank() } ?: "You"
-        val named = card.toName?.takeIf { it.isNotBlank() }
-        // A link waiting to be opened shows the name written on its envelope, "Their name" only without one (Wave 3.2).
-        val written = named?.takeIf { it != "them" }
-        val to = if (card.byLink && card.status != "claimed") written ?: "Their name" else named ?: "them"
+        val to = nameOnEnvelope(card) ?: if (card.byLink && card.status != "claimed") "Their name" else "them"
         val state = if (card.sealed) "sealed until Christmas morning" else "in its envelope"
         return MailPieceModel(
             id = card.id,
