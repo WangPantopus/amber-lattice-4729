@@ -701,14 +701,15 @@ public struct RootTabView: View {
 
     /// The briefings notice waits until nothing else is asking: the Place tab
     /// on its own root (not under "Keep this address handy", nor a plan or post
-    /// opened by a link, nor the verify sheet a new Home opens with), or Today.
+    /// opened by a link, nor the verify sheet a new Home opens with, nor while
+    /// "Set up a home" is on its way there), or Today.
     private var briefingNoticeMayShow: Bool {
         // A new account's plan may still open over the first screen: the notice waits for the answer.
         guard !PlanFirstOpen.shared.deciding else { return false }
         // Not while the Christmas card they joined for is on screen (cards-next 4.1): the next visit outside it.
         guard !GuidanceCenter.shared.joinedForCardOnScreen else { return false }
         return switch model.selected {
-        case .place: model.placeAtRoot && !model.placeVerifySheetUp
+        case .place: model.placeAtRoot && !model.placeVerifySheetUp && addHomeRequest == nil
         case .today: true
         default: false
         }
