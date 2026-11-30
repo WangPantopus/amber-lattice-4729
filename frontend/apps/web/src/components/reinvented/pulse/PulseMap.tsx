@@ -64,6 +64,8 @@ interface Props {
   restore?: MapView | null;
   /** Filled with a reader of the view now, so the page can keep it before it opens another page. */
   view?: MutableRefObject<(() => MapView | null) | null>;
+  /** The person's own hand on the map (a press, a wheel, a key): a pan or zoom of theirs, never the map's own moves. */
+  onTouched?(): void;
 }
 
 export interface MapView {
@@ -71,6 +73,8 @@ export interface MapView {
   zoom: number;
   /** `center` is the middle of the map's open part (not covered by the top line, the sheet or the panel), not its own. */
   open?: boolean;
+  /** Flown to with the map's fly (a place searched in the lens), not shown at once as a view come Back to is. */
+  glide?: boolean;
 }
 
 /** How far inside the map's open part (its edges, the top line, the rail, the sheet, the list window) a picked pin stays. */
@@ -391,7 +395,7 @@ function coveredInsets(mapEl: HTMLElement | null): Cover {
   return { top, bottom, left, right };
 }
 
-export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey, coverKey, flyTo, selected, onBox, onPick, float = false, beams, lit = null, sounds = null, onMoving, restore = null, view }: Props) {
+export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey, coverKey, flyTo, selected, onBox, onPick, float = false, beams, lit = null, sounds = null, onMoving, restore = null, view, onTouched }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   // The globe where it can load, else the flat map (also when the globe's basemap errors or is slow).
   const [flat, setFlat] = useState(() => !globePossible());
@@ -406,8 +410,18 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
   const fitted = useRef<string | null>(null);
   // The map the fit above was made on.
   const fittedOn = useRef<unknown>(null);
-  const latest = useRef({ onPick, onBox, selected, onMoving });
-  latest.current = { onPick, onBox, selected, onMoving };
+  const latest = useRef({ onPick, onBox, selected, onMoving, onTouched });
+  latest.current = { onPick, onBox, selected, onMoving, onTouched };
+  // The person's hand on the map: a press (a finger or the mouse), the wheel or a key. The map's own moves (a fit, a fly)
+  // never pass through here.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const touched = () => latest.current.onTouched?.();
+    const kinds = ['pointerdown', 'wheel', 'keydown'] as const;
+    kinds.forEach((k) => el.addEventListener(k, touched, { passive: true }));
+    return () => kinds.forEach((k) => el.removeEventListener(k, touched));
+  }, []);
   const insets = useRef<Cover>({ top: 0, bottom: 0, left: 0, right: 0 });
   // The view to come Back to (round 14): the middle of the map's open part at its last rest while that part was open, so it
   // is never taken mid-move, never while the sheet covers the map, and never shifted by the sheet's height.
@@ -549,6 +563,11 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
     restored.current = restore;
     restoredOn.current = map;
     const cover = (insets.current = coveredInsets(ref.current));
+    // A place searched in the lens: the map flies there, its point in the middle of the part left open.
+    if (restore.glide) {
+      map.flyTo(restore.center, restore.zoom, (cover.bottom - cover.top) / 2, false, (cover.left - cover.right) / 2);
+      return;
+    }
     // The kept point back in the middle of the part left open now; the re-centre after the sheet settles pans only what changes.
     // The map's middle is worked out from the kept point in the map's own world pixels and shown once, so neither the view's
     // whole-pixel rounding nor a pan's comes between (rounds 18 and 19: the kept middle stepped 1 px east on two trips).

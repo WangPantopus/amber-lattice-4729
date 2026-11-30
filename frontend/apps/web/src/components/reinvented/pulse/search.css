@@ -52,6 +52,68 @@
   color: var(--rp-muted, rgb(var(--app-text-muted)));
   font-size: 12px;
 }
+/* The places the lens found (a town, a place), over the words' own action. */
+.am-places {
+  display: grid;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  border-top: 1px solid var(--rp-line, rgb(var(--app-border)));
+}
+.am-place {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.am-place-go {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--rp-ink, rgb(var(--app-text)));
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.am-place-go svg {
+  flex: none;
+  color: var(--rp-brand, #0b6b9a);
+}
+.am-place-go span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.am-place-go:hover,
+.am-place-go:focus-visible {
+  background: color-mix(in srgb, var(--rp-ink, #000) 6%, transparent);
+}
+.am-place-follow {
+  flex: none;
+  min-width: 44px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--rp-line, rgb(var(--app-border)));
+  border-radius: 999px;
+  background: none;
+  color: var(--rp-brand, #0b6b9a);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.am-place-follow:disabled {
+  color: var(--rp-muted, rgb(var(--app-text-muted)));
+  cursor: default;
+}
 /* The map's lit and dimmed pins. */
 .rp-pin-dim {
   opacity: 0.28;
