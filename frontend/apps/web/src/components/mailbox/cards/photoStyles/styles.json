@@ -19,12 +19,12 @@
     "base": "/cards/photo-styles/",
     "name": "{stem}-{size}.webp",
     "sizes": [
-      960,
-      240
+      1440,
+      480
     ],
     "use": {
-      "240": "the studio row, rows, the mantel, Sent list",
-      "960": "the table and its larger view, Look it over, Sent detail, the joined card"
+      "480": "the studio row, rows, the mantel, Sent list",
+      "1440": "the table and its larger view, Look it over, Sent detail, the joined card"
     },
     "note": "A style's `layers` are keyed by the photo's shape (the style's own shape, or the photo's when the style takes any): back and over are file stems or null."
   },
@@ -638,7 +638,7 @@
       ],
       "easing": "ease-in-out",
       "still": 1,
-      "sprites": "glory-fx-rays / glory-fx-warm (full face, WebP at 960 and 240); warm blends soft-light"
+      "sprites": "glory-fx-rays / glory-fx-warm (full face, WebP at 1440 and 480); warm blends soft-light"
     },
     "ring": {
       "property": "dashOffset",
@@ -899,15 +899,15 @@
           ],
           "lineHeight": 1.1,
           "top": 5,
-          "baseline": 16.354,
+          "baseline": 16.319,
           "align": "center",
           "box": {
             "x": 0,
             "w": 100
           },
           "measured": {
-            "x": 5.825,
-            "w": 88.348
+            "x": 5.826,
+            "w": 88.349
           }
         },
         {
@@ -932,8 +932,8 @@
             }
           ],
           "lineHeight": 1,
-          "top": 106.2,
-          "baseline": 108.595,
+          "top": 106.199,
+          "baseline": 108.699,
           "align": "center",
           "box": {
             "x": 0,
@@ -970,7 +970,7 @@
           },
           "measured": {
             "x": 45.231,
-            "w": 9.536
+            "w": 9.537
           }
         }
       ],
@@ -986,7 +986,7 @@
       "art": "linen",
       "shape": "any",
       "fit": "contain",
-      "stock": "#af706e",
+      "stock": "#af706d",
       "spoken": "Red Linen: Merry Christmas",
       "window": {
         "area": {
@@ -998,20 +998,20 @@
         "mask": "rect",
         "boxes": {
           "portrait": {
-            "x": 21.999,
-            "y": 23.999,
+            "x": 22,
+            "y": 24,
             "w": 55.999,
             "h": 70
           },
           "square": {
             "x": 15,
-            "y": 23.999,
+            "y": 24,
             "w": 70,
             "h": 70
           },
           "landscape": {
             "x": 15,
-            "y": 32.749,
+            "y": 32.75,
             "w": 70,
             "h": 52.5
           }
@@ -1054,15 +1054,15 @@
             }
           ],
           "lineHeight": 1.1,
-          "top": 5.199,
-          "baseline": 15.511,
+          "top": 5.2,
+          "baseline": 15.616,
           "align": "center",
           "box": {
             "x": 0,
             "w": 100
           },
           "measured": {
-            "x": 9.507,
+            "x": 9.506,
             "w": 80.986
           }
         },
@@ -1079,15 +1079,15 @@
             "color": "#f6ecd9"
           },
           "lineHeight": 1,
-          "top": 101.499,
-          "baseline": 104.207,
+          "top": 101.5,
+          "baseline": 104.208,
           "align": "center",
           "box": {
             "x": 0,
             "w": 100
           },
           "measured": {
-            "x": 25.065,
+            "x": 25.066,
             "w": 49.868
           },
           "fit": {
@@ -1109,7 +1109,7 @@
           },
           "lineHeight": 1,
           "top": 108.2,
-          "baseline": 110.179,
+          "baseline": 110.214,
           "align": "center",
           "box": {
             "x": 0,
@@ -1152,22 +1152,22 @@
         "mask": "rect",
         "boxes": {
           "portrait": {
-            "x": 28.398,
-            "y": 6.999,
+            "x": 28.4,
+            "y": 7,
             "w": 43.2,
-            "h": 53.999
+            "h": 54
           },
           "square": {
-            "x": 23,
-            "y": 6.999,
-            "w": 53.999,
-            "h": 53.999
+            "x": 22.999,
+            "y": 7,
+            "w": 54,
+            "h": 54
           },
           "landscape": {
-            "x": 21.999,
-            "y": 13,
+            "x": 22,
+            "y": 12.999,
             "w": 55.999,
-            "h": 41.999
+            "h": 42
           }
         }
       },
@@ -1209,7 +1209,7 @@
           ],
           "lineHeight": 1,
           "top": 60,
-          "baseline": 86.146,
+          "baseline": 86.181,
           "align": "center",
           "box": {
             "x": 0,
@@ -1234,7 +1234,7 @@
           },
           "lineHeight": 1,
           "top": 93.499,
-          "baseline": 95.479,
+          "baseline": 95.513,
           "align": "center",
           "box": {
             "x": 0,
@@ -1259,15 +1259,15 @@
           },
           "lineHeight": 1.1,
           "top": 98.499,
-          "baseline": 105.166,
+          "baseline": 105.235,
           "align": "center",
           "box": {
             "x": 0,
             "w": 100
           },
           "measured": {
-            "x": 20.82,
-            "w": 58.358
+            "x": 20.821,
+            "w": 58.357
           },
           "fit": {
             "width": 92,
@@ -1288,7 +1288,7 @@
           },
           "lineHeight": 1,
           "top": 112.399,
-          "baseline": 114.17,
+          "baseline": 114.135,
           "align": "center",
           "box": {
             "x": 0,
@@ -1296,7 +1296,7 @@
           },
           "measured": {
             "x": 45.438,
-            "w": 9.123
+            "w": 9.122
           }
         }
       ],
@@ -1331,22 +1331,22 @@
         "mask": "rect",
         "boxes": {
           "portrait": {
-            "x": 28.398,
-            "y": 6.999,
+            "x": 28.4,
+            "y": 7,
             "w": 43.2,
-            "h": 53.999
+            "h": 54
           },
           "square": {
-            "x": 23,
-            "y": 6.999,
-            "w": 53.999,
-            "h": 53.999
+            "x": 22.999,
+            "y": 7,
+            "w": 54,
+            "h": 54
           },
           "landscape": {
-            "x": 21.999,
-            "y": 13,
+            "x": 22,
+            "y": 12.999,
             "w": 55.999,
-            "h": 41.999
+            "h": 42
           }
         }
       },
@@ -1388,7 +1388,7 @@
           ],
           "lineHeight": 1,
           "top": 60,
-          "baseline": 86.146,
+          "baseline": 86.181,
           "align": "center",
           "box": {
             "x": 0,
@@ -1413,7 +1413,7 @@
           },
           "lineHeight": 1,
           "top": 93.499,
-          "baseline": 95.479,
+          "baseline": 95.513,
           "align": "center",
           "box": {
             "x": 0,
@@ -1438,15 +1438,15 @@
           },
           "lineHeight": 1.1,
           "top": 98.499,
-          "baseline": 105.166,
+          "baseline": 105.235,
           "align": "center",
           "box": {
             "x": 0,
             "w": 100
           },
           "measured": {
-            "x": 20.82,
-            "w": 58.358
+            "x": 20.821,
+            "w": 58.357
           },
           "fit": {
             "width": 92,
@@ -1467,7 +1467,7 @@
           },
           "lineHeight": 1,
           "top": 112.399,
-          "baseline": 114.17,
+          "baseline": 114.135,
           "align": "center",
           "box": {
             "x": 0,
@@ -1475,7 +1475,7 @@
           },
           "measured": {
             "x": 45.438,
-            "w": 9.123
+            "w": 9.122
           }
         }
       ],
@@ -1510,22 +1510,22 @@
         "mask": "rect",
         "boxes": {
           "portrait": {
-            "x": 28.398,
-            "y": 6.999,
+            "x": 28.4,
+            "y": 7,
             "w": 43.2,
-            "h": 53.999
+            "h": 54
           },
           "square": {
-            "x": 23,
-            "y": 6.999,
-            "w": 53.999,
-            "h": 53.999
+            "x": 22.999,
+            "y": 7,
+            "w": 54,
+            "h": 54
           },
           "landscape": {
-            "x": 21.999,
-            "y": 13,
+            "x": 22,
+            "y": 12.999,
             "w": 55.999,
-            "h": 41.999
+            "h": 42
           }
         }
       },
@@ -1567,14 +1567,14 @@
           ],
           "lineHeight": 1,
           "top": 60,
-          "baseline": 86.146,
+          "baseline": 86.181,
           "align": "center",
           "box": {
             "x": 0,
             "w": 100
           },
           "measured": {
-            "x": 19.429,
+            "x": 19.428,
             "w": 61.143
           }
         },
@@ -1592,7 +1592,7 @@
           },
           "lineHeight": 1,
           "top": 93.499,
-          "baseline": 95.479,
+          "baseline": 95.513,
           "align": "center",
           "box": {
             "x": 0,
@@ -1617,15 +1617,15 @@
           },
           "lineHeight": 1.1,
           "top": 98.499,
-          "baseline": 105.166,
+          "baseline": 105.235,
           "align": "center",
           "box": {
             "x": 0,
             "w": 100
           },
           "measured": {
-            "x": 20.82,
-            "w": 58.358
+            "x": 20.821,
+            "w": 58.357
           },
           "fit": {
             "width": 92,
@@ -1646,7 +1646,7 @@
           },
           "lineHeight": 1,
           "top": 112.399,
-          "baseline": 114.17,
+          "baseline": 114.135,
           "align": "center",
           "box": {
             "x": 0,
@@ -1654,7 +1654,7 @@
           },
           "measured": {
             "x": 45.438,
-            "w": 9.123
+            "w": 9.122
           }
         }
       ],
@@ -1686,10 +1686,10 @@
         "mask": "round",
         "boxes": {
           "square": {
-            "x": 25.5,
+            "x": 25.499,
             "y": 20,
-            "w": 48.999,
-            "h": 48.999
+            "w": 49,
+            "h": 49
           }
         }
       },
@@ -1714,14 +1714,14 @@
           },
           "lineHeight": 1.1,
           "top": 89.199,
-          "baseline": 98.262,
+          "baseline": 98.296,
           "align": "center",
           "box": {
             "x": 0,
             "w": 100
           },
           "measured": {
-            "x": 14.414,
+            "x": 14.415,
             "w": 71.17
           }
         },
@@ -1739,14 +1739,14 @@
           },
           "lineHeight": 1,
           "top": 107.399,
-          "baseline": 109.587,
+          "baseline": 109.552,
           "align": "center",
           "box": {
             "x": 0,
             "w": 100
           },
           "measured": {
-            "x": 30.199,
+            "x": 30.2,
             "w": 39.601
           },
           "fit": {
@@ -1767,8 +1767,8 @@
             "color": "#6b5f52"
           },
           "lineHeight": 1,
-          "top": 113,
-          "baseline": 114.771,
+          "top": 112.999,
+          "baseline": 114.735,
           "align": "center",
           "box": {
             "x": 0,
@@ -1776,7 +1776,7 @@
           },
           "measured": {
             "x": 45.438,
-            "w": 9.123
+            "w": 9.122
           }
         }
       ],
@@ -1804,10 +1804,10 @@
         "mask": "arch",
         "boxes": {
           "portrait": {
-            "x": 18.398,
-            "y": 14.399,
+            "x": 18.4,
+            "y": 14.4,
             "w": 63.2,
-            "h": 78.999
+            "h": 79
           }
         }
       },
@@ -1831,16 +1831,16 @@
             "color": "#8b1d1d"
           },
           "lineHeight": 1,
-          "top": 86.499,
-          "baseline": 90.666,
+          "top": 86.5,
+          "baseline": 90.736,
           "align": "center",
           "box": {
             "x": 5,
-            "w": 11.999
+            "w": 12
           },
           "measured": {
-            "x": 8.089,
-            "w": 5.82
+            "x": 8.09,
+            "w": 5.819
           }
         },
         {
@@ -1856,16 +1856,16 @@
             "color": "#8b1d1d"
           },
           "lineHeight": 1,
-          "top": 86.499,
-          "baseline": 90.666,
+          "top": 86.5,
+          "baseline": 90.736,
           "align": "center",
           "box": {
-            "x": 83.001,
-            "w": 11.999
+            "x": 83,
+            "w": 12
           },
           "measured": {
-            "x": 86.121,
-            "w": 5.757
+            "x": 86.122,
+            "w": 5.756
           }
         },
         {
@@ -1881,8 +1881,8 @@
             "color": "#1f3d2b"
           },
           "lineHeight": 1,
-          "top": 96.2,
-          "baseline": 101.304,
+          "top": 96.199,
+          "baseline": 101.338,
           "align": "center",
           "box": {
             "x": 0,
@@ -1907,14 +1907,14 @@
           },
           "lineHeight": 1.1,
           "top": 103.599,
-          "baseline": 110.161,
+          "baseline": 110.196,
           "align": "center",
           "box": {
             "x": 0,
             "w": 100
           },
           "measured": {
-            "x": 21.499,
+            "x": 21.5,
             "w": 57
           },
           "fit": {
@@ -1947,22 +1947,22 @@
         "mask": "rect",
         "boxes": {
           "portrait": {
-            "x": 18,
-            "y": 8,
-            "w": 63.999,
+            "x": 17.999,
+            "y": 7.999,
+            "w": 64,
             "h": 80
           },
           "square": {
             "x": 10,
-            "y": 8,
+            "y": 7.999,
             "w": 80,
             "h": 80
           },
           "landscape": {
-            "x": 8.999,
+            "x": 9,
             "y": 17.249,
-            "w": 81.999,
-            "h": 61.499
+            "w": 82,
+            "h": 61.5
           }
         }
       },
@@ -1994,16 +1994,16 @@
             "color": "#1f3d2b"
           },
           "lineHeight": 1.1,
-          "top": 91.6,
-          "baseline": 99.725,
+          "top": 91.599,
+          "baseline": 99.724,
           "align": "center",
           "box": {
             "x": 0,
             "w": 100
           },
           "measured": {
-            "x": 14.714,
-            "w": 70.571
+            "x": 14.717,
+            "w": 70.566
           },
           "fit": {
             "width": 92,
@@ -2024,15 +2024,15 @@
           },
           "lineHeight": 1,
           "top": 108.599,
-          "baseline": 110.786,
+          "baseline": 110.752,
           "align": "center",
           "box": {
             "x": 0,
             "w": 100
           },
           "measured": {
-            "x": 24.155,
-            "w": 51.688
+            "x": 24.156,
+            "w": 51.687
           }
         }
       ],
@@ -2060,20 +2060,20 @@
         "mask": "rect",
         "boxes": {
           "portrait": {
-            "x": 20.799,
-            "y": 8.999,
-            "w": 58.398,
-            "h": 73
+            "x": 20.8,
+            "y": 9,
+            "w": 58.4,
+            "h": 72.999
           },
           "square": {
             "x": 13.499,
-            "y": 8.999,
-            "w": 73,
-            "h": 73
+            "y": 9,
+            "w": 72.999,
+            "h": 72.999
           },
           "landscape": {
             "x": 10,
-            "y": 15.5,
+            "y": 15.499,
             "w": 80,
             "h": 60
           }
@@ -2132,15 +2132,15 @@
             }
           ],
           "lineHeight": 1.1,
-          "top": 84.8,
-          "baseline": 95.321,
+          "top": 84.799,
+          "baseline": 95.355,
           "align": "center",
           "box": {
             "x": 0,
             "w": 100
           },
           "measured": {
-            "x": 10.133,
+            "x": 10.135,
             "w": 79.731
           }
         },
@@ -2158,7 +2158,7 @@
           },
           "lineHeight": 1,
           "top": 104.6,
-          "baseline": 106.787,
+          "baseline": 106.822,
           "align": "center",
           "box": {
             "x": 0,
@@ -2186,8 +2186,8 @@
             "color": "#a9b8d6"
           },
           "lineHeight": 1,
-          "top": 110.799,
-          "baseline": 112.674,
+          "top": 110.8,
+          "baseline": 112.675,
           "align": "center",
           "box": {
             "x": 0,
@@ -2195,7 +2195,7 @@
           },
           "measured": {
             "x": 45.231,
-            "w": 9.536
+            "w": 9.537
           }
         }
       ],
@@ -2538,20 +2538,20 @@
         "boxes": {
           "portrait": {
             "x": 25.999,
-            "y": 23.999,
-            "w": 48,
+            "y": 24,
+            "w": 47.999,
             "h": 60
           },
           "square": {
             "x": 20,
-            "y": 23.999,
+            "y": 24,
             "w": 60,
             "h": 60
           },
           "landscape": {
             "x": 10.999,
             "y": 24.749,
-            "w": 78,
+            "w": 77.999,
             "h": 58.499
           }
         }
@@ -2611,7 +2611,7 @@
             "w": 100
           },
           "measured": {
-            "x": 12.585,
+            "x": 12.586,
             "w": 74.829
           }
         },
@@ -2636,8 +2636,8 @@
             "w": 100
           },
           "measured": {
-            "x": 22.856,
-            "w": 54.285
+            "x": 22.857,
+            "w": 54.286
           },
           "fit": {
             "width": 92,
@@ -2658,7 +2658,7 @@
           },
           "lineHeight": 1,
           "top": 112.399,
-          "baseline": 114.17,
+          "baseline": 114.135,
           "align": "center",
           "box": {
             "x": 0,
@@ -2666,7 +2666,7 @@
           },
           "measured": {
             "x": 45.438,
-            "w": 9.123
+            "w": 9.122
           }
         }
       ],
@@ -2795,21 +2795,21 @@
         "boxes": {
           "portrait": {
             "x": 20.399,
-            "y": 8.999,
+            "y": 9,
             "w": 59.199,
-            "h": 73.999
+            "h": 74
           },
           "square": {
-            "x": 13.999,
+            "x": 14,
             "y": 10,
-            "w": 71.999,
-            "h": 71.999
+            "w": 72,
+            "h": 72
           },
           "landscape": {
-            "x": 13.999,
-            "y": 18.999,
-            "w": 71.999,
-            "h": 53.999
+            "x": 14,
+            "y": 19,
+            "w": 72,
+            "h": 54
           }
         }
       },
@@ -2841,22 +2841,22 @@
             "color": "#6a1f1f"
           },
           "lineHeight": 1,
-          "top": 91.198,
-          "baseline": 93.385,
+          "top": 91.199,
+          "baseline": 93.352,
           "align": "center",
           "box": {
-            "x": 13.999,
+            "x": 13.998,
             "w": 44.001
           },
           "measured": {
-            "x": 17.327,
+            "x": 17.326,
             "w": 37.344
           },
           "rotate": {
             "angle": -4,
             "origin": [
-              8,
-              97.798
+              7.999,
+              97.799
             ]
           }
         },
@@ -2873,11 +2873,11 @@
             "color": "#3b2a1a"
           },
           "lineHeight": 1,
-          "top": 95.597,
-          "baseline": 99.451,
+          "top": 95.599,
+          "baseline": 99.418,
           "align": "center",
           "box": {
-            "x": 13.999,
+            "x": 13.998,
             "w": 44.001
           },
           "measured": {
@@ -2887,8 +2887,8 @@
           "rotate": {
             "angle": -4,
             "origin": [
-              8,
-              97.798
+              7.999,
+              97.799
             ]
           },
           "fit": {
@@ -2909,22 +2909,22 @@
             "color": "#5a4630"
           },
           "lineHeight": 1,
-          "top": 102.197,
-          "baseline": 103.76,
+          "top": 102.198,
+          "baseline": 103.796,
           "align": "center",
           "box": {
-            "x": 13.999,
+            "x": 13.998,
             "w": 44.001
           },
           "measured": {
             "x": 32.253,
-            "w": 7.493
+            "w": 7.492
           },
           "rotate": {
             "angle": -4,
             "origin": [
-              8,
-              97.798
+              7.999,
+              97.799
             ]
           }
         }
@@ -2953,21 +2953,21 @@
         "mask": "rect",
         "boxes": {
           "portrait": {
-            "x": 24.399,
-            "y": 6.999,
-            "w": 51.2,
-            "h": 63.999
+            "x": 24.4,
+            "y": 7,
+            "w": 51.199,
+            "h": 64
           },
           "square": {
-            "x": 18,
-            "y": 6.999,
-            "w": 63.999,
-            "h": 63.999
+            "x": 17.999,
+            "y": 7,
+            "w": 64,
+            "h": 64
           },
           "landscape": {
             "x": 10.999,
             "y": 9.749,
-            "w": 78,
+            "w": 77.999,
             "h": 58.499
           }
         }
@@ -3000,12 +3000,12 @@
             "color": "#2f261c"
           },
           "lineHeight": 1.28,
-          "top": 79.399,
-          "baseline": 83.043,
+          "top": 79.4,
+          "baseline": 83.01,
           "align": "center",
           "box": {
-            "x": 8.999,
-            "w": 82.002
+            "x": 9,
+            "w": 82.001
           },
           "lines": [
             "For God so loved the world, that he gave his only",
@@ -3035,7 +3035,7 @@
           },
           "measured": {
             "x": 37.095,
-            "w": 25.811
+            "w": 25.809
           }
         },
         {
@@ -3052,14 +3052,14 @@
           },
           "lineHeight": 1.1,
           "top": 105.399,
-          "baseline": 110.711,
+          "baseline": 110.747,
           "align": "center",
           "box": {
             "x": 0,
             "w": 100
           },
           "measured": {
-            "x": 26.929,
+            "x": 26.928,
             "w": 46.143
           },
           "fit": {
@@ -3130,7 +3130,7 @@
         "boxes": {
           "portrait": {
             "x": 22.5,
-            "y": 23.999,
+            "y": 24,
             "w": 55,
             "h": 68.75
           }
@@ -3166,14 +3166,14 @@
           ],
           "lineHeight": 1.1,
           "top": 94.6,
-          "baseline": 101.995,
+          "baseline": 101.961,
           "align": "center",
           "box": {
             "x": 0,
             "w": 100
           },
           "measured": {
-            "x": 8.127,
+            "x": 8.126,
             "w": 83.747
           }
         },
@@ -3198,8 +3198,8 @@
             "w": 100
           },
           "measured": {
-            "x": 30.933,
-            "w": 38.135
+            "x": 30.935,
+            "w": 38.128
           },
           "fit": {
             "width": 92,
@@ -3544,21 +3544,21 @@
         "mask": "rect",
         "boxes": {
           "portrait": {
-            "x": 27.599,
-            "y": 6.499,
-            "w": 44.8,
+            "x": 27.6,
+            "y": 6.5,
+            "w": 44.799,
             "h": 55.999
           },
           "square": {
-            "x": 21.999,
-            "y": 6.499,
+            "x": 22,
+            "y": 6.5,
             "w": 55.999,
             "h": 55.999
           },
           "landscape": {
             "x": 12.669,
-            "y": 6.499,
-            "w": 74.67,
+            "y": 6.5,
+            "w": 74.669,
             "h": 55.999
           }
         }
@@ -3595,8 +3595,8 @@
           "baseline": 69.558,
           "align": "center",
           "box": {
-            "x": 8.999,
-            "w": 82.002
+            "x": 9,
+            "w": 82.001
           },
           "lines": [
             "For unto you is born this day in the city of David a",
@@ -3616,16 +3616,16 @@
             "color": "#8b1d1d"
           },
           "lineHeight": 1,
-          "top": 81.6,
-          "baseline": 83.475,
+          "top": 81.599,
+          "baseline": 83.474,
           "align": "center",
           "box": {
             "x": 0,
             "w": 100
           },
           "measured": {
-            "x": 37.41,
-            "w": 25.177
+            "x": 37.411,
+            "w": 25.178
           }
         },
         {
@@ -3664,7 +3664,7 @@
           "type": "glow",
           "shape": "circle",
           "cx": 56.2,
-          "cy": 94.641,
+          "cy": 94.642,
           "rx": 4.62,
           "ry": 4.558,
           "duration": 4.6,
@@ -3695,10 +3695,10 @@
         "mask": "round",
         "boxes": {
           "square": {
-            "x": 23.999,
-            "y": 20.5,
-            "w": 51.999,
-            "h": 51.999
+            "x": 24,
+            "y": 20.499,
+            "w": 52,
+            "h": 52
           }
         }
       },
@@ -3732,7 +3732,7 @@
           ],
           "lineHeight": 1.1,
           "top": 87.199,
-          "baseline": 94.803,
+          "baseline": 94.769,
           "align": "center",
           "box": {
             "x": 0,
@@ -3740,7 +3740,7 @@
           },
           "measured": {
             "x": 5.822,
-            "w": 88.356
+            "w": 88.355
           }
         },
         {
@@ -3756,8 +3756,8 @@
             "color": "#d9c08a"
           },
           "lineHeight": 1,
-          "top": 100.199,
-          "baseline": 102.074,
+          "top": 100.2,
+          "baseline": 102.075,
           "align": "center",
           "box": {
             "x": 0,
@@ -3789,8 +3789,8 @@
             "w": 100
           },
           "measured": {
-            "x": 30.933,
-            "w": 38.135
+            "x": 30.935,
+            "w": 38.128
           },
           "fit": {
             "width": 92,
@@ -3888,13 +3888,13 @@
             "x": 26.799,
             "y": 28.499,
             "w": 46.4,
-            "h": 58
+            "h": 57.999
           },
           "square": {
             "x": 20.999,
             "y": 28.499,
-            "w": 58,
-            "h": 58
+            "w": 57.999,
+            "h": 57.999
           },
           "landscape": {
             "x": 15,
@@ -3932,15 +3932,15 @@
             "color": "#7a4f12"
           },
           "lineHeight": 1.1,
-          "top": 3.999,
-          "baseline": 13.895,
+          "top": 4,
+          "baseline": 13.93,
           "align": "center",
           "box": {
             "x": 0,
             "w": 100
           },
           "measured": {
-            "x": 22.71,
+            "x": 22.711,
             "w": 54.578
           }
         },
@@ -3966,7 +3966,7 @@
           },
           "measured": {
             "x": 37.183,
-            "w": 25.633
+            "w": 25.634
           }
         },
         {
@@ -3983,7 +3983,7 @@
           },
           "lineHeight": 1,
           "top": 89.6,
-          "baseline": 92.62,
+          "baseline": 92.586,
           "align": "center",
           "box": {
             "x": 0,
@@ -4008,14 +4008,14 @@
           },
           "lineHeight": 1,
           "top": 95.599,
-          "baseline": 97.37,
+          "baseline": 97.335,
           "align": "center",
           "box": {
             "x": 0,
             "w": 100
           },
           "measured": {
-            "x": 37.824,
+            "x": 37.823,
             "w": 24.352
           }
         },
@@ -4032,16 +4032,16 @@
             "color": "#3a3226"
           },
           "lineHeight": 1,
-          "top": 104.399,
-          "baseline": 106.691,
+          "top": 104.4,
+          "baseline": 106.761,
           "align": "center",
           "box": {
             "x": 0,
             "w": 100
           },
           "measured": {
-            "x": 28.732,
-            "w": 42.534
+            "x": 28.733,
+            "w": 42.535
           },
           "fit": {
             "width": 92,
@@ -4114,20 +4114,20 @@
         "boxes": {
           "portrait": {
             "x": 25.999,
-            "y": 33,
-            "w": 48,
+            "y": 32.999,
+            "w": 47.999,
             "h": 60
           },
           "square": {
             "x": 20,
-            "y": 33,
+            "y": 32.999,
             "w": 60,
             "h": 60
           },
           "landscape": {
             "x": 10.999,
             "y": 33.75,
-            "w": 78,
+            "w": 77.999,
             "h": 58.499
           }
         }
@@ -4170,7 +4170,7 @@
           ],
           "lineHeight": 1,
           "top": 5.599,
-          "baseline": 16.12,
+          "baseline": 16.224,
           "align": "center",
           "box": {
             "x": 0,
@@ -4194,15 +4194,15 @@
             "color": "#5b2a1a"
           },
           "lineHeight": 1.1,
-          "top": 18.799,
-          "baseline": 25.465,
+          "top": 18.8,
+          "baseline": 25.536,
           "align": "center",
           "box": {
             "x": 0,
             "w": 100
           },
           "measured": {
-            "x": 32.915,
+            "x": 32.914,
             "w": 34.17
           }
         },
@@ -4219,12 +4219,12 @@
             "color": "#2f261c"
           },
           "lineHeight": 1.28,
-          "top": 95.199,
-          "baseline": 98.218,
+          "top": 95.2,
+          "baseline": 98.254,
           "align": "center",
           "box": {
-            "x": 8.999,
-            "w": 82.002
+            "x": 9,
+            "w": 82.001
           },
           "lines": [
             "…and they shall call his name Emmanuel, which being interpreted is,",
@@ -4245,15 +4245,15 @@
           },
           "lineHeight": 1,
           "top": 104.6,
-          "baseline": 106.37,
+          "baseline": 106.336,
           "align": "center",
           "box": {
             "x": 0,
             "w": 100
           },
           "measured": {
-            "x": 34.09,
-            "w": 31.818
+            "x": 34.091,
+            "w": 31.817
           }
         },
         {
@@ -4270,7 +4270,7 @@
           },
           "lineHeight": 1,
           "top": 110.599,
-          "baseline": 112.578,
+          "baseline": 112.613,
           "align": "center",
           "box": {
             "x": 0,
@@ -4278,7 +4278,7 @@
           },
           "measured": {
             "x": 26.829,
-            "w": 46.341
+            "w": 46.34
           },
           "fit": {
             "width": 92,
@@ -4316,19 +4316,19 @@
         "boxes": {
           "portrait": {
             "x": 25.999,
-            "y": 6.999,
-            "w": 48,
+            "y": 7,
+            "w": 47.999,
             "h": 60
           },
           "square": {
             "x": 20,
-            "y": 6.999,
+            "y": 7,
             "w": 60,
             "h": 60
           },
           "landscape": {
             "x": 10,
-            "y": 6.999,
+            "y": 7,
             "w": 80,
             "h": 60
           }
@@ -4362,8 +4362,8 @@
             "foil": "dark"
           },
           "lineHeight": 1,
-          "top": 72.598,
-          "baseline": 83.952,
+          "top": 72.599,
+          "baseline": 83.988,
           "align": "center",
           "box": {
             "x": 14.626,
@@ -4387,15 +4387,15 @@
             "color": "#2b2016"
           },
           "lineHeight": 1,
-          "top": 72.599,
+          "top": 72.6,
           "baseline": 77.808,
           "align": "left",
           "box": {
-            "x": 26.999,
+            "x": 27,
             "w": 39.896
           },
           "measured": {
-            "x": 26.999,
+            "x": 27,
             "w": 39.896
           }
         },
@@ -4416,12 +4416,12 @@
           "baseline": 84.974,
           "align": "left",
           "box": {
-            "x": 26.999,
-            "w": 32.313
+            "x": 27,
+            "w": 32.312
           },
           "measured": {
-            "x": 26.999,
-            "w": 32.313
+            "x": 27,
+            "w": 32.312
           }
         },
         {
@@ -4438,15 +4438,15 @@
           },
           "lineHeight": 1,
           "top": 92.199,
-          "baseline": 93.97,
+          "baseline": 93.936,
           "align": "center",
           "box": {
             "x": 0,
             "w": 100
           },
           "measured": {
-            "x": 35.107,
-            "w": 29.784
+            "x": 35.109,
+            "w": 29.783
           }
         },
         {
@@ -4470,8 +4470,8 @@
             "w": 100
           },
           "measured": {
-            "x": 22.178,
-            "w": 55.643
+            "x": 22.179,
+            "w": 55.642
           },
           "fit": {
             "width": 92,
@@ -4491,8 +4491,8 @@
             "color": "#6b5f52"
           },
           "lineHeight": 1,
-          "top": 111.6,
-          "baseline": 113.267,
+          "top": 111.599,
+          "baseline": 113.266,
           "align": "center",
           "box": {
             "x": 0,
@@ -4520,7 +4520,7 @@
       "art": "silent",
       "shape": "portrait",
       "fit": "contain",
-      "stock": "#212e4f",
+      "stock": "#212d4f",
       "spoken": "Silent Night: Silent night, holy night",
       "window": {
         "area": {
@@ -4532,9 +4532,9 @@
         "mask": "arch",
         "boxes": {
           "portrait": {
-            "x": 23,
-            "y": 8,
-            "w": 53.999,
+            "x": 22.999,
+            "y": 7.999,
+            "w": 54,
             "h": 67.5
           }
         }
@@ -4583,7 +4583,7 @@
           ],
           "lineHeight": 1.1,
           "top": 77.799,
-          "baseline": 85.404,
+          "baseline": 85.369,
           "align": "center",
           "box": {
             "x": 0,
@@ -4591,7 +4591,7 @@
           },
           "measured": {
             "x": 10.845,
-            "w": 78.311
+            "w": 78.309
           }
         },
         {
@@ -4607,16 +4607,16 @@
             "color": "#d8deec"
           },
           "lineHeight": 1,
-          "top": 88.799,
-          "baseline": 91.715,
+          "top": 88.8,
+          "baseline": 91.717,
           "align": "center",
           "box": {
             "x": 0,
             "w": 100
           },
           "measured": {
-            "x": 35.052,
-            "w": 29.896
+            "x": 35.051,
+            "w": 29.897
           }
         },
         {
@@ -4633,7 +4633,7 @@
           },
           "lineHeight": 1,
           "top": 115.599,
-          "baseline": 117.37,
+          "baseline": 117.335,
           "align": "center",
           "box": {
             "x": 0,
