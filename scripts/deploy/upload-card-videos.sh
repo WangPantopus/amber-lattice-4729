@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Puts the Christmas card share videos (launch key card_share_video) into a hosted server's public file storage,
 # from this Mac, using the storage settings already inside that server's running backend container. Copies the
-# folder's christmas-*.mp4 films and uploads exactly those (all 67, or only new pictures' films, such as 68-89),
+# folder's christmas-*.mp4 films and uploads exactly those (all of them, or only new pictures' films, such as 106-135),
 # writing only card-videos/v1/<design id>.mp4; nothing else changes.
 #
 #   scripts/deploy/upload-card-videos.sh <ssh target> <container> [folder]
@@ -21,7 +21,8 @@ count=$(find "$FOLDER" -maxdepth 1 -name 'christmas-*.mp4' | wc -l | tr -d ' ')
 [ "$count" -gt 0 ] || { echo "no christmas-*.mp4 in $FOLDER"; exit 1; }
 # The pictures these films are for, by their file names; the server refuses one it doesn't know.
 ONLY=$(find "$FOLDER" -maxdepth 1 -name 'christmas-*.mp4' -exec basename {} .mp4 \; | sort | paste -sd, -)
-[[ "$ONLY" =~ ^christmas-[0-9]{4}-[0-9]{2}(,christmas-[0-9]{4}-[0-9]{2})*$ ]] || { echo "unexpected file names in $FOLDER"; exit 1; }
+# Two or three digits: 01-105, and the museum paintings 106-135 (the card round of November 28, 2026).
+[[ "$ONLY" =~ ^christmas-[0-9]{4}-[0-9]{2,3}(,christmas-[0-9]{4}-[0-9]{2,3})*$ ]] || { echo "unexpected file names in $FOLDER"; exit 1; }
 echo "Copying $count videos to $TARGET:/tmp/card-videos"
 "${SSH[@]}" "$TARGET" 'rm -rf /tmp/card-videos && mkdir -p /tmp/card-videos'
 "${SCP[@]}" -q "$FOLDER"/christmas-*.mp4 "$TARGET:/tmp/card-videos/"
