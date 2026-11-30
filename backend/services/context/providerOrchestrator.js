@@ -516,6 +516,8 @@ async function getHubToday(userId, options = {}) {
       longitude: location.longitude,
       timezone: location.timezone,
       confidence: location.confidence,
+      // The home's town ("Camas, WA") when Today is a home's; a shared alert links to its public page. Null otherwise.
+      town: location.town || null,
     },
     summary,
     display_mode: rankedOutput.display_mode,
