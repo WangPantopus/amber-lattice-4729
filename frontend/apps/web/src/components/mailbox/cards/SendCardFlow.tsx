@@ -1719,7 +1719,7 @@ function SealStep({
       /* "Seal and send" above "Look it over" (founder, November 17), both pinned at the bottom so they're on screen the
           moment the step opens (design check of November 17, Fix 2): on the same soft fade as Look it over's button, no
           panel. The take-back and postage lines scroll above them; a refusal is one line just above the buttons. */
-      <PinnedSend fade={fade} error={error} solidUnder={sendsHere ? undefined : solid}>
+      <PinnedSend fade={fade} error={error} solidUnder={sendsHere ? undefined : solid} wide={wide}>
         <button
           type="button"
           data-testid="sendCardSend"
@@ -1815,7 +1815,7 @@ function LookStep({
     </>
   );
   const pinned = (
-      <PinnedSend fade={fade} error={error}>
+      <PinnedSend fade={fade} error={error} wide={wide}>
         <button type="button" data-testid="sendCardLookSend" disabled={sending} onClick={needsStamps ? onGetStamps : onSealOnTable ?? onSend} className={primary} style={{ backgroundColor: WAX }}>
           {sending ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : null}
           {needsStamps ? 'Get stamps to send' : sendWords(to)}
@@ -1848,7 +1848,24 @@ function LookStep({
  * own cream slip in dark red (as on the iPhone and Android): the fade's top edge is clear, and red words there ran over
  * whatever lay behind them (the arrival slip, the take-back line) and couldn't be read.
  */
-function PinnedSend({ fade, error, solidUnder, children }: { fade: string; error: string | null; solidUnder?: string; children: ReactNode }) {
+function PinnedSend({ fade, error, solidUnder, children, wide = false }: {
+  fade: string; error: string | null; solidUnder?: string; children: ReactNode;
+  /**
+   * In the controls column of a wide window (big-screens build): its backing shows only while something lies under it
+   * (it is stuck to the window's bottom), so it isn't a box on the cloth when everything fits.
+   */
+  wide?: boolean;
+}) {
+  const end = useRef<HTMLSpanElement | null>(null);
+  const [free, setFree] = useState(false);
+  useEffect(() => {
+    const mark = end.current;
+    if (!wide || !mark || typeof IntersectionObserver === 'undefined') { setFree(false); return undefined; }
+    // Just after the buttons, in their own column: in sight, they lie where they are, with nothing under them.
+    const observer = new IntersectionObserver(([entry]) => setFree(entry.isIntersecting));
+    observer.observe(mark);
+    return () => observer.disconnect();
+  }, [wide]);
   // With a quiet button under the main one (Seal it for the day), the colour is solid behind it, so no word of the page
   // reads through (design re-check of November 17): clear at the top edge, the full colour by the main button's middle,
   // and full from there to the bottom of the screen. Look it over's own page, one button and nothing under it, keeps
@@ -1874,14 +1891,16 @@ function PinnedSend({ fade, error, solidUnder, children }: { fade: string; error
   const background = solidUnder
     ? `linear-gradient(to bottom, rgba(${solidUnder}, 0) 0, rgba(${solidUnder}, 1) ${stop}, rgba(${solidUnder}, 1) 100%)`
     : fade;
-  return (
-    <div ref={ref} className="sticky bottom-0 z-10 mt-4 px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 md:-bottom-6" style={{ backgroundImage: background }} data-testid="sendCardPinned">
+  const bar = (
+    <div ref={ref} className="sticky bottom-0 z-10 mt-4 px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 md:-bottom-6" style={{ backgroundImage: wide && free ? 'none' : background }} data-testid="sendCardPinned">
       <div className="mx-auto max-w-[420px]">
         {error ? <p role="alert" className="mb-2 rounded-xl border border-[#e7dcc6] bg-[#fbf6ec] px-3.5 py-2.5 text-[14px] font-medium leading-5 text-[#a81a1a] shadow-[0_2px_8px_rgba(0,0,0,0.12)]" data-testid="sendCardRefusal">{error}</p> : null}
         {children}
       </div>
     </div>
   );
+  if (!wide) return bar;
+  return <>{bar}<span ref={end} aria-hidden className="block h-px" /></>;
 }
 
 // ── A list: look it over, and on its way ─────────────────────
@@ -1981,7 +2000,7 @@ function ListLookStep({
     </>
   );
   const pinned = (
-      <PinnedSend fade={fade} error={error}>
+      <PinnedSend fade={fade} error={error} wide={wide}>
         <button type="button" data-testid="sendCardLookSend" disabled={sending || !look.needed} onClick={needsStamps ? onGetStamps : onSealOnTable ?? onSend} className={primary} style={{ backgroundColor: WAX }}>
           {sending ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : null}
           {needsStamps ? 'Get stamps to send' : sending ? `Sending ${cards}…` : `Seal and send ${cards}`}
