@@ -152,6 +152,7 @@ import app.pantopus.android.ui.screens.feed.reinvented.after.MomentPlanOffer
 import app.pantopus.android.ui.screens.feed.reinvented.after.MomentRepliesChip
 import app.pantopus.android.ui.screens.feed.reinvented.after.MomentRepliesState
 import app.pantopus.android.ui.screens.feed.reinvented.after.keepWaits
+import app.pantopus.android.ui.screens.feed.reinvented.window.nextByItself
 import app.pantopus.android.ui.screens.moments.components.MomentBeforeAfterLayer
 import app.pantopus.android.ui.screens.moments.components.MomentCardBackground
 import app.pantopus.android.ui.screens.moments.components.MomentCurtainGrab
@@ -343,7 +344,9 @@ fun MomentsViewerScreen(
     // One state for every video (the players' listeners hold it), back to false for each new Moment.
     var videoStarted by remember { mutableStateOf(false) }
     LaunchedEffect(momentKey) { videoStarted = false }
-    val onVideoEnded by rememberUpdatedState { viewModel.next() }
+    // "Pulse, reinvented" (PHASE-6 O, LEAD-11 22:55): in the new Pulse's floating window the clock rests on the person's last Moment.
+    val inWindow = app.pantopus.android.ui.screens.feed.reinvented.window.LocalMomentWindow.current
+    val onVideoEnded by rememberUpdatedState { viewModel.nextByItself(inWindow) }
     DisposableEffect(players) {
         val listeners =
             players.mapIndexed { index, each ->
@@ -442,7 +445,7 @@ fun MomentsViewerScreen(
             elapsed = sofar.toLong()
             progress = (sofar / total).toFloat().coerceIn(0f, 1f)
         }
-        viewModel.next()
+        viewModel.nextByItself(inWindow)
     }
     // A Moment that ended or can't be seen any more: a short notice, then on.
     LaunchedEffect(momentKey, state.load) {

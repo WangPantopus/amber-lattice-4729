@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,7 +51,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.moments.MomentGuessSpotDto
 import app.pantopus.android.ui.screens.feed.reinvented.after.keepsSheetStill
-import app.pantopus.android.ui.screens.moments.MomentOpenHolder
+import app.pantopus.android.ui.screens.moments.MomentsGateViewModel
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -106,16 +107,14 @@ internal fun ReinventedGuessSpotsChip(
 @Composable
 internal fun ReinventedGuessSpotsSheet(
     spots: List<MomentGuessSpotDto>,
+    onWatch: () -> Unit,
     onDismiss: () -> Unit,
     viewModel: ReinventedGuessSpotsViewModel = hiltViewModel(),
 ) {
     val daily = viewModel.daily.collectAsStateWithLifecycle().value
     val scroll = rememberScrollState()
     val fling = ScrollableDefaults.flingBehavior()
-    val onOpen: (String) -> Unit = { id ->
-        onDismiss()
-        MomentOpenHolder.current?.invoke(id) {}
-    }
+    val onOpen = rememberGuessSpotOpener(onWatch, onDismiss)
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = PantopusColors.appSurface) {
         // PHASE-6 G: the sheet moves only by its handle; a long list scrolls inside it.
         Column(
@@ -164,6 +163,23 @@ internal fun ReinventedGuessSpotsSheet(
             }
         }
     }
+}
+
+/** A selection uses the same authorized Moment read on both layouts. Dismissing the sheet cancels a pending selection. */
+@Composable
+private fun rememberGuessSpotOpener(
+    onWatch: () -> Unit,
+    onDismiss: () -> Unit,
+    gate: MomentsGateViewModel = hiltViewModel(),
+): (String) -> Unit {
+    var selected by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(selected) {
+        val id = selected ?: return@LaunchedEffect
+        val ready = gate.on.value && gate.queue(id)
+        onDismiss()
+        if (ready && gate.on.value) onWatch()
+    }
+    return { id -> if (selected == null) selected = id }
 }
 
 /** Keep the sheet's natural height for its two anchors; the rows scroll in just the part above the window edge. */

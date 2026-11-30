@@ -66,6 +66,7 @@ import app.pantopus.android.ui.screens.feed.reinvented.after.MomentRetakeListShe
 import app.pantopus.android.ui.screens.feed.reinvented.after.MomentRetakeState
 import app.pantopus.android.ui.screens.feed.reinvented.after.TogetherStudio
 import app.pantopus.android.ui.screens.feed.reinvented.after.TogetherStudioOpener
+import app.pantopus.android.ui.screens.feed.reinvented.window.ReinventedPostWindowHost
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -125,11 +126,11 @@ fun ReinventedPulseScreen(
     filtersModel: ReinventedFiltersViewModel = hiltViewModel(),
     followModel: ReinventedFollowViewModel = hiltViewModel(),
 ) {
+    val windowActions = app.pantopus.android.ui.screens.feed.reinvented.window.rememberWindowed(actions)
     // PHASE-5 B: the filters kept for this person, carried by the list's and the map's first reads.
     ReadsFiltered(filtersModel, viewModel, mapModel, followModel)
     val state by viewModel.state.collectAsStateWithLifecycle()
     val cards by viewModel.cards.cards.collectAsStateWithLifecycle()
-    val toast by viewModel.toast.collectAsStateWithLifecycle()
     ReadsInOrder(viewModel, mapModel, state)
     var height by rememberSaveable { mutableStateOf(ReinventedHeight.Middle) }
     BackHandler(enabled = height != ReinventedHeight.Middle) { height = ReinventedHeight.Middle }
@@ -144,7 +145,7 @@ fun ReinventedPulseScreen(
         }
     }
     val nowMs = rememberMinuteClock()
-    val watch = remember(viewModel, actions) { ReinventedWatch(viewModel, actions.onWatch, actions.onOpenAuthor) }
+    val watch = remember(viewModel, windowActions) { ReinventedWatch(viewModel, windowActions.onWatch, windowActions.onOpenAuthor) }
     var atlas by rememberSaveable { mutableStateOf(false) }
     val atlasState by atlasModel.state.collectAsStateWithLifecycle()
     val atlasHook = rememberAtlasHook(atlas, atlasState, atlasModel) { atlas = it }
@@ -152,14 +153,14 @@ fun ReinventedPulseScreen(
     val list: @Composable (Modifier, Boolean) -> Unit = ReinventedPulseScreenList@{ modifier, following ->
         if (atlas) {
             ReinventedAtlasList(atlasState, atlasModel::openMoment, atlasModel::loadMore, atlasModel::retry, modifier) {
-                LivingAtlasSearch(onOpenOwn = atlasModel::openMoment, onOpenMoment = watch::moment, onOpenPost = actions.onOpenPost)
+                LivingAtlasSearch(onOpenOwn = atlasModel::openMoment, onOpenMoment = watch::moment, onOpenPost = windowActions.onOpenPost)
             }
             return@ReinventedPulseScreenList
         }
         // At full the reach's whole list, unless a place was searched (2026-11-29): then it keeps listing that place.
         if ((following || searched != null) && state.reach == ReinventedPulseViewModel.AROUND) {
             ReinventedFollowPane(
-                FollowPane(followModel, viewModel, mapModel, watch, actions, filtersModel) { followModel.clearPlace(home = true) },
+                FollowPane(followModel, viewModel, mapModel, watch, windowActions, filtersModel) { followModel.clearPlace(home = true) },
                 nowMs = nowMs,
                 listState = followListState,
                 pinPicked = pinPicked,
@@ -172,7 +173,7 @@ fun ReinventedPulseScreen(
             viewModel = viewModel,
             mapModel = mapModel,
             watch = watch,
-            actions = actions,
+            actions = windowActions,
             onToMiddle = { if (height == ReinventedHeight.List) height = ReinventedHeight.Middle },
             modifier = modifier,
         )
@@ -184,7 +185,7 @@ fun ReinventedPulseScreen(
         filtersModel = filtersModel,
         followModel = followModel,
         onPinPicked = { pinPicked.value = true },
-        actions = actions,
+        actions = windowActions,
         onPickReach = viewModel::pickReach,
         onPickCircle = viewModel::pickCircle,
         mapModel = mapModel,
@@ -193,8 +194,8 @@ fun ReinventedPulseScreen(
         atlas = atlasHook,
         list = list,
     )
-    ReinventedCardSheets(viewModel.cards, cards, actions.onQuotePost)
-    FollowCardSheets(followModel, actions.onQuotePost)
+    ReinventedCardSheets(viewModel.cards, cards, windowActions.onQuotePost)
+    FollowCardSheets(followModel, windowActions.onQuotePost)
     ReinventedAtlasItem(atlasState, atlasModel::close, atlasModel::askDelete, atlasModel::keep, atlasModel::deleteForGood)
     // Phase 3 (CONTRACT 8e): the Retake opened from the list, and the Studio it asks for.
     MomentRetakeListSheet()
@@ -202,9 +203,9 @@ fun ReinventedPulseScreen(
     MomentPinboardListSheet(onOpenPiece = watch::piece)
     watch.KeptCard()
     MomentMailItHost(viewModel.viewer)
-    TogetherStudioOpener(actions.onCompose)
+    TogetherStudioOpener(windowActions.onCompose)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-        ReinventedToast(toast, onDismiss = viewModel::dismissToast)
+        ReinventedToast(viewModel.toast.collectAsStateWithLifecycle().value, onDismiss = viewModel::dismissToast)
     }
 }
 
@@ -722,8 +723,11 @@ private fun ReinventedPulseLayout(
                 add = { modifier -> AddButton(onAdd, modifier) },
                 onAdd = onAdd,
                 list = list,
+                postWindow = { avoid -> ReinventedPostWindowHost(avoid) },
             )
-        if (guessSpotsOpen) ReinventedGuessSpotsSheet(mapState.guessSpots, onDismiss = { guessSpotsOpen = false })
+        if (guessSpotsOpen) {
+            ReinventedGuessSpotsSheet(mapState.guessSpots, onWatch = actions.onWatch, onDismiss = { guessSpotsOpen = false })
+        }
         ReinventedFiltersHost(tools, mapState.time, mapModel, wide)
         val followState by followModel.state.collectAsStateWithLifecycle()
         // The wider first look (2026-11-29): an empty opening view looks wider, once a visit; asking the map is a move too.
