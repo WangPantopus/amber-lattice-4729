@@ -61,6 +61,20 @@ function storyOf(post: { content?: string | null; post_metadata?: Record<string,
   };
 }
 
+/**
+ * A Moment's link (founder, 2026-11-29: public unless kept to connections): the server shows a live Moment for everyone
+ * nearby here, marked `post_metadata.moment`. It plays in Moments in the apps and on the web, and ends within a day or
+ * so, so its page is never indexed. Null for every other post.
+ */
+function momentOf(post: { post_metadata?: Record<string, unknown> | null }) {
+  const moment = post.post_metadata?.moment as { kind?: unknown } | undefined;
+  if (!moment || typeof moment !== 'object') return null;
+  return { kind: typeof moment.kind === 'string' ? moment.kind : null };
+}
+
+const momentAppUrl = (id: string) => `pantopus:///moments/${encodeURIComponent(id)}`;
+const momentWebPath = (id: string) => `/app/moments/${encodeURIComponent(id)}`;
+
 export async function generateMetadata({
   params,
 }: {
@@ -89,6 +103,19 @@ export async function generateMetadata({
   };
 
   const metaStory = storyOf(post);
+  if (momentOf(post)) {
+    const author = displayNameForUser(post.creator, 'Someone');
+    return {
+      ...buildShareMetadata({
+        title: `${author}'s Moment`,
+        description: summarizeText(post.content, 160, 'A Moment on Pantopus.'),
+        path: buildPostPath(id),
+        appArgument: momentAppUrl(id),
+        image: pickPreviewImage(post.media_urls),
+      }),
+      robots: { index: false, follow: false },
+    };
+  }
   return buildShareMetadata({
     title: metaStory?.headline || post.title || post.post_type || 'Pantopus post',
     description: summarizeText(
@@ -112,7 +139,7 @@ export default async function PublicPostPage({
   const post = result.data;
   const userAgent = (await headers()).get('user-agent') || '';
   // Getting the app from this page carries the post's link through the install.
-  const storeCta = getStoreDownloadCta(userAgent, buildPostPath(id));
+  const storeCta = getStoreDownloadCta(userAgent, post && momentOf(post) ? momentWebPath(id) : buildPostPath(id));
   const fallbackUrl = storeCta?.href ?? null;
   const copyPath = storeCta?.copyPath ?? null;
 
@@ -188,6 +215,7 @@ export default async function PublicPostPage({
 
   const creatorName = displayNameForUser(post.creator, 'Pantopus member');
   const story = storyOf(post);
+  const moment = momentOf(post);
   const replies = Number(post.comment_count) || 0;
   const image = pickPreviewImage(post.media_urls, post.media_live_urls);
   // The public author has no city or state; the post's own place name is its location. A Home post's place is its
@@ -200,6 +228,10 @@ export default async function PublicPostPage({
     ref_listing_id: post.ref_listing_id ?? null,
   };
   const canonicalUrl = `${SITE_URL}${buildCanonicalPathForPost(shareRef)}`;
+  // Where the buttons go: a Moment plays in Moments, any other post opens as itself.
+  const appUrl = moment ? momentAppUrl(id) : buildCanonicalAppUrlForPost(shareRef);
+  const linkHref = moment ? `${SITE_URL}${momentWebPath(id)}` : buildCanonicalShareUrlForPost(shareRef);
+  const signInTo = moment ? momentWebPath(id) : `/app/feed/post/${encodeURIComponent(id)}`;
   const postHeadline = story?.headline || post.title || summarizeText(post.content, 80, 'Post on Pantopus');
   const postLd = {
     '@context': 'https://schema.org',
@@ -225,8 +257,8 @@ export default async function PublicPostPage({
           </Link>
           <div className="flex items-center gap-3">
             <OpenInAppButton
-              appUrl={buildCanonicalAppUrlForPost(shareRef)}
-              linkHref={buildCanonicalShareUrlForPost(shareRef)}
+              appUrl={appUrl}
+              linkHref={linkHref}
               fallbackUrl={fallbackUrl}
               copyPath={copyPath}
               className="rounded-full bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700"
@@ -250,7 +282,7 @@ export default async function PublicPostPage({
           <div className="space-y-5 p-6 sm:p-8">
             <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-app-text-secondary">
               <span className="rounded-full bg-primary-50 px-3 py-1 text-primary-700">
-                {story ? story.topic : post.post_type || 'Post'}
+                {story ? story.topic : moment ? 'Moment' : post.post_type || 'Post'}
               </span>
               {post.state ? (
                 <span className="rounded-full bg-surface-muted px-3 py-1">
@@ -309,18 +341,20 @@ export default async function PublicPostPage({
               ? `${replies === 1 ? '1 reply' : `${replies} replies`} from people around here so far. Open it in Pantopus to read ${replies === 1 ? 'it' : 'them'} and add yours.`
               : story
                 ? 'Open this story in Pantopus to say what you think; people around here will see your reply.'
-                : 'Open this post in Pantopus to reply, react, and keep up with the conversation.'}
+                : moment
+                  ? 'Open this Moment in Pantopus to react, reply, and see what else is happening nearby.'
+                  : 'Open this post in Pantopus to reply, react, and keep up with the conversation.'}
           </p>
           <div className="mt-4 flex flex-col gap-3 sm:flex-row">
             <Link
-              href={authPageHref('/login', `/app/feed/post/${encodeURIComponent(id)}`)}
+              href={authPageHref('/login', signInTo)}
               className="rounded-full border border-app px-5 py-2.5 text-center text-sm font-semibold text-app hover:bg-surface-muted"
             >
-              Join the conversation
+              {moment ? 'See more Moments' : 'Join the conversation'}
             </Link>
             <OpenInAppButton
-              appUrl={buildCanonicalAppUrlForPost(shareRef)}
-              linkHref={buildCanonicalShareUrlForPost(shareRef)}
+              appUrl={appUrl}
+              linkHref={linkHref}
               fallbackUrl={fallbackUrl}
               copyPath={copyPath}
               className="rounded-full bg-primary-600 px-5 py-2.5 text-center text-sm font-semibold text-white hover:bg-primary-700"
@@ -343,7 +377,7 @@ export default async function PublicPostPage({
               Back To Pantopus
             </Link>
           </div>
-          {storeCta ? <div className="mt-4"><JustInstalledHint what="this post" platform={storePlatform(userAgent)} /></div> : null}
+          {storeCta ? <div className="mt-4"><JustInstalledHint what={moment ? 'this Moment' : 'this post'} platform={storePlatform(userAgent)} /></div> : null}
         </div>
       </div>
     </main>

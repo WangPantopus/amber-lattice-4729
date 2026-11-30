@@ -435,7 +435,7 @@ async function loadMoment(id) {
  * (the same reaction as the new screens name it, Pulse, reinvented).
  */
 async function viewerMarks(viewerId, ids) {
-  if (!ids.length) return { seen: new Set(), reactions: new Map(), signals: new Map() };
+  if (!ids.length || !viewerId) return { seen: new Set(), reactions: new Map(), signals: new Map() };
   const [views, likes] = await Promise.all([
     readInBatches(ids, (batch) => supabaseAdmin.from('PostView').select('post_id').eq('user_id', viewerId).in('post_id', batch), 'views'),
     readInBatches(ids, (batch) => supabaseAdmin.from('PostLike').select('post_id, reaction').eq('user_id', viewerId).in('post_id', batch), 'reactions'),
@@ -749,11 +749,12 @@ async function serializeMoments(rows, viewerId, { keptEnded = false, keptPosts =
   // only for a reader with the switch on.
   const wantToCome = require('../pulse/wantToCome');
   const planRead = wantToCome.anyStarted(rows)
-    ? reinventedOn(viewerId).then((on) => (on ? wantToCome.plansFor(rows, viewerId) : new Map()))
+    ? (viewerId ? reinventedOn(viewerId) : Promise.resolve(false)).then((on) => (on ? wantToCome.plansFor(rows, viewerId) : new Map()))
     : Promise.resolve(new Map());
   // The switch is read beside markOwn (a cached flag), so the switch-on reads below run beside today's, not after them
   // (the opening time, LEAD-3 09:22). With the switch off for the reader, today's reads are exactly as before.
-  const [, reinvented] = await Promise.all([markOwn(rows, viewerId), reinventedOn(viewerId)]);
+  // Signed out (openMomentSignedOut): today's shape, with none of the switch-on reads, which all read as someone.
+  const [, reinvented] = await Promise.all([markOwn(rows, viewerId), viewerId ? reinventedOn(viewerId) : false]);
   const ownIds = rows.filter((r) => isOwn(r, viewerId)).map((r) => r.id);
   const linked = rows.filter((r) => momentState(r) !== 'ended' || (keptEnded && isOwn(r, viewerId) && keptFilesOf(r))
     || (keptPosts && Boolean(meta(r).kept_post_at) && keptFilesOf(r) && (isOwn(r, viewerId) || isPublished(r)))
@@ -917,6 +918,26 @@ async function openMoment(id, viewerId, { liveOnly = true } = {}) {
   if (state === 'ended') throw fail(410, 'MOMENT_ENDED', 'This Moment has ended.');
   if (!own && liveOnly && state !== 'live') throw fail(404, 'MOMENT_NOT_FOUND', 'This Moment could not be found.');
   return row;
+}
+
+// Someone who isn't signed in: no blocks, mutes or connections, no made-up names and no switch (canSee).
+const SIGNED_OUT = Object.freeze({
+  viewerId: null, blocked: new Set(), muted: new Set(), connected: new Set(), hiddenPenNames: new Set(),
+  penNamesHidden: true, reinvented: false,
+});
+
+/**
+ * A Moment anyone may open from its link, signed out, serialized for no reader, or null. The founder, 2026-11-29:
+ * everything is public and shareable without signing in, except what its author kept to themselves or their
+ * connections. So: a live, published Moment for everyone nearby, while Moments are on for everyone. Never one for
+ * connections, under a made-up name, or a live guess-the-spot or sealed one (canSee with no reader), and never one
+ * that ended, is still uploading or being checked, waits for its "Share later" time, or is held.
+ */
+async function openMomentSignedOut(id) {
+  if (!(await flagOnFor('moments', null))) return null;
+  const row = await loadMoment(id);
+  if (!row || !canSee(row, SIGNED_OUT) || momentState(row) !== 'live' || !isPublished(row)) return null;
+  return (await serializeMoments([row], null))[0] || null;
 }
 
 /**
@@ -1743,7 +1764,7 @@ async function deleteMoment(row) {
 module.exports = {
   KINDS, HOURS, MAX_HOURS, LONG_MAX_HOURS, validHours, storedHours, answeredEnd, BACKGROUNDS, AUDIENCES, DAILY_LIMIT, MAX_PARTS, HOUR_MS, MOMENT_SELECT,
   fail, meta, hasEnded, momentState, isScheduled, isPublished, sealedFor, shownAt, displayedPoint, viewerContext, canSee, loadAuthors, loadMoment,
-  serializeMoments, reportedIds, openMoment, openMoments, mapRings, unplacedRings, peopleRings, MAX_PEOPLE, connectionIds, unseenPeople, wentLiveAt, ownMoments, viewersOf,
+  serializeMoments, reportedIds, openMoment, openMomentSignedOut, openMoments, mapRings, unplacedRings, peopleRings, MAX_PEOPLE, connectionIds, unseenPeople, wentLiveAt, ownMoments, viewersOf,
   EDIT_WINDOW_MS, editableUntil,
   newMomentRow, takenAtShown, shownAltitude, markKept, heightsOn, floatOn, skyOn, reinventedOn, REINVENTED_OFF, reinventedOff, isFloating, HEIGHTS_FLAG, FLOAT_FLAG, SKY_FLAG, REINVENTED_FLAG, checkPostingRules, insertMoment, updateMoment, changeMoment, goLive, hold, holdIfReported, releaseIfReviewed,
   filesHeld, removeFilesUnlessHeld, purgeFiles, deleteMoment,
