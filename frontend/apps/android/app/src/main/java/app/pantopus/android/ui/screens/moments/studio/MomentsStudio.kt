@@ -564,13 +564,14 @@ private fun StudioClose(
                 .size(44.dp)
                 .alpha(if (enabled) 1f else 0.5f)
                 .clip(CircleShape)
-                .background(PantopusColors.momentCameraChip)
                 .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
                 .testTag("moments.studio.close")
-                .semantics { contentDescription = if (card) "Back to your card" else "Back to the camera" },
+                .semantics { contentDescription = if (card) "Back to your card" else "Back to the camera" }
+                .padding(4.dp)
+                .background(PantopusColors.momentCameraChip, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        PantopusIconImage(icon = PantopusIcon.X, contentDescription = null, size = 20.dp, strokeWidth = 2.2f, tint = Color.White)
+        PantopusIconImage(icon = PantopusIcon.X, contentDescription = null, size = 18.dp, strokeWidth = 2.2f, tint = Color.White)
     }
 }
 
