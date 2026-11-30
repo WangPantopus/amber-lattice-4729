@@ -181,7 +181,22 @@ export interface MailCard {
    * stock card and on list reads (they draw the design's stock picture).
    */
   front?: { frame: 'heirloom' | 'midnight' | 'arch'; caption: string | null } | null;
+  /**
+   * A photo card's own photo, small, for its row and its place on the mantel (only while the card round is on). Absent:
+   * the stock picture, as before (a sealed card, a catalog card, the round off).
+   */
+  front_thumb?: CardFrontThumb | null;
 }
+
+/**
+ * A photo card's own photo, small, for its row, its place on the mantel and its Sent row (only while the card round is
+ * on). Shown: its frame and caption, the stored photo's size, and `url`, the small copy's address on this API, read signed
+ * in as the table reads the photo. Covered: a stranger's photo the reader hasn't uncovered on the table, its frame and
+ * caption only.
+ */
+export type CardFrontThumb =
+  | { frame: 'heirloom' | 'midnight' | 'arch'; caption: string | null; covered: false; file_id: string; width: number; height: number; url: string }
+  | { frame: 'heirloom' | 'midnight' | 'arch'; caption: string | null; covered: true };
 
 /** A postmark on a travelling card's envelope: the town it left and the day it left it (by the sender's clock). */
 export interface CardTravelPostmark {

@@ -17,6 +17,7 @@ import { PantopusMark } from '@/components/brand/PantopusMark';
 import { cardPicture, cardStampFile, TABLE_ART } from './cards/cardArt';
 import { cardPen } from './cards/cardFont';
 import { cardKindName, cardKindTitle, isThankYouCard } from './cards/cardKind';
+import { CardThumbFace, cardOwnCaption, shownThumb } from './cards/CardFrontThumb';
 import { launchFeatures } from '@/lib/featureFlags';
 
 export type PieceKind = 'letter' | 'bill' | 'notice' | 'postcard' | 'booklet' | 'parcel' | 'bundle';
@@ -314,6 +315,8 @@ export default function MailPiece({ item, recipientName, recipientLine, opened, 
     const [month = '', date = ''] = postDate.split(' ');
     const who = ((sentTo ?? from).trim().split(/\s+/)[0]) || (sentTo ? 'them' : 'Someone');
     const cream = isThankYouCard(item.card) && item.card.envelope === 'cream';
+    // A photo card's own photo in its frame, where the read gives it (the card round): covered or absent, the stock picture.
+    const thumb = shownThumb(item.card);
     body = (
       <div
         className="relative h-[150px] rounded-md"
@@ -323,12 +326,18 @@ export default function MailPiece({ item, recipientName, recipientLine, opened, 
           className="absolute -top-[14px] left-4 w-[125px] -rotate-3 rounded-[2px]"
           style={{ aspectRatio: '5 / 6', backgroundColor: item.card.paper || '#f7f0e2', boxShadow: '0 6px 14px rgba(40, 8, 6, 0.45), 0 1px 2px rgba(0, 0, 0, 0.3)' }}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={cardPicture(item.card.design, 'thumb')} alt="" className="absolute left-[2px] right-[2px] top-[2px] h-[86%] w-[calc(100%-4px)] rounded-[1px] object-cover" />
+          {thumb ? (
+            <div className="absolute inset-0 overflow-hidden rounded-[2px]" data-testid="mailPieceCardPhoto">
+              <CardThumbFace design={item.card.design} year={item.card.year} thumb={thumb} mailedOn={item.postmark?.date || item.created_at} />
+            </div>
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={cardPicture(item.card.design, 'thumb')} alt="" className="absolute left-[2px] right-[2px] top-[2px] h-[86%] w-[calc(100%-4px)] rounded-[1px] object-cover" />
+          )}
         </div>
         <div className={`absolute left-[158px] right-3 top-[18px] ${cream ? 'text-[#2c3a64]' : 'text-[#f4e2bf]'}`}>
           <div className="truncate text-[22px] leading-[26px]" style={{ fontFamily: pen }}>{sentTo ? 'To' : 'From'} {who}</div>
-          <div className={`mt-1 line-clamp-2 text-[15px] italic leading-[19px] ${cream ? 'text-[#3a3226]' : 'text-[#fbeed2]'}`} style={{ fontFamily: SERIF }}>{item.card.caption || `A ${cardKindName(item.card)}`}</div>
+          <div className={`mt-1 line-clamp-2 text-[15px] italic leading-[19px] ${cream ? 'text-[#3a3226]' : 'text-[#fbeed2]'}`} style={{ fontFamily: SERIF }}>{cardOwnCaption(item.card) || `A ${cardKindName(item.card)}`}</div>
           <div className={`mt-2 text-[11px] font-semibold uppercase tracking-[0.1em] ${cream ? 'text-[#8b1d1d]' : 'text-[#d8b76f]'}`} style={{ fontFamily: SERIF }}>
             {month} {date} · {sentTo ? 'Delivered' : 'Opened'}
           </div>
