@@ -349,7 +349,8 @@ public struct CardSendThankYou: Decodable, Sendable, Hashable {
 }
 
 /// `photo_card` on `GET /api/mailbox/cards` (cards-next 4.2): the photo card's design (never on Pick a card's shelves), its
-/// three frames, the caption's limit and the shapes a photo is cropped to on the phone.
+/// three frames, the decorated styles in studio order (photo styles, 2026-11-30), the caption's limit and the shapes a
+/// photo is cropped to on the phone.
 public struct HolidayCardPhotoCardSpec: Decodable, Sendable, Hashable {
     public struct Shape: Decodable, Sendable, Hashable, Identifiable {
         public let id: String
@@ -370,12 +371,14 @@ public struct HolidayCardPhotoCardSpec: Decodable, Sendable, Hashable {
 
     public let design: String
     public let frames: [String]
+    /// The decorated styles' ids, in studio order; empty from a server without them.
+    public let styles: [String]
     public let defaultFrame: String
     public let captionLimit: Int
     public let shapes: [Shape]
 
     private enum CodingKeys: String, CodingKey {
-        case design, frames, shapes
+        case design, frames, styles, shapes
         case defaultFrame = "default_frame"
         case captionLimit = "caption_limit"
     }
@@ -384,6 +387,7 @@ public struct HolidayCardPhotoCardSpec: Decodable, Sendable, Hashable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         design = try c.decode(String.self, forKey: .design)
         frames = (try? c.decodeIfPresent([String].self, forKey: .frames)) ?? []
+        styles = (try? c.decodeIfPresent([String].self, forKey: .styles)) ?? []
         defaultFrame = (try? c.decodeIfPresent(String.self, forKey: .defaultFrame)) ?? frames.first ?? "heirloom"
         captionLimit = (try? c.decodeIfPresent(Int.self, forKey: .captionLimit)) ?? 42
         shapes = (try? c.decodeIfPresent([Shape].self, forKey: .shapes)) ?? []
@@ -391,14 +395,19 @@ public struct HolidayCardPhotoCardSpec: Decodable, Sendable, Hashable {
 }
 
 /// A photo card's front (cards-next 4.2): its frame (`heirloom`, `midnight` or `arch`) and the sender's line under the
-/// photo. On a read piece, Sent's page and Look it over; nil for every other card and while a photo card is sealed.
+/// photo; with a decorated style (photo styles, 2026-11-30), its `style` id, the frame then being that style's fallback
+/// and the line its family line. On a read piece, Sent's page and Look it over; nil for every other card and while a
+/// photo card is sealed.
 public struct CardFront: Codable, Sendable, Hashable {
     public let frame: String
     public let caption: String?
+    /// The decorated style's id; nil for a frame only (and from a server or card without styles).
+    public let style: String?
 
-    public init(frame: String, caption: String?) {
+    public init(frame: String, caption: String?, style: String? = nil) {
         self.frame = frame
         self.caption = caption
+        self.style = style
     }
 }
 
@@ -409,6 +418,8 @@ public struct CardFront: Codable, Sendable, Hashable {
 public struct CardFrontThumb: Decodable, Sendable, Hashable {
     public let frame: String
     public let caption: String?
+    /// The decorated style's id, when the card has one.
+    public let style: String?
     public let covered: Bool
     public let fileId: String?
     public let width: Int?
@@ -430,6 +441,7 @@ public struct CardFrontThumb: Decodable, Sendable, Hashable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         frame = (try? c.decodeIfPresent(String.self, forKey: .frame)) ?? "heirloom"
         caption = try? c.decodeIfPresent(String.self, forKey: .caption)
+        style = try? c.decodeIfPresent(String.self, forKey: .style)
         url = try? c.decodeIfPresent(String.self, forKey: .url)
         // Only a front that says it is shown and carries its address is drawn.
         covered = (try? c.decodeIfPresent(Bool.self, forKey: .covered)) ?? true
@@ -439,7 +451,7 @@ public struct CardFrontThumb: Decodable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case frame, caption, covered, width, height, url
+        case frame, caption, style, covered, width, height, url
         case fileId = "file_id"
     }
 }

@@ -220,7 +220,7 @@ struct CardTableStage: View {
         let setup = model.sendingSetup
         return CardTableEnvelopeFront(
             paper: art.envelopeFront,
-            stamp: art.stamp(number: content.number, mood: content.mood),
+            stamp: art.stamp(number: content.number, mood: content.tableMood),
             postmark: art.postmark,
             fromName: content.fromName,
             toName: content.toName,
@@ -423,7 +423,8 @@ private struct CardTableCardView: View {
                 year: content.year,
                 mailedOn: content.mailedOn,
                 paperGrain: art.paper,
-                veil: model.photoFrontVeiled ? "Tap to view \(content.firstName)’s photo" : nil
+                veil: model.photoFrontVeiled ? "Tap to view \(content.firstName)’s photo" : nil,
+                style: front.look
             )
             .equatable()
         } else {

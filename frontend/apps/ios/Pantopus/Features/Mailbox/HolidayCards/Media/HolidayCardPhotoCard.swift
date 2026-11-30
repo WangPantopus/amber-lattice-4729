@@ -39,20 +39,32 @@ extension HolidayCardFlowViewModel {
             frame: CardPhotoFrame(front.frame),
             caption: front.caption ?? "",
             source: stored.map { .own(fileId: $0.fileId) },
-            aspect: aspect
+            aspect: aspect,
+            style: front.style
         )
     }
 
-    /// "Use this photo card": the cropped photo uploads as the card's photo, and the card goes on with its frame and
-    /// line, to Who it's for (or Write on the back when someone is chosen already).
-    func usePhotoCard(photo data: Data, frame: CardPhotoFrame, caption: String) {
+    /// The decorated styles the server offers now that this build can draw (photo styles, 2026-11-30), in studio
+    /// order; none with the round's switch off or from a server without them.
+    var photoCardStyles: [CardPhotoStyle] {
+        (photoCardSpec?.styles ?? []).compactMap(CardPhotoStyles.named)
+    }
+
+    /// "Use this photo card": the cropped photo uploads as the card's photo, and the card goes on with its frame (or
+    /// decorated style, its frame then the style's fallback) and line, to Who it's for (or Write on the back when
+    /// someone is chosen already).
+    func usePhotoCard(photo data: Data, frame: CardPhotoFrame, style: CardPhotoStyle? = nil, caption: String) {
         guard let spec = photoCardSpec else { return }
         // One photo per card: the front is the card's photo. A voice greeting stays.
         attachments.remove()
         attachments.add(data)
         designId = spec.design
         let line = caption.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        photoFront = CardFront(frame: frame.rawValue, caption: String(line.prefix(spec.captionLimit)))
+        photoFront = CardFront(
+            frame: style?.frame.rawValue ?? frame.rawValue,
+            caption: String(line.prefix(spec.captionLimit)),
+            style: style?.id
+        )
         largeDesign = nil
         makesPhotoCard = false
         if step == .pick || step == .to { toWrite() }

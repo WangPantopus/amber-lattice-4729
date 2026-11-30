@@ -71,6 +71,12 @@ struct CardTableContent: Equatable {
         HolidayCardWords.firstName(fromName)
     }
 
+    /// The table it opens on: the server's word on a read, else a decorated photo style's own (photo styles: a faith
+    /// style opens on the candlelit table while it is sealed and looked over too, before any read).
+    var tableMood: String? {
+        mood ?? photoFront?.look?.mood
+    }
+
     /// A photo card (cards-next 4.2), sealed or not: never shared as a picture, a video or a public page.
     var isPhotoCard: Bool {
         photoFront != nil || design == CardPhotoFrontSpec.designId

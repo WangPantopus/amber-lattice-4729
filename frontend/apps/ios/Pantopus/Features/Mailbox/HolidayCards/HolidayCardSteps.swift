@@ -426,7 +426,8 @@ extension HolidayCardToStep {
                         spec: photoFront,
                         year: viewModel.cards?.year ?? 2026,
                         mailedOn: nil,
-                        preview: viewModel.attachments.photo?.preview
+                        preview: viewModel.attachments.photo?.preview,
+                        small: true
                     )
                 } else {
                     HolidayCardPictureView(design: design.id, paper: design.paper, height: design.height, thumb: true)

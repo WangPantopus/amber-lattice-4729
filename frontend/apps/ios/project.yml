@@ -119,10 +119,15 @@ targets:
         PantopusMetaAppID: $(PANTOPUS_META_APP_ID)
         # The hand a Christmas card's caption is printed in (holiday_cards):
         # Nothing You Could Do; and its note's pen (card_table): La Belle
-        # Aurore. Both SIL Open Font License (Resources/Fonts).
+        # Aurore. The photo-card styles' lettering: Pinyon Script and
+        # Cormorant Garamond (roman and italic, variable weight). All SIL
+        # Open Font License, each with its licence (Resources/Fonts).
         UIAppFonts:
           - NothingYouCouldDo.ttf
           - LaBelleAurore.ttf
+          - PinyonScript-Regular.ttf
+          - CormorantGaramond.ttf
+          - CormorantGaramond-Italic.ttf
         LSRequiresIPhoneOS: true
         # Phase 6b — active-task Live Activity (PantopusWidgets extension).
         NSSupportsLiveActivities: true

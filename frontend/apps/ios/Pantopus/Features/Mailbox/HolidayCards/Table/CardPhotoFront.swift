@@ -7,6 +7,8 @@
 //  inset 1.67%, the line by hand in ink, the spaced serif year and the red postmark. Midnight Velvet: dark stock, a thin
 //  gold hairline, cream serif line and year, a gold-ink postmark. Winter Arch: an alabaster mat, the photo under a
 //  gently rounded top arch, a quiet serif line under it. The table, the send flow and the studio all draw this face.
+//  A decorated style (photo styles, 2026-11-30) draws instead when the card names one this build knows
+//  (`CardPhotoStyleFace`), its frame then the fallback.
 //
 
 import SwiftUI
@@ -47,6 +49,13 @@ struct CardPhotoFrontSpec: Equatable {
     /// Width over height of the photo (its shape).
     let aspect: CGFloat
     var covered = false
+    /// The decorated style's id (`front.style`); nil for a frame only.
+    var style: String?
+
+    /// The decorated style, when this build knows it; nil draws the frame.
+    var look: CardPhotoStyle? {
+        CardPhotoStyles.named(style)
+    }
 }
 
 extension CardPhotoFrontSpec {
@@ -58,7 +67,8 @@ extension CardPhotoFrontSpec {
             caption: front.caption ?? "",
             source: source(photo),
             aspect: photo.aspect,
-            covered: covered
+            covered: covered,
+            style: front.style
         )
     }
 }
@@ -76,7 +86,66 @@ enum CardPhotoFrontLayout {
 
     /// The photo's box: as large as fits in its frame's area at the photo's own shape, centred (the web's `photoBox`).
     static func photoBox(frame: CardPhotoFrame, aspect: CGFloat) -> CGRect {
-        let area = area(frame)
+        fitted(in: area(frame), aspect: aspect)
+    }
+
+    /// The photo's box in a style's window: styles.json's box for the photo's shape (the whole face for a full-bleed
+    /// style), else as large as fits in the window at the photo's own shape. Without a style, the frame's.
+    static func photoBox(frame: CardPhotoFrame, style: CardPhotoStyle?, aspect: CGFloat) -> CGRect {
+        guard let style else { return photoBox(frame: frame, aspect: aspect) }
+        if let box = style.window.boxes[style.shapeKey(aspect: aspect)] { return box.rect }
+        return style.fit == .cover ? style.window.area.rect : fitted(in: style.window.area.rect, aspect: aspect)
+    }
+
+    /// What the studio cuts the photo to: the photo's box, or for a full-bleed style the box at the photo's shape that
+    /// just covers the window, placed at the style's focus (the face crops the photo there the same way).
+    static func cutBox(frame: CardPhotoFrame, style: CardPhotoStyle?, aspect: CGFloat) -> CGRect {
+        guard let style, style.fit == .cover else { return photoBox(frame: frame, style: style, aspect: aspect) }
+        let window = photoBox(frame: frame, style: style, aspect: aspect)
+        let shape = aspect > 0 ? aspect : 4 / 5
+        let size = shape >= window.width / window.height
+            ? CGSize(width: window.height * shape, height: window.height)
+            : CGSize(width: window.width, height: window.width / shape)
+        let focus = style.window.focus ?? [0.5, 0.5]
+        return CGRect(
+            x: window.minX + (window.width - size.width) * (focus.first ?? 0.5),
+            y: window.minY + (window.height - size.height) * (focus.last ?? 0.5),
+            width: size.width,
+            height: size.height
+        )
+    }
+
+    /// The photo window's outline in points (`u` a unit): a frame's rectangle or arch, or a style's mask over its box.
+    static func outline(_ box: CGRect, frame: CardPhotoFrame, style: CardPhotoStyle?, u: CGFloat) -> Path {
+        guard let style else { return frame == .arch ? archPath(box) : Path(box) }
+        return switch style.window.mask {
+        case .rect: Path(box)
+        case .round: Path(ellipseIn: box)
+        case .arch: roundTopPath(box, foot: 0.5 * u)
+        }
+    }
+
+    /// A style's arch, as the guide rounds it: a half circle across the box's width on top, its foot's corners `foot`.
+    static func roundTopPath(_ box: CGRect, foot: CGFloat) -> Path {
+        let radius = min(box.width / 2, box.height)
+        var path = Path()
+        path.move(to: CGPoint(x: box.minX, y: box.minY + radius))
+        path.addArc(
+            center: CGPoint(x: box.midX, y: box.minY + radius),
+            radius: radius,
+            startAngle: .degrees(180),
+            endAngle: .degrees(0),
+            clockwise: false
+        )
+        path.addLine(to: CGPoint(x: box.maxX, y: box.maxY - foot))
+        path.addQuadCurve(to: CGPoint(x: box.maxX - foot, y: box.maxY), control: CGPoint(x: box.maxX, y: box.maxY))
+        path.addLine(to: CGPoint(x: box.minX + foot, y: box.maxY))
+        path.addQuadCurve(to: CGPoint(x: box.minX, y: box.maxY - foot), control: CGPoint(x: box.minX, y: box.maxY))
+        path.closeSubpath()
+        return path
+    }
+
+    private static func fitted(in area: CGRect, aspect: CGFloat) -> CGRect {
         let shape = aspect > 0 ? aspect : 4 / 5
         if shape >= area.width / area.height {
             let height = area.width / shape
@@ -111,7 +180,8 @@ enum CardPhotoFrontLayout {
     }
 }
 
-/// The face itself. `photo` nil draws the frame with its photo place empty (still loading, or veiled with `veil`).
+/// The face itself. `photo` nil draws the frame with its photo place empty (still loading, or veiled with `veil`). With
+/// a `style`, the style is drawn instead, in its own art and words (`CardPhotoStyleFace`).
 struct CardPhotoFrontFace: View, Equatable {
     let frame: CardPhotoFrame
     let photo: UIImage?
@@ -126,8 +196,33 @@ struct CardPhotoFrontFace: View, Equatable {
     var veil: String?
     /// The studio lays its own crop over the photo place.
     var leavesPhotoPlace = false
+    /// A decorated style this build knows; nil draws the frame.
+    var style: CardPhotoStyle?
+    /// A small face (a list, the mantel, the studio's row): the style's art at its small size.
+    var small = false
+    /// A style's face in two parts round the studio's crop.
+    var part = CardPhotoStylePart.whole
 
     var body: some View {
+        if let style {
+            CardPhotoStyleFace(
+                style: style,
+                photo: photo,
+                aspect: aspect,
+                caption: caption,
+                year: year,
+                paperGrain: paperGrain,
+                veil: veil,
+                leavesPhotoPlace: leavesPhotoPlace,
+                small: small,
+                part: part
+            )
+        } else {
+            frameFace
+        }
+    }
+
+    private var frameFace: some View {
         Canvas(rendersAsynchronously: false) { context, size in
             let u = size.width / 100
             let rect = CGRect(origin: .zero, size: size)
@@ -289,6 +384,7 @@ struct CardPhotoFrontFace: View, Equatable {
         lhs.frame == rhs.frame && lhs.photo === rhs.photo && lhs.aspect == rhs.aspect && lhs.caption == rhs.caption
             && lhs.year == rhs.year && lhs.mailedOn == rhs.mailedOn && lhs.paperGrain === rhs.paperGrain
             && lhs.grainOpacity == rhs.grainOpacity && lhs.veil == rhs.veil && lhs.leavesPhotoPlace == rhs.leavesPhotoPlace
+            && lhs.style == rhs.style && lhs.small == rhs.small && lhs.part == rhs.part
     }
 }
 
@@ -299,6 +395,8 @@ struct CardPhotoFrontPage: View {
     let mailedOn: String?
     /// The photo on this phone (the sender's, while it uploads), drawn until the stored copy is read.
     var preview: UIImage?
+    /// Drawn small (the chosen card beside Who it's for): a style's art at its small size.
+    var small = false
     @State private var photo: UIImage?
 
     var body: some View {
@@ -310,12 +408,14 @@ struct CardPhotoFrontPage: View {
             year: year,
             mailedOn: mailedOn,
             paperGrain: CardTableSmallArt.shared.paperGrain,
-            grainOpacity: 0.25
+            grainOpacity: 0.25,
+            style: spec.look,
+            small: small
         )
         .equatable()
         .aspectRatio(CardTableShape.aspect, contentMode: .fit)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(spec.caption.isEmpty ? "A photo card" : "A photo card: \(spec.caption)")
+        .accessibilityLabel(CardPhotoStyleWords.spoken(style: spec.look, caption: spec.caption))
         .task(id: spec.source?.fileId) {
             await CardTableSmallArt.shared.load()
             guard !spec.covered else { return }

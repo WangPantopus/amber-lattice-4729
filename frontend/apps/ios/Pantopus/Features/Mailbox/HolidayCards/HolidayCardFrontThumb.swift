@@ -32,7 +32,10 @@ struct CardFrontThumbFace: View {
             year: year,
             mailedOn: mailedOn,
             paperGrain: CardTableSmallArt.shared.paperGrain,
-            grainOpacity: 0.25
+            grainOpacity: 0.25,
+            // A decorated style this build knows (photo styles), else its fallback frame.
+            style: CardPhotoStyles.named(thumb.style),
+            small: true
         )
         .equatable()
         .aspectRatio(CardTableShape.aspect, contentMode: .fit)
