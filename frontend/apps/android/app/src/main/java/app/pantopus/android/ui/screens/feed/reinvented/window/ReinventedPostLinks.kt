@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
@@ -28,6 +29,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.core.os.bundleOf
+import androidx.hilt.navigation.HiltViewModelFactory
 import androidx.lifecycle.DEFAULT_ARGS_KEY
 import androidx.lifecycle.HasDefaultViewModelProviderFactory
 import androidx.lifecycle.viewmodel.MutableCreationExtras
@@ -130,7 +132,9 @@ private fun postViewModel(
     seq: Int,
 ): PulsePostDetailViewModel {
     val owner = checkNotNull(LocalViewModelStoreOwner.current) { "The Pulse has a view model owner" }
-    val factory = (owner as HasDefaultViewModelProviderFactory).defaultViewModelProviderFactory
+    val context = LocalContext.current
+    val defaults = owner as HasDefaultViewModelProviderFactory
+    val factory = remember(context, defaults) { HiltViewModelFactory(context, defaults.defaultViewModelProviderFactory) }
     val extras =
         MutableCreationExtras(owner.defaultViewModelCreationExtras).apply {
             set(DEFAULT_ARGS_KEY, bundleOf(PULSE_POST_DETAIL_ID_KEY to postId))
