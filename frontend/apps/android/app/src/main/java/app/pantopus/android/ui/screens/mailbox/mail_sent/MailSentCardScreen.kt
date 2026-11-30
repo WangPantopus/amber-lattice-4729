@@ -72,6 +72,7 @@ import app.pantopus.android.ui.screens.mailbox.cards.rememberCardLeaves
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardGreetingVoice
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardLinkBox
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardPrintPhoto
+import app.pantopus.android.ui.screens.mailbox.cards.table.CardPublicLink
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardReplyState
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardReplyTable
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardReplyViewModel
@@ -449,7 +450,13 @@ private fun ColumnScope.TheWayTheyDid(
     }
     if (sharing) {
         CardShareSheet(
-            card = onTable.copy(sealed = card.sealed, note = if (card.sealed) "" else onTable.note),
+            card =
+                onTable.copy(
+                    sealed = card.sealed,
+                    note = if (card.sealed) "" else onTable.note,
+                    // Your card's public link (never a reply's).
+                    publicLink = if (card.cardReply == null) CardPublicLink(card.id, card.card?.publicId) else null,
+                ),
             mine = true,
             onClose = { sharing = false },
         )

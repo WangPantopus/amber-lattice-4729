@@ -223,6 +223,7 @@ export default function SentPieceView({ id }: { id: string }) {
           }}
           slug={card.slug}
           mine
+          publicCard={isReply ? null : { mailId: piece.id, publicId: card.public_id ?? null }}
           onClose={() => setSharing(false)}
         />
       ) : null}

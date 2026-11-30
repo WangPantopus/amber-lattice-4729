@@ -518,6 +518,24 @@ public struct HolidayCardSignatureSpec: Decodable, Sendable, Hashable {
 }
 
 /// `PUT /api/mailbox/cards/signature`: the signature to keep, and back as kept.
+/// `PUT /api/mailbox/cards/:id/public`: the sender lets anyone with the link read their card, or makes it private again.
+public struct CardPublicBody: Codable, Sendable, Hashable {
+    public let `public`: Bool
+
+    public init(isPublic: Bool) {
+        self.public = isPublic
+    }
+}
+
+/// The card's public link id after `PUT /cards/:id/public`; nil while private.
+public struct CardPublicResponse: Decodable, Sendable, Hashable {
+    public let publicId: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case publicId = "public_id"
+    }
+}
+
 public struct CardSignatureBody: Codable, Sendable, Hashable {
     public let signature: CardSignature
 

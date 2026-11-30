@@ -140,6 +140,17 @@ export const fetchPublicListing = cache(async (id: string): Promise<PublicFetchR
   return { data: result.data?.listing ?? null, status: result.status };
 });
 
+/** A card its sender made public (`?card=` on its page): its words and the sender's first name; null otherwise. */
+export type PublicSharedCard = { design: string; slug: string | null; caption: string | null; note: string; from: string | null };
+export const fetchPublicSharedCard = cache(async (publicId: string): Promise<PublicSharedCard | null> => {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(publicId)) return null;
+  const result = await fetchPublicJson<{ card: PublicSharedCard }>(
+    `/api/mailbox/cards/public/${encodeURIComponent(publicId)}`,
+    { noStore: true },
+  );
+  return result.data?.card ?? null;
+});
+
 export const fetchPublicPost = cache(async (id: string): Promise<PublicFetchResult<any>> => {
   const result = await fetchPublicJson<{ post: any }>(
     `/api/posts/${encodeURIComponent(id)}`,

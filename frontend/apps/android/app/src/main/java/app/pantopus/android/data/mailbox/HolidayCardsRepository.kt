@@ -8,6 +8,8 @@ import app.pantopus.android.data.api.models.mailbox.CardFrontBody
 import app.pantopus.android.data.api.models.mailbox.CardPassOnBody
 import app.pantopus.android.data.api.models.mailbox.CardPassOnPreview
 import app.pantopus.android.data.api.models.mailbox.CardPassOnTakenBack
+import app.pantopus.android.data.api.models.mailbox.CardPublicRequest
+import app.pantopus.android.data.api.models.mailbox.CardPublicResponse
 import app.pantopus.android.data.api.models.mailbox.CardSignature
 import app.pantopus.android.data.api.models.mailbox.CardSignatureBody
 import app.pantopus.android.data.api.models.mailbox.CardTownBody
@@ -393,6 +395,12 @@ class HolidayCardsRepository
             }
             return result
         }
+
+        /** `PUT /api/mailbox/cards/:id/public`: anyone with the link may read the card, or it is private again. */
+        suspend fun setPublic(
+            cardId: String,
+            isPublic: Boolean,
+        ): NetworkResult<CardPublicResponse> = safeApiCall { api.setPublic(cardId, CardPublicRequest(isPublic)) }
 
         /** `POST /api/mailbox/cards/:id/take-back`: the day's card is free again, and it leaves Sent. */
         suspend fun takeBack(cardId: String): NetworkResult<TakeBackHolidayCardResponse> {

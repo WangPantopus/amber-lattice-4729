@@ -6,6 +6,8 @@ import app.pantopus.android.data.api.models.mailbox.CardMediaUploaded
 import app.pantopus.android.data.api.models.mailbox.CardPassOnBody
 import app.pantopus.android.data.api.models.mailbox.CardPassOnPreview
 import app.pantopus.android.data.api.models.mailbox.CardPassOnTakenBack
+import app.pantopus.android.data.api.models.mailbox.CardPublicRequest
+import app.pantopus.android.data.api.models.mailbox.CardPublicResponse
 import app.pantopus.android.data.api.models.mailbox.CardReplyBody
 import app.pantopus.android.data.api.models.mailbox.CardReplyResponse
 import app.pantopus.android.data.api.models.mailbox.CardReplyTakenBack
@@ -233,6 +235,17 @@ interface HolidayCardsApi {
     suspend fun takeBack(
         @Path("id") id: String,
     ): TakeBackHolidayCardResponse
+
+    /**
+     * `PUT /api/mailbox/cards/:id/public` — route `backend/routes/mailbox.js` (public cards, 2026-11-29): the sender lets
+     * anyone with the link read the card's words and their first name on its page, or makes it private again (private
+     * by default).
+     */
+    @PUT("api/mailbox/cards/{id}/public")
+    suspend fun setPublic(
+        @Path("id") id: String,
+        @Body body: CardPublicRequest,
+    ): CardPublicResponse
 
     /**
      * `GET /api/mailbox/cards/:id/exchange` — route `backend/routes/mailbox.js` (plan Part 3): the joined card, `:id` the

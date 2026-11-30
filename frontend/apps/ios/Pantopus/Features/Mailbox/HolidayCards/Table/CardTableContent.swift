@@ -9,6 +9,12 @@
 import Foundation
 
 /// What's on the table.
+/// A sent card's public link: its id and the link's id while it's public.
+struct CardPublicLink: Equatable {
+    let cardId: String
+    var publicId: String?
+}
+
 struct CardTableContent: Equatable {
     let design: String
     let number: Int?
@@ -57,6 +63,9 @@ struct CardTableContent: Equatable {
     var photoFront: CardPhotoFrontSpec?
     /// A thank-you card (Wave 5): its name, the line under its picture and its cream envelope. Nil for a Christmas card.
     var thankYou: CardThankYou?
+    /// A card you sent, from Sent: its id and its public link's id (nil while private), for the share sheet's "Public
+    /// link" (2026-11-29: Christmas cards can be public, private by default). Nil for every other card.
+    var publicLink: CardPublicLink?
 
     var firstName: String {
         HolidayCardWords.firstName(fromName)
@@ -115,6 +124,8 @@ extension CardTableContent {
         travel = CardTravelEnvelope(sent: piece.travel, year: piece.card.year)
         mood = piece.card.mood
         thankYou = piece.card.thankYou
+        // Your card's public link (never a reply's).
+        publicLink = piece.cardReply == nil ? CardPublicLink(cardId: piece.id, publicId: piece.card.publicId) : nil
         // A photo card: your photo is its front.
         let front = CardPhotoFrontSpec(front: piece.card.front, photo: piece.card.photo) { .sent(cardId: piece.id, fileId: $0.fileId) }
         if let front {

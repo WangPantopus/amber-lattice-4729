@@ -133,6 +133,13 @@ public enum HolidayCardEndpoints {
         }
     }
 
+    /// `PUT /api/mailbox/cards/:id/public` — route `backend/routes/mailbox.js` (public cards, 2026-11-29). The sender
+    /// lets anyone with the link read the card's words and their first name on its page, or makes it private again
+    /// (private by default). Answers `{ public_id }`, nil while private.
+    public static func setPublic(cardId: String, isPublic: Bool) -> Endpoint {
+        Endpoint(method: .put, path: "/api/mailbox/cards/\(cardId)/public", body: CardPublicBody(isPublic: isPublic))
+    }
+
     /// `POST /api/mailbox/cards/:id/take-back` — route
     /// `backend/routes/mailbox.js:1988`. Until the carrier's 7 a.m. pickup (by
     /// email: until they open it).

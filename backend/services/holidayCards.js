@@ -1132,7 +1132,9 @@ function sentPiece(mail, { toName, toHousehold = false, senderName, zone, travel
       // A thank-you card: what it is, its name, the line under its picture and its envelope (kindFields).
       ...kindFields(card),
       // A photo card: the sender's own photo in its frame, with their line (frontThumb). Absent otherwise.
-      ...(frontThumb ? { front_thumb: frontThumb } : {}) },
+      ...(frontThumb ? { front_thumb: frontThumb } : {}),
+      // Its public link's id while the sender has made it public (PUT /api/mailbox/cards/:id/public); null: private.
+      public_id: card.public?.id || null },
     // A reply they wrote (card_replies): the card it answers, and its own take-back, which goes through
     // POST /cards/:card_id/reply/take-back (the piece stays a letter, with can_take_back false, for builds that don't know
     // replies).

@@ -4240,6 +4240,91 @@ router.get('/cards/journeys/:journey', journeyLimiter, async (req, res) => {
   }
 });
 
+/**
+ * PUT /api/mailbox/cards/:id/public  { public: true | false }
+ * The sender's choice to let anyone with the link read their card (founder, 2026-11-29: Christmas cards can be public
+ * as well, private by default). On, the card gets a random link id (`mail_extracted.card.public`, written by the
+ * server only), kept if it has one; off, the id goes and its link stops working at once. Answers { public_id } (null
+ * while private). Only the sender's own card, never a reply or one taken back.
+ */
+router.put('/cards/:id/public', verifyToken, async (req, res) => {
+  if (!sentOn()) return sendCardsOff(res);
+  const senderId = req.user.id;
+  const { id } = req.params;
+  const notHere = () => res.status(404).json({ error: 'This card isn’t here any more.', code: 'CARD_NOT_FOUND' });
+  if (!UUID_REGEX.test(id)) return notHere();
+  if (typeof req.body?.public !== 'boolean') {
+    return res.status(400).json({ error: 'Say whether the card is public.', code: 'CARD_PUBLIC_INVALID' });
+  }
+  try {
+    const { data: mail, error } = await supabaseAdmin.from('Mail')
+      .select('id, sender_user_id, escrow_status, mail_extracted').eq('id', id).maybeSingle();
+    if (error) throw new Error(error.message);
+    const card = mail?.mail_extracted?.card;
+    if (!mail || String(mail.sender_user_id) !== String(senderId) || !holidayCards.isCard(mail)
+      || card.withdrawn || mail.escrow_status === 'withdrawn') return notHere();
+    const current = card.public?.id || null;
+    const next = req.body.public ? (current || crypto.randomUUID()) : null;
+    if (next !== current) {
+      const { public: _was, ...rest } = card;
+      const nextCard = next ? { ...rest, public: { id: next, at: new Date().toISOString() } } : rest;
+      const { error: updateError } = await supabaseAdmin.from('Mail')
+        .update({ mail_extracted: { ...mail.mail_extracted, card: nextCard } })
+        .eq('id', id).eq('sender_user_id', senderId);
+      if (updateError) throw new Error(updateError.message);
+      logger.info('Christmas card public link changed', { mailId: id, senderId, public: Boolean(next) });
+    }
+    return res.json({ public_id: next });
+  } catch (err) {
+    logger.error('Card public link error', { error: err.message, mailId: id, userId: senderId });
+    return res.status(503).json({ error: 'Couldn’t change who can see your card just now. Try again in a moment.', code: 'CARD_UNAVAILABLE' });
+  }
+});
+
+/**
+ * GET /api/mailbox/cards/public/:publicId
+ * Public, no sign-in: a card its sender made public (PUT /cards/:id/public), for its page (/cards/<slug>?card=<id>).
+ * What a share picture with "words and name" shows: the picture, its caption, the note and the sender's first name.
+ * Never the recipient, an address, the signature, a photo, a voice or any id of a person or of mail. Only once the
+ * card has reached its person and its seal has lifted, so the link never gives it away first; 404 otherwise, and for
+ * a link turned off. Not cached, so turning it off works at once.
+ */
+router.get('/cards/public/:publicId', journeyLimiter, async (req, res) => {
+  if (!cardsOn()) return sendCardsOff(res);
+  const notHere = () => res.status(404).json({ error: 'This card isn’t public.', code: 'CARD_NOT_PUBLIC' });
+  const publicId = String(req.params.publicId || '').toLowerCase();
+  if (!UUID_REGEX.test(publicId)) return notHere();
+  try {
+    const { data: rows, error } = await supabaseAdmin.from('Mail')
+      .select('id, sender_user_id, sender_display, delivered_at, escrow_status, object_id, mail_extracted')
+      .eq('mail_extracted->card->public->>id', publicId).limit(1);
+    if (error) throw new Error(error.message);
+    const mail = rows?.[0];
+    const now = new Date();
+    if (!mail || !holidayCards.isCard(mail) || mail.mail_extracted.card.withdrawn || mail.escrow_status === 'withdrawn'
+      || holidayCards.isSealed(mail, now) || !mail.delivered_at || Date.parse(mail.delivered_at) > now.getTime()) {
+      return notHere();
+    }
+    const view = holidayCards.cardView(mail, now);
+    const [{ payload }, people] = await Promise.all([
+      mail.object_id ? mailObjects.readPayload(mail.object_id) : { payload: null },
+      loadChatPeople([mail.sender_user_id]),
+    ]);
+    const fromName = people.get(String(mail.sender_user_id))?.displayName || mail.sender_display || '';
+    res.set('Cache-Control', 'private, no-store');
+    return res.json({
+      card: {
+        design: view.design, slug: view.slug, caption: view.caption, year: view.year, ...holidayCards.kindFields(mail.mail_extracted.card, { short: true }),
+        note: payload?.body?.content || '',
+        from: String(fromName).trim().split(/\s+/)[0] || null,
+      },
+    });
+  } catch (err) {
+    logger.error('Public card read error', { error: err.message });
+    return res.status(503).json({ error: 'Couldn’t load this card just now. Try again in a moment.', code: 'CARD_UNAVAILABLE' });
+  }
+});
+
 // One page of the joined card for this reader ({ id, from_name, to_name, sent_on, delivered_on, card | card_reply, note,
 // photo, voice }), read from the piece's private stored copy. `own`: the reader wrote it (never covered, also while it
 // waits or is sealed for the other person). A sealed card shows no note, signature, photo or voice.

@@ -69,6 +69,7 @@ export default function CardShareSheet({
   details,
   slug,
   mine = false,
+  publicCard = null,
   onClose,
 }: {
   details: ShareDetails;
@@ -76,6 +77,12 @@ export default function CardShareSheet({
   slug?: string | null;
   /** A card you sent: the words talk about your own note. */
   mine?: boolean;
+  /**
+   * A card you sent, from Sent: its id and its public link's id (null while private). With it the sheet offers "Public
+   * link" (founder, 2026-11-29: Christmas cards can be public, private by default): on, anyone with the link reads the
+   * card's words and your first name on its page; off, the link stops working.
+   */
+  publicCard?: { mailId: string; publicId: string | null } | null;
   onClose: () => void;
 }) {
   const { card, note } = details;
@@ -98,7 +105,26 @@ export default function CardShareSheet({
   const from = firstNameOf(details.fromName);
   // A travelling card's link is its journey's page (travelling card Part 7).
   const journey = !card.sealed ? details.travel?.journey ?? null : null;
-  const link = journey ? `${APP_WEB_URL}/cards/journey/${journey}` : cardPageLink(slug, card.sealed, inviteCode);
+  const [publicId, setPublicId] = useState<string | null>(publicCard?.publicId ?? null);
+  const [publicBusy, setPublicBusy] = useState(false);
+  // A public card's link is its own page, with its words (never while sealed: the server shows it once its seal lifts).
+  const publicLink = publicId && slug && !card.sealed
+    ? `${APP_WEB_URL}/cards/${encodeURIComponent(slug)}?card=${publicId}${inviteCode ? `&ref=${encodeURIComponent(inviteCode)}` : ''}`
+    : null;
+  const link = publicLink ?? (journey ? `${APP_WEB_URL}/cards/journey/${journey}` : cardPageLink(slug, card.sealed, inviteCode));
+  const setPublic = async (on: boolean) => {
+    if (!publicCard || publicBusy) return;
+    setPublicBusy(true);
+    try {
+      const answer = await api.mailbox.setHolidayCardPublic(publicCard.mailId, on);
+      setPublicId(answer.public_id);
+      setSaid(on ? 'Anyone with the link can read your card now.' : 'Your card is private again. Its link stopped working.');
+    } catch {
+      setSaid('Couldn’t change who can see your card. Try again.');
+    } finally {
+      setPublicBusy(false);
+    }
+  };
   // A thank-you card (Wave 5) is called one; a Christmas card's words are as they were.
   const kind = cardKindName(card);
   const words = mine
@@ -400,6 +426,19 @@ export default function CardShareSheet({
               </small>
             </label>
             <input id="cardShareNote" className={styles.switch} type="checkbox" role="switch" checked={withNote} onChange={(event) => setWithNote(event.target.checked)} />
+          </div>
+        ) : null}
+        {publicCard && hasNote && slug && !card.sealed ? (
+          <div className={styles.noteRow} data-testid="cardSharePublic">
+            <label htmlFor="cardSharePublic">
+              <b>Public link</b>
+              <small>
+                {publicId
+                  ? 'Anyone with the link can read your words and first name. Your address never shows.'
+                  : 'Only the person you sent it to can read your words. The link shows the picture.'}
+              </small>
+            </label>
+            <input id="cardSharePublic" className={styles.switch} type="checkbox" role="switch" checked={Boolean(publicId)} disabled={publicBusy} onChange={(event) => void setPublic(event.target.checked)} />
           </div>
         ) : null}
         <div className={styles.acts}>
