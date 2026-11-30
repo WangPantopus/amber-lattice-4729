@@ -56,8 +56,24 @@ private final class ChatTimelinePlace: NSObject {
             observation = scrollView?.observe(\.contentSize) { [weak self] view, _ in
                 MainActor.assumeIsolated { self?.contentSizeChanged(view) }
             }
+            offsetObservation = scrollView?.observe(\.contentOffset) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.moved() }
+            }
         }
     }
+
+    /// The timeline came to rest at the end of its content with none of its rows laid out there (`checkForRows`): the
+    /// screen puts up a new scroll view, which opens at the latest message.
+    var onLostRows: (() -> Void)?
+
+    private var offsetObservation: NSKeyValueObservation?
+    /// When the offset or the content's height last changed.
+    private var lastMove: CFTimeInterval = 0
+    private var rowCheckPending = false
+    /// The first of the two looks that found no rows.
+    private var rowsMissingSince: CFTimeInterval?
+    /// When rows were last found missing, and how many times in a row: a timeline that stays that way is left alone.
+    private var lostRows: (at: CFTimeInterval, count: Int) = (0, 0)
 
     /// The bottom anchor's view while it is laid out (`ChatTimelineEndProbe`):
     /// where the content really ends. The lazy stack sizes the rows it has not
@@ -65,6 +81,16 @@ private final class ChatTimelinePlace: NSObject {
     /// laid out, so the content height can run past the newest rows, or stop
     /// short of them, for a while.
     weak var endView: UIView?
+
+    /// The row a landing goes to, while it is laid out (`ChatTimelineRowProbe`): where the row really is. A
+    /// `ScrollViewProxy` scroll goes by the lazy stack's estimated heights instead.
+    private weak var rowView: UIView?
+    private var rowViewId: String?
+
+    func setRowView(_ view: UIView, rowId: String) {
+        rowView = view
+        rowViewId = rowId
+    }
 
     private var observation: NSKeyValueObservation?
     /// Where the content's bottom edge sat below the viewport's top before the
@@ -145,14 +171,25 @@ private final class ChatTimelinePlace: NSObject {
         startEndScroll(duration: 0, hold: 0.25)
     }
 
-    private func startEndScroll(duration: CFTimeInterval, hold: CFTimeInterval) {
+    /// A landing on a row that is laid out (a search match, a brief or nudge, the reader's row after a fold or a
+    /// turn): the offset eases to where the row really is, its top at the top of the viewport or its middle in the
+    /// viewport's middle, never past the end of the content, and holds there a moment while the rows around it
+    /// settle. False when the row is not laid out: it comes in first (`ChatConversationView.land`).
+    func holdRow(_ rowId: String, centered: Bool, animated: Bool) -> Bool {
+        guard let scrollView, rowViewId == rowId, destination(in: scrollView, rowCentered: centered) != nil else { return false }
+        startEndScroll(duration: animated ? 0.2 : 0, hold: 0.3, rowCentered: centered)
+        return true
+    }
+
+    private func startEndScroll(duration: CFTimeInterval, hold: CFTimeInterval, rowCentered: Bool? = nil) {
         // A tap (one that dismisses the keyboard) holds on; a drag takes over.
-        guard let scrollView, !scrollView.isDragging else { return }
+        guard let scrollView, !scrollView.isDragging,
+              let end = destination(in: scrollView, rowCentered: rowCentered) else { return }
         let now = CACurrentMediaTime()
-        let end = end(of: scrollView)
         endScroll = ChatEndScroll(
             distance: end - scrollView.contentOffset.y,
             end: end,
+            rowCentered: rowCentered,
             start: now,
             duration: duration,
             hold: hold,
@@ -176,7 +213,8 @@ private final class ChatTimelinePlace: NSObject {
     private func stepToEnd() {
         let now = CACurrentMediaTime()
         guard let scrollView, let started = endScroll, now < started.until, now < started.deadline,
-              !scrollView.isDragging, !scrollView.isDecelerating else {
+              !scrollView.isDragging, !scrollView.isDecelerating,
+              let end = destination(in: scrollView, rowCentered: started.rowCentered) else {
             endScrollLink?.invalidate()
             endScrollLink = nil
             endScroll = nil
@@ -187,7 +225,6 @@ private final class ChatTimelinePlace: NSObject {
             endScroll?.height = scrollView.bounds.height
             endScroll?.until = max(started.until, now + started.hold)
         }
-        let end = end(of: scrollView)
         if abs(end - started.end) > 0.5 {
             spreadRest(to: end, in: scrollView)
         }
@@ -222,6 +259,17 @@ private final class ChatTimelinePlace: NSObject {
         return endView.convert(endView.bounds, to: scrollView).maxY
     }
 
+    /// Where a scroll in flight is headed: the end of the content, or the offset that puts the landing's row in
+    /// place (`holdRow`). Nil for a row that is not laid out.
+    private func destination(in scrollView: UIScrollView, rowCentered: Bool?) -> CGFloat? {
+        let end = end(of: scrollView)
+        guard let rowCentered else { return end }
+        guard let rowView, rowView.window != nil else { return nil }
+        let frame = rowView.convert(rowView.bounds, to: scrollView)
+        let offset = rowCentered ? frame.midY - scrollView.bounds.height / 2 : frame.minY
+        return min(max(offset, -scrollView.adjustedContentInset.top), end)
+    }
+
     private func end(of scrollView: UIScrollView) -> CGFloat {
         max(
             -scrollView.adjustedContentInset.top,
@@ -250,10 +298,77 @@ private final class ChatTimelinePlace: NSObject {
             self.settling?.height = scrollView.contentSize.height
             ChatPerformance.signposter.emitEvent("PlaceSettle", "grew=\(Int(grew)) tracking=\(scrollView.isTracking)")
         }
-        if endScroll != nil {
-            spreadRest(to: end(of: scrollView), in: scrollView)
+        if let endScroll, let end = destination(in: scrollView, rowCentered: endScroll.rowCentered) {
+            spreadRest(to: end, in: scrollView)
         }
         keepViewportOnContent(scrollView)
+        moved()
+    }
+
+    /// The offset or the content's height changed: once they have been still for a moment, a look at whether the
+    /// timeline shows its rows. One look is in flight at a time, however many frames a scroll takes.
+    private func moved() {
+        lastMove = CACurrentMediaTime()
+        guard !rowCheckPending else { return }
+        rowCheckPending = true
+        checkForRows(after: 0.2)
+    }
+
+    private func checkForRows(after delay: CFTimeInterval) {
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            self?.checkForRows()
+        }
+    }
+
+    /// A scroll that lands where the lazy stack only estimated its rows can leave the offset at the end of a content
+    /// height many screens too tall, where the stack lays out no row: a blank timeline until the reader drags it
+    /// (seen on iOS 27 in a long Pantopus AI thread opened at a notification's message). At the end of the content
+    /// the newest rows and the bottom anchor are always laid out, so their absence there, at rest, on two looks a
+    /// moment apart, is that state.
+    private func checkForRows() {
+        guard let scrollView, scrollView.window != nil else {
+            rowCheckPending = false
+            rowsMissingSince = nil
+            return
+        }
+        let now = CACurrentMediaTime()
+        let still = now - lastMove
+        guard still >= 0.2 else {
+            checkForRows(after: 0.2 - still + 0.01)
+            return
+        }
+        guard showsNoRows(scrollView) else {
+            rowCheckPending = false
+            rowsMissingSince = nil
+            return
+        }
+        guard rowsMissingSince != nil else {
+            rowsMissingSince = now
+            checkForRows(after: 0.15)
+            return
+        }
+        rowCheckPending = false
+        rowsMissingSince = nil
+        // Twice in a few seconds is enough: a new scroll view that loses its rows too would be rebuilt for ever.
+        if now - lostRows.at > 5 { lostRows.count = 0 }
+        guard lostRows.count < 2 else { return }
+        lostRows = (now, lostRows.count + 1)
+        let place = "offset=\(Int(scrollView.contentOffset.y)) height=\(Int(scrollView.contentSize.height))"
+        ChatPerformance.signposter.emitEvent("LostRows", "\(place)")
+        onLostRows?()
+    }
+
+    /// At rest at the end of the content, with the bottom anchor not laid out.
+    private func showsNoRows(_ scrollView: UIScrollView) -> Bool {
+        guard !scrollView.isTracking, !scrollView.isDragging, !scrollView.isDecelerating, endScroll == nil else {
+            return false
+        }
+        let end = max(
+            -scrollView.adjustedContentInset.top,
+            scrollView.contentSize.height + scrollView.adjustedContentInset.bottom - scrollView.bounds.height
+        )
+        return scrollView.contentOffset.y >= end - 2 && endView?.window == nil
     }
 
     /// The content shrank under the viewport: the lazy stack took lower estimates for the rows it has not laid out.
@@ -286,12 +401,14 @@ private final class ChatTimelinePlace: NSObject {
     }
 }
 
-/// A scroll to the end of the timeline (`ChatTimelinePlace.followEnd`, `holdEnd`).
+/// A scroll to the end of the timeline (`ChatTimelinePlace.followEnd`, `holdEnd`), or to a row (`holdRow`).
 private struct ChatEndScroll {
     /// How far above the end the offset was when it started.
     var distance: CGFloat
     /// The end `distance` was measured to.
     var end: CGFloat
+    /// Nil for the end of the timeline. For a row: whether it lands in the middle of the viewport, or at its top.
+    let rowCentered: Bool?
     let start: CFTimeInterval
     let duration: CFTimeInterval
     /// How long the end holds after the scroll, and after the viewport last
@@ -372,6 +489,24 @@ private struct ChatTimelineEndProbe: UIViewRepresentable {
     }
 }
 
+/// Hands the UIKit view of the row a landing goes to (`ChatConversationView.land`) to `ChatTimelinePlace`, which reads
+/// where the row really is from it.
+private struct ChatTimelineRowProbe: UIViewRepresentable {
+    let place: ChatTimelinePlace
+    let rowId: String
+
+    func makeUIView(context _: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        place.setRowView(view, rowId: rowId)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context _: Context) {
+        place.setRowView(view, rowId: rowId)
+    }
+}
+
 /// A photo message's photos for the full-screen viewer, opened at the
 /// one tapped.
 private struct ChatPhotoViewerItem: Identifiable {
@@ -442,12 +577,15 @@ public struct ChatConversationView: View {
     /// The first of the newest rows, which lay out together as one item of the
     /// lazy stack (`timelineStack`, `keepTailSplit`).
     @State private var tailFirstId: String?
-    /// The row a search match or brief lands on (`scrollToPendingTarget`): the
-    /// newest rows laid out together start below it.
+    /// The row a search match, a brief or the reader's place lands on (`land`): it hands its
+    /// UIKit view to the timeline's place (`ChatTimelineRowProbe`).
     @State private var landingTargetId: String?
     /// Keeps the rows on screen in place when rows change above them, and the
     /// latest message in view while the viewport changes height.
     @State private var timelinePlace = ChatTimelinePlace()
+    /// Counts the scroll views this timeline has had: a new one replaces one that came to rest with none of its rows
+    /// laid out (`ChatTimelinePlace.onLostRows`).
+    @State private var timelineGeneration = 0
     /// Debug builds note missed frames while the thread is on screen.
     @State private var frameGapMonitor = ChatFrameGapMonitor()
     @Environment(\.openURL) private var openURL
@@ -1649,7 +1787,7 @@ extension ChatConversationView {
         // For one pass after rows changed on both sides of the reader, the rows
         // below the change first (`takeRows`).
         let shown = timelineRows.isEmpty ? rows : timelineRows
-        let tailStart = Self.tailStart(in: shown, firstId: tailFirstId, below: landingTargetId)
+        let tailStart = Self.tailStart(in: shown, firstId: tailFirstId)
         // Gig context strip is loaded by `ChatConversationViewModel.loadGigContextIfNeeded`.
         return GeometryReader { geo in
             ScrollViewReader { proxy in
@@ -1756,8 +1894,23 @@ extension ChatConversationView {
                     guard let target else { return }
                     scrollToPendingTarget(target, proxy: proxy)
                 }
+                // After the passes above, so that a new scroll view runs them again: it lands at the latest message.
+                .id(timelineGeneration)
+                // Only while the timeline is on screen: the closure holds this view's state, which holds the place.
+                .onAppear { timelinePlace.onLostRows = showRowsAgain }
+                .onDisappear { timelinePlace.onLostRows = nil }
             }
         }
+    }
+
+    /// The timeline came to rest with none of its rows laid out, which only a drag would end
+    /// (`ChatTimelinePlace.checkForRows`): a new scroll view, which opens at the latest message as a thread does.
+    private func showRowsAgain() {
+        landingTargetId = nil
+        scrollMetrics.isLanding = false
+        timelineRows = []
+        hasLandedAtLatest = false
+        timelineGeneration += 1
     }
 
     /// React to the content frame moving inside the scroll viewport:
@@ -1798,20 +1951,14 @@ extension ChatConversationView {
     private static let laidOutTailRows = 30
 
     /// Where the newest rows laid out together start: at `firstId` while the
-    /// rows keep it, and never fewer than `laidOutTailRows` of them, except
-    /// below a landing's target.
-    private static func tailStart(in rows: [ChatTimelineRow], firstId: String?, below targetId: String?) -> Int {
+    /// rows keep it, and never fewer than `laidOutTailRows` of them. A landing
+    /// on one of them leaves them together (`land`).
+    private static func tailStart(in rows: [ChatTimelineRow], firstId: String?) -> Int {
         let newest = max(0, rows.count - laidOutTailRows)
-        var start = newest
         if let firstId, let index = rows.firstIndex(where: { $0.id == firstId }) {
-            start = min(index, newest)
+            return min(index, newest)
         }
-        // On iOS 17 a `ScrollViewProxy` scroll finds a row of the lazy stack,
-        // but not one among the newest rows laid out together.
-        if let targetId, let target = rows.firstIndex(where: { $0.id == targetId }) {
-            start = max(start, target + 1)
-        }
-        return start
+        return newest
     }
 
     /// The newest rows laid out together start at the same row while rows join
@@ -1883,6 +2030,9 @@ extension ChatConversationView {
         // lay out twice and snap from the fallback width while scrolling.
         timelineRowView(row, rowWidth: max(0, geo.size.width - 24))
             .background { readBoundaryTracker(row: row, acceptedIds: readBoundaryIds, viewportHeight: geo.size.height) }
+            .background {
+                if row.id == landingTargetId { ChatTimelineRowProbe(place: timelinePlace, rowId: row.id) }
+            }
             // The row the reader scrolls to the top of the viewport is where they are, for a screen a fold or a turn
             // puts up next (`readingPlace`). Only a row crossing the top changes it, not every scrolled frame.
             .onGeometryChange(for: Bool.self) { proxy in
@@ -1967,24 +2117,30 @@ extension ChatConversationView {
         // Where the reader is now, for a screen a fold or a turn puts up next.
         viewModel.readingPlace = ChatReadingPlace(rowId: target, isCentered: anchor == .center)
         viewModel.isReadingLatest = false
-        // The target joins the lazy stack on the next layout (`tailStart`).
-        // The rows between here and the target sit at estimated heights until
-        // they come near: the first scroll brings the target's rows in, and the
-        // second, once they have laid out, lands on it exactly.
         landingTargetId = target
         scrollMetrics.isLanding = true
         Task {
-            try? await Task.sleep(nanoseconds: 16_000_000)
-            proxy.scrollTo(target, anchor: anchor)
-            try? await Task.sleep(nanoseconds: 32_000_000)
-            if reduceMotion {
-                proxy.scrollTo(target, anchor: anchor)
-            } else {
-                withAnimation(.easeOut(duration: 0.2)) {
-                    proxy.scrollTo(target, anchor: anchor)
-                }
-            }
+            await land(on: target, centered: anchor == .center, animated: !reduceMotion, proxy: proxy)
             viewModel.consumePendingScroll()
+        }
+    }
+
+    /// Lands the timeline on a row: a search match, a brief or nudge, or the reader's row after a fold or a turn.
+    /// A row that is laid out (one of the newest rows, or one near the viewport) is scrolled to where it really is
+    /// and held there while the rows around it settle (`ChatTimelinePlace.holdRow`). A row far from the viewport
+    /// comes in first, on a `ScrollViewProxy` scroll: that one goes by the lazy stack's estimated heights, so it only
+    /// brings the row and its neighbors in, and the next pass puts the row exactly in place.
+    ///
+    /// The rows stay grouped as they are. Taking the row out of the newest rows laid out together, for the proxy to
+    /// find it on iOS 17, turned every one of them into a row of the lazy stack at an estimated height: in a long
+    /// Pantopus AI thread opened at a notification's message (tall replies), the stack's height came out many
+    /// screens too tall, the scroll went to its end, and the timeline stayed blank until the reader dragged it.
+    private func land(on rowId: String, centered: Bool, animated: Bool, proxy: ScrollViewProxy) async {
+        for delayMs: UInt64 in [16, 32, 80, 250] {
+            try? await Task.sleep(nanoseconds: delayMs * 1_000_000)
+            guard !Task.isCancelled else { return }
+            if timelinePlace.holdRow(rowId, centered: centered, animated: animated) { return }
+            proxy.scrollTo(rowId, anchor: centered ? .center : .top)
         }
     }
 
@@ -2058,22 +2214,12 @@ extension ChatConversationView {
     }
 
     /// Puts the reader's row back where it was: at the top of the viewport, or
-    /// in its middle for a search match. Rows far from the viewport sit at
-    /// estimated heights until they come near: the first scroll brings the
-    /// row's neighbors in, and the later ones, once they have laid out, put it
-    /// exactly in place. Older pages wait (`isLanding`) until the reader
-    /// scrolls, as after a search match.
+    /// in its middle for a search match (`land`). Older pages wait (`isLanding`)
+    /// until the reader scrolls, as after a search match.
     private func returnToReadingPlace(_ place: ChatReadingPlace, proxy: ScrollViewProxy) async {
-        // The newest rows laid out together start below the row, where a
-        // `ScrollViewProxy` scroll finds it on iOS 17 (`tailStart`).
         landingTargetId = place.rowId
         scrollMetrics.isLanding = true
-        let anchor: UnitPoint = place.isCentered ? .center : .top
-        for delayMs: UInt64 in [16, 80, 250] {
-            try? await Task.sleep(nanoseconds: delayMs * 1_000_000)
-            guard !Task.isCancelled else { return }
-            proxy.scrollTo(place.rowId, anchor: anchor)
-        }
+        await land(on: place.rowId, centered: place.isCentered, animated: false, proxy: proxy)
     }
 
     /// The timeline changed width (a fold or a turn of the iPhone Duo, the split
