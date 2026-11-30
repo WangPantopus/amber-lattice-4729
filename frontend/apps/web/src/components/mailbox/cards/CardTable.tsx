@@ -253,11 +253,16 @@ export default function CardTable({
   const [replyFront, setReplyFront] = useState(true);
   const replyFrontRef = useRef(replyFront);
   replyFrontRef.current = replyFront;
+  // The round's switch (big-screens build): on a wide table the reply lies beside the card (the engine decides by room).
+  const improvedRef = useRef(improved);
+  improvedRef.current = improved;
   const [replyLanded, setReplyLanded] = useState(false);
   const engineRef = useRef<CardTableEngine | null>(null);
   const moreRef = useRef<HTMLButtonElement | null>(null);
   const [mounted, setMounted] = useState(false);
   const [ui, setUi] = useState<TableState>({ step: startOnTable && !card.sealed ? 'out' : 'front', backUp: false, turnedOnce: false, envTurnedOnce: false, heldOnce: false, send: sendMoment ? 'ready' : null });
+  const replyBesideRef = useRef(false);
+  replyBesideRef.current = Boolean(ui.replyBeside);
   // Why the seal didn't take, in place of the words until the next press.
   const [refusal, setRefusal] = useState<string | null>(null);
   const momentRef = useRef(sendMoment);
@@ -362,6 +367,7 @@ export default function CardTable({
       mood: isLetter ? undefined : mood,
       media: hasMedia,
       reply: Boolean(replyRef.current),
+      replyBeside: improvedRef.current,
       wholeSrc: waxWhole,
       crackedSrc: waxCracked,
       callbacks: {
@@ -372,7 +378,8 @@ export default function CardTable({
         onCardTap: () => {
           // A photo card's covered front (Wave 4.2): a tap on its picture side shows the photo instead of turning it.
           if (frontCoverRef.current) { frontCoverRef.current(); return true; }
-          if (!replyRef.current || !replyFrontRef.current) return false;
+          // With the reply beside it (a wide table), nothing lies over the card: a tap turns it (founder's review, fix 8).
+          if (!replyRef.current || !replyFrontRef.current || replyBesideRef.current) return false;
           setReplyFront(false);
           return true;
         },
@@ -441,6 +448,7 @@ export default function CardTable({
   // The engine knows when the note runs onto a second leaf (Part 9): then "Read on" and a tap lift its first leaf.
   const twoLeaves = Boolean(leaves);
   useEffect(() => { if (mounted) engineRef.current?.setLeaves(twoLeaves); }, [mounted, twoLeaves]);
+  useEffect(() => { if (mounted) engineRef.current?.setReplyBeside(improved); }, [mounted, improved]);
 
   // Read the verse (design plan 6.2): the bookmark over the table.
   const [verseOpen, setVerseOpen] = useState(false);
@@ -620,7 +628,8 @@ export default function CardTable({
     hint = 'or pull it out with your finger';
   } else if (step === 'out') {
     // A long note's first leaf (Part 9): "Read on" lifts it; the card's own back, the second leaf, turns it back.
-    primary = backUp ? (twoLeaves && ui.leafUp ? 'Read on' : 'Turn it back') : 'Turn it over';
+    // With the reply beside it, "it" could be either: the button says which (founder's review, fix 8).
+    primary = backUp ? (twoLeaves && ui.leafUp ? 'Read on' : ui.replyBeside ? 'Turn card back' : 'Turn it back') : ui.replyBeside ? 'Turn card over' : 'Turn it over';
     if (!turnedOnce) hint = 'or swipe it';
     // Until it's been enlarged once (the card could always be enlarged, but nothing said so).
     else if (!enlargedOnce) hint = typeof window !== 'undefined' && window.matchMedia?.('(hover: none)').matches ? 'double-tap the card to enlarge it' : 'double-click the card to enlarge it';
@@ -636,7 +645,8 @@ export default function CardTable({
   // A reply in front prints its own words (Part 3).
   const replyPrintable = !sendMoment && Boolean(reply?.note.trim());
   const printable = cardPrintable || replyPrintable;
-  const printsReply = replyPrintable && replyLanded && replyFront && step === 'out' && !ui.enlarged;
+  // With the reply beside the card, both lie open: the card's own words print once its note side is up, else the reply's.
+  const printsReply = replyPrintable && replyLanded && (ui.replyBeside ? !(cardPrintable && backUp) : replyFront) && step === 'out' && !ui.enlarged;
   const readPrint = printsReply || (cardPrintable && step === 'out' && backUp && !ui.enlarged);
   const readVerse = !sendMoment && !isLetter && !sealed && step === 'out' && !ui.enlarged && Boolean(card.verse) && !readPrint;
   // With larger text it is a full button beside "Turn it back", and the line under it stays empty.
@@ -697,7 +707,7 @@ export default function CardTable({
   // On the table once it's turned over (how much of them shows follows the card's own turn, from the engine), and not
   // while it's enlarged (it would lie over them). Nor where they lie under the card (a narrow table) while a reply lies
   // on it: the reply takes that place, and they would cover its first lines. They come back once the reply isn't shown.
-  const mediaUnderReply = Boolean(reply) && Boolean(ui.mediaBelow);
+  const mediaUnderReply = Boolean(reply) && Boolean(ui.mediaBelow) && !ui.replyBeside;
   const mediaShown = hasMedia && turnedOver && !ui.enlarged && !mediaUnderReply;
   if (mediaShown && !mediaSeen) setMediaSeen(true);
 

@@ -33,6 +33,8 @@ export type TableState = {
   leafUp?: boolean;
   /** The card's own photo and greeting lie under it (a narrow table), not beside it. */
   mediaBelow?: boolean;
+  /** The reply lies beside the card, not on it (a wide table while the round's switch is on; big-screens build). */
+  replyBeside?: boolean;
 };
 
 export type TableCallbacks = {
@@ -75,6 +77,12 @@ const MEDIA_BESIDE = 176;
 const REPLY_BELOW = 0.76;
 // Note side up it lies at 92%, so the FROM line and a drawn signature are clear (design check of November 17, Fix 3).
 const REPLY_BELOW_NOTE = 0.82;
+// On a wide table (big-screens build, the founder's review of November 29) the reply lies beside the card instead, its left
+// edge 12% of the card's width past the card's right edge and 92% as wide (CardTable's [data-reply='beside']): the pair
+// is 2.04 card widths across, and neither gets smaller for the other.
+const REPLY_BESIDE_ACROSS = 2.04;
+/** The narrowest table that lays the reply beside the card; narrower ones (phones) keep it on the card. */
+const REPLY_BESIDE_FROM = 1000;
 /** The press that seals it, in milliseconds. */
 const SEAL_HOLD = 600;
 /** Quick seal (Wave 3.5): the press's short beat once the card is in and the flap is down, then the stamp and postmark
@@ -195,15 +203,20 @@ export class CardTableEngine {
   private readonly media: boolean;
   /** A reply lies on the card (Write back, mail-cards-experience Part 3): room is kept under the card for its lower edge. */
   private readonly reply: boolean;
+  /** The reply may lie beside the card where the table has the room (CardTable: the round's switch is on). */
+  private replyWide: boolean;
+  /** It lies beside the card, as the last layout placed it (TableState.replyBeside). */
+  private replyBeside = false;
   /** How much of the card's photo and greeting shows, 0 to 1, as last written to the stage (`--media-seen`). */
   private mediaSeen = -1;
   /** They lie under the card, as the last layout placed them (TableState.mediaBelow). */
   private mediaBelow = false;
 
-  constructor(root: HTMLElement, options: { sealed: boolean; crackedSrc: string; wholeSrc: string; callbacks: TableCallbacks; sending?: boolean; mood?: CardMood; media?: boolean; reply?: boolean }) {
+  constructor(root: HTMLElement, options: { sealed: boolean; crackedSrc: string; wholeSrc: string; callbacks: TableCallbacks; sending?: boolean; mood?: CardMood; media?: boolean; reply?: boolean; replyBeside?: boolean }) {
     this.root = root;
     this.media = Boolean(options.media);
     this.reply = Boolean(options.reply);
+    this.replyWide = this.reply && Boolean(options.replyBeside);
     // Santa's cards land with a little more bounce (design plan Part 7): the same drop, less damped.
     if (options.mood === 'santa') this.v.drop.c = 9.6;
     this.sending = Boolean(options.sending);
@@ -265,6 +278,7 @@ export class CardTableEngine {
       enlarged: this.v.zs.t > 1.02,
       leafUp: this.leaves && !this.leafLifted,
       mediaBelow: this.mediaBelow,
+      replyBeside: this.replyBeside,
     };
   }
 
@@ -584,6 +598,15 @@ export class CardTableEngine {
     }
   }
 
+  /** The round's switch, as the host's read says (it may come after the table is made): the reply may lie beside the card. */
+  setReplyBeside(allowed: boolean) {
+    const on = this.reply && allowed;
+    if (this.replyWide === on) return;
+    this.replyWide = on;
+    this.layout();
+    this.render();
+  }
+
   /** The host has laid the note out: true when it runs onto a second leaf. */
   setLeaves(on: boolean) {
     if (this.leaves === on) return;
@@ -662,10 +685,18 @@ export class CardTableEngine {
     const shutLimit = (h - safeTop - bottom - 88) / ((1.012 * 1392) / 1200);
     // With a reply on the card, the card and the reply below it fit together: both are smaller.
     // The card is sized for the lower of the two, so it is the same size on both sides and the pair fits either way.
-    const replyReach = this.reply ? 1.2 * REPLY_BELOW_NOTE : 0;
-    const fitted = (under: number) => Math.max(0, Math.min(
-      widest, shutLimit, (room - under) / (1.2 + 0.13 + replyReach), (h - underButtons - bottom - under) / (1.2 + replyReach),
+    const fittedWith = (under: number, reach: number, across: number) => Math.max(0, Math.min(
+      widest, shutLimit, across, (room - under) / (1.2 + 0.13 + reach), (h - underButtons - bottom - under) / (1.2 + reach),
     ));
+    // A wide table (big-screens build): the reply beside the card when that leaves the card at least as large as with the
+    // reply on it, so the pair lies across the table and the card keeps its size.
+    const besideAcross = (w - side * 2) / REPLY_BESIDE_ACROSS;
+    const beside = this.replyWide && w >= REPLY_BESIDE_FROM
+      && fittedWith(0, 0, besideAcross) >= fittedWith(0, 1.2 * REPLY_BELOW_NOTE, Infinity);
+    const replyReach = this.reply && !beside ? 1.2 * REPLY_BELOW_NOTE : 0;
+    const fitted = (under: number) => fittedWith(under, replyReach, beside ? besideAcross : Infinity);
+    // How wide what lies on the table is: the card, or the card and the reply beside it.
+    const across = beside ? REPLY_BESIDE_ACROSS : 1;
     // The card's own photo and greeting lie beside it where the table has room at its sides (wave 4 drawing 3), else
     // under it once it's turned over. The card comes first: they get what a full-size card leaves under it, up to 160
     // (a tap opens the photo over the whole screen, so its print can be small); only where the least isn't left does
@@ -673,7 +704,7 @@ export class CardTableEngine {
     let media: 'beside' | 'below' | '' = '';
     let mediaRoom = 0;
     if (this.media) {
-      if ((w - fitted(0)) / 2 >= MEDIA_BESIDE) media = 'beside';
+      if ((w - fitted(0) * across) / 2 >= MEDIA_BESIDE) media = 'beside';
       else {
         media = 'below';
         mediaRoom = Math.round(clamp(h - underButtons - bottom - fitted(0) * 1.2, h < 720 ? 110 : 124, 160));
@@ -681,8 +712,8 @@ export class CardTableEngine {
     }
     const cw = fitted(mediaRoom);
     // The room the reply takes under the card: picture side up (REPLY_BELOW), and turned over (REPLY_BELOW_NOTE).
-    const replyRoom = this.reply ? Math.round(cw * 1.2 * REPLY_BELOW) : 0;
-    const replyRoomBack = this.reply ? Math.round(cw * 1.2 * REPLY_BELOW_NOTE) : 0;
+    const replyRoom = this.reply && !beside ? Math.round(cw * 1.2 * REPLY_BELOW) : 0;
+    const replyRoomBack = this.reply && !beside ? Math.round(cw * 1.2 * REPLY_BELOW_NOTE) : 0;
     const ew = cw * 1.012;
     const eh = (ew * 1392) / 1200;
     const fd = (ew * 512) / 1200;
@@ -710,10 +741,16 @@ export class CardTableEngine {
     const envTopOut = Math.min(h - eh * 0.5, cw * 1.2 * 0.8 + 8);
     this.g = {
       w, h, cw, ch: cw * 1.2, ew, eh, fd, cardTop: front.top, cardTopBack: back.top, envTopFinal: front.env,
-      envTopFinalBack: back.env, envX: (w - ew) / 2, envY, cardX: (w - cw) / 2,
+      // The card (with the reply beside it, the pair) in the middle of the table, its envelope behind it.
+      envTopFinalBack: back.env, envX: beside ? (w - cw * across) / 2 - (ew - cw) / 2 : (w - ew) / 2, envY, cardX: (w - cw * across) / 2,
       envYOpen: Math.max(envY, safeTop + fd * 0.9 + 4), envTopOut, cardTopOut: envTopOut - cw * 1.2 * 1.02 - 8,
     };
     stage.style.setProperty('--ew', `${ew}px`);
+    if (beside !== this.replyBeside) {
+      this.replyBeside = beside;
+      if (beside) stage.dataset.reply = 'beside'; else delete stage.dataset.reply;
+      this.mark();
+    }
     // Where the card lies once it's out, for what lies beside or under it (CardTable's media layer).
     // The page follows where they lie: under the card, a reply on it would lie over them (CardTable puts them away).
     if (this.media && (media === 'below') !== this.mediaBelow) {
@@ -722,7 +759,8 @@ export class CardTableEngine {
     }
     if (this.media) {
       stage.dataset.media = media;
-      stage.style.setProperty('--card-x', `${(w - cw) / 2}px`);
+      // Where the card lies: in the middle, or at the left of the pair when the reply lies beside it.
+      stage.style.setProperty('--card-x', `${this.g.cardX}px`);
       // Where the turned-over card lies: its photo and greeting are laid from there.
       stage.style.setProperty('--card-top', `${back.top}px`);
       stage.style.setProperty('--card-w', `${cw}px`);
