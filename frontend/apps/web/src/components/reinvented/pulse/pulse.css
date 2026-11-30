@@ -1717,6 +1717,38 @@
   font-size: 12px;
   font-weight: 500;
 }
+/* The face and the name: a way to the author's profile, drawn as before. */
+.rp-moment-author {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: inherit;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rp-moment-author strong {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.rp-moment-author:hover strong {
+  text-decoration: underline;
+}
+.rp-moment-author:focus-visible {
+  outline: 2px solid var(--rp-brand);
+  outline-offset: 2px;
+}
+.rp-moment-author[aria-busy='true'] {
+  cursor: progress;
+}
 .rp-moment-caption {
   font-size: 13px;
   font-weight: 500;
@@ -2825,6 +2857,36 @@
   display: block;
   color: #ffffffb3;
   font-size: 12px;
+}
+/* The face and the name as one way to the author's profile, drawn as before. */
+.rp-mcol-author {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin: -4px;
+  padding: 4px 10px 4px 4px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rp-mcol-author > div {
+  min-width: 0;
+}
+.rp-mcol-author:hover {
+  background: #ffffff1f;
+}
+.rp-mcol-author:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 1px;
+}
+.rp-mcol-author[aria-busy='true'] {
+  cursor: progress;
 }
 .rp-mcol-words {
   margin: 0;

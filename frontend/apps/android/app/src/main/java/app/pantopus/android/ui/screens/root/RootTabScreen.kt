@@ -3724,8 +3724,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                     onOpenPost = { postId -> navController.navigate(ChildRoutes.pulsePost(postId)) },
                                     onWatch = { navController.navigate(MomentsRoutes.WATCH) { launchSingleTop = true } },
                                     onCompose = { navController.navigate(MomentsRoutes.compose()) },
+                                    onWritePost = { navController.navigate(ChildRoutes.composePost(PulseIntent.All.key)) },
                                     onOpenPlan = { planId -> navController.navigate(PlansRoutes.plan(planId)) },
                                     onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
+                                    onOpenAuthor = { link -> navController.navigate(ChildRoutes.pulseAuthor(link)) },
                                 ),
                             scrollToTop = nearbyReselects,
                         )

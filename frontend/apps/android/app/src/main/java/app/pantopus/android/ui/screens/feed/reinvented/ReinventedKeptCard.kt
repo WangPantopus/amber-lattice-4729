@@ -4,6 +4,7 @@
 package app.pantopus.android.ui.screens.feed.reinvented
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,11 +28,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.moments.MomentDto
+import app.pantopus.android.ui.screens.feed.pulse.PulseAuthorLink
 import app.pantopus.android.ui.screens.moments.components.MomentCardBackground
 import app.pantopus.android.ui.screens.moments.components.momentCardGradient
 import app.pantopus.android.ui.theme.PantopusColors
@@ -57,8 +60,11 @@ internal fun MomentDto.endedNow(nowMs: Long = System.currentTimeMillis()): Boole
 @Composable
 internal fun ReinventedKeptCardSheet(
     moment: MomentDto,
+    /** The byline opens the author's profile; null (or a made-up name, the Pantopus account) leaves it plain. */
+    onOpenAuthor: ((PulseAuthorLink) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
+    val link = moment.author.authorLink()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -81,7 +87,15 @@ internal fun ReinventedKeptCardSheet(
                 keptByline(moment),
                 fontSize = 13.sp,
                 color = PantopusColors.appTextSecondary,
-                modifier = Modifier.testTag("reinventedPulse.keptCard.byline"),
+                modifier =
+                    Modifier
+                        .then(
+                            if (link != null && onOpenAuthor != null) {
+                                Modifier.clickable(role = Role.Button, onClickLabel = "Open their profile") { onOpenAuthor(link) }
+                            } else {
+                                Modifier
+                            },
+                        ).testTag("reinventedPulse.keptCard.byline"),
             )
             moment.caption?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 15.sp, color = PantopusColors.appText) }
             TextButton(

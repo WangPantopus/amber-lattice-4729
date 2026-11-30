@@ -96,6 +96,13 @@ enum ReinventedMomentWords {
         return "\(PlacePickerSheet.distanceLabel(meters: meters)) away"
     }
 
+    /// The profile a face in the list opens: none for the Pantopus account, nor for a made-up name (its id is the
+    /// made-up name's, never the account's).
+    static func authorLink(_ author: MomentAuthorDTO) -> PulseAuthorLink? {
+        guard author.kind != .pantopus, !author.madeUpName, !author.id.isEmpty else { return nil }
+        return author.kind == .business ? .business(author.id) : .person(userId: author.id)
+    }
+
     /// What VoiceOver reads for a Moment's row. A kept Moment says no time left: it stays.
     static func spoken(_ moment: MomentDTO, kept: Bool, distance: String? = nil) -> String {
         var parts = ["\(moment.author.shortName)'s Moment"]
@@ -201,6 +208,27 @@ struct ReinventedMomentFace: View {
     }
 }
 
+/// The face and the name: a button to the author's profile when the list gives one (founder, 2026-11-29: from a
+/// Moment to the person and the rest of what they posted), else drawn plain. The rest of the Moment's words still open
+/// the Moment.
+struct ReinventedMomentAuthor<Label: View>: View {
+    let moment: MomentDTO
+    let onAuthor: (() -> Void)?
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        if let onAuthor {
+            Button(action: onAuthor) { label().contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(moment.author.name)'s profile")
+                .accessibilityHint("Opens their profile")
+                .accessibilityIdentifier("reinventedPulse.author.\(moment.id)")
+        } else {
+            label().accessibilityHidden(true)
+        }
+    }
+}
+
 /// "Why am I seeing this?", answered in one line (Explore).
 struct ReinventedWhyLine: View {
     let why: String
@@ -223,6 +251,8 @@ struct ReinventedWhyLine: View {
 struct ReinventedMomentTile: View {
     let cell: ReinventedMomentCell
     let onOpen: () -> Void
+    /// The face and the name open the author's profile; nil leaves them plain.
+    var onAuthor: (() -> Void)?
 
     private var moment: MomentDTO {
         cell.moment
@@ -231,40 +261,48 @@ struct ReinventedMomentTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button(action: onOpen) {
-                VStack(alignment: .leading, spacing: 6) {
-                    ReinventedMomentPicture(moment: moment)
-                    byline
-                    if let caption = moment.caption, !caption.isEmpty {
-                        Text(caption)
-                            .pulseFont(sized: 13, weight: .medium)
-                            .foregroundStyle(Theme.Color.appText)
-                            .lineLimit(1)
-                    }
-                }
-                .contentShape(Rectangle())
+                ReinventedMomentPicture(moment: moment)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
             .accessibilityLabel(ReinventedMomentWords.spoken(moment, kept: false))
             .accessibilityHint("Opens the Moment")
             .accessibilityIdentifier("reinventedPulse.moment.\(moment.id)")
+            // The words under the picture open the Moment too, but for the face and the name.
+            VStack(alignment: .leading, spacing: 6) {
+                byline
+                if let caption = moment.caption, !caption.isEmpty {
+                    Text(caption)
+                        .pulseFont(sized: 13, weight: .medium)
+                        .foregroundStyle(Theme.Color.appText)
+                        .lineLimit(1)
+                        .accessibilityHidden(true)
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onOpen)
             if let why = cell.why { ReinventedWhyLine(why: why) }
         }
     }
 
     private var byline: some View {
         HStack(spacing: 6) {
-            ReinventedMomentFace(moment: moment, size: 16)
-            Text(moment.author.shortName)
-                .pulseFont(sized: 13, weight: .bold)
-                .foregroundStyle(Theme.Color.appText)
-                .lineLimit(1)
-                .layoutPriority(1)
+            ReinventedMomentAuthor(moment: moment, onAuthor: onAuthor) {
+                HStack(spacing: 6) {
+                    ReinventedMomentFace(moment: moment, size: 16)
+                    Text(moment.author.shortName)
+                        .pulseFont(sized: 13, weight: .bold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .lineLimit(1)
+                }
+            }
+            .layoutPriority(1)
             if !moment.placeLabel.isEmpty {
                 Text("· \(moment.placeLabel)")
                     .pulseFont(sized: 12, weight: .medium)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .lineLimit(1)
+                    .accessibilityHidden(true)
             }
         }
     }
@@ -280,6 +318,8 @@ struct ReinventedMomentLead: View {
     /// Where the phone is, for "380 ft away".
     let here: CLLocation?
     let onOpen: () -> Void
+    /// The face and the name open the author's profile; nil leaves them plain.
+    var onAuthor: (() -> Void)?
 
     private var moment: MomentDTO {
         cell.moment
@@ -291,53 +331,61 @@ struct ReinventedMomentLead: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            Button(action: onOpen) {
-                HStack(alignment: .top, spacing: Spacing.s2) {
+            HStack(alignment: .top, spacing: Spacing.s2) {
+                Button(action: onOpen) {
                     ReinventedMomentPicture(moment: moment, kept: kept)
                         .frame(maxWidth: .infinity)
-                    words
-                        .padding(.leading, Spacing.s1)
-                        .padding(.top, Spacing.s1)
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityLabel(ReinventedMomentWords.spoken(moment, kept: kept, distance: distance))
+                .accessibilityHint("Opens the Moment")
+                .accessibilityIdentifier("reinventedPulse.moment.\(moment.id)")
+                // The words beside the picture open the Moment too, but for the face and the name.
+                words
+                    .padding(.leading, Spacing.s1)
+                    .padding(.top, Spacing.s1)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: onOpen)
             }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(ReinventedMomentWords.spoken(moment, kept: kept, distance: distance))
-            .accessibilityHint("Opens the Moment")
-            .accessibilityIdentifier("reinventedPulse.moment.\(moment.id)")
             if let why = cell.why { ReinventedWhyLine(why: why) }
         }
     }
 
     private var words: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: Spacing.s2) {
-                ReinventedMomentFace(moment: moment, size: 30)
-                Text(moment.author.shortName)
-                    .pulseFont(sized: 15, weight: .bold)
-                    .foregroundStyle(Theme.Color.appText)
-                    .lineLimit(2)
+            ReinventedMomentAuthor(moment: moment, onAuthor: onAuthor) {
+                HStack(spacing: Spacing.s2) {
+                    ReinventedMomentFace(moment: moment, size: 30)
+                    Text(moment.author.shortName)
+                        .pulseFont(sized: 15, weight: .bold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .lineLimit(2)
+                }
             }
-            if !moment.placeLabel.isEmpty {
-                Text(moment.placeLabel)
-                    .pulseFont(sized: 14, weight: .medium)
-                    .foregroundStyle(Theme.Color.appText)
-                    .lineLimit(3)
+            Group {
+                if !moment.placeLabel.isEmpty {
+                    Text(moment.placeLabel)
+                        .pulseFont(sized: 14, weight: .medium)
+                        .foregroundStyle(Theme.Color.appText)
+                        .lineLimit(3)
+                }
+                if let distance {
+                    Text(distance)
+                        .pulseFont(sized: 12, weight: .medium)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+                if let caption = moment.caption, !caption.isEmpty {
+                    Text(caption)
+                        .pulseFont(sized: 14)
+                        .foregroundStyle(Theme.Color.appText)
+                        .lineLimit(5)
+                        .padding(.top, Spacing.s1)
+                }
             }
-            if let distance {
-                Text(distance)
-                    .pulseFont(sized: 12, weight: .medium)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-            }
-            if let caption = moment.caption, !caption.isEmpty {
-                Text(caption)
-                    .pulseFont(sized: 14)
-                    .foregroundStyle(Theme.Color.appText)
-                    .lineLimit(5)
-                    .padding(.top, Spacing.s1)
-            }
+            // The Moment's button above reads all of this.
+            .accessibilityHidden(true)
         }
         .multilineTextAlignment(.leading)
     }

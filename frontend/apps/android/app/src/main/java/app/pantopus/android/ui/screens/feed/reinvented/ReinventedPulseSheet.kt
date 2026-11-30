@@ -360,7 +360,7 @@ internal fun ReinventedSheetHeaderAdd(onAdd: () -> Unit) {
                 .size(44.dp)
                 .clip(CircleShape)
                 .clickable(onClick = onAdd)
-                .semantics { contentDescription = "Add a Moment" }
+                .semantics { contentDescription = "Create" }
                 .testTag("reinventedPulse.sheet.add"),
         contentAlignment = Alignment.Center,
     ) {

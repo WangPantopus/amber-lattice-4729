@@ -250,7 +250,40 @@ function AqiCard({ data }: { data: PlaceAirQualityData }) {
 }
 
 // ── Alerts — list, or the calm "no active alerts" card ──────
-function AlertRow({ alert }: { alert: PlaceWeatherAlert }) {
+
+/** "Camas, WA": the home's town, the most a shared alert says about where it is; null without both (as in the apps). */
+function alertTown(place: { city?: string | null; state?: string | null } | null | undefined): string | null {
+  const city = place?.city?.trim();
+  const state = place?.state?.trim();
+  return city && state ? `${city}, ${state}` : null;
+}
+
+/**
+ * Shares the alert's name and the public page that shows the town's weather, air and alerts to anyone, signed out
+ * (`/start?address=`; founder, 2026-11-29: what can be public is shareable). Never the home's street. A browser with
+ * no share sheet copies the link.
+ */
+export async function shareAlert(event: string, town: string): Promise<'shared' | 'copied' | null> {
+  const url = `https://pantopus.com/start?address=${encodeURIComponent(town)}`;
+  const text = `${event || 'Weather alert'} for ${town}`;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: text, text, url });
+      return 'shared';
+    } catch (error) {
+      if ((error as { name?: string } | null)?.name === 'AbortError') return null;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(`${text}\n${url}`);
+    return 'copied';
+  } catch {
+    return null;
+  }
+}
+
+function AlertRow({ alert, town }: { alert: PlaceWeatherAlert; town: string | null }) {
+  const [shared, setShared] = useState<'shared' | 'copied' | null>(null);
   const warn = alert.severity === 'warning';
   const wrap = warn ? 'bg-app-error-bg border-app-error-light' : 'bg-app-warning-bg border-app-warning-light';
   const tile = warn ? 'bg-app-error-light text-app-error' : 'bg-app-warning-light text-app-warning';
@@ -267,11 +300,21 @@ function AlertRow({ alert }: { alert: PlaceWeatherAlert }) {
         </div>
       </div>
       {alert.description ? <div className="text-[13.5px] text-app-text-strong leading-[19px]">{alert.description}</div> : null}
+      {town ? (
+        <button
+          type="button"
+          data-testid="today.advisory.share"
+          onClick={() => void shareAlert(alert.event, town).then(setShared)}
+          className={`mt-2 min-h-[44px] text-[13.5px] font-semibold ${accent}`}
+        >
+          {shared === 'copied' ? 'Link copied' : 'Share'}
+        </button>
+      ) : null}
     </div>
   );
 }
 
-function AlertsCard({ data }: { data: PlaceAlertsData }) {
+function AlertsCard({ data, town }: { data: PlaceAlertsData; town: string | null }) {
   if (!data.active || data.active.length === 0) {
     return (
       <div className="bg-app-surface border border-app-border rounded-2xl shadow-sm p-4 flex items-center gap-3">
@@ -288,7 +331,7 @@ function AlertsCard({ data }: { data: PlaceAlertsData }) {
   return (
     <div className="flex flex-col gap-2">
       {data.active.map((a) => (
-        <AlertRow key={a.id} alert={a} />
+        <AlertRow key={a.id} alert={a} town={town} />
       ))}
     </div>
   );
@@ -451,7 +494,7 @@ export default function TodayDetail({
 
         <DetailSectionLabel>Alerts</DetailSectionLabel>
         {alertsReady ? (
-          <AlertsCard data={alerts!.data as PlaceAlertsData} />
+          <AlertsCard data={alerts!.data as PlaceAlertsData} town={alertTown(intelligence.place)} />
         ) : (
           <SectionCard icon={Check} title="Alerts" state={alerts ? statusToState(alerts.status) : 'unavailable'} caption={alerts?.unavailable_reason ?? undefined} onRetry={() => window.location.reload()} />
         )}

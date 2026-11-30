@@ -10,6 +10,7 @@ import app.pantopus.android.data.api.models.reinvented.shownPinboard
 import app.pantopus.android.data.api.models.reinvented.shownRetake
 import app.pantopus.android.data.pulse.ReinventedBox
 import app.pantopus.android.data.pulse.ReinventedPoint
+import app.pantopus.android.ui.screens.feed.pulse.PulseAuthorLink
 import app.pantopus.android.ui.screens.feed.pulse.PulseIntent
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
 import app.pantopus.android.ui.screens.profile.ProfilePostCardActions
@@ -188,6 +189,8 @@ data class ReinventedListActions(
     val onOpenRun: (List<MomentDto>) -> Unit = {},
     /** The row "2 from your people, without a place ›" (2026-11-29): opens them in the list; null once they are open. */
     val onOpenNoPlace: (() -> Unit)? = null,
+    /** A post's or a Moment's face and name: the author's profile (a business's page). Null leaves them plain. */
+    val onOpenAuthor: ((PulseAuthorLink) -> Unit)? = null,
 )
 
 /** What a tile of the strip opens. */

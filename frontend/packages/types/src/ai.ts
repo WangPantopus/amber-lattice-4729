@@ -531,6 +531,8 @@ export interface HubTodayLocation {
   longitude: number | null;
   timezone: string;
   confidence: number;
+  /** The home's town ("Camas, WA") when Today is a home's: what a shared alert names and links to. Null otherwise. */
+  town?: string | null;
 }
 
 export interface HubTodayWeather {

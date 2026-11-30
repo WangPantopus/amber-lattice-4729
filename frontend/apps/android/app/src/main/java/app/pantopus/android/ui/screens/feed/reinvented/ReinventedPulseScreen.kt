@@ -55,6 +55,7 @@ import app.pantopus.android.data.api.models.moments.MomentRingDto
 import app.pantopus.android.data.pulse.ReinventedBox
 import app.pantopus.android.data.pulse.ReinventedFilterQuery
 import app.pantopus.android.ui.screens.feed.living.LivingAtlasSearch
+import app.pantopus.android.ui.screens.feed.pulse.PulseAuthorLink
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
 import app.pantopus.android.ui.screens.feed.reinvented.after.MomentConvergenceListSheet
 import app.pantopus.android.ui.screens.feed.reinvented.after.MomentConvergenceState
@@ -95,12 +96,16 @@ data class ReinventedPulseActions(
     val onOpenPost: (String) -> Unit,
     /** The viewer, once a Moment or a ring is queued in it. */
     val onWatch: () -> Unit,
-    /** + : the Studio, as the Moments tab's + opens it. */
+    /** + then Moment: the Studio, as the Moments tab's + opens it. */
     val onCompose: () -> Unit,
+    /** + then Post: today's Pulse composer, as it opens from elsewhere in the app. */
+    val onWritePost: () -> Unit,
     /** A plan's own screen in Plans. */
     val onOpenPlan: (String) -> Unit,
     /** "Repost with your words": the composer with the post quoted; null leaves it out. */
     val onQuotePost: ((String) -> Unit)? = null,
+    /** A face or a name in the list: the author's profile (a business's page). Null leaves them plain. */
+    val onOpenAuthor: ((PulseAuthorLink) -> Unit)? = null,
 )
 
 /**
@@ -139,7 +144,7 @@ fun ReinventedPulseScreen(
         }
     }
     val nowMs = rememberMinuteClock()
-    val watch = remember(viewModel, actions) { ReinventedWatch(viewModel, actions.onWatch) }
+    val watch = remember(viewModel, actions) { ReinventedWatch(viewModel, actions.onWatch, actions.onOpenAuthor) }
     var atlas by rememberSaveable { mutableStateOf(false) }
     val atlasState by atlasModel.state.collectAsStateWithLifecycle()
     val atlasHook = rememberAtlasHook(atlas, atlasState, atlasModel) { atlas = it }
@@ -329,6 +334,8 @@ private fun rememberMinuteClock(): Long {
 private class ReinventedWatch(
     private val viewModel: ReinventedPulseViewModel,
     private val onWatch: () -> Unit,
+    /** A kept card's byline: its author's profile (the card closes first). */
+    private val onOpenAuthor: ((PulseAuthorLink) -> Unit)? = null,
 ) {
     /** A kept Moment whose time is over, shown as its kept card (never today's viewer's "ended"). */
     var kept by mutableStateOf<MomentDto?>(null)
@@ -357,7 +364,14 @@ private class ReinventedWatch(
     /** The kept card while one is open. */
     @Composable
     fun KeptCard() {
-        kept?.let { ReinventedKeptCardSheet(it) { kept = null } }
+        val author =
+            onOpenAuthor?.let { open ->
+                { link: PulseAuthorLink ->
+                    kept = null
+                    open(link)
+                }
+            }
+        kept?.let { ReinventedKeptCardSheet(it, onOpenAuthor = author) { kept = null } }
     }
 
     /** A pinboard's piece (8i) plays as itself, not as its board, which waits under the viewer. */
@@ -454,6 +468,7 @@ private fun ReinventedFollowPane(
             onShowOnMap = mapModel::flyTo,
             viewer = pane.viewModel.viewer,
             onOpenNoPlace = openNoPlace,
+            onOpenAuthor = pane.actions.onOpenAuthor,
         )
     val stripActions =
         ReinventedStripActions(onOpenMoment = pane.watch::moment, onOpenPlan = pane.actions.onOpenPlan, onOpenRing = pane.watch::ring)
@@ -527,6 +542,7 @@ private fun ReinventedListPane(
             viewer = viewModel.viewer,
             onOpenRun = watch::run,
             onOpenNoPlace = pane.onOpenNoPlace,
+            onOpenAuthor = actions.onOpenAuthor,
         )
     val stripActions = ReinventedStripActions(onOpenMoment = watch::moment, onOpenPlan = actions.onOpenPlan, onOpenRing = watch::ring)
     Box(modifier.pullRefresh(pull)) {
@@ -643,10 +659,23 @@ private fun ReinventedPulseLayout(
                 openPin(item, atlas, actions, onOpenMoment, onOpenRing)
             }
         }
-        // + opens a Studio with nothing of phase 3 chosen (a Retake's frame opens it through TogetherStudioOpener).
-        val onAdd = {
-            TogetherStudio.reset()
-            actions.onCompose()
+        // + asks first (the founder, 2026-11-29): a Moment, which disappears, or a Post, which stays. What was picked opens
+        // once the sheet has gone: a Moment a Studio with nothing of phase 3 chosen (a Retake's frame opens it through
+        // TogetherStudioOpener), a Post today's Pulse composer. Swiped away, nothing opens.
+        var choosing by rememberSaveable { mutableStateOf(false) }
+        val onAdd = { choosing = true }
+        if (choosing) {
+            ReinventedCreateChooser { kind ->
+                choosing = false
+                when (kind) {
+                    ReinventedCreateKind.Moment -> {
+                        TogetherStudio.reset()
+                        actions.onCompose()
+                    }
+                    ReinventedCreateKind.Post -> actions.onWritePost()
+                    null -> Unit
+                }
+            }
         }
         val parts =
             ReinventedLayoutParts(
@@ -802,14 +831,14 @@ private fun BoxScope.ReinventedOverMap(
     if (settled != ReinventedHeight.List || sheet.targetValue != ReinventedHeight.List) overMap(header)
 }
 
-/** + : the Studio, as the Moments tab's + opens it. */
+/** + : asks "Moment or Post?" ([ReinventedCreateChooser]), then opens the Studio or the Pulse composer. */
 @Composable
 private fun AddButton(
-    onCompose: () -> Unit,
+    onAdd: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     FloatingActionButton(
-        onClick = onCompose,
+        onClick = onAdd,
         containerColor = PantopusColors.primary600,
         shape = CircleShape,
         modifier =
@@ -817,7 +846,7 @@ private fun AddButton(
                 .padding(end = Spacing.s4, bottom = Spacing.s4)
                 .size(ADD_SIZE)
                 .testTag("reinventedPulse.add")
-                .semantics { contentDescription = "Add a Moment" },
+                .semantics { contentDescription = "Create" },
     ) {
         PantopusIconImage(icon = PantopusIcon.Plus, contentDescription = null, size = 26.dp, strokeWidth = 2.6f, tint = Color.White)
     }

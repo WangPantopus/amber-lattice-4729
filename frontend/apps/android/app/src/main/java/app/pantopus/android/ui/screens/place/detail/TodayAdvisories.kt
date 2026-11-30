@@ -1,5 +1,8 @@
 package app.pantopus.android.ui.screens.place.detail
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -139,13 +143,15 @@ fun TodayAdvisorySummary(
     source: String?,
     now: ZonedDateTime,
     modifier: Modifier = Modifier,
+    /** The home's town ("Camas, WA"), which a shared alert names and links to; null hides Share. */
+    town: String? = null,
 ) {
     if (alerts.isEmpty()) return
     val ordered = AlertWindow.ordered(alerts)
     var all by rememberSaveable { mutableStateOf(false) }
     val shown = if (all) ordered else ordered.take(ADVISORIES_SHOWN)
     Column(modifier = modifier.fillMaxWidth().testTag("today.advisories"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        shown.forEach { AdvisoryBlock(it, source, now) }
+        shown.forEach { AdvisoryBlock(it, source, now, town) }
         val more = ordered.size - ordered.take(ADVISORIES_SHOWN).size
         if (more > 0) {
             Text(
@@ -173,6 +179,7 @@ private fun AdvisoryBlock(
     alert: PlaceWeatherAlert,
     source: String?,
     now: ZonedDateTime,
+    town: String?,
 ) {
     var open by rememberSaveable(alert.id) { mutableStateOf(false) }
     val warning = alert.severity == WeatherAlertSeverity.WARNING
@@ -202,7 +209,7 @@ private fun AdvisoryBlock(
             }
             PantopusIconImage(if (open) PantopusIcon.ChevronUp else PantopusIcon.ChevronDown, null, size = 16.dp, tint = fg)
         }
-        if (open) AdvisoryDetail(alert, source, now)
+        if (open) AdvisoryDetail(alert, source, now, town)
     }
 }
 
@@ -211,8 +218,10 @@ private fun AdvisoryDetail(
     alert: PlaceWeatherAlert,
     source: String?,
     now: ZonedDateTime,
+    town: String?,
 ) {
     val links = LocalUriHandler.current
+    val context = LocalContext.current
     val text = alert.originalText.ifBlank { alert.description }
     alert.area?.takeIf { it.isNotBlank() }?.let {
         Text("Area: $it", fontSize = 13.sp, lineHeight = 18.sp, color = PantopusColors.appTextStrong)
@@ -233,4 +242,42 @@ private fun AdvisoryDetail(
             modifier = Modifier.clickable(role = Role.Button) { links.openUri(url) }.heightIn(min = 48.dp).padding(vertical = 14.dp),
         )
     }
+    town?.let { place ->
+        Text(
+            "Share",
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = PantopusColors.primary600,
+            modifier =
+                Modifier
+                    .clickable(role = Role.Button) { context.shareAlert(alert, place) }
+                    .heightIn(min = 48.dp)
+                    .padding(vertical = 14.dp)
+                    .testTag("today.advisory.share"),
+        )
+    }
+}
+
+/** "Camas, WA": the home's town, the most a shared alert says about where it is; null without both (as on iPhone). */
+fun alertTown(
+    city: String,
+    state: String,
+): String? = if (city.isBlank() || state.isBlank()) null else "${city.trim()}, ${state.trim()}"
+
+/**
+ * The system share sheet with the alert's name and the public page that shows the town's weather, air and alerts to
+ * anyone, signed out (`/start?address=`; founder, 2026-11-29: what can be public is shareable). Never the home's street.
+ */
+private fun Context.shareAlert(
+    alert: PlaceWeatherAlert,
+    town: String,
+) {
+    val event = alert.event.ifBlank { "Weather alert" }
+    val link = "https://pantopus.com/start?address=${Uri.encode(town)}"
+    val send =
+        Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "$event for $town\n$link")
+        }
+    runCatching { startActivity(Intent.createChooser(send, null)) }
 }

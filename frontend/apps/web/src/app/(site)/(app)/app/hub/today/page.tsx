@@ -34,7 +34,7 @@ import type { HubToday } from '@pantopus/types';
 import BallotTodaySection, { useBallotToday } from '@/components/ballot/BallotTodaySection';
 import { claimInReviewNote, claimsInReview, myClaimsQuery } from '@/lib/myHomes';
 import { VerifyBanner } from '@/components/archetypes/place';
-import TodayDetail from '@/components/place/detail/TodayDetail';
+import TodayDetail, { shareAlert } from '@/components/place/detail/TodayDetail';
 import AddressCalendarCard, { type PickupCardAsk } from '@/components/place/detail/AddressCalendarCard';
 import { TodayNeedsYouCard, TodayPickupQuestion, generalGarbageDate, generalSchedule, pickupKindsLine, webPathForNeed, type NeedsYouRow } from '@/components/hub/TodayHouse';
 import { useTodayHouse } from '@/lib/todayHouse';
@@ -368,6 +368,8 @@ export default function HubTodayPage() {
   const alertsUnavailable = refreshFailed && shownAge > ALERTS_MAX_SHOWN_MS;
   // Quiet refreshes show nothing; the icon turns only after a tap on Refresh.
   const [refreshing, setRefreshing] = useState(false);
+  // The alert whose link was just copied (a browser without a share sheet), for its "Link copied".
+  const [alertCopied, setAlertCopied] = useState<string | null>(null);
   const refresh = async () => {
     setRefreshing(true);
     try {
@@ -633,6 +635,22 @@ export default function HubTodayPage() {
                         </div>
                       )}
                     </div>
+                    {/* Share (2026-11-29: what can be public is shareable): the alert's name and the town's public page,
+                        which shows its weather, air and alerts to anyone. Only for a home's Today: never the street. */}
+                    {briefing.location.town ? (
+                      <button
+                        type="button"
+                        data-testid="today.alert.share"
+                        onClick={() => {
+                          void shareAlert(alert.title, briefing.location.town!).then((done) => {
+                            if (done === 'copied') setAlertCopied(alert.id);
+                          });
+                        }}
+                        className="shrink-0 min-h-[44px] px-1 text-xs font-semibold text-red-700 dark:text-red-400 hover:underline"
+                      >
+                        {alertCopied === alert.id ? 'Link copied' : 'Share'}
+                      </button>
+                    ) : null}
                   </div>
                 ))}
               </div>
