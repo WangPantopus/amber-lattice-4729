@@ -541,10 +541,10 @@ private extension MailSentPieceView {
         }
     }
 
-    /// "Send this card to someone else" (experience plan Part 6), when another card can go now.
+    /// "Send this card to someone else" (experience plan Part 6), when another card can go now with its picture.
     @ViewBuilder
     func sendAgain(_ piece: MailSentPiece) -> some View {
-        if !piece.isLetter, viewModel.canSendAnother, let onSendThisCard {
+        if !piece.isLetter, viewModel.canSendAnother, viewModel.offers(piece.card.design), let onSendThisCard {
             HolidayCardPaperButton(title: "Send this card to someone else", fullWidth: true) {
                 onSendThisCard(piece.card.design)
             }
