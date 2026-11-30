@@ -115,6 +115,7 @@ import app.pantopus.android.ui.screens.moments.compose.marks.rememberLooked
 import app.pantopus.android.ui.screens.moments.studio.MomentsStudioStep
 import app.pantopus.android.ui.screens.moments.studio.StudioBeforeAfterActions
 import app.pantopus.android.ui.screens.moments.studio.StudioFrontBackMode
+import app.pantopus.android.ui.screens.moments.studio.StudioMotion
 import app.pantopus.android.ui.screens.moments.viewer.StageSystemBars
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -259,7 +260,7 @@ fun MomentsComposeScreen(
                         onAudience = viewModel::setAudience,
                         onCaption = viewModel::setCaption,
                         onText = viewModel::setText,
-                        onPost = rememberStudioPost(state, onDone = { close() }) { viewModel.post() },
+                        onPost = rememberStudioPost(state, onDone = { close() }) { viewModel.post(motion = StudioMotion.selection(state)) },
                         onPlace = viewModel::pickPlace,
                         onFindPlace = { viewModel.findPlace(true) },
                         onNoLocation = viewModel::setNoLocation,
@@ -428,7 +429,8 @@ fun MomentsComposeScreen(
             ComposeGate.NeedsAdult ->
                 AdultSheet(
                     onConfirm = {
-                        viewModel.confirmAdult(then = if (state.step == ComposeStep.Review) ({ viewModel.post() }) else null)
+                        val motion = if (studio) StudioMotion.selection(state) else null
+                        viewModel.confirmAdult(then = if (state.step == ComposeStep.Review) ({ viewModel.post(motion = motion) }) else null)
                     },
                     onNotNow = close,
                 )

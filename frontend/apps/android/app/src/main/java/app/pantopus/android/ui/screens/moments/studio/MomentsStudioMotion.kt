@@ -59,15 +59,36 @@ import javax.inject.Inject
  * is today. The mark is a small moving-photo sign, never the word "Live" ("Live" means taken here just now).
  */
 
-/** The Studio's motion clip for the Moment being made, where the view model's Post finds it ([posted]). */
+/** The Studio's motion clip for the Moment being made, bound to its Post tap by [selection]. */
 object StudioMotion {
     @Volatile internal var owner: StudioMotionViewModel? = null
 
-    /** Moment [momentId] was made from the Studio: its kept clip goes up once the photo is up. */
-    fun posted(momentId: String) {
-        owner?.posted(momentId)
+    /** Bind the original clip to the Studio that received this Post tap. */
+    fun selection(state: MomentsComposeUiState): Selection? {
+        val studio = owner ?: return null
+        val photo = state.unchangedMotionPhoto ?: return null
+        return studio.keptFor(photo)?.let { Selection(studio, photo, it) }
+    }
+
+    class Selection internal constructor(
+        private val studio: StudioMotionViewModel,
+        private val photo: File,
+        private val clip: MomentMotionClip,
+    ) {
+        internal fun posted(
+            momentId: String,
+            state: MomentsComposeUiState,
+        ) {
+            if (owner === studio && state.unchangedMotionPhoto == photo && studio.keptFor(photo) === clip) {
+                studio.posted(momentId, photo)
+            }
+        }
     }
 }
+
+/** The original clip can accompany only the still its frames show. */
+internal val MomentsComposeUiState.unchangedMotionPhoto: File?
+    get() = (media as? MomentMediaFile.Photo)?.file?.takeIf { studioPair == null && marks.isEmpty && placement == null }
 
 /** The clip read from the photo on the Studio, and whether it is kept. */
 @HiltViewModel
@@ -84,30 +105,34 @@ class StudioMotionViewModel
         val keep: StateFlow<Boolean> = _keep.asStateFlow()
 
         private var readFrom: File? = null
+        private var selectionGeneration = 0L
 
-        /**
-         * The photo [photo] took the Studio: its clip is read. A copy with marks drawn in, or a picture moved on the
-         * canvas, has none of its own ([asTaken] false): the clip read from the photo as it came stays.
-         */
-        fun read(
-            photo: File,
-            asTaken: Boolean,
-        ) {
+        /** Read each selection once. A late result from another selection or a closed Studio is discarded. */
+        fun read(photo: File) {
             if (photo == readFrom) return
+            clear()
             readFrom = photo
-            viewModelScope.launch {
-                val read = withContext(Dispatchers.IO) { MomentMotionPhoto.clipOf(context, photo) }
-                if (read != null) {
-                    swap(read)
-                    _keep.value = true
-                } else if (asTaken) {
-                    swap(null)
+            _keep.value = true
+            val generation = selectionGeneration
+            viewModelScope.launch(Dispatchers.IO) {
+                val read = MomentMotionPhoto.clipOf(context, photo) ?: return@launch
+                var kept = false
+                try {
+                    withContext(Dispatchers.Main.immediate) {
+                        if (generation == selectionGeneration) {
+                            swap(read)
+                            kept = true
+                        }
+                    }
+                } finally {
+                    if (!kept) read.delete()
                 }
             }
         }
 
         /** Not a photo any more (a video, a text card): no clip. */
         fun clear() {
+            selectionGeneration++
             readFrom = null
             swap(null)
         }
@@ -116,8 +141,13 @@ class StudioMotionViewModel
             _keep.value = on
         }
 
-        internal fun posted(momentId: String) {
-            val kept = _clip.value?.takeIf { _keep.value } ?: return
+        internal fun keptFor(photo: File): MomentMotionClip? = _clip.value?.takeIf { photo == readFrom && _keep.value }
+
+        internal fun posted(
+            momentId: String,
+            photo: File,
+        ) {
+            val kept = keptFor(photo) ?: return
             _clip.value = null
             readFrom = null
             sender.send(momentId, kept)
@@ -155,9 +185,11 @@ internal fun StudioMotionRow(
             motion.clear()
         }
     }
-    val photo = (state.media as? MomentMediaFile.Photo)?.file?.takeIf { state.studioPair == null }
-    val asTaken = state.marks.isEmpty && state.placement == null
-    LaunchedEffect(photo) { if (photo == null) motion.clear() else motion.read(photo, asTaken) }
+    val photo = state.unchangedMotionPhoto
+    val hasSinglePhoto = state.media is MomentMediaFile.Photo && state.studioPair == null
+    LaunchedEffect(photo, hasSinglePhoto) {
+        if (photo != null) motion.read(photo) else if (!hasSinglePhoto) motion.clear()
+    }
     val clip by motion.clip.collectAsStateWithLifecycle()
     val keep by motion.keep.collectAsStateWithLifecycle()
     if (clip == null || photo == null) return
