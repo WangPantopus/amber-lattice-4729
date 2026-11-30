@@ -255,7 +255,8 @@ struct TodayAdvisorySummary: View {
             }
             if let town, let link = TodayAlerts.shareURL(town: town) {
                 let event = alert.event.isEmpty ? "Weather alert" : alert.event
-                ShareLink(item: link, message: Text("\(event) for \(town)")) {
+                // One text with the link in it (as on Android and the web), so Copy keeps the link too.
+                ShareLink(item: "\(event) for \(town)\n\(link.absoluteString)") {
                     Text("Share")
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(Theme.Color.primaryInk)
