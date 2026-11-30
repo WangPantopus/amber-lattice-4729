@@ -211,7 +211,8 @@ struct ReinventedPulseView: View {
         // Following the map: the list's own count of the area. Otherwise (full, Close circle, Explore) the whole list,
         // never a count of the map's pins, which would say another number than the list under it.
         if model.box != nil, let count = model.count {
-            return "\(count)\(model.countMore ? "+" : "") here · \(when)"
+            // The plans' tickets are on the map here too, though the list holds posts and Moments.
+            return "\(count + plansHere)\(model.countMore ? "+" : "") here · \(when)"
         }
         switch model.reach {
         case "close": return "Your circle · \(when)"
@@ -361,7 +362,8 @@ extension ReinventedPulseView {
         }
         // At full the map is covered: the reach's whole list, or, while a place is searched, that place (2026-11-29).
         guard let open else { return model.follow(searched.place == nil ? nil : searched.box) }
-        model.follow(open)
+        // Every pin whose picture shows is in the list, its spot under the sheet's edge too.
+        model.follow(openArea(in: geo, sideBySide: sideBySide, pins: true) ?? open)
         searched.rested(open: open)
     }
 
@@ -451,7 +453,8 @@ extension ReinventedPulseView {
                 onClearFilters: clearFilters,
                 onClearPlace: clearPlace,
                 onOpenAuthor: openAuthor,
-                nearMeMap: map
+                nearMeMap: map,
+                plansHere: plansHere
             )
         }
     }

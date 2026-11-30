@@ -249,7 +249,9 @@ extension ReinventedPulseView {
     }
 
     /// The part of the map not under the top line or the sheet (beside the list window, side by side); nil at full.
-    func openArea(in geo: GeometryProxy, sideBySide: Bool) -> ReinventedMapBox? {
+    /// `pins`: what the list follows, grown to every pin whose picture shows there (a pin stands on its spot, so one
+    /// whose spot is just under the sheet's edge still shows above it: `ReinventedPulseWindowArea.reachingPins`).
+    func openArea(in geo: GeometryProxy, sideBySide: Bool, pins: Bool = false) -> ReinventedMapBox? {
         guard sideBySide || height != .full, let region = map.shownRegion else { return nil }
         if sideBySide {
             // The window covers part of the map, wherever it was left (PHASE-6 §8 M): what shows is the largest open band
@@ -260,16 +262,27 @@ extension ReinventedPulseView {
                 height: geo.size.height + inset.top + inset.bottom
             )
             let window = ReinventedPulseWindowPlace.shared.frame?.offsetBy(dx: inset.leading, dy: inset.top)
-            return ReinventedMapBox(ReinventedPulseWindowArea.shown(region, screen: screen, besides: window))
+            return ReinventedMapBox(ReinventedPulseWindowArea.shown(region, screen: screen, besides: window, pins: pins))
         }
         // The map is drawn under the status bar and the tab bar too: what shows is between the top line and the sheet.
         let inset = geo.safeAreaInsets
         let whole = max(geo.size.height + inset.top + inset.bottom, 1)
         let top = (inset.top + topHeight) / whole
-        let bottom = (inset.top + ReinventedPulseSheet<EmptyView, EmptyView, EmptyView>.top(
+        let sheetTop = inset.top + ReinventedPulseSheet<EmptyView, EmptyView, EmptyView>.top(
             of: height, in: geo.size.height, fullTop: topHeight
-        )) / whole
+        )
+        let bottom = min(sheetTop + (pins ? ReinventedPulseWindowArea.pinHeight : 0), whole) / whole
         return ReinventedMapBox(ReinventedPulseWindowArea.shown(region, from: top, to: bottom))
+    }
+
+    /// The plans' tickets on the part of the map the list follows. The list holds posts and Moments, so the sheet's count
+    /// and its empty note name them, never "nothing here" beside a ticket on the map.
+    var plansHere: Int {
+        guard let box = model.box, !inAtlas else { return 0 }
+        return map.items.filter { item in
+            if case .ticket = item { return box.holds(item.coordinate) }
+            return false
+        }.count
     }
 
     /// A place picked in the lens (2026-11-29): lit words clear, Close circle or Explore becomes Around me, and the map

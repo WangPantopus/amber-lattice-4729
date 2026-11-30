@@ -363,6 +363,18 @@ interface Cover {
   right: number;
 }
 
+/** Half a pin (pins are 44 px, drawn on their middle). */
+const HALF_PIN = 22;
+
+/**
+ * The cover less half a pin each way, for the part of the map the list follows: every pin whose picture shows counts, its
+ * point just under the sheet's edge too (founder, 2026-11-30: a pin plainly on the map while the list said nothing was there).
+ */
+function reachingPins(c: Cover): Cover {
+  const less = (n: number) => Math.max(0, n - HALF_PIN);
+  return { top: less(c.top), bottom: less(c.bottom), left: less(c.left), right: less(c.right) };
+}
+
 /**
  * How far the top line over the map, the sheet over its bottom (a phone's width) and the floating panel over its left (a
  * wide screen, PHASE-6 E) reach into it, in pixels: the map counts only the part left open.
@@ -525,7 +537,7 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
         setRested((n) => n + 1);
         if (!fitted.current) return;
         window.clearTimeout(timer);
-        timer = window.setTimeout(() => latest.current.onBox(m.box(), m.openBox(coveredInsets(el))), 250);
+        timer = window.setTimeout(() => latest.current.onBox(m.box(), m.openBox(reachingPins(coveredInsets(el)))), 250);
       });
       resize.observe(el);
       // A fresh map fits the list again.
@@ -867,7 +879,7 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
       el = ref.current;
     if (!coverKey || !map || !el || !fitted.current) return;
     insets.current = coveredInsets(el);
-    latest.current.onBox(map.box(), map.openBox(insets.current));
+    latest.current.onBox(map.box(), map.openBox(reachingPins(insets.current)));
     keepView.current?.();
   }, [coverKey]);
 

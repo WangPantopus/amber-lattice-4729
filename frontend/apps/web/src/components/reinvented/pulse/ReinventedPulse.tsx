@@ -546,8 +546,6 @@ export default function ReinventedPulse() {
   // What is of the reader's own area: everything but Explore's "Alive elsewhere" shelf, which the server adds after a thin
   // Around me (2026-11-30). The empty words and the wider first look go by this.
   const localCount = useMemo(() => items.filter((it) => it.band !== ELSEWHERE_BAND).length, [items]);
-  // With filters on, Heads-ups always come back (CONTRACT 10a): a list of only those is still an empty result.
-  const onlyHeadsUps = filtered && items.length > 0 && items.every((i) => i.type === 'post' && i.post.post_type === 'alert');
   const last = pages?.[pages.length - 1];
   const bandLabels = useMemo(() => new Map((first?.bands || []).map((b) => [b.band, b.label])), [first?.bands]);
 
@@ -1334,11 +1332,19 @@ export default function ReinventedPulse() {
     ) : null;
 
   const whenWord = time === 'live' ? 'Now' : MAP_TIME_WORDS[time];
+  // The plans' tickets on the part of the map the list follows: the list holds posts and Moments, so its count and its
+  // empty words name them, never "nothing here" beside a ticket on the map.
+  const plansHere =
+    following && listBox && map.data
+      ? map.data.tickets.filter(
+          (t) => t.latitude >= listBox.south && t.latitude <= listBox.north && t.longitude >= listBox.west && t.longitude <= listBox.east,
+        ).length
+      : 0;
   // The sheet's one line: how many are listed here, and when.
   // The put-away list window's tab shows the count (PHASE-6 N).
   const tabCount =
     following && typeof first?.count === 'number'
-      ? `${first.count}${first.count_more ? '+' : ''}`
+      ? `${first.count + plansHere}${first.count_more ? '+' : ''}`
       : `${shown.length}${hasNextPage ? '+' : ''}`;
   const sheetLine =
     view === 'atlas'
@@ -1357,7 +1363,7 @@ export default function ReinventedPulse() {
                   // The count is dimmed while a read is out, so an old number never reads as new (PHASE-6 H).
                   <span className="rp-count" data-dim={waiting || failed || undefined}>
                     {following && typeof first?.count === 'number'
-                      ? `${first.count ? `${first.count}${first.count_more ? '+' : ''}` : 'Nothing'} here · ${whenWord}`
+                      ? `${first.count + plansHere ? `${first.count + plansHere}${first.count_more ? '+' : ''}` : 'Nothing'} here · ${whenWord}`
                       : `${shown.length ? `${shown.length}${hasNextPage ? '+' : ''}` : 'Nothing'} here · ${whenWord}`}
                   </span>
                 );
@@ -1820,11 +1826,11 @@ export default function ReinventedPulse() {
                 </div>
               )}
               {placePill('rp-place-pill rp-place-row')}
-              {(localCount === 0 || onlyHeadsUps) && (
+              {localCount === 0 && (
                 <div className="rp-empty">
                   <p>
-                    {onlyHeadsUps
-                      ? `Nothing else matches these filters ${reach === 'close' ? 'in your circle' : 'around you'} right now. Safety notices always show.`
+                    {following && plansHere > 0
+                      ? `No posts or Moments here right now. ${plansHere === 1 ? 'The plan on the map opens from its ticket.' : `The ${plansHere} plans on the map open from their tickets.`}`
                       : filtered
                       ? `Nothing matches these filters ${following ? 'on this part of the map' : reach === 'close' ? 'in your circle' : 'around you'} right now.`
                       : following

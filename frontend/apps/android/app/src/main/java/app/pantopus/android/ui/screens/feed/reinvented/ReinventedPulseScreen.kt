@@ -282,7 +282,7 @@ private fun ReadsFiltered(
     // Without a place (PHASE-6 B, CONTRACT 11b), opened from the list's row, rides with the list's filters only.
     val listQuery = if (noPlace) (filtered ?: ReinventedFilterQuery()).copy(noPlace = true) else filtered
     val mapQuery = filters.query(time, filtersModel.since, list = false)
-    // The filters' kinds go as `kinds` (Heads-ups always show with them): the list's chip stays All.
+    // The filters' kinds go as `kinds`: the list's chip stays All.
     val chip = ReinventedPulseViewModel.ALL
     LaunchedEffect(listQuery, chip) {
         viewModel.filter(listQuery, chip)
@@ -482,12 +482,17 @@ private fun ReinventedFollowPane(
             mapModel.refresh()
             pane.viewModel.readStrip()
         })
+    // The plans' tickets on the part of the map the list follows: its empty note names them (the list holds none).
+    val mapNow by mapModel.state.collectAsStateWithLifecycle()
+    val followNow by pane.follow.state.collectAsStateWithLifecycle()
+    val plansHere = reinventedPlansIn(mapNow.items, followNow.box)
     Box(modifier.pullRefresh(pull)) {
         ReinventedFollowList(
             pane.follow,
             nowMs,
             listState,
             listActions,
+            plansHere = plansHere,
             top =
                 followTop(
                     searched,
@@ -741,7 +746,8 @@ private fun ReinventedPulseLayout(
         // Before the first answer for this area the line names only the time: never "Nothing here yet" before a read.
         val line =
             if (followOn) {
-                reinventedFollowLine(followState, mapState.time) ?: reinventedWhenWords(mapState.time)
+                reinventedFollowLine(followState, mapState.time, reinventedPlansIn(pulseMap.items, followState.box))
+                    ?: reinventedWhenWords(mapState.time)
             } else {
                 reinventedSheetLine(mapState.items.size, mapState.time, atlas.on)
             }

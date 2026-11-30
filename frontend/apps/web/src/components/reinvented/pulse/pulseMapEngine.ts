@@ -328,7 +328,18 @@ export async function openGlobe(el: HTMLElement, failed: () => void, firstLight:
     zoom: () => map.getZoom() + 1,
     box: () => {
       const b = map.getBounds();
-      return b ? serverBox(b.getSouth(), b.getWest(), b.getNorth(), b.getEast()) : serverBox(-90, -180, 90, 180);
+      const whole = b ? serverBox(b.getSouth(), b.getWest(), b.getNorth(), b.getEast()) : serverBox(-90, -180, 90, 180);
+      // The globe's getBounds answers a smaller box than the screen shows (2026-11-30, measured at 375 x 758 at zoom 10.6:
+      // about 90 px short at the top and 50 at each side), so pins near the edges were never read while the list, from the
+      // screen's own corners (openBox), listed them. From zoom 3 the box is the screen's four corners, as openBox's.
+      const el = map.getContainer();
+      const w = el.clientWidth,
+        h = el.clientHeight;
+      if (map.getZoom() < 3 || !w || !h) return whole;
+      const corners = [[0, 0], [w, 0], [0, h], [w, h]].map(([x, y]) => map.unproject([x, y]));
+      const lats = corners.map((p) => p.lat),
+        lngs = corners.map((p) => p.lng);
+      return serverBox(Math.min(...lats), Math.min(...lngs), Math.max(...lats), Math.max(...lngs));
     },
     openBox: (c) => {
       const el = map.getContainer();

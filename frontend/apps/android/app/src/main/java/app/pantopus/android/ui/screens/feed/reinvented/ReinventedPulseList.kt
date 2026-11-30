@@ -182,7 +182,7 @@ private fun LoadedRows(
         if (state.items.all { it.band == ReinventedPulseViewModel.ELSEWHERE_BAND }) {
             item(key = "empty") {
                 Column {
-                    EmptyNote(state.reach, state.following)
+                    EmptyNote(state.reach, state.following, state.plansHere)
                     ReinventedNoPlaceRow(state, actions.onOpenNoPlace, Modifier.padding(horizontal = Spacing.s5).padding(top = Spacing.s3))
                 }
             }
@@ -336,6 +336,7 @@ internal fun WhyLine(
 private fun EmptyNote(
     reach: String,
     following: Boolean,
+    plans: Int = 0,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s5).padding(top = Spacing.s5).testTag("reinventedPulse.empty"),
@@ -344,7 +345,7 @@ private fun EmptyNote(
     ) {
         Text(reinventedEmptyTitle(reach), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
         Text(
-            reinventedEmptyLine(reach, following),
+            reinventedEmptyLine(reach, following, plans),
             fontSize = 14.sp,
             color = PantopusColors.appTextSecondary,
             textAlign = TextAlign.Center,

@@ -30,6 +30,8 @@ struct ReinventedPulseList: View {
     var onOpenAuthor: ((PulseAuthorLink) -> Void)?
     /// The map "See what's near me" flies (2026-11-30); nil offers no chip.
     var nearMeMap: ReinventedMapModel?
+    /// The plans' tickets on the part of the map the list follows (the list holds posts and Moments only).
+    var plansHere = 0
 
     /// Where the phone is, for "380 ft away" beside a Moment with a row to itself.
     @State private var here: CLLocation?
@@ -244,12 +246,12 @@ struct ReinventedPulseList: View {
             Text(Self.emptyTitle(model.reach))
                 .pulseFont(17, weight: .bold)
                 .foregroundStyle(Theme.Color.appText)
-            Text(Self.emptyLine(model.reach, following: model.box != nil))
+            Text(Self.emptyLine(model.reach, following: model.box != nil, plans: plansHere))
                 .pulseFont(14)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)
             ReinventedNoPlaceRow(model: model).padding(.top, Spacing.s1)
-            if model.filters != nil {
+            if model.narrowed {
                 // Nothing passed the filters: clear them, or look wider.
                 HStack(spacing: Spacing.s3) {
                     Button("Clear the filters", action: onClearFilters)
@@ -341,21 +343,6 @@ struct ReinventedPulseList: View {
         .padding(.horizontal, Spacing.s3)
     }
 
-    /// `following`: the list is what the map shows (PHASE-6 B), so moving the map or searching a place finds more.
-    static func emptyLine(_ reach: String, following: Bool = false) -> String {
-        if reach == "explore" { return "Explore shows only what people chose to share with everyone. Check back later today." }
-        if following, reach == "around" { return "Nothing on this part of the map right now. Move the map, or search for a place." }
-        return "Post a Moment with + and it shows here first. Or widen what Pulse shows from the pill at the top."
-    }
-
-    static func emptyTitle(_ reach: String) -> String {
-        switch reach {
-        case "close": "Nothing from your circle right now"
-        case "explore": "Nothing from elsewhere yet today"
-        default: "Quiet around here right now"
-        }
-    }
-
     /// The status line for a post that stays, from the kinds today's Pulse has.
     static func status(of card: PulsePostCardContent) -> String? {
         let replies = card.commentCount
@@ -372,6 +359,30 @@ struct ReinventedPulseList: View {
             return going > 0 ? "Plan, \(going) going" : "Plan"
         default:
             return nil
+        }
+    }
+}
+
+// MARK: - Nothing here
+
+extension ReinventedPulseList {
+    /// `following`: the list is what the map shows (PHASE-6 B), so moving the map or searching a place finds more.
+    /// `plans`: the plans' tickets on that part of the map, which open from the map.
+    static func emptyLine(_ reach: String, following: Bool = false, plans: Int = 0) -> String {
+        if reach == "explore" { return "Explore shows only what people chose to share with everyone. Check back later today." }
+        if following, reach == "around", plans > 0 {
+            return plans == 1 ? "No posts or Moments here right now. The plan on the map opens from its ticket."
+                : "No posts or Moments here right now. The \(plans) plans on the map open from their tickets."
+        }
+        if following, reach == "around" { return "Nothing on this part of the map right now. Move the map, or search for a place." }
+        return "Post a Moment with + and it shows here first. Or widen what Pulse shows from the pill at the top."
+    }
+
+    static func emptyTitle(_ reach: String) -> String {
+        switch reach {
+        case "close": "Nothing from your circle right now"
+        case "explore": "Nothing from elsewhere yet today"
+        default: "Quiet around here right now"
         }
     }
 }

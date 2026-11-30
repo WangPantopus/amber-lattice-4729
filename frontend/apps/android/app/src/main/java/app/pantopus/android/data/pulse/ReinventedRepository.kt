@@ -85,6 +85,7 @@ class ReinventedRepository
                     shared = filters?.shared,
                     state = filters?.state,
                     since = filters?.since,
+                    time = filters?.time,
                     noPlace = "1".takeIf { filters?.noPlace == true },
                 )
             }
@@ -113,6 +114,7 @@ class ReinventedRepository
                     shared = filters?.shared,
                     state = filters?.state,
                     since = filters?.since,
+                    time = filters?.time,
                     south = degrees(box.south),
                     west = degrees(box.west),
                     north = degrees(box.north),
