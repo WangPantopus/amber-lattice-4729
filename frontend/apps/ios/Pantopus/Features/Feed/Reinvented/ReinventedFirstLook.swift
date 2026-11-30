@@ -101,9 +101,7 @@ final class ReinventedFirstLook {
               ReinventedSearchedPlace.shared.place == nil else { return }
         if let box = found.box {
             map.flyFit(box, into: ReinventedSearchedPlace.shared.lastOpen)
-            let miles = found.miles ?? 0
-            let away = miles > 25 ? "about \(miles) miles away" : "within \(miles) miles"
-            show(Note(text: "Nothing nearby yet. Showing the closest posts, \(away).", seconds: 4))
+            show(Note(text: "Nothing nearby yet. Showing the closest posts, \(Self.distance(found.miles ?? 0)).", seconds: 4))
         } else if map.filters == nil, map.time == "live" {
             // With filters on, the filters' own empty words stay and say it.
             show(Note(text: "No posts here yet. Be the first.", seconds: 3))
@@ -121,6 +119,12 @@ final class ReinventedFirstLook {
     /// The note's time is over.
     func clear(_ shown: Note) {
         if note == shown { note = nil }
+    }
+
+    /// "within 1 mile", "within 5 miles" up to 25 (the list's own bands), else "about 30 miles away".
+    static func distance(_ miles: Int) -> String {
+        let words = miles == 1 ? "1 mile" : "\(miles) miles"
+        return miles > 25 ? "about \(words) away" : "within \(words)"
     }
 
     /// The same area to about a metre.

@@ -215,6 +215,12 @@ export interface Nearest {
   miles?: number;
   within?: number;
 }
+/** The wider first look's distance: "within 1 mile", "within 5 miles" up to 25 (the list's own bands), else "about 30 miles away". */
+export function nearestDistance(miles: number): string {
+  const words = miles === 1 ? '1 mile' : `${miles} miles`;
+  return miles > 25 ? `about ${words} away` : `within ${words}`;
+}
+
 export function readNearest(point: Point | null, time: MapTime, filters: Record<string, string> | null, signal?: AbortSignal): Promise<Nearest> {
   return get<Nearest>(
     '/api/reinvented/nearest',
