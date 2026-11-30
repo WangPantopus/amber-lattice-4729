@@ -196,13 +196,16 @@ class MomentsStudioWriteAIViewModel
                 if (key != forKey) return@launch
                 when (result) {
                     is NetworkResult.Success -> took(state, result.data, set)
-                    is NetworkResult.Failure -> {
-                        // The switch is off for this person now (CONTRACT 1): today's screens take over, as on a refused post.
-                        if (result.error.serverCode == OFF_CODE) feature.refusedOff()
-                        _phase.value = StudioWritePhase.Failed(messageOf(result.error))
-                    }
+                    is NetworkResult.Failure -> failed(result.error)
                 }
             }
+        }
+
+        /** No suggestion: why, for the person. */
+        private fun failed(error: NetworkError) {
+            // The switch is off for this person now (CONTRACT 1): today's screens take over, as on a refused post.
+            if (error.serverCode == OFF_CODE) feature.refusedOff()
+            _phase.value = StudioWritePhase.Failed(messageOf(error))
         }
 
         /** The suggestion came: into the Studio's fields, with Undo and its note. */
