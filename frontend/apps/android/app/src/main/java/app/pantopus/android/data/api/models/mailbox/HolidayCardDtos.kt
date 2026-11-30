@@ -423,6 +423,11 @@ data class HolidayCardDesign(
      * older servers: the app decides by its number ([app.pantopus.android.ui.screens.mailbox.cards.table.CardMood]).
      */
     val mood: String? = null,
+    /**
+     * A museum painting's artist, date and museum as one line ("Claude Monet · 1890–91 · Art Institute of Chicago"), shown
+     * quietly under the card on Pick a card's larger view; never printed on the card. Absent on every other picture.
+     */
+    val credit: String? = null,
 )
 
 /** A collection on "Pick a card" (Christmas as a Kid …): its name, who it's for, and its pictures in order. */

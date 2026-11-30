@@ -117,6 +117,8 @@ data class MailCard(
     val mood: String? = null,
     /** The whole verse printed on a Christmas with Jesus Christ picture, once it isn't sealed ("Read the verse"). */
     val verse: String? = null,
+    /** A museum painting's artist, date and museum, for "The picture" in the card's info; absent on every other card. */
+    val credit: String? = null,
     /** Signed beside FROM (plan 8.2): null while it's sealed and for a card with the name typed. */
     val signature: CardSignature? = null,
     /** The card's own photo (memories plan): only on the card's own reads, null while it's sealed and for a card without. */
