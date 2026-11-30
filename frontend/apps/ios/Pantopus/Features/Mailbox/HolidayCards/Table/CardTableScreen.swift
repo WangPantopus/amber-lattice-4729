@@ -78,7 +78,8 @@ struct CardTableScreen: View {
                 keepsMediaRoom: model.sending == nil
                     && CardTableMediaLayer.liesUnderCard(model.content, screen: screen, strip: strip, fold: fold),
                 wordsBottom: insets.top + 54 + wordsHeight,
-                showsWholeFlap: improved && screen.width - strip >= 560
+                // iPads only: the open Duo keeps plan 6.4's large card, its flap off the top as on a phone.
+                showsWholeFlap: improved && WideLayout.isPad && screen.width - strip >= 560
             )
             ZStack(alignment: .topLeading) {
                 MailPaper.tableNight

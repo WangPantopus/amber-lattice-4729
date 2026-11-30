@@ -284,8 +284,13 @@ struct HolidayCardFlowView: View {
         guard viewModel.cards?.open == true, viewModel.today == nil else { return .phone }
         switch viewModel.step {
         case .pick:
-            return HolidayCardPad.isPage(width: width) ? .page : .phone
+            return HolidayCardPad.isPage(width: width) || (openDuo && padDesk) ? .page : .phone
         case .write, .seal, .look:
+            // The open Duo: Write and Look it over on the desk; Seal it stays the phone's page.
+            if openDuo {
+                guard padDesk, !dynamicTypeSize.isAccessibilitySize else { return .phone }
+                return viewModel.step == .write || lookDesk != nil ? .desk : .phone
+            }
             guard HolidayCardPad.hasTwoColumns(width: width, typeSize: dynamicTypeSize) else { return .phone }
             if padDesk, viewModel.step == .write || lookDesk != nil { return .desk }
             return .twoColumns
@@ -314,7 +319,14 @@ struct HolidayCardFlowView: View {
     /// velvet desk as on the web and the card table. The stamps are a pill beside the dots, and Write on the back lays
     /// the front and the back side by side (`HolidayCardWriteDesk`).
     private var padDesk: Bool {
-        WideLayout.isPad && viewModel.improved
+        (WideLayout.isPad || openDuo) && viewModel.improved
+    }
+
+    /// The iPhone Duo open, flat or half open (an iPhone's window this wide is nothing else): with the round's switch on
+    /// it gets the iPad's upright desk (cards on big screens, the Duo survey's decision, 2026-11-29): Pick a card as a
+    /// page, and Write on the back and Look it over with the front and the back side by side, the rest under them.
+    private var openDuo: Bool {
+        !WideLayout.isPad && width >= HolidayCardPad.openDuoFrom
     }
 
     /// On an iPad's desk, keeps the line being written above the keyboard: the back's top at the top of the page while
@@ -357,7 +369,10 @@ struct HolidayCardFlowView: View {
     /// under the sides.
     private var lookDesk: HolidayCardWriteDesk? {
         guard padDesk, viewModel.step == .look, let recipient = viewModel.recipient, recipient.entries == nil,
-              !recipient.isEmail, HolidayCardPad.hasTwoColumns(width: width, typeSize: dynamicTypeSize) else { return nil }
+              !recipient.isEmail else { return nil }
+        // The open Duo stacks the rest under the sides; an upright iPad keeps its two columns.
+        if openDuo { return dynamicTypeSize.isAccessibilitySize ? nil : HolidayCardWriteDesk(content: deskContent, height: height) }
+        guard HolidayCardPad.hasTwoColumns(width: width, typeSize: dynamicTypeSize) else { return nil }
         let desk = HolidayCardWriteDesk(content: deskContent, height: height, reserve: HolidayCardWriteDesk.lookFooter)
         return desk.controlsBeside ? desk : nil
     }
@@ -499,7 +514,7 @@ struct HolidayCardFlowView: View {
             if let design = viewModel.design, viewModel.recipient?.entries != nil, let look = viewModel.listPreview {
                 HolidayCardListLookStep(viewModel: viewModel, cards: cards, design: design, look: look)
             } else if let design = viewModel.design, let recipient = viewModel.recipient, let preview = viewModel.preview {
-                if WideLayout.isPad {
+                if WideLayout.isPad || lookDesk != nil {
                     // The end goes at the foot of the step's second column when it has two (the stack's gap above it).
                     HolidayCardLookStep(
                         viewModel: viewModel,
@@ -666,6 +681,8 @@ enum HolidayCardPad {
     /// The frame every card on the page sits in, width over height: the pictures' usual shape (960 by 1022), so most
     /// fill it and the rest show a sliver of their own paper.
     static let frameAspect: CGFloat = 960.0 / 1022.0
+    /// An iPhone's window from this wide is the Duo open (`HolidayCardFlowView.openDuo`).
+    static let openDuoFrom: CGFloat = 600
     /// Two columns from this width: each about 440 or wider, so the card stays large beside its words; the Mail tab's
     /// pane beside the Mailbox on a 13-inch iPad held sideways (956) has them.
     static let twoColumnsFrom: CGFloat = 900

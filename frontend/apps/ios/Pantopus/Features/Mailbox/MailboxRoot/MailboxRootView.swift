@@ -71,6 +71,8 @@ public struct MailboxRootView: View {
                     // Where an iPad shows the Mailbox alone across a big window (pushed from Place, the largest text
                     // sizes), its mail keeps about a large phone's width, centered, instead of pieces the window's width.
                     .mailPadFormWidth()
+                    // The open iPhone Duo with the round's switch on: no wider than an iPad's Mail column.
+                    .modifier(MailDuoWidth(improved: viewModel.christmasCards?.improved == true))
                 }
                 // Scrolling puts the Vault search's keyboard away.
                 .scrollDismissesKeyboard(.immediately)

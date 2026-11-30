@@ -69,3 +69,24 @@ extension EnvironmentValues {
         set { self[MailPaneIsEmptyKey.self] = newValue }
     }
 }
+
+/// The Mailbox on the open iPhone Duo with the round's switch on (cards on big screens, the Duo survey's decision,
+/// 2026-11-29): no wider than an iPad's Mail column (420 pt), centred, so its card rows don't stretch across the screen.
+/// An iPhone's window that wide is nothing else; on every phone, the Duo's halves and an iPad it changes nothing.
+struct MailDuoWidth: ViewModifier {
+    let improved: Bool
+    @State private var width: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        Group {
+            if improved, !WideLayout.isPad, width >= 600 {
+                content
+                    .frame(maxWidth: 420)
+                    .frame(maxWidth: .infinity)
+            } else {
+                content
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+}
