@@ -2,11 +2,13 @@
 
 // Phone-width web follows the native order: Place, Today, Mail, Pulse, Moments, Plans.
 // Mail, Moments, and Plans appear while their respective switches are on. Desktop keeps its sidebar.
-// A person with a home gets Today before Place (founder decision 2026-11-21; lib/tabOrder.ts).
+// A person with a home gets Today before Place (founder decision 2026-11-21; lib/tabOrder.ts). A person with no home
+// while "Pulse, reinvented" is on for them gets Pulse first (founder decision 2026-11-30).
 
 import { useMomentBadge } from './moments/useMomentBadge';
 import { useMomentsAccess } from './moments/useMomentsAccess';
 import { useReinventedOn } from './reinvented/pulse/useReinventedOn';
+import { usePulseReinvented } from './reinvented/usePulseReinvented';
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useFeatureFlag } from '@/hooks/useFeatureFlag';
@@ -16,7 +18,7 @@ import { launchFeatures } from '@/lib/featureFlags';
 import { afterInboxRows } from '@/lib/shellReads';
 import { useChristmasMail } from '@/components/mailbox/cards/cardDoors';
 import { myHomesQuery } from '@/lib/myHomes';
-import { keptTabOrder, noteTabOrder, todayIsFirst } from '@/lib/tabOrder';
+import { keptTabOrder, noteTabOrder, pulseIsFirst, todayIsFirst } from '@/lib/tabOrder';
 
 type Tab = {
   key: 'place' | 'today' | 'nearby' | 'mail' | 'moments' | 'plans';
@@ -49,10 +51,13 @@ const allTabs = [...MOBILE_TABS, momentTab, planTab];
 const placeTab = allTabs.find(tab => tab.key === 'place')!;
 const todayTab = allTabs.find(tab => tab.key === 'today')!;
 
-// `todayFirst`: Today and Place swap for a person with a home; the rest keep their order.
-export function availableMobileTabs(moments: boolean, plans: boolean, todayFirst = false): Tab[] {
+// `todayFirst`: Today and Place swap for a person with a home; the rest keep their order. `pulseFirst`: Pulse moves to
+// the front for a person with no home while "Pulse, reinvented" is on for them.
+export function availableMobileTabs(moments: boolean, plans: boolean, todayFirst = false, pulseFirst = false): Tab[] {
   const tabs = allTabs.filter(tab => (tab.key !== 'moments' || moments) && (tab.key !== 'plans' || plans));
-  return todayFirst ? tabs.map(tab => (tab === placeTab ? todayTab : tab === todayTab ? placeTab : tab)) : tabs;
+  const ordered = todayFirst ? tabs.map(tab => (tab === placeTab ? todayTab : tab === todayTab ? placeTab : tab)) : tabs;
+  const pulse = ordered.find(tab => tab.key === 'nearby');
+  return pulseFirst && pulse ? [pulse, ...ordered.filter(tab => tab !== pulse)] : ordered;
 }
 
 // With the Mailbox on, Mail's badge is the drawings' red count (Mail tab
@@ -89,16 +94,22 @@ export default function MobileTabBar({ unreadMail = 0, accountId }: { unreadMail
   // Read once, when the bar mounts: the order doesn't move while the app is in use.
   const [keptOrder] = useState(keptTabOrder);
   const todayFirst = todayIsFirst(keptOrder, accountId);
+  const pulseFirst = pulseIsFirst(keptOrder, accountId);
   // Pulse, reinvented (phase 1): while its switch is on for the person every Moment is in Pulse, so the bar has no
   // Moments tab. The switch is read only while Moments is on (no tab to take away otherwise).
   const reinvented = useReinventedOn(!!enabled);
-  const tabs = useMemo(() => availableMobileTabs(!!enabled && !reinvented, plansEnabled, todayFirst), [enabled, reinvented, plansEnabled, todayFirst]);
+  const tabs = useMemo(
+    () => availableMobileTabs(!!enabled && !reinvented, plansEnabled, todayFirst, pulseFirst),
+    [enabled, reinvented, plansEnabled, todayFirst, pulseFirst],
+  );
+  // The switch's own answer when one came (the shared read, never asked from here); unknown otherwise, so the kept one stays.
+  const reinventedKnown = usePulseReinvented(false).data?.enabled;
   // The home list as the pages read it (the bar asks for nothing itself): its answer is kept for the next load.
   // An older server sends no primary_home; nothing is kept then.
   const primaryHome = useQuery({ ...myHomesQuery(), enabled: false }).data?.primary_home;
   useEffect(() => {
-    if (accountId && primaryHome !== undefined) noteTabOrder(accountId, primaryHome !== null);
-  }, [accountId, primaryHome]);
+    if (accountId && primaryHome !== undefined) noteTabOrder(accountId, primaryHome !== null, reinventedKnown);
+  }, [accountId, primaryHome, reinventedKnown]);
   const christmasMail = useChristmasMail();
 
   // The sidebar prefetches each tab on hover; phones have no hover, so

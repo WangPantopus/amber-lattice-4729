@@ -118,6 +118,7 @@ import {
   STUDIO_KINDS,
   type StudioKind,
 } from './postKinds';
+import { offerHomePrompt } from '@/components/reinvented/HomePrompt';
 import './studio.css';
 
 const PlacePreview = dynamic(() => import('@/components/moments/MomentPlacePreview'), { ssr: false });
@@ -1595,6 +1596,8 @@ export default function Studio({
       };
       setBusy('Posting…');
       const res = await postsApi.createPost(await withFreshFix(body));
+      // "Set your Home once" (2026-11-30): the app shell offers it after a post near where the person posted before.
+      offerHomePrompt(res);
       const id = res.post?.id;
       if (typeof id !== 'string' || !id.trim()) throw new Error('Post could not be confirmed. Try again.');
       if (photo) {
