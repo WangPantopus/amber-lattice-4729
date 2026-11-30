@@ -220,6 +220,8 @@ internal fun MomentsStudioStep(
                 .testTag("moments.studio")
                 .then(if (state.marking != null) Modifier.clearAndSetSemantics {} else Modifier),
     ) {
+        // A deck spans the whole picked batch, including the time between two picture previews.
+        app.pantopus.android.ui.screens.moments.deck.MomentsStudioDeckStage(state)
         val pair = state.studioPair
         // A photo shows whole, on its own colours (PHASE-5 A); a video, a text card and before and after as before.
         val whole = rememberStudioWhole(state, lookPicture, read = onTrayOpen, onWhole = onWhole)

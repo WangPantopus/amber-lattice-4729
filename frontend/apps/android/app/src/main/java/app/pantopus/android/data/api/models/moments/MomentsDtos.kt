@@ -208,6 +208,8 @@ data class MomentDto(
     val kept: Boolean = false,
     /** "Pulse, reinvented" (CONTRACT 10c): a whole video's place on the canvas, read safely by `videoPlacement()`; else null. */
     val placement: Map<String, Any?>? = null,
+    /** "Pulse, reinvented" (CONTRACT 7g): this step's deck, for a reader whose switch is on; else null. */
+    val deck: app.pantopus.android.data.moments.deck.MomentDeckDto? = null,
 )
 
 /**

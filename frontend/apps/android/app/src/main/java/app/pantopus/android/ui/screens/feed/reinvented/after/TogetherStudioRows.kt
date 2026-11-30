@@ -88,6 +88,7 @@ fun TogetherStudioRows(
             if (state.offersSky) JoinSkyRow()
         }
         null -> {
+            app.pantopus.android.ui.screens.moments.deck.MomentsStudioDeckRow(state) // A step deck (phase 2, 7g)
             if (state.offersSky) JoinSkyRow()
             if (state.offersRetake) StartRetakeRow()
             if (state.offersPinboard) StartPinboardRow()
