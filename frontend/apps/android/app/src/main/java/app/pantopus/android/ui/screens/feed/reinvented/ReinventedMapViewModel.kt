@@ -85,6 +85,8 @@ data class ReinventedMapState(
     val atlas: Boolean = false,
     /** CONTRACT 10a: the filters the server says it applied to this answer; null with none, or while a new read is out. */
     val applied: ReinventedAppliedFiltersDto? = null,
+    /** The box [items] were read for (the wider first look, 2026-11-29, waits for the opening view's own answer). */
+    val answered: ReinventedBox? = null,
 ) {
     /** Heads-ups last, so they draw over everything else. */
     val drawOrder: List<ReinventedMapItem> get() = items.filterNot { it.headsUp } + items.filter { it.headsUp }
@@ -123,6 +125,17 @@ class ReinventedMapViewModel
 
         /** PHASE-5 B, the filters while any is on (CONTRACT 10a, no `when`); null reads the map exactly as before. */
         private var filters: ReinventedFilterQuery? = null
+
+        /** The wider first look (2026-11-29): once a visit, where the nearest things are when the opening view is empty. */
+        val firstLook =
+            ReinventedFirstLook(
+                scope = viewModelScope,
+                read = {
+                    val fix = location.cachedCoordinate()?.let { ReinventedPoint(it.latitude, it.longitude) }
+                    repository.nearest(fix, _state.value.time, filters)
+                },
+                filtered = { filters != null || _state.value.time != ReinventedMapState.LIVE },
+            )
 
         init {
             // The phone's place, when it already has one, without waiting: the map opens there.
@@ -208,6 +221,7 @@ class ReinventedMapViewModel
                                 guessSpots = spots,
                                 floats = map.heightsOn && map.floatOn,
                                 applied = map.filters,
+                                answered = area,
                             )
                         } else {
                             it

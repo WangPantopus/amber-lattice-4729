@@ -14,6 +14,7 @@ import app.pantopus.android.data.api.models.reinvented.ReinventedKeepBody
 import app.pantopus.android.data.api.models.reinvented.ReinventedListResponse
 import app.pantopus.android.data.api.models.reinvented.ReinventedMagazineResponse
 import app.pantopus.android.data.api.models.reinvented.ReinventedMapResponse
+import app.pantopus.android.data.api.models.reinvented.ReinventedNearestResponse
 import app.pantopus.android.data.api.models.reinvented.ReinventedStrandsResponse
 import app.pantopus.android.data.api.models.reinvented.ReinventedStrandsSeenBody
 import app.pantopus.android.data.api.models.reinvented.ReinventedStripResponse
@@ -131,6 +132,24 @@ class ReinventedRepository
                     degrees(box.west),
                     degrees(box.north),
                     degrees(box.east),
+                    time,
+                    kinds = filters?.kinds,
+                    from = filters?.from,
+                    state = filters?.state,
+                    since = filters?.since,
+                )
+            }
+
+        /** The wider first look (2026-11-29): the nearest group the map would show. An older server's 404 changes nothing. */
+        suspend fun nearest(
+            at: ReinventedPoint?,
+            time: String,
+            filters: ReinventedFilterQuery? = null,
+        ): NetworkResult<ReinventedNearestResponse> =
+            guarded(behindOn404 = false) {
+                api.nearest(
+                    at?.latitude?.let(::degrees),
+                    at?.longitude?.let(::degrees),
                     time,
                     kinds = filters?.kinds,
                     from = filters?.from,

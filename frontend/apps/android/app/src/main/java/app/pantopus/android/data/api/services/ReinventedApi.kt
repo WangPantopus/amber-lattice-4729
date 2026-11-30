@@ -14,6 +14,7 @@ import app.pantopus.android.data.api.models.reinvented.ReinventedListResponse
 import app.pantopus.android.data.api.models.reinvented.ReinventedMagazineResponse
 import app.pantopus.android.data.api.models.reinvented.ReinventedMapResponse
 import app.pantopus.android.data.api.models.reinvented.ReinventedMomentPlanResponse
+import app.pantopus.android.data.api.models.reinvented.ReinventedNearestResponse
 import app.pantopus.android.data.api.models.reinvented.ReinventedStrandsResponse
 import app.pantopus.android.data.api.models.reinvented.ReinventedStrandsSeenBody
 import app.pantopus.android.data.api.models.reinvented.ReinventedStripResponse
@@ -83,6 +84,21 @@ interface ReinventedApi {
         @Query("state") state: String? = null,
         @Query("since") since: String? = null,
     ): ReinventedMapResponse
+
+    /**
+     * `GET /api/reinvented/nearest` (2026-11-29): the nearest group of things this reader's map would show, read once when
+     * the map opens on an empty view; the map's time and filters. Route `backend/routes/reinvented.js` (nearest).
+     */
+    @GET("api/reinvented/nearest")
+    suspend fun nearest(
+        @Query("latitude") latitude: String?,
+        @Query("longitude") longitude: String?,
+        @Query("time") time: String,
+        @Query("kinds") kinds: String? = null,
+        @Query("from") from: String? = null,
+        @Query("state") state: String? = null,
+        @Query("since") since: String? = null,
+    ): ReinventedNearestResponse
 
     /** `GET /api/reinvented/strip` (CONTRACT 6c): Alive right now. Route `backend/routes/reinvented.js` (strip). */
     @GET("api/reinvented/strip")
