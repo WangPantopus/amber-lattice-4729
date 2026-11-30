@@ -205,7 +205,7 @@ class ReinventedFiltersViewModel
 
         private val _noPlace = MutableStateFlow(false)
 
-        /** "No place" in the sheet's header (PHASE-6 B): off at first, for this visit only. */
+        /** Without a place (PHASE-6 B; 2026-11-29: opened from the row at Around me's end): closed at first, for this visit. */
         val noPlace: StateFlow<Boolean> = _noPlace.asStateFlow()
 
         fun noPlace(on: Boolean) {

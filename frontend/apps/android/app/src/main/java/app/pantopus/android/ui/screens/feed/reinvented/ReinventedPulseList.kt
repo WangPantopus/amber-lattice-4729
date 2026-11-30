@@ -175,7 +175,14 @@ private fun LoadedRows(
         }
         // Windows (phase 4, `feed/living/LivingWindows.kt`), at the top of Close circle only.
         if (state.reach == ReinventedPulseViewModel.CLOSE) item(key = "windows") { LivingWindowsRow() }
-        if (state.items.isEmpty()) item(key = "empty") { EmptyNote(state.reach) }
+        if (state.items.isEmpty()) {
+            item(key = "empty") {
+                Column {
+                    EmptyNote(state.reach, state.following)
+                    ReinventedNoPlaceRow(state, actions.onOpenNoPlace, Modifier.padding(horizontal = Spacing.s5).padding(top = Spacing.s3))
+                }
+            }
+        }
         items(lines, key = { it.key }) { line ->
             when (line) {
                 is ReinventedLine.Whole -> WholeRow(line.row, hooks, actions)
@@ -191,6 +198,10 @@ private fun LoadedRows(
                         ReinventedTilePlaceholder(Modifier.weight(1f))
                     }
             }
+        }
+        // After the last placed item: the reader's people's posts and Moments without a place (2026-11-29).
+        if (state.noPlaceRowAtEnd) {
+            item(key = "noPlace") { ReinventedNoPlaceRow(state, actions.onOpenNoPlace, Modifier.padding(horizontal = Spacing.s3)) }
         }
         item(key = "end") { EndLine(state, actions) }
     }
@@ -318,7 +329,10 @@ internal fun WhyLine(
 }
 
 @Composable
-private fun EmptyNote(reach: String) {
+private fun EmptyNote(
+    reach: String,
+    following: Boolean,
+) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s5).padding(top = Spacing.s5).testTag("reinventedPulse.empty"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -326,7 +340,7 @@ private fun EmptyNote(reach: String) {
     ) {
         Text(reinventedEmptyTitle(reach), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
         Text(
-            reinventedEmptyLine(reach),
+            reinventedEmptyLine(reach, following),
             fontSize = 14.sp,
             color = PantopusColors.appTextSecondary,
             textAlign = TextAlign.Center,

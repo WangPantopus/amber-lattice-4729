@@ -153,11 +153,16 @@ internal fun reinventedEmptyTitle(reach: String): String =
         else -> "Quiet around here right now"
     }
 
-internal fun reinventedEmptyLine(reach: String): String =
-    if (reach == ReinventedPulseViewModel.EXPLORE) {
-        "Explore shows only what people chose to share with everyone. Check back later today."
-    } else {
-        "Post a Moment with + and it shows here first. Or widen what Pulse shows from the pill at the top."
+internal fun reinventedEmptyLine(
+    reach: String,
+    following: Boolean = false,
+): String =
+    when {
+        reach == ReinventedPulseViewModel.EXPLORE ->
+            "Explore shows only what people chose to share with everyone. Check back later today."
+        following && reach == ReinventedPulseViewModel.AROUND ->
+            "Nothing on this part of the map right now. Move the map, or search for a place."
+        else -> "Post a Moment with + and it shows here first. Or widen what Pulse shows from the pill at the top."
     }
 
 private const val MINUTE_MS = 60_000L
@@ -181,6 +186,8 @@ data class ReinventedListActions(
     val viewer: String? = null,
     /** "Tonight in <town>" (8k): the film's Moments, played as one run in the viewer. */
     val onOpenRun: (List<MomentDto>) -> Unit = {},
+    /** The row "2 from your people, without a place ›" (2026-11-29): opens them in the list; null once they are open. */
+    val onOpenNoPlace: (() -> Unit)? = null,
 )
 
 /** What a tile of the strip opens. */

@@ -306,6 +306,8 @@ class ReinventedPulseViewModel
                     bands = if (appending) now.bands else page.bands,
                     chips = if (appending) now.chips else page.chips?.takeIf { it.isNotEmpty() } ?: listOf(ALL),
                     placeLabel = if (appending) now.placeLabel else page.place?.label,
+                    noPlaceCount = if (appending) now.noPlaceCount else page.noPlaceCount ?: 0,
+                    noPlaceCountMore = if (appending) now.noPlaceCountMore else page.noPlaceCountMore,
                     cursor = page.nextCursor,
                     end = page.end,
                     pause = null,
@@ -372,6 +374,11 @@ data class ReinventedPulseState(
     val followed: List<ReinventedListItemDto> = emptyList(),
     /** Where the phone is, when it knows: for "380 ft away" beside a Moment with a row to itself. */
     val here: ReinventedPoint? = null,
+    /** Around me's first page (2026-11-29): the reader's people's posts and Moments without a place, for the row at the end. */
+    val noPlaceCount: Int = 0,
+    val noPlaceCountMore: Boolean = false,
+    /** The list is what the map shows (PHASE-6 B): moving the map, or searching a place, finds more. */
+    val following: Boolean = false,
 ) {
     /** Explore has more and waits for "Keep exploring?". */
     val pausedForMore: Boolean
