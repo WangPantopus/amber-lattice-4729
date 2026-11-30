@@ -54,7 +54,7 @@ enum YourDayReminder {
         if when <= now || YourDayModel.shared.decidedToday { when = calendar.date(byAdding: .day, value: 1, to: when) ?? when }
         let content = UNMutableNotificationContent()
         content.title = "Your day"
-        content.body = "The photos you took today, along your path. Only you see them until you share."
+        content.body = "Share photos from today? Pick the ones you want; Pantopus sees only those."
         content.sound = .default
         content.userInfo = ["link": "/pulse"]
         let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: when)
@@ -77,7 +77,8 @@ extension SettingsIndexViewModel {
             GroupedListRow(
                 id: Self.yourDayReminderRow,
                 label: "Your day at 8 pm",
-                subtext: "A reminder on this phone to look at the photos you took that day. Nothing is shared until you say so.",
+                subtext: "A reminder on this phone to pick photos from that day. Pantopus sees only the ones you pick, "
+                    + "and nothing is shared until you say so.",
                 control: .toggle(isOn: YourDayReminder.isOn),
                 accessibilityIdentifier: "settings.yourDayReminder"
             )
