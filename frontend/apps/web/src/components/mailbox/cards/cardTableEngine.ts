@@ -759,7 +759,8 @@ export class CardTableEngine {
     }
     if (this.media) {
       stage.dataset.media = media;
-      stage.style.setProperty('--card-x', `${(w - cw) / 2}px`);
+      // Where the card lies: in the middle, or at the left of the pair when the reply lies beside it.
+      stage.style.setProperty('--card-x', `${this.g.cardX}px`);
       // Where the turned-over card lies: its photo and greeting are laid from there.
       stage.style.setProperty('--card-top', `${back.top}px`);
       stage.style.setProperty('--card-w', `${cw}px`);
