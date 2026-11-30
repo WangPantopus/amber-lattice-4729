@@ -620,10 +620,16 @@ private fun Steps(
                 }
             }
             if (cards.improved && form.byLink) {
-                LinkNameForm(form, viewModel)
+                LinkNameForm(form, viewModel, joinReward = cards.showsJoinReward())
             } else {
                 // A thank-you card is called so in the email form's line (cards-next Wave 5).
-                ToStep(form, viewModel, improved = cards.improved, cardName = cards.thankYouName(form.design) ?: CHRISTMAS_CARD)
+                ToStep(
+                    form,
+                    viewModel,
+                    improved = cards.improved,
+                    cardName = cards.thankYouName(form.design) ?: CHRISTMAS_CARD,
+                    joinReward = cards.showsJoinReward(),
+                )
             }
         }
         SendCardStep.Pick ->

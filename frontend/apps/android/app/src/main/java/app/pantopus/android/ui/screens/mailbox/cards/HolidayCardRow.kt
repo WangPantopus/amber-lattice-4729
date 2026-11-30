@@ -204,23 +204,17 @@ private fun HolidayStampPromotion(
             lineHeight = 18.sp,
             color = PantopusColors.cardTextQuiet,
         )
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-            CardButton(
-                if (stamps.balance?.salesOpen == false) "View stamp books" else "Buy stamp books",
-                onClick = {
-                    stamps.refresh()
-                    showsBooks = true
-                },
-                modifier = Modifier.testTag("mailBuyStampBooks"),
-            )
-            CardButton(
-                // Once only thank-you cards are open, the entry says so (cards-next Wave 5).
-                cards.thankYouNow?.takeIf { it.only }?.entry ?: "Create a Christmas card",
-                onClick = onOpen,
-                kind = CardButtonKind.Paper,
-                modifier = Modifier.testTag("mailHolidayCardRow"),
-            )
-        }
+        PromotionButtons(
+            leadsWithCreate = leadsWithCreate(cards, stamps.balance?.available),
+            // Once only thank-you cards are open, the entry says so (cards-next Wave 5).
+            createTitle = cards.thankYouNow?.takeIf { it.only }?.entry ?: "Create a Christmas card",
+            booksTitle = if (stamps.balance?.salesOpen == false) "View stamp books" else "Buy stamp books",
+            onCreate = onOpen,
+            onBooks = {
+                stamps.refresh()
+                showsBooks = true
+            },
+        )
         val price = stamps.products.firstOrNull()?.oneTimePurchaseOfferDetails?.formattedPrice
         val caption =
             if (stamps.balance?.salesOpen == false) {
@@ -238,6 +232,35 @@ private fun HolidayStampPromotion(
         )
     }
     if (showsBooks) StampBooksSheet(stamps, onDismiss = { showsBooks = false })
+}
+
+/**
+ * The round is on, a card can be sent now (Christmas cards, or thank-you cards once only they are open), and there is a
+ * free card or a stamp to send it with: making a card leads (polish P3, founder November 29), as the iPhone.
+ */
+private fun leadsWithCreate(
+    cards: HolidayCardsResponse,
+    available: Int?,
+): Boolean = cards.improved && (cards.open || cards.thankYouNow != null) && (available ?: cards.stamps?.available ?: 0) > 0
+
+/** Making a card and the stamp books: making a card first while it [leadsWithCreate], else the stamp books, as before. */
+@Composable
+private fun PromotionButtons(
+    leadsWithCreate: Boolean,
+    createTitle: String,
+    booksTitle: String,
+    onCreate: () -> Unit,
+    onBooks: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        if (leadsWithCreate) {
+            CardButton(createTitle, onClick = onCreate, modifier = Modifier.testTag("mailHolidayCardRow"))
+            CardButton(booksTitle, onClick = onBooks, kind = CardButtonKind.Paper, modifier = Modifier.testTag("mailBuyStampBooks"))
+        } else {
+            CardButton(booksTitle, onClick = onBooks, modifier = Modifier.testTag("mailBuyStampBooks"))
+            CardButton(createTitle, onClick = onCreate, kind = CardButtonKind.Paper, modifier = Modifier.testTag("mailHolidayCardRow"))
+        }
+    }
 }
 
 /** Where today's card is, in a line. */

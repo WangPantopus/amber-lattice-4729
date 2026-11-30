@@ -140,8 +140,10 @@ internal fun ToStep(
     improved: Boolean = false,
     /** What the card is called: a thank-you card's name (cards-next Wave 5). */
     cardName: String = CHRISTMAS_CARD,
+    /** "If they join from your card, you get one more free card." under the email address (polish P4). */
+    joinReward: Boolean = false,
 ) {
-    if (form.byEmail) return EmailForm(form, viewModel, improved, cardName)
+    if (form.byEmail) return EmailForm(form, viewModel, improved, cardName, joinReward)
     val query by viewModel.query.collectAsStateWithLifecycle()
     val search by viewModel.search.collectAsStateWithLifecycle()
     // One card can go to a list (digital stamps on): people and addresses are added, then "Continue".
@@ -322,6 +324,7 @@ private fun EmailForm(
     /** The card improvements are on: they can read it before joining ([guestEmailLine]). */
     improved: Boolean = false,
     cardName: String = CHRISTMAS_CARD,
+    joinReward: Boolean = false,
 ) {
     val valid = SendCardViewModel.EMAIL.matches(form.email.trim())
     val many = viewModel.maxRecipients > 1
@@ -374,6 +377,8 @@ private fun EmailForm(
             color = PantopusColors.cardTextQuiet,
             modifier = Modifier.padding(top = Spacing.s2),
         )
+        // Once, under the address, for a list too (polish P4).
+        if (joinReward) JoinRewardLine(Modifier.padding(top = Spacing.s2))
         CardButton(
             if (many) "Add to the list" else "Continue",
             onClick = if (many) viewModel::addEmail else viewModel::chooseEmail,
