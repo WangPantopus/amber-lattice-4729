@@ -671,7 +671,13 @@ router.post('/', createLimiter, async (req, res) => {
       ...(play.length ? { play: play.map((item) => item.kind) } : {}),
       ...(dots.length ? { dots: dots.map((dot) => dot.kind) } : {}),
       ...(marked ? { taken_here: true, weather: Boolean(weather) } : {}) });
-    res.status(201).json({ moment: await oneMoment(row, req.user.id) });
+    // "Set your Home once" (2026-11-30): posted at its exact point by someone with no home, near where they posted before.
+    const exactHere = !unplaced && !venue && !area && !showArea && !atHome && !underPenName;
+    const [moment, homePrompt] = await Promise.all([
+      oneMoment(row, req.user.id),
+      exactHere ? require('../services/pulse/homePrompt').offerHome(req.user.id, { postId: row.id, latitude, longitude }) : false,
+    ]);
+    res.status(201).json({ moment, ...(homePrompt ? { home_prompt: true } : {}) });
     // A text card is live now: its author's connections hear of it (a photo or video when its check finishes; one shared
     // later at its time, from jobs/momentsShareLater.js). After the answer, and on its own: it never slows or fails the
     // post.

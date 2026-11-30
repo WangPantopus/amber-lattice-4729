@@ -2011,10 +2011,20 @@ router.post('/', verifyToken, passOfHeadsUp, validate(createPostSchema), async (
     // "Repost with your words": the reply carries the card the lists will draw.
     const responsePost = quotedPost ? (await feedService.attachQuotedPosts([serializedPost], userId))[0] : serializedPost;
 
+    // "Set your Home once" (2026-11-30): a Studio post at its exact point, by someone with no home they live at, near
+    // where they posted before (services/pulse/homePrompt).
+    const exactHere = studioRow && studioRow.guard.placed && !studioRow.guard.at_home && !underPenName
+      && postData.location_precision === 'exact_place' && postData.latitude != null && postData.longitude != null;
+    const homePrompt = exactHere
+      ? await require('../services/pulse/homePrompt').offerHome(userId, {
+        postId: post.id, latitude: Number(postData.latitude), longitude: Number(postData.longitude),
+      })
+      : false;
     res.status(201).json({
       message: 'Post created successfully',
       post: responsePost,
       ...(pulse ? { pulse: await pulseCard(post.id, userId) } : {}),
+      ...(homePrompt ? { home_prompt: true } : {}),
     });
   } catch (err) {
     logger.error('Post creation error', { error: err.message, userId: req.user.id });
