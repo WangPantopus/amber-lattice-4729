@@ -111,6 +111,8 @@ struct ReinventedPulseView: View {
             await model.refresh()
         }
         .task { await strip.read() }
+        // A post made in the composer: the list it is in opens (Close circle or Around me) and says where it went.
+        .modifier(ReinventedPostedNote(pulse: model, map: map))
         .onChange(of: filterStore.filters) { _, _ in applyFilters() }
         .onChange(of: map.time) { _, _ in applyFilters() }
         // On a phone (or a narrow window) Filters is a sheet; side by side, a card at the right (`filtersCard`).

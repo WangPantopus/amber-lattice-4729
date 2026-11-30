@@ -35,9 +35,23 @@ public struct PulsePostChange: Sendable {
     }
 }
 
+/// A post the person just made, and who it went to: connections only (the new Pulse's Close circle lists it) or people
+/// nearby (Around me lists it).
+public struct PulsePostCreated: Sendable {
+    public let postId: String
+    public let toConnections: Bool
+
+    public init(postId: String, toConnections: Bool) {
+        self.postId = postId
+        self.toConnections = toConnections
+    }
+}
+
 public enum PulsePostsRefresh {
     /// Where `notifyPostChanged` puts its `PulsePostChange` in the notification.
     public static let changeKey = "change"
+    /// Where `notifyPostCreated` puts its `PulsePostCreated`.
+    public static let createdKey = "created"
 
     /// Lists on screen refetch; the store's copies of post lists are marked
     /// out of date, so a list opened later reads again too. A saved post's
@@ -49,6 +63,14 @@ public enum PulsePostsRefresh {
         if let postId { topics.insert(ScreenTopic.post(postId)) }
         ScreenStore.shared.markStale(topics: topics)
         NotificationCenter.default.post(name: .pulsePostsDidChange, object: nil)
+    }
+
+    /// A new post: every list reads again as for `notifyPostsDidChange`, and the new Pulse opens the list it is in
+    /// and says where it went (`ReinventedPulseModel.showPosted`).
+    @MainActor
+    public static func notifyPostCreated(_ created: PulsePostCreated) {
+        ScreenStore.shared.markStale(topics: [ScreenTopic.posts, ScreenTopic.post(created.postId)])
+        NotificationCenter.default.post(name: .pulsePostsDidChange, object: nil, userInfo: [createdKey: created])
     }
 
     /// One post changed on its own page: a list showing it changes that row in

@@ -38,6 +38,8 @@ final class ReinventedCreateSwitch {
     @ObservationIgnored private var pending: ReinventedPostDraft?
     /// The Studio's model that + opened: only it shows the switch (`MomentsComposerModel.offersPost`).
     @ObservationIgnored fileprivate weak var offered: MomentsComposerModel?
+    /// The Studio that was handed who the Moment is for along with the draft (`openMoment(_:)`).
+    @ObservationIgnored fileprivate weak var givenAudience: MomentsComposerModel?
     /// + was tapped: the new Pulse asks "Moment or Post?" (`ReinventedCreateChooser`).
     var choosing = false
     /// What was picked there; it opens once the sheet has gone (`openChosen`).
@@ -101,6 +103,7 @@ final class ReinventedCreateSwitch {
     func openMoment(_ draft: ReinventedPostDraft? = nil) {
         let model = MomentsComposerModel()
         offered = model
+        givenAudience = draft == nil ? nil : model
         var request = MomentsComposeRequest(model: model, studio: true)
         if let draft {
             let words = draft.body.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -131,6 +134,13 @@ extension MomentsComposerModel {
     /// composer).
     var offersPost: Bool {
         ReinventedCreateSwitch.shared.offered === self
+    }
+
+    /// Who it is for came with what the person was making (Moment | Post): the last "Who sees it" kept on the phone
+    /// doesn't replace it when the Studio opens (`restoreChoices`). Replaced, a post being written for people nearby
+    /// came back from the Studio as a Connections draft, its "Current Location" lost.
+    var keepsAudience: Bool {
+        ReinventedCreateSwitch.shared.givenAudience === self
     }
 }
 
@@ -395,5 +405,50 @@ struct ReinventedPickedChoice: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(id)
+    }
+}
+
+extension ReinventedPulseModel {
+    /// A post was just made: the list it is in opens with it at its top. One sent to connections only is in Close
+    /// circle, one sent to people nearby in Around me; on the other list it was missing, as if it hadn't posted. Moved,
+    /// the answer is the line that says where it went; on its own list already, the list reads again so the post shows,
+    /// and there is no line.
+    func showPosted(_ created: PulsePostCreated) async -> String? {
+        let home = created.toConnections ? "close" : "around"
+        guard reach != home else {
+            await refresh()
+            return nil
+        }
+        Task { await pick(reach: home, miles: miles) }
+        return created.toConnections
+            ? "Posted to your connections. It's here in Close circle."
+            : "Posted for people near you. It's here in Around me."
+    }
+}
+
+/// A post made in the composer (`PulsePostsRefresh.notifyPostCreated`): the new Pulse opens the list it is in (Close
+/// circle or Around me, `ReinventedPulseModel.showPosted`) and, when that moved the list, says where it went until the
+/// line fades.
+struct ReinventedPostedNote: ViewModifier {
+    let pulse: ReinventedPulseModel
+    let map: ReinventedMapModel
+    @State private var note: String?
+
+    func body(content: Content) -> some View {
+        content
+            .onReceive(NotificationCenter.default.publisher(for: .pulsePostsDidChange)) { change in
+                guard let created = change.userInfo?[PulsePostsRefresh.createdKey] as? PulsePostCreated else { return }
+                map.reread()
+                Task { note = await pulse.showPosted(created) }
+            }
+            .overlay(alignment: .bottom) {
+                if let note {
+                    ToastView(message: ToastMessage(text: note, kind: .success))
+                        .padding(.bottom, Spacing.s10)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .dismissToast(after: note, minimum: 4) { self.note = nil }
+                        .accessibilityIdentifier("reinventedPulse.postedNote")
+                }
+            }
     }
 }

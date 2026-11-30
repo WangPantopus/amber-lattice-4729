@@ -59,7 +59,7 @@ import { useTabScroll } from '@/hooks/useTabScroll';
 import { useSyncChanged } from '@/hooks/useSyncChanged';
 import { prefetchHomeTiles } from '@/utils/tilePrefetch';
 import {
-  FEED_COMPOSER_OPEN_EVENT, MAGIC_TASK_OPEN_EVENT, notifyFeedPostCreated, type FeedComposerOpenDetail,
+  FEED_COMPOSER_OPEN_EVENT, MAGIC_TASK_OPEN_EVENT, notifyFeedPostCreated, pulseListOf, type FeedComposerOpenDetail,
   openPulseStudio,
   type FeedComposerDraft,
 } from '@/lib/feedComposerEvents';
@@ -498,7 +498,8 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
       }
 
       appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: false });
-      notifyFeedPostCreated();
+      // The new Pulse opens the list the post is in and says where it went.
+      notifyFeedPostCreated({ lists: pulseListOf(newPost) });
       if (withoutLayers) toast.success('Posted. The stamp, poll and dots were left off: the new Pulse isn’t on for you right now.');
       else toast.success('Posted!');
       return true;

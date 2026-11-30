@@ -57,7 +57,26 @@ export function openMagicTaskComposer(): void {
   window.dispatchEvent(new CustomEvent(MAGIC_TASK_OPEN_EVENT));
 }
 
-export function notifyFeedPostCreated(): void {
+/**
+ * A post just made, and which of the new Pulse's lists it is in: `close` (sent to connections only: Close circle),
+ * `around` (sent to people nearby: Around me), or null for neither or not known.
+ */
+export interface FeedPostCreatedDetail {
+  lists: 'close' | 'around' | null;
+}
+
+/** Which of the new Pulse's lists a new post is in, from where the server sent it. */
+export function pulseListOf(post: { distribution_targets?: readonly string[] | null; audience?: string | null } | null | undefined): FeedPostCreatedDetail['lists'] {
+  const targets = post?.distribution_targets;
+  if (Array.isArray(targets)) {
+    if (targets.includes('place')) return 'around';
+    if (targets.includes('connections')) return 'close';
+    return null;
+  }
+  return post?.audience === 'connections' ? 'close' : null;
+}
+
+export function notifyFeedPostCreated(detail?: FeedPostCreatedDetail): void {
   if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent(FEED_POST_CREATED_EVENT));
+  window.dispatchEvent(new CustomEvent<FeedPostCreatedDetail>(FEED_POST_CREATED_EVENT, { detail: detail ?? { lists: null } }));
 }
