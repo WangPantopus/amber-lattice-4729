@@ -49,6 +49,9 @@ import { chosenPersonFor } from './sendOneBack';
 import { clearCardDraft, readCardDraft, saveCardDraft } from './cardDraft';
 import TownSheet from './TownSheet';
 import travelStyles from './CardTravel.module.css';
+import wideStyles from './SendFlowWide.module.css';
+import { useWindowMatches, WIDE_FLOW } from './wideFlow';
+import { useHideFloatingChat } from '@/components/chat/floatingChatHidden';
 import { cardMood, cardPicture, clockTime, emailGoesAt, firstNameOf, SERIF, shortDay, tableTint, WAX, WAX_BUTTON } from './cardArt';
 
 type Step = 'to' | 'pick' | 'write' | 'seal' | 'look' | 'sent';
@@ -393,6 +396,33 @@ function ChosenCardLine({ design, onChange, picture = null, caption = null }: {
   );
 }
 
+/**
+ * Who it's for on a wide window (big-screens build): the chosen card drawn large, as Write on the back will show it, where
+ * the card lies on every later step, and "Change" under it. A photo card draws its own photo (PhotoFrontContext).
+ */
+function WhoCard({ design, year, caption = null, onChange }: {
+  design: HolidayCardDesign; year: number; onChange: () => void;
+  /** A photo card (Wave 4.2): its front caption, for "Change"'s spoken name. */
+  caption?: string | null;
+}) {
+  return (
+    <div className={wideStyles.whoCard} data-testid="sendCardChosenCard">
+      <CardFront design={design.id} caption={design.caption} paper={design.paper} year={year} className="rounded-[3px] shadow-[0_12px_26px_rgba(60,40,10,0.24)]" />
+      <div className={wideStyles.whoChange}>
+        <button
+          type="button"
+          data-testid="sendCardChangeCard"
+          onClick={onChange}
+          aria-label={`Change the card (${caption ?? design.caption})`}
+          className="flex min-h-[44px] items-center rounded-lg px-2.5 text-[14px] font-semibold text-[#8b1d1d] underline underline-offset-4 hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8b1d1d] [@media(prefers-color-scheme:dark)]:text-[#e8b996]"
+        >
+          Change
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function ToStep({
   onChoose,
   max = 1,
@@ -403,9 +433,12 @@ export function ToStep({
   onPaper = false,
   linkName = false,
   cardName = 'Christmas card',
+  wide = false,
 }: {
   /** What the card is called in its words (a thank-you card's `name`, Wave 5). */
   cardName?: string;
+  /** Beside the chosen card on a wide window (big-screens build): every line left-aligned, at the search box's width. */
+  wide?: boolean;
   /** By link, ask first for an optional name for its envelope (Wave 3.2, only while `improved`). */
   linkName?: boolean;
   onChoose: (to: Recipient) => void;
@@ -645,7 +678,7 @@ export function ToStep({
       </div>
       {/* Sending to someone not on Pantopus already invites them (design plan 11.6): said once, above both ways. */}
       {launchFeatures.cardTable ? (
-        <p data-testid="sendCardInviteLine" className={`mt-5 text-center text-[14px] leading-5 ${m}`}>
+        <p data-testid="sendCardInviteLine" className={`mt-5 ${wide ? 'px-3.5 text-left' : 'text-center'} text-[14px] leading-5 ${m}`}>
           {improved ? <>They don&rsquo;t need Pantopus. They can open and read it right away.</> : <>They don&rsquo;t need Pantopus yet. They join to open it.</>}
         </p>
       ) : null}
@@ -654,7 +687,7 @@ export function ToStep({
         data-testid="sendCardByEmail"
         onClick={() => setByEmail(true)}
         disabled={many && full}
-        className={`${launchFeatures.cardTable ? 'mt-1.5' : 'mt-5'} flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl text-[15px] font-semibold text-[#8b1d1d] hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8b1d1d] disabled:opacity-50`}
+        className={`${launchFeatures.cardTable ? 'mt-1.5' : 'mt-5'} flex min-h-[44px] w-full items-center ${wide ? 'justify-start px-3.5' : 'justify-center'} gap-2 rounded-xl text-[15px] font-semibold text-[#8b1d1d] hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8b1d1d] disabled:opacity-50`}
       >
         <Mail className="h-[18px] w-[18px]" aria-hidden />
         {many
@@ -662,17 +695,17 @@ export function ToStep({
           : (launchFeatures.cardTable ? 'Not on Pantopus yet? Send it to their email' : 'Not on Pantopus? Send it to their email')}
       </button>
       {launchFeatures.cardTable && !listed.length ? (
-        <div className="mt-2.5 text-center">
+        <div className={wide ? 'mt-2.5' : 'mt-2.5 text-center'}>
           <button
             type="button"
             data-testid="sendCardByLink"
             onClick={() => (linkName ? setByLink(true) : onChoose({ kind: 'link' }))}
-            className={`flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl text-[15px] font-semibold text-[#8b1d1d] hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8b1d1d]${onPaper ? '' : ' [@media(prefers-color-scheme:dark)]:text-[#e8b996]'}`}
+            className={`flex min-h-[44px] w-full items-center ${wide ? 'justify-start px-3.5' : 'justify-center'} gap-2 rounded-xl text-[15px] font-semibold text-[#8b1d1d] hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8b1d1d]${onPaper ? '' : ' [@media(prefers-color-scheme:dark)]:text-[#e8b996]'}`}
           >
             <Link2 className="h-[18px] w-[18px]" aria-hidden />
             Send it by link
           </button>
-          <p className={`mx-auto mt-0.5 max-w-[340px] text-[13px] leading-[18px] ${m}`}>{improved ? 'Text it, or paste it anywhere. They can open it right away, and save it to keep it.' : 'Text it, or paste it anywhere. The first person to open it keeps the card.'}</p>
+          <p className={`${wide ? 'mt-0.5 pl-10 pr-3.5' : 'mx-auto mt-0.5 max-w-[340px]'} text-[13px] leading-[18px] ${m}`}>{improved ? 'Text it, or paste it anywhere. They can open it right away, and save it to keep it.' : 'Text it, or paste it anywhere. The first person to open it keeps the card.'}</p>
         </div>
       ) : null}
     </div>
@@ -1099,8 +1132,14 @@ function WriteStep({
   onGetStamps,
   noteHelp = null,
   onCloth = false,
+  wide = false,
   onNext,
 }: {
+  /**
+   * A wide window (big-screens build): the front and the back side by side with nothing to turn, the letters count
+   * under the back, and the optional extras and "Seal it" under them (beside them from 1360 px).
+   */
+  wide?: boolean;
   design: HolidayCardDesign;
   year: number;
   fromName: string;
@@ -1199,10 +1238,12 @@ function WriteStep({
   const choosePhoto = () => { if (needsStamp) { onGetStamps?.(); return; } photoInput.current?.click(); };
   // Christmas with Jesus Christ: a gift tag, as the reader will see it (wave 4 drawing 4).
   const gift = cardMood(design.number, design.id, design.mood) === 'reverence';
-  return (
-    <div className="mt-3 px-4">
+  // The card. On a wide window (big-screens build) both sides lie open side by side, with nothing to turn.
+  const lifted = onCloth ? 'drop-shadow-[0_18px_28px_rgba(6,3,4,0.5)]' : '';
+  const flip = (
       <CardFlip
-        className={`mx-auto max-w-[420px] ${onCloth ? 'drop-shadow-[0_18px_28px_rgba(6,3,4,0.5)]' : ''}`}
+        className={wide ? `${wideStyles.writeFlip} ${lifted}` : `mx-auto max-w-[420px] ${lifted}`}
+        spread={wide}
         showBack={showBack}
         front={<CardFront design={design.id} caption={design.caption} paper={design.paper} year={year} className="rounded-[3px] shadow-[0_12px_26px_rgba(60,40,10,0.24)]" />}
         back={(
@@ -1215,11 +1256,17 @@ function WriteStep({
               placeholder={toList ? 'Dear friends,' : `Dear ${toFirstName || 'friend'},`}
               className="h-full w-full resize-none border-0 bg-transparent p-0 placeholder:text-[#2c4a8a]/45 focus:outline-none focus:ring-0"
               style={noteStyle}
-              tabIndex={showBack ? 0 : -1}
+              tabIndex={showBack || wide ? 0 : -1}
             />
           </CardBack>
         )}
       />
+  );
+  const countWords = `text-[13px] ${count >= limit ? `font-semibold ${onCloth ? 'text-[#ffb4a8]' : 'text-[#8b1d1d]'}` : quiet}`;
+  // The letters count: beside "Turn it over", or (wide) right under the back you write on.
+  const countLine = wide ? (
+    <p aria-live="polite" data-testid="sendCardLetters" className={`${wideStyles.writeCount} ${countWords}`}>{count} of {limit} letters</p>
+  ) : (
       <div className="mx-auto mt-3 flex max-w-[420px] items-center justify-between">
         <button
           type="button"
@@ -1229,17 +1276,22 @@ function WriteStep({
         >
           {showBack ? 'Turn it over' : 'Back to writing'}
         </button>
-        <span aria-live="polite" className={`text-[13px] ${count >= limit ? `font-semibold ${onCloth ? 'text-[#ffb4a8]' : 'text-[#8b1d1d]'}` : quiet}`}>{count} of {limit} letters</span>
+        <span aria-live="polite" className={countWords}>{count} of {limit} letters</span>
       </div>
-      <p aria-live="polite" data-testid="sendCardSecondLeaf" className={`mx-auto max-w-[420px] text-right text-[13px] leading-5 ${quiet} ${runsOnto ? 'mt-1' : ''}`}>
+  );
+  const leafLine = (
+      <p aria-live="polite" data-testid="sendCardSecondLeaf" className={`${wide ? wideStyles.writeLeaf : 'mx-auto max-w-[420px]'} text-right text-[13px] leading-5 ${quiet} ${runsOnto ? 'mt-1' : ''}`}>
         {runsOnto ? 'This note runs onto a second leaf.' : ''}
       </p>
-      {noteHelp ? (
+  );
+  const helpParts = noteHelp ? (
         <>
           <CardNoteHelpRow help={help} ghost={ghost} quiet={quiet} />
           <CardNoteHelpPanel help={help} limit={limit} onCloth={onCloth} />
         </>
-      ) : null}
+  ) : null;
+  const signParts = (
+    <>
       {canSign ? (
         <div className="mx-auto mt-2 flex max-w-[420px] items-center gap-2">
           <button
@@ -1275,7 +1327,9 @@ function WriteStep({
           keeping={signatureKeeping ? { saved: signatureKeeping.saved, onForget: signatureKeeping.onForget } : undefined}
         />
       ) : null}
-      {showPhoto || showVoice ? (
+    </>
+  );
+  const mediaPart = showPhoto || showVoice ? (
         // The card's own photo and voice greeting (wave 4 drawings 1 and 2): under the note, each uploaded as soon as
         // it's added, with its own progress; the note stays first and required.
         <div className="mx-auto mt-4 max-w-[420px]" data-testid="sendCardMedia">
@@ -1379,11 +1433,41 @@ function WriteStep({
             </label>
           ) : null}
         </div>
-      ) : null}
-      <div className="mx-auto mt-5 max-w-[420px] pb-4">
+  ) : null;
+  const sealPart = (
+      <div className={wide ? `${wideStyles.writeSeal} mx-auto max-w-[420px]` : 'mx-auto mt-5 max-w-[420px] pb-4'}>
         <button type="button" disabled={!message.trim() || Boolean(mediaWait)} onClick={onNext} className={primary} style={{ backgroundColor: WAX }}>Seal it</button>
         {!message.trim() ? <p className={`mt-2 text-center text-[13px] ${quiet}`}>Write a few words on the back first.</p>
           : mediaWait ? <p className={`mt-2 text-center text-[13px] ${quiet}`}>{mediaWait}</p> : null}
+      </div>
+  );
+  if (!wide) {
+    return (
+      <div className="mt-3 px-4">
+        {flip}
+        {countLine}
+        {leafLine}
+        {helpParts}
+        {signParts}
+        {mediaPart}
+        {sealPart}
+      </div>
+    );
+  }
+  // A wide window: the extras that are optional under a small label, clear of "Seal it" (founder's review, fix 6).
+  return (
+    <div className={wideStyles.write} data-testid="sendCardWriteWide">
+      {flip}
+      {countLine}
+      {leafLine}
+      <div className={wideStyles.writeSide}>
+        {helpParts}
+        {canSign || showPhoto || showVoice ? (
+          <p className={`${wideStyles.label} ${helpParts ? 'mt-5' : ''} ${onCloth ? 'text-[#f6ecd9]/80' : 'text-[#6b5a3e]'}`}>Personalize (optional)</p>
+        ) : null}
+        {signParts}
+        {mediaPart}
+        {sealPart}
       </div>
     </div>
   );
@@ -1499,10 +1583,16 @@ function SealStep({
   mediaCardsFor,
   onGetStamps,
   onCloth = false,
+  wide = false,
   fade = PAGE_FADE,
   solid = PAGE_TINT,
   travel = null,
 }: {
+  /**
+   * A wide window (big-screens build): the envelope where the card was, the take-back and postage lines under it, so
+   * they're read before "Seal and send"; the arrival choices and the buttons at the right (founder's review, fix 4).
+   */
+  wide?: boolean;
   cards: HolidayCards;
   to: Recipient;
   options: HolidayCardArrival[];
@@ -1550,16 +1640,15 @@ function SealStep({
       // A thank-you card (Wave 5): its cream envelope and name on the preview, from the read.
       ...(thanks ? { kind: 'thank_you', name: thanks.name, strip: thanks.strip, envelope: thanks.envelope } : {}) },
   } as unknown as MailItemV2;
-  return (
-    <div data-testid="sendCardSeal">
-    <div className="mt-3 px-4">
-      <div className="mx-auto max-w-[380px] rotate-1">
+  const envelope = (
+      <div className={wide ? `mx-auto max-w-[380px] rotate-1 ${wideStyles.sealPiece}` : 'mx-auto max-w-[380px] rotate-1'}>
         <MailPiece item={preview} recipientName={envelopeName(to)} opened={false} />
       </div>
-      {to.kind === 'list' ? (
+  );
+  const listLine = to.kind === 'list' ? (
         <p className={`mx-auto mt-3 max-w-[420px] text-center text-[14px] leading-5 ${onCloth ? ON_CLOTH_MUTED : muted}`}>One envelope for each of the {to.entries.length} people.</p>
-      ) : null}
-      {(() => {
+  ) : null;
+  const choicesBlock = (() => {
         const choices = (
         <fieldset className={onCloth ? '' : 'mx-auto mt-6 max-w-[420px]'}>
           <legend className="text-[16px] font-semibold">When should it arrive?</legend>
@@ -1615,17 +1704,21 @@ function SealStep({
         ) : null;
         // On the cloth, the same three choices lie on a cream slip (design plan Part 9).
         return onCloth ? <div className="mt-6"><Slip>{choices}{travelRow}</Slip></div> : <>{choices}{travelRow}</>;
-      })()}
+  })();
+  const notes = (
+    <>
       <p className="mx-auto mt-3.5 max-w-[420px] rounded-xl border border-[#e7dcc6] bg-[#fbf6ec] px-3.5 py-3 text-[13px] leading-[18px] text-[#374151]">
         {/* Before it's sent we don't know their clock; the sent card says the time on this one. */}
         {takeBackBefore(to, arrival)}
       </p>
       {/* The postage line too (5.1), so a sender who goes straight to the table has read both. */}
       {stamps ? <div className="mx-auto mt-3 max-w-[420px]"><PostageLine stamps={stamps} design={design.id} count={to.kind === 'list' ? count : undefined} mediaCards={mediaCardsFor?.(to.kind === 'list' ? count : 1)} /></div> : null}
-    </div>
-      {/* "Seal and send" above "Look it over" (founder, November 17), both pinned at the bottom so they're on screen the
+    </>
+  );
+  const pinned = (
+      /* "Seal and send" above "Look it over" (founder, November 17), both pinned at the bottom so they're on screen the
           moment the step opens (design check of November 17, Fix 2): on the same soft fade as Look it over's button, no
-          panel. The take-back and postage lines scroll above them; a refusal is one line just above the buttons. */}
+          panel. The take-back and postage lines scroll above them; a refusal is one line just above the buttons. */
       <PinnedSend fade={fade} error={error} solidUnder={sendsHere ? undefined : solid}>
         <button
           type="button"
@@ -1644,6 +1737,26 @@ function SealStep({
           </button>
         )}
       </PinnedSend>
+  );
+  if (wide) {
+    // Read in this order too: the envelope, what it costs and until when it can be taken back, the choices, the button.
+    return (
+      <div data-testid="sendCardSeal" className={wideStyles.seal}>
+        <div className={wideStyles.sealEnvelope}>{envelope}{listLine}</div>
+        <div className={wideStyles.sealNotes}>{notes}</div>
+        <div className={wideStyles.sealSide}>{choicesBlock}{pinned}</div>
+      </div>
+    );
+  }
+  return (
+    <div data-testid="sendCardSeal">
+    <div className="mt-3 px-4">
+      {envelope}
+      {listLine}
+      {choicesBlock}
+      {notes}
+    </div>
+      {pinned}
     </div>
   );
 }
@@ -1662,10 +1775,13 @@ function LookStep({
   onGetStamps,
   onSealOnTable,
   onCloth = false,
+  wide = false,
   fade = PAGE_FADE,
   improved = false,
   arrival = null,
 }: {
+  /** A wide window (big-screens build): the card at the left, what they will see and the button at the right. */
+  wide?: boolean;
   /** GET /cards `improved`: the card improvements of November 28 are on. */
   improved?: boolean;
   /** The arrival chosen on Seal it for the day (Right away can't be taken back). */
@@ -1689,22 +1805,39 @@ function LookStep({
   fade?: string;
 }) {
   const needsStamps = stamps?.balance?.available === 0;
-  return (
-    <div data-testid="sendCardLook">
-      <LookItOver onCloth={onCloth} preview={preview} toName={envelopeName(to)} toFirstName={to.kind === 'person' ? firstName(to.name) : ''} byEmail={to.kind !== 'person'} byLink={to.kind === 'link'} improved={improved} />
-      {/* The take-back and postage lines end the page and scroll with it (5.2); they were on Seal it for the day too. */}
-      <div className="mx-auto mt-7 max-w-[420px] px-4">
+  const look = <LookItOver onCloth={onCloth} preview={preview} toName={envelopeName(to)} toFirstName={to.kind === 'person' ? firstName(to.name) : ''} byEmail={to.kind !== 'person'} byLink={to.kind === 'link'} improved={improved} wide={wide} />;
+  const notes = (
+    <>
         <p className="rounded-xl border border-[#e7dcc6] bg-[#fbf6ec] px-3.5 py-3 text-[13px] leading-[18px] text-[#374151]">
           {takeBackBefore(to, arrival)}
         </p>
         {stamps ? <div className="mt-3"><PostageLine stamps={stamps} design={design} mediaCards={mediaCardsFor?.(1)} /></div> : null}
-      </div>
+    </>
+  );
+  const pinned = (
       <PinnedSend fade={fade} error={error}>
         <button type="button" data-testid="sendCardLookSend" disabled={sending} onClick={needsStamps ? onGetStamps : onSealOnTable ?? onSend} className={primary} style={{ backgroundColor: WAX }}>
           {sending ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : null}
           {needsStamps ? 'Get stamps to send' : sendWords(to)}
         </button>
       </PinnedSend>
+  );
+  if (wide) {
+    return (
+      <div data-testid="sendCardLook" data-kind={to.kind === 'person' ? 'person' : 'email'} className={wideStyles.look}>
+        {look}
+        <div className={wideStyles.lookBottom}>{notes}{pinned}</div>
+      </div>
+    );
+  }
+  return (
+    <div data-testid="sendCardLook">
+      {look}
+      {/* The take-back and postage lines end the page and scroll with it (5.2); they were on Seal it for the day too. */}
+      <div className="mx-auto mt-7 max-w-[420px] px-4">
+        {notes}
+      </div>
+      {pinned}
     </div>
   );
 }
@@ -1786,9 +1919,12 @@ function ListLookStep({
   onGetStamps,
   onSealOnTable,
   onCloth = false,
+  wide = false,
   fade = PAGE_FADE,
   improved = false,
 }: {
+  /** A wide window (big-screens build): the card at the left; who it's going to and the button at the right. */
+  wide?: boolean;
   /** GET /cards `improved`: the card improvements of November 28 are on. */
   improved?: boolean;
   look: HolidayCardListPreview;
@@ -1814,12 +1950,11 @@ function ListLookStep({
   const first = ready.length ? byId.get(ready[0].request_id) ?? null : null;
   const needsStamps = Boolean(stamps?.balance) && (stamps?.balance?.available ?? 0) < look.needed;
   const cards = look.needed === 1 ? '1 card' : `${look.needed} cards`;
-  return (
-    <div data-testid="sendCardLook">
-      {look.piece && first ? (
-        <LookItOver onCloth={onCloth} preview={look as HolidayCardPreview} toName={entryName(first)} toFirstName={first.kind === 'person' ? firstName(first.name) : ''} byEmail={first.kind !== 'person'} improved={improved} />
-      ) : null}
-      <div className="mx-auto mt-7 max-w-[420px] px-4">
+  const lookIt = look.piece && first ? (
+        <LookItOver onCloth={onCloth} preview={look as HolidayCardPreview} toName={entryName(first)} toFirstName={first.kind === 'person' ? firstName(first.name) : ''} byEmail={first.kind !== 'person'} improved={improved} wide={wide} />
+  ) : null;
+  const notes = (
+    <>
         <section aria-label="Who it’s going to" data-testid="sendCardListLook">
           <h2 className={`text-[16px] font-semibold ${onCloth ? 'text-[#f6ecd9]' : ''}`}>Going to {ready.length} {ready.length === 1 ? 'person' : 'people'}</h2>
           <ul className="mt-2 divide-y divide-[#e7dcc6] overflow-hidden rounded-xl border border-[#e3d8c3] bg-[#fffdf8] text-[#111827]">
@@ -1843,13 +1978,31 @@ function ListLookStep({
         </p>
         {stamps && look.needed ? <div className="mt-3"><PostageLine stamps={stamps} design={design} count={look.needed} mediaCards={mediaCardsFor?.(look.needed)} /></div> : null}
         {!look.needed ? <p className={`mt-3 text-center text-[14px] ${onCloth ? ON_CLOTH_MUTED : muted}`}>None of these cards can go now.</p> : null}
-      </div>
+    </>
+  );
+  const pinned = (
       <PinnedSend fade={fade} error={error}>
         <button type="button" data-testid="sendCardLookSend" disabled={sending || !look.needed} onClick={needsStamps ? onGetStamps : onSealOnTable ?? onSend} className={primary} style={{ backgroundColor: WAX }}>
           {sending ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : null}
           {needsStamps ? 'Get stamps to send' : sending ? `Sending ${cards}…` : `Seal and send ${cards}`}
         </button>
       </PinnedSend>
+  );
+  if (wide) {
+    return (
+      <div data-testid="sendCardLook" data-kind={first && first.kind !== 'person' ? 'email' : 'person'} className={wideStyles.look}>
+        {lookIt}
+        <div className={wideStyles.lookBottom}>{notes}{pinned}</div>
+      </div>
+    );
+  }
+  return (
+    <div data-testid="sendCardLook">
+      {lookIt}
+      <div className="mx-auto mt-7 max-w-[420px] px-4">
+        {notes}
+      </div>
+      {pinned}
     </div>
   );
 }
@@ -2142,6 +2295,11 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
   const data = cards.data;
   // The card improvements of November 28 (contract section 1): only while this read says so; never kept beyond it.
   const improved = Boolean(data?.improved);
+  // A wide window (big-screens build, founder's review of November 29): the steps after Pick a card share one shape,
+  // the card at the left and the step's controls at the right (SendFlowWide.module.css). Only while `improved`.
+  const wideWindow = useWindowMatches(WIDE_FLOW);
+  // The floating Messages button stays off the flow while `improved` (it lay over "Seal and send" and the postage line).
+  useHideFloatingChat(improved);
   // Pick a card first (Wave 3.1, `improved`): Pick a card → Who it's for → Write. Arriving with a card chosen (a card's
   // page, Send this card again) starts at Who it's for; arriving with a person chosen, at Pick a card, then Write.
   // Without `improved`: Who it's for → Pick a card → Write, as before.
@@ -3034,6 +3192,28 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
   // "Pick a card" as shelves is a wide page: its title, its headings and each row's first card start on one line, and
   // the rows end with the page. The other steps keep the narrow column.
   const widePage = step === 'pick' && Boolean(shelves);
+  // On a wide window while `improved` (big-screens build): Who it's for with the chosen card large at the left, and the
+  // steps at the table across the width (wideFlow.ts). Narrower windows and the switch off keep the narrow column.
+  const wideWho = improved && wideWindow && step === 'to' && Boolean(design);
+  const wideTable = improved && wideWindow && atTable;
+
+  const toStep = step === 'to' ? (
+    <ToStep
+      onChoose={(next) => {
+        setTo(next);
+        if (improved) { if (design) toWrite('to'); else setStep('pick'); return; }
+        setStep(keepPicture && designId ? 'write' : 'pick');
+      }}
+      linkName={improved}
+      cardName={isThankYou && thankYou ? thankYou.name : undefined}
+      max={max}
+      listed={listed}
+      onToggle={toggleListed}
+      onAdd={addListed}
+      onContinue={continueWithList}
+      wide={wideWho}
+    />
+  ) : null;
 
   return (
     <PhotoFrontContext.Provider value={flowFront}>
@@ -3041,7 +3221,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
     <CardStripContext.Provider value={isThankYou && thankYou ? thankYou.strip : null}>
     <CardStripOfContext.Provider value={stripOf}>
     <div className={`${page} pb-6`}>
-      <div className={`mx-auto w-full ${widePage ? 'max-w-[1240px]' : 'max-w-[560px]'}`}>
+      <div className={`mx-auto w-full ${widePage ? 'max-w-[1240px]' : wideWho || wideTable ? wideStyles.column : 'max-w-[560px]'}`}>
       <StepHeader
         step={step}
         title={step === 'sent' && sent?.by_link ? 'Your card is ready.' : openShelf ? 'All collections' : undefined}
@@ -3086,26 +3266,22 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
         <PhotoCardStudio config={photoCard} year={data.year} onClose={() => setStudioOpen(false)} onUse={takePhotoCard} />
       ) : null}
 
-      {step === 'to' && improved && design ? (
-        <ChosenCardLine design={design} onChange={() => setStep('pick')}
-          picture={isPhotoCard ? flowFront?.src ?? null : null} caption={isPhotoCard ? front?.caption || 'Your photo card' : null} />
-      ) : null}
-      {step === 'to' ? (
-        <ToStep
-          onChoose={(next) => {
-            setTo(next);
-            if (improved) { if (design) toWrite('to'); else setStep('pick'); return; }
-            setStep(keepPicture && designId ? 'write' : 'pick');
-          }}
-          linkName={improved}
-          cardName={isThankYou && thankYou ? thankYou.name : undefined}
-          max={max}
-          listed={listed}
-          onToggle={toggleListed}
-          onAdd={addListed}
-          onContinue={continueWithList}
-        />
-      ) : null}
+      {wideWho && design ? (
+        // A wide window (big-screens build): the chosen card large where the card lies on the next steps, the search
+        // and the ways to send it at the right, all of it left-aligned.
+        <div className={wideStyles.who}>
+          <WhoCard design={design} year={data.year} caption={isPhotoCard ? front?.caption || 'Your photo card' : null} onChange={() => setStep('pick')} />
+          <div className={wideStyles.whoSide}>{toStep}</div>
+        </div>
+      ) : (
+        <>
+          {step === 'to' && improved && design ? (
+            <ChosenCardLine design={design} onChange={() => setStep('pick')}
+              picture={isPhotoCard ? flowFront?.src ?? null : null} caption={isPhotoCard ? front?.caption || 'Your photo card' : null} />
+          ) : null}
+          {toStep}
+        </>
+      )}
       {step === 'pick' ? (
         <PickStep
           designs={catalogDesigns}
@@ -3162,6 +3338,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
           onRetryVoice={() => { if (voice?.blob) uploadVoice(voice.blob); }}
           noteHelp={data.note_help && to ? noteHelpFor(to) : null}
           onCloth={atTable}
+          wide={wideTable}
           onNext={() => { setStep('seal'); setLookUnavailable(false); if (to?.kind === 'person') void theirs.refetch(); }}
         />
       ) : null}
@@ -3201,6 +3378,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
             setStampSheet(true);
           }}
           onCloth={atTable}
+          wide={wideTable}
           fade={atTable ? fadeOf(tableTint(design?.table), 0.72) : PAGE_FADE}
           solid={atTable ? tintOf(tableTint(design?.table), 0.72) : PAGE_TINT}
         />
@@ -3219,6 +3397,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
           onGetStamps={() => setStampSheet(true)}
           onSealOnTable={launchFeatures.cardTable ? () => openSealing() : undefined}
           onCloth={atTable}
+          wide={wideTable}
           fade={atTable ? fadeOf(tableTint(design?.table), 0.72) : PAGE_FADE}
           improved={improved}
         />
@@ -3241,6 +3420,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
           }}
           onSealOnTable={launchFeatures.cardTable ? () => openSealing() : undefined}
           onCloth={atTable}
+          wide={wideTable}
           fade={atTable ? fadeOf(tableTint(design?.table), 0.72) : PAGE_FADE}
           improved={improved}
         />

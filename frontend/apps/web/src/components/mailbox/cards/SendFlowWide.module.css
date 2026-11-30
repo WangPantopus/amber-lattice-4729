@@ -1,0 +1,121 @@
+/* The send flow on a wide window (big-screens build, the founder's review of November 29, 2026), while the round's
+   switch is on: Who it's for, Write on the back, Seal it for the day and Look it over share one shape, the card at the
+   left (its back beside it from 1360 px) and the step's controls at the right, in the same columns on every step.
+   The card stops growing at 480 px wide (front and back alike) and never taller than the window allows; the rest of the
+   room stays cloth. The steps use these classes only on a wide window (wideFlow.ts), so phones, tablets and the
+   switch off are as they were. */
+
+/* The step's column: the phone's 560 px, wider on a wide window (to 1500 px, its edges 24 px clear of the page's). */
+.column { max-width: 560px; }
+@media (min-width: 1000px) {
+  .column {
+    max-width: min(1500px, calc(100% - 48px));
+    --pad: 28px;
+    --gap: 28px;
+    --side: 320px;
+    /* One side of the card, 1000 to 1359 px: small enough that Write's "Seal it" is on screen at 1024 x 768. */
+    --card-a: min(340px, calc((100vh - 420px) / 1.2));
+    /* Each side of the card from 1360 px: front and back the same size, at most 480 px wide, and the whole card in the
+       window's height. */
+    --card-w: min(480px, calc((100vh - 230px) / 1.2));
+  }
+}
+@media (min-width: 1360px) { .column { --pad: 32px; --gap: 32px; } }
+@media (min-width: 1600px) { .column { --gap: 40px; --side: 380px; } }
+
+/* A small label over a group on the right, in the cloth's cream or the page's ink. */
+.label { font-size: 11px; font-weight: 600; line-height: 16px; letter-spacing: 0.06em; text-transform: uppercase; }
+
+/* ── Who it's for: the chosen card where the card lies on every step, the search where the controls are ── */
+@media (min-width: 1000px) {
+  .who {
+    display: grid; grid-template-columns: minmax(0, var(--card-a)) minmax(0, 1fr); column-gap: var(--gap);
+    justify-content: center; align-items: start; padding: 0 var(--pad); margin-top: 14px;
+  }
+  .whoCard { grid-column: 1; margin-top: 12px; }
+  .whoCard > :first-child { transform: rotate(-1.5deg); }
+  .whoChange { margin-top: 18px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .whoSide { grid-column: 2; min-width: 0; max-width: 560px; }
+  .whoSide > :first-child { margin-top: 0; }
+}
+@media (min-width: 1360px) {
+  .who { grid-template-columns: minmax(0, var(--card-w)) minmax(0, var(--card-w)) var(--side); }
+  .whoCard > :first-child { transform: rotate(-2deg); }
+  .whoSide { grid-column: 2 / -1; }
+}
+
+/* ── Write on the back: the front and the back side by side, the controls under them, beside them from 1360 px ── */
+@media (min-width: 1000px) {
+  .write {
+    display: grid; grid-template-columns: minmax(0, var(--card-a)) minmax(0, var(--card-a)); column-gap: var(--gap);
+    justify-content: center; align-items: start; padding: 22px var(--pad) 4px;
+  }
+  .writeFlip { grid-column: 1 / span 2; --flip-cols: minmax(0, var(--card-a)) minmax(0, var(--card-a)); --flip-gap: var(--gap); }
+  /* The letters count right under the back you write on. */
+  .writeCount { grid-column: 2; margin-top: 10px; text-align: right; }
+  .writeLeaf { grid-column: 2; text-align: right; }
+  .writeSide { grid-column: 1 / span 2; width: 100%; max-width: 420px; justify-self: center; margin-top: 4px; }
+  .writeSide .label { margin-bottom: 8px; }
+  /* Room between the optional extras and "Seal it". */
+  .writeSeal { margin-top: 18px; padding-bottom: 8px; }
+}
+@media (min-width: 1360px) {
+  .write {
+    grid-template-columns: minmax(0, var(--card-w)) minmax(0, var(--card-w)) var(--side); grid-template-rows: auto auto auto 1fr;
+    padding: 28px var(--pad) 8px;
+  }
+  /* The front lies a little lower and turned, as a card put down beside the one you write on. */
+  .writeFlip { grid-row: 1; --flip-cols: minmax(0, var(--card-w)) minmax(0, var(--card-w)); --flip-front: translateY(48px) rotate(-2deg); }
+  .writeCount { grid-row: 2; }
+  .writeLeaf { grid-row: 3; }
+  .writeSide { grid-column: 3; grid-row: 1 / -1; max-width: none; margin-top: 0; }
+  .writeSeal { margin-top: 28px; }
+}
+
+/* ── Seal it for the day: the envelope where the card was, the postage and the take-back line under it (seen before
+   "Seal and send"); the arrival choices and "Seal and send" at the right ── */
+@media (min-width: 1000px) {
+  .seal {
+    display: grid; grid-template-columns: minmax(0, 1fr) var(--seal-side, 400px); grid-template-rows: auto 1fr;
+    column-gap: var(--gap); padding: 18px var(--pad) 0;
+  }
+  .sealEnvelope { grid-column: 1; grid-row: 1; margin-top: 36px; min-width: 0; }
+  .sealPiece { zoom: 0.8; }
+  .sealNotes { grid-column: 1; grid-row: 2; justify-self: center; width: min(100%, 440px); margin-top: 24px; }
+  .sealNotes > :first-child { margin-top: 0; }
+  /* The choices and the button in one column, so the button sticks to the window's bottom if they run long. */
+  .sealSide { grid-column: 2; grid-row: 1 / -1; min-width: 0; }
+  .sealSide > :first-child { margin-top: 0; }
+  .sealSide > [data-testid='sendCardPinned'] { margin-top: 6px; padding-left: 0; padding-right: 0; }
+}
+@media (min-width: 1280px) { .sealPiece { zoom: 1.2; } .sealEnvelope { margin-top: 56px; } }
+@media (min-width: 1360px) { .seal { --seal-side: 420px; } }
+@media (min-width: 1800px) { .sealPiece { zoom: 1.45; } }
+
+/* ── Look it over: the card where it lay on Write (its back beside it from 1360 px); at the right what they will see
+   in their Mailbox, then the take-back and postage lines and "Seal and send" ── */
+@media (min-width: 1000px) {
+  .look {
+    display: grid; grid-template-columns: minmax(0, var(--card-a)) var(--side); grid-template-rows: auto 1fr;
+    column-gap: var(--gap); justify-content: center; padding: 6px var(--pad) 0;
+  }
+  /* By email or by link the left holds the email, the page its link opens and the card after they join. */
+  .look[data-kind='email'] { grid-template-columns: minmax(0, 1fr) var(--side); }
+  .lookParts { display: contents; }
+  .lookTop { grid-column: -2; grid-row: 1; min-width: 0; padding-top: 14px; }
+  .lookTop > section { margin-left: 0; margin-right: 0; }
+  .lookBottom { grid-column: -2; grid-row: 2; min-width: 0; margin-top: 18px; }
+  .lookBottom > [data-testid='sendCardPinned'] { padding-left: 0; padding-right: 0; }
+  .lookCards { grid-column: 1; grid-row: 1 / -1; min-width: 0; padding-bottom: 28px; }
+  .lookCards > section { margin-left: 0; margin-right: 0; }
+  .lookCards > section:first-child { margin-top: 14px; }
+}
+@media (min-width: 1360px) {
+  .look, .look[data-kind='email'] { grid-template-columns: minmax(0, var(--card-w)) minmax(0, var(--card-w)) var(--side); }
+  .lookCards {
+    grid-column: 1 / span 2; display: grid; grid-template-columns: minmax(0, var(--card-w)) minmax(0, var(--card-w));
+    column-gap: var(--gap); align-items: start; align-content: start;
+  }
+  .lookCards > section { margin-top: 14px; }
+  .lookAfter { grid-column: 1 / -1; }
+}

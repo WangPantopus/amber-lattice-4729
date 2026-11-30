@@ -30,6 +30,8 @@ import { cardKindName, isThankYouCard } from './cardKind';
 import CardTable from './CardTable';
 import { useNoteLeaves } from './CardPaper';
 import { launchFeatures } from '@/lib/featureFlags';
+import wideStyles from './SendFlowWide.module.css';
+import { useWindowMatches, WIDE_FLOW_SIDES } from './wideFlow';
 
 // Their morning mail comes at 7 a.m. where they live: that's when it's in their Mailbox.
 const MORNING = '7:00 a.m.';
@@ -115,9 +117,15 @@ export default function LookItOver({
   byLink = false,
   onCloth = false,
   improved = false,
+  wide = false,
 }: {
   /** The card improvements of November 28 are on (GET /cards `improved`): the link page as a guest opens it. */
   improved?: boolean;
+  /**
+   * In Look it over's wide layout (big-screens build, SendFlowWide.module.css): what they will see in their Mailbox at
+   * the right, the card (or the email and the page its link opens) at the left, its back beside it from 1360 px.
+   */
+  wide?: boolean;
   preview: HolidayCardPreview;
   /** Their name as step 1 showed it, or the address typed for them. */
   toName: string;
@@ -143,6 +151,9 @@ export default function LookItOver({
   const [leafLifted, setLeafLifted] = useState(false);
   const readOn = showBack && Boolean(leaves) && !leafLifted;
   const [onTable, setOnTable] = useState(false);
+  // Wide, from 1360 px: the front and the back lie open side by side, so there is nothing to turn.
+  const sidesWindow = useWindowMatches(WIDE_FLOW_SIDES);
+  const bothSides = wide && sidesWindow;
   // On Christmas morning the seal is off: the card leaves its envelope the way an unsealed one does.
   const unsealed: MailItemV2 = sealed ? { ...piece, card: { ...card, sealed: false } } : piece;
   // The real moment, full screen, as the other person would have it. Nothing is marked as read: nothing is sent yet.
@@ -184,7 +195,10 @@ export default function LookItOver({
       ? 'It comes sealed and stays shut until Christmas morning. Use Back to change anything.'
       : card.arrival === 'christmas_morning'
         ? 'It comes on Christmas morning with the 7 a.m. mail. Use Back to change anything.'
-        : `Open the envelope and turn the card over, the way ${first} will. Use Back to change anything.`;
+        // Both sides already show side by side (founder's review, fix 3): no turning over to describe.
+        : bothSides
+          ? `Everything ${first} will receive. Preview how it opens, or go Back to change anything.`
+          : `Open the envelope and turn the card over, the way ${first} will. Use Back to change anything.`;
 
   const linkPage: LinkPageLetter | null = preview.link_page ? {
     senderName: preview.link_page.sender_name,
@@ -201,18 +215,15 @@ export default function LookItOver({
       ...(isThankYouCard(card) ? { kind: card.kind, name: card.name, strip: card.strip, envelope: card.envelope } : {}) },
   } : null;
 
-  return (
-    <div>
-      <div className="px-4 pt-3.5">
+  const headPart = (
+      <div className={wide ? undefined : 'px-4 pt-3.5'}>
         <h2 className={`text-[22px] font-normal leading-7 ${onCloth ? ON_CLOTH_TEXT : 'text-[#0f172a] [@media(prefers-color-scheme:dark)]:text-app-text'}`} style={{ fontFamily: SERIF }}>
           {byEmail ? 'This is what they will see' : `This is what ${toName} will see`}
         </h2>
         <p className={`mt-1 text-[14px] leading-5 ${onCloth ? ON_CLOTH_MUTED : 'text-[#4e5563] [@media(prefers-color-scheme:dark)]:text-app-text-secondary'}`}>{intro}</p>
       </div>
-
-      {byEmail ? (
-        <>
-          {email ? (
+  );
+  const emailPart = email ? (
             <section aria-label="The email they get" data-testid="sendCardLookEmail" className="mx-3 mt-[18px]">
               <h3 className={`${sectionLabel} px-1`}>{preview.email_send_at ? `The email they get ${emailGoesAt(preview.email_send_at)}, your time` : sealed ? 'The email they get, now' : 'The email they get, right away'}</h3>
               <div className="mt-2 overflow-hidden rounded-2xl border border-[#e5e7eb] bg-white text-[#111827] shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
@@ -243,9 +254,8 @@ export default function LookItOver({
                 </div>
               </div>
             </section>
-          ) : null}
-
-          {linkPage ? (
+          ) : null;
+  const linkPart = linkPage ? (
             <section aria-label="The page its link opens" data-testid="sendCardLookLinkPage" className="mx-3 mt-[26px]">
               <h3 className={`${sectionLabel} px-1`}>The page its link opens</h3>
               {launchFeatures.cardTable ? (
@@ -262,9 +272,9 @@ export default function LookItOver({
                 </div>
               )}
             </section>
-          ) : null}
-
-          <section aria-label={byLink ? 'After they join' : 'After they join with that address'} className="mx-3 mt-[26px]">
+          ) : null;
+  const afterPart = (
+          <section aria-label={byLink ? 'After they join' : 'After they join with that address'} className={wide ? `mx-3 mt-[26px] ${wideStyles.lookAfter}` : 'mx-3 mt-[26px]'}>
             <h3 className={`${sectionLabel} px-1`}>{byLink ? 'After they join' : 'After they join with that address'}</h3>
             <MailboxFrame day="In their Mailbox">
               <div role="img" aria-label={pieceSentence(piece, false)}>
@@ -277,9 +287,8 @@ export default function LookItOver({
               {openOnTable}
             </MailboxFrame>
           </section>
-        </>
-      ) : (
-        <>
+  );
+  const mailPart = (
           <section aria-label={`In ${first}’s Mailbox`} className="mx-3 mt-[18px]">
             <h3 className={`${sectionLabel} px-1`}>In {first}’s Mailbox · {longDay(preview.arrives_on)}</h3>
             <MailboxFrame day="Today">
@@ -290,8 +299,8 @@ export default function LookItOver({
               </div>
             </MailboxFrame>
           </section>
-
-          {sealed ? (
+  );
+  const sealedPart = sealed ? (
             <section aria-label={`If ${first} taps it before Christmas`} className="mx-4 mt-7">
               <h3 className={sectionLabel}>If {first} taps it before Christmas</h3>
               <SealedNotice
@@ -301,8 +310,8 @@ export default function LookItOver({
                 className="mt-2.5"
               />
             </section>
-          ) : null}
-
+          ) : null;
+  const frontPart = (
           <section aria-label={sealed ? 'On Christmas morning' : `When ${first} opens it`} className="mx-4 mt-7">
             <h3 className={sectionLabel}>{sealed ? 'On Christmas morning' : `When ${first} opens it`}</h3>
             <p className={`mt-1.5 ${onCloth ? `text-[15px] leading-[22px] ${ON_CLOTH_TEXT}` : body}`}>
@@ -311,8 +320,10 @@ export default function LookItOver({
                 : `A ${cardKindName(card)} from ${from.replace(/\.$/, '')}. It slides out of the envelope picture side up.`}
             </p>
             <div className={launchFeatures.cardTable ? 'mt-4' : 'mx-auto mt-4 max-w-[300px]'}>
-              <CardFromEnvelope piece={unsealed} recipientName={addressee} opening={stage === 'opening'} plays={plays} showBack={showBack} leaves={leaves} leafLifted={leafLifted}>
+              <CardFromEnvelope piece={unsealed} recipientName={addressee} opening={stage === 'opening'} plays={plays} showBack={showBack && !bothSides} leaves={leaves} leafLifted={leafLifted}>
                 <div className="mt-[18px] flex flex-wrap items-center justify-center gap-2">
+                  {/* Both sides already lie open side by side (wide, from 1360 px): nothing to turn. */}
+                  {bothSides ? null : (
                   <button
                     type="button"
                     onClick={() => {
@@ -326,12 +337,14 @@ export default function LookItOver({
                   >
                     {!showBack ? 'Turn it over' : readOn ? 'Read on' : 'Turn it back'}
                   </button>
+                  )}
                   {launchFeatures.cardTable ? (
                     <button
                       type="button"
                       data-testid="sendCardLookOnTable"
                       onClick={() => setOnTable(true)}
-                      className={`${button} px-3.5 text-[#7c4a2d] hover:bg-black/5 [@media(prefers-color-scheme:dark)]:text-[#e8b996]`}
+                      // Wide on the cloth, a cream pill that reads on the dark cloth (founder's review, fix 2).
+                      className={wide && onCloth ? ON_CLOTH_BUTTON : `${button} px-3.5 text-[#7c4a2d] hover:bg-black/5 [@media(prefers-color-scheme:dark)]:text-[#e8b996]`}
                     >
                       Open it the way they will
                     </button>
@@ -349,13 +362,49 @@ export default function LookItOver({
               </CardFromEnvelope>
             </div>
           </section>
-
+  );
+  const backPart = (
           <section aria-label="On the back" className="mx-4 mt-6">
             <h3 className={sectionLabel}>On the back</h3>
             <div className={launchFeatures.cardTable ? 'mt-3.5' : 'mx-auto mt-3.5 max-w-[300px]'}>
               <Back piece={piece} forName={first} />
             </div>
           </section>
+  );
+
+  if (wide) {
+    // Look it over's wide layout (SendFlowWide.module.css): this box gives way to the step's grid. At the right what they
+    // will see in their Mailbox; at the left the card (its back beside it from 1360 px), or the email, the page its link
+    // opens and the card after they join. Read in the same order as on a phone.
+    return (
+      <div className={wideStyles.lookParts}>
+        <div className={wideStyles.lookTop}>
+          {headPart}
+          {byEmail ? null : mailPart}
+          {byEmail ? null : sealedPart}
+        </div>
+        <div className={wideStyles.lookCards}>
+          {byEmail ? <>{emailPart}{linkPart}{afterPart}</> : <>{frontPart}{backPart}</>}
+        </div>
+        {theWayTheyWill}
+      </div>
+    );
+  }
+  return (
+    <div>
+      {headPart}
+      {byEmail ? (
+        <>
+          {emailPart}
+          {linkPart}
+          {afterPart}
+        </>
+      ) : (
+        <>
+          {mailPart}
+          {sealedPart}
+          {frontPart}
+          {backPart}
         </>
       )}
       {theWayTheyWill}
