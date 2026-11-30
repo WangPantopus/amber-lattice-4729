@@ -87,6 +87,7 @@ internal fun StudioTrimRow(
     onTrim: (LongRange?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (app.pantopus.android.ui.screens.moments.studio.loop.StudioLoop.on(state)) return
     val video = (state.media as? MomentMediaFile.Video)?.takeIf { state.studioPair == null && it.durationMs > SHORTEST_MS } ?: return
     val duration = video.durationMs
     val posted = state.trim ?: 0L..duration

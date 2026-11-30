@@ -117,6 +117,7 @@ data class StudioLoopSource(
 /** The loop made in the Studio, what it was made from, and what the sheet showed before (put back when it comes off). */
 data class StudioLoopMade(
     val original: MomentMediaFile,
+    val originalTrim: LongRange?,
     val source: StudioLoopSource,
     val file: File,
     val durationMs: Long,
@@ -249,7 +250,17 @@ class StudioLoopViewModel
                         if (file == null) _failed.value = true
                         return@launch
                     }
-                    val next = StudioLoopMade(before?.original ?: shown, from, file.file, file.durationMs, startMs, lengthMs, bounce)
+                    val next =
+                        StudioLoopMade(
+                            before?.original ?: shown,
+                            if (before == null) compose.state.value.trim else before.originalTrim,
+                            from,
+                            file.file,
+                            file.durationMs,
+                            startMs,
+                            lengthMs,
+                            bounce,
+                        )
                     if (!takes(compose, shown, next)) {
                         // The sheet didn't take it (a tool was open): as it was before.
                         set(before)
@@ -292,7 +303,7 @@ class StudioLoopViewModel
             set(next)
             // A file made here at about 720p H.264 uploads as it is when nothing is drawn on it.
             val video = MomentMediaFile.Video(next.file, next.durationMs, recordedHere = true)
-            if (shown is MomentMediaFile.Photo) compose.useStudioLoopKind(video) else compose.useStudioVideo(video)
+            if (shown is MomentMediaFile.Photo) compose.useStudioLoopKind(video) else compose.useStudioVideo(video, trim = null)
             return (compose.state.value.media as? MomentMediaFile.Video)?.file == next.file
         }
 
@@ -317,7 +328,7 @@ class StudioLoopViewModel
             when (val original = loop.original) {
                 // "Make it a loop": the motion photo as it came, "Keep the motion" with it again.
                 is MomentMediaFile.Photo -> compose.useStudioLoopKind(original)
-                is MomentMediaFile.Video -> compose.useStudioVideo(original)
+                is MomentMediaFile.Video -> compose.useStudioVideo(original, trim = loop.originalTrim)
             }
             if (compose.state.value.media?.file == loop.original.file) {
                 set(null)
