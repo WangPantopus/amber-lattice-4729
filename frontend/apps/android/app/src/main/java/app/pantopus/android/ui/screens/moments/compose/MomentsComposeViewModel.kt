@@ -1089,13 +1089,16 @@ class MomentsComposeViewModel
          * "Pulse, reinvented"'s Studio (CONTRACT 7j): [video] takes the place of the video on the sheet, as Loop made it or
          * put it back.
          */
-        fun useStudioVideo(video: MomentMediaFile.Video) {
+        fun useStudioVideo(
+            video: MomentMediaFile.Video,
+            trim: LongRange?,
+        ) {
             val current = _state.value
             val busy = current.posting || current.done || current.marking != null
             if (busy || current.media !is MomentMediaFile.Video) return
             // What was made ready for the video on the sheet goes while that video keeps its own file (Loop holds it).
             dropPreparation()
-            _state.update { it.copy(media = video) }
+            _state.update { it.copy(media = video, trim = trim) }
             prepare(video)
         }
 
