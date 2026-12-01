@@ -4,12 +4,16 @@ import type { MetadataRoute } from 'next';
 // and answered with an HTML page. Only the production app's primary Vercel
 // deployment is indexable; staging, previews and local builds stay out.
 // Signed-in pages and link-token pages (status, guest passes, invitations,
-// verification) are never crawled.
+// verification) are never crawled. A letter's claim page (/open/), a card's
+// journey (/cards/journey/) and a plan's guest pages (/plan-link/,
+// /plan-invitation/) stay crawlable on purpose: they rely on noindex (the
+// X-Robots-Tag header in next.config.js), which a crawler only sees on a page
+// it may fetch, and link previews that obey robots.txt need them.
 const PRIVATE_PATHS = [
   '/app/', '/api/', '/auth/', '/dev/', '/status/', '/guest/', '/invite/', '/join/',
   '/verify-claim/', '/verify-residency/', '/session/', '/shared/', '/unlisted/', '/book/o/',
-  '/booking/', '/open/', '/fridge-card/', '/no-mail/', '/plan-link/', '/plan-invitation/',
-  '/plans/unsubscribe', '/cards/journey/', '/start/record', '/identity-check/', '/chat-offline',
+  '/booking/', '/fridge-card/', '/no-mail/',
+  '/plans/unsubscribe', '/start/record', '/identity-check/', '/chat-offline',
   // Support Train link pages are for the people a train is shared with.
   '/support-trains/',
 ];

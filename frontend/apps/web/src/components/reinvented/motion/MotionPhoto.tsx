@@ -43,6 +43,11 @@ const HOLD_MS = 250;
 /** The clip over the photo, in the picture's own box, and its mark. Nothing here sends a request but the clip itself. */
 export default function MotionPhoto({ moment }: { moment: Moment }) {
   const motion = motionOf(moment);
+  // The viewer reads the Moment again every 30 seconds and each read signs a new link to the same clip: the first link
+  // is kept while this Moment shows, or the clip reloaded and played again (cutting a hold with sound) each time.
+  const [clip, setClip] = useState(motion ? { id: moment.id, url: motion.url } : null);
+  if (motion && clip?.id !== moment.id) setClip({ id: moment.id, url: motion.url });
+  const src = !motion ? null : clip?.id === moment.id ? clip.url : motion.url;
   const reduce = useReducedMotion();
   const video = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
@@ -51,7 +56,7 @@ export default function MotionPhoto({ moment }: { moment: Moment }) {
 
   useEffect(() => {
     const v = video.current;
-    if (!v || !motion) return undefined;
+    if (!v || !src) return undefined;
     // This run of the effect only: a play cut short by a later run's pause (or by our own stop) is no failure.
     let live = true;
     const start = (reason: 'open' | 'hover' | 'hold') => {
@@ -113,17 +118,18 @@ export default function MotionPhoto({ moment }: { moment: Moment }) {
       stage?.removeEventListener('pointerleave', leave);
       v.pause();
     };
-    // A new Moment (or clip) starts again; the reduced-motion setting is read as it is now.
-  }, [moment.id, motion?.url, reduce]); // eslint-disable-line react-hooks/exhaustive-deps
+    // A new Moment (or its clip showing up) starts again, never a new link to the same clip; the reduced-motion setting
+    // is read as it is now.
+  }, [moment.id, !!src, reduce]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!motion) return null;
+  if (!src) return null;
   return (
     <>
       <video
         ref={video}
         className="mv-motion"
         data-playing={playing || undefined}
-        src={motion.url}
+        src={src}
         muted
         playsInline
         preload="auto"

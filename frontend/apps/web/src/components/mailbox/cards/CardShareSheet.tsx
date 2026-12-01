@@ -13,8 +13,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
+import type { SentPieceDetail } from '@pantopus/api';
 import { APP_WEB_URL } from '@pantopus/utils';
+import { mailboxKeys } from '@/lib/mailbox-queries';
 import { firstNameOf } from './cardArt';
 import { cardKindName, isThankYouCard } from './cardKind';
 import { drawSharePicture, drawShareSet, type ShareDetails, type ShareFormat } from './sharePicture';
@@ -107,6 +110,7 @@ export default function CardShareSheet({
   const journey = !card.sealed ? details.travel?.journey ?? null : null;
   const [publicId, setPublicId] = useState<string | null>(publicCard?.publicId ?? null);
   const [publicBusy, setPublicBusy] = useState(false);
+  const queryClient = useQueryClient();
   // A public card's link is its own page, with its words (never while sealed: the server shows it once its seal lifts).
   const publicLink = publicId && slug && !card.sealed
     ? `${APP_WEB_URL}/cards/${encodeURIComponent(slug)}?card=${publicId}${inviteCode ? `&ref=${encodeURIComponent(inviteCode)}` : ''}`
@@ -118,6 +122,10 @@ export default function CardShareSheet({
     try {
       const answer = await api.mailbox.setHolidayCardPublic(publicCard.mailId, on);
       setPublicId(answer.public_id);
+      // Sent's read of this card too: the sheet opens again from it, and showed the switch as it was before.
+      queryClient.setQueryData<SentPieceDetail>(mailboxKeys.sentCard(publicCard.mailId), (was) =>
+        was?.card ? { ...was, card: { ...was.card, public_id: answer.public_id } } : was,
+      );
       setSaid(on ? 'Anyone with the link can read your card now.' : 'Your card is private again. Its link stopped working.');
     } catch {
       setSaid('Couldn’t change who can see your card. Try again.');

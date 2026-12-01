@@ -411,6 +411,8 @@ export default function Studio({
   const client = useQueryClient();
   // One id per post being made, so trying again after a failed photo upload never posts twice (today's composer).
   const postRequest = useRef<string | null>(null);
+  // That post is up and only its photo failed: the discard prompt says it stays up.
+  const [postUp, setPostUp] = useState(false);
   const drawer = drawerOpen || wide;
   // PHASE-6 K1: the canvas is fitted, whole, in the room above the bottom bar, so the bar never covers it (studio.css reads
   // the bar's height from the frame).
@@ -791,11 +793,19 @@ export default function Studio({
   const deckOn = asDeck && deckOffered;
   // Film looks go on one photo (not a video, a before and after, or a step deck), as on the iPhone.
   const offersLooks = canBlur && !hasPair && !deckOn;
+  // The pictures picked together that went out already (each goes out once, through a strip or a before and after too),
+  // and the picture each upload made here was for.
+  const posted = useRef(new Set<File>()),
+    madeFor = useRef(new Map<string, File | undefined>());
   // The photostrip: this photo and up to three photos picked with it, one under the other, as one picture and one
-  // Moment. Offered before anything is drawn, placed or blurred on this photo, as on the iPhone.
+  // Moment. Offered before anything is drawn, placed or blurred on this photo, as on the iPhone. A photo posted already
+  // stays out of it.
   const stripPartners =
     offersLooks && look === 'original' && !edited(art) && !blurs.length && !stamps.length && !play.length
-      ? files.slice(index + 1).filter((f) => f.type.startsWith('image/') && !/\.(heic|heif)$/i.test(f.name)).slice(0, 3)
+      ? files
+          .slice(index + 1)
+          .filter((f) => !posted.current.has(f) && f.type.startsWith('image/') && !/\.(heic|heif)$/i.test(f.name))
+          .slice(0, 3)
       : [];
   // The tray's small copies of the photo in each look, made once per photo when the tray opens. A photo the browser
   // can't read offers no looks.
@@ -879,8 +889,7 @@ export default function Studio({
   }, [file]);
   // Several picked at once (PHASE-5 A5): each picture keeps its own fit, words, drawing, caption, look, blurs, trim and
   // recordings while the author moves between them; put back here, after the resets above, when one shows again.
-  const keptPictures = useRef(new Map<File, KeptPicture>()),
-    posted = useRef(new Set<File>());
+  const keptPictures = useRef(new Map<File, KeptPicture>());
   // Moving from one picked picture to another (or on to the next after posting): what was placed on the one left stays
   // with it. A stamp, a poll, a note on a spot, a whisper or an outline around a thing belongs to the photo it was put
   // on; left in place it was posted on the next photo too.
@@ -909,10 +918,12 @@ export default function Studio({
     setVoiceWords(k.voiceWords);
     setPlaceRec(k.placeRec);
   }, [file]);
-  useEffect(() => {
+  // Cleared only when new pictures are chosen or the Studio goes back to the start (choose, backToStart): a strip or a
+  // before and after taking some of them keeps which went out, or the first was offered and posted again.
+  function forgetPictures() {
     keptPictures.current.clear();
     posted.current.clear();
-  }, [files]);
+  }
   useEffect(() => {
     if (hasPair) return;
     setAfterFile(null);
@@ -1140,6 +1151,7 @@ export default function Studio({
     setManyPicked(null);
     setError('');
     setCapture(null);
+    forgetPictures();
     setFiles(valid);
     setIndex(0);
     setMode('media');
@@ -1203,9 +1215,13 @@ export default function Studio({
     const result = await postJob(job, signal, (s) => {
       if (mounted.current) setBusy(s);
     });
+    // Made here for the picture on screen; one left in the outbox from an earlier visit isn't this picture's, and its
+    // going out leaves what is here (and its sound) as it is.
+    const madeForFile = madeFor.current.get(job.id);
+    const mine = madeFor.current.has(job.id) && madeForFile === file;
     // Sound goes to the Moment once it exists (CONTRACT 7e); the Moment stands even if a sound doesn't make it.
-    const sounds = pendingSound.current;
-    pendingSound.current = null;
+    const sounds = mine ? pendingSound.current : null;
+    if (mine) pendingSound.current = null;
     let soundFailed = false;
     if (sounds && result[0]?.id) {
       if (mounted.current) setBusy('Adding sound…');
@@ -1246,10 +1262,16 @@ export default function Studio({
               : step
                 ? `Step ${step.index} of ${step.count} shared.`
                 : 'Moment shared.';
+    if (!mine) {
+      // Made here for another picture of this pick (sent again from Pending): that one went out, so it isn't offered again.
+      if (madeForFile) posted.current.add(madeForFile);
+      return void setError(msg);
+    }
     if (soundFailed) setError(msg + ' Its sound couldn’t be added.');
     if (file) {
       posted.current.add(file);
-      keptPictures.current.delete(file);
+      // Kept as it went out (it doesn't show again): handed on to a Post later, it goes with its blurs drawn in.
+      keptPictures.current.set(file, { art, caption, look, lookFile, blurs, trimSpan, mentioned, voiceRec, voiceWords, placeRec, stamps, play, dots });
     }
     const next = file && !deckOn ? nextUnposted(1) : file && index + 1 < files.length ? index + 1 : -1;
     if (next >= 0) {
@@ -1466,6 +1488,7 @@ export default function Studio({
         if (mounted.current) setError('Browser storage is full or unavailable. Keep this tab open until sharing finishes.');
       }
       made = job;
+      madeFor.current.set(job.id, file);
       if (mounted.current) setJobs((old) => [...old, job]);
       pendingSound.current = canSound
         ? {
@@ -1603,12 +1626,19 @@ export default function Studio({
       if (typeof id !== 'string' || !id.trim()) throw new Error('Post could not be confirmed. Try again.');
       if (photo) {
         setBusy('Adding the photo…');
-        const sent = await upload.uploadPostMedia(id, [photo]);
-        if (!Array.isArray(sent?.media_urls) || !sent.media_urls.length)
-          throw new Error('Post saved. The photo could not be confirmed. Try again.');
+        try {
+          const sent = await upload.uploadPostMedia(id, [photo]);
+          if (!Array.isArray(sent?.media_urls) || !sent.media_urls.length) throw new Error('unconfirmed');
+        } catch (e) {
+          if (isSwitchedOff(e)) throw e;
+          // The post is up already, without its photo: said plainly (Post again adds it to the same post, by its id).
+          if (mounted.current) setPostUp(true);
+          throw new Error('Your post is up without its photo. Tap Post again to add it.');
+        }
       }
       posted = true;
       postRequest.current = null;
+      if (mounted.current) setPostUp(false);
       void client.invalidateQueries({ queryKey: ['posts', 'mine'], refetchType: 'none' });
       void client.invalidateQueries({ queryKey: ['feed'], refetchType: 'none' });
       void client.invalidateQueries({ queryKey: ['reinvented'] });
@@ -1692,15 +1722,35 @@ export default function Studio({
   }
   // Moment | Post: offered where the Studio makes a plain Moment (not a Retake's frame, an answer or a pinboard piece).
   const postOffered = !!onPost && !retakeOf && !eyesOnFor && !pinboardOf;
-  /** The person chose Post: the pictures (as picked, before the Studio's edits), the words, a picked place, the audience. */
-  function toPost(pictures: File[] = mode === 'media' ? files : []) {
+  /**
+   * The person chose Post: the pictures (as picked, before the Studio's edits, except the blurs drawn on them), the
+   * words, a picked place, the audience.
+   */
+  async function toPost(pictures: File[] = mode === 'media' ? files : []) {
+    // A blur hides a face, a plate or a number: a picture with boxes goes over with them drawn in, never as picked.
+    const boxesOf = (f: File) => (f === file ? (canBlur ? blurs : []) : keptPictures.current.get(f)?.blurs ?? []);
+    let handed = pictures;
+    if (pictures.some((f) => boxesOf(f).length)) {
+      setBusy('Blurring…');
+      setError('');
+      try {
+        handed = await Promise.all(pictures.map((f) => blurInto(f, boxesOf(f))));
+      } catch {
+        // Nothing goes over unblurred: the person stays here and can try again.
+        if (mounted.current) setError('The blurs couldn’t be drawn into the photo. Try again.');
+        return;
+      } finally {
+        if (mounted.current) setBusy('');
+      }
+      if (!mounted.current) return;
+    }
     // Pinned at a place: the venue picked, or the place that names the spot (its pin is where the picture was taken).
     const at =
       placement !== 'place' ? null : pickedVenue ? { latitude: pickedVenue.center.lat, longitude: pickedVenue.center.lng } : point;
     handle.current?.abort();
     onPost?.({
       content: words.trim(),
-      mediaFiles: pictures,
+      mediaFiles: handed,
       // Only a place the person picked travels: where the phone is stays with the composer's own place rules.
       location:
         at && placeName
@@ -1754,6 +1804,7 @@ export default function Studio({
     // A discarded post's request id goes with it: kept, the next post made here was sent under the same id, and the
     // server took it for the discarded one again (the new photo landed on the old post).
     postRequest.current = null;
+    setPostUp(false);
     // And what it was to be part of: a Retake or pinboard it would start, a seal, an Eyes on.
     setStartRetake(false);
     setRetakeTitle('');
@@ -1769,6 +1820,7 @@ export default function Studio({
     setPhone('');
     setEventStart('');
     setEventEnd('');
+    forgetPictures();
     setFiles([]);
     setSuggestDropped(false);
     setIndex(0);
@@ -2346,7 +2398,7 @@ export default function Studio({
         )}
       </fieldset>
       {postOffered && !busy && (
-        <button type="button" className="st-to-post" onClick={() => toPost()}>
+        <button type="button" className="st-to-post" onClick={() => void toPost()}>
           <span>Add more photos or details</span>
           <small>Switch to Post: it stays, with up to 9 photos and videos, a title and room to write.</small>
         </button>
@@ -3145,7 +3197,9 @@ export default function Studio({
           <StudioPostThis w={writeAI} />
           {discarding && (
             <div className="st-panel" role="alertdialog" aria-modal="true" aria-labelledby="st-discard-title">
-              <h3 id="st-discard-title">Discard this Moment?</h3>
+              <h3 id="st-discard-title">{postUp ? 'Your post is already up, without its photo' : 'Discard this Moment?'}</h3>
+              {/* Discard here doesn't take a post that is up down: it says so instead of promising nothing went out. */}
+              {postUp && <p>Discard leaves it up without the photo. To add the photo, keep this and tap Post again.</p>}
               <div className="st-pending-actions">
                 <button type="button" className="st-chip" autoFocus onClick={() => setDiscarding(false)}>
                   Keep
@@ -3167,7 +3221,7 @@ export default function Studio({
             <div className="st-many" role="group" aria-label="How to share them">
               <p>{manyPicked.length} selected. How would you like to share them?</p>
               <div>
-                <button type="button" className="st-many-post" onClick={() => toPost(manyPicked)}>
+                <button type="button" className="st-many-post" onClick={() => void toPost(manyPicked)}>
                   <strong>1 Post (stays)</strong>
                   <small>All {manyPicked.length} in one post, with a title and room to write</small>
                 </button>
@@ -3215,7 +3269,7 @@ export default function Studio({
                       <span aria-current="true">
                         Moment <small>· 24h</small>
                       </span>
-                      <button type="button" onClick={() => toPost([])}>
+                      <button type="button" onClick={() => void toPost([])}>
                         Post <small>· stays</small>
                       </button>
                     </div>

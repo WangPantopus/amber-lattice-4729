@@ -9,8 +9,10 @@ export type Person = Moment['author'];
 export interface Circle {
   id: string;
   name: string;
-  owner: Person;
-  members: { person: Person; state: 'invited' | 'in' }[];
+  /** Null when the reader blocked or muted its maker, or was blocked by them. */
+  owner: Person | null;
+  /** A person is null when the server couldn't read them (a closed account). */
+  members: { person: Person | null; state: 'invited' | 'in' }[];
   mine: boolean;
   week_day: number;
   magazine_ready: boolean;
