@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -60,6 +61,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -194,18 +196,19 @@ private class WindowWatched {
     var since = false
 }
 
-/** A Moment's window: today's viewer at 9:16 under a top bar that moves the window. */
+/**
+ * A Moment's window: today's viewer at 9:16 under a top bar that moves the window, and its column (part 3,
+ * [ReinventedWindowColumn]) beside the picture or under it.
+ */
 @Composable
 private fun BoxScope.MomentWindow(
     seq: Int,
     size: Pair<Dp, Dp>,
     besideLeft: Dp,
 ) {
-    val full = size.second
     val density = LocalDensity.current
-    val pictureHeight = min(full - WINDOW_EDGE * 2 - TOP_BAR, MOST_HEIGHT)
-    val windowWidth = pictureHeight * PICTURE_WIDE / PICTURE_TALL
-    val home = rememberHome(seq, size, besideLeft, windowWidth)
+    val laid = momentLayout(size)
+    val home = rememberHome(seq, size, besideLeft, laid.width)
     var place by remember(seq, home) { mutableStateOf(home) }
     WindowDim(besideLeft, words = "Close the Moment")
     // Back closes the window, not the Pulse.
@@ -214,29 +217,14 @@ private fun BoxScope.MomentWindow(
     val gate: MomentsStudioGateViewModel = hiltViewModel()
     val studio by gate.studio.collectAsStateWithLifecycle()
     val links = ReinventedWindow.actions?.postLinks ?: ReinventedPostLinks()
+    val hooks = remember(seq) { WindowColumnHooks() }
+    val focus = rememberWindowFocus(seq)
     val shape = RoundedCornerShape(WINDOW_CORNER)
-    Column(
-        modifier =
-            Modifier
-                .offset { IntOffset(place.x.roundToInt(), place.y.roundToInt()) }
-                .width(windowWidth)
-                .height(pictureHeight + TOP_BAR)
-                .shadow(WINDOW_SHADOW, shape)
-                .clip(shape)
-                .background(PantopusColors.momentStage)
-                .windowKeys(rememberWindowFocus(seq), onNext = viewer::next, onPrevious = viewer::previous)
-                .testTag("reinventedPulse.window"),
-    ) {
-        WindowTopBar(
-            onMove = { by -> place = keptOnScreen(place + by, size, windowWidth, density) },
-            place = { place },
-            words = "Move the Moment's window",
-            dark = true,
-        )
-        // Inside the window the viewer pads for no system bar: the window sits clear of them.
-        Box(modifier = Modifier.fillMaxWidth().height(pictureHeight).consumeWindowInsets(WindowInsets.safeDrawing)) {
-            // Inside the window the viewer's clock rests on the person's last Moment ([nextByItself]).
-            CompositionLocalProvider(LocalMomentWindow provides true) {
+    // Inside the window the viewer pads for no system bar: the window sits clear of them.
+    val picture: @Composable (Modifier) -> Unit = { frame ->
+        Box(modifier = frame.consumeWindowInsets(WindowInsets.safeDrawing)) {
+            // Inside the window the viewer's clock rests on the person's last Moment ([nextByItself]); the column has its hooks.
+            CompositionLocalProvider(LocalMomentWindow provides true, LocalWindowColumn provides hooks) {
                 key(seq) {
                     MomentsViewerScreen(
                         onClose = ReinventedWindow::close,
@@ -248,6 +236,62 @@ private fun BoxScope.MomentWindow(
             }
         }
     }
+    Column(
+        modifier =
+            Modifier
+                .offset { IntOffset(place.x.roundToInt(), place.y.roundToInt()) }
+                .width(laid.width)
+                .height(laid.tallest + TOP_BAR)
+                .shadow(WINDOW_SHADOW, shape)
+                .clip(shape)
+                .background(PantopusColors.momentStage)
+                .windowKeys(focus, onNext = viewer::next, onPrevious = viewer::previous)
+                .testTag("reinventedPulse.window"),
+    ) {
+        WindowTopBar(
+            onMove = { by -> place = keptOnScreen(place + by, size, laid.width, density) },
+            place = { place },
+            words = "Move the Moment's window",
+            dark = true,
+        )
+        if (laid.beside) {
+            Row(modifier = Modifier.fillMaxWidth().height(laid.tallest)) {
+                picture(Modifier.width(laid.picture).fillMaxHeight())
+                ReinventedWindowColumn(viewer, hooks, links.onOpenMomentAuthor, focus, Modifier.width(COLUMN).fillMaxHeight())
+            }
+        } else {
+            // Upright: the column under the picture, in the same window.
+            picture(Modifier.fillMaxWidth().height(laid.tallest - laid.under))
+            ReinventedWindowColumn(viewer, hooks, links.onOpenMomentAuthor, focus, Modifier.fillMaxWidth().height(laid.under))
+        }
+    }
+}
+
+/** How a Moment's window is laid out: its width, the picture's, its height under the top bar, the column beside or under. */
+internal data class MomentLayout(
+    val width: Dp,
+    val picture: Dp,
+    val tallest: Dp,
+    val beside: Boolean,
+    /** Under the picture: the column's height (0 when it is beside). */
+    val under: Dp,
+)
+
+/**
+ * The picture at 9:16 as tall as fits (the window less 24 dp above and below, at most 860 dp) with the column of 360 dp
+ * beside it where the window is wider than tall and has the width; else the column under the picture, the window at least
+ * as wide as the column (the iPhone's rule, #5365).
+ */
+internal fun momentLayout(size: Pair<Dp, Dp>): MomentLayout {
+    val (width, full) = size
+    val tallest = min(full - WINDOW_EDGE * 2 - TOP_BAR, MOST_HEIGHT)
+    val picture = tallest * PICTURE_WIDE / PICTURE_TALL
+    if (width >= full && picture + COLUMN + WINDOW_EDGE * 2 <= width) {
+        return MomentLayout(width = picture + COLUMN, picture = picture, tallest = tallest, beside = true, under = 0.dp)
+    }
+    val under = max(tallest * UNDER_SHARE, UNDER_LEAST)
+    val windowWidth = min(max((tallest - under) * PICTURE_WIDE / PICTURE_TALL, COLUMN), width - WINDOW_EDGE * 2)
+    return MomentLayout(width = windowWidth, picture = windowWidth, tallest = tallest, beside = false, under = under)
 }
 
 /** Where a window of [windowWidth] opens: right of the list when there is room, else in the middle; 24 dp from the top. */
@@ -395,7 +439,7 @@ internal val WINDOW_EDGE = 24.dp
 internal val WINDOW_GAP = 12.dp
 internal val WINDOW_CORNER = 20.dp
 internal val WINDOW_SHADOW = 16.dp
-private val TOP_BAR = 44.dp
+internal val TOP_BAR = 44.dp
 private val MOST_HEIGHT = 860.dp
 
 /** At least this much of the window stays on screen when it is moved. */
@@ -407,6 +451,11 @@ private val GRIP_TALL = 5.dp
 private val FLING_DOWN = 1200.dp
 private const val PICTURE_WIDE = 9
 private const val PICTURE_TALL = 16
+
+/** A Moment's column (part 3): its width beside the picture; under it, its share of the window, never less than 260 dp. */
+internal val COLUMN = 360.dp
+private const val UNDER_SHARE = 0.36f
+private val UNDER_LEAST = 260.dp
 
 /** The map behind the window, dimmed 10%. */
 private const val DIM = 0.1f
