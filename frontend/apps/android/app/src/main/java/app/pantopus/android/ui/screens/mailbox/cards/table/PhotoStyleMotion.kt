@@ -10,8 +10,10 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameMillis
 import androidx.core.graphics.PathParser
 import kotlin.math.abs
@@ -19,18 +21,22 @@ import kotlin.math.floor
 
 /**
  * A decorated style's effects and foil on the card table (photo-styles PR 2): a clock that runs on the screen's frames
- * while the table may move (not with animations off, in Battery Saver or while the table rests under a sheet), and the
- * moment it reads for each frame. Foil follows the table's tilt light while the phone's sensor moves it, else drifts
- * 0 → 1 → 0 over 7 s. A style without effects never runs a clock; everywhere off the table is [StyleClock.Still].
+ * while the table may move, and the moment it reads for each frame. They play on the reader's table and on "Open it the
+ * way they will" only: never on the sender's sealing table, with animations off or in Battery Saver (the still frame).
+ * The clock rests while the table rests under a sheet and while the card's back faces up. Foil follows the table's tilt
+ * light while the phone's sensor moves it, else drifts 0 → 1 → 0 over 7 s. A style without effects never runs a clock;
+ * everywhere off the table is [StyleClock.Still].
  */
 @Composable
 internal fun rememberStyleMotion(
     style: PhotoStyle?,
     state: CardTableState,
 ): () -> StyleClock {
-    val moves = style != null && style.effects.isNotEmpty() && state.moodsMove
-    val millis by produceState(0L, moves, state.paused) {
-        if (!moves || state.paused) return@produceState
+    val moves = style != null && style.effects.isNotEmpty() && state.moodsMove && state.sending == null
+    // Only when the side up changes, not on every frame of a turn.
+    val backUp by remember(state) { derivedStateOf { state.cardBackShows } }
+    val millis by produceState(0L, moves, state.paused, backUp) {
+        if (!moves || state.paused || backUp) return@produceState
         val start = withFrameMillis { it } - value
         while (true) withFrameMillis { value = it - start }
     }

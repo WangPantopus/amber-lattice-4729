@@ -1388,6 +1388,8 @@ internal class CardTableState(
             if (controlsHidden) 1 else 0,
             if (openedReported) 1 else 0,
             if (enlargedOnce) 1 else 0,
+            // A covered photo the reader uncovered stays uncovered across a turn of the phone.
+            if (frontUncovered) 1 else 0,
         )
 
     private fun restore(saved: List<Int>) {
@@ -1399,6 +1401,7 @@ internal class CardTableState(
         controlsHidden = saved[6] == 1
         openedReported = saved[7] == 1
         enlargedOnce = saved.getOrNull(8) == 1
+        frontUncovered = saved.getOrNull(9) == 1
         drop.jump(0f)
         when (step) {
             TableStep.Front -> Unit

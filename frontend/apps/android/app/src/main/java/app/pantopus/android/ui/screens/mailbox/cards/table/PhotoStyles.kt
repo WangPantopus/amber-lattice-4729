@@ -8,6 +8,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import app.pantopus.android.data.api.models.mailbox.v2.MailCardFront
 import app.pantopus.android.data.api.models.mailbox.v2.MailCardFrontThumb
+import kotlin.concurrent.thread
 import kotlin.math.abs
 
 /** A style's photo window outline: the box, the ellipse inside it, or the box with a half-circle top. */
@@ -281,9 +282,11 @@ internal object PhotoStyles {
     @Volatile
     private var app: Context? = null
 
-    /** The app, so a style is found from anywhere, the first time read from its file (the app's start). */
+    /** The app, so a style is found from anywhere; its file is read now, off the main thread, so no card waits for it. */
     fun attach(context: Context) {
-        app = context.applicationContext
+        val app = context.applicationContext
+        this.app = app
+        thread(name = "photo-styles", isDaemon = true) { load(app) }
     }
 
     /** Every style, read on first use (a small file in the app). */
