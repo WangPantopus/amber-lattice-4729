@@ -4,6 +4,8 @@ package app.pantopus.android.ui.screens.moments.studio.blur
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Matrix
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -45,9 +47,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -68,9 +72,13 @@ import app.pantopus.android.ui.screens.feed.reinvented.after.keepsSheetStill
 import app.pantopus.android.ui.screens.moments.components.stampFrame
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeUiState
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeViewModel
+import app.pantopus.android.ui.screens.moments.compose.marks.MomentPlacement
 import app.pantopus.android.ui.screens.moments.studio.RailTool
+import app.pantopus.android.ui.screens.moments.studio.StudioRoom
+import app.pantopus.android.ui.screens.moments.studio.StudioWholeView
 import app.pantopus.android.ui.screens.moments.studio.rememberStudioPicture
 import app.pantopus.android.ui.screens.moments.studio.studioPair
+import app.pantopus.android.ui.screens.moments.studio.wholeGeometry
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -94,12 +102,12 @@ import kotlin.math.min
  * `MomentsStudioBlurViews.swift`: "Blur" on the rail; a line over the bar when something was found ("Blur before
  * posting? A face."); the Blur sheet with each spot to blur or leave; and the boxes on the picture, which the person can
  * also drag by hand. Three hook lines in the Studio place them; nothing here is drawn with the switch off (the Studio
- * isn't), on a video, a before and after, or a photo Resize placed.
+ * isn't), on a video or a before and after.
  */
 
-/** Blur is offered on a photo as it came (not a video, a before and after, or a photo Resize placed). */
+/** A single photo keeps its original blur coordinates when resized, moved or turned. */
 internal val MomentsComposeUiState.offersBlur: Boolean
-    get() = media is MomentMediaFile.Photo && studioPair == null && placement == null
+    get() = media is MomentMediaFile.Photo && studioPair == null
 
 /** What the Blur sheet and the boxes show for the photo now in the Studio. */
 @androidx.compose.runtime.Immutable
@@ -143,7 +151,8 @@ class MomentsStudioBlurViewModel
                     if (foundOn.get() !== picture) return@launch
                     _ui.update {
                         it.copy(
-                            spots = (faces + lines.orEmpty() + it.spots).take(MomentBlurFinder.MOST),
+                            // Keep boxes drawn while the on-device detector was running.
+                            spots = (it.spots + faces + lines.orEmpty()).take(MomentBlurFinder.MOST),
                             searching = false,
                             linesWaiting = lines == null,
                         )
@@ -172,6 +181,8 @@ class MomentsStudioBlurViewModel
             on: Boolean,
         ) = _ui.update { ui -> ui.copy(spots = ui.spots.map { if (it.id == id) it.copy(blur = on) else it }) }
 
+        fun clearChoices() = _ui.update { ui -> ui.copy(spots = ui.spots.map { it.copy(blur = false) }) }
+
         /** "Draw a box by hand": the sheet steps aside for the picture. */
         fun drawByHand() = _ui.update { it.copy(sheet = false, byHand = true) }
 
@@ -193,7 +204,7 @@ class MomentsStudioBlurViewModel
     }
 
 /**
- * "Blur" on the Studio's rail, and its sheet (a photo as it came only). It also has the photo looked at, on the phone,
+ * "Blur" on the Studio's rail, and its sheet for a single photo. It also has the photo looked at, on the phone,
  * as soon as it is in the Studio, as the iPhone does.
  */
 @Composable
@@ -225,13 +236,16 @@ fun MomentsStudioBlurTool(
     if (ui.sheet) {
         StudioBlurSheet(
             ui = ui,
-            blurred = blurred,
+            applied = state.marks.blur,
             viewModel = viewModel,
             onApply = {
                 compose.setBlur(viewModel.chosen)
                 viewModel.close()
             },
-            onUndo = { compose.setBlur(emptyList()) },
+            onUndo = {
+                viewModel.clearChoices()
+                compose.setBlur(emptyList())
+            },
         )
     }
 }
@@ -292,14 +306,17 @@ internal fun blurSummary(spots: List<MomentBlurSpot>): String {
 @Composable
 private fun StudioBlurSheet(
     ui: StudioBlurUi,
-    blurred: Boolean,
+    applied: List<MomentBlurBox>,
     viewModel: MomentsStudioBlurViewModel,
     onApply: () -> Unit,
     onUndo: () -> Unit,
 ) {
     // One height, and only the handle moves it (PHASE-6 G): with two heights a scroll inside grew the sheet first.
     ModalBottomSheet(
-        onDismissRequest = viewModel::close,
+        onDismissRequest = {
+            // A box drawn by hand is the person's choice, even when they leave by Back or the handle.
+            if (ui.spots.any { it.kind == MomentBlurKind.Hand && it.blur && it.box !in applied }) onApply() else viewModel.close()
+        },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         contentWindowInsets = { WindowInsets.safeDrawing },
         containerColor = PantopusColors.studioBar,
@@ -331,7 +348,7 @@ private fun StudioBlurSheet(
             BlurSpots(ui, viewModel)
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 BlurChip("Draw a box by hand", PantopusIcon.Pencil, tag = "moments.studio.blur.hand", onClick = viewModel::drawByHand)
-                if (blurred) BlurChip("Undo the blur", PantopusIcon.X, tag = "moments.studio.blur.undo", onClick = onUndo)
+                if (applied.isNotEmpty()) BlurChip("Undo the blur", PantopusIcon.X, tag = "moments.studio.blur.undo", onClick = onUndo)
             }
             ApplyButton(enabled = ui.spots.any { it.blur }, onClick = onApply)
         }
@@ -429,21 +446,25 @@ private fun BlurChip(
  * drawn by hand: then a drag on the picture draws one, and "Done" goes back to the sheet.
  */
 @Composable
-fun MomentsStudioBlurLayer(
+internal fun MomentsStudioBlurLayer(
     state: MomentsComposeUiState,
+    whole: StudioWholeView?,
+    room: StudioRoom,
     viewModel: MomentsStudioBlurViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val on by viewModel.switchOn.collectAsStateWithLifecycle()
     val shown = ui.byHand || (ui.sheet && state.marks.blur.isEmpty())
     if (!on || !state.offersBlur || !shown) return
+    BackHandler(enabled = ui.byHand, onBack = viewModel::handDone)
     val picture = rememberStudioPicture(state)
     BoxWithConstraints(modifier = Modifier.fillMaxSize().testTag("moments.studio.blur.layer")) {
-        val frame = stampFrame(picture, constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
+        val screen = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
+        val (canvas, pictureBox) =
+            whole?.let { wholeGeometry(state, it, screen, room) }
+                ?: (Rect(Offset.Zero, screen) to stampFrame(picture, screen.width, screen.height))
+        val frame = BlurPhotoFrame.forPreview(canvas, pictureBox, state.placement, whole?.shape) ?: return@BoxWithConstraints
         var drawing by remember { mutableStateOf<MomentBlurBox?>(null) }
-        val dash = with(LocalDensity.current) { floatArrayOf(6.dp.toPx(), 4.dp.toPx()) }
-        val line = with(LocalDensity.current) { 2.dp.toPx() }
-        val corner = with(LocalDensity.current) { 8.dp.toPx() }
         Canvas(
             modifier =
                 Modifier
@@ -457,17 +478,32 @@ fun MomentsStudioBlurLayer(
                     ),
         ) {
             val boxes = ui.spots.map { it.box to it.blur } + listOfNotNull(drawing?.let { it to true })
-            boxes.forEach { (box, on) ->
-                val rect = onScreen(box, frame)
-                if (on) drawRoundRect(Color.White.copy(alpha = 0.35f), rect.topLeft, rect.size, CornerRadius(corner))
-                val effect = if (on) null else PathEffect.dashPathEffect(dash)
-                drawRoundRect(Color.White, rect.topLeft, rect.size, CornerRadius(corner), style = Stroke(line, pathEffect = effect))
-            }
+            drawBlurBoxes(canvas, frame, boxes)
         }
         if (ui.byHand) {
             Column(modifier = Modifier.fillMaxWidth().statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.height(64.dp))
                 HandBar(onDone = viewModel::handDone)
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawBlurBoxes(
+    canvas: Rect,
+    frame: BlurPhotoFrame,
+    boxes: List<Pair<MomentBlurBox, Boolean>>,
+) {
+    val corner = CornerRadius(8.dp.toPx())
+    val line = 2.dp.toPx()
+    val dashed = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))
+    clipRect(canvas.left, canvas.top, canvas.right, canvas.bottom) {
+        rotate(frame.turn, frame.photo.center) {
+            boxes.forEach { (box, selected) ->
+                val rect = onScreen(box, frame.photo)
+                if (selected) drawRoundRect(Color.White.copy(alpha = 0.35f), rect.topLeft, rect.size, corner)
+                val outline = Stroke(line, pathEffect = if (selected) null else dashed)
+                drawRoundRect(Color.White, rect.topLeft, rect.size, corner, style = outline)
             }
         }
     }
@@ -503,7 +539,7 @@ private fun HandBar(onDone: () -> Unit) {
 
 /** A drag on the picture draws a box: [onDrawing] while it moves, [onDrawn] when it ends. */
 private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.drawBoxes(
-    frame: Rect,
+    frame: BlurPhotoFrame,
     onDrawing: (MomentBlurBox?) -> Unit,
     onDrawn: (MomentBlurBox) -> Unit,
 ) {
@@ -515,28 +551,54 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.drawBoxe
             end = it
         },
         onDragEnd = {
-            onDrawn(share(start, end, frame))
+            onDrawn(frame.box(start, end))
             onDrawing(null)
         },
         onDragCancel = { onDrawing(null) },
     ) { change, _ ->
         end = change.position
-        onDrawing(share(start, end, frame))
+        onDrawing(frame.box(start, end))
     }
 }
 
-/** The box between two points on screen, as shares of the picture at [frame]. */
-private fun share(
-    start: Offset,
-    end: Offset,
-    frame: Rect,
-): MomentBlurBox {
-    fun x(value: Float) = ((value - frame.left) / max(frame.width, 1f)).coerceIn(0f, 1f)
+/** The source photo's unturned frame and its rotation in the Studio. The export blurs the original pixels. */
+private data class BlurPhotoFrame(
+    val photo: Rect,
+    val turn: Float = 0f,
+) {
+    private val unturn = Matrix().apply { setRotate(-turn, photo.center.x, photo.center.y) }
 
-    fun y(value: Float) = ((value - frame.top) / max(frame.height, 1f)).coerceIn(0f, 1f)
-    val left = x(min(start.x, end.x))
-    val top = y(min(start.y, end.y))
-    return MomentBlurBox(left, top, x(max(start.x, end.x)) - left, y(max(start.y, end.y)) - top)
+    fun box(
+        start: Offset,
+        end: Offset,
+    ): MomentBlurBox {
+        val points = floatArrayOf(start.x, start.y, end.x, end.y)
+        unturn.mapPoints(points)
+
+        fun x(value: Float) = ((value - photo.left) / max(photo.width, 1f)).coerceIn(0f, 1f)
+
+        fun y(value: Float) = ((value - photo.top) / max(photo.height, 1f)).coerceIn(0f, 1f)
+        val left = x(min(points[0], points[2]))
+        val top = y(min(points[1], points[3]))
+        return MomentBlurBox(left, top, x(max(points[0], points[2])) - left, y(max(points[1], points[3])) - top)
+    }
+
+    companion object {
+        fun forPreview(
+            canvas: Rect,
+            picture: Rect,
+            placement: MomentPlacement?,
+            aspect: Float?,
+        ): BlurPhotoFrame? {
+            if (placement == null) return BlurPhotoFrame(picture)
+            // The original dimensions arrive with the preview. A flattened canvas has a different aspect.
+            if (aspect == null) return null
+            val width = placement.width * canvas.width
+            val height = width / aspect
+            val center = canvas.topLeft + Offset(placement.x * canvas.width, placement.y * canvas.height)
+            return BlurPhotoFrame(Rect(center - Offset(width / 2, height / 2), Size(width, height)), placement.turn)
+        }
+    }
 }
 
 private fun onScreen(
