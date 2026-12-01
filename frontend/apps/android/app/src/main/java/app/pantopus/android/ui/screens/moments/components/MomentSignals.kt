@@ -85,17 +85,26 @@ enum class MomentSignal(
 class MomentSignalStore
     @Inject
     constructor() {
-        private val _given = MutableStateFlow<Map<String, String>>(emptyMap())
+        // A viewer and its pending requests keep the same holder for their whole signed-in session.
+        @Volatile internal var session = Session()
+            private set
 
-        /** The signal given to a Moment in this run; "" when it was taken back. */
-        val given: StateFlow<Map<String, String>> = _given.asStateFlow()
+        internal class Session {
+            val given = MutableStateFlow<Map<String, String>>(emptyMap())
 
-        fun set(
-            momentId: String,
-            signal: String?,
-        ) = _given.update { it + (momentId to (signal ?: "")) }
+            fun set(
+                momentId: String,
+                signal: String?,
+            ) = given.update { it + (momentId to (signal ?: "")) }
 
-        fun forget(momentId: String) = _given.update { it - momentId }
+            fun forget(momentId: String) = given.update { it - momentId }
+        }
+
+        fun clearAccount() {
+            val previous = session
+            session = Session()
+            previous.given.value = emptyMap()
+        }
     }
 
 /** Gives a signal to a Moment, or takes it back; it shows at once and goes back if the server refuses it. */
@@ -106,7 +115,8 @@ class MomentSignalsViewModel
         private val studio: StudioRepository,
         private val store: MomentSignalStore,
     ) : ViewModel() {
-        val given: StateFlow<Map<String, String>> = store.given
+        private val session = store.session
+        val given: StateFlow<Map<String, String>> = session.given.asStateFlow()
 
         /** The signal you gave [momentId]: one given in this run, else what the Moment says. */
         fun chosen(
@@ -125,14 +135,17 @@ class MomentSignalsViewModel
             signal: MomentSignal,
             onFailed: (String) -> Unit,
         ) {
-            val before = store.given.value[momentId]
-            val choice = signal.wire.takeIf { chosen(store.given.value, momentId, answered) != signal.wire }
-            store.set(momentId, choice)
+            if (session !== store.session) return
+            val before = given.value[momentId]
+            val choice = signal.wire.takeIf { chosen(given.value, momentId, answered) != signal.wire }
+            session.set(momentId, choice)
             viewModelScope.launch {
-                when (val result = studio.signal(momentId, choice)) {
-                    is NetworkResult.Success -> store.set(momentId, result.data)
+                val result = studio.signal(momentId, choice)
+                if (session !== store.session) return@launch
+                when (result) {
+                    is NetworkResult.Success -> session.set(momentId, result.data)
                     is NetworkResult.Failure -> {
-                        if (before != null) store.set(momentId, before.ifEmpty { null }) else store.forget(momentId)
+                        if (before != null) session.set(momentId, before.ifEmpty { null }) else session.forget(momentId)
                         onFailed(result.error.signalMessage())
                     }
                 }

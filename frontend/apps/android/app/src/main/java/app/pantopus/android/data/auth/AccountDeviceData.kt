@@ -20,8 +20,11 @@ import app.pantopus.android.data.store.ScreenStore
 import app.pantopus.android.data.widget.TodayWidgetStore
 import app.pantopus.android.data.widget.WidgetSnapshotStore
 import app.pantopus.android.ui.screens.audience_profile.broadcast_detail.BroadcastDetailSeedCache
+import app.pantopus.android.ui.screens.feed.reinvented.ReinventedHomePromptOffers
 import app.pantopus.android.ui.screens.inbox.conversation.ChatMediaUrl
+import app.pantopus.android.ui.screens.moments.components.MomentSignalStore
 import app.pantopus.android.ui.screens.place.detail.homeTodayPreferences
+import app.pantopus.android.widget.PostcardWidgetStore
 import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -55,11 +58,16 @@ class AccountDeviceData
         private val plans: PlansRepository,
         private val moments: MomentsRepository,
         private val momentsPosting: MomentsPosting,
+        private val momentSignals: MomentSignalStore,
+        private val postcards: PostcardWidgetStore,
     ) {
         /** Never throws: a part that fails is logged and the rest is still cleared. */
         @OptIn(ExperimentalCoilApi::class)
         suspend fun clear() {
             // First, so a reply still in flight can't write the last account's data back (generation number).
+            ReinventedHomePromptOffers.clearAccount()
+            momentSignals.clearAccount()
+            postcards.clearAccount()
             chatOutbox.clear()
             screenStore.wipe()
             plans.clearAccount()
