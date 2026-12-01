@@ -8,6 +8,7 @@ import app.pantopus.android.data.api.models.mailbox.v2.MailCard
 import app.pantopus.android.data.api.models.mailbox.v2.MailDelivery
 import app.pantopus.android.data.api.models.mailbox.v2.MailHome
 import app.pantopus.android.data.api.net.NetworkError
+import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoStyles
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -305,7 +306,9 @@ object MailPieceMapper {
         // A thank-you card says so (cards-next Wave 5).
         val kind = card.name?.takeIf { card.isThankYou }?.replaceFirstChar { it.uppercase() } ?: "Christmas card"
         val description = "$kind from $from$state$came".let { if (it.endsWith(".")) it else "$it." }
-        return if (viewed && !card.sealed && card.frontThumb != null) "$description ${card.frontThumb.rowCaption}" else description
+        // A photo card's decorated style is read by its name and words once its photo shows (photo-styles round).
+        val front = card.frontThumb?.let { PhotoStyles.spoken(it) ?: it.rowCaption }
+        return if (viewed && !card.sealed && front != null) "$description $front" else description
     }
 
     /** "$184.00" (a bill's dollars and cents); another currency keeps its code ("12.50 CAD"). */
