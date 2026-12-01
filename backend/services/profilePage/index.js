@@ -134,6 +134,26 @@ function blockedEitherWay(rows, viewerId) {
     || (rows.profile_blocks || []).length > 0 || rows.blocked_by_them === true || rows.blocked_by_viewer === true;
 }
 
+/**
+ * Whether the Shake hands action shows (CONTRACT P4.1): `own`, on the person's own page while they may shake hands at
+ * all (a verified home, their switch on); `withViewer`, on another's page for a signed-in viewer when both may, no
+ * block either way, and they haven't met. Never on a link or in a preview.
+ */
+async function handshakeSides(ctx, sources, rows, { keyed = false } = {}) {
+  if (keyed || ctx.preview || ctx.view === 'link') return { own: false, withViewer: false };
+  const personMay = !['business', 'curator'].includes(ctx.userData.account_type) && (sources.homes || []).length > 0
+    && readShare(rows.share).handshakes_enabled;
+  if (ctx.view === 'owner') return { own: personMay, withViewer: false };
+  const v = rows.viewer_handshake;
+  if (!personMay || !v || !ctx.viewerId || ctx.blockedEitherWay) return { own: false, withViewer: false };
+  if (['business', 'curator'].includes(v.account_type) || !readShare(v.share || null).handshakes_enabled) return { own: false, withViewer: false };
+  const met = (rows.handshakes || []).some((h) => String(h.other_id) === String(ctx.viewerId));
+  if (met) return { own: false, withViewer: false };
+  const { homesFrom } = require('./sources');
+  const viewerHomes = await homesFrom({ occupancies: v.occupancies || [], owners: v.owners || [] });
+  return { own: false, withViewer: viewerHomes.length > 0 };
+}
+
 function contextFrom(opened, stored, found) {
   const share = readShare(stored);
   const linksEnabled = share.links_enabled;
@@ -213,6 +233,10 @@ async function loadPage(req, lookup, { view, keyed = null, inCommon: withInCommo
     ctx.homePlaceLabel = [home.city, home.state].filter(Boolean).join(', ');
     ctx.homePlaceState = home.state;
   }
+  ctx.handshake = await handshakeSides(ctx, sources, rows, { keyed: Boolean(keyed) }).catch((err) => {
+    logger.warn('Profile page handshake action unavailable; left out', { userId, error: err.message });
+    return null;
+  });
   const record = buildRecord(ctx, sources, { now: new Date() });
   ctx.notices = !notices ? [] : await noticesFor(req, ctx, sources).catch((err) => {
     logger.warn('Profile page notices unavailable; left out', { userId, error: err.message });
@@ -380,6 +404,7 @@ async function shareBody(req) {
     ...(tiesOn ? { ties_enabled: readShare(loaded.rows.share).ties_enabled } : {}),
     ...(profileKnownForEnabled() ? { known_for_enabled: readShare(loaded.rows.share).known_for_enabled } : {}),
     cards_enabled: readShare(loaded.rows.share).cards_enabled,
+    handshakes_enabled: readShare(loaded.rows.share).handshakes_enabled,
     ...linkFields,
   };
 }

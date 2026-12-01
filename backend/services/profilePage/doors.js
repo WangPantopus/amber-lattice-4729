@@ -234,5 +234,5 @@ async function removeCard(personId, id) {
 }
 
 module.exports = {
-  DoorsRefusal, KEYS, doorText, storedDoors, doorsForOwner, getDoors, putDoors, cardSheet, leaveCard, cardsFrom, listCards, writeBack, removeCard,
+  DoorsRefusal, KEYS, doorText, storedDoors, doorsForOwner, getDoors, putDoors, cardSheet, leaveCard, cardsFrom, listCards, writeBack, removeCard, seenAsFor,
 };

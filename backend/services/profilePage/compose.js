@@ -343,7 +343,7 @@ function knownForDid(relation, first) {
   return {
     hired: `hired ${first}`, did_job_for: `did a job for ${first}`, went_to_plan: `went to ${first}'s plan`,
     hosted_plan: `hosted a plan ${first} went to`, train: `helped alongside ${first}`, with: `worked with ${first}`,
-    learned: `learned from ${first}`, taught: `taught ${first}`,
+    learned: `learned from ${first}`, taught: `taught ${first}`, met: `met ${first} in person`,
   }[relation] || `knows ${first}`;
 }
 
@@ -366,6 +366,7 @@ function knownForLineOf(t, { view, first, viewerId = null, openPieces = new Map(
   else if (t.relation === 'went_to_plan' || t.relation === 'hosted_plan') {
     tied = { kind: 'plan', id: null, text: t.plan_title ? `Tied to ${t.plan_title}, a plan that took place` : 'Tied to a plan that took place' };
   } else if (t.relation === 'train') tied = { kind: 'train', id: null, text: 'Tied to a Support Train they both helped on' };
+  else if (t.relation === 'met') tied = { kind: 'handshake', id: null, text: `Tied to meeting in person${when ? `, ${when}` : ''}` };
   else if (t.piece_id && openPieces.has(String(t.piece_id))) {
     tied = { kind: 'piece', id: t.piece_id, text: `Tied to the piece ${openPieces.get(String(t.piece_id))}` };
   } else tied = { kind: t.piece_id ? 'piece' : 'role', id: null, text: t.piece_id ? 'Tied to work they did together' : 'Tied to a role they both confirmed' };
@@ -476,6 +477,27 @@ function hiredBy(paidJobs) {
 }
 
 // ---------- the record: every line, its part and its months ----------
+
+/**
+ * Who among the people someone met in person this view may read by name (CONTRACT P4.3): the owner, everyone (at most
+ * two named, "and 1 other"); a signed-in viewer, the people they are connected to, never themself; a page opened by a
+ * link (and a preview), nobody. Phase 5 widens a viewer's names to people nearby and closer.
+ */
+function metHow(ctx, handshakes, view) {
+  const names = (list) => list.map((h) => h.other_shown?.name).filter(Boolean);
+  if (view === 'owner') {
+    const all = names(handshakes);
+    if (!all.length) return 'Handshakes';
+    if (all.length <= 2) return all.join(' and ');
+    return `${all.slice(0, 2).join(', ')} and ${plural(all.length - 2, 'other', 'others')}`;
+  }
+  if (view === 'link' || !ctx.viewerId || ctx.preview) return 'Handshakes';
+  const known = names(handshakes.filter((h) => h.viewer_connected === true && String(h.other_id) !== String(ctx.viewerId)));
+  if (!known.length) return 'Handshakes';
+  if (known.length === 1) return `${known[0]}, who you know, is one of them`;
+  if (known.length === 2) return `${known[0]} and ${known[1]}, who you know, are two of them`;
+  return `${known[0]}, ${known[1]} and ${known.length - 2} more you know are among them`;
+}
 
 /**
  * Builds every line the person's rows give, each tagged with the parts it needs and where it goes. Nothing is
@@ -726,6 +748,28 @@ function buildRecord(ctx, sources, { now }) {
     if (km) events.push({ month: km, parts: ['known_for'], line: line('signed', t.note, `A line about ${first}`, 'others', null) });
   }
 
+  // Met in person (phase 4, the `met` part): one line counting the people, Seen; each handshake marks its month Seen on
+  // the "with others" lane. Names only as the view allows (metHow).
+  const handshakes = sources.handshakes || [];
+  if (handshakes.length) {
+    const people = new Set(handshakes.map((h) => h.other_id)).size;
+    // The Pacific day it was made (as Met's `day`), so a handshake late in a month's last evening stays in that month.
+    const hms = handshakes.map((h) => monthOf(localDate(new Date(h.signed_at), PACIFIC)));
+    const text = `Met in person by ${plural(people, 'verified person', 'verified people')}`;
+    const link = viewOf === 'owner' ? { kind: 'handshakes' } : null;
+    const keyLine = line('seen', text, metHow(ctx, handshakes, viewOf), 'others', link);
+    entries.push({ id: 'key_met', parts: ['met'], place: 'key', line: keyLine, rank: 0.5 });
+    const firstMonth = hms.filter(Boolean).sort()[0];
+    entries.push({ id: 'met', parts: ['met', 'record_others'], place: 'others', order: -1,
+      line: line('seen', text, firstMonth ? `Handshakes since ${monthLabel(firstMonth)}` : 'Handshakes', 'others', link) });
+    mark('others', hms, 'seen', ['met']);
+    const byMonth = {};
+    for (const m of hms) if (m) byMonth[m] = (byMonth[m] || 0) + 1;
+    for (const [m, n] of Object.entries(byMonth)) {
+      events.push({ month: m, parts: ['met'], line: line('seen', `Met ${plural(n, 'verified person', 'verified people')} in person`, 'Handshakes', 'others', null) });
+    }
+  }
+
   // Roles and schools (phase 2B): lines only, no months (a six-year role would fill the rings).
   const roles = (sources.roles || []).map((r) => roleOf(r, { view: viewOf, first, now }));
   roles.forEach((ln, i) => entries.push({ id: `role_${i}`, parts: ['record_work'], place: 'record_work', order: 5, line: ln }));
@@ -789,7 +833,7 @@ function partContent(ctx, record) {
     record_work: has('record_work'),
     record_home: has('record_home'),
     record_others: has('others'),
-    met: false,
+    met: (record.entries || []).some((e) => e.id === 'key_met'),
     doors: (ctx.doors || []).length > 0,
     reviews: has('reviews'),
   };
@@ -886,6 +930,17 @@ function composePage(ctx, sources, extras, { now = new Date() } = {}) {
   if (view === 'owner' && (ctx.cards || []).length) {
     const notices = person.filter((b) => b.kind === 'notice').length;
     person.splice(notices, 0, { kind: 'cards', id: 'cards_for_you', title: 'Cards left for you', cards: ctx.cards });
+  }
+  // "You and Maria have met" (phase 4, board 19): the viewer's own handshake with the person, where the person's `met`
+  // part reaches them (each sees it on the other's page under the other's choice).
+  if (ctx.viewerId && !ctx.preview && ['member', 'connection', 'household'].includes(view) && on('met')) {
+    const mine = (sources.handshakes || []).find((h) => String(h.other_id) === String(ctx.viewerId));
+    if (mine) {
+      const { metOf } = require('./handshakes');
+      const met = metOf({ id: mine.id, signed_at: mine.signed_at, note: mine.city }, { name: ctx.displayName });
+      person.push({ kind: 'lines', id: 'you_met', title: null, more: null,
+        lines: [line('seen', met.text, met.detail, 'others', null)] });
+    }
   }
   if (extras.inCommon && ['member', 'connection', 'household'].includes(view)) {
     const ic = extras.inCommon;
@@ -1046,6 +1101,7 @@ function composePage(ctx, sources, extras, { now = new Date() } = {}) {
   const actions = [];
   if (view === 'owner') {
     actions.push({ kind: 'edit' }, { kind: 'preview_as', views: ['link', 'member', 'connection'] }, { kind: 'share', url: shareUrl });
+    if (ctx.handshake?.own) actions.push({ kind: 'handshake', text: 'Shake hands' });
   } else if (view !== 'link') {
     if (view === 'member' || (view === 'household' && ctx.relationship !== 'connected')) {
       if (ctx.relationship !== 'blocked') {
@@ -1059,6 +1115,8 @@ function composePage(ctx, sources, extras, { now = new Date() } = {}) {
       if (ctx.userData.show_email && ctx.userData.email) actions.push({ kind: 'email', email: ctx.userData.email });
     }
     actions.push({ kind: 'share', url: shareUrl });
+    // Shake hands (phase 4): both may, no block, and they haven't met (index.handshakeSides).
+    if (ctx.handshake?.withViewer && !ctx.preview) actions.push({ kind: 'handshake', text: 'Shake hands' });
   }
 
   return {
@@ -1257,6 +1315,6 @@ function dayLabel(at) {
 }
 
 module.exports = {
-  pieceOf, cardOf, provable, creditsFor, creditOf, roleOf, knownForLineOf, knownForLines, KNOWN_FOR_YEAR, knownForWaiting, buildRecord, composeCircle, composeCirclePieces, composePage, composeMonth, composePiece, partContent, ringsFor, monthOf, monthLabel, localDate, firstWord,
+  metHow, pieceOf, cardOf, provable, creditsFor, creditOf, roleOf, knownForLineOf, knownForLines, KNOWN_FOR_YEAR, knownForWaiting, buildRecord, composeCircle, composeCirclePieces, composePage, composeMonth, composePiece, partContent, ringsFor, monthOf, monthLabel, localDate, firstWord,
   PACIFIC,
 };

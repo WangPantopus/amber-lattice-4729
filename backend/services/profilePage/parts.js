@@ -60,6 +60,8 @@ function readShare(stored) {
     // two shown lines the person put on top.
     known_for_enabled: !(stored && typeof stored === 'object' && stored.known_for_enabled === false),
     cards_enabled: !(stored && typeof stored === 'object' && stored.cards_enabled === false),
+    // Phase 4: "Let people shake hands with me" (on unless turned off).
+    handshakes_enabled: !(stored && typeof stored === 'object' && stored.handshakes_enabled === false),
     known_for_top: Array.isArray(stored?.known_for_top) ? stored.known_for_top.filter((id) => typeof id === 'string').slice(0, 2) : [],
   };
 }
@@ -80,12 +82,13 @@ function applyShareChange(current, body, now = new Date(), { links = false, ties
     return { error: 'Send the parts to change, each set to anyone, members or connections.' };
   }
   const allowed = ['parts', 'search_engines', ...(links ? ['links_enabled'] : []), ...(ties ? ['ties_enabled'] : []),
-    ...(knownFor ? ['known_for_enabled'] : []), ...(doors ? ['cards_enabled'] : [])];
+    ...(knownFor ? ['known_for_enabled'] : []), ...(doors ? ['cards_enabled'] : []), 'handshakes_enabled'];
   const unknown = Object.keys(body).filter((key) => !allowed.includes(key));
   if (unknown.length) {
     const named = ['the parts', 'search engines', ...(links ? ['links for one purpose'] : []),
       ...(ties ? ['whether people can name you on their work'] : []),
-      ...(knownFor ? ['whether people can write lines about you'] : []), ...(doors ? ['whether people can leave you a card'] : [])];
+      ...(knownFor ? ['whether people can write lines about you'] : []), ...(doors ? ['whether people can leave you a card'] : []),
+      'whether people can shake hands with you'];
     return { error: `Only ${named.slice(0, -1).join(', ')} and ${named[named.length - 1]} can be saved here.` };
   }
   const parts = { ...current.parts };
@@ -121,11 +124,13 @@ function applyShareChange(current, body, now = new Date(), { links = false, ties
   };
   const knownForEnabled = switchOf('known_for_enabled', 'Letting people write lines about you');
   const cardsEnabled = switchOf('cards_enabled', 'Letting people leave you a card');
-  if (knownForEnabled.error || cardsEnabled.error) return { error: knownForEnabled.error || cardsEnabled.error };
+  const handshakesEnabled = switchOf('handshakes_enabled', 'Letting people shake hands with you');
+  const bad = knownForEnabled.error || cardsEnabled.error || handshakesEnabled.error;
+  if (bad) return { error: bad };
   // Turning links or naming on or off alone doesn't save the parts (rule 4.7 starts only with a save of the parts).
   const savesParts = current.saved || body.parts !== undefined || body.search_engines !== undefined;
   const value = { v: 1, links_enabled: linksEnabled, ties_enabled: tiesEnabled, known_for_enabled: knownForEnabled.value,
-    cards_enabled: cardsEnabled.value, known_for_top: current.known_for_top || [] };
+    cards_enabled: cardsEnabled.value, handshakes_enabled: handshakesEnabled.value, known_for_top: current.known_for_top || [] };
   if (savesParts) Object.assign(value, { parts, search_engines: searchEngines, saved_at: now.toISOString() });
   return { value };
 }
