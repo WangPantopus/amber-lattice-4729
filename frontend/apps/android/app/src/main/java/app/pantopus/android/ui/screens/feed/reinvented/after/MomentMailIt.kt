@@ -56,10 +56,6 @@ import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Spacing
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
@@ -80,12 +76,17 @@ import javax.inject.Inject
 /** What the viewer's More menu offers ([MomentMailItOffer]) and the Moment handed to Pulse's form ([MomentMailItHost]). */
 internal object MomentMailItState {
     val offer = mutableStateOf<(() -> Unit)?>(null)
-    val moment = mutableStateOf<MomentDto?>(null)
-
-    /** When [moment] was handed over: Pulse shows the form only within [HAND_MS], so it never surfaces later elsewhere. */
-    var handedAt = 0L
+    val form = mutableStateOf<MomentMailItForm?>(null)
 
     const val HAND_MS = 3_000L
+}
+
+/** Each opening owns its send status, even when the previous letter is still on its way. */
+internal class MomentMailItForm(
+    val moment: MomentDto,
+) {
+    val handedAt = System.currentTimeMillis()
+    var delivery by mutableStateOf(MomentMailItUi())
 }
 
 /** Offered on one's own photo or video Moment, under one's own name, not a live guess spot, not an unopened relic. */
@@ -112,8 +113,7 @@ internal fun MomentMailItOffer(
             if (offers) {
                 {
                     onClose()
-                    MomentMailItState.handedAt = System.currentTimeMillis()
-                    MomentMailItState.moment.value = moment
+                    MomentMailItState.form.value = MomentMailItForm(moment)
                 }
             } else {
                 null
@@ -146,28 +146,24 @@ class MomentMailItViewModel
     constructor(
         private val repository: TogetherRepository,
     ) : ViewModel() {
-        private val _ui = MutableStateFlow(MomentMailItUi())
-        val ui: StateFlow<MomentMailItUi> = _ui.asStateFlow()
-
-        fun reset() {
-            _ui.value = MomentMailItUi()
-        }
-
         /** Keeps the picture as an enclosure, then sends today's letter to [to] (the sender's own id: themselves). */
-        fun send(
-            moment: MomentDto,
+        internal fun send(
+            form: MomentMailItForm,
             to: String,
             toName: String?,
             words: String,
-            onDone: () -> Unit,
         ) {
-            if (_ui.value.busy) return
-            _ui.value = MomentMailItUi(busy = true)
+            if (form.delivery.busy || form.delivery.sent != null) return
+            val moment = form.moment
+            form.delivery = MomentMailItUi(busy = true)
             viewModelScope.launch {
                 val kept =
                     when (val answer = repository.mailItEnclosure(moment.id)) {
                         is NetworkResult.Success -> answer.data
-                        is NetworkResult.Failure -> return@launch _ui.update { MomentMailItUi(error = answer.error.displayMessage(FAILED)) }
+                        is NetworkResult.Failure -> {
+                            form.delivery = MomentMailItUi(error = answer.error.displayMessage(FAILED))
+                            return@launch
+                        }
                     }
                 // Written as the morning postcards are (CONTRACT 8j): "A postcard from <first name>", the words, "<place> · <day>".
                 val first = (moment.author.firstName ?: moment.author.name).orEmpty().trim().split(" ").first().ifBlank { "me" }
@@ -192,12 +188,10 @@ class MomentMailItViewModel
                 when (val sent = repository.sendLetter(letter)) {
                     is NetworkResult.Success -> {
                         val whose = toName?.let { "$it’s" } ?: "your"
-                        _ui.value = MomentMailItUi(sent = "Mailed. It’s in $whose Mail.")
-                        delay(SENT_MS)
-                        onDone()
+                        form.delivery = MomentMailItUi(sent = "Mailed. It’s in $whose Mail.")
                     }
                     // The server's own words (today's address rule, a letter to someone else while `mail_extras` is off).
-                    is NetworkResult.Failure -> _ui.value = MomentMailItUi(error = sent.error.displayMessage(FAILED))
+                    is NetworkResult.Failure -> form.delivery = MomentMailItUi(error = sent.error.displayMessage(FAILED))
                 }
             }
         }
@@ -208,7 +202,6 @@ class MomentMailItViewModel
                 ?.format(DateTimeFormatter.ofPattern("MMM d", Locale.US))
 
         private companion object {
-            const val SENT_MS = 1_600L
             const val FAILED = "Couldn’t mail it. Try again."
         }
     }
@@ -216,33 +209,43 @@ class MomentMailItViewModel
 /** The new Pulse hosts the form (`ReinventedPulseScreen`), only for a Moment handed over just now. */
 @Composable
 fun MomentMailItHost(account: String?) {
-    val moment = MomentMailItState.moment.value ?: return
-    LaunchedEffect(moment.id) {
-        if (System.currentTimeMillis() - MomentMailItState.handedAt > MomentMailItState.HAND_MS) MomentMailItState.moment.value = null
+    val form = MomentMailItState.form.value ?: return
+
+    fun close() {
+        if (MomentMailItState.form.value === form) MomentMailItState.form.value = null
+    }
+    LaunchedEffect(form) {
+        if (System.currentTimeMillis() - form.handedAt > MomentMailItState.HAND_MS) close()
     }
     if (account == null) return
-    MomentMailItSheet(moment, account) { MomentMailItState.moment.value = null }
+    MomentMailItSheet(form, account, onDone = ::close)
 }
 
 /** "Mail it": to whom (yourself; others while today's `mail_extras` is on), the words, and the send. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MomentMailItSheet(
-    moment: MomentDto,
+    form: MomentMailItForm,
     account: String,
     viewModel: MomentMailItViewModel = hiltViewModel(),
     people: MomentsStudioMentionsViewModel = hiltViewModel(),
     onDone: () -> Unit,
 ) {
-    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val moment = form.moment
+    val ui = form.delivery
+    LaunchedEffect(form, ui.sent) {
+        if (ui.sent != null) {
+            delay(SENT_MS)
+            onDone()
+        }
+    }
     val connections by people.people.collectAsStateWithLifecycle()
     val others = LaunchFeatures.mailExtras
-    LaunchedEffect(moment.id) {
-        viewModel.reset()
+    LaunchedEffect(form) {
         if (others) people.read()
     }
-    var to by remember(moment.id) { mutableStateOf(account) }
-    var words by remember(moment.id) { mutableStateOf((moment.caption ?: moment.text).orEmpty().trim()) }
+    var to by remember(form) { mutableStateOf(account) }
+    var words by remember(form) { mutableStateOf((moment.caption ?: moment.text).orEmpty().trim()) }
     val toName = connections.orEmpty().firstOrNull { it.id == to }?.name
     ModalBottomSheet(
         // Back, the handle and a tap above always close it, mailing or not (as the iPhone's): the sheet slides away
@@ -290,7 +293,7 @@ private fun MomentMailItSheet(
                 onTo = { to = it },
                 onWords = { words = it },
                 onCancel = onDone,
-                onSend = { viewModel.send(moment, to, toName.takeIf { to != account }, words, onDone) },
+                onSend = { viewModel.send(form, to, toName.takeIf { to != account }, words) },
             )
         }
     }
@@ -414,5 +417,6 @@ private fun FormButton(
     }
 }
 
+private const val SENT_MS = 1_600L
 private const val YOURSELF = "Yourself, in your Mail"
 private const val WORDS_MAX = 2_000
