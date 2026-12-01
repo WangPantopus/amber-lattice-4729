@@ -5,7 +5,6 @@ package app.pantopus.android.ui.screens.moments.compose
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
-import android.provider.MediaStore
 import androidx.compose.ui.unit.IntSize
 import androidx.core.content.FileProvider
 import androidx.lifecycle.SavedStateHandle
@@ -879,7 +878,7 @@ class MomentsComposeViewModel
                 captured(media, takenAt)
                 // A photo whose location Android hides can still pin where it was taken once the app may read it.
                 // The photo picker's items never give it up, whatever is allowed: asking would get the person nothing.
-                val couldRead = capture.hidden && !video && !fromPhotoPicker(uri)
+                val couldRead = capture.hidden && !video && !MediaLocationAccess.fromPhotoPicker(uri)
                 if (couldRead && MediaLocationAccess.mayAsk(context)) {
                     pickedSource = uri to mime
                     _state.update { it.copy(askMediaLocation = true) }
@@ -887,10 +886,6 @@ class MomentsComposeViewModel
             }
             return true
         }
-
-        /** `content://media/picker/…`: an item Android's photo picker handed over. */
-        private fun fromPhotoPicker(uri: Uri): Boolean =
-            uri.authority == MediaStore.AUTHORITY && uri.pathSegments.firstOrNull()?.startsWith("picker") == true
 
         /** The answer to "Pin where this photo was taken?" (asked once on a phone). */
         fun mediaLocationAnswered() {

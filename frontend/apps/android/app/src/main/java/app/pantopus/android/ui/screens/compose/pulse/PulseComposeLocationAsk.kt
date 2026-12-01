@@ -3,7 +3,9 @@ package app.pantopus.android.ui.screens.compose.pulse
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.AlertDialog
@@ -41,6 +43,13 @@ internal object MediaLocationAccess {
     fun markAsked(context: Context) {
         prefs(context).edit().putBoolean(ASKED_KEY, true).apply()
     }
+
+    /**
+     * `content://media/picker/…`: an item Android's photo picker handed over. Those never give the location up,
+     * whatever is allowed, so asking for them would get the person nothing.
+     */
+    fun fromPhotoPicker(uri: Uri): Boolean =
+        uri.authority == MediaStore.AUTHORITY && uri.pathSegments.firstOrNull()?.startsWith("picker") == true
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -90,13 +99,23 @@ internal fun rememberPulseComposeLocationAsk(viewModel: PulseComposeViewModel): 
     )
 }
 
-/** Pantopus's own words before Android's prompt, which claims more than the permission gives. */
 @Composable
 internal fun PulseComposeLocationAskDialog(ask: PulseComposeLocationAsk) {
-    if (!ask.isShowing) return
+    if (ask.isShowing) MediaLocationAskDialog(title = "Post where this photo was taken?", onAnswer = ask.onAnswer)
+}
+
+/**
+ * Pantopus's own words before Android's prompt, which claims more than the permission gives. [title] is the
+ * screen's own question; the rest is the same wherever it is asked.
+ */
+@Composable
+internal fun MediaLocationAskDialog(
+    title: String,
+    onAnswer: (allow: Boolean) -> Unit,
+) {
     AlertDialog(
-        onDismissRequest = { ask.onAnswer(false) },
-        title = { Text("Post where this photo was taken?") },
+        onDismissRequest = { onAnswer(false) },
+        title = { Text(title) },
         text = {
             Text(
                 "Android will ask about your photos and videos next. Pantopus still sees only the ones you pick, " +
@@ -104,12 +123,12 @@ internal fun PulseComposeLocationAskDialog(ask: PulseComposeLocationAsk) {
             )
         },
         confirmButton = {
-            TextButton(onClick = { ask.onAnswer(true) }, modifier = Modifier.testTag("composeLocationAskContinue")) {
+            TextButton(onClick = { onAnswer(true) }, modifier = Modifier.testTag("composeLocationAskContinue")) {
                 Text("Continue")
             }
         },
         dismissButton = {
-            TextButton(onClick = { ask.onAnswer(false) }, modifier = Modifier.testTag("composeLocationAskNotNow")) {
+            TextButton(onClick = { onAnswer(false) }, modifier = Modifier.testTag("composeLocationAskNotNow")) {
                 Text("Not now")
             }
         },

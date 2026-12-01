@@ -1,5 +1,6 @@
 package app.pantopus.android.ui.screens.feed.reinvented.after
 
+import android.Manifest
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -43,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.exifinterface.media.ExifInterface
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -62,6 +64,8 @@ import app.pantopus.android.sharein.ShareInInbox
 import app.pantopus.android.sharein.ShareInRequest
 import app.pantopus.android.sharein.shareInFolder
 import app.pantopus.android.ui.screens.compose.placepicker.MediaLocationExtractor
+import app.pantopus.android.ui.screens.compose.pulse.MediaLocationAccess
+import app.pantopus.android.ui.screens.compose.pulse.MediaLocationAskDialog
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -89,6 +93,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -107,11 +112,17 @@ import javax.inject.Inject
  * person to pick today's photos with the system's picker (LEAD-6, 02:07). Each picked photo's place and time are read
  * from the file, as a library pick is today; a photo with no place in it, or not from today, can't go on the path and is
  * never guessed: the card shows it apart with the reason, as a notice and never an error, and a tap opens it in the
- * composer as an ordinary Moment (founder, 2026-11-30). Everything before Share stays on the phone: the path is drawn for the person alone and never sent.
+ * composer as an ordinary Moment (founder, 2026-11-30). Android 17 hides a picked photo's place from the app until
+ * `ACCESS_MEDIA_LOCATION` is allowed: the card asks once, as the composers do (`MediaLocationAccess`), and reads those
+ * photos again; until then such a photo is apart as hidden by Android, never as having no location. Everything
+ * before Share stays on the phone: the path is drawn for the person alone and never sent.
  * Share posts each chosen photo, oldest first, as an ordinary Moment with today's posting and `your_day: { date, id }`;
  * the server keeps them as posts that stay. From 8 pm to midnight by the phone's clock, on Around me, while the switch
  * is on. "Not today" puts it away until tomorrow evening, per account, on the phone.
  */
+
+/** A picked photo the card could open: on the day's path ([YourDayPhoto]) or apart from it ([YourDayAside]). */
+sealed interface YourDayPicked
 
 /** One picked photo: its copy in the app's folder, and where and when the file says it was taken. */
 data class YourDayPhoto(
@@ -122,14 +133,19 @@ data class YourDayPhoto(
     val chosen: Boolean = true,
     /** Taken at the person's own home (today's place preview): it goes out as its area only, as today's composer does. */
     val atHome: Boolean = false,
-)
+) : YourDayPicked
 
 /** A picked photo that can't go on the day's path: the card shows it apart, with why, and a tap posts it another way. */
 data class YourDayAside(
     val file: File,
     /** Its file names no place. False: it was taken another day, or its file says no time. */
     val noPlace: Boolean,
-)
+    /**
+     * Android is hiding where it was taken, and would show it once `ACCESS_MEDIA_LOCATION` is allowed: what the
+     * person picked, to read again then. Null: the file itself names no place.
+     */
+    val hiddenSource: Uri? = null,
+) : YourDayPicked
 
 data class YourDayUi(
     val photos: List<YourDayPhoto> = emptyList(),
@@ -138,6 +154,8 @@ data class YourDayUi(
     /** How many of the last pick couldn't be opened at all. */
     val unopened: Int = 0,
     val reading: Boolean = false,
+    /** A picked photo hides where it was taken: ask once for `ACCESS_MEDIA_LOCATION`, as the composers do. */
+    val askMediaLocation: Boolean = false,
     val editing: Boolean = false,
     /** `connections` (Friends) or `nearby` (People nearby). */
     val audience: String = "connections",
@@ -180,39 +198,93 @@ class MomentYourDayViewModel
             if (uris.isEmpty()) return
             _ui.update { it.copy(reading = true, problem = null, done = null) }
             viewModelScope.launch {
-                val today = LocalDate.now()
-                val zone = ZoneId.systemDefault()
-                var unopened = 0
-                val apart = mutableListOf<YourDayAside>()
-                val photos = mutableListOf<YourDayPhoto>()
-                for (uri in uris.take(MOST)) {
-                    val copy = MomentMedia.copyIn(context, uri, "jpg")
-                    if (copy == null) {
-                        unopened++
-                        continue
-                    }
-                    val found = runCatching { MediaLocationExtractor.fromImageBytes(copy.readBytes()) }.getOrNull()
-                    val at = found?.capturedAt
-                    when {
-                        found == null -> apart += YourDayAside(copy, noPlace = true)
-                        at == null || at.atZone(zone).toLocalDate() != today -> apart += YourDayAside(copy, noPlace = false)
-                        else -> photos += YourDayPhoto(copy, found.latitude, found.longitude, at)
-                    }
-                }
-                // Today's place preview for each (as today's composer asks for a library pick): one taken at home goes out
-                // as its area. A failed read is taken as at home, so a home is never shown by mistake.
-                val placed = photos.map { photo -> photo.copy(atHome = atHome(photo)) }
+                val read = uris.take(MOST).map { read(it) }
+                val hidden = read.any { it is YourDayAside && it.hiddenSource != null }
                 _ui.update {
-                    it.copy(
-                        photos = (it.photos + placed).distinctBy { p -> p.at to (p.latitude to p.longitude) }.sortedBy { p -> p.at },
-                        // Picked again: it is on the card already. The newest, as many as the card holds.
-                        aside = (it.aside + apart).distinctBy { a -> a.file.length() to a.noPlace }.takeLast(MOST),
-                        unopened = unopened,
+                    it.with(read.filterNotNull()).copy(
+                        unopened = read.count { one -> one == null },
                         reading = false,
+                        askMediaLocation = hidden && MediaLocationAccess.mayAsk(context),
                     )
                 }
+                // Allowed since an earlier pick (in a composer, or in Android's settings): those read now too.
+                if (MediaLocationAccess.isHeld(context)) rereadHidden()
             }
         }
+
+        /** The answer to "Lay these photos where they were taken?" (asked once on a phone). */
+        fun mediaLocationAnswered() {
+            MediaLocationAccess.markAsked(context)
+            _ui.update { it.copy(askMediaLocation = false) }
+        }
+
+        /**
+         * `ACCESS_MEDIA_LOCATION` was allowed: the photos whose place Android hid are read again from what the person
+         * picked, and take their place on the path. One that can't be opened again stays apart as it was.
+         */
+        fun rereadHidden() {
+            val hidden = _ui.value.aside.filter { it.hiddenSource != null }
+            if (hidden.isEmpty()) return
+            _ui.update { it.copy(reading = true) }
+            viewModelScope.launch {
+                val read = hidden.associateWith { old -> old.hiddenSource?.let { read(it) } }.filterValues { it != null }
+                // The copies without their place are of no more use.
+                withContext(Dispatchers.IO) { read.keys.forEach { runCatching { it.file.delete() } } }
+                _ui.update { it.copy(aside = it.aside - read.keys).with(read.values.filterNotNull()).copy(reading = false) }
+            }
+        }
+
+        /** One picked photo, for the path or apart from it; null when it can't be opened. */
+        private suspend fun read(uri: Uri): YourDayPicked? {
+            val copy = MomentMedia.copyIn(context, uri, "jpg") ?: return null
+            val bytes = withContext(Dispatchers.IO) { runCatching { copy.readBytes() }.getOrNull() }
+            val found = bytes?.let(MediaLocationExtractor::fromImageBytes)
+            val at = found?.capturedAt
+            return when {
+                found == null -> hiddenOrNoPlace(copy, uri, bytes)
+                at == null || !isToday(at) -> YourDayAside(copy, noPlace = false)
+                // Today's place preview (as today's composer asks for a library pick): one taken at home goes out as its
+                // area. A failed read is taken as at home, so a home is never shown by mistake.
+                else -> YourDayPhoto(copy, found.latitude, found.longitude, at).let { it.copy(atHome = atHome(it)) }
+            }
+        }
+
+        /**
+         * A photo that reads no place. Android zeroes the place of one it hides and leaves its time, so a hidden photo
+         * from another day is "not from today", which allowing wouldn't change. The photo picker's items never give
+         * the place up, and with the permission held nothing is hidden: those read as they are.
+         */
+        private fun hiddenOrNoPlace(
+            copy: File,
+            uri: Uri,
+            bytes: ByteArray?,
+        ): YourDayAside {
+            val hides =
+                bytes != null &&
+                    !MediaLocationAccess.isHeld(context) &&
+                    !MediaLocationAccess.fromPhotoPicker(uri) &&
+                    MediaLocationExtractor.hasHiddenLocation(bytes)
+            if (bytes == null || !hides) return YourDayAside(copy, noPlace = true)
+            val at = runCatching { MediaLocationExtractor.cameraTime(ExifInterface(ByteArrayInputStream(bytes))) }.getOrNull()
+            val otherDay = at != null && !isToday(at)
+            return if (otherDay) YourDayAside(copy, noPlace = false) else YourDayAside(copy, noPlace = true, hiddenSource = uri)
+        }
+
+        private fun isToday(at: Instant): Boolean = at.atZone(ZoneId.systemDefault()).toLocalDate() == LocalDate.now()
+
+        /** The card with what was just [read] put where it goes: on the path in time order, or apart. */
+        private fun YourDayUi.with(read: List<YourDayPicked>): YourDayUi =
+            copy(
+                photos =
+                    (photos + read.filterIsInstance<YourDayPhoto>())
+                        .distinctBy { p -> p.at to (p.latitude to p.longitude) }
+                        .sortedBy { p -> p.at },
+                // Picked again: it is on the card already. The newest, as many as the card holds.
+                aside =
+                    (aside + read.filterIsInstance<YourDayAside>())
+                        .distinctBy { a -> Triple(a.file.length(), a.noPlace, a.hiddenSource != null) }
+                        .takeLast(MOST),
+            )
 
         private suspend fun atHome(photo: YourDayPhoto): Boolean =
             (moments.placePreview(photo.latitude, photo.longitude) as? NetworkResult.Success)?.data?.atHome ?: true
@@ -350,6 +422,20 @@ fun MomentYourDayCard(
     LaunchedEffect(account) { viewModel.readAway(account) }
     if (ui.away) return
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { viewModel.picked(it) }
+    val mediaLocation =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) viewModel.rereadHidden()
+        }
+    if (ui.askMediaLocation) {
+        val one = ui.aside.count { it.hiddenSource != null } == 1
+        MediaLocationAskDialog(
+            title = if (one) "Lay this photo where it was taken?" else "Lay these photos where they were taken?",
+            onAnswer = { allow ->
+                viewModel.mediaLocationAnswered()
+                if (allow) mediaLocation.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
+            },
+        )
+    }
     val shape = RoundedCornerShape(Radii.lg)
     Column(
         modifier =
@@ -462,13 +548,26 @@ private fun asideWhy(apart: List<YourDayAside>): String {
         when {
             apart.none { it.noPlace } ->
                 "${if (one) "It wasn’t" else "They weren’t"} taken today, and your day lays out only today’s photos."
-            apart.all { it.noPlace } ->
+            // Never "no location saved" for these: the photo may well have one, and Pantopus can't tell.
+            apart.all { it.hiddenSource != null } ->
+                "Android is hiding where ${if (one) "it was" else "they were"} taken from Pantopus, " +
+                    "so there is nowhere on your path to put ${if (one) "it" else "them"}."
+            apart.all { it.noPlace && it.hiddenSource == null } ->
                 "${if (one) "It has no location saved in it" else "They have no location saved in them"}, " +
                     "so there is nowhere on your path to put ${if (one) "it" else "them"}."
+            apart.any { it.hiddenSource != null } -> "Your day lays out only photos taken today whose location Pantopus can read."
             else -> "Your day lays out only photos taken today that have their location saved."
         }
     return "$why You can still post ${if (one) "it" else "each one"} as a Moment: tap ${if (one) "it" else "one"}."
 }
+
+/** A photo's own reason, short enough for under its picture. */
+private fun asideReason(photo: YourDayAside): String =
+    when {
+        photo.hiddenSource != null -> "Location hidden"
+        photo.noPlace -> "No location saved"
+        else -> "Not from today"
+    }
 
 /** The photos that are apart, each with its reason; a tap opens the composer with it. */
 @Composable
@@ -482,14 +581,15 @@ private fun DayAsidePhotos(
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
         apart.forEachIndexed { i, p ->
-            val reason = if (p.noPlace) "No location saved" else "Not from today"
+            val reason = asideReason(p)
+            val spoken = if (p.hiddenSource != null) "location hidden by Android" else reason.lowercase(Locale.US)
             Column(
                 modifier =
                     Modifier
                         .width(ASIDE_THUMB.dp)
                         .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Post as a Moment") { onPost(i) }
                         .testTag("reinventedPulse.yourDay.aside.photo.$i")
-                        .semantics(mergeDescendants = true) { contentDescription = "Photo, ${reason.lowercase(Locale.US)}" },
+                        .semantics(mergeDescendants = true) { contentDescription = "Photo, $spoken" },
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 AsyncImage(
