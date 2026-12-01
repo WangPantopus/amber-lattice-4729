@@ -69,6 +69,7 @@ class StudioPostViewModel
          */
         fun post(
             state: MomentsComposeUiState,
+            readyForKind: suspend (MomentsComposeUiState) -> MomentsComposeUiState?,
             onDone: () -> Unit,
         ): Boolean {
             val draft = StudioPostState.draft.value
@@ -83,7 +84,10 @@ class StudioPostViewModel
             _posting.value = true
             _note.value = null
             viewModelScope.launch {
-                if (send(state, kind, draft.copy(requestId = requestId))) {
+                val ready = readyForKind(state)
+                if (ready == null) {
+                    _note.value = "The picture could not be confirmed. Try again."
+                } else if (send(ready, kind, draft.copy(requestId = requestId))) {
                     StudioPostState.reset()
                     onDone()
                 }

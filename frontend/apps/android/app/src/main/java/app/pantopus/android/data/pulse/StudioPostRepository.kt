@@ -1,12 +1,16 @@
 package app.pantopus.android.data.pulse
 
+import android.content.Context
 import app.pantopus.android.data.api.models.posts.PostCreateRequest
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.StudioPostApi
+import app.pantopus.android.data.moments.MomentMedia
 import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.upload.UploadRepository
 import com.squareup.moshi.Moshi
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -21,6 +25,7 @@ import javax.inject.Singleton
 class StudioPostRepository
     @Inject
     constructor(
+        @ApplicationContext private val context: Context,
         private val api: StudioPostApi,
         private val uploads: UploadRepository,
         private val feature: PulseReinventedFeature,
@@ -51,8 +56,24 @@ class StudioPostRepository
             postId: String,
             photo: File,
         ): Boolean {
-            val bytes = withContext(Dispatchers.IO) { runCatching { photo.readBytes() }.getOrNull() } ?: return false
-            return uploads.uploadPostMedia(postId, listOf(bytes)) is NetworkResult.Success
+            val prepared =
+                try {
+                    MomentMedia.preparePhoto(context, photo)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: java.io.IOException) {
+                    return false
+                } catch (_: IllegalStateException) {
+                    return false
+                }
+            return try {
+                val bytes = withContext(Dispatchers.IO) { prepared.readBytes() }
+                feature.on.value && uploads.uploadPostMedia(postId, listOf(bytes)) is NetworkResult.Success
+            } catch (_: java.io.IOException) {
+                false
+            } finally {
+                prepared.delete()
+            }
         }
 
         private fun Map<String, Any?>.withoutNulls(): Map<String, Any> =

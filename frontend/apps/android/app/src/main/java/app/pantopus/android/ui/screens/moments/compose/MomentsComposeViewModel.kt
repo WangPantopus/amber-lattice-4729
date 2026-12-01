@@ -1276,6 +1276,17 @@ class MomentsComposeViewModel
             }
         }
 
+        /** A Kind uses the finished picture the person saw when leaving the editor, including a pending blur or placement. */
+        suspend fun readyForStudioKind(tapped: MomentsComposeUiState): MomentsComposeUiState? {
+            if (!pulse.on.value || _state.value.media != tapped.media) return null
+            if (tapped.media !is MomentMediaFile.Photo) return tapped
+            if (!marksKeeper.awaitStudioPicture()) return null
+            val drawn = _state.value
+            return tapped.copy(media = drawn.media).takeIf {
+                pulse.on.value && drawn.media is MomentMediaFile.Photo && drawn.marks == tapped.marks && drawn.placement == tapped.placement
+            }
+        }
+
         /** Post right after the editor's Done waits for the marks to be drawn in, so what uploads carries them. */
         private fun waitsForMarks(
             retried: Boolean,
