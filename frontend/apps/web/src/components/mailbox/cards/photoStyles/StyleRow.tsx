@@ -7,9 +7,9 @@
 
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { CardFrame } from '@pantopus/api';
-import PhotoCardFront, { FRAME_NAMES } from '../PhotoCardFront';
 import { styleOf } from './kit';
 import type { PhotoStyle } from './types';
+import css from './StyleRow.module.css';
 
 export type StylePick = { frame: CardFrame; style: string | null };
 
@@ -25,27 +25,24 @@ function Tile({ on, label, onPick, testId, children }: { on: boolean; label: str
       onClick={onPick}
       data-testid={testId}
       data-on={on || undefined}
-      className="group flex w-[84px] flex-none snap-start flex-col items-center gap-1.5 rounded-xl p-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d8b76f]"
+      className={css.tile}
     >
-      <span className={`block w-[72px] overflow-hidden rounded-[3px] transition ${on ? 'shadow-[0_0_0_2px_#2a2320,0_0_0_4px_#f6ecd9]' : 'shadow-[0_3px_8px_rgba(0,0,0,0.45)] group-hover:brightness-105'}`}>
-        {children}
-      </span>
-      <span className={`block w-full text-center text-[11px] font-semibold leading-[13px] ${on ? 'text-[#f6ecd9]' : 'text-[#f6ecd9]/70'}`} aria-hidden="true">{label}</span>
+      <span className={css.face}>{children}</span>
+      <span className={css.name} aria-hidden="true">{label}</span>
     </button>
   );
 }
 
-export default function StyleRow({ frames, styles, pick, gildedWord, year, photo, aspect, onPick }: {
+export default function StyleRow({ frames, frameNames, styles, pick, gildedWord, face, onPick }: {
   frames: CardFrame[];
+  frameNames: Record<string, string>;
   /** The server's `photo_card.styles`, in its order; ids this build doesn't know are left out. */
   styles: string[];
   pick: StylePick;
   /** Which of Gilded Word's ids its tile stands for (the last one picked). */
   gildedWord: string;
-  year: number;
-  /** The chosen photo, whole (null before one is chosen): each preview shows it in its window. */
-  photo: string | null;
-  aspect: number;
+  /** A small still preview of a frame or a style with the chosen photo (the studio draws it: PhotoCardFront). */
+  face: (pick: StylePick) => ReactNode;
   onPick: (pick: StylePick) => void;
 }) {
   const row = useRef<HTMLDivElement>(null);
@@ -65,35 +62,28 @@ export default function StyleRow({ frames, styles, pick, gildedWord, year, photo
     row.current?.querySelector<HTMLElement>('[data-on]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, []);
 
-  const face = (front: { frame: CardFrame; style: string | null }) => (
-    <PhotoCardFront
-      front={{ design: 'studio-row', frame: front.frame, style: front.style, caption: null, aspect, src: photo, small: true, alt: null }}
-      year={year}
-    />
-  );
-  const label = 'text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#f6ecd9]/60 pl-1';
   return (
     <div
       ref={row}
-      className="-mx-4 mt-2 flex snap-x gap-4 overflow-x-auto px-4 pb-2 [scrollbar-width:thin]"
+      className={css.row}
       role="radiogroup"
       aria-label="Style"
       data-testid="photoCardStyleRow"
     >
-      <div className="flex flex-none flex-col gap-1">
-        <span className={label} aria-hidden="true">Photo only</span>
-        <div className="flex gap-1">
+      <div className={css.group}>
+        <span className={css.family} aria-hidden="true">Photo only</span>
+        <div>
           {frames.map((f) => (
-            <Tile key={f} on={!pick.style && pick.frame === f} label={FRAME_NAMES[f] ?? f} onPick={() => onPick({ frame: f, style: null })} testId={`photoCardFrame.${f}`}>
+            <Tile key={f} on={!pick.style && pick.frame === f} label={frameNames[f] ?? f} onPick={() => onPick({ frame: f, style: null })} testId={`photoCardFrame.${f}`}>
               {face({ frame: f, style: null })}
             </Tile>
           ))}
         </div>
       </div>
       {groups.map((g) => (
-        <div key={g.family} className="flex flex-none flex-col gap-1">
-          <span className={label} aria-hidden="true">{FAMILY_LABEL[g.family] ?? g.family}</span>
-          <div className="flex gap-1">
+        <div key={g.family} className={css.group}>
+          <span className={css.family} aria-hidden="true">{FAMILY_LABEL[g.family] ?? g.family}</span>
+          <div>
             {g.items.map((s) => {
               const on = s.group === 'gilded' ? chosenStyle?.group === 'gilded' : pick.style === s.id;
               return (

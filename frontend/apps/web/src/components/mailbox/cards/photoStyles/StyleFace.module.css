@@ -1,4 +1,14 @@
-/* A decorated photo-card style's face (StyleFace.tsx). 1cqw is 1% of the card's width (CardPaper's face). */
+/* A decorated photo-card style's face (StyleFace.tsx). 1cqw is 1% of the card's width. The face, its paper grain and
+   edges are CardPaper.module.css's own rules, copied so this chunk shares no CSS with the routes' chunks. */
+.face { position: relative; width: 100%; aspect-ratio: 5 / 6; container-type: inline-size; }
+.inner { position: absolute; inset: 0; overflow: hidden; border-radius: 0.7cqw; isolation: isolate; }
+.grain {
+  position: absolute; inset: 0; background: url('/holiday-cards/table/paper.webp'); background-size: 60cqw;
+  mix-blend-mode: multiply; pointer-events: none;
+}
+.edges {
+  position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 2.6cqw rgba(110, 80, 30, 0.2); pointer-events: none;
+}
 .defs { position: absolute; width: 0; height: 0; overflow: hidden; }
 .layer {
   position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; display: block; pointer-events: none;
