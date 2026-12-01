@@ -38,6 +38,9 @@ import app.pantopus.android.data.api.models.moments.MomentDto
 import app.pantopus.android.data.api.models.moments.MomentRingDto
 import app.pantopus.android.data.api.models.plans.PlanPinDto
 import app.pantopus.android.data.api.models.reinvented.ReinventedStripResponse
+import app.pantopus.android.ui.screens.feed.reinvented.window.LocalWindowOrigin
+import app.pantopus.android.ui.screens.feed.reinvented.window.openFrom
+import app.pantopus.android.ui.screens.feed.reinvented.window.windowOriginFocus
 import app.pantopus.android.ui.screens.moments.components.MomentStripFace
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -81,6 +84,7 @@ private fun Tile(
     onClick: () -> Unit,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val origin = LocalWindowOrigin.current
     val shape = RoundedCornerShape(14.dp)
     Box(
         modifier =
@@ -88,7 +92,8 @@ private fun Tile(
                 .size(width = 96.dp, height = 150.dp)
                 .clip(shape)
                 .border(1.dp, PantopusColors.appBorder, shape)
-                .clickable(role = Role.Button, onClick = onClick)
+                .windowOriginFocus(tag)
+                .clickable(role = Role.Button) { origin.openFrom(tag, onClick) }
                 .semantics(mergeDescendants = true) { contentDescription = spoken }
                 .testTag(tag),
     ) { content() }

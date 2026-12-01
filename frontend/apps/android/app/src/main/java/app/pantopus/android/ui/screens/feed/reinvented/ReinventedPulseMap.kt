@@ -71,6 +71,9 @@ import app.pantopus.android.ui.screens.feed.living.livingBox
 import app.pantopus.android.ui.screens.feed.living.livingMapStyle
 import app.pantopus.android.ui.screens.feed.living.rememberLivingLight
 import app.pantopus.android.ui.screens.feed.pulse.PulseIntent
+import app.pantopus.android.ui.screens.feed.reinvented.window.LocalWindowOrigin
+import app.pantopus.android.ui.screens.feed.reinvented.window.openFrom
+import app.pantopus.android.ui.screens.feed.reinvented.window.windowOriginFocus
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -206,6 +209,7 @@ private fun ReinventedMapPins(
     onOpen: (ReinventedMapItem) -> Unit,
 ) {
     val density = LocalDensity.current
+    val origin = LocalWindowOrigin.current
     val radius = with(density) { GROUP_RADIUS.toPx() }
     var size by remember { mutableStateOf(IntSize.Zero) }
     var groups by remember { mutableStateOf<List<ReinventedPinGroup>?>(null) }
@@ -238,10 +242,15 @@ private fun ReinventedMapPins(
         modifier = Modifier.fillMaxSize().onSizeChanged { size = it },
         content = {
             shown.forEach { group ->
-                key(group.lead.id) {
+                // Seeing the leading picture can promote another member. Keep the same focus target for that stack.
+                key(if (origin == null) group.lead.id else group.members.minOf { it.id }) {
                     val lead = group.lead
                     // A drag that starts on a pin moves the map and is no tap (PHASE-6 D: the map owns it); a tap opens.
-                    val onTap = rememberPinDrag(camera).clickable(role = Role.Button) { tap(group) }
+                    val pinKey = "pin-${lead.id}"
+                    val onTap =
+                        rememberPinDrag(camera)
+                            .windowOriginFocus(pinKey) { wanted -> group.members.any { "pin-${it.id}" == wanted } }
+                            .clickable(role = Role.Button) { origin.openFrom(pinKey) { tap(group) } }
                     LivingPin(lead, light, lead.id == focused, onTap) { tapped ->
                         ReinventedMapPin(lead, lead.id == focused, tapped, picture = group.picture, count = group.count)
                     }
