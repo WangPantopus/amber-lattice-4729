@@ -201,6 +201,8 @@ struct MomentsStudioTools {
     var lookOriginal: UIImage?
     /// The photo the look made: while the picture is still that one, the look and its original hold.
     var lookResult: UIImage?
+    /// The look tapped last, while it is being drawn: one that finishes after another was tapped is not put on.
+    var lookAsked: MomentsStudioLook?
     /// Before and after (`MomentsStudioBeforeAfter`): the side-by-side picture it made, and what to put back.
     var pair: MomentsStudioPair?
     /// People picked after "@" in the caption (`MomentsStudioMentions`): sent while their "@Name" is still in it.
@@ -229,6 +231,9 @@ struct MomentsStudioTools {
     var motion: MomentsStudioMotionClip?
     var motionFor: String?
     var keepsMotion = true
+    /// A blur was drawn into the photo, or it became a strip: the clip would show what the still no longer does. It
+    /// stays set when a look makes another photo from the blurred one, where the blur's own record starts again.
+    var motionSpoiled = false
     /// "Make it a loop" on a Live Photo (`MomentsStudioLiveLoop`): the still it came from, while no loop is on.
     var liveStill: MomentsStudioLiveStill?
     /// Anywhere on the canvas (`MomentsStudioAnywhere`, PHASE-6 F2): a stamp or an item is under a finger now (the

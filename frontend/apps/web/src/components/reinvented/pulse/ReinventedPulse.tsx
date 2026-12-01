@@ -75,6 +75,9 @@ const TownFilm = dynamic(() => import('./TownFilm'), { ssr: false });
 const EyesOnNear = dynamic(() => import('../eyeson/EyesOnNear'), { ssr: false });
 // Place relics near where the reader is now (CONTRACT 8g), on Around me.
 const RelicsNear = dynamic(() => import('../seal/RelicsNear'), { ssr: false });
+// Today's Pulse's own dialogs, for Report and Edit in a post's menu here (they were missing from it).
+const ReportModal = dynamic(() => import('@/components/ui/ReportModal'), { ssr: false });
+const EditPostDialog = dynamic(() => import('@/components/feed/EditPostDialog'), { ssr: false });
 
 /** The board's width from which the list is a floating panel at the left of the map (PHASE-6 E). */
 const WIDE_PX = 700;
@@ -666,6 +669,20 @@ export default function ReinventedPulse() {
           })),
         },
       );
+      // The map's read too: a deleted post's mark, and a deleted or reported Moment's place in its ring, stayed on the map
+      // until it was next read, and a tap there opened what was gone.
+      client.setQueriesData<MapData>({ queryKey: ['reinvented', 'map'] }, (old) =>
+        old && {
+          ...old,
+          marks: (old.marks || []).filter((mark) => mark.id !== id),
+          rings: (old.rings || []).flatMap((ring) => {
+            if (!ring.moments.some((m) => m.id === id)) return [ring];
+            const left = ring.moments.filter((m) => m.id !== id);
+            return left.length ? [{ ...ring, moments: left, unseen_count: left.filter((m) => !m.seen).length }] : [];
+          }),
+          ...(old.kept ? { kept: old.kept.filter((k) => k.id !== id) } : {}),
+        },
+      );
     },
     [client],
   );
@@ -772,6 +789,25 @@ export default function ReinventedPulse() {
   useEffect(() => {
     if (viewing || boardOpen || keptCard) setPostWin(null);
   }, [viewing, boardOpen, keptCard]);
+  // A window keeps the kind it opened as, with its picture beside it or not. Whether the lists behind it hold the post
+  // changes as the map moves or a filter is set: the window was then built again, back at its first place, and the
+  // comment being written in it was lost.
+  const [winPicture, setWinPicture] = useState<{ id: string; post: Post | null } | null>(null);
+  if ((winPicture?.id ?? null) !== postWin) {
+    const at = postWin ? listedOf(postWin) : undefined;
+    setWinPicture(postWin ? { id: postWin, post: at && postHasPicture(at) ? at : null } : null);
+  }
+  // A post deleted or hidden: its row and its mark go, and so do its window and the read that window kept (the window
+  // stayed open on the post from that read, as if nothing had happened). My Atlas's Posts lists it too, and reads again.
+  const postGone = (id: string) => {
+    dropItem(id);
+    client.removeQueries({ queryKey: ['posts', 'detail', id] });
+    setPostWin((open) => (open === id ? null : open));
+    void client.invalidateQueries({ queryKey: ['reinvented', 'atlas-posts'] });
+  };
+  // Report and Edit in a post's menu open today's own dialogs.
+  const [reportPostId, setReportPostId] = useState<string | null>(null);
+  const [editingPost, setEditingPost] = useState<Post | null>(null);
   const openPlan = useCallback(
     (id: string) => {
       saveBack();
@@ -826,25 +862,42 @@ export default function ReinventedPulse() {
       if (!before) return;
       const saved = !before.userHasSaved;
       patchPost(id, () => ({ userHasSaved: saved }));
-      api.posts.toggleSave(id, saved).catch(() => {
-        patchPost(id, () => ({ userHasSaved: before.userHasSaved }));
-        setToast('Couldn’t save that. Try again.');
-      });
+      api.posts.toggleSave(id, saved).then(
+        // My Atlas's Saved shelf, when it is open behind the post's window: it kept a post no longer saved.
+        () => void client.invalidateQueries({ queryKey: ['reinvented', 'atlas-posts', 'saved'] }),
+        () => {
+          patchPost(id, () => ({ userHasSaved: before.userHasSaved }));
+          setToast('Couldn’t save that. Try again.');
+        },
+      );
     },
     onDelete: (id: string) => {
       api.posts
         .deletePost(id)
-        .then(() => dropItem(id))
+        .then(() => postGone(id))
         .catch(() => setToast('Couldn’t delete the post. Try again.'));
     },
     onHide: (id: string) => {
       api.posts
         .hidePost(id)
         .then(() => {
-          dropItem(id);
+          postGone(id);
           setToast('Post hidden.');
         })
         .catch(() => setToast('Couldn’t hide the post. Try again.'));
+    },
+    onReport: (id: string) => setReportPostId(id),
+    // The whole post: beside its picture the window's card is drawn without its media.
+    onEdit: (post: Post) => setEditingPost(postOf(post.id) ?? post),
+    onMute: (target: Parameters<typeof api.posts.muteEntity>[0]) => {
+      api.posts
+        .muteEntity(target)
+        .then(() => {
+          // Everything of theirs leaves at once, and the lists and the map are read again without them.
+          dropAuthor(target.entityId);
+          setToast('Muted. Their posts are hidden from your Pulse.');
+        })
+        .catch(() => setToast('Couldn’t mute them. Try again.'));
     },
     onSolved: (id: string) => patchPost(id, () => ({ state: 'solved' }) as Partial<Post>),
   };
@@ -1737,13 +1790,20 @@ export default function ReinventedPulse() {
                   place={fallback}
                   onRetake={setRetakeOpen}
                   onSky={setSkyOpen}
-                  onMoment={(id) => setViewing({ id, ids: [id] })}
+                  // A kept Moment that has ended opens as its kept card, as its pin does: the viewer's own read of it
+                  // answers "ended". Asked first, as a pinboard's piece is; anything else goes to the viewer as before.
+                  onMoment={(id) => void pieceNow(id).then((k) => (endedPiece(k) ? setKeptCard(k.moment) : setViewing({ id, ids: [id] })))}
                   onPost={openPost}
                   onPlace={flyTo}
                 />
               }
               onOpen={setAtlasItem}
-              onFound={(m) => (m.author?.id === account ? setAtlasItem(m) : setViewing({ id: m.id, ids: [m.id] }))}
+              // Someone's kept Moment that has ended: its kept card, never the viewer's "Moment ended" (as its pin opens).
+              onFound={(m) => {
+                if (m.author?.id === account) setAtlasItem(m);
+                else if (m.state === 'live' && Date.parse(m.expires_at) > Date.now()) setViewing({ id: m.id, ids: [m.id] });
+                else setKeptCard(m);
+              }}
               onPlace={flyTo}
               onPost={openPost}
               onShelf={setAtlasPosts}
@@ -2139,6 +2199,40 @@ export default function ReinventedPulse() {
         />
       )}
 
+      {editingPost && (
+        <EditPostDialog
+          post={editingPost}
+          user={me.data ?? null}
+          onClose={() => setEditingPost(null)}
+          onSaved={(id, changes) => {
+            patchPost(id, () => changes);
+            setEditingPost(null);
+            setToast('Post updated.');
+          }}
+          onGone={(id) => {
+            postGone(id);
+            setEditingPost(null);
+            setToast('This post was deleted, so it can’t be edited.');
+          }}
+        />
+      )}
+      {reportPostId && (
+        <ReportModal
+          open
+          onClose={() => setReportPostId(null)}
+          onSubmit={async (reason, details) => {
+            try {
+              await api.posts.reportPost(reportPostId, { reason: reason as Parameters<typeof api.posts.reportPost>[1]['reason'], details });
+              setToast('Post reported. We’ll review it.');
+            } catch (error) {
+              setToast('Couldn’t report the post. Try again.');
+              throw error;
+            }
+          }}
+          entityType="post"
+        />
+      )}
+
       {toast && (
         <div className="rp-toast" role="status">
           {toast}
@@ -2176,6 +2270,8 @@ export default function ReinventedPulse() {
         floating &&
         (() => {
           const listed = listedOf(postWin) ?? null;
+          // Its picture as the list holds it now, else as it was when the window opened.
+          const picture = winPicture?.id === postWin && winPicture.post ? listed ?? winPicture.post : null;
           const pane = (bare: boolean) => (
             <PostPane
               key={postWin}
@@ -2187,12 +2283,18 @@ export default function ReinventedPulse() {
               onPlace={flyTo}
               showToast={setToast}
               bare={bare}
+              patchListed={patchPost}
+              // Gone or no longer readable: its row, its mark and its picture go, and the window says so.
+              onGone={(gone) => {
+                dropItem(gone);
+                setWinPicture((w) => (w?.id === gone && w.post ? { id: gone, post: null } : w));
+              }}
             />
           );
           // A picture or video post: its picture at 9:16 with today's card and thread in the column beside it (PHASE-6 8 O).
-          return listed && postHasPicture(listed) ? (
+          return picture ? (
             <PostWindow key="picture" kind="picture" label="Post" topInset={topInset} onClose={() => setPostWin(null)} column={pane(true)}>
-              <PostPicture post={listed} />
+              <PostPicture post={picture} />
             </PostWindow>
           ) : (
             <PostWindow key="post" kind="post" label="Post" topInset={topInset} onClose={() => setPostWin(null)}>

@@ -288,7 +288,9 @@ async function readCode(readerId, body) {
   const offerId = m ? keyToId(m[1]) : null;
   const w = m ? parseInt(m[2], 36) : NaN;
   if (!m || !offerId || !Number.isFinite(w) || !sameMac(m[3], macOf(offerId, w))) {
-    countMiss(readerId);
+    // Only a text shaped like a code is a wrong code. The camera reads every QR code in view (a menu, a Wi-Fi card),
+    // and counting those made a reader wait ten minutes before the other phone's real code was tried.
+    if (m) countMiss(readerId);
     throw codeInvalid();
   }
   const now = Date.now();
@@ -360,12 +362,23 @@ async function sayYes(userId, id) {
 /**
  * DELETE /me/handshakes/:id: before it is made, either side stops it (the other sees `ended` once); within 24 hours
  * of being made, an undo (the row is deleted: no trace for either); after that, a remove (it leaves both pages).
+ * `unfinished` (`?unfinished=1`): the caller means only one still in progress, so one already made is left alone.
  */
-async function stop(userId, id) {
+async function stop(userId, id, { unfinished = false } = {}) {
   const row = await rowById(id);
   if (!row || !roleOf(row, userId) || (row.status === 'removed' && row.signed_at)) throw notFound();
   const now = new Date().toISOString();
   if (row.status === 'signed') {
+    // A sheet closed with "Not now" just after the other person's Yes sends this same request: without the mark it
+    // was read as an undo and the handshake just made was gone. With it there is nothing left to stop.
+    if (unfinished) throw notFound();
+    // The lines the two wrote about each other from this meeting go with it (they said "met … in person" on both
+    // pages after it was undone). First, so a failure leaves the handshake here to try again.
+    const lines = await Promise.all([[row.user_id, row.party_user_id], [row.party_user_id, row.user_id]]
+      .map(([about, writer]) => supabaseAdmin.from('ProfileTie').update({ status: 'removed', removed_at: now, updated_at: now })
+        .eq('kind', 'known_for').eq('relation', 'met').eq('user_id', about).eq('party_user_id', writer)
+        .in('status', ['asked', 'signed', 'declined'])));
+    for (const r of lines) if (r.error) throw r.error;
     if (Date.now() - new Date(row.signed_at).getTime() < UNDO_MS) {
       await remove(row.id);
       logger.info('Handshake undone', { handshakeId: row.id });
@@ -403,15 +416,29 @@ async function listMine(userId) {
   // Names (as others see them), blocks either way and each one's line for the caller, for everyone at once.
   const { readRows, relationshipStatus } = require('./sources');
   const { seenAsFor } = require('./doors');
-  const [byId, users, profiles, seen] = await Promise.all([
-    others.length ? readRows(others, userId, { rowLimit: 1 }) : new Map(),
-    others.length ? supabaseAdmin.from('User').select('id, username, name, first_name, middle_name, last_name, profile_picture_url, account_type').in('id', others) : { data: [] },
-    others.length ? supabaseAdmin.from('LocalProfile').select('user_id, handle, display_name, avatar_url').in('user_id', others) : { data: [] },
-    seenAsFor(userId, others).catch(() => new Map()),
-  ]);
-  if (users.error) throw users.error;
-  if (profiles.error) throw profiles.error;
-  const names = namesOf((users.data || []).map((u) => ({ user: u, profile: (profiles.data || []).find((l) => String(l.user_id) === String(u.id)) || null })));
+  // A hundred people a read, side by side: the rows' function reads at most a hundred ids, so everyone past them
+  // was left out below as if blocked, and a few hundred ids in one request line failed the name reads.
+  const groups = [];
+  for (let at = 0; at < others.length; at += 100) groups.push(others.slice(at, at + 100));
+  const read = await Promise.all(groups.map((ids) => Promise.all([
+    readRows(ids, userId, { rowLimit: 1 }),
+    supabaseAdmin.from('User').select('id, username, name, first_name, middle_name, last_name, profile_picture_url, account_type').in('id', ids),
+    supabaseAdmin.from('LocalProfile').select('user_id, handle, display_name, avatar_url').in('user_id', ids),
+    seenAsFor(userId, ids).catch(() => new Map()),
+  ])));
+  const byId = new Map();
+  const seen = new Map();
+  const accounts = [];
+  const localProfiles = [];
+  for (const [theirRows, users, profiles, lines] of read) {
+    if (users.error) throw users.error;
+    if (profiles.error) throw profiles.error;
+    for (const [id, row] of theirRows) byId.set(id, row);
+    for (const [id, line] of lines) seen.set(id, line);
+    accounts.push(...(users.data || []));
+    localProfiles.push(...(profiles.data || []));
+  }
+  const names = namesOf(accounts.map((u) => ({ user: u, profile: localProfiles.find((l) => String(l.user_id) === String(u.id)) || null })));
   const blocked = (o) => !o || relationshipStatus(o.relationship, userId) === 'blocked' || (o.profile_blocks || []).length > 0
     || o.blocked_by_them === true || o.blocked_by_viewer === true;
   const handshakes = made.map((r) => {

@@ -48,6 +48,9 @@ final class ReinventedPulseModel {
     /// Explore pauses here ("Keep exploring?") until the person asks for more.
     private(set) var pause: String?
     private(set) var loadingMore = false
+    /// The next page's read failed: its row offers to ask again. It turned for good, and the only "Try again" was the
+    /// header's, which reads the first page and drops the pages already here.
+    private(set) var moreFailed = false
     /// Close circle (`close`), Around me (`around`) or Explore (`explore`).
     private(set) var reach = "around"
     private(set) var miles = 25
@@ -86,11 +89,12 @@ final class ReinventedPulseModel {
     @ObservationIgnored private var tapped: String?
     let cards: ProfilePostCardsModel
 
-    @ObservationIgnored private var items: [ReinventedListItemDTO] = []
+    /// Read by the list as drawn (`rows`, in `ReinventedPulseRows.swift`), as the three values under it are.
+    @ObservationIgnored private(set) var items: [ReinventedListItemDTO] = []
     /// Explore: why each item is there, and how many of the first are "Today, elsewhere".
-    @ObservationIgnored private var why: [String: String] = [:]
-    @ObservationIgnored private var pickedCount = 0
-    @ObservationIgnored private var bands: [ReinventedBandDTO] = []
+    @ObservationIgnored private(set) var why: [String: String] = [:]
+    @ObservationIgnored private(set) var pickedCount = 0
+    @ObservationIgnored private(set) var bands: [ReinventedBandDTO] = []
     /// Observed: the "loading more" row asks for the next page by it (`nextPage`), once per page. Ignored, the row kept
     /// the page it was first drawn with, and the list stopped after its second page (the iPad's list window, 11-28).
     private var cursor: String?
@@ -107,42 +111,6 @@ final class ReinventedPulseModel {
         var viewer: String?
         if case let .signedIn(user) = AuthManager.shared.state { viewer = user.id }
         cards = ProfilePostCardsModel(viewerId: viewer, client: api, store: ScreenStore.store(for: api))
-    }
-
-    /// The list as drawn: each band's line where the band changes, then its items.
-    var rows: [Row] {
-        let cardsById = Dictionary(cards.cards.map { ($0.id, $0) }) { first, _ in first }
-        var rows: [Row] = []
-        var lastBand: String?
-        // A Retake is one row (CONTRACT 8e): its first frame in the list opens the whole Retake.
-        var retakes = Set<String>()
-        var skies = Set<String>()
-        var boards = Set<String>()
-        var headed = Set<Bool>() // Explore's two headings, each said once
-        for (index, item) in items.enumerated() {
-            if case let .moment(moment) = item.content, let retake = moment.together.retake,
-               !retakes.insert(retake.startId).inserted { continue }
-            // A sky piece is one row too (CONTRACT 8h): its first photo in the list opens the piece.
-            if case let .moment(moment) = item.content, moment.together.retake == nil, let sky = moment.together.convergence,
-               !skies.insert(sky.id).inserted { continue }
-            // A pinboard is one row too (CONTRACT 8i): its newest piece in the list opens the board.
-            if case let .moment(moment) = item.content, moment.together.retake == nil, moment.together.convergence == nil,
-               let board = moment.together.pinboard, !boards.insert(board.startId).inserted { continue }
-            // Each heading goes before the first row of its part that is drawn (I-M1): tied to the part's first item, it
-            // was dropped when that item was one of the rows left out above.
-            if reach == "explore", pickedCount > 0, headed.insert(index < pickedCount).inserted {
-                rows.append(.heading(index < pickedCount ? "Today, elsewhere" : "New elsewhere"))
-            }
-            if let band = item.band, band != lastBand, let line = bands.first(where: { $0.band == band }) {
-                rows.append(.band(line))
-                lastBand = band
-            }
-            switch item.content {
-            case let .moment(moment): rows.append(.moment(moment, why: why[item.id], kept: item.kept))
-            case let .post(post): if let card = cardsById[post.id] { rows.append(.post(card, why: why[item.id])) }
-            }
-        }
-        return rows
     }
 
     var isEmpty: Bool {
@@ -170,7 +138,13 @@ final class ReinventedPulseModel {
 
     // MARK: - Reading
 
-    func refresh() async {
+    /// `forgettingKept`: someone was muted or blocked, or a post was changed or deleted. The areas kept for this visit are
+    /// not shown again as they were read: a kept area listed that person's things until its own read came back.
+    func refresh(forgettingKept: Bool = false) async {
+        if forgettingKept {
+            kept = [:]
+            keptOrder = []
+        }
         reading?.cancel()
         let task = Task { await read(cursor: nil) }
         reading = task
@@ -180,6 +154,7 @@ final class ReinventedPulseModel {
     func loadMore() async {
         guard let cursor, !loadingMore, load == .loaded else { return }
         loadingMore = true
+        moreFailed = false
         // The next page is read in a task of its own, not the asking row's: the "loading more" row comes and goes as the
         // list scrolls and is laid out again, and a read cancelled with the row's task was asked again and again without
         // ever landing (the iPad's list window, 11-28). `loadingMore` keeps it to one read per page; a page of an area
@@ -203,9 +178,15 @@ final class ReinventedPulseModel {
         let next = reach == "around" ? next : nil
         // A read pending for another area is dropped either way (panned away and back: the list stays).
         following?.cancel()
-        // The same area to ~10 m (the map nudged by a location update, the sheet back at the same rest): the list stays
-        // as it is, with the pages it has already loaded.
-        guard Self.area(next) != Self.area(box) else { return }
+        // The same area but for a nudge (the map nudged by a location update, the sheet back at the same rest): the list
+        // stays as it is, with the pages it has already loaded. Compared as text rounded to four places, a move of a
+        // metre could cross a rounding line, and a map following the phone sent the list back to its top again and again.
+        if let next, let box, next.isAbout(box) {
+            // A row's fly that ended in the same area brings no new page to keep that row in (a read still out may).
+            if !counting { tapped = nil }
+            return
+        }
+        guard next != nil || box != nil else { return }
         following = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(250))
             guard let self, !Task.isCancelled else { return }
@@ -270,6 +251,11 @@ final class ReinventedPulseModel {
         // What the pill now names, never the last reach's rows under it: loading until it comes, or why it didn't.
         items = []
         cursor = nil
+        // A read still out was the last reach's, and Explore's reads end no watch: left counting, its two seconds said
+        // "Couldn't refresh" over an Explore that had come, or its dimming stayed on the new rows.
+        readNumber += 1
+        endRead(failed: false)
+        moreFailed = false
         await refresh()
     }
 
@@ -292,14 +278,19 @@ final class ReinventedPulseModel {
         )
         let number = startRead(firstPage: cursor == nil)
         guard let data = await fetch(endpoint) else {
-            // Cancelled: a newer read is out and owns the state. Failed: the last rows stay with "Try again".
-            if !Task.isCancelled, number == readNumber { endRead(failed: !items.isEmpty) }
+            // Cancelled: a newer read is out and owns the state. Failed: the last rows stay with "Try again"; a next page
+            // says so in its own row (`moreFailed`), unless the list has moved on to another area meanwhile.
+            if cursor != nil {
+                moreFailed = area == keepKey
+            } else if !Task.isCancelled, number == readNumber {
+                endRead(failed: !items.isEmpty)
+            }
             return
         }
         guard !Task.isCancelled, number == readNumber || cursor != nil else { return } // a late answer is thrown away
         if let area, area != keepKey { return }
         guard let page = try? JSONDecoder().decode(ReinventedListResponse.self, from: data) else {
-            endRead(failed: !items.isEmpty)
+            if cursor != nil { moreFailed = true } else { endRead(failed: !items.isEmpty) }
             if items.isEmpty { load = .failed("Couldn't load Pulse. Try again.") }
             return
         }
@@ -383,6 +374,7 @@ final class ReinventedPulseModel {
             items = page.items
         }
         stale = false
+        moreFailed = false
         let newArea = !appending && keepKey != shownArea
         if newArea { shownArea = keepKey }
         if !appending {
@@ -422,6 +414,9 @@ extension ReinventedPulseModel {
     func show(noPlace: Bool) async {
         guard noPlace != self.noPlace else { return }
         self.noPlace = noPlace
+        // Opened from the row at the list's end: the new list keeps its "Without a place" band (the server's `no_place`) in
+        // view when its first page holds it. Sent to its top like any other new list, what the tap opened was out of sight.
+        if noPlace { tapped = "band-no_place" }
         await refresh()
     }
 

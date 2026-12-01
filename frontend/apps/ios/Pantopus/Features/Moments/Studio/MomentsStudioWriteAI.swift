@@ -105,7 +105,7 @@ final class MomentsStudioWriteAI {
         do {
             let response = try await MultipartUploader.shared.suggestPost(photos: files, fields: fields)
             // The person moved on (another picture, posted, closed): the words are not theirs to fill now.
-            guard owner === model, forDraft == model.draft, !model.isPosting else { return }
+            guard owner === model, forDraft == model.draft, !model.isPosting else { return dropAnswer(for: model) }
             if before == nil || !canUndo(model) {
                 before = Before(caption: model.caption, text: model.text, post: model.studioPost)
             }
@@ -118,6 +118,12 @@ final class MomentsStudioWriteAI {
             await Self.rereadSwitchIfOff(error)
             phase = .failed(Self.message(for: error))
         }
+    }
+
+    /// An answer that is not filled in. Dropped for this same picture because a Post was going, the chip goes back to
+    /// its start: should that Post be refused, it stayed on "Writing…", switched off, for as long as the picture did.
+    private func dropAnswer(for model: MomentsComposerModel) {
+        if owner === model, forDraft == model.draft { phase = .idle }
     }
 
     /// Puts the words back as they were before the suggestion.

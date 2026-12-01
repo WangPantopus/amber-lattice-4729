@@ -7,7 +7,7 @@
 // only in this page's memory. The section shows only when something is near.
 
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { LocateFixed, Lock, Unlock, X } from 'lucide-react';
 import { post } from '@pantopus/api/client';
 import type { Author, Moment } from '@pantopus/api/endpoints/moments';
@@ -29,6 +29,29 @@ interface Relic {
 function day(at: string) {
   const d = new Date(at);
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+type Here = { latitude: number; longitude: number };
+const NOT_SHARED = 'Your browser didn’t share your location. You can allow it in its settings.';
+
+/** Where the reader is at this moment: never a position the browser kept from earlier. */
+function whereNow(): Promise<Here> {
+  return new Promise<Here>((resolve, reject) =>
+    navigator.geolocation
+      ? navigator.geolocation.getCurrentPosition(
+          (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+          () => reject(new Error(NOT_SHARED)),
+          { maximumAge: 0, timeout: 15_000, enableHighAccuracy: true },
+        )
+      : reject(new Error(NOT_SHARED)),
+  );
+}
+
+/** What to say when a relic's request fails: the server's own words for a refusal, else the words given. */
+function wordsOf(e: unknown, otherwise: string): string {
+  const err = e as { statusCode?: number; message?: string } | null;
+  if (err?.message === NOT_SHARED) return NOT_SHARED;
+  return err?.message && err.statusCode && err.statusCode < 500 ? err.message : otherwise;
 }
 
 /** The opened relic, whole for this reader while they stand there. */
@@ -69,12 +92,19 @@ function Opened({ moment, onClose }: { moment: Moment; onClose(): void }) {
 
 export default function RelicsNear({ account, point, offer }: { account: string; point: { latitude: number; longitude: number } | null; offer: boolean }) {
   const reread = useRereadSwitch();
-  const { here, finding, find } = useHere(point);
+  const client = useQueryClient();
+  const { here: first, finding, find } = useHere(point);
+  // Where the reader said they are now ("I'm there now"). The first position is read once, so without it a reader who
+  // walked up to a relic was never offered "Open it".
+  const [now, setNow] = useState<Here | null>(null);
+  const here = now ?? first;
+  const [locating, setLocating] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [opened, setOpened] = useState<Moment | null>(null);
+  const keyOf = (p: Here | null) => ['reinvented', 'relics-near', account, p ? Math.round(p.latitude * 1e3) : null, p ? Math.round(p.longitude * 1e3) : null];
   const near = useQuery({
-    queryKey: ['reinvented', 'relics-near', account, here ? Math.round(here.latitude * 1e3) : null, here ? Math.round(here.longitude * 1e3) : null],
+    queryKey: keyOf(here),
     enabled: !!here,
     retry: false,
     staleTime: 60_000,
@@ -84,17 +114,42 @@ export default function RelicsNear({ account, point, offer }: { account: string;
     if (isSwitchedOff(near.error)) void reread();
   }, [near.error, reread]);
 
+  /** "I'm there now": the reader's position at this moment, and the relics read again from there. */
+  async function arrived() {
+    if (locating || opening) return;
+    setLocating(true);
+    setError('');
+    try {
+      const at = await whereNow();
+      const read = await post<{ relics: Relic[] }>('/api/reinvented/seals/near', at);
+      client.setQueryData(keyOf(at), read);
+      setNow(at);
+      // Still a walk away: said, so the tap doesn't look as if it did nothing.
+      if (!read.relics.some((r) => r.here)) setError('Stand where it was left to open it.');
+    } catch (e) {
+      if (isSwitchedOff(e)) void reread();
+      setError(wordsOf(e, 'Couldn’t check where you are. Try again.'));
+    } finally {
+      setLocating(false);
+    }
+  }
+
   async function open(id: string) {
-    if (!here || opening) return;
+    if (!here || opening || locating) return;
     setOpening(id);
     setError('');
     try {
-      const res = await post<{ moment: Moment }>(`/api/reinvented/seals/${encodeURIComponent(id)}/open`, { latitude: here.latitude, longitude: here.longitude });
+      // From where the reader is now: sent from the position the page first read, a relic opened for someone who had
+      // since walked away from it.
+      const at = await whereNow();
+      const res = await post<{ moment: Moment }>(`/api/reinvented/seals/${encodeURIComponent(id)}/open`, at);
       setOpened(res.moment);
     } catch (e) {
       if (isSwitchedOff(e)) void reread();
-      const code = (e as { code?: string } | null)?.code;
-      setError(code === 'SEAL_NOT_HERE' ? 'Stand where it was left to open it.' : 'It couldn’t open. Try again.');
+      const err = e as { code?: string; statusCode?: number } | null;
+      // Gone since it was listed: the list is read again, and it leaves.
+      if (err?.statusCode === 404) void near.refetch();
+      setError(err?.code === 'SEAL_NOT_HERE' ? 'Stand where it was left to open it.' : wordsOf(e, 'It couldn’t open. Try again.'));
     } finally {
       setOpening(null);
     }
@@ -121,7 +176,12 @@ export default function RelicsNear({ account, point, offer }: { account: string;
                     {opening === r.id ? 'Opening…' : 'Open it'}
                   </button>
                 ) : (
-                  <small>Walk to where it was left to open it.</small>
+                  <>
+                    <small>Walk to where it was left to open it.</small>
+                    <button type="button" className="sl-there" onClick={() => void arrived()} disabled={locating}>
+                      {locating ? 'Finding you…' : 'I’m there now'}
+                    </button>
+                  </>
                 )}
               </div>
             </li>

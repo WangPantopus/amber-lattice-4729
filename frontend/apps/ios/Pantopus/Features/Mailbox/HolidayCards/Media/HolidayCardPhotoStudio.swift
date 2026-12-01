@@ -319,7 +319,7 @@ struct HolidayCardPhotoStudio: View {
             HStack {
                 label(style == nil ? "FRONT CAPTION" : "FAMILY LINE")
                 Spacer()
-                Text("\(caption.count) of \(spec.captionLimit)")
+                Text("\(HolidayCardNote.letters(caption)) of \(spec.captionLimit)")
                     .font(.system(size: 12))
                     .foregroundStyle(HolidayCardDesk.muted(.dark))
                     .accessibilityIdentifier("photoStudioCaptionCount")
@@ -341,7 +341,8 @@ struct HolidayCardPhotoStudio: View {
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(MailPaper.cardFieldEdge, lineWidth: 1))
             .onChange(of: caption) { _, text in
                 let one = text.replacingOccurrences(of: "\n", with: " ")
-                let kept = String(one.prefix(spec.captionLimit))
+                // Cut as the server counts letters (code points: an emoji can be several), as the note is.
+                let kept = String(String.UnicodeScalarView(one.unicodeScalars.prefix(spec.captionLimit)))
                 if kept != text { caption = kept }
             }
             .accessibilityLabel(style == nil ? "Front caption" : "Family line")

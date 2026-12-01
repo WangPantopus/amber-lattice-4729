@@ -340,8 +340,14 @@ public enum ProfilePageEndpoints {
     }
 
     /// `DELETE /api/profile-page/me/handshakes/:id` — stops one in progress, undoes one within 24 hours, else removes it.
-    public static func deleteHandshake(id: String) -> Endpoint {
-        Endpoint(method: .delete, path: "/api/profile-page/me/handshakes/\(Endpoint.pathSegment(id))")
+    /// `unfinished`: sent when the sheet is closed or cleaned up, where the phone's last read may be seconds old: the
+    /// server then leaves a handshake that was made meanwhile alone (the plain call would undo it).
+    public static func deleteHandshake(id: String, unfinished: Bool = false) -> Endpoint {
+        Endpoint(
+            method: .delete,
+            path: "/api/profile-page/me/handshakes/\(Endpoint.pathSegment(id))",
+            query: unfinished ? ["unfinished": "1"] : [:]
+        )
     }
 
     /// `GET /api/profile-page/me/handshakes` — the caller's own, by name, and an unfinished one to come back to.

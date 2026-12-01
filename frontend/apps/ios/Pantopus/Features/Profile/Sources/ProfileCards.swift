@@ -63,6 +63,11 @@ final class ProfileLeaveCardModel {
             )
             state = .left
             ProfilePageChange.post()
+        } catch APIError.notFound {
+            // Cards were closed (or a block came) after the sheet opened: the same refusal as opening it, which
+            // trying again never changes.
+            state = .failed("You can't leave a card here.", refused: true)
+            ProfilePageChange.post()
         } catch {
             problem = ProfilePieceEditorModel.sentence(error, otherwise: "Couldn't leave your card. Try again.")
         }

@@ -420,6 +420,9 @@ public final class PulseComposeViewModel {
     var postLayers: ReinventedPostLayers?
     /// The post went out without them because the switch had gone off: the toast says so.
     @ObservationIgnored private var postLayersLeftOff = false
+    /// The new post this composer made whose attachments still have to go up (their upload failed, and Post is tapped
+    /// again as an edit of it): the try that finishes it is announced as the new post it is.
+    @ObservationIgnored private var createdAwaitingMedia: PulsePostCreated?
 
     /// Toast surfaced by the view for errors + validation hints.
     public var toast: ToastMessage?
@@ -1075,6 +1078,9 @@ public final class PulseComposeViewModel {
                     // Creation succeeded: keep the draft and retry as an edit of the confirmed post.
                     // A new create would reject edits to the already-saved draft.
                     retainSavedPost(postId, visibility: createdVisibility)
+                    if createdVisibility != nil {
+                        createdAwaitingMedia = PulsePostCreated(postId: postId, toConnections: postedToConnections)
+                    }
                     toast = ToastMessage(
                         text: wasEditing
                             ? "Saved. Attachments could not be confirmed. Try again."
@@ -1100,9 +1106,13 @@ public final class PulseComposeViewModel {
                 )
             }
             shouldDismiss = true
-            if createdVisibility != nil {
+            // A post whose attachments needed a second try is new all the same: told as an edit, one for connections
+            // stayed off the list on screen, as if it hadn't posted.
+            let created = createdVisibility != nil
+                ? PulsePostCreated(postId: postId, toConnections: postedToConnections) : createdAwaitingMedia
+            if let created {
                 // A new post: the new Pulse opens the list it is in and says where it went.
-                PulsePostsRefresh.notifyPostCreated(PulsePostCreated(postId: postId, toConnections: postedToConnections))
+                PulsePostsRefresh.notifyPostCreated(created)
             } else {
                 PulsePostsRefresh.notifyPostsDidChange(postId: postId)
             }

@@ -47,6 +47,20 @@ struct ReinventedMapBox: Equatable {
         abs(one.latitude - other.latitude) < 1e-4 && abs(one.longitude - other.longitude) < 1e-4
     }
 
+    /// How far a side may move with the area still the same one: a fiftieth of the box's own height or width, and never
+    /// held to less than about ten metres.
+    var nudge: (latitude: Double, longitude: Double) {
+        (max(1e-4, (north - south) / 50), max(1e-4, (east - west) / 50))
+    }
+
+    /// The same area as `other` but for a nudge. The list that follows the map keeps its rows for such a move (a map
+    /// following the phone ends one every few seconds, and a finger's touch moves it a point or two).
+    func isAbout(_ other: ReinventedMapBox) -> Bool {
+        let most = nudge
+        return abs(south - other.south) < most.latitude && abs(north - other.north) < most.latitude
+            && abs(west - other.west) < most.longitude && abs(east - other.east) < most.longitude
+    }
+
     /// Where the map's middle goes so that `coordinate` lands in this box's middle, this box being the part of `region`
     /// that shows (above the phone's sheet, beside the list window) at the same span: a tapped row's pin is flown into
     /// the part the list follows (PHASE-6 B), not under the sheet. A box as wide as the world: the coordinate itself.

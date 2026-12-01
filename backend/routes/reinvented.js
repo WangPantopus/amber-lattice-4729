@@ -602,10 +602,10 @@ router.get('/moments/:id/replies', async (req, res) => {
   }
 });
 
-/** POST /moments/:id/replies — { text }. */
+/** POST /moments/:id/replies — { text, client_request_id? } (the app's id for the tap: sent again, the same reply answers). */
 router.post('/moments/:id/replies', contentCreationLimiter, async (req, res) => {
   try {
-    res.status(201).json(await shownReplies.create(req.params.id, req.user, req.body?.text));
+    res.status(201).json(await shownReplies.create(req.params.id, req.user, req.body?.text, req.body?.client_request_id));
   } catch (error) {
     sendError(res, error, 'reply_create');
   }

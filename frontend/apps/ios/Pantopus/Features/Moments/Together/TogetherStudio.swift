@@ -55,9 +55,24 @@ final class TogetherStudio {
         if owner !== model { owner = model }
     }
 
-    /// The Studio's stage is gone: its choices and what it was opened for go too.
+    /// The Studio is gone (closed, or it gave way to today's composer): its choices and what it was opened for go too.
     func release(_ model: MomentsComposerModel) {
         if owner === model { reset() }
+    }
+
+    /// The Studio's picture was posted and the next of several picked together takes its place: what belonged to that
+    /// picture goes (the frame, piece or answer the Studio was opened for, "Start a Retake", "Start a pinboard" and
+    /// Eyes on), or each picture after it joined or started the same thing again. The seal stays as chosen: one that
+    /// went missing would show a Moment to everyone.
+    func pictureWentOut(_ model: MomentsComposerModel) {
+        guard owner === model else { return }
+        context = nil
+        ghostOn = true
+        startsRetake = false
+        retakeTitle = ""
+        asksEyesOnChosen = false
+        startsPinboard = false
+        pinboardPrompt = ""
     }
 
     /// "Your day"'s photos being posted (8k), each by a composer of its own: its `your_day` rides that composer's request
@@ -93,7 +108,7 @@ final class TogetherStudio {
         return true
     }
 
-    /// The seal chosen, where it may be: a date from an hour to five years ahead; a place or rain only on an exact place.
+    /// The seal chosen: a date from an hour to five years ahead; a place or rain as it was picked.
     private func sealChoice(for model: MomentsComposerModel) -> SealChoice? {
         guard model.offersSeal else { return nil }
         switch sealOpens {
@@ -102,7 +117,9 @@ final class TogetherStudio {
             let soon = Date().addingTimeInterval(61 * 60)
             return SealChoice(opens: "date", at: MomentTime.string(max(sealAt, soon)))
         case "place", "rain":
-            return model.sealPlaceOK ? SealChoice(opens: sealOpens, at: nil) : nil
+            // Sent as picked even where the place no longer allows it ("Don't show where", an area, home): the server
+            // then refuses the post with its own words. Left out, the Moment posted unsealed, for everyone to see.
+            return SealChoice(opens: sealOpens, at: nil)
         default:
             return nil
         }

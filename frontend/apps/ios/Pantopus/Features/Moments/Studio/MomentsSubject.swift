@@ -21,10 +21,13 @@ final class MomentsSubject: Equatable, @unchecked Sendable {
     let image: UIImage
     /// Where the picture sat on its canvas when it was lifted (nil: not placed): placed again, it is lifted again.
     let placement: MomentPlacement?
+    /// The photo it was lifted from: over another one (a film look, a blur drawn in since) it no longer belongs.
+    let photo: UIImage
 
-    private init(image: UIImage, placement: MomentPlacement?) {
+    private init(image: UIImage, placement: MomentPlacement?, photo: UIImage) {
         self.image = image
         self.placement = placement
+        self.photo = photo
     }
 
     static func == (lhs: MomentsSubject, rhs: MomentsSubject) -> Bool {
@@ -54,13 +57,13 @@ final class MomentsSubject: Equatable, @unchecked Sendable {
             else {
                 #if targetEnvironment(simulator)
                 return standIn(surface, oval: CGRect(x: 0.3, y: 0.35, width: 0.4, height: 0.45)).map {
-                    MomentsSubject(image: UIImage(cgImage: $0), placement: placement)
+                    MomentsSubject(image: UIImage(cgImage: $0), placement: placement, photo: photo)
                 }
                 #else
                 return nil
                 #endif
             }
-            return MomentsSubject(image: UIImage(cgImage: image), placement: placement)
+            return MomentsSubject(image: UIImage(cgImage: image), placement: placement, photo: photo)
         }.value
     }
 
@@ -174,6 +177,30 @@ extension MomentsMarking {
             }
             moveMarks(marks)
         }
+    }
+}
+
+extension MomentsComposerModel {
+    /// `marks` for the photo as it is about to be kept (`photo` at `placement`) on the Studio's first screen, where the
+    /// editor's keeper below isn't there. A subject lifted from another photo (before a film look or a blur) or with
+    /// the photo somewhere else (before a move, Fill or Reset) is dropped, so the words show in front, and lifted
+    /// again. Kept, it was drawn where the subject used to be, and over a face a blur had just covered.
+    func studioFresh(_ marks: MomentMarks, on photo: UIImage, at placement: MomentPlacement?) -> MomentMarks {
+        guard marks.hasBehind else { return marks }
+        if let subject = marks.subject, subject.photo === photo, subject.placement == placement { return marks }
+        var fresh = marks
+        fresh.subject = nil
+        let backdrop = marking.backdrop
+        Task { @MainActor [weak self] in
+            let lifted = await MomentsSubject.lift(photo, placement: placement, backdrop: backdrop)
+            // Changed again meanwhile (that change lifts for itself), a Post going, or Text open (its keeper lifts).
+            guard let self, let lifted, !isPosting, !marking.isOpen, case let .photo(image) = draft, image === photo,
+                  marking.placement == placement, marking.marks.hasBehind, marking.marks.subject == nil else { return }
+            var kept = marking.marks
+            kept.subject = lifted
+            use(marked: photo, kept, placement: placement)
+        }
+        return fresh
     }
 }
 

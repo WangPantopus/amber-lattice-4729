@@ -140,7 +140,17 @@ final class HolidayCardFlowViewModel {
     }
 
     private(set) var recipient: HolidayCardRecipient?
-    var designId: String?
+    var designId: String? {
+        // Another card chosen in place of the photo card: its cropped photo and front go with it, or the photo went
+        // out as that card's own photo (and took a free photo card or a bought stamp). The photo picked in the studio
+        // stays, so the photo card can be made again.
+        didSet {
+            guard let photoCard = photoCardSpec?.design, oldValue == photoCard, designId != photoCard else { return }
+            attachments.remove()
+            photoFront = nil
+        }
+    }
+
     /// The card rack over Pick a card (plan Part 5): the picture it opened at, nil when it's closed.
     var largeDesign: HolidayCardDesign?
     /// Where each of the card shelves' rows was scrolled to (its first card in view), while Pick a card shows.
@@ -363,12 +373,12 @@ final class HolidayCardFlowViewModel {
         steps[0]
     }
 
-    /// The name on a link's envelope (`improved`): trimmed, runs of whitespace folded, at most 40 letters; nil when
-    /// none was typed.
+    /// The name on a link's envelope (`improved`): trimmed, runs of whitespace folded, at most 40 letters as the server
+    /// counts them (code points: an emoji can be several); nil when none was typed.
     var linkEnvelopeName: String? {
         guard improved, recipient?.isLink == true else { return nil }
         let folded = linkName.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        return folded.isEmpty ? nil : String(folded.prefix(Self.linkNameLimit))
+        return folded.isEmpty ? nil : String(String.UnicodeScalarView(folded.unicodeScalars.prefix(Self.linkNameLimit)))
     }
 
     static let linkNameLimit = 40
@@ -562,6 +572,12 @@ final class HolidayCardFlowViewModel {
 
     func toSeal() {
         guard !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, attachments.wait == nil else { return }
+        // A photo card whose photo is gone (its upload failed and was removed) has no front to seal, and nothing on
+        // these steps adds one: the studio opens for it again.
+        if isPhotoCard, attachments.photo == nil {
+            makesPhotoCard = true
+            return
+        }
         if arrival.map({ !arrivals.contains($0) }) ?? true { arrival = arrivals.first }
         lookUnavailable = false
         step = .seal
@@ -761,8 +777,9 @@ final class HolidayCardFlowViewModel {
             HolidayCardDraftStore.clear()
             // The guidance card "It's on its way" follows in Mail, after the first letter or card.
             GuidanceCenter.shared.pend(.doneFirstLetter)
-            // The free photo cards left (`improved`), for the next card.
-            if improved, body.photo != nil || body.voice != nil { await rereadCards() }
+            // The free photo cards left (`improved`), for the next card. Not waited for: the card is on its way, and the
+            // seal held until this read answered.
+            if improved, body.photo != nil || body.voice != nil { Task { await rereadCards() } }
         } catch {
             if await wentEarlier(error) { return }
             // The stamps ran out meanwhile (another device sent a card): the stamp books open; the card stays as it is.
@@ -1077,7 +1094,7 @@ extension HolidayCardFlowViewModel {
             sentTravels = body.travel == true
             step = .sent
             HolidayCardDraftStore.clear()
-            if improved, body.photo != nil || body.voice != nil { await rereadCards() }
+            if improved, body.photo != nil || body.voice != nil { Task { await rereadCards() } }
         } catch {
             if needsTown(error, retry: { [weak self] in self?.sealOrSend() }) { return }
             // Its photo or greeting needs more bought stamps than are left (`improved`): the server's sentence says
@@ -1178,8 +1195,10 @@ extension HolidayCardFlowViewModel {
             recipient = to
             listed = to.entries ?? (to.isLink ? [] : [to])
         }
-        // A photo card comes back with its frame and line while the server still offers one (cards-next 4.2).
-        let photoCardHere = kept.front != nil && kept.designId != nil && kept.designId == photoCardSpec?.design
+        // A photo card comes back with its frame and line while the server still offers one (cards-next 4.2), and only
+        // with its photo: kept while the upload was still going or had failed, it has none, and comes back as no card
+        // picked (the note and who it's for stay).
+        let photoCardHere = kept.front != nil && kept.photo != nil && kept.designId != nil && kept.designId == photoCardSpec?.design
         let designHere = photoCardHere || (kept.designId.map(cards.sendsNow) ?? false)
         if designHere { designId = kept.designId }
         // A style the server no longer offers (or this build can't draw) comes back as its fallback frame.

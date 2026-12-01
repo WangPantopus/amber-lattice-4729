@@ -23,14 +23,15 @@ struct MomentsStudioLiveStill {
 }
 
 extension MomentsComposerModel {
-    /// "Make it a loop" is offered on a Live Photo whose motion is at hand, as "Motion on" is.
+    /// "Make it a loop" is offered on a Live Photo whose motion is at hand, as "Motion on" is (and under a made-up
+    /// name too, where "Motion on" is not: a loop has no sound).
     var offersLiveLoop: Bool {
-        PulseReinventedFlags.shared.isOn && studioMotionClip != nil
+        PulseReinventedFlags.shared.isOn && studioLiveClip != nil
     }
 
     /// The Live Photo's clip becomes the video (a copy: the clip stays with the still); false when it couldn't.
     func studioLiveToVideo() async -> Bool {
-        guard !isPosting, offersLiveLoop, case let .photo(image) = draft, let clip = studioMotionClip else { return false }
+        guard !isPosting, offersLiveLoop, case let .photo(image) = draft, let clip = studioLiveClip else { return false }
         // Named as a library copy (I-H4): "live-loop-…" was not one of the draft's files, so neither `drop` below nor the
         // sweep ever removed it.
         let copy = MomentsDraftFiles.newFile(MomentsDraftFiles.libraryPrefix)

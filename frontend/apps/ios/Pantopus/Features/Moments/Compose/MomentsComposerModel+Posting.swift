@@ -214,6 +214,13 @@ extension MomentsComposerModel {
                 body.elevation = MomentAltitudeBody(meters: reading.meters, accuracyM: reading.accuracyMeters, speedMps: reading.speedMps)
             }
         }
+        // A video left whole as taken (`studioWholeSendMap`): what sits on it goes out in its canvas's coordinates, where
+        // readers draw it. Sent as placed on the video's own box, each showed somewhere else than its author put it.
+        if let map = studioWholeSendMap {
+            body.play = body.play?.map(map.item)
+            body.dots = body.dots?.map(map.dot)
+            body.stamps = body.stamps?.map(map.stamp)
+        }
         return body
     }
 

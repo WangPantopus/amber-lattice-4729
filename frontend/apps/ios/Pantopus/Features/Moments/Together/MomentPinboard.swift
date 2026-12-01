@@ -431,6 +431,7 @@ struct MomentPinboardView: View {
 struct MomentPinboardChip: View {
     let model: MomentsViewerModel
     @State private var prompt = PinboardPrompt.shared
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
     var body: some View {
         if PulseReinventedFlags.shared.isOn, let board = model.moment?.together.pinboard, !prompt.isPiece(model) {
@@ -456,6 +457,8 @@ struct MomentPinboardChip: View {
             .sheet(item: $prompt.inViewer) { open in
                 MomentPinboardView(id: open.id) { board in
                     model.close()
+                    // The Pulse tab presents the Studio: from a viewer over another tab nothing opened until Pulse did.
+                    if rootTabs?.selected != RootTab.pulseHome { rootTabs?.selected = RootTab.pulseHome }
                     prompt.addPiece(to: board)
                 }
                 .presentationDetents([.large])

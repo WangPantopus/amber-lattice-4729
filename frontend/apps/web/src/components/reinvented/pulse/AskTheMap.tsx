@@ -29,6 +29,18 @@ export interface Lit {
   q: string;
   pins: Map<string, string[]>;
   more: boolean;
+  /** The part of the map that was asked about: the answer says nothing of any other. */
+  box?: Box;
+}
+
+const boxKey = (b: Box | null | undefined) => (b ? `${b.south},${b.west},${b.north},${b.east}` : '');
+
+/**
+ * The lit pins while the map still shows the part that was asked about, else null. After the map moved, the pins that
+ * came into view were dimmed though nothing had been asked about them.
+ */
+export function litFor(lit: Lit | null, box: Box | null): Lit | null {
+  return lit && (!lit.box || boxKey(lit.box) === boxKey(box)) ? lit : null;
 }
 
 /** A place picked in the lens: its name with its region ("Seattle, WA") and its point. */
@@ -43,8 +55,13 @@ const MOST_PLACES = 4;
  * The towns and places for the typed words, from today's place lookup (GET /api/geo/autocomplete, as Places you follow
  * picks with): street addresses left out, each named with its region. The lookup asks from three letters on.
  */
-function usePlaces(words: string, near: { lat: number; lng: number } | null, on: boolean): FoundPlace[] {
-  const [found, setFound] = useState<{ q: string; places: FoundPlace[] }>({ q: '', places: [] });
+function usePlaces(
+  words: string,
+  near: { lat: number; lng: number } | null,
+  on: boolean,
+  again = 0,
+): { places: FoundPlace[]; said: 'none' | 'failed' | null } {
+  const [found, setFound] = useState<{ q: string; places: FoundPlace[]; failed?: boolean }>({ q: '', places: [] });
   const q = words.trim().slice(0, 100);
   const nearKey = near ? `${near.lat.toFixed(2)},${near.lng.toFixed(2)}` : '';
   useEffect(() => {
@@ -67,15 +84,17 @@ function usePlaces(words: string, near: { lat: number; lng: number } | null, on:
           }
           setFound({ q, places });
         })
-        // A failed lookup only leaves the places out: the words still ask the map.
-        .catch(() => !stop.signal.aborted && setFound({ q, places: [] }));
+        // A failed lookup only leaves the places out: the words still ask the map. It is kept apart from "no place by
+        // that name", so the field that finds places only can say which it was.
+        .catch(() => !stop.signal.aborted && setFound({ q, places: [], failed: true }));
     }, 300);
     return () => {
       window.clearTimeout(wait);
       stop.abort();
     };
-  }, [q, nearKey, on]);
-  return on && q.length >= 3 && found.q === q ? found.places : [];
+  }, [q, nearKey, on, again]);
+  const mine = on && q.length >= 3 && found.q === q;
+  return { places: mine ? found.places : [], said: !mine || found.places.length ? null : found.failed ? 'failed' : 'none' };
 }
 
 /** A Moment lights its ring (or the reader's own kept pin); a post lights its mark. */
@@ -103,6 +122,7 @@ export default function AskTheMap({
   onPlace,
   onFollow,
   placesOnly = false,
+  scope = '',
 }: {
   box: Box | null;
   time: MapTime;
@@ -126,6 +146,8 @@ export default function AskTheMap({
   onFollow?(place: FoundPlace): Promise<string>;
   /** Where nothing on the map can be asked (The world): the field finds places only. */
   placesOnly?: boolean;
+  /** Whose map it is (the reach): an ask still out when it changes is for the map just left. */
+  scope?: string;
 }) {
   const reread = useRereadSwitch();
   const [text, setText] = useState(lit?.q ?? '');
@@ -135,32 +157,56 @@ export default function AskTheMap({
   // another view, and lighting its pins put the wrong time's matches on the map.
   const asking = useRef(0);
   const view = String(time);
+  // The same for the part of the map in view: the server answers only for the part it was sent, so an answer for
+  // another part lit the wrong pins and left the ones that came into view dimmed, as if they had been asked about.
+  const here = boxKey(box);
+  // The part an ask still out was made for, and whether the map moved away from an ask or its answer (said in the lens
+  // until the next ask).
+  const asked = useRef<string | null>(null);
+  const [moved, setMoved] = useState(false);
   // The time row changed: an ask still out is for the view just left. It is dropped whole (its pins, its error and
   // its "busy" all belong to that view), so the new view can be asked at once.
   useEffect(() => {
     asking.current += 1;
+    if (asked.current !== null && asked.current !== here) setMoved(true);
+    asked.current = null;
     setBusy(false);
     setError('');
-  }, [view]);
+  }, [view, here, scope]);
+  // An answer held for another part of the map (the map moved after it, with the lens open or closed): it goes, and
+  // the words stay in the field to ask again.
+  const stale = !!lit && !!box && !litFor(lit, box);
+  useEffect(() => {
+    if (!stale) return;
+    setMoved(true);
+    onLit(null);
+  }, [stale, onLit]);
   async function ask() {
     const q = text.trim().slice(0, 100);
     if (busy || !box || q.length < 2) return;
     setBusy(true);
     setError('');
+    setMoved(false);
     const mine = ++asking.current;
+    asked.current = here;
     try {
       const answer = await post<{ matches: Match[]; more: boolean }>('/api/reinvented/map/ask', { q, ...box, time });
       if (mine !== asking.current) return;
-      onLit({ q, pins: pinKeys(answer.matches || [], data), more: !!answer.more });
+      onLit({ q, pins: pinKeys(answer.matches || [], data), more: !!answer.more, box });
     } catch (e) {
       if (isSwitchedOff(e)) void reread();
       // A failure of an ask that was dropped (the time changed, or Clear was pressed) is not this view's to show.
       else if (mine === asking.current) setError(searchError(e));
     } finally {
-      if (mine === asking.current) setBusy(false);
+      if (mine === asking.current) {
+        setBusy(false);
+        asked.current = null;
+      }
     }
   }
-  const places = usePlaces(text, near, !!onPlace && !busy);
+  // Where the field finds places only, Enter looks the words up again.
+  const [again, setAgain] = useState(0);
+  const { places, said: placesSaid } = usePlaces(text, near, !!onPlace && !busy, again);
   const [following, setFollowing] = useState<Record<string, 'busy' | 'done'>>({});
   const [followError, setFollowError] = useState('');
   async function follow(place: FoundPlace) {
@@ -185,7 +231,10 @@ export default function AskTheMap({
         role="search"
         onSubmit={(e) => {
           e.preventDefault();
-          void ask();
+          // Where the field finds places only there is nothing to ask: Enter looks the words up again (it did nothing,
+          // also after a lookup that failed).
+          if (placesOnly) setAgain((n) => n + 1);
+          else void ask();
         }}
       >
         <Search size={15} aria-hidden="true" />
@@ -259,9 +308,20 @@ export default function AskTheMap({
           <span>{text.trim() ? `Search people and places for “${text.trim().slice(0, 100)}”` : 'Search people and places'}</span>
         </button>
       )}
+      {/* Where the field finds places only, its answer is said: a failed lookup and no place by that name both drew nothing. */}
+      {placesOnly && placesSaid && (
+        <p className="am-said" role="status">
+          {placesSaid === 'failed' ? 'Couldn’t look that up. Try again.' : `No place found for “${words}”.`}
+        </p>
+      )}
       {(lit || error) && (
         <p className="am-said" role="status">
           {error || (count ? `${count} lit for “${lit!.q}”${lit!.more ? ', and more beyond these' : ''}` : `Nothing here for “${lit!.q}”. Move the map or try other words.`)}
+        </p>
+      )}
+      {moved && !lit && !error && !busy && !placesOnly && (
+        <p className="am-said" role="status">
+          The map moved. Ask again for this area.
         </p>
       )}
     </div>

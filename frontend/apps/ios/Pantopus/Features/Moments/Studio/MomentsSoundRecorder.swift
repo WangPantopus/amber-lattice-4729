@@ -61,6 +61,11 @@ final class MomentsSoundRecorder {
         }
         let session = AVAudioSession.sharedInstance()
         category = session.category
+        // A take still being heard ("Hear it") stops first, and the hand-back of the phone's sound that its end leaves
+        // pending is called off. Left playing, it was recorded into the new take through the speaker, and half a second
+        // after it ended the sound was switched off under the recording, which cut the new take short.
+        MomentSoundPlayer.shared.stop()
+        MomentsVoiceAudio.begin()
         do {
             try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
             try session.setActive(true)

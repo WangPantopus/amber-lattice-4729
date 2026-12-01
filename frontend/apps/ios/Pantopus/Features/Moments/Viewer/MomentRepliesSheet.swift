@@ -18,6 +18,8 @@ final class MomentRepliesModel {
     private(set) var loading = true
     private(set) var nextCursor: String?
     private(set) var reported: Set<String> = []
+    /// The last read of the replies failed: the list says so, where it said "No replies yet." for a read that never came.
+    private(set) var readFailed = false
     var error: String?
     var draft = ""
     private(set) var sending = false
@@ -42,7 +44,10 @@ final class MomentRepliesModel {
             let page: MomentRepliesPageDTO = try await MomentsAPI.send(TogetherEndpoints.replies(momentId: momentId, cursor: cursor))
             replies = cursor == nil ? page.replies : replies + page.replies.filter { reply in !replies.contains { $0.id == reply.id } }
             nextCursor = page.nextCursor
+            // Read after all: the words of the read that failed go with it.
+            if readFailed { (readFailed, error) = (false, nil) }
         } catch {
+            readFailed = true
             fail(error)
         }
     }
@@ -91,8 +96,7 @@ final class MomentRepliesModel {
     /// The chip's count follows what the reader just did.
     private func bump(_ by: Int) {
         let prompt = MomentRepliesPrompt.shared
-        let base = prompt.counts[momentId] ?? prompt.open?.together.replies?.count ?? replies.count - by
-        prompt.counts[momentId] = max(0, base + by)
+        prompt.bump(momentId, by: by, answered: prompt.open?.together.replies?.count ?? replies.count - by)
     }
 
     private func fail(_ failure: any Error) {
@@ -167,11 +171,17 @@ struct MomentRepliesSheet: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.s4) {
                 if model.replies.isEmpty {
-                    Text(model.loading ? "Loading…" : "No replies yet.")
+                    Text(model.loading ? "Loading…" : model.readFailed ? "Couldn't load the replies." : "No replies yet.")
                         .font(.system(size: 15))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, Spacing.s5)
+                    if model.readFailed, !model.loading {
+                        Button("Try again") { Task { await model.load() } }
+                            .font(.system(size: 15, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                            .accessibilityIdentifier("moments.replies.retry")
+                    }
                 }
                 ForEach(model.replies) { reply in
                     row(reply)

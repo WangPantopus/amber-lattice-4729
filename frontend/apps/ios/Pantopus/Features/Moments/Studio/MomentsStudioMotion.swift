@@ -29,8 +29,12 @@ struct MomentsStudioMotionClip: Equatable {
     /// The clip paired with a Live Photo, in a file of its own; nil for any other photo, or one too long or too large.
     static func copy(of asset: PHAsset) async -> MomentsStudioMotionClip? {
         let resources = PHAssetResource.assetResources(for: asset)
-        guard let resource = resources.first(where: { $0.type == .pairedVideo })
-            ?? resources.first(where: { $0.type == .fullSizePairedVideo }) else { return nil }
+        // The clip as the photo is now. One edited in Photos (cropped, trimmed, its sound taken off) keeps its original
+        // clip beside the edited one, and the original shows and says what the edit took out: the Studio's still is the
+        // edited photo. Edited with no edited clip to be had: no motion.
+        let edited = resources.first { $0.type == .fullSizePairedVideo }
+        let asTaken = resources.contains { $0.type == .adjustmentData } ? nil : resources.first { $0.type == .pairedVideo }
+        guard let resource = edited ?? asTaken else { return nil }
         let raw = FileManager.default.temporaryDirectory.appendingPathComponent("motion-raw-\(UUID().uuidString).mov")
         let options = PHAssetResourceRequestOptions()
         options.isNetworkAccessAllowed = true
@@ -95,9 +99,16 @@ extension MomentsComposerModel {
     /// moved onto a canvas, drawn on, given a look, blurred or cut into, so the clip lines up with it and never shows
     /// again what was blurred.
     var studioMotionClip: MomentsStudioMotionClip? {
+        // Never under a made-up name: the clip goes up with its own sound, and a voice tells who someone is.
+        postsUnderMadeUpName ? nil : studioLiveClip
+    }
+
+    /// The same clip under either name, for "Make it a loop", which makes a silent video of it.
+    var studioLiveClip: MomentsStudioMotionClip? {
         guard case .photo = draft, studioPair == nil, let tools = marking.studio, let clip = tools.motion else { return nil }
+        // `motionSpoiled`: the still was blurred or made a strip, and stays so under a look tried and set back.
         let untouched = marking.placement == nil && marking.marks.isEmpty && tools.look == .original
-            && tools.blur?.blurred == nil && tools.cutouts.isEmpty
+            && tools.blur?.blurred == nil && tools.cutouts.isEmpty && !tools.motionSpoiled
         return untouched ? clip : nil
     }
 
@@ -162,6 +173,8 @@ extension MomentsComposerModel {
         // Sent once; the Studio lets it go now, the send removes the file.
         marking.studio?.motion = nil
         Task { @MainActor in
+            let hold = MomentsStudioTakes.hold("Moment motion")
+            defer { hold.end() }
             if let why = await MomentsStudioMotionSend(clip: clip).upload(momentId: moment.id) {
                 await MomentsSoundRefusalAlert.show("The motion wasn't added", why)
             }
@@ -176,7 +189,10 @@ struct MomentsStudioMotionSend {
     /// Sends it; nil when it went on, else what to tell its author: the server's own sentence where it gave one.
     @MainActor
     func upload(momentId: String) async -> String? {
-        defer { try? FileManager.default.removeItem(at: clip.file) }
+        // The clip goes once it is up or the server has said no. A lost connection or a server fault leaves it for
+        // the next try: removed after a few quick tries, a photo still going up on a weak signal lost its motion.
+        var kept = false
+        defer { if !kept { try? FileManager.default.removeItem(at: clip.file) } }
         guard await photoIsUp(momentId) else { return "Its photo didn't finish going up, so it stays a still." }
         guard let data = try? Data(contentsOf: clip.file) else { return "It couldn't be read on your iPhone." }
         let frames = await clip.frames()
@@ -186,17 +202,19 @@ struct MomentsStudioMotionSend {
             MultipartFile(fieldName: "frames", filename: "frame\(index).jpg", mimeType: "image/jpeg", data: frame)
         }
         var failure = StudioPlayFailure(status: 0, code: nil, words: nil)
-        for attempt in 0..<3 {
-            if attempt > 0 { try? await Task.sleep(for: .seconds(3)) }
+        kept = true
+        for wait in MomentsStudioTakes.waits {
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
             guard let answer = try? await MultipartUploader.shared.uploadMomentMotion(momentId: momentId, clip: file, frames: stills) else {
-                continue // A lost connection: once more.
+                continue // A lost connection: again.
             }
+            // A server fault: again; any other answer stands, and the clip goes with it.
+            kept = answer.status >= 500
             if (200..<300).contains(answer.status) { return nil }
             let json = (try? JSONSerialization.jsonObject(with: answer.body)) as? [String: Any]
             failure = StudioPlayFailure(status: answer.status, code: json?["code"] as? String, words: json?["error"] as? String)
             if failure.code == "PULSE_REINVENTED_OFF" { await PulseReinventedFlags.shared.recheck() }
-            // Storage down: again; any other answer stands.
-            guard answer.status == 503 else { break }
+            guard kept else { break }
         }
         return failure.message("It couldn't be sent.")
     }

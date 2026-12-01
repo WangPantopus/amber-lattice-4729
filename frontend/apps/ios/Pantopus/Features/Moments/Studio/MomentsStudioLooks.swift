@@ -111,13 +111,25 @@ extension MomentsComposerModel {
 
     /// Picks a look: the photo before any look, in this look, carrying the marks it has.
     func pickStudioLook(_ look: MomentsStudioLook) {
-        guard offersLooks, let original = lookOriginal, studioLook != look else { return }
-        let made = look.apply(to: original)
+        guard offersLooks, let original = lookOriginal else { return }
+        // The look the photo has, tapped while another is being drawn: that other one is no longer wanted.
+        guard studioLook != look else {
+            marking.studio?.lookAsked = nil
+            return
+        }
         if marking.studio == nil { marking.studio = MomentsStudioTools() }
-        marking.studio?.lookOriginal = original
-        marking.studio?.look = look
-        marking.studio?.lookResult = made
-        use(marked: made, marking.marks, placement: marking.placement)
+        marking.studio?.lookAsked = look
+        // Drawn off the main thread: at an album photo's full size the look held the whole screen still while it drew.
+        Task { @MainActor [weak self] in
+            let made = await Task.detached(priority: .userInitiated) { look.apply(to: original) }.value
+            // Another look was tapped meanwhile, or the photo is no longer the one this look was tapped on.
+            guard let self, marking.studio?.lookAsked == look, lookOriginal === original, !isPosting else { return }
+            marking.studio?.lookAsked = nil
+            marking.studio?.lookOriginal = original
+            marking.studio?.look = look
+            marking.studio?.lookResult = made
+            use(marked: made, studioFresh(marking.marks, on: made, at: marking.placement), placement: marking.placement)
+        }
     }
 }
 
@@ -214,15 +226,20 @@ extension MomentsComposerModel {
             took.append(asset)
         }
         guard photos.count > 1 else { return }
+        // Drawn off the main thread: up to four photos at full size held the whole screen still while they were read.
+        let strip = await Task.detached(priority: .userInitiated) { [photos] in MomentsPhotostrip.draw(photos) }.value
+        // A Retake or a Post meanwhile: nothing changes.
+        guard case let .photo(still) = draft, still === first, !isPosting else { return }
         let used = Set(took.map(\.localIdentifier))
         waiting.removeAll { used.contains($0.localIdentifier) }
         // "2 of 3" counts Moments: the strip is one of them.
         pickedTogether = waiting.isEmpty ? 0 : pickedTogether - took.count
-        let strip = MomentsPhotostrip.draw(photos)
         if marking.studio == nil { marking.studio = MomentsStudioTools() }
         marking.studio?.look = .original
         marking.studio?.lookOriginal = nil
         marking.studio?.lookResult = nil
+        // A strip is several photos: the first one's Live Photo clip is not its motion.
+        marking.studio?.motionSpoiled = true
         use(marked: strip, marking.marks, placement: marking.placement)
     }
 }

@@ -23,6 +23,20 @@ const dayWords = (iso: string) =>
 const timeWords = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 
 function Picture({ m, large = false }: { m: ListMoment; large?: boolean }) {
+  // In the larger card a kept video plays, in the picture's own box: only its still was drawn, and a video kept here
+  // could be watched nowhere once it had ended.
+  if (large && m.kind === 'video' && m.media_url)
+    return (
+      <video
+        src={m.media_url}
+        poster={m.poster_url || undefined}
+        controls
+        playsInline
+        preload="metadata"
+        aria-label={m.caption || 'Your Moment'}
+        style={{ width: '100%', height: '100%', objectFit: 'cover', background: '#000' }}
+      />
+    );
   const src = m.kind === 'video' ? m.poster_url : m.kind === 'photo' ? m.media_url : null;
   if (src) return <img src={src} alt={large ? m.caption || 'Your Moment' : ''} loading="lazy" />;
   return (
@@ -116,6 +130,7 @@ export default function AtlasView({
   onPlace,
   onPost,
   onShelf,
+  onRetake,
 }: {
   account: string;
   /** Curiosity constellations near the reader (CONTRACT 9c), drawn under the search while it isn't showing results. */
@@ -129,6 +144,8 @@ export default function AtlasView({
   onPost(id: string): void;
   /** Posts is showing (true) or Moments (false): the list's line above says which. */
   onShelf?(posts: boolean): void;
+  /** Open a Retake over My Atlas (a "went because of you" card about one); without it that card opens its first Moment. */
+  onRetake?(id: string): void;
 }) {
   const reread = useRereadSwitch();
   // Moments (My Atlas as it was) or Posts (the posts that stay: published and saved). Moments each time Atlas opens.
@@ -231,7 +248,7 @@ export default function AtlasView({
       )}
       {poster && <PosterView account={account} name={(me as { firstName?: string; name?: string } | undefined)?.firstName || 'My'} onClose={() => setPoster(false)} />}
       {!searching && constellations}
-      {!searching && <WentBecauseOfYou />}
+      {!searching && <WentBecauseOfYou onMoment={onOpen} onRetake={onRetake} />}
       {!searching && !days.length && <p className="rp-empty">Nothing here yet. The Moments you post from now on are kept here.</p>}
       {!searching && days.map((d) => (
         <section key={d.day} aria-label={d.day}>

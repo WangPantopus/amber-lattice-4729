@@ -66,6 +66,7 @@ export default function KeptCard({
               onPlace(p);
             }}
             kept
+            playable
           />
         </div>
       </div>

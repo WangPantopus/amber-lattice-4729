@@ -43,14 +43,17 @@ export function repliesOf(m: Moment | null | undefined): RepliesInfo | null {
 }
 
 // Moments whose replies are open on the reader's screen: the viewer holds still while they read or write.
+// The panel over the picture and the Moment window's column each keep their own: sharing one, each let go of the
+// other's hold, the Moment ran on and a reply being typed was wiped.
 const reading = new Set<string>();
+const inColumn = new Set<string>();
 export function holdsForReplies(m: Moment): boolean {
-  return reading.has(m.id);
+  return reading.has(m.id) || inColumn.has(m.id);
 }
 /** The Moment window's column (PHASE-6 O) holds the viewer still while the reader is in it, as the open replies do. */
 export function holdForReplies(id: string, on: boolean): void {
-  if (on) reading.add(id);
-  else reading.delete(id);
+  if (on) inColumn.add(id);
+  else inColumn.delete(id);
 }
 
 const REASONS: [string, string][] = [
@@ -98,9 +101,19 @@ export function RepliesPanel({ moment, info, onClose }: { moment: Moment; info: 
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [reporting, setReporting] = useState<string | null>(null),
-    [reported, setReported] = useState<Set<string>>(new Set());
+    [reported, setReported] = useState<Set<string>>(new Set()),
+    [sentBelow, setSentBelow] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
-  const replies = list.data?.pages.flatMap((p) => p.replies) ?? [];
+  // One id for one send of these words, kept across a retry and new for new words: a reply whose answer was lost is
+  // then kept once by the server, not once more with each try.
+  const attempt = useRef<{ words: string; id: string } | null>(null);
+  // Each reply once: the pages are read by rows, so one read after a reply was added or removed can hold a reply an
+  // earlier page already has.
+  const seen = new Set<string>();
+  const replies = (list.data?.pages.flatMap((p) => p.replies) ?? []).filter((r) => !seen.has(r.id) && !!seen.add(r.id));
+  // The first read failed: said, with a way to try again. Drawn as "No replies yet." under a count that said otherwise,
+  // it invited the same reply twice.
+  const failed = list.isError && !list.data;
   // The count on the Moment follows what the reader just did.
   const bump = (by: number) =>
     client.setQueryData<{ moment: Moment }>(['moments', 'watch', account, moment.id], (old) => {
@@ -113,10 +126,22 @@ export function RepliesPanel({ moment, info, onClose }: { moment: Moment; info: 
     setBusy(true);
     setError('');
     try {
-      const { reply } = await post<{ reply: Reply }>(`/api/reinvented/moments/${encodeURIComponent(moment.id)}/replies`, { text: words });
-      client.setQueryData<InfiniteData<Page>>(key, (old) =>
-        old ? { ...old, pages: old.pages.map((p, i) => (i === old.pages.length - 1 ? { ...p, replies: [...p.replies, reply] } : p)) } : old,
-      );
+      const mine = attempt.current?.words === words ? attempt.current : { words, id: crypto.randomUUID() };
+      attempt.current = mine;
+      const { reply } = await post<{ reply: Reply }>(`/api/reinvented/moments/${encodeURIComponent(moment.id)}/replies`, {
+        text: words,
+        client_request_id: mine.id,
+      });
+      attempt.current = null;
+      // Nothing was read yet (the read failed): the list is read now, and the reply comes with it.
+      if (!list.data) void list.refetch();
+      // More replies still to show: the new one is the last of them. Put after the ones on screen, it stood out of its
+      // place and came again with its own page.
+      else if (list.hasNextPage) setSentBelow(true);
+      else
+        client.setQueryData<InfiniteData<Page>>(key, (old) =>
+          old ? { ...old, pages: old.pages.map((p, i) => (i === old.pages.length - 1 ? { ...p, replies: [...p.replies, reply] } : p)) } : old,
+        );
       bump(1);
       setText('');
     } catch (e) {
@@ -134,6 +159,10 @@ export function RepliesPanel({ moment, info, onClose }: { moment: Moment; info: 
         old ? { ...old, pages: old.pages.map((p) => ({ ...p, replies: p.replies.filter((r) => r.id !== id) })) } : old,
       );
       bump(-1);
+      // The pages are read again from the top: with a reply gone, the next page started one row too far and a reply was
+      // never shown. A pin is a reply too: the pins are read again, so one removed here leaves the picture.
+      void list.refetch();
+      void client.invalidateQueries({ queryKey: ['reinvented', 'pins', moment.id] });
     } catch (e) {
       if (isSwitchedOff(e)) void reread();
       setError(errorWords(e));
@@ -175,7 +204,15 @@ export function RepliesPanel({ moment, info, onClose }: { moment: Moment; info: 
       </header>
       <ol className="rl-list">
         {list.isPending && <li className="rl-note">Loading…</li>}
-        {!list.isPending && !replies.length && <li className="rl-note">No replies yet.</li>}
+        {failed && (
+          <li className="rl-note">
+            Replies couldn’t load.{' '}
+            <button type="button" className="rl-more" onClick={() => void list.refetch()}>
+              Try again
+            </button>
+          </li>
+        )}
+        {!list.isPending && !failed && !replies.length && <li className="rl-note">No replies yet.</li>}
         {replies.map((r) => (
           <li key={r.id} className="rl-reply">
             <MomentFace author={r.author} />
@@ -220,6 +257,11 @@ export function RepliesPanel({ moment, info, onClose }: { moment: Moment; info: 
             <button type="button" className="rl-more" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
               {list.isFetchingNextPage ? 'Loading…' : 'Show more'}
             </button>
+          </li>
+        )}
+        {sentBelow && list.hasNextPage && (
+          <li className="rl-note" role="status">
+            Sent. Show more to see it.
           </li>
         )}
       </ol>
@@ -301,26 +343,37 @@ export function RepliesShownEntry({ moment, close }: { moment: Moment; close(): 
   const reread = useRereadSwitch();
   const account = useMe().data?.id;
   const info = repliesOf(moment);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState('');
   const penName = (moment.author as { kind?: string } | undefined)?.kind === 'pen_name';
   if (!info || !account || moment.author?.id !== account || penName) return null;
   async function flip() {
     if (busy || !info) return;
     setBusy(true);
+    setError('');
     try {
       const answer = await post<{ moment: Moment }>(`/api/reinvented/moments/${encodeURIComponent(moment.id)}/replies-shown`, { shown: !info.shown });
       client.setQueryData<{ moment: Moment }>(['moments', 'watch', account, moment.id], (old) => (old ? { ...old, moment: answer.moment } : old));
       close();
     } catch (e) {
       if (isSwitchedOff(e)) void reread();
+      // Said under the row: a refusal (the Moment ended meanwhile) or a dropped connection looked as if nothing was tapped.
+      else setError(errorWords(e));
     } finally {
       setBusy(false);
     }
   }
   return (
-    <button type="button" className="mo-action" disabled={busy} onClick={() => void flip()}>
-      <MessageCircle />
-      {info.shown ? 'Hide replies from everyone' : 'Show replies to everyone who sees it'}
-    </button>
+    <>
+      <button type="button" className="mo-action" disabled={busy} onClick={() => void flip()}>
+        <MessageCircle />
+        {info.shown ? 'Hide replies from everyone' : 'Show replies to everyone who sees it'}
+      </button>
+      {error && (
+        <p className="mo-error" role="alert">
+          {error}
+        </p>
+      )}
+    </>
   );
 }

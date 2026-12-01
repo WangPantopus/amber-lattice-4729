@@ -45,9 +45,13 @@ export default function Postmark({ value, ink = 'wet' }: { value: Value; ink?: '
           </textPath>
         </text>
       )}
-      <text x="38" y="36" textAnchor="middle" fill={color} fontSize="9.6" fontWeight="800" fontFamily={FONT}>
-        {value.date_label.toUpperCase()}
-      </text>
+      {/* The server keeps no date for a photo whose own time can't be right (before 2000, or ahead of the clock): the
+          mark is drawn without one. Read as always there, it broke every screen that drew the stamp. */}
+      {value.date_label && (
+        <text x="38" y="36" textAnchor="middle" fill={color} fontSize="9.6" fontWeight="800" fontFamily={FONT}>
+          {value.date_label.toUpperCase()}
+        </text>
+      )}
       {value.time_label && (
         <text x="38" y="46" textAnchor="middle" fill={color} fontSize="7.6" fontWeight="700" fontFamily={FONT}>
           {value.time_label}

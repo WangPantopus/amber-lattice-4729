@@ -87,6 +87,13 @@ final class ReinventedPostLayersStore {
         shims[postId]
     }
 
+    /// The account signed out (or another signed in): nothing of the last one's stays here for the next. Each post is
+    /// kept as that account read it, its own answers among them.
+    func signedOut() {
+        shims = [:]
+        asked = []
+    }
+
     /// Reads the post's layers: `again` reads them even when read already (a window or a viewer opening, so answers
     /// given elsewhere show); otherwise once per post for the run (a grid deciding its mark).
     func read(postId: String, authorId: String, again: Bool = true) async {
@@ -94,7 +101,12 @@ final class ReinventedPostLayersStore {
         asked.insert(postId)
         guard let data = try? await APIClient.shared.requestData(StudioPlayEndpoints.items(postId: postId)),
               var answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        else { return }
+        else {
+            // Not answered: asked again the next time. Kept as asked, one read that failed left the post's page
+            // without its mark, and so without what is placed on its photo, until the app was started again.
+            asked.remove(postId)
+            return
+        }
         let placed = ["stamps", "play", "dots"].contains { !((answer[$0] as? [Any]) ?? []).isEmpty }
         guard placed else {
             shims[postId] = nil

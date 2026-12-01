@@ -407,6 +407,14 @@ router.post('/', createLimiter, async (req, res) => {
     if (!reinvented && ['stamps', 'elevation', 'guess', 'explore', 'play', 'dots', 'deck', 'replies_shown', 'mentions', 'retake', 'retake_of', 'eyes_on_for', 'seal', 'join_convergence', 'pinboard', 'pinboard_of', 'your_day', 'heading', 'loop', 'whole', 'placement', 'backdrop'].some((key) => Object.prototype.hasOwnProperty.call(req.body || {}, key))) {
       throw store.reinventedOff();
     }
+    // A retry of a Post tap that already made its Moment answers that Moment, before anything in the request is read
+    // against the clock again (a seal's date, a countdown's end). Looked up after those, a retry sent later than the
+    // first try was refused, and the Moment it had made could never get its file.
+    const id = retryId(req.user.id, body.client_request_id);
+    if (id) {
+      const prior = await store.ownMoment(id, req.user.id);
+      if (prior) return res.status(201).json({ moment: await oneMoment(prior, req.user.id) });
+    }
     const studio = reinvented ? momentStamps.parseStudio(req.body) : null;
     // Playable items (CONTRACT 7b): a poll, a slider, a board, a question box, a guess and reveal, a countdown.
     // Dots on the picture (CONTRACT 7c): a note, a rating, a link, a thing to name. A step deck (7g).
@@ -452,11 +460,6 @@ router.post('/', createLimiter, async (req, res) => {
     const guess = Boolean(studio) && req.body?.guess === true;
     if (guess && (!['photo', 'video'].includes(body.kind) || body.location.source === 'none')) {
       throw store.fail(400, 'MOMENT_INVALID', 'Guess the spot needs a photo or video with a place.');
-    }
-    const id = retryId(req.user.id, body.client_request_id);
-    if (id) {
-      const prior = await store.ownMoment(id, req.user.id);
-      if (prior) return res.status(201).json({ moment: await oneMoment(prior, req.user.id) });
     }
     // ── Under a made-up name: who may, how often, and what a made-up-name Moment never carries ──
     // It goes to people nearby from an area or a public place (never with no location, which is for connections),
@@ -751,6 +754,13 @@ router.post('/:id/media', uploadLimiter, authorizeMomentMediaUpload, receiveFile
       const current = await store.loadMoment(id);
       if (current && store.meta(current).media?.upload_sha256 === prepared.uploadSha) {
         return res.json({ moment: await oneMoment(current, req.user.id) });
+      }
+      // Or the Moment was deleted while its file was on the way. Delete had already cleared its folder and nothing looks
+      // there again, so the files just stored go now (they stayed in storage for good), unless a review holds them.
+      if (current?.archived_at && !store.meta(current).media) {
+        await store.removeFilesUnlessHeld(current, record.bucket, media.mediaKeys(record))
+          .catch((error) => logger.warn('moments.upload_orphan_left', { momentId: id, error: error.message }));
+        throw store.fail(410, 'MOMENT_ENDED', 'This Moment has ended.');
       }
       throw store.fail(409, 'MOMENT_MEDIA_EXISTS', 'This Moment already has its file. Post a new Moment instead.');
     }

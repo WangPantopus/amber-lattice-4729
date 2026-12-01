@@ -4254,12 +4254,26 @@ router.get('/cards/journeys/:journey', journeyLimiter, async (req, res) => {
   }
 });
 
+// Whether a public card's page shows its words yet: what GET /cards/public/:publicId answers by, and what
+// PUT /cards/:id/public tells the apps (`shows_now`), so the two never disagree. Once the card has reached its person
+// and its seal has lifted. A card by email set for a later 7 a.m. or for Christmas morning is stored as delivered the
+// moment it is sent, so it also waits for its email to go: the link gave the card away before its email did. Never a
+// photo card, which has no public page (its front is the sender's own photo).
+function publicCardShowsNow(mail, now = new Date()) {
+  const emailAt = holidayCards.emailSendAt(mail);
+  return !holidayCards.isPhotoCardDesign(mail?.mail_extracted?.card?.design)
+    && !holidayCards.isSealed(mail, now)
+    && Boolean(mail?.delivered_at) && Date.parse(mail.delivered_at) <= now.getTime()
+    && !(emailAt && Date.parse(emailAt) > now.getTime());
+}
+
 /**
  * PUT /api/mailbox/cards/:id/public  { public: true | false }
  * The sender's choice to let anyone with the link read their card (founder, 2026-11-29: Christmas cards can be public
  * as well, private by default). On, the card gets a random link id (`mail_extracted.card.public`, written by the
  * server only), kept if it has one; off, the id goes and its link stops working at once. Answers { public_id } (null
- * while private). Only the sender's own card, never a reply or one taken back.
+ * while private). Only the sender's own card, never a reply or one taken back, and never a photo card
+ * (400 CARD_PUBLIC_PHOTO_CARD; one that has a link can still turn it off).
  */
 router.put('/cards/:id/public', verifyToken, async (req, res) => {
   if (!sentOn()) return sendCardsOff(res);
@@ -4272,11 +4286,14 @@ router.put('/cards/:id/public', verifyToken, async (req, res) => {
   }
   try {
     const { data: mail, error } = await supabaseAdmin.from('Mail')
-      .select('id, sender_user_id, escrow_status, mail_extracted').eq('id', id).maybeSingle();
+      .select('id, sender_user_id, escrow_status, delivered_at, mail_extracted').eq('id', id).maybeSingle();
     if (error) throw new Error(error.message);
     const card = mail?.mail_extracted?.card;
     if (!mail || String(mail.sender_user_id) !== String(senderId) || !holidayCards.isCard(mail)
       || card.withdrawn || mail.escrow_status === 'withdrawn') return notHere();
+    if (req.body.public && holidayCards.isPhotoCardDesign(card.design)) {
+      return res.status(400).json({ error: 'A photo card can’t be made public.', code: 'CARD_PUBLIC_PHOTO_CARD' });
+    }
     const current = card.public?.id || null;
     const next = req.body.public ? (current || crypto.randomUUID()) : null;
     if (next !== current) {
@@ -4285,7 +4302,9 @@ router.put('/cards/:id/public', verifyToken, async (req, res) => {
       await holidayCards.setCardKeys(id, next ? { set: { public: { id: next, at: new Date().toISOString() } } } : { unset: ['public'] });
       logger.info('Christmas card public link changed', { mailId: id, senderId, public: Boolean(next) });
     }
-    return res.json({ public_id: next });
+    // Whether the link shows the card's words yet (GET /cards/public/:publicId waits until it has arrived and its seal
+    // has lifted), so the apps don't say "now" for a card still on its way.
+    return res.json({ public_id: next, shows_now: publicCardShowsNow(mail) });
   } catch (err) {
     logger.error('Card public link error', { error: err.message, mailId: id, userId: senderId });
     return res.status(503).json({ error: 'Couldn’t change who can see your card just now. Try again in a moment.', code: 'CARD_UNAVAILABLE' });
@@ -4297,8 +4316,9 @@ router.put('/cards/:id/public', verifyToken, async (req, res) => {
  * Public, no sign-in: a card its sender made public (PUT /cards/:id/public), for its page (/cards/<slug>?card=<id>).
  * What a share picture with "words and name" shows: the picture, its caption, the note and the sender's first name.
  * Never the recipient, an address, the signature, a photo, a voice or any id of a person or of mail. Only once the
- * card has reached its person and its seal has lifted, so the link never gives it away first; 404 otherwise, and for
- * a link turned off. Not cached, so turning it off works at once.
+ * card has reached its person and its seal has lifted (by email, once its email has gone: publicCardShowsNow), so the
+ * link never gives it away first; 404 otherwise, for a photo card, and for a link turned off. Not cached, so turning
+ * it off works at once.
  */
 router.get('/cards/public/:publicId', journeyLimiter, async (req, res) => {
   if (!cardsOn()) return sendCardsOff(res);
@@ -4313,7 +4333,7 @@ router.get('/cards/public/:publicId', journeyLimiter, async (req, res) => {
     const mail = rows?.[0];
     const now = new Date();
     if (!mail || !holidayCards.isCard(mail) || mail.mail_extracted.card.withdrawn || mail.escrow_status === 'withdrawn'
-      || holidayCards.isSealed(mail, now) || !mail.delivered_at || Date.parse(mail.delivered_at) > now.getTime()) {
+      || !publicCardShowsNow(mail, now)) {
       return notHere();
     }
     const view = holidayCards.cardView(mail, now);

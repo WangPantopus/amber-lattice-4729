@@ -23,6 +23,27 @@ final class MomentRepliesPrompt {
     var open: MomentDTO?
     /// By Moment: the count after the reader added or removed a reply, until the Moment is read again.
     var counts: [String: Int] = [:]
+    /// By Moment: the count it answered when the reader's change was kept. A read that answers another count is newer
+    /// than that change (others replied since): without this the chip kept the reader's own count for the whole run.
+    @ObservationIgnored private var answeredThen: [String: Int] = [:]
+
+    /// What the chip reads for a Moment that answers `answered` replies.
+    func count(_ momentId: String, answered: Int) -> Int {
+        guard let own = counts[momentId], answeredThen[momentId] == answered else { return answered }
+        return own
+    }
+
+    /// The reader added or removed a reply or a pin on a Moment that answered `answered`.
+    func bump(_ momentId: String, by change: Int, answered: Int) {
+        counts[momentId] = max(0, count(momentId, answered: answered) + change)
+        answeredThen[momentId] = answered
+    }
+
+    /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
+    func signedOut() {
+        counts = [:]
+        answeredThen = [:]
+    }
 }
 
 extension MomentsViewerModel {
@@ -56,7 +77,9 @@ extension MomentsViewerModel {
                 )
                 MomentRepliesPrompt.shared.counts[moment.id] = nil
                 cache.forget(answer.moment.id)
-                retry()
+                // Only while it still shows: an answer that came after the author tapped on sent the next Moment
+                // back to its start.
+                if brief?.id == moment.id { retry() }
                 show(Toast(text: replies.shown
                         ? "Replies are hidden. They stay stored."
                         : "Replies show to everyone who sees it."))
@@ -129,7 +152,7 @@ struct MomentRepliesChip: View {
     }
 
     private func title(_ replies: MomentRepliesDTO, momentId: String) -> String {
-        let count = prompt.counts[momentId] ?? replies.count
+        let count = prompt.count(momentId, answered: replies.count)
         if count > 0 { return count == 1 ? "1 reply" : "\(count) replies" }
         return replies.canReply ? "Reply for everyone" : "Replies"
     }

@@ -133,10 +133,12 @@ final class ReinventedFirstLook {
             && abs(one.span.latitudeDelta - other.span.latitudeDelta) < 1e-5
     }
 
+    /// Within the nudge the list itself lets pass (`ReinventedMapBox.nudge`): it keeps its area for a move that small, so
+    /// held to a metre, a map that had only been nudged never counted as showing the list's area and nothing was asked.
     private static func box(_ inner: ReinventedMapBox, liesIn outer: ReinventedMapBox) -> Bool {
-        let slack = 1e-5
-        return inner.south >= outer.south - slack && inner.north <= outer.north + slack
-            && inner.west >= outer.west - slack && inner.east <= outer.east + slack
+        let slack = inner.nudge
+        return inner.south >= outer.south - slack.latitude && inner.north <= outer.north + slack.latitude
+            && inner.west >= outer.west - slack.longitude && inner.east <= outer.east + slack.longitude
     }
 }
 

@@ -108,13 +108,12 @@ struct CardTableSentShareButton: View {
     let content: CardTableContent
     /// Still sealed for them: the surprise is theirs, so it shares as the sealed envelope.
     let sharesSealed: Bool
+    /// "Public link" changed in the sheet: the new id (nil: private), for Sent's page to keep. `content` comes from that
+    /// page with the last change on it, made here or on the table, so the sheet opened again starts from it.
+    var onPublicChange: (String?) -> Void = { _ in }
 
     @State private var ready: Ready?
     @State private var isLoading = false
-    /// "Public link" as last changed in the sheet: `content` is Sent's read from before, so the sheet opened again
-    /// starts from this.
-    @State private var changedPublicId: String?
-    @State private var publicChanged = false
 
     private struct Ready: Identifiable {
         let id = UUID()
@@ -136,8 +135,7 @@ struct CardTableSentShareButton: View {
         .accessibilityIdentifier("mailSentShare")
         .sheet(item: $ready) { ready in
             CardTableShareSheet(content: shared, art: ready.art, picture: ready.picture, isSender: true) { publicId in
-                changedPublicId = publicId
-                publicChanged = true
+                onPublicChange(publicId)
             }
         }
     }
@@ -145,7 +143,6 @@ struct CardTableSentShareButton: View {
     private var shared: CardTableContent {
         var shared = content
         shared.sealed = sharesSealed
-        if publicChanged { shared.publicLink?.publicId = changedPublicId }
         return shared
     }
 }
@@ -313,6 +310,8 @@ struct CardTablePreviewCover: ViewModifier {
     var isSender = false
     /// A card you sent, still sealed for them, shares as the sealed envelope.
     var sharesSealed = false
+    /// "Public link" changed in the table's Share: the new id (nil: private), for the screen the card came from.
+    var onPublicChange: (String?) -> Void = { _ in }
 
     @Environment(\.cardTableCoverSlot) private var slot
     @State private var item: Item?
@@ -370,9 +369,9 @@ struct CardTablePreviewCover: ViewModifier {
             isSender: isSender,
             sharesSealed: sharesSealed,
             closeLabel: closeLabel,
-            canShare: isSender
-        ) {
-            present(nil)
-        }
+            canShare: isSender,
+            onClose: { present(nil) },
+            onPublicChange: onPublicChange
+        )
     }
 }

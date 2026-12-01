@@ -263,7 +263,7 @@ enum StudioPlayAPI {
             // Let go by its caller (the card closed, another read took its place): that is not "You're offline" (I-M8),
             // which is what a failure with no status is read as.
             if Task.isCancelled || error is CancellationError { throw CancellationError() }
-            throw StudioPlayFailure(status: 0, code: nil, words: nil)
+            throw refusal(error) ?? StudioPlayFailure(status: 0, code: nil, words: nil)
         }
         let status = response.response.statusCode
         guard (200..<300).contains(status) else {
@@ -285,5 +285,24 @@ enum StudioPlayAPI {
 
     static func send(_ endpoint: Endpoint) async throws {
         _ = try await send(endpoint, as: EmptyResponse.self)
+    }
+
+    /// A refusal the client throws with its body: every status but a 403 and a 404, which come back as answers. Read
+    /// as no answer at all, an ended Moment (410) and the day's last field card (429) were told as "You're offline".
+    private static func refusal(_ error: any Error) -> StudioPlayFailure? {
+        let status: Int
+        let body: String?
+        switch error as? APIError {
+        case let .clientError(code, message):
+            status = code
+            body = message
+        case let .server(code, text):
+            status = code
+            body = text
+        default:
+            return nil
+        }
+        let json = body.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any]
+        return StudioPlayFailure(status: status, code: json?["code"] as? String, words: json?["error"] as? String)
     }
 }

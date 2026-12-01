@@ -82,8 +82,11 @@ function useAnswer(moment: Moment, local?: Local) {
       // The switch went off, or the server is older than this website: today's viewer, which shows the plain picture.
       if (isSwitchedOff(e)) void reread();
       else if (isRouteGone(e) && code !== 'PLAY_NOT_FOUND') markServerBehind();
-      else if (code === 'MOMENT_ENDED' || code === 'PLAY_NOT_FOUND') void client.invalidateQueries({ queryKey: key });
-      else setError({ item, text: messageOf(e, 'Couldn’t send that. Try again.') });
+      else if (code === 'MOMENT_ENDED' || code === 'PLAY_NOT_FOUND') {
+        // A post has no viewer read to follow, so nothing on its card would change: it is said on the item.
+        if (local) setError({ item, text: 'This post is no longer here.' });
+        else void client.invalidateQueries({ queryKey: key });
+      } else setError({ item, text: messageOf(e, 'Couldn’t send that. Try again.') });
       return false;
     } finally {
       setBusy(null);
@@ -109,7 +112,8 @@ export default function PlayLayer({ moment, post = false }: { moment: Moment; po
   const answer = useAnswer(moment, post ? { set: setMine, items: play } : undefined);
   const account = useMe().data?.id;
   // The author reads the question box's answers and the board's notes, and may remove one (§7b, the author's side).
-  const owner = account && moment.author?.id === account ? moment.id : undefined;
+  // Under a made-up name the Moment's author is the name, not the account: only its author is told how many saw it.
+  const owner = account && (moment.viewer_count != null || moment.author?.id === account) ? moment.id : undefined;
   // A swatch's colour being tried, per item (on this screen only; the picture is never changed).
   const [trying, setTrying] = useState<Record<string, string | null>>({});
   if (!play.length) return null;
@@ -687,7 +691,8 @@ function Answers({ postId, item, what, report }: { postId: string; item: string;
   const account = useMe().data?.id;
   const [open, setOpen] = useState(false),
     [removing, setRemoving] = useState<string | null>(null),
-    [reported, setReported] = useState(false);
+    [reported, setReported] = useState(false),
+    [failed, setFailed] = useState('');
   const list = useInfiniteQuery({
     queryKey: ['reinvented', 'play-answers', postId, item],
     queryFn: ({ pageParam, signal }) => readAnswers(postId, item, pageParam, signal),
@@ -695,15 +700,27 @@ function Answers({ postId, item, what, report }: { postId: string; item: string;
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     enabled: open,
   });
-  const rows = (list.data?.pages || []).flatMap((p) => p.answers).filter((a) => (what === 'notes' ? !!a.note : true));
+  // Each answer once: the list is read newest first by rows, so an answer that came in between two pages pushed a row
+  // onto the next page as well.
+  const seen = new Set<string>();
+  const rows = (list.data?.pages || [])
+    .flatMap((p) => p.answers)
+    .filter((a) => (what === 'notes' ? !!a.note : true) && !seen.has(a.id) && !!seen.add(a.id));
   async function remove(id: string) {
     setRemoving(id);
+    setFailed('');
     try {
       await removeAnswer(postId, item, id);
       await list.refetch();
-      void client.invalidateQueries({ queryKey: ['moments', 'watch', account, postId] });
-    } catch {
-      // Left as it is; the list shows it still there.
+      // The items are read again where they are kept. A post keeps its own (it has no viewer read), and its count and
+      // its board stayed as they were.
+      if (report) report.done();
+      else void client.invalidateQueries({ queryKey: ['moments', 'watch', account, postId] });
+    } catch (e) {
+      // Left as it is, and said. One already gone (its writer took it back) leaves with the list's next read.
+      const err = e as { statusCode?: number; message?: string } | null;
+      if (err?.statusCode === 404) void list.refetch();
+      setFailed(err?.message && err.statusCode && err.statusCode < 500 ? err.message : 'Couldn’t remove it. Try again.');
     } finally {
       setRemoving(null);
     }
@@ -749,6 +766,11 @@ function Answers({ postId, item, what, report }: { postId: string; item: string;
               </li>
             ))}
           </ul>
+          {failed && (
+            <p className="pl-error" role="alert">
+              {failed}
+            </p>
+          )}
           {list.hasNextPage && (
             <button type="button" className="pl-link" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
               More

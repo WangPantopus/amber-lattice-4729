@@ -59,7 +59,10 @@ final class EyesOnNearModel {
 
     /// Others' open questions within reach of where the phone is now; one's own Ask isn't one to answer.
     func read(viewer: String?) async {
-        guard let here = await DeviceLocationProvider.shared.requestCurrent(timeoutSeconds: 6) else {
+        // Only where the phone may already be asked where it is: picking Asks in Filters never brings up the system's
+        // "Allow location?" question by itself.
+        guard DeviceLocationProvider.shared.canLocateWithoutAsking,
+              let here = await DeviceLocationProvider.shared.requestCurrent(timeoutSeconds: 6) else {
             asks = []
             return
         }
@@ -68,9 +71,9 @@ final class EyesOnNearModel {
                 latitude: here.latitude,
                 longitude: here.longitude
             ))
-            asks = answer.asks.filter { ask in
-                ask.author?.id != viewer && (MomentTime.parse(ask.until) ?? .distantPast) > Date()
-            }
+            // The server lists only the Asks still open. Tested again against the phone's own clock, a phone whose
+            // clock runs ahead showed none.
+            asks = answer.asks.filter { $0.author?.id != viewer }
         } catch {
             asks = []
             await PulseReinventedFlags.shared.recheck()

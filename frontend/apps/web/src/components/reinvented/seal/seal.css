@@ -134,3 +134,18 @@
   color: #b42318;
   font-size: 12px;
 }
+/* "I'm there now" on a relic still a walk away: a text button in the row's own small words. */
+.sl-there {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--rp-brand, #0b6b9a);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sl-there:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

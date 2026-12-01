@@ -65,13 +65,15 @@ export default function TownFilm({
   }, [film.error, reread]);
 
   const f = open ? film.data?.film : null;
-  const ids = f?.moments.map((m) => m.id) || [];
+  // Only the Moments live now are played. The film also counts the ones their authors kept, which may have ended: the
+  // viewer's own read of an ended Moment answers "ended", and the film stopped there.
+  const ids = f?.moments.filter((m) => m.state === 'live' && Date.parse(m.expires_at) > now).map((m) => m.id) || [];
   if (!f || !ids.length) return null;
   const town = f.town && f.town !== UNNAMED ? f.town : null;
   const cover = f.moments.map((m) => (m.kind === 'video' ? m.poster_url : m.kind === 'photo' ? m.media_url : null)).find(Boolean);
   const title = town ? `Tonight in ${town}` : 'Tonight around you';
   return (
-    <button type="button" className="tf-card" onClick={() => onPlay(ids, ids[0])} aria-label={`${title}: play ${f.count} Moments from today`}>
+    <button type="button" className="tf-card" onClick={() => onPlay(ids, ids[0])} aria-label={`${title}: play ${ids.length} ${ids.length === 1 ? 'Moment' : 'Moments'} from today`}>
       {cover ? (
         // eslint-disable-next-line @next/next/no-img-element -- a signed picture of the film's first Moment
         <img src={cover} alt="" />

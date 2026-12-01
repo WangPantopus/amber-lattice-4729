@@ -56,7 +56,7 @@ struct ReinventedPulseView: View {
         GeometryReader { geo in
             let sideBySide = ReinventedPulseColumns.fits(width: geo.size.width)
             ZStack(alignment: .top) {
-                ReinventedPulseMap(model: map, onOpen: open)
+                ReinventedPulseMap(model: map) { open($0, half: openArea(in: geo, sideBySide: sideBySide, rest: .half)) }
                     .ignoresSafeArea()
                     .reinventedPostWindowTaps(postWindow)
                 ReinventedPostWindowDim(model: postWindow)
@@ -108,7 +108,8 @@ struct ReinventedPulseView: View {
             map.pick(time: filterStore.time)
             map.apply(filters: filterStore.params(time: map.time, forList: false))
             model.prime(filters: filterStore.params(time: map.time, forList: true))
-            await model.refresh()
+            // Only while nothing is shown: read again on each return (from a post, another tab), the list lost its pages.
+            if model.isEmpty { await model.refresh() }
         }
         .task { await strip.read() }
         // A post made in the composer: the list it is in opens (Close circle or Around me) and says where it went.
@@ -148,7 +149,7 @@ struct ReinventedPulseView: View {
         .onChange(of: ReinventedViewerPresenter.shared.closings) { _, _ in map.reread() }
         .modifier(ReinventedAuthorChanges { // muted, blocked or shown again from a viewer: read without (or with) them
             map.reread()
-            await model.refresh()
+            await model.refresh(forgettingKept: true)
             await strip.read()
         })
         // + asks "Moment or Post?" first; what was picked opens once the sheet has gone.
@@ -267,12 +268,12 @@ struct ReinventedPulseView: View {
     /// A pin or a card on the map: a ring plays its Moments, a mark opens its post, a ticket its plan in Plans. While the
     /// list follows the map (PHASE-6 B), a first tap lights the pin and scrolls the list to its row (raising the sheet
     /// from its peek); a tap on the lit pin opens it.
-    private func open(_ item: ReinventedMapModel.Item) {
+    private func open(_ item: ReinventedMapModel.Item, half: ReinventedMapBox?) {
         postWindow.noteTap() // the same tap reaches the map: it never closes the post's window (PHASE-6 §8 O)
         if model.box != nil, map.focused != item.id, let row = rowId(of: item) {
             map.focused = item.id
             model.scrollTarget = row
-            if height == .peek { setHeight(.half) }
+            if height == .peek { raise(for: item, row: row, into: half) }
             return
         }
         switch item {

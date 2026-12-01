@@ -18,6 +18,8 @@ struct MomentDotCard: View {
     private let prompt = MomentDotPrompt.shared
 
     private var mine: Bool {
+        // Or its views count came with it: only its writer is sent that, under a made-up name too.
+        if moment.viewerCount != nil { return true }
         guard case let .signedIn(user) = AuthManager.shared.state else { return false }
         return user.id == moment.author.id
     }
@@ -108,7 +110,9 @@ struct MomentDotCard: View {
                 } label: {
                     HStack(spacing: Spacing.s2) {
                         Icon(MomentSoundPlayer.shared.isPlaying(owner) ? .pause : .play, size: 16, strokeWidth: 2.4, color: .white)
-                        Text("A whisper from \(moment.author.shortName)")
+                        // A whisper this phone can't play says so, where the button flipped back with no sound.
+                        Text(MomentSoundPlayer.shared.unplayable.contains(owner) ? MomentSoundPlayer.unplayableWords
+                            : "A whisper from \(moment.author.shortName)")
                             .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(.white)
                     }

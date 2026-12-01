@@ -75,6 +75,31 @@ enum MomentsDraftFiles {
             || ((name.hasPrefix("motion-") || name.hasPrefix("live-loop-")) && name.hasSuffix(".mov"))
     }
 
+    /// A photo or video another screen wrote into the temporary folder to hand to the composer (`use(shared:isVideo:)`):
+    /// share-in's and "Your day"'s ("shared-…") and the Post composer's switch to a Moment ("pulse-switch-…").
+    static func isHandedOver(_ name: String) -> Bool {
+        name.hasPrefix("shared-") || name.hasPrefix("pulse-switch-")
+    }
+
+    /// Handed-over files an open composer has yet to read (their names): the sweep leaves them. A copy keeps the date
+    /// of the file it was made from, so one made a moment ago can look as if an earlier run left it.
+    private static let awaited = OSAllocatedUnfairLock(initialState: Set<String>())
+
+    /// A composer opened with `url` to read once its gate opens.
+    static func awaitsComposer(_ url: URL?) {
+        guard let url else { return }
+        awaited.withLock { _ = $0.insert(url.lastPathComponent) }
+    }
+
+    /// Removes a handed-over file once the composer has read or copied it. Before this nothing ever removed one.
+    static func dropHandedOver(_ url: URL) {
+        let folder = url.deletingLastPathComponent().standardizedFileURL.path
+        guard isHandedOver(url.lastPathComponent), folder == FileManager.default.temporaryDirectory.standardizedFileURL.path
+        else { return }
+        awaited.withLock { _ = $0.remove(url.lastPathComponent) }
+        Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: url) }
+    }
+
     /// When this run of the app began. A Studio file written before it belongs to no draft: a draft, and a send that
     /// was still going up, live only in memory, so nothing of an earlier run can still want its file. Unknown (the
     /// system wouldn't say): nothing is swept.
@@ -91,7 +116,8 @@ enum MomentsDraftFiles {
     private static let sweptStudio = OSAllocatedUnfairLock(initialState: false)
 
     /// Once each run, when the composer first opens: the Studio files an earlier run left (the app closed with a sound
-    /// on a draft, or was ended while a sound or a clip was going up). Before this nothing ever removed them.
+    /// on a draft, or was ended while a sound or a clip was going up). Before this nothing ever removed them. And the
+    /// files handed to a composer that never took them, but for the one the composer opening now is to read.
     static func sweepStudioLeftovers() {
         let first = sweptStudio.withLock { done in
             defer { done = true }
@@ -102,10 +128,10 @@ enum MomentsDraftFiles {
         Task.detached(priority: .utility) {
             let manager = FileManager.default
             let folder = manager.temporaryDirectory
-            for name in (try? manager.contentsOfDirectory(atPath: folder.path)) ?? [] where isStudioFile(name) {
+            for name in (try? manager.contentsOfDirectory(atPath: folder.path)) ?? [] where isStudioFile(name) || isHandedOver(name) {
                 let file = folder.appendingPathComponent(name)
                 guard let written = (try? manager.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date,
-                      written < before else { continue }
+                      written < before, !awaited.withLock({ $0.contains(name) }) else { continue }
                 try? manager.removeItem(at: file)
             }
         }

@@ -541,8 +541,10 @@ extension HolidayCardToStep {
             .submitLabel(.done)
             .focused($focused)
             .onChange(of: viewModel.linkName) { _, name in
-                if name.count > HolidayCardFlowViewModel.linkNameLimit {
-                    viewModel.linkName = String(name.prefix(HolidayCardFlowViewModel.linkNameLimit))
+                // Cut as the server counts letters (code points: an emoji can be several), as the note is.
+                let limit = HolidayCardFlowViewModel.linkNameLimit
+                if HolidayCardNote.letters(name) > limit {
+                    viewModel.linkName = String(String.UnicodeScalarView(name.unicodeScalars.prefix(limit)))
                 }
             }
             .padding(.horizontal, Spacing.s4)

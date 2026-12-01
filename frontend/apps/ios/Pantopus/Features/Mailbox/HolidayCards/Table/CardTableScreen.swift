@@ -25,6 +25,9 @@ struct CardTableScreen: View {
     /// design check's three (Nov 17) and Share keeps its corner and its ⋯ line.
     var sharesQuietly = true
     let onClose: () -> Void
+    /// "Public link" changed in Share: the new id (nil: private), for the screen this card came from (Sent's page), which
+    /// opens the table again, and its own Share, from its read of before.
+    var onPublicChange: (String?) -> Void = { _ in }
 
     @State private var wordsHeight: CGFloat = 0
     @State private var actHeight: CGFloat = 0
@@ -138,6 +141,7 @@ struct CardTableScreen: View {
                     var content = model.content
                     content.publicLink?.publicId = publicId
                     model.update(content: content)
+                    onPublicChange(publicId)
                 }
             }
         }

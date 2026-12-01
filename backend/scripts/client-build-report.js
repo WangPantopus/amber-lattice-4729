@@ -19,13 +19,34 @@ function print(title, counts) {
   }
 }
 
+// A request's log line as { request: 'GET /path', build }, or null for any other line. The server writes it two ways
+// (utils/logger.js): as text, `<time> [info]: GET /path {…"client":"ios-2.1.6"…}`, and in production as one JSON
+// object, `{"level":"info","message":"GET /path","client":"ios-2.1.6",…}`. Read as text alone, production's log
+// counted no requests at all.
+const REQUEST = /^(GET|POST|PUT|PATCH|DELETE|HEAD) (\S+)/;
+function requestOf(line) {
+  const text = /\[info\]: (GET|POST|PUT|PATCH|DELETE|HEAD) (\S+)/.exec(line);
+  if (text) return { request: `${text[1]} ${text[2]}`, build: /"client":"([^"]+)"/.exec(line)?.[1] };
+  const start = line.indexOf('{');
+  if (start < 0) return null;
+  let entry;
+  try {
+    entry = JSON.parse(line.slice(start));
+  } catch {
+    return null;
+  }
+  const json = entry && entry.level === 'info' && typeof entry.message === 'string' ? REQUEST.exec(entry.message) : null;
+  if (!json) return null;
+  return { request: `${json[1]} ${json[2]}`, build: typeof entry.client === 'string' ? entry.client : undefined };
+}
+
 const lines = readline.createInterface({ input: process.stdin });
 lines.on('line', (line) => {
-  const match = /\[info\]: (GET|POST|PUT|PATCH|DELETE|HEAD) (\S+)/.exec(line);
-  if (!match) return;
-  const build = /"client":"([^"]+)"/.exec(line)?.[1] || '(none)';
+  const found = requestOf(line);
+  if (!found) return;
+  const build = found.build || '(none)';
   bump(all, build);
-  if (`${match[1]} ${match[2]}` === ADD_HOME) bump(addHome, build);
+  if (found.request === ADD_HOME) bump(addHome, build);
 });
 lines.on('close', () => {
   print('All requests', all);

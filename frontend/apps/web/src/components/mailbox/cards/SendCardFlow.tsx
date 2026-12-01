@@ -1232,6 +1232,10 @@ function WriteStep({
       : null;
   const mediaWait = photoWait || voiceWait;
   const showPhoto = !photoIsFront && (canAddPhoto || Boolean(photo));
+  // A photo card's photo is its front, made in the studio: here it shows only while it is uploading or didn't upload,
+  // with Try again alone. Shown whole, Replace sent a photo of another shape and Remove left the card with none (Seal
+  // refuses both); and where no greeting can be recorded this part wasn't drawn, so a failed upload had no Try again.
+  const shownPhoto = photoIsFront && photo?.status === 'ready' ? null : photo;
   const showVoice = (canAddVoice && canRecord) || Boolean(voice) || recorder.recording;
   // No bought stamp left: adding or recording opens the stamp books instead, and says why.
   const needsStamp = mediaStamp === 'buy';
@@ -1330,7 +1334,7 @@ function WriteStep({
       ) : null}
     </>
   );
-  const mediaPart = showPhoto || showVoice ? (
+  const mediaPart = showPhoto || showVoice || shownPhoto ? (
         // The card's own photo and voice greeting (wave 4 drawings 1 and 2): under the note, each uploaded as soon as
         // it's added, with its own progress; the note stays first and required.
         <div className="mx-auto mt-4 max-w-[420px]" data-testid="sendCardMedia">
@@ -1344,7 +1348,7 @@ function WriteStep({
             data-testid="sendCardPhotoInput"
             onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) onAddPhoto?.(file); }}
           />
-          {!photo && !voice && !recorder.recording ? (
+          {!shownPhoto && !voice && !recorder.recording ? (
             <div className="flex flex-wrap gap-2">
               {showPhoto ? <button type="button" data-testid="sendCardAddPhoto" onClick={choosePhoto} className={ghost}>Add a photo</button> : null}
               {showVoice ? <button type="button" data-testid="sendCardRecord" onClick={record} className={ghost}>Record a greeting</button> : null}
@@ -1352,28 +1356,28 @@ function WriteStep({
           ) : (
             <div className="grid grid-cols-2 items-start gap-4">
               <div className="min-w-0" data-testid="sendCardPhoto">
-                {photo ? (
+                {shownPhoto ? (
                   <>
                     <div className="w-[92%] [container-type:inline-size]">
                       <CardPrint
-                        source={photo.ref ? { own: photo.ref.file_id } : null}
-                        localUrl={photo.localUrl}
-                        width={photo.ref?.width}
-                        height={photo.ref?.height}
+                        source={shownPhoto.ref ? { own: shownPhoto.ref.file_id } : null}
+                        localUrl={shownPhoto.localUrl}
+                        width={shownPhoto.ref?.width}
+                        height={shownPhoto.ref?.height}
                         alt={photoAlt}
-                        uploading={photo.status === 'uploading'}
+                        uploading={shownPhoto.status === 'uploading'}
                         className="w-full"
                       />
                     </div>
                     <p aria-live="polite" className={`mt-2 text-[13px] ${quiet}`}>
-                      {photo.status === 'uploading' ? 'Uploading…' : photo.status === 'ready' ? 'Added.' : ''}
+                      {shownPhoto.status === 'uploading' ? 'Uploading…' : shownPhoto.status === 'ready' ? 'Added.' : ''}
                     </p>
-                    {photo.status === 'failed' ? <p role="alert" className={`mt-1 text-[13px] font-semibold ${onCloth ? 'text-[#ffb4a8]' : 'text-[#8b1d1d]'}`}>{photo.error}</p> : null}
+                    {shownPhoto.status === 'failed' ? <p role="alert" className={`mt-1 text-[13px] font-semibold ${onCloth ? 'text-[#ffb4a8]' : 'text-[#8b1d1d]'}`}>{shownPhoto.error}</p> : null}
                     <div className="mt-2 flex flex-wrap gap-2">
-                      {photo.status === 'failed'
+                      {shownPhoto.status === 'failed'
                         ? <button type="button" data-testid="sendCardPhotoRetry" onClick={onRetryPhoto} className={ghost}>Try again</button>
-                        : <button type="button" data-testid="sendCardPhotoReplace" onClick={choosePhoto} className={ghost}>Replace</button>}
-                      <button type="button" data-testid="sendCardPhotoRemove" onClick={onRemovePhoto} className={ghost}>Remove</button>
+                        : photoIsFront ? null : <button type="button" data-testid="sendCardPhotoReplace" onClick={choosePhoto} className={ghost}>Replace</button>}
+                      {photoIsFront ? null : <button type="button" data-testid="sendCardPhotoRemove" onClick={onRemovePhoto} className={ghost}>Remove</button>}
                     </div>
                   </>
                 ) : showPhoto ? (
@@ -2471,9 +2475,16 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
     return listIds.current.get(key) as string;
   };
   const sameEntry = (a: ListEntry) => (b: ListEntry) => entryKey(a) === entryKey(b);
-  const toggleListed = (entry: ListEntry) => setListed((now) => (now.some(sameEntry(entry))
-    ? now.filter((e) => !sameEntry(entry)(e)) : now.length >= max ? now : [...now, entry]));
-  const addListed = (entry: ListEntry) => setListed((now) => (now.some(sameEntry(entry)) || now.length >= max ? now : [...now, entry]));
+  // Once the card's people were taken from the list (Continue), they follow it: Who it's for can also be left by
+  // "Change" and Back, and the card then still went to the people as they were before someone was taken off or added.
+  // A card by link isn't from the list and stays.
+  const relist = (next: ListEntry[]) => {
+    setListed(next);
+    if (to && to.kind !== 'link') setTo(!next.length ? null : next.length === 1 ? next[0] : { kind: 'list', entries: next });
+  };
+  const toggleListed = (entry: ListEntry) => relist(listed.some(sameEntry(entry))
+    ? listed.filter((e) => !sameEntry(entry)(e)) : listed.length >= max ? listed : [...listed, entry]);
+  const addListed = (entry: ListEntry) => relist(listed.some(sameEntry(entry)) || listed.length >= max ? listed : [...listed, entry]);
   // One on the list goes as today's single card; two or more as a list.
   const continueWithList = () => {
     if (!listed.length) return;

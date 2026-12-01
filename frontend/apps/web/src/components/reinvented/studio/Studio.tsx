@@ -54,7 +54,7 @@ import MomentCamera, { type CameraCapture } from '@/components/moments/MomentCam
 import { blankArt, edited, inks, type Artwork, type Stroke } from '@/components/moments/momentArtwork';
 import { offPicture, stageFrame } from './frame';
 import { BlurLayer, blurInto, type BlurBox } from './BlurTool';
-import { cutToShape, sideBySide } from './beforeAfter';
+import { boxesOnCut, cutToShape, sideBySide } from './beforeAfter';
 import { beforeAfterOf } from '../play/BeforeAfter';
 import { MentionPicker, mentionIds, type Mentioned } from '../mentions/Mentions';
 import {
@@ -140,6 +140,10 @@ interface KeptPicture {
   lookFile: File | null;
   blurs: BlurBox[];
   trimSpan: TrimSpan | null;
+  /** Its loop, the place picked for it and "Also show in Explore": cleared for each picture shown, so kept to come back. */
+  loopSpan: LoopSpan | null;
+  venue: string;
+  exploreOn: boolean;
   mentioned: Mentioned[];
   voiceRec: Recording | null;
   voiceWords: string;
@@ -290,9 +294,14 @@ export default function Studio({
   // with an empty caption, so it is handed to the first one as it loads.
   const draftCaption = useRef(draft?.kind === 'photo' ? draft.caption || '' : started.files.length ? started.words : '');
   const handedCaption = useRef<{ file: File; words: string } | null>(null);
+  // A photostrip is a new picture with no record of its own: it keeps where and when its first photo was taken. Read
+  // from the strip itself, a strip of library photos was placed where the device is now, as taken now.
+  const stripTaken = useRef(new WeakMap<File, CaptureMetadata | null>());
   const [hours, setHours] = useState<Hours>(draft?.hours ?? 24),
     [audience, setAudience] = useState<Audience>(draft?.audience ?? startWith?.audience ?? 'nearby'),
-    [postAs, setPostAs] = useState<PostAs>('personal'),
+    // A post being written under the made-up name stays under it here. Opened under the person's own name, words they
+    // wouldn't sign went out with their name and picture.
+    [postAs, setPostAs] = useState<PostAs>(startWith?.penName ? 'pen_name' : 'personal'),
     [placement, setPlacement] = useState<Placement>('exact');
   const [fix, setFix] = useState<DeviceFix | null>(null),
     [meta, setMeta] = useState<CaptureMetadata | null>(null),
@@ -413,6 +422,10 @@ export default function Studio({
   const postRequest = useRef<string | null>(null);
   // That post is up and only its photo failed: the discard prompt says it stays up.
   const [postUp, setPostUp] = useState(false);
+  // Its id, so Post again sends only the photo, to that post. Asked for again under the same request id, the server
+  // refused it once anything in the request had changed (ten minutes after the camera's shot, a word, a stamp moved),
+  // and the photo could never be added.
+  const postUpId = useRef<string | null>(null);
   const drawer = drawerOpen || wide;
   // PHASE-6 K1: the canvas is fitted, whole, in the room above the bottom bar, so the bar never covers it (studio.css reads
   // the bar's height from the frame).
@@ -564,7 +577,7 @@ export default function Studio({
     // Explore is chosen per post: each picture starts with it off.
     setExploreOn(false);
     if (file)
-      void readCaptureMetadata(file).then((m) => {
+      void (stripTaken.current.has(file) ? Promise.resolve(stripTaken.current.get(file) ?? null) : readCaptureMetadata(file)).then((m) => {
         if (active) {
           setMeta(m);
           setReading(false);
@@ -782,10 +795,12 @@ export default function Studio({
   useEffect(() => {
     if (loopOpen && !loopSpan && loopFits && videoMs != null) setLoopSpan({ from_ms: 0, to_ms: Math.min(LOOP_FIRST_MS, videoMs) });
   }, [loopOpen, loopSpan, loopFits, videoMs]);
-  // Before and after goes on one photo (the before), with the after beside it in the same picture.
-  const canPair = canBlur && files.length === 1 && look === 'original';
+  // Before and after goes on one photo (the before), with the after beside it in the same picture. One put on from the
+  // suggestion with an after photo of the person's own stays on while the second photo picked waits its turn: counted
+  // only while one photo was in the pick, it was never shown and never posted.
   const pairItem = beforeAfterOf(play);
   const hasPair = !!pairItem;
+  const canPair = canBlur && look === 'original' && (files.length === 1 || hasPair);
   const pair = hasPair && !!afterFile && canPair;
   const showAfter = pair && side === 'after';
   // A step deck: two to four photos or videos chosen together, under the person's own name, as Moments.
@@ -846,7 +861,16 @@ export default function Studio({
       partners = stripPartners;
     setStripBusy(true);
     try {
-      const strip = await photostrip([from, ...partners]);
+      // A blur hides a face, a plate or a number: a photo with boxes kept from a look at it goes into the strip with
+      // them drawn in, never as picked (the strip is a new picture, with no boxes of its own).
+      let drawn: File[];
+      try {
+        drawn = await Promise.all(partners.map((f) => blurInto(f, keptPictures.current.get(f)?.blurs ?? [])));
+      } catch {
+        throw new Error('The blurs couldn’t be drawn into the photo. Try again.');
+      }
+      const strip = await photostrip([from, ...drawn]);
+      stripTaken.current.set(strip, await readCaptureMetadata(from));
       if (!mounted.current) return;
       // The strip takes this photo's place; the photos in it leave the queue ("2 of 3" counts Moments).
       setFiles((old) =>
@@ -913,6 +937,9 @@ export default function Studio({
     setLookFile(k.lookFile);
     setBlurs(k.blurs);
     setTrimSpan(k.trimSpan);
+    setLoopSpan(k.loopSpan);
+    setVenue(k.venue);
+    setExploreOn(k.exploreOn);
     setMentioned(k.mentioned);
     setVoiceRec(k.voiceRec);
     setVoiceWords(k.voiceWords);
@@ -937,9 +964,13 @@ export default function Studio({
     }
     try {
       const cut = await cutToShape(after, shape);
+      // Boxes drawn on the after while it was one of the pictures picked go with it, where the cut leaves them. Started
+      // with none, what was blurred there went out unblurred in the after half.
+      const kept = keptPictures.current.get(after)?.blurs ?? [];
+      const boxes = kept.length ? await boxesOnCut(after, shape, kept) : [];
       if (!mounted.current) return;
       setAfterFile(cut);
-      setAfterBlurs([]);
+      setAfterBlurs(boxes);
       setPlay((old) => [...old.filter((p) => p.kind !== 'before_after'), item]);
       setSide('after');
     } catch (e) {
@@ -1189,7 +1220,7 @@ export default function Studio({
   function browse(step: number) {
     const to = canBrowse ? nextUnposted(step) : -1;
     if (to < 0 || !file) return;
-    keptPictures.current.set(file, { art, caption, look, lookFile, blurs, trimSpan, mentioned, voiceRec, voiceWords, placeRec, stamps, play, dots });
+    keptPictures.current.set(file, { art, caption, look, lookFile, blurs, trimSpan, loopSpan, venue, exploreOn, mentioned, voiceRec, voiceWords, placeRec, stamps, play, dots });
     movedOn.current = true;
     setIndex(to);
   }
@@ -1267,20 +1298,25 @@ export default function Studio({
       if (madeForFile) posted.current.add(madeForFile);
       return void setError(msg);
     }
-    if (soundFailed) setError(msg + ' Its sound couldn’t be added.');
+    // Said wherever the Moment's own words go next (the next picture's line, or the note as the Studio closes): put on
+    // the status line alone, it was replaced or closed with the Studio before anyone could read it.
+    const said = soundFailed ? msg + ' Its sound couldn’t be added.' : msg;
     if (file) {
       posted.current.add(file);
       // Kept as it went out (it doesn't show again): handed on to a Post later, it goes with its blurs drawn in.
-      keptPictures.current.set(file, { art, caption, look, lookFile, blurs, trimSpan, mentioned, voiceRec, voiceWords, placeRec, stamps, play, dots });
+      keptPictures.current.set(file, { art, caption, look, lookFile, blurs, trimSpan, loopSpan, venue, exploreOn, mentioned, voiceRec, voiceWords, placeRec, stamps, play, dots });
     }
     const next = file && !deckOn ? nextUnposted(1) : file && index + 1 < files.length ? index + 1 : -1;
     if (next >= 0) {
       // The picture just posted took its stamps, items and dots with it: the next one starts with its own.
       movedOn.current = true;
       setIndex(next);
+      // A pinboard is started by one Moment: left ticked, each picture after it started another with the same prompt.
+      setStartBoard(false);
+      setBoardPrompt('');
       setBusy('');
-      setError(msg + (step ? ` Review step ${step.index + 1}.` : ' Review the next item.'));
-    } else onDone(msg);
+      setError(said + (step ? ` Review step ${step.index + 1}.` : ' Review the next item.'));
+    } else onDone(said);
   }
   /**
    * The picture as it goes up, as the author composed it on the first screen (PHASE-5 A, CONTRACT 10c). A photo left as
@@ -1500,12 +1536,19 @@ export default function Studio({
         : null;
       await deliver(job, controller.signal);
     } catch (e) {
-      if (isSwitchedOff(e)) {
+      // The server refused the request itself (a seal's date too close, a Retake at home, words too long, a file it
+      // won't take): the same upload can never go through, so it leaves the outbox too and its reason shows over the
+      // draft, which is kept. Left in Pending, the only ways on were Continue, refused again each time, and Discard.
+      // One sent again from Pending stays there: what it was made from is no longer here.
+      const answer = e as { statusCode?: number; code?: string } | null;
+      const refused = !retry && [400, 403, 409, 422].includes(answer?.statusCode ?? 0) && answer?.code !== 'LOCATION_TOO_OLD';
+      if (isSwitchedOff(e) || refused) {
         if (made && !made.memoryOnly) await discardJob(made.id).catch(() => {});
         if (made && mounted.current) setJobs((old) => old.filter((j) => j.id !== made!.id));
-        if (mounted.current) setWentOff(true);
       }
-      else if (mounted.current) setError(messageOf(e, 'Couldn’t share. Try again.'));
+      if (isSwitchedOff(e)) {
+        if (mounted.current) setWentOff(true);
+      } else if (mounted.current) setError(messageOf(e, 'Couldn’t share. Try again.'));
     } finally {
       if (mounted.current) setBusy('');
       submitting.current = false;
@@ -1524,7 +1567,7 @@ export default function Studio({
     setError('');
     let posted = false;
     try {
-      if (eyesOnOffered && eyesOn && !eyesOnPlaced) throw new Error('Pick the place you’re asking about.');
+      if (!postUpId.current && eyesOnOffered && eyesOn && !eyesOnPlaced) throw new Error('Pick the place you’re asking about.');
       let photo: File | null = null;
       if (file) {
         if (art.text.trim()) await fontReady(art.font, art.text);
@@ -1618,12 +1661,17 @@ export default function Studio({
             : {}),
         },
       };
-      setBusy('Posting…');
-      const res = await postsApi.createPost(await withFreshFix(body));
-      // "Set your Home once" (2026-11-30): the app shell offers it after a post near where the person posted before.
-      offerHomePrompt(res);
-      const id = res.post?.id;
-      if (typeof id !== 'string' || !id.trim()) throw new Error('Post could not be confirmed. Try again.');
+      // Up already, with only its photo to add: the post isn't asked for again, the photo goes to it.
+      let id = postUpId.current;
+      if (!id) {
+        setBusy('Posting…');
+        const res = await postsApi.createPost(await withFreshFix(body));
+        // "Set your Home once" (2026-11-30): the app shell offers it after a post near where the person posted before.
+        offerHomePrompt(res);
+        const made = res.post?.id;
+        if (typeof made !== 'string' || !made.trim()) throw new Error('Post could not be confirmed. Try again.');
+        id = made;
+      }
       if (photo) {
         setBusy('Adding the photo…');
         try {
@@ -1632,12 +1680,14 @@ export default function Studio({
         } catch (e) {
           if (isSwitchedOff(e)) throw e;
           // The post is up already, without its photo: said plainly (Post again adds it to the same post, by its id).
+          postUpId.current = id;
           if (mounted.current) setPostUp(true);
           throw new Error('Your post is up without its photo. Tap Post again to add it.');
         }
       }
       posted = true;
       postRequest.current = null;
+      postUpId.current = null;
       if (mounted.current) setPostUp(false);
       void client.invalidateQueries({ queryKey: ['posts', 'mine'], refetchType: 'none' });
       void client.invalidateQueries({ queryKey: ['feed'], refetchType: 'none' });
@@ -1645,6 +1695,7 @@ export default function Studio({
     } catch (e) {
       if (isSwitchedOff(e)) {
         postRequest.current = null;
+        postUpId.current = null;
         if (mounted.current) setWentOff(true);
       } else if (mounted.current) setError(messageOf(e, 'Couldn’t post. Try again.'));
     } finally {
@@ -1689,7 +1740,9 @@ export default function Studio({
     },
   });
   // Post: a setting that still needs the person opens the drawer at it, with the reason, instead of failing. The reason
-  // stays only while it still holds (today's composer's words).
+  // stays only while it still holds (today's composer's words). A card's words that came over from a Post can be longer
+  // than a card holds (the box's own limit is on typing only). A seal that can't be sent as chosen stops Post too: left
+  // out without a word, the Moment went out unsealed, for everyone to see at once.
   const phoneDigits = phone.replace(/\D/g, '').length;
   const blocker =
     (postKind ? postPlaced : !noPlace) && !point
@@ -1700,13 +1753,19 @@ export default function Studio({
           ? 'Confirm the pin at your home, or choose Show area.'
           : !postKind && caption.trim().length > 100
             ? 'A Moment’s caption is up to 100 characters.'
-            : postKind && !words.trim()
-              ? `Write what the ${kindName(postKind).toLowerCase()} is about.`
-              : postKind === 'event'
-                ? eventTimeError(eventStart, eventEnd) || ''
-                : postKind === 'lost_found' && contact === 'phone' && (phoneDigits < 7 || phoneDigits > 15)
-                  ? 'Enter a valid phone number.'
-                  : '';
+            : !postKind && mode === 'text' && text.trim().length > 200
+              ? 'A Moment’s words are up to 200 characters.'
+              : sealOffered && sealWhen === 'date' && !(sealAt && Date.parse(sealAt) >= Date.now() + 3_600_000)
+                ? 'Pick when it opens, at least an hour from now.'
+                : sealOffered && (sealWhen === 'place' || sealWhen === 'rain') && !sealPlaceOk
+                  ? 'This seal needs its exact place, on a photo or words.'
+                  : postKind && !words.trim()
+                    ? `Write what the ${kindName(postKind).toLowerCase()} is about.`
+                    : postKind === 'event'
+                      ? eventTimeError(eventStart, eventEnd) || ''
+                      : postKind === 'lost_found' && contact === 'phone' && (phoneDigits < 7 || phoneDigits > 15)
+                        ? 'Enter a valid phone number.'
+                        : '';
   function tryPost() {
     const go = () => void (postKind ? submitPost(postKind) : submit());
     // Pantopus AI wrote parts of the words: "Post this?" first, once (StudioWriteWithAI.tsx).
@@ -1756,7 +1815,8 @@ export default function Studio({
         at && placeName
           ? { ...at, locationName: placeName, source: 'search', ...(venue.startsWith('osm:') ? { geocodePlaceId: venue } : {}) }
           : null,
-      audience,
+      // Who it goes to as it stands here: with no location that is friends only, whatever was picked before.
+      audience: noPlace ? 'connections' : audience,
       penName: underPenName,
     });
   }
@@ -1804,6 +1864,7 @@ export default function Studio({
     // A discarded post's request id goes with it: kept, the next post made here was sent under the same id, and the
     // server took it for the discarded one again (the new photo landed on the old post).
     postRequest.current = null;
+    postUpId.current = null;
     setPostUp(false);
     // And what it was to be part of: a Retake or pinboard it would start, a seal, an Eyes on.
     setStartRetake(false);
@@ -1820,6 +1881,7 @@ export default function Studio({
     setPhone('');
     setEventStart('');
     setEventEnd('');
+    setEventVenue('');
     forgetPictures();
     setFiles([]);
     setSuggestDropped(false);
@@ -2430,7 +2492,9 @@ export default function Studio({
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault();
-            if (!busy && !gate) choose([...e.dataTransfer.files]);
+            // Only at the start, where the Studio asks for one. Dropped on a draft, a file took its place without asking
+            // (its drawing, words and recordings gone) and kept its stamps, items and dots on the new picture.
+            if (!busy && !gate && mode === 'none') choose([...e.dataTransfer.files]);
           }}
         >
           <div
@@ -2756,6 +2820,8 @@ export default function Studio({
           )}
           {composing && canSound && soundOpen && !tool && !illuminate && (
             <SoundPanel
+              // One recorder per picture: a recording still running when the Studio moved on landed on the next picture.
+              key={index}
               voice={voiceRec}
               setVoice={setVoiceRec}
               words={voiceWords}

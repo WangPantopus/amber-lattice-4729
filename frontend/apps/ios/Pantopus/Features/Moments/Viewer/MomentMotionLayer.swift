@@ -79,7 +79,11 @@ struct MomentMotionLayer: View {
 
     private func play(sound: Bool) {
         guard let player else { return }
-        if sound { MomentsVoiceAudio.begin() }
+        if sound {
+            // The Moment's voice or place sound stops first: the clip's own sound used to play over it.
+            MomentSoundPlayer.shared.stop()
+            MomentsVoiceAudio.begin()
+        }
         player.isMuted = !sound
         player.seek(to: .zero)
         player.play()

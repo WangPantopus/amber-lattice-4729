@@ -131,6 +131,9 @@ struct ReinventedLensPlaces: View {
     @State private var search = ReinventedPlaceSearch()
     @State private var following: [String: Bool] = [:] // label: true once followed, false while saving
     private let places = ReinventedPlacesYouFollow.shared
+    /// The place tapped, while where it is is looked up; and that the last one tapped couldn't be found.
+    @State private var finding: Task<Void, Never>?
+    @State private var notFound = false
 
     var body: some View {
         let found = words.count >= 2 ? ReinventedFoundPlace.found(search.results) : []
@@ -146,16 +149,33 @@ struct ReinventedLensPlaces: View {
                     .padding(.horizontal, Spacing.s3)
                     .padding(.vertical, Spacing.s1)
             }
+            if notFound {
+                Text("Couldn\u{2019}t find that place. Try again.")
+                    .pulseFont(sized: 12, weight: .semibold)
+                    .foregroundStyle(Theme.Color.error)
+                    .padding(.horizontal, Spacing.s3)
+                    .padding(.vertical, Spacing.s1)
+                    .accessibilityIdentifier("reinventedPulse.lens.placeNotFound")
+            }
         }
-        .onChange(of: words, initial: true) { _, now in search.text = now.count >= 2 ? now : "" }
+        .onChange(of: words, initial: true) { _, now in
+            search.text = now.count >= 2 ? now : ""
+            notFound = false
+        }
+        .onDisappear { finding?.cancel() }
     }
 
     private func row(_ place: ReinventedFoundPlace) -> some View {
         HStack(spacing: Spacing.s2) {
             Button {
-                Task {
-                    guard let coordinate = await search.coordinate(of: place.completion) else { return }
-                    onPlace(place.label, coordinate)
+                // One look-up at a time, let go when another place is tapped or the lens closes: an answer that came late
+                // moved the map after the person had gone on, and one that failed did nothing, with no word.
+                finding?.cancel()
+                notFound = false
+                finding = Task {
+                    let coordinate = await search.coordinate(of: place.completion)
+                    guard !Task.isCancelled else { return }
+                    if let coordinate { onPlace(place.label, coordinate) } else { notFound = true }
                 }
             } label: {
                 HStack(spacing: Spacing.s2) {
@@ -251,8 +271,10 @@ extension ReinventedPulseView {
     /// The part of the map not under the top line or the sheet (beside the list window, side by side); nil at full.
     /// `pins`: what the list follows, grown to every pin whose picture shows there (a pin stands on its spot, so one
     /// whose spot is just under the sheet's edge still shows above it: `ReinventedPulseWindowArea.reachingPins`).
-    func openArea(in geo: GeometryProxy, sideBySide: Bool, pins: Bool = false) -> ReinventedMapBox? {
-        guard sideBySide || height != .full, let region = map.shownRegion else { return nil }
+    /// `rest`: for the sheet at that rest instead of where it is now.
+    func openArea(in geo: GeometryProxy, sideBySide: Bool, pins: Bool = false, rest: Height? = nil) -> ReinventedMapBox? {
+        let sheet = rest ?? height
+        guard sideBySide || sheet != .full, let region = map.shownRegion else { return nil }
         if sideBySide {
             // The window covers part of the map, wherever it was left (PHASE-6 §8 M): what shows is the largest open band
             // beside it. The map runs under the safe area's insets too.
@@ -269,7 +291,7 @@ extension ReinventedPulseView {
         let whole = max(geo.size.height + inset.top + inset.bottom, 1)
         let top = (inset.top + topHeight) / whole
         let sheetTop = inset.top + ReinventedPulseSheet<EmptyView, EmptyView, EmptyView>.top(
-            of: height, in: geo.size.height, fullTop: topHeight
+            of: sheet, in: geo.size.height, fullTop: topHeight
         )
         let bottom = min(sheetTop + (pins ? ReinventedPulseWindowArea.pinHeight : 0), whole) / whole
         return ReinventedMapBox(ReinventedPulseWindowArea.shown(region, from: top, to: bottom))
@@ -301,6 +323,15 @@ extension ReinventedPulseView {
     func clearPlace() {
         ReinventedSearchedPlace.shared.clear()
         if !wide, height == .full { setHeight(.half) }
-        withAnimation(.easeInOut(duration: 0.5)) { map.position = .userLocation(fallback: .automatic) }
+        map.goToPhone()
+    }
+
+    /// A pin's first tap with the sheet at its peek: the sheet rises to half, which leaves the list a smaller part of the
+    /// map to follow. That part's first page keeps the pin's row in view, and a pin the sheet would cover is flown into
+    /// what stays open (`half`). Without these the list went back to its top and the pin ended under the sheet.
+    func raise(for item: ReinventedMapModel.Item, row: String, into half: ReinventedMapBox?) {
+        model.flying(toRow: row)
+        setHeight(.half)
+        if let half, !half.holds(item.coordinate) { map.light(item, in: half) }
     }
 }

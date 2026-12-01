@@ -652,22 +652,51 @@ async function blockedBeforeDeliveryOf(mails, readerId) {
   return blocked;
 }
 
-// One small copy is made at a time, as one upload is decoded at a time: the stored photo is read inside its turn, so
-// only one full-size photo is in memory however many small copies are asked for at once.
-let smallQueue = Promise.resolve();
-/** A stored photo's small copy (SMALL), a JPEG with no metadata. */
-function smallCopy(file) {
-  const run = smallQueue.then(async () => {
-    const object = await s3.getObjectStream(file.file_path, bucketOf(file));
+// A few small copies are made at a time (one at a time, a mailbox of photo cards drew them one after another for the
+// whole server): the stored photo is read inside its turn, so at most that many full-size photos are in memory however
+// many small copies are asked for at once.
+const SMALL_AT_ONCE = 3;
+// The longest a small copy waits for its stored photo. A read that never ended held its turn for good, and with it
+// every small copy after it; past this the read is ended and the photo is answered as stored (send).
+const SMALL_READ_MS = 20 * 1000;
+let smallRunning = 0;
+const smallWaiting = [];
+
+/** A stored photo's bytes, read within SMALL_READ_MS. */
+async function storedPhoto(file) {
+  const limit = AbortSignal.timeout(SMALL_READ_MS);
+  const object = await s3.getObjectStream(file.file_path, bucketOf(file), undefined, { abortSignal: limit });
+  const stop = () => object.body?.destroy?.(new Error('The stored photo took too long to read'));
+  limit.addEventListener('abort', stop, { once: true });
+  try {
+    if (limit.aborted) stop();
     const chunks = [];
     for await (const chunk of object.body) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-    return sharp(Buffer.concat(chunks), { limitInputPixels: MAX_INPUT_PIXELS })
-      .resize(SMALL.long_side, SMALL.long_side, { fit: 'inside', withoutEnlargement: true })
-      .jpeg({ quality: SMALL.quality, mozjpeg: true })
-      .toBuffer();
+    return Buffer.concat(chunks);
+  } finally {
+    limit.removeEventListener('abort', stop);
+  }
+}
+
+/** A stored photo's small copy (SMALL), a JPEG with no metadata. */
+function smallCopy(file) {
+  return new Promise((resolve, reject) => {
+    const go = () => {
+      smallRunning += 1;
+      storedPhoto(file)
+        .then((photo) => sharp(photo, { limitInputPixels: MAX_INPUT_PIXELS })
+          .resize(SMALL.long_side, SMALL.long_side, { fit: 'inside', withoutEnlargement: true })
+          .jpeg({ quality: SMALL.quality, mozjpeg: true })
+          .toBuffer())
+        .then(resolve, reject)
+        .finally(() => {
+          smallRunning -= 1;
+          const next = smallWaiting.shift();
+          if (next) next();
+        });
+    };
+    if (smallRunning < SMALL_AT_ONCE) go(); else smallWaiting.push(go);
   });
-  smallQueue = run.catch(() => {});
-  return run;
 }
 
 /**
@@ -705,7 +734,7 @@ const notFound = (res) => res.status(404).json({ error: 'This isn’t here any m
 /**
  * Answers a file's bytes from storage: private, no-store, a byte range for a voice or a Live Photo's moving part. A
  * photo asked for with `?size=small` while the card round is on: its small copy (SMALL; the stored photo when one can't
- * be made).
+ * be made), which a signed-in reader's own app or browser may keep for five minutes.
  */
 async function send(req, res, file) {
   res.set('Cache-Control', 'private, no-store');
@@ -715,6 +744,10 @@ async function send(req, res, file) {
       return null;
     });
     if (small) {
+      // A list or a mantel asks for the same small copy every time it is drawn, and each answer is made again from the
+      // stored photo. So a signed-in reader's own app or browser may keep it a few minutes (never a shared cache). A
+      // read from a card's link, with no account, is not kept.
+      if (req.user?.id) res.set('Cache-Control', 'private, max-age=300');
       res.set({ 'Content-Disposition': 'inline', 'X-Content-Type-Options': 'nosniff', 'Content-Length': String(small.length) });
       return res.type('image/jpeg').end(small);
     }
@@ -777,11 +810,27 @@ async function filesForMailIds(mailIds) {
   return [...byId.values()];
 }
 
+// A list ties its file to its cards before it stores them (bindList), so for a moment the file is tied to cards that
+// have no row yet. While its ties were written this recently, such a card is taken to be on its way.
+const TIES_SETTLE_MS = 5 * 60 * 1000;
+
+/**
+ * Whether a list's file is tied, as it is now, to a card with no row that may still be on its way. `known`: the cards
+ * that have a row, and the ones that are gone.
+ */
+async function tiedToCardOnItsWay(file, known) {
+  if (!tiedByList(file)) return false;
+  const fresh = await fileForTies(file.id);
+  return Boolean(fresh?.updated_at) && Date.now() - Date.parse(fresh.updated_at) < TIES_SETTLE_MS
+    && boundMailIds(fresh).some((id) => !known.has(id));
+}
+
 /**
  * The files of cards that are gone (`goneIds`: taken back, or withdrawn by a block): a file no other card someone can
  * still read is on goes, as one card's file always has; a list's file that other cards still carry only loses its tie
- * to the cards that are gone (and to any other card withdrawn since), so those keep their photo and voice. Answers how
- * many files went.
+ * to the cards that are gone (and to any other card withdrawn since), so those keep their photo and voice. So does a
+ * list's file tied to cards being stored at this moment (the rest of a list sent while one of its cards is taken
+ * back): removed, those cards were stored pointing at a photo that was gone. Answers how many files went.
  */
 async function detachOrRemove(files, goneIds) {
   if (!files.length) return 0;
@@ -794,9 +843,10 @@ async function detachOrRemove(files, goneIds) {
     if (error) throw new Error(error.message);
     for (const card of cards || []) (card.escrow_status === 'withdrawn' ? withdrawn : live).add(String(card.id));
   }
+  const known = new Set([...gone, ...live, ...withdrawn]);
   const doomed = [];
   for (const file of files) {
-    if (!boundMailIds(file).some((id) => live.has(id))) {
+    if (!boundMailIds(file).some((id) => live.has(id)) && !(await tiedToCardOnItsWay(file, known))) {
       doomed.push(file);
       continue;
     }

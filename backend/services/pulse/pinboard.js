@@ -67,13 +67,18 @@ async function loadStart(id) {
 
 const openUntil = (start) => new Date(Date.parse(start.created_at) + OPEN_MS).toISOString();
 
+// A Moment whose photo has arrived (its state is anything but `uploading`), as a filter on its row.
+const NOT_UPLOADING = 'post_metadata->moment->>state.is.null,post_metadata->moment->>state.neq.uploading';
+
 /** A piece's checks (`of`): the start stands, the poster may see it, it is open, one piece per person. Answers its id. */
 async function checkPiece(userId, of) {
   const start = await loadStart(of);
   if (!start || !(await visible([start], userId)).length) throw fail(404, 'PINBOARD_NOT_FOUND', 'This pinboard could not be found.');
   if (Date.parse(openUntil(start)) < Date.now()) throw fail(410, 'PINBOARD_CLOSED', 'This pinboard has closed.');
+  // Never a row whose photo has not arrived (NOT_UPLOADING): an upload that failed and was given up leaves it
+  // `uploading`, and counted, it was the person's one piece for good, with nothing of theirs on the board.
   const { data, error } = await supabaseAdmin.from('Post').select('id').eq('is_story', true).eq('user_id', userId)
-    .eq('post_metadata->moment->pinboard->>of', start.id).is('archived_at', null).limit(1);
+    .eq('post_metadata->moment->pinboard->>of', start.id).is('archived_at', null).or(NOT_UPLOADING).limit(1);
   if (error) throw new Error(`Failed to read your pieces: ${error.message}`);
   if ((data || []).length) throw fail(409, 'PINBOARD_ADDED', 'You already added your piece to this pinboard.');
   return start.id;
@@ -85,10 +90,13 @@ function keptPart(ask, startId) {
 
 async function piecesOf(startIds) {
   if (!startIds.length) return [];
-  const { data, error } = await supabaseAdmin.from('Post').select(momentStore().MOMENT_SELECT).eq('is_story', true)
-    .in('post_metadata->moment->pinboard->>of', startIds).order('created_at', { ascending: false }).limit(MAX_PIECES);
-  if (error) throw new Error(`Failed to load the pieces: ${error.message}`);
-  return data || [];
+  // Each pinboard's own pieces, up to its own limit: read together under one limit, a busy pinboard took all of it and
+  // every other pinboard on the page counted none.
+  const reads = await Promise.all(startIds.map((startId) => supabaseAdmin.from('Post').select(momentStore().MOMENT_SELECT).eq('is_story', true)
+    .eq('post_metadata->moment->pinboard->>of', startId).order('created_at', { ascending: false }).limit(MAX_PIECES)));
+  const failed = reads.find((read) => read.error);
+  if (failed) throw new Error(`Failed to load the pieces: ${failed.error.message}`);
+  return reads.flatMap((read) => read.data || []);
 }
 
 /** The `pinboard` of each of these rows for `viewerId` (CONTRACT 8i), by row id; one read for the page. */
@@ -137,7 +145,7 @@ async function view(id, viewerId) {
     store.loadAuthors([start.user_id, ...pieces.map((r) => r.user_id)]),
     media.signedLinks(undefined, pieces.flatMap((r) => [keyOf(r, 'thumb_key'), keyOf(r, 'key')]).filter(Boolean)),
     supabaseAdmin.from('Post').select('id').eq('is_story', true).eq('user_id', viewerId).eq('post_metadata->moment->pinboard->>of', start.id)
-      .is('archived_at', null).limit(1),
+      .is('archived_at', null).or(NOT_UPLOADING).limit(1),
   ]);
   const open = Date.parse(openUntil(start)) >= Date.now();
   return {

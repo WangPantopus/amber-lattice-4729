@@ -63,7 +63,7 @@ struct ReinventedPulseRail: View {
                     map.lookMoved()
                     ReinventedSearchedPlace.shared.clear()
                     card = nil
-                    withAnimation(.easeInOut(duration: 0.5)) { map.position = .userLocation(fallback: .automatic) }
+                    map.goToPhone()
                 }
             }
         }
@@ -71,6 +71,8 @@ struct ReinventedPulseRail: View {
         .animation(.easeOut(duration: 0.2), value: map.moving)
         .onChange(of: town.listening) { _, listening in if !listening, card == .listen { card = nil } }
         .onDisappear { town.stop() }
+        // "Back to where I am" (and ✕ on a searched place) without the phone's location shared: where to turn it on.
+        .modifier(ReinventedLocationOffAlert())
         .accessibilityIdentifier("reinventedPulse.rail")
     }
 

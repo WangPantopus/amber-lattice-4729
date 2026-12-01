@@ -88,6 +88,9 @@ const ZIP_BASED_MIMES = new Set([
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 ]);
 
+// The older Office formats (.doc, .xls) are detected only as their container, application/x-cfb.
+const LEGACY_OFFICE_MIMES = new Set(['application/msword', 'application/vnd.ms-excel']);
+
 /**
  * Validate that the file's actual content matches the claimed MIME type.
  * Returns { valid: true } or { valid: false, detected, declared }.
@@ -139,6 +142,12 @@ async function validateFileMime(file) {
 
   // ZIP-based Office formats: detected as application/zip but declared as docx/xlsx
   if (detectedMime === 'application/zip' && ZIP_BASED_MIMES.has(declaredMime)) {
+    return { valid: true };
+  }
+
+  // Word and Excel files from before 2007 (.doc, .xls) are one kind of container, and that is all their first bytes
+  // say: without this every .doc was refused as not matching its type.
+  if (detectedMime === 'application/x-cfb' && LEGACY_OFFICE_MIMES.has(declaredMime)) {
     return { valid: true };
   }
 
@@ -585,7 +594,7 @@ router.post('/gig-media/:gigId', uploadLimiter, verifyToken, authorizeGigMediaUp
 
     const prepared = [];
     for (const file of files) {
-      const { body, contentLength } = fileUploadBody(file);
+      const { body, contentLength } = fileUploadBody(file, req._uploadAbortSignal);
       const { url, key } = await s3.uploadGigMedia(body, file.originalname, userId, gigId, file.mimetype, {
         contentLength,
         abortSignal: req._uploadAbortSignal,
@@ -960,7 +969,7 @@ router.post('/gig-question-media/:gigId', uploadLimiter, verifyToken, authorizeG
 
     const uploadedFiles = [];
     for (const file of files) {
-      const { body, contentLength } = fileUploadBody(file);
+      const { body, contentLength } = fileUploadBody(file, req._uploadAbortSignal);
       const { url, key } = await s3.uploadGigMedia(
         body,
         file.originalname,
@@ -1137,7 +1146,7 @@ router.post('/comment-media/:commentId', uploadLimiter, verifyToken, authorizeCo
     for (const [id, file] of pending) {
       if (existingIds.has(id)) continue;
       const key = `comments/${comment.id}/${userId}/${id}`;
-      const { body, contentLength } = fileUploadBody(file);
+      const { body, contentLength } = fileUploadBody(file, req._uploadAbortSignal);
       const { url } = await s3.uploadToS3(body, key, file.mimetype, undefined, {
         contentLength,
         abortSignal: req._uploadAbortSignal,
@@ -1344,7 +1353,7 @@ router.post('/post-media/:postId', uploadLimiter, verifyToken, authorizePostMedi
     const liveUrls = [];
 
     for (const [key, { file, clip, clipKey, category, type }] of remaining) {
-      const { body, contentLength } = fileUploadBody(file);
+      const { body, contentLength } = fileUploadBody(file, req._uploadAbortSignal);
       const { url } = await s3.uploadToS3(body, key, file.mimetype, undefined, {
         contentLength,
         abortSignal: req._uploadAbortSignal,
@@ -1353,7 +1362,7 @@ router.post('/post-media/:postId', uploadLimiter, verifyToken, authorizePostMedi
       uploadedUrls.push(url);
       uploadedTypes.push(type);
       if (clip) {
-        const clipUpload = fileUploadBody(clip);
+        const clipUpload = fileUploadBody(clip, req._uploadAbortSignal);
         liveUrls.push((await s3.uploadToS3(clipUpload.body, clipKey, clip.mimetype, undefined, {
           contentLength: clipUpload.contentLength,
           abortSignal: req._uploadAbortSignal,
@@ -1470,7 +1479,7 @@ router.post('/listing-media/:listingId', uploadLimiter, verifyToken, authorizeLi
     const thumbnailUrls = [];
 
     for (const file of files) {
-      const { body, contentLength } = fileUploadBody(file);
+      const { body, contentLength } = fileUploadBody(file, req._uploadAbortSignal);
       const { url, key } = await s3.uploadListingMedia(
         body,
         file.originalname,
@@ -1776,7 +1785,7 @@ router.post('/review-media/:reviewId', uploadLimiter, verifyToken, authorizeRevi
         continue; // Skip unsupported types silently
       }
 
-      const { body, contentLength } = fileUploadBody(file);
+      const { body, contentLength } = fileUploadBody(file, req._uploadAbortSignal);
       const { url } = await s3.uploadGeneral(
         body,
         file.originalname,
@@ -2020,7 +2029,7 @@ router.post('/ai-media', uploadLimiter, verifyToken, upload.array('files', 5), e
       // The stored name becomes the reference, so keep only a plain extension from the phone's file name.
       const extension = /^\.[a-z0-9]{1,10}$/.exec(path.extname(file.originalname || '').toLowerCase())?.[0] || '';
       const pdf = file.mimetype === 'application/pdf';
-      const { body, contentLength } = fileUploadBody(file);
+      const { body, contentLength } = fileUploadBody(file, req._uploadAbortSignal);
       const { key } = await s3.uploadGeneral(
         body,
         pdf ? 'document.pdf' : `photo${extension}`,
@@ -2159,8 +2168,8 @@ router.post(
       const videoKey = `${base}_live${videoExt}`;
 
       // ── Upload both to S3 in parallel (streamed from disk) ──
-      const imageBody = fileUploadBody(imageFile);
-      const videoBody = fileUploadBody(videoFile);
+      const imageBody = fileUploadBody(imageFile, req._uploadAbortSignal);
+      const videoBody = fileUploadBody(videoFile, req._uploadAbortSignal);
       const [imageResult, videoResult] = await Promise.all([
         s3.uploadToS3(imageBody.body, imageKey, imageFile.mimetype, undefined, {
           contentLength: imageBody.contentLength,

@@ -47,10 +47,11 @@ struct CardSharePublicRow: View {
             let answer: CardPublicResponse = try await APIClient.shared.request(
                 HolidayCardEndpoints.setPublic(cardId: link.cardId, isPublic: on)
             )
-            onChange(
-                answer.publicId,
-                on ? "Anyone with the link can read your card now." : "Your card is private again. Its link stopped working."
-            )
+            // Until the card has arrived and its seal has lifted the link shows the plain card page (`shows_now` false).
+            let shown = answer.showsNow == false
+                ? "Anyone with the link can read your card once it has arrived."
+                : "Anyone with the link can read your card now."
+            onChange(answer.publicId, on ? shown : "Your card is private again. Its link stopped working.")
         } catch {
             onChange(publicId, "Couldn’t change who can see your card. Try again.")
         }

@@ -52,18 +52,25 @@ export default function FieldGuide() {
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     enabled: on,
   });
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null),
+    [error, setError] = useState('');
   // With the switch off this page is today's 404, as before it existed; nothing shows while that isn't known yet.
   if (off) notFound();
   if (!on) return null;
   const pages = guide.data?.pages || [];
   const cards = pages.flatMap((p) => p.cards);
-  const decks = pages[0]?.decks || [];
+  // Every page's saved steps: cards and steps are paged together, so steps saved before the newest thirty things are on
+  // a later page, and read from the first page alone they were never listed.
+  const decks = pages.flatMap((p) => p.decks || []);
   async function letGo(id: string, path: string) {
     setBusy(id);
+    setError('');
     try {
       await del(path);
       await guide.refetch();
+    } catch {
+      // Said: the card stayed where it was and nothing told why.
+      setError('Couldn’t let it go. Try again.');
     } finally {
       setBusy(null);
     }
@@ -78,6 +85,11 @@ export default function FieldGuide() {
       </header>
       {guide.isPending && <p className="text-app-secondary">Loading…</p>}
       {guide.isError && <p className="text-app-secondary">Your field guide couldn’t load. Try again.</p>}
+      {error && (
+        <p className="text-sm text-red-600" role="alert">
+          {error}
+        </p>
+      )}
       {!guide.isPending && !guide.isError && !cards.length && !decks.length && (
         <div className="bg-surface rounded-xl border border-app p-6 text-app-secondary">
           Nothing here yet. Tap a dot on a thing in someone’s photo, then Collect its card.
@@ -122,11 +134,6 @@ export default function FieldGuide() {
               </article>
             );
           })}
-          {guide.hasNextPage && (
-            <button type="button" className="text-sm font-semibold text-primary-600" disabled={guide.isFetchingNextPage} onClick={() => void guide.fetchNextPage()}>
-              More
-            </button>
-          )}
         </section>
       )}
       {decks.length > 0 && (
@@ -158,6 +165,12 @@ export default function FieldGuide() {
             </article>
           ))}
         </section>
+      )}
+      {/* Under both lists: a page holds things and steps together, so the next one may add to either. */}
+      {guide.hasNextPage && (
+        <button type="button" className="text-sm font-semibold text-primary-600" disabled={guide.isFetchingNextPage} onClick={() => void guide.fetchNextPage()}>
+          More
+        </button>
       )}
     </div>
   );

@@ -12,7 +12,8 @@ export interface StampWeather {
   label: string;
 }
 export interface StampValues {
-  postmark?: { place: string; date_label: string; time_label: string; weather: StampWeather | null } | null;
+  // The date and the time are null where the server kept none (a photo whose own time can't be right; shared later).
+  postmark?: { place: string; date_label: string | null; time_label: string | null; weather: StampWeather | null } | null;
   weather?: StampWeather | null;
   elevation?: { altitude_ft: number; flying?: boolean; label: string } | null;
   place?: { label: string } | null;

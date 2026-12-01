@@ -9,7 +9,7 @@
 // A post with several pictures keeps today's grid: `usePostPageCover` marks its first tile and draws the layers on that
 // picture in the full-size viewer.
 
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { Post } from '@pantopus/api';
 import { get } from '@pantopus/api/client';
@@ -43,6 +43,20 @@ function useLayers(post: Post | null | undefined, could: boolean) {
     queryFn: ({ signal }) => get<Layers>(`/api/reinvented/play/${encodeURIComponent(post!.id)}`, {}, { signal }),
   });
   return on && could && post && layers.data ? layers.data : null;
+}
+
+/**
+ * A post read by today's route (the new Pulse's window on a post its lists don't hold): the same post with what was placed
+ * on its first photo, read as this page reads it. Today's read carries none of it, so that window drew the photo plain.
+ * The post as it is when `wanted` is false, while nothing is read, and when nothing was placed.
+ */
+export function usePostWithLayers(post: Post | null, wanted: boolean): Post | null {
+  const data = useLayers(post, wanted && isPhoto(post, 0));
+  return useMemo(() => {
+    if (!data || !post) return post;
+    const { play = [], dots = [], stamps = [] } = data;
+    return { ...post, play, dots, stamps } as Post;
+  }, [data, post]);
 }
 
 /**

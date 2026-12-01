@@ -16,6 +16,8 @@ import UIKit
 extension MomentsComposerModel {
     func use(shared file: URL, isVideo: Bool) async {
         error = nil
+        // The file was written for this one hand-over: it goes once it has been read or copied below, opened or not.
+        defer { MomentsDraftFiles.dropHandedOver(file) }
         if isVideo {
             // In the temporary folder under a draft file's name, so it goes with its draft like an album copy.
             let copy = FileManager.default.temporaryDirectory

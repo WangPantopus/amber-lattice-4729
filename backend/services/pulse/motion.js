@@ -160,8 +160,10 @@ async function recheckUnchecked() {
   const momentCheck = require('../moments/momentCheck');
   // eslint-disable-next-line global-require
   const supabaseAdmin = require('../../config/supabaseAdmin');
+  // A kept Moment's too after it ended: it and its clip stay, and one that ended before a run decided its clip left
+  // the clip hidden from everyone but its author, and its frames in storage, for good.
   const { data, error } = await supabaseAdmin.from('Post').select(store.MOMENT_SELECT).eq('is_story', true)
-    .is('archived_at', null).gt('story_expires_at', new Date().toISOString())
+    .is('archived_at', null).or(`story_expires_at.gt.${new Date().toISOString()},post_metadata->moment->>kept.eq.true`)
     .eq('post_metadata->moment->motion->>check', 'unchecked')
     .not('post_metadata->moment->motion->frame_keys', 'is', null)
     .order('created_at', { ascending: true }).limit(RECHECK_BATCH);
@@ -185,7 +187,9 @@ async function recheckUnchecked() {
     // Out of tries with no answer: the frames go, and the clip stays with its author only.
     const givenUp = !settled && attempts >= momentCheck.MAX_ATTEMPTS;
     const updated = await store.changeMoment(row, (now) => {
-      if (now.motion?.key !== motion.key) return null;
+      // Only a clip still waiting for its answer: one another server's run decided meanwhile stays as decided. A run
+      // that got no answer wrote "unchecked" over that pass, and with its frames gone the clip was never read again.
+      if (now.motion?.key !== motion.key || now.motion.check !== 'unchecked') return null;
       const { frame_keys: _frames, ...rest } = now.motion;
       return { motion: { ...(settled || givenUp ? rest : now.motion), check: status, check_attempts: attempts } };
     }, { archived_at: null }).catch((changeError) => {

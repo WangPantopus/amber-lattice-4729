@@ -11,6 +11,9 @@ import SwiftUI
 
 @MainActor
 private func isMine(_ moment: MomentDTO) -> Bool {
+    // Only its writer is sent its views count. Under a made-up name the author is the name, never the account, so by
+    // the author's id alone the writer of a question box was shown none of its answers.
+    if moment.viewerCount != nil { return true }
     guard case let .signedIn(user) = AuthManager.shared.state else { return false }
     return user.id == moment.author.id
 }
