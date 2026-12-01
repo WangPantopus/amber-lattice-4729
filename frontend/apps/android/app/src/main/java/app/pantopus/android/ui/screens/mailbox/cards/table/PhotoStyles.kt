@@ -256,6 +256,10 @@ internal class PhotoStyleBook(
     val families: List<String>,
     val large: Int = 1440,
     val small: Int = 480,
+    /** Each effect's keyframes, `[offset, value…]` (board.html's), for the table's moving effects. */
+    val keyframes: Map<String, List<FloatArray>> = emptyMap(),
+    /** Snowfall's three flake glyphs: each arm's path and its turn, in a 20 × 20 box about the middle. */
+    val flakes: Map<String, List<Pair<String, Float>>> = emptyMap(),
 )
 
 /**

@@ -98,8 +98,10 @@ internal fun CardTableFront(
     frontPhoto: CardPrintPhoto? = null,
     /** First name for "Tap to view Maya's photo" on an interactive front. A read-only front keeps the frame empty. */
     from: String? = null,
-    /** A small front (rows, the mantel): a decorated style's 240 px layers. */
+    /** A small front (rows, the mantel): a decorated style's small layers. */
     small: Boolean = false,
+    /** A decorated style's effects at this moment: the card table's sideways spread only (photo-styles PR 2). */
+    motion: (() -> StyleClock)? = null,
 ) {
     val art = rememberCardFaceArt()
     val context = LocalContext.current
@@ -137,7 +139,8 @@ internal fun CardTableFront(
                 .background(HolidayCardArt.paper(paper))
                 .drawBehind {
                     val face = painter ?: return@drawBehind
-                    drawIntoCanvas { face.drawFront(it.nativeCanvas, size.width, words, loaded, layers = layers) }
+                    val clock = motion?.invoke() ?: StyleClock.Still
+                    drawIntoCanvas { face.drawFront(it.nativeCanvas, size.width, words, loaded, layers = layers, clock = clock) }
                 },
     )
 }

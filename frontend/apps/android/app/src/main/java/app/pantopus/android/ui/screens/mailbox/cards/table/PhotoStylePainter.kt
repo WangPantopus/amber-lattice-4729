@@ -54,7 +54,7 @@ internal class PhotoStylePainter(
     private val source = Rect()
     private val photo = RectF()
 
-    /** The whole front, still: the under side, the photo, the over side. */
+    /** The whole front: the under side, its effects at [StyleClock] (still but on the table), the photo, the over side. */
     fun draw(
         canvas: Canvas,
         u: Float,
@@ -63,12 +63,13 @@ internal class PhotoStylePainter(
         picture: CardPicture?,
         layers: StyleLayers?,
         crop: Rect?,
+        clock: StyleClock = StyleClock.Still,
     ) {
         val shape = style.shapeFor(aspectOf(words, picture, crop))
         under(canvas, u, style, layers)
-        effects(canvas, u, style, layers, StyleClock.Still)
+        effects(canvas, u, style, layers, clock)
         photo(canvas, u, style, shape, picture, words.veil, crop)
-        over(canvas, u, style, words, layers, StyleClock.Still)
+        over(canvas, u, style, words, layers, clock)
     }
 
     /** The photo's shape for this front: its crop's, its picture's, or the shape the server gave. */

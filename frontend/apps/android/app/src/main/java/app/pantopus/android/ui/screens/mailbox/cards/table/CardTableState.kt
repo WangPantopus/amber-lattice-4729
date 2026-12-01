@@ -560,6 +560,9 @@ internal class CardTableState(
     /** The phone's own tilt is moving the light. */
     private var sensorLive = false
 
+    /** The tilt sensor moves the light now (a style's foil follows it; without it the foil drifts on its own). */
+    val tiltLive: Boolean get() = sensorLive
+
     /** With no sensor, the light drifts by itself; not with animations off or in Battery Saver. */
     var driftAllowed = false
 

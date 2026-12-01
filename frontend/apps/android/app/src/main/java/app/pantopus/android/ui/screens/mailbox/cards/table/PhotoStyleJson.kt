@@ -33,8 +33,30 @@ internal object PhotoStyleJson {
             families = strings(root.optJSONArray("families")),
             large = sizes?.optInt(0, 1440) ?: 1440,
             small = sizes?.optInt(1, 480) ?: 480,
+            keyframes = root.optJSONObject("keyframes")?.let(::keyframes).orEmpty(),
+            flakes = root.optJSONObject("snow")?.let(::flakes).orEmpty(),
         )
     }
+
+    /** `keyframes.<type>.frames`: `[[offset, value…]]`; types with no frames (ring, fall, sway) are left to the code. */
+    private fun keyframes(o: JSONObject): Map<String, List<FloatArray>> =
+        keys(o).mapNotNull { type ->
+            val frames = o.optJSONObject(type)?.optJSONArray("frames") ?: return@mapNotNull null
+            type to
+                (0 until frames.length()).map { i ->
+                    frames.getJSONArray(i).let { f -> FloatArray(f.length()) { f.getDouble(it).toFloat() } }
+                }
+        }.toMap()
+
+    /** `snow.flake1-3.paths`: `[{d, rotate}]`. */
+    private fun flakes(o: JSONObject): Map<String, List<Pair<String, Float>>> =
+        keys(o).mapNotNull { kind ->
+            val paths = o.optJSONObject(kind)?.optJSONArray("paths") ?: return@mapNotNull null
+            kind to
+                (0 until paths.length()).map { i ->
+                    paths.getJSONObject(i).let { it.getString("d") to it.optDouble("rotate", 0.0).toFloat() }
+                }
+        }.toMap()
 
     private fun style(o: JSONObject): PhotoStyle {
         val window = o.getJSONObject("window")

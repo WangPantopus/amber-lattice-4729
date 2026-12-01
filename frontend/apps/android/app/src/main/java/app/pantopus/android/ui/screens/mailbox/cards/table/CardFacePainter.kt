@@ -203,7 +203,7 @@ internal class CardFacePainter(
 
     /**
      * The picture side: the picture, its caption by hand, CHRISTMAS, 2026 and the postmark. A photo card with a
-     * decorated style draws the style instead, still, with its [layers] once they've come.
+     * decorated style draws the style instead, with its [layers] once they've come and its effects at [clock].
      */
     fun drawFront(
         canvas: Canvas,
@@ -214,6 +214,8 @@ internal class CardFacePainter(
         layers: StyleLayers? = null,
         /** The part of [picture] the studio's crop has chosen, in its pixels; null: the whole picture (as sent). */
         crop: Rect? = null,
+        /** A style's effects at a moment of their loops (the card table only); still everywhere else. */
+        clock: StyleClock = StyleClock.Still,
     ) {
         face.letterTitle?.let { return drawLetter(canvas, width, face.paper, it, grain) }
         val u = width / 100f
@@ -224,7 +226,7 @@ internal class CardFacePainter(
         // A photo card's frame has its own stock on the front (cards-next 4.2); its back is the card's paper.
         canvas.drawColor(PhotoFront.paper(face.frame) ?: face.paper)
         when {
-            style != null -> stylePainter.draw(canvas, u, style, face, picture, layers, crop)
+            style != null -> stylePainter.draw(canvas, u, style, face, picture, layers, crop, clock)
             face.frame != null -> drawPhotoCard(canvas, u, picture, face)
             else -> {
                 drawPicture(canvas, u, picture)
