@@ -296,6 +296,7 @@ fun PublicProfileScreen(
                 when (val s = state) {
                     PublicProfileUiState.Loading -> LoadingLayout(onBack = onBack)
                     is PublicProfileUiState.Error -> ErrorLayout(message = s.message, onRetry = { viewModel.refresh() }, onBack = onBack)
+                    PublicProfileUiState.Refused -> RefusedLayout(onBack = onBack)
                     is PublicProfileUiState.Loaded -> {
                         val content = s.content
                         val neighbor = content.neighbor
@@ -1504,6 +1505,22 @@ internal fun ErrorLayout(
             subcopy = message,
             ctaTitle = "Try again",
             onCta = onRetry,
+        )
+    }
+}
+
+/**
+ * A profile its owner keeps to themselves ("Only you"), or one a block hides: said plainly, with no Try again, since
+ * reading it again can't open it. The top bar's back chevron leaves. Mirrors iOS `RefusedLayout`.
+ */
+@Composable
+internal fun RefusedLayout(onBack: () -> Unit) {
+    Column(modifier = Modifier.fillMaxSize().testTag("publicProfilePrivate")) {
+        ContentDetailTopBar(title = null, onBack = onBack, action = null)
+        EmptyState(
+            icon = PantopusIcon.Lock,
+            headline = "This profile is private",
+            subcopy = "This person keeps their profile to themselves.",
         )
     }
 }

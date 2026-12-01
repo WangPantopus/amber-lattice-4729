@@ -29,6 +29,8 @@ public enum PublicProfileState: Sendable, Equatable {
     case loading
     case loaded(PublicProfileContent)
     case error(message: String)
+    /// The server refused the profile (403: its owner chose "Only you", or a block). Trying again can't open it.
+    case refused
 }
 
 /// P6.5 — Profile-kind discriminator that swaps the chrome between the
@@ -1051,6 +1053,11 @@ public final class PublicProfileViewModel {
             // A failed refresh keeps the profile on screen; gone or hidden shows the server's answer.
             if case .loaded = state, !ScreenStore.isRefusal(error) {
                 if force { toastMessage = friendlyMessage(for: error) }
+                return
+            }
+            // A private profile says so, with no Try again: reading it again can't open it.
+            if case .forbidden = error {
+                state = .refused
                 return
             }
             state = .error(message: friendlyMessage(for: error))

@@ -195,6 +195,9 @@ sealed interface PublicProfileUiState {
     data class Loaded(val content: PublicProfileContent) : PublicProfileUiState
 
     data class Error(val message: String) : PublicProfileUiState
+
+    /** The server refused the profile (403: its owner chose "Only you", or a block). Trying again can't open it. */
+    data object Refused : PublicProfileUiState
 }
 
 /** In-flight state for an action button (Connect, Block). */
@@ -1101,7 +1104,13 @@ class PublicProfileViewModel
                     ) {
                         _canFollow.value = false
                         _relationshipLoaded.value = false
-                        _state.value = PublicProfileUiState.Error(friendlyMessage(result.error))
+                        // A private profile says so, with no Try again: reading it again can't open it.
+                        _state.value =
+                            if (result.error is NetworkError.Forbidden) {
+                                PublicProfileUiState.Refused
+                            } else {
+                                PublicProfileUiState.Error(friendlyMessage(result.error))
+                            }
                     }
                 }
             }

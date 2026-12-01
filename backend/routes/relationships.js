@@ -330,14 +330,12 @@ router.post('/requests', verifyToken, connectionRequestLimiter, validate(request
 
           // Notify both parties
           const requesterName = await getUserDisplayName(requesterId);
-          notificationService.createNotification({
-            userId: addressee_id,
-            type: 'connection_accepted',
-            title: `${requesterName} accepted your connection request`,
-            icon: '🤝',
-            // By id: a username may be one the server made up (part of an email address), and it can change.
-            link: `/${requesterId}`,
-            metadata: { relationship_id: existing.id, user_id: requesterId },
+          // Opens their profile, or Connections when that profile won't open for the other person.
+          notificationService.notifyConnectionAccepted({
+            requesterUserId: addressee_id,
+            accepterName: requesterName,
+            accepterId: requesterId,
+            relationshipId: existing.id,
           });
 
           return res.status(200).json({
@@ -491,14 +489,12 @@ router.post('/:id/accept', verifyToken, async (req, res) => {
 
     // Notify the requester
     const accepterName = await getUserDisplayName(userId);
-    notificationService.createNotification({
-      userId: rel.requester_id,
-      type: 'connection_accepted',
-      title: `${accepterName} accepted your connection request`,
-      icon: '🤝',
-      // By id: a username may be one the server made up (part of an email address), and it can change.
-      link: `/${userId}`,
-      metadata: { relationship_id: relationshipId, user_id: userId },
+    // Opens the accepter's profile, or Connections when that profile won't open for the requester.
+    notificationService.notifyConnectionAccepted({
+      requesterUserId: rel.requester_id,
+      accepterName,
+      accepterId: userId,
+      relationshipId,
     });
 
     res.json({ message: 'Connection accepted', relationship: updated });

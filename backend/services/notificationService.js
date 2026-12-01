@@ -966,18 +966,49 @@ async function notifyConnectionRequest({ addresseeUserId, requesterName, request
 }
 
 /**
- * Notify a user their connection request was accepted.
+ * Where an "accepted your connection request" notice opens: the accepter's profile, or the requester's Connections
+ * when that profile won't open for them (its owner chose "Only you", or "Who can find you: Nobody"). Decided by the
+ * profile's own rule (routes/users.js canAccessPublicUserProfile), so the tap never lands on "This profile is
+ * private"; Connections lists the accepter with a Message button. A failed read opens Connections too.
  */
-async function notifyConnectionAccepted({ requesterUserId, accepterName, accepterId }) {
-  return createNotification({
-    userId: requesterUserId,
-    type: 'connection_accepted',
-    title: `${accepterName} accepted your connection request`,
-    icon: '🤝',
+async function connectionAcceptedLink(requesterUserId, accepterId) {
+  const connections = '/app/connections';
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('User')
+      .select('profile_visibility')
+      .eq('id', accepterId)
+      .maybeSingle();
+    if (error || !data) return connections;
+    // Lazy-required: routes/users.js loads this file.
+    // eslint-disable-next-line global-require
+    const { canAccessPublicUserProfile } = require('../routes/users').profileReads;
+    const opens = await canAccessPublicUserProfile(requesterUserId, accepterId, data.profile_visibility || 'public');
     // By id: a username may be one the server made up (part of an email address), and it can change.
-    link: `/${accepterId}`,
-    metadata: { user_id: accepterId },
-  });
+    return opens ? `/${accepterId}` : connections;
+  } catch (err) {
+    logger.warn('Connection accepted link: profile access unreadable', { error: err.message });
+    return connections;
+  }
+}
+
+/**
+ * Notify a user their connection request was accepted. Never throws: callers don't wait on it.
+ */
+async function notifyConnectionAccepted({ requesterUserId, accepterName, accepterId, relationshipId = null }) {
+  try {
+    return await createNotification({
+      userId: requesterUserId,
+      type: 'connection_accepted',
+      title: `${accepterName} accepted your connection request`,
+      icon: '🤝',
+      link: await connectionAcceptedLink(requesterUserId, accepterId),
+      metadata: { ...(relationshipId ? { relationship_id: relationshipId } : {}), user_id: accepterId },
+    });
+  } catch (err) {
+    logger.error('Connection accepted notice failed', { error: err.message });
+    return null;
+  }
 }
 
 /**
