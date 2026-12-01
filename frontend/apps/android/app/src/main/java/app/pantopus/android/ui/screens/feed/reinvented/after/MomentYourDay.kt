@@ -57,8 +57,14 @@ import app.pantopus.android.data.moments.MomentsPosting
 import app.pantopus.android.data.moments.MomentsRepository
 import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.pulse.TogetherRepository
+import app.pantopus.android.sharein.ShareInDestination
+import app.pantopus.android.sharein.ShareInInbox
+import app.pantopus.android.sharein.ShareInRequest
+import app.pantopus.android.sharein.shareInFolder
 import app.pantopus.android.ui.screens.compose.placepicker.MediaLocationExtractor
 import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import coil.compose.AsyncImage
@@ -76,11 +82,13 @@ import com.google.maps.android.compose.Polyline
 import com.squareup.moshi.Moshi
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -97,8 +105,9 @@ import javax.inject.Inject
  * `MomentYourDay.swift`): the photos the person took that day, laid along their path, for one tap to approve, change or
  * skip. On Android the app never looks through the photo library (it holds no photo permission): the card asks the
  * person to pick today's photos with the system's picker (LEAD-6, 02:07). Each picked photo's place and time are read
- * from the file, as a library pick is today; a photo with no place in it, or not from today, is set aside with words and
- * never guessed. Everything before Share stays on the phone: the path is drawn for the person alone and never sent.
+ * from the file, as a library pick is today; a photo with no place in it, or not from today, can't go on the path and is
+ * never guessed: the card shows it apart with the reason, as a notice and never an error, and a tap opens it in the
+ * composer as an ordinary Moment (founder, 2026-11-30). Everything before Share stays on the phone: the path is drawn for the person alone and never sent.
  * Share posts each chosen photo, oldest first, as an ordinary Moment with today's posting and `your_day: { date, id }`;
  * the server keeps them as posts that stay. From 8 pm to midnight by the phone's clock, on Around me, while the switch
  * is on. "Not today" puts it away until tomorrow evening, per account, on the phone.
@@ -115,10 +124,19 @@ data class YourDayPhoto(
     val atHome: Boolean = false,
 )
 
+/** A picked photo that can't go on the day's path: the card shows it apart, with why, and a tap posts it another way. */
+data class YourDayAside(
+    val file: File,
+    /** Its file names no place. False: it was taken another day, or its file says no time. */
+    val noPlace: Boolean,
+)
+
 data class YourDayUi(
     val photos: List<YourDayPhoto> = emptyList(),
-    /** Words for the photos left out when picked (no place in them, or not from today). */
-    val setAside: String? = null,
+    /** The picked photos that can't go on the path (no place in them, or not from today). Not an error. */
+    val aside: List<YourDayAside> = emptyList(),
+    /** How many of the last pick couldn't be opened at all. */
+    val unopened: Int = 0,
     val reading: Boolean = false,
     val editing: Boolean = false,
     /** `connections` (Friends) or `nearby` (People nearby). */
@@ -164,16 +182,20 @@ class MomentYourDayViewModel
             viewModelScope.launch {
                 val today = LocalDate.now()
                 val zone = ZoneId.systemDefault()
-                var noPlace = 0
-                var notToday = 0
+                var unopened = 0
+                val apart = mutableListOf<YourDayAside>()
                 val photos = mutableListOf<YourDayPhoto>()
                 for (uri in uris.take(MOST)) {
-                    val copy = MomentMedia.copyIn(context, uri, "jpg") ?: continue
+                    val copy = MomentMedia.copyIn(context, uri, "jpg")
+                    if (copy == null) {
+                        unopened++
+                        continue
+                    }
                     val found = runCatching { MediaLocationExtractor.fromImageBytes(copy.readBytes()) }.getOrNull()
                     val at = found?.capturedAt
                     when {
-                        found == null -> noPlace++
-                        at == null || at.atZone(zone).toLocalDate() != today -> notToday++
+                        found == null -> apart += YourDayAside(copy, noPlace = true)
+                        at == null || at.atZone(zone).toLocalDate() != today -> apart += YourDayAside(copy, noPlace = false)
                         else -> photos += YourDayPhoto(copy, found.latitude, found.longitude, at)
                     }
                 }
@@ -183,7 +205,9 @@ class MomentYourDayViewModel
                 _ui.update {
                     it.copy(
                         photos = (it.photos + placed).distinctBy { p -> p.at to (p.latitude to p.longitude) }.sortedBy { p -> p.at },
-                        setAside = asideWords(noPlace, notToday),
+                        // Picked again: it is on the card already. The newest, as many as the card holds.
+                        aside = (it.aside + apart).distinctBy { a -> a.file.length() to a.noPlace }.takeLast(MOST),
+                        unopened = unopened,
                         reading = false,
                     )
                 }
@@ -192,6 +216,29 @@ class MomentYourDayViewModel
 
         private suspend fun atHome(photo: YourDayPhoto): Boolean =
             (moments.placePreview(photo.latitude, photo.longitude) as? NetworkResult.Success)?.data?.atHome ?: true
+
+        /**
+         * A tap on a photo that is apart: the Moment composer opens with it as it does with a photo another app shared
+         * in (pinned where its file says, or where the person is when the file names no place), and it leaves the card.
+         * Posted there it is an ordinary Moment, never part of the day.
+         */
+        fun postAsMoment(
+            index: Int,
+            account: String,
+        ) {
+            val photo = _ui.value.aside.getOrNull(index) ?: return
+            viewModelScope.launch {
+                // The composer reads a shared photo from the share folder, by name.
+                val name = "${ShareInRequest.FILE_PREFIX}${UUID.randomUUID()}.jpg"
+                val copied =
+                    withContext(Dispatchers.IO) {
+                        runCatching { photo.file.copyTo(File(shareInFolder(context), name), overwrite = true) }.isSuccess
+                    }
+                if (!copied) return@launch
+                _ui.update { it.copy(aside = it.aside - photo) }
+                ShareInInbox.leave(ShareInRequest(ShareInDestination.Moments, account, listOf(name), ""))
+            }
+        }
 
         fun toggle(index: Int) =
             _ui.update { ui -> ui.copy(photos = ui.photos.mapIndexed { i, p -> if (i == index) p.copy(chosen = !p.chosen) else p }) }
@@ -226,7 +273,7 @@ class MomentYourDayViewModel
                 val to = if (start.audience == "nearby") "people nearby" else "Friends"
                 _ui.update { ui ->
                     if (refused.isEmpty()) {
-                        YourDayUi(done = "Shared ${photoCount(shared)} with $to. They stay in your Atlas.")
+                        YourDayUi(done = "Shared ${photoCount(shared)} with $to. They stay in your Atlas.", aside = ui.aside)
                     } else {
                         val rest = if (shared > 0) " The other ${if (shared == 1) "one was" else "$shared were"} shared." else ""
                         ui.copy(
@@ -274,18 +321,6 @@ class MomentYourDayViewModel
                 is NetworkResult.Failure ->
                     if (made.error.serverCode == OFF_CODE) SWITCHED_OFF else made.error.displayMessage(FAILED)
             }
-        }
-
-        private fun asideWords(
-            noPlace: Int,
-            notToday: Int,
-        ): String? {
-            val parts =
-                listOfNotNull(
-                    "${photoCount(noPlace)} with no place in ${if (noPlace == 1) "it" else "them"}".takeIf { noPlace > 0 },
-                    "${photoCount(notToday)} not from today".takeIf { notToday > 0 },
-                )
-            return if (parts.isEmpty()) null else "Left out: ${parts.joinToString(" and ")}. Nothing is guessed."
         }
 
         private companion object {
@@ -339,15 +374,18 @@ fun MomentYourDayCard(
             )
             Text("Only you see this", fontSize = 12.5.sp, color = PantopusColors.appTextSecondary)
         }
+        val busy = ui.sharing != null || ui.reading
+        val aside: @Composable () -> Unit = { DayAside(ui, enabled = !busy) { viewModel.postAsMoment(it, account) } }
         ui.done?.let {
             DayNote(it, "reinventedPulse.yourDay.done")
+            aside()
             return@Column
         }
         val photos = ui.photos
         DayNote(
             if (photos.isEmpty()) {
-                "Pick photos you took today to lay them along your path. Pantopus sees only the ones you pick, and nothing is " +
-                    "shared until you say so."
+                "Pick photos you took today, with their location saved, to lay them along your path. Pantopus sees only the " +
+                    "ones you pick, and nothing is shared until you say so."
             } else {
                 "${photoCount(photos.size)} you picked, along your path. Tap one to leave it out. Nothing is shared until you say so."
             },
@@ -357,13 +395,119 @@ fun MomentYourDayCard(
             DayMap(photos)
             DayPhotos(photos, editing = ui.sharing == null && !ui.reading, onToggle = viewModel::toggle)
         }
-        ui.setAside?.let { DayNote(it, "reinventedPulse.yourDay.aside") }
+        // Nothing on the path yet: why comes before the buttons. With a path, after them, under the day itself.
+        if (photos.isEmpty()) aside()
         ui.problem?.let {
             Text(it, fontSize = 13.5.sp, color = PantopusColors.error, modifier = Modifier.testTag("reinventedPulse.yourDay.problem"))
         }
         // Who sees them is always in sight, never behind Edit (founder, 2026-11-29).
         if (photos.isNotEmpty()) AudienceRow(ui.audience, viewModel::audience)
         DayActions(ui, onPick = { pick.launch(arrayOf("image/*")) }, viewModel = viewModel, account = account)
+        if (photos.isNotEmpty()) aside()
+    }
+}
+
+/**
+ * "1 photo isn’t on your path": the picked photos that can't go on the path, as a notice in the card's own colours
+ * (never the error's red: nothing went wrong), with why, the photos themselves and what a tap on one does.
+ */
+@Composable
+private fun DayAside(
+    ui: YourDayUi,
+    enabled: Boolean,
+    onPost: (Int) -> Unit,
+) {
+    val apart = ui.aside
+    if (apart.isEmpty() && ui.unopened == 0) return
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.md))
+                .background(PantopusColors.appSurfaceSunken)
+                .padding(Spacing.s3)
+                .testTag("reinventedPulse.yourDay.aside"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        if (apart.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PantopusIconImage(PantopusIcon.Info, contentDescription = null, size = 15.dp, tint = PantopusColors.appTextSecondary)
+                Text(
+                    if (apart.size == 1) "1 photo isn’t on your path" else "${apart.size} photos aren’t on your path",
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PantopusColors.appText,
+                )
+            }
+            DayNote(asideWhy(apart), "reinventedPulse.yourDay.aside.why")
+            DayAsidePhotos(apart, enabled, onPost)
+        }
+        if (ui.unopened > 0) {
+            DayNote(
+                if (ui.unopened == 1) {
+                    "1 photo couldn’t be opened. Try picking it again."
+                } else {
+                    "${ui.unopened} photos couldn’t be opened. Try picking them again."
+                },
+                "reinventedPulse.yourDay.aside.unopened",
+            )
+        }
+    }
+}
+
+/** Why, in the reason's own words when they all share one, and the other way to post. */
+private fun asideWhy(apart: List<YourDayAside>): String {
+    val one = apart.size == 1
+    val why =
+        when {
+            apart.none { it.noPlace } ->
+                "${if (one) "It wasn’t" else "They weren’t"} taken today, and your day lays out only today’s photos."
+            apart.all { it.noPlace } ->
+                "${if (one) "It has no location saved in it" else "They have no location saved in them"}, " +
+                    "so there is nowhere on your path to put ${if (one) "it" else "them"}."
+            else -> "Your day lays out only photos taken today that have their location saved."
+        }
+    return "$why You can still post ${if (one) "it" else "each one"} as a Moment: tap ${if (one) "it" else "one"}."
+}
+
+/** The photos that are apart, each with its reason; a tap opens the composer with it. */
+@Composable
+private fun DayAsidePhotos(
+    apart: List<YourDayAside>,
+    enabled: Boolean,
+    onPost: (Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        apart.forEachIndexed { i, p ->
+            val reason = if (p.noPlace) "No location saved" else "Not from today"
+            Column(
+                modifier =
+                    Modifier
+                        .width(ASIDE_THUMB.dp)
+                        .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Post as a Moment") { onPost(i) }
+                        .testTag("reinventedPulse.yourDay.aside.photo.$i")
+                        .semantics(mergeDescendants = true) { contentDescription = "Photo, ${reason.lowercase(Locale.US)}" },
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                AsyncImage(
+                    model = p.file,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.width(ASIDE_THUMB.dp).height(THUMB.dp).clip(RoundedCornerShape(Radii.md)),
+                )
+                Text(reason, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText, maxLines = 1)
+                Text(
+                    "Post as a Moment",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PantopusColors.primary600,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 
@@ -556,5 +700,6 @@ private const val MAP_HEIGHT = 150
 private const val MAP_PADDING = 48
 private const val PIN = 24
 private const val THUMB = 84
+private const val ASIDE_THUMB = 104
 private const val LEFT_OUT_ALPHA = 0.35f
 private const val DISABLED_ALPHA = 0.5f
