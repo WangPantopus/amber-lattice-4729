@@ -22,8 +22,9 @@ import ShelfEditor from './ShelfEditor';
 import CircleView from './CircleView';
 import KnownForScreen, { type KnownState } from './KnownFor';
 import { DoorsEditor, LeaveCardSheet } from './Doors';
+import { printOnly } from './print';
 
-const SKIES: Record<string, string> = {
+export const SKIES: Record<string, string> = {
   day: '/profile-sources/sky-day.svg',
   dawn: '/profile-sources/sky-dawn.svg',
   evening: '/profile-sources/sky-evening-rain.svg',
@@ -108,14 +109,15 @@ function withOwnDoors(blocks: ProfilePageTab['blocks'], firstName: string): Prof
   return at < 0 ? [...blocks, doors] : [...blocks.slice(0, at), doors, ...blocks.slice(at)];
 }
 
-function SummaryWell({ summary, onOpenRecord }: { summary: ProfilePageSummary; onOpenRecord: (() => void) | null }) {
+/** "12 years on record", the ink meter and each ink's months (board 1; the card's back, board 17). */
+export function SummaryWell({ summary, onOpenRecord, className = 'mx-4' }: { summary: ProfilePageSummary; onOpenRecord: (() => void) | null; className?: string }) {
   const parts = ([
     ['seen', summary.seen_months],
     ['signed', summary.signed_months],
     ['said', summary.said_months],
   ] as const).filter(([, months]) => typeof months === 'number' && months > 0);
   return (
-    <div className="mx-4 rounded-2xl bg-app-surface-sunken px-3.5 py-3 flex flex-col gap-2">
+    <div className={`${className} rounded-2xl bg-app-surface-sunken px-3.5 py-3 flex flex-col gap-2`}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <p className="text-[0.9375rem] leading-[1.3125rem] font-semibold text-app">{yearsText(summary.years)}</p>
         {onOpenRecord ? (
@@ -204,23 +206,7 @@ function OpenedSheet({ opened, onClose, onRetry }: { opened: Opened | null; onCl
 const PRINT_CSS = `
 @media print {
   @page { margin: 14mm 12mm; }
-  html, body { background: #fff !important; }
-  body *:not(:has(.profile-sources)):not(.profile-sources):not(.profile-sources *) { display: none !important; }
-  body *:has(.profile-sources) {
-    display: block !important; position: static !important; margin: 0 !important; padding: 0 !important;
-    width: auto !important; max-width: none !important; min-height: 0 !important; height: auto !important;
-    overflow: visible !important; border: 0 !important; box-shadow: none !important; background: #fff !important;
-    transform: none !important;
-  }
-  .profile-sources {
-    color-scheme: light;
-    -webkit-print-color-adjust: exact; print-color-adjust: exact;
-    --app-bg: 255 255 255; --app-surface: 255 255 255; --app-surface-sunken: 243 244 246;
-    --app-border: 229 231 235; --app-border-subtle: 243 244 246; --app-border-strong: 209 213 219;
-    --app-text: 17 24 39; --app-text-strong: 31 41 55; --app-text-secondary: 78 85 99; --app-text-muted: 95 103 117;
-    --color-link: #0369A1;
-    --color-identity-home: #15803D; --color-identity-business: #7C3AED; --color-identity-personal: #0369A1;
-  }
+  ${printOnly('profile-sources')}
   .profile-sources section { break-inside: avoid; box-shadow: none !important; }
   .profile-sources .lg\\:sticky { position: static !important; }
 }

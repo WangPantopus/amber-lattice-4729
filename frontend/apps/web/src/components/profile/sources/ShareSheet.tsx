@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Copy, Eye, Printer, QrCode, Send } from 'lucide-react';
+import { Copy, Eye, IdCard, Printer, QrCode, Send } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { ProfilePartSetting, ProfileRings, ProfileShare, ProfileSharePart } from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
@@ -61,13 +61,15 @@ export interface ShareSheetProps {
   onSaveAsPdf: () => void;
   /** Saved parts change what visitors get: the page reads itself again. */
   onSaved?: (share: ProfileShare) => void;
+  /** "Your card" (board 17): the printable card's page, `/<username>?card=1`; absent on the card's own page. */
+  cardHref?: string | null;
 }
 
 /**
  * Share your profile (board 21): the main link, and which parts it shows. A part switched off simply isn't on the page
  * a visitor gets: nothing says it exists. On is "anyone with the link"; off keeps the part to people signed in.
  */
-export default function ShareSheet({ open, onClose, name, seed, photoUrl, rings, onSeeAsVisitor, onSaveAsPdf, onSaved }: ShareSheetProps) {
+export default function ShareSheet({ open, onClose, name, seed, photoUrl, rings, onSeeAsVisitor, onSaveAsPdf, onSaved, cardHref = null }: ShareSheetProps) {
   const [share, setShare] = useState<ProfileShare | null>(null);
   // The Work row's "<n> of your <m> pieces" (phase 2): the share's own count, else the owner's pieces read.
   const [myCounts, setMyCounts] = useState<{ shown: number; total: number } | null>(null);
@@ -309,6 +311,11 @@ export default function ShareSheet({ open, onClose, name, seed, photoUrl, rings,
           <button type="button" onClick={onSaveAsPdf} className="min-h-[2.75rem] px-3 rounded-xl bg-app-surface-sunken text-app text-[0.9375rem] font-semibold hover-bg-app inline-flex items-center justify-center gap-1.5">
             <Printer aria-hidden="true" className="w-4 h-4" />Save as PDF
           </button>
+          {cardHref ? (
+            <Link href={cardHref} onClick={onClose} className="min-h-[2.75rem] px-3 rounded-xl bg-app-surface-sunken text-app text-[0.9375rem] font-semibold hover-bg-app inline-flex items-center justify-center gap-1.5">
+              <IdCard aria-hidden="true" className="w-4 h-4" />Your card
+            </Link>
+          ) : null}
         </div>
       ) : undefined}
     >
