@@ -7,7 +7,6 @@
 
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { CardFrame } from '@pantopus/api';
-import PhotoCardFront, { FRAME_NAMES } from '../PhotoCardFront';
 import { styleOf } from './kit';
 import type { PhotoStyle } from './types';
 
@@ -35,17 +34,16 @@ function Tile({ on, label, onPick, testId, children }: { on: boolean; label: str
   );
 }
 
-export default function StyleRow({ frames, styles, pick, gildedWord, year, photo, aspect, onPick }: {
+export default function StyleRow({ frames, frameNames, styles, pick, gildedWord, face, onPick }: {
   frames: CardFrame[];
+  frameNames: Record<string, string>;
   /** The server's `photo_card.styles`, in its order; ids this build doesn't know are left out. */
   styles: string[];
   pick: StylePick;
   /** Which of Gilded Word's ids its tile stands for (the last one picked). */
   gildedWord: string;
-  year: number;
-  /** The chosen photo, whole (null before one is chosen): each preview shows it in its window. */
-  photo: string | null;
-  aspect: number;
+  /** A small still preview of a frame or a style with the chosen photo (the studio draws it: PhotoCardFront). */
+  face: (pick: StylePick) => ReactNode;
   onPick: (pick: StylePick) => void;
 }) {
   const row = useRef<HTMLDivElement>(null);
@@ -65,12 +63,6 @@ export default function StyleRow({ frames, styles, pick, gildedWord, year, photo
     row.current?.querySelector<HTMLElement>('[data-on]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, []);
 
-  const face = (front: { frame: CardFrame; style: string | null }) => (
-    <PhotoCardFront
-      front={{ design: 'studio-row', frame: front.frame, style: front.style, caption: null, aspect, src: photo, small: true, alt: null }}
-      year={year}
-    />
-  );
   const label = 'text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#f6ecd9]/60 pl-1';
   return (
     <div
@@ -84,7 +76,7 @@ export default function StyleRow({ frames, styles, pick, gildedWord, year, photo
         <span className={label} aria-hidden="true">Photo only</span>
         <div className="flex gap-1">
           {frames.map((f) => (
-            <Tile key={f} on={!pick.style && pick.frame === f} label={FRAME_NAMES[f] ?? f} onPick={() => onPick({ frame: f, style: null })} testId={`photoCardFrame.${f}`}>
+            <Tile key={f} on={!pick.style && pick.frame === f} label={frameNames[f] ?? f} onPick={() => onPick({ frame: f, style: null })} testId={`photoCardFrame.${f}`}>
               {face({ frame: f, style: null })}
             </Tile>
           ))}

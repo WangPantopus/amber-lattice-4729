@@ -129,6 +129,7 @@ export default function PhotoCardFront({
         live={front.live}
         decorative={front.small}
         spoken={kit.spokenFront(decorated, caption)}
+        pen={cardHand.style.fontFamily}
         className={className}
         cssStyle={style}
       >

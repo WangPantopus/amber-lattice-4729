@@ -302,12 +302,16 @@ export default function PhotoCardStudio({ config, year, busy = false, error = nu
         {offered && kit ? (
           <kit.StyleRow
             frames={config.frames}
+            frameNames={FRAME_NAMES}
             styles={offered}
             pick={{ frame, style: chosen ? chosen.id : null }}
             gildedWord={gildedWord}
-            year={year}
-            photo={photo?.url ?? null}
-            aspect={boxRatio}
+            face={(pick) => (
+              <PhotoCardFront
+                front={{ design: 'studio-row', frame: pick.frame, style: pick.style, caption: null, aspect: boxRatio, src: photo?.url ?? null, small: true, alt: null }}
+                year={year}
+              />
+            )}
             onPick={pickStyle}
           />
         ) : offered && !stylesFailed ? (
