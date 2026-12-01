@@ -1,6 +1,7 @@
 'use client';
 
-import { useId, useRef, type KeyboardEvent } from 'react';
+import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import type { ProfilePartSetting, ProfileShare, ProfileSharePart } from '@pantopus/api';
 import Screen from './Screen';
@@ -60,9 +61,11 @@ function Legend() {
 }
 
 /** One part's track: a radio group of the stops it may take; the stops at or inside its setting are filled. */
-function Track({ part, label, disabled, onPick }: {
+function Track({ part, label, note, disabled, onPick }: {
   part: ProfileSharePart;
   label: string;
+  /** A sentence under the track when something else keeps the part closer than its stop. */
+  note?: ReactNode;
   disabled: boolean;
   onPick: (setting: string) => void;
 }) {
@@ -116,6 +119,7 @@ function Track({ part, label, disabled, onPick }: {
           );
         })}
       </div>
+      {note ? <p className="text-xs leading-4 text-app-muted">{note}</p> : null}
     </div>
   );
 }
@@ -142,6 +146,14 @@ export default function WhoSeesWhat({ open, onClose, share, saving, onSet, onPre
   error: string;
 }) {
   const byKey = new Map((share?.parts || []).map((p) => [p.key, p]));
+  // The privacy setting "Who sees your city" wins over the City part's stop (as the share sheet says).
+  const cityLimit = share?.city_limit;
+  const cityNote = cityLimit && cityLimit !== 'anyone' ? (
+    <>
+      Your privacy settings keep your city {cityLimit === 'none' ? 'to you' : 'to connections'}, whatever you pick here.{' '}
+      <Link href="/app/profile/settings/privacy" className="font-semibold text-app-link hover:underline">Change it</Link>
+    </>
+  ) : null;
   const rows = GROUPS.flatMap((group) => group.parts)
     .map((p) => ({ ...p, part: byKey.get(p.key) }))
     .filter((row) => row.part && (row.part.has_content || ['says', 'prompts', 'shelf', 'city', 'doors'].includes(row.key)));
@@ -167,6 +179,7 @@ export default function WhoSeesWhat({ open, onClose, share, saving, onSet, onPre
                 key={row.key}
                 part={row.part!}
                 label={row.label}
+                note={row.key === 'city' ? cityNote : null}
                 disabled={saving}
                 onPick={(setting) => onSet(row.part!, setting as ProfilePartSetting)}
               />
