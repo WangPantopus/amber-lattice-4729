@@ -74,17 +74,12 @@ import kotlin.math.roundToInt
  * piece's photos open it too. Nothing is stored. Only while the switch is on (the viewer's chip row draws only then).
  */
 
-/** The scenes read so far, by Moment: read once per Moment while the app runs, the first time the viewer shows it. */
+/** The crowd scene and the open sheet that holds the viewer still. */
 internal object MomentCrowdState {
     data class Scene(
         val center: String,
         val moments: List<MomentDto>,
     )
-
-    val scenes = mutableStateMapOf<String, Scene>()
-
-    /** Moments asked about (or being asked about); a read that was cut off is asked again next time. */
-    val asked = mutableSetOf<String>()
 
     /** The Moment whose scene is open over the viewer (the viewer holds still meanwhile). */
     val inViewer = mutableStateOf<String?>(null)
@@ -96,6 +91,9 @@ class MomentCrowdViewModel
     constructor(
         private val repository: TogetherRepository,
     ) : ViewModel() {
+        internal val scenes = mutableStateMapOf<String, MomentCrowdState.Scene>()
+        private val asked = mutableSetOf<String>()
+
         /** Reads the scene around [moment] once (a photo or a video only). */
         fun ask(moment: MomentDto) {
             if (moment.kind == "text") return
@@ -107,7 +105,7 @@ class MomentCrowdViewModel
             id: String,
             done: () -> Unit = {},
         ) {
-            if (!MomentCrowdState.asked.add(id)) {
+            if (!asked.add(id)) {
                 done()
                 return
             }
@@ -115,10 +113,10 @@ class MomentCrowdViewModel
                 try {
                     val crowd = (repository.crowd(id) as? NetworkResult.Success)?.data
                     if (crowd != null && crowd.moments.size >= MIN_PHONES) {
-                        MomentCrowdState.scenes[id] = MomentCrowdState.Scene(crowd.center.ifBlank { id }, crowd.moments)
+                        scenes[id] = MomentCrowdState.Scene(crowd.center.ifBlank { id }, crowd.moments)
                     }
                 } catch (cut: CancellationException) {
-                    MomentCrowdState.asked.remove(id)
+                    asked.remove(id)
                     throw cut
                 } finally {
                     done()
@@ -138,7 +136,7 @@ internal fun rememberCrowdScene(
     viewModel: MomentCrowdViewModel = hiltViewModel(),
 ): MomentCrowdState.Scene? {
     LaunchedEffect(moment.id) { viewModel.ask(moment) }
-    return MomentCrowdState.scenes[moment.id]
+    return viewModel.scenes[moment.id]
 }
 
 /** In the viewer's chip row: "Seen from 4 phones" when others caught the same scene. */
@@ -178,9 +176,9 @@ internal fun MomentCrowdSheet(
     viewModel: MomentCrowdViewModel = hiltViewModel(),
     onDismiss: () -> Unit,
 ) {
-    var loaded by remember(id) { mutableStateOf(MomentCrowdState.scenes[id] != null) }
+    var loaded by remember(id) { mutableStateOf(viewModel.scenes[id] != null) }
     LaunchedEffect(id) { viewModel.read(id) { loaded = true } }
-    val scene = MomentCrowdState.scenes[id]
+    val scene = viewModel.scenes[id]
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),

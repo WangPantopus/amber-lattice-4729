@@ -128,8 +128,8 @@ class PulseReinventedFeature
                     val answer = (safeApiCall { api.flag(FLAG) } as? NetworkResult.Success)?.data?.enabled ?: return@launch
                     // An account switch while the read ran: its answer isn't this account's.
                     if (userId != id) return@launch
-                    _on.value = answer
                     prefs.edit().putBoolean(id, answer).apply()
+                    _on.value = answer
                 }
         }
 

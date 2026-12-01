@@ -40,11 +40,12 @@ class StudioPostRepository
             @Suppress("UNCHECKED_CAST")
             val base = moshi.adapter(PostCreateRequest::class.java).toJsonValue(request) as Map<String, Any?>
             val body = (base + ("studio" to studio.withoutNulls())).withoutNulls()
+            val homeOffers = app.pantopus.android.ui.screens.feed.reinvented.ReinventedHomePromptOffers.current
             val answer = safeApiCall { api.create(body) }
             if (answer is NetworkResult.Failure && answer.error.serverCode == StudioRepository.SWITCH_OFF) feature.refusedOff()
             // "Set your Home once" (2026-11-30): the tabs offer it after the Studio closes.
             if (answer is NetworkResult.Success && answer.data.homePrompt) {
-                app.pantopus.android.ui.screens.feed.reinvented.ReinventedHomePromptOffers.offered()
+                homeOffers.offered()
             }
             return when (answer) {
                 is NetworkResult.Success -> NetworkResult.Success((answer.data.post?.id ?: answer.data.postId)?.takeIf { it.isNotBlank() })
