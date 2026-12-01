@@ -25,6 +25,7 @@ import { chosenUsername } from '@pantopus/utils';
 import { confirmStore } from '@/components/ui/confirm-store';
 import PostMetadata, { aroundStory } from './PostMetadata';
 import { PostReactionPill } from './PostReactions';
+import { hasSignals, PostSignalPill } from '@/components/reinvented/signals/PostSignals';
 import { canSharePost, sharePostLink } from './sharePostLink';
 import RepostChooser from './RepostChooser';
 import QuotedPostCard from './QuotedPostCard';
@@ -143,6 +144,16 @@ interface PostCardProps {
    * profile header (and on iOS and Android). The feed colors initials by post kind.
    */
   authorColorSeed?: string;
+  /**
+   * Pulse, reinvented: only its new Pulse passes this, while the switch is on. For a post with one picture it may draw
+   * that picture whole with what was placed on it in the Studio; null keeps today's picture. Without it, today's card.
+   */
+  overMedia?: (post: Post, mediaIndex: number) => ReactNode;
+  /**
+   * Pulse, reinvented: only its new Pulse passes this, while the switch is on. On a post with several pictures it may
+   * draw a small mark on the first tile (something is placed on that photo); null draws nothing. Without it, today's card.
+   */
+  coverMark?: (post: Post) => ReactNode;
 }
 
 function PostCard({
@@ -170,6 +181,8 @@ function PostCard({
   surface,
   showToast,
   authorColorSeed,
+  overMedia,
+  coverMark,
 }: PostCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   // Repost's chooser, opened from ↻ in the action bar or from Repost in the ⋯ menu (it opens where the menu was).
@@ -248,6 +261,7 @@ function PostCard({
   const talk = post.conversation?.latest ? post.conversation : null;
   // An outside source's pictures that couldn't load are left out (`useShownMedia`); everyone else's keep every slot.
   const media = useShownMedia(post);
+  const studioPicture = overMedia && media.shown.length === 1 ? overMedia(post, media.shown[0]) : null;
   const repostChooser = (from: 'bar' | 'menu') => chooserFrom === from && (
     <RepostChooser
       reposted={reposted}
@@ -594,7 +608,11 @@ function PostCard({
       )}
 
       {/* ─── Media grid ──────────────────────────────── */}
-      {media.shown.length > 0 && (
+      {studioPicture ? (
+        <div className="px-4 pb-3 cursor-pointer" onClick={openFullPost}>
+          {studioPicture}
+        </div>
+      ) : media.shown.length > 0 && (
         <div
           className={`px-4 pb-3 grid gap-1.5 ${
             media.shown.length === 1
@@ -617,6 +635,7 @@ function PostCard({
                 imageClassName={media.shown.length === 3 && pos === 0 ? 'absolute inset-0 h-full w-full object-cover' : undefined} />
 
 
+              {pos === 0 && idx === 0 && media.shown.length > 1 && coverMark?.(post)}
               {pos === 3 && media.shown.length > 4 && (
                 <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
                   <span className="text-white font-bold text-lg">+{media.shown.length - 4}</span>
@@ -655,6 +674,8 @@ function PostCard({
             <span>Going</span>
             {post.like_count > 0 && <span>{post.like_count}</span>}
           </button>
+        ) : hasSignals(post) ? (
+          <PostSignalPill post={post} />
         ) : (
           <PostReactionPill post={post} pending={isLiking} onReact={(reaction) => onReact(post.id, reaction)} />
         )}

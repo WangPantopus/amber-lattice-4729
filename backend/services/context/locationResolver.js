@@ -97,7 +97,9 @@ function makePrimaryHomeResult(occupancies, fallbackTimezone) {
       ? `Near ${[home.city, home.state].filter(Boolean).join(', ')}`
       : 'Near Home';
 
-    return { ...makeResult(lat, lng, label, source, home.id, fallbackTimezone), state: home.state || null };
+    // `town` ("Camas, WA"): the most a shared alert says about where it is (Today's Share; never the street).
+    const town = home.city && home.state ? `${home.city}, ${home.state}` : null;
+    return { ...makeResult(lat, lng, label, source, home.id, fallbackTimezone), state: home.state || null, town };
   }
 
   return null;

@@ -439,6 +439,8 @@ final class AuthManager {
                 AuthEndpoints.register(body)
             )
             PlacePendingStore.bind(to: response.user.id)
+            // A new account has no Home yet: its first launch can open on Pulse (founder, 2026-11-30).
+            RootTabOrder.noteNewAccount(response.user.id)
             rememberSignUp(email: email, password: password)
             Observability.shared.track("auth.signed_up")
             logger.info("Registered", metadata: ["userId": .string(response.user.id)])

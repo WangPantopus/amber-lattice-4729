@@ -111,7 +111,7 @@ struct MailEmptyDayCard: View {
             if let stamps = shownStamps {
                 stampsLine(stamps)
             }
-            HolidayCardWaxButton(title: "Send a Christmas card", action: onSend)
+            HolidayCardWaxButton(title: cards.entryTitle, action: onSend)
                 .accessibilityIdentifier("mail.emptyDayCard.send")
             if let next = hero.nextDeliveryLine {
                 Text(next)

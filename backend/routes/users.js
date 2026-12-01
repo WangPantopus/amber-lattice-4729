@@ -2152,7 +2152,7 @@ router.post('/login', signInNetworkLimiters, validate(loginSchema), signInAccoun
         logger.error('Login failed - Supabase Auth refused or unreachable', {
           email,
           status: authError.status,
-          code: authError.code,
+          errorCode: authError.code,
           error: authError.message,
         });
         return res.status(503).json({
@@ -2750,7 +2750,7 @@ router.post('/refresh', refreshLimiter, refreshDpop, async (req, res) => {
       if (authSessionService.isAuthServiceBusy(error)) {
         logger.error('Token refresh failed - Supabase Auth refused or unreachable', {
           status: error.status,
-          code: error.code,
+          errorCode: error.code,
           error: error.message,
         });
         return res.status(503).json({ error: 'Could not verify this session right now. Please try again.', code: 'AUTH_UNAVAILABLE' });
@@ -3643,12 +3643,111 @@ router.delete('/skills/:skillId', verifyToken, async (req, res) => {
 });
 
 
+// People search (services/personSearch.js). Required here rather than at the top: scripts/ci/check-legacy-identity-aliases.js
+// allowlists line 312 by number.
+const { findPersonCandidates, checkedSearchPeople, recordSearch, recordFailure } = require('../services/personSearch');
+
+// One person typing fires a search every pause; this is far above that and stops a script from reading the directory.
+const peopleSearchLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 120,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.id || clientIpKey(req),
+  message: { error: 'Too many searches. Please try again shortly.' },
+});
+
+const ACCOUNT_ONLY_SEARCH_FIELDS = [...USER_NAME_SEARCH_FIELDS, 'username'];
+const SEARCH_ACCOUNT_SELECT = 'id, username, account_type, profile_visibility, name, first_name, middle_name, last_name, profile_picture_url';
+const ACCOUNT_ONLY_SEARCH_SELECT = `${SEARCH_ACCOUNT_SELECT}, LocalProfile(id)`;
+
+/**
+ * A Local Profile made from an account that has none, the way getLocalProfileByHandle makes one for the profile page:
+ * the account's name, username and photo, with no place on it.
+ */
+function localProfileFromAccount(user) {
+  const { displayNameFromUser } = require('../utils/identityProfiles');
+  return {
+    id: null,
+    user_id: user.id,
+    handle: user.username,
+    handle_normalized: String(user.username || '').toLowerCase(),
+    display_name: displayNameFromUser(user),
+    avatar_url: user.profile_picture_url || null,
+    show_neighborhood: false,
+  };
+}
+
+/**
+ * The search results for the index's candidates, in the index's order. checkedSearchPeople (services/personSearch.js)
+ * reads each one again and applies today's privacy rules; this leaves out the curator and applies the type filter.
+ */
+async function usersFromSearchCandidates({ candidates, viewerId, type, limit }) {
+  const people = await checkedSearchPeople({ candidates, viewerId });
+  const users = [];
+  for (const { account, profile } of people) {
+    if (users.length >= limit) break;
+    const accountType = account.account_type || 'individual';
+    if (accountType === 'curator') continue;
+    if (type === 'people' && accountType === 'business') continue;
+    if (type === 'business' && accountType !== 'business') continue;
+    users.push(serializeCompatibilitySearchUser(profile || localProfileFromAccount(account), account));
+  }
+  return users;
+}
+
+/**
+ * People and businesses who have no Local Profile row. One is only made when a person first posts, uploads a profile
+ * photo or edits their profile; until then every screen shows them by their account (services/chatPeople.js), so
+ * search finds them by that same name, and by their username when they chose it (a made-up one can hold the first
+ * part of an email address and is never matched). Each comes back as a Local Profile made from the account
+ * (localProfileFromAccount). The caller applies every privacy check it applies to a real Local Profile.
+ *
+ * Only for a database without the search index (the route's fallback); the index holds these accounts too.
+ */
+async function getAccountOnlySearchCandidates({ tokens, viewerId, candidateLimit }) {
+  const { data: users, error } = await supabaseAdmin
+    .from('User')
+    .select(ACCOUNT_ONLY_SEARCH_SELECT)
+    .is('LocalProfile', null)
+    .or(userSearchFilter(ACCOUNT_ONLY_SEARCH_FIELDS, tokens))
+    .neq('id', viewerId)
+    .order('username')
+    .limit(candidateLimit);
+  if (error) throw error;
+
+  const { displayNameFromUser } = require('../utils/identityProfiles');
+  const noName = displayNameFromUser(null);
+  const candidates = [];
+  for (const user of users || []) {
+    // The row itself must say there is no Local Profile: a person who has one is found by it alone, never by the
+    // account name it may stand in front of.
+    const hasNoProfile = user.LocalProfile === null
+      || (Array.isArray(user.LocalProfile) && user.LocalProfile.length === 0);
+    if (!hasNoProfile || user.account_type === 'system') continue;
+    const username = chosenUsernameOrNull(user.username);
+    const shownName = displayNameFromUser({ ...user, username: null });
+    const shown = [shownName === noName ? null : shownName, username].filter(Boolean).join(' ').toLowerCase();
+    if (!shown || !tokens.every((token) => shown.includes(token))) continue;
+    candidates.push({
+      profile: localProfileFromAccount(user),
+      account: { id: user.id, account_type: user.account_type, profile_visibility: user.profile_visibility },
+      nameSearchText: shown,
+    });
+  }
+  return candidates;
+}
+
 /**
  * GET /api/users/search?q=<query>&limit=5&type=all|people|business
  * Search users by public account fields for discovery and invite flows.
  * Returns basic public info only.
+ *
+ * Answers from the search index in one call (services/personSearch.js), then checks each result again. A database
+ * that has no index yet is searched the way it was before: the reads below the index block.
  */
-router.get('/search', verifyToken, async (req, res) => {
+router.get('/search', verifyToken, peopleSearchLimiter, async (req, res) => {
+  const startedAt = Date.now();
   try {
     const { q, limit: rawLimit, type = 'all' } = req.query;
     const userId = req.user.id;
@@ -3668,22 +3767,31 @@ router.get('/search', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'type must be one of: all, people, business' });
     }
 
+    const indexed = await findPersonCandidates({ viewerId: userId, query: queryText, kind: normalizedType, limit });
+    if (indexed) {
+      const found = await usersFromSearchCandidates({ candidates: indexed, viewerId: userId, type: normalizedType, limit });
+      recordSearch({ results: found.length, ms: Date.now() - startedAt, fromIndex: true });
+      return res.json({ users: found });
+    }
+
     const candidateLimit = Math.min(Math.max(limit * 8, 40), 200);
     const searchFilters = userSearchFilter(LOCAL_SEARCH_FIELDS, tokens, { local: true });
     const baseQuery = () => supabaseAdmin.from('LocalProfile')
       .select(LOCAL_PROFILE_SEARCH_SELECT).neq('user_id', userId);
     const exact = JSON.stringify(queryText.toLowerCase());
-    const [broad, exactMatches, nameCandidates] = await Promise.all([
+    const [broad, exactMatches, nameCandidates, accountOnlyCandidates] = await Promise.all([
       baseQuery().or(searchFilters).order('handle_normalized').limit(candidateLimit),
       baseQuery().or(`handle_normalized.eq.${exact},display_name.ilike.${JSON.stringify(ilikePattern(queryText).slice(1, -1))}`)
         .limit(candidateLimit),
       getNameDiscoverableLocalCandidates({ tokens, viewerId: userId, candidateLimit }),
+      getAccountOnlySearchCandidates({ tokens, viewerId: userId, candidateLimit }),
     ]);
     const error = broad.error || exactMatches.error;
     const data = [...new Map([...(exactMatches.data || []), ...(broad.data || [])]
       .map((profile) => [profile.id, profile])).values()];
 
     if (error) {
+      recordFailure();
       logger.error('User search error', { error: error.message });
       return res.status(500).json({ error: 'Search failed' });
     }
@@ -3717,6 +3825,9 @@ router.get('/search', verifyToken, async (req, res) => {
       } else {
         candidateByProfileId.set(candidate.profile.id, candidate);
       }
+    }
+    for (const candidate of accountOnlyCandidates) {
+      candidateByProfileId.set(`account:${candidate.profile.user_id}`, candidate);
     }
 
     const candidateIds = [...candidateByProfileId.values()].map(({ profile }) => profile.user_id);
@@ -3769,8 +3880,10 @@ router.get('/search', verifyToken, async (req, res) => {
     // Compatibility shape for legacy chat/invite callers, backed by LocalProfile.
     const users = scored.map(({ profile, account }) => serializeCompatibilitySearchUser(profile, account));
 
+    recordSearch({ results: users.length, ms: Date.now() - startedAt, fromIndex: false });
     res.json({ users });
   } catch (err) {
+    recordFailure();
     logger.error('User search error', { error: err.message, errorCode: err.code || null });
     // Every step here is a read. One that fails, a block or privacy check included, refuses the search rather than
     // skip the check.
@@ -4235,7 +4348,7 @@ router.get('/:id/in-common', verifyToken, async (req, res) => {
 
     return res.json(await inCommon(req.user, target.id));
   } catch (err) {
-    logger.warn('Profile in-common unavailable', { error: err.message, code: err.code || null, id: req.params.id });
+    logger.warn('Profile in-common unavailable', { error: err.message, errorCode: err.code || null, id: req.params.id });
     return res.status(503).json({
       error: 'What you have in common can\'t be loaded right now.',
       code: 'IN_COMMON_UNAVAILABLE',
@@ -4483,7 +4596,7 @@ router.get('/public/join/:code', async (req, res) => {
       ...(referral.source === creatorLinks.CREATOR_SOURCE ? { creator: true } : {}),
     });
   } catch (err) {
-    logger.error('public join lookup error', { error: err.message, code: req.params.code });
+    logger.error('public join lookup error', { error: err.message, errorCode: req.params.code });
     res.status(500).json({ valid: false });
   }
 });
@@ -4693,7 +4806,7 @@ router.post('/verify-email', verifyEmailNetworkLimiter, validate(verifyEmailSche
       logger.error('Email verification failed - Supabase Auth refused or unreachable', {
         type,
         status: error.status,
-        code: error.code,
+        errorCode: error.code,
         error: error.message,
       });
       return res.status(503).json({
@@ -4787,7 +4900,7 @@ router.post('/mail-code', mailCodeNetworkLimiter, validate(mailCodeSchema), mail
     const authClient = createAuthClient();
     const { data, error } = await authClient.auth.verifyOtp({ email: address, token: code, type: 'email' });
     if (authSessionService.isAuthServiceBusy(error)) {
-      logger.error('Mail code check failed - Supabase Auth refused or unreachable', { status: error.status, code: error.code });
+      logger.error('Mail code check failed - Supabase Auth refused or unreachable', { status: error.status, errorCode: error.code });
       await mailClaimCode.giveBackTry(turn.tryId);
       return res.status(503).json({ error: 'Sign-in is busy right now. Your code still works: try again in a minute.', code: 'AUTH_BUSY' });
     }
@@ -5105,11 +5218,11 @@ router.post('/reset-password', resetPasswordLimiter, validate(resetPasswordSchem
     // The recovery check reads the session registry before anything changes (the
     // link still works); the sign-out-everywhere step runs after the new password is saved.
     if (err.authBusy && !passwordChanged) {
-      logger.warn('Reset password unavailable - session registry unreadable', { code: err.code });
+      logger.warn('Reset password unavailable - session registry unreadable', { errorCode: err.code });
       return res.status(503).json({ error: RESET_BUSY_LINK_KEPT, code: 'AUTH_BUSY' });
     }
     if (err.authBusy) {
-      logger.warn('Reset password saved, sign-out everywhere incomplete', { code: err.code });
+      logger.warn('Reset password saved, sign-out everywhere incomplete', { errorCode: err.code });
       return res.status(503).json({
         error: 'Your new password was saved, but signing out your other devices didn\'t finish. Sign in with it, then choose "Sign out everywhere" in Security settings.',
         code: 'SIGN_OUT_INCOMPLETE',
@@ -6045,7 +6158,7 @@ async function requireStrongestStepUpForDeletion(req, res, next) {
     }
     return next();
   } catch (err) {
-    logger.warn('auth.stepup.strongest_check_failed', { userId: req.user?.id, code: err.code });
+    logger.warn('auth.stepup.strongest_check_failed', { userId: req.user?.id, errorCode: err.code });
     return res.status(503).json({
       error: 'Account verification is temporarily unavailable. Please try again.',
       code: 'AUTH_UNAVAILABLE',
@@ -6203,7 +6316,7 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
         if (businesses?.length) return res.status(409).json(businessOwnershipRequired);
       }
     } catch (err) {
-      logger.warn('Account deletion ownership check unavailable', { userId, code: err.code });
+      logger.warn('Account deletion ownership check unavailable', { userId, errorCode: err.code });
       return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
     }
 
@@ -6507,6 +6620,38 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       logger.warn('Account deletion could not read made-up names', { userId, error: err.message });
     }
 
+    // ── 3d. Pins on Moments' pictures: which files were this person's ─
+    // A voice bubble or a cutout they pinned on someone's Moment sits in that Moment's folder, not theirs, so step 6's
+    // folders never reach it; their replies are scrubbed with the User row below, which leaves the pins hidden. Read
+    // the files now, while the replies still name them, and delete them in step 6 (services/pulse/pins.js). A no-op
+    // for a person with no pins; a failed read is logged and doesn't stop the deletion (the cleanup job deletes the
+    // files of removed pins later).
+    let pinFiles = [];
+    try {
+      pinFiles = await require('../services/pulse/pins').accountPinFiles(userId);
+    } catch (err) {
+      logger.warn('Account deletion could not read pins', { userId, error: err.message });
+    }
+
+    // ── 3e. Circles: the person leaves each one ─────────────────
+    // A circle keeps its people in its own list (Circle.members), which no foreign key reaches: the person stayed in
+    // every circle as "Pantopus member", and one they made went with their account for everyone in it. Each one is left
+    // as their own Leave does (services/pulse/circles.js): one they made goes to its longest-standing member, one left
+    // with fewer than two ends. A failure is logged and doesn't stop the deletion.
+    try {
+      const { data: theirCircles, error: circleError } = await supabaseAdmin.from('Circle').select('id')
+        .contains('member_ids', [userId]).limit(200);
+      if (circleError) throw new Error(circleError.message);
+      const circles = require('../services/pulse/circles');
+      for (const { id: circleId } of theirCircles || []) {
+        await circles.leave(userId, circleId).catch((err) => {
+          logger.warn('Account deletion could not leave a circle', { userId, circleId, error: err.message });
+        });
+      }
+    } catch (err) {
+      logger.warn('Account deletion could not read circles', { userId, error: err.message });
+    }
+
     // ── 4. Delete User row ───────────────────────────────────────
     // This triggers ON DELETE CASCADE for ~70+ tables (Posts, Gigs,
     // Wallet, Listings, Notifications, Chat participants, etc.)
@@ -6561,6 +6706,7 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
         const momentMedia = require('../services/moments/momentMedia');
         let count = await momentMedia.removeAccountFiles(userId);
         for (const penNameId of madeUpNameIds) count += await momentMedia.removeAccountFiles(penNameId);
+        if (pinFiles.length) count += await require('../services/pulse/pins').removeAccountPinFiles(pinFiles);
         return count;
       })
       .then((count) => { if (count) logger.info('Account deletion removed Moment files', { userId, count }); })

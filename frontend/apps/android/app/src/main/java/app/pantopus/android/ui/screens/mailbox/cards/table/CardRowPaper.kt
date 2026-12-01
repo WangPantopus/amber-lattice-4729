@@ -49,6 +49,8 @@ import kotlin.math.min
  */
 internal class CardRowArt private constructor(
     val paper: Bitmap,
+    /** A thank-you card's cream linen envelope (cards-next Wave 5), the letter's. */
+    val creamPaper: Bitmap,
     val postmark: Bitmap,
     val wax: Bitmap,
     val stamps: Map<MailStamp, Bitmap>,
@@ -66,6 +68,7 @@ internal class CardRowArt private constructor(
             val art =
                 CardRowArt(
                     paper = read(R.drawable.card_table_env_front),
+                    creamPaper = read(R.drawable.card_table_cream_env_front),
                     postmark = read(R.drawable.card_table_postmark),
                     wax = read(R.drawable.card_table_wax),
                     stamps =
@@ -92,9 +95,12 @@ internal fun rememberCardRowArt(): CardRowArt? {
     return art
 }
 
-/** The real red paper across the whole row, its middle cut to the row's shape. */
-internal fun DrawScope.drawCardRowPaper(art: CardRowArt) {
-    val paper = art.paper
+/** The real red paper across the whole row ([cream]: a thank-you card's cream linen), its middle cut to the row's shape. */
+internal fun DrawScope.drawCardRowPaper(
+    art: CardRowArt,
+    cream: Boolean = false,
+) {
+    val paper = if (cream) art.creamPaper else art.paper
     val shape = size.width / size.height
     val cutWidth = min(paper.width.toFloat(), paper.height * shape)
     val cutHeight = cutWidth / shape
@@ -120,9 +126,11 @@ internal fun CardRowPostage(
     piece: MailPieceModel,
     postmarked: Boolean,
     modifier: Modifier = Modifier,
+    /** The postmark's ink: cream on the red paper, a thank-you card's dark ink on its cream one (Wave 5). */
+    ink: androidx.compose.ui.graphics.Color = PantopusColors.tablePostmarkCream,
 ) {
     val paints = remember { EnvelopePaints() }
-    val rowPostmarkInk = PantopusColors.tablePostmarkCream.toArgb()
+    val rowPostmarkInk = ink.toArgb()
     Canvas(modifier = modifier.size(width = 130.dp, height = 64.dp).clearAndSetSemantics {}) {
         val canvas = drawContext.canvas.nativeCanvas
         val stamp = piece.card?.let { cardStamp(art.stamps, art.star, piece.stamp, null, it.design) } ?: art.stamps[piece.stamp]

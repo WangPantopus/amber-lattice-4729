@@ -31,12 +31,14 @@ struct ProfileSourcesContent: Equatable {
         let raw = page.header.rings
         rings = ProfileRings(from: raw.from, now: raw.now, lanes: [.home: raw.home, .work: raw.work, .others: raw.others])
         let owner = page.view == "owner"
+        let firstName = page.header.firstName
         tabs = page.tabs.compactMap { tab in
             // The owner's Work stays even when empty: it is where "Add a piece" and the offered jobs are (SPEC 2A).
             guard let key = ProfileSourcesTab.Key(rawValue: tab.key), !tab.blocks.isEmpty || (owner && key == .work) else {
                 return nil
             }
-            return ProfileSourcesTab(key: key, title: tab.title, blocks: tab.blocks)
+            let blocks = owner && key == .person ? Self.withOwnShelfAndDoors(tab.blocks, firstName: firstName) : tab.blocks
+            return ProfileSourcesTab(key: key, title: tab.title, blocks: blocks)
         }
     }
 
@@ -121,7 +123,16 @@ final class ProfilePageModel {
     private(set) var circleFailed = false
     private(set) var circleChosen: ProfileCirclePersonDTO?
     private(set) var circleShared: [ProfilePieceDTO]?
+    /// Known for's full list (board 14), open over the page; `knownForWriteFirst` opens it on "Write a line".
+    private(set) var knownFor: ProfileKnownForModel?
+    private(set) var knownForWriteFirst = false
+    /// "Leave your card" (board 20), open over someone else's page.
+    private(set) var leaveCard: ProfileLeaveCardModel?
+    /// The handshake (board 18), open over a page; your own handshakes, from "Met in person".
+    private(set) var handshake: ProfileHandshakeModel?
+    var handshakesOpen = false
     @ObservationIgnored private var piecesObserver: ProfileObserverToken?
+    @ObservationIgnored private var pageObserver: ProfileObserverToken?
 
     private let identifier: String
     private let previewAs: String?
@@ -178,6 +189,7 @@ final class ProfilePageModel {
                 // Work and Record are below them.
                 scrollsToTabs = tab != .person
             }
+            if previewAs == nil { watchPage() }
             if content.isOwner, previewAs == nil {
                 async let pieces: ProfileMyPiecesDTO? = try? await client.request(ProfilePageEndpoints.myPieces())
                 async let asked = readAsks()
@@ -322,6 +334,83 @@ final class ProfilePageModel {
         openedPieceOwner = nil
         openedPieceOwnerName = nil
         openedPiece = nil
+    }
+
+    // MARK: - Known for and cards (P3.2, P3.3)
+
+    /// Opens every shown line (board 14); `write` lands on "Write a line about Maria".
+    func openKnownFor(write: Bool) {
+        guard let content else { return }
+        var offer: ProfileKnownForWriteDTO?
+        var own: [ProfileKnownForLineDTO] = []
+        for block in content.tab(.person)?.blocks ?? [] {
+            switch block.content {
+            case let .knownFor(lines, _, write):
+                offer = offer ?? write
+                own += lines.filter(\.canTakeBack)
+            case let .knownForWrite(write):
+                offer = offer ?? write
+            default:
+                break
+            }
+        }
+        knownForWriteFirst = write
+        knownFor = ProfileKnownForModel(
+            identifier: content.header.userId,
+            username: content.header.username ?? (UserSocialEndpoints.isUUID(identifier) ? nil : identifier),
+            firstName: content.header.firstName,
+            isOwner: content.isOwner && previewAs == nil,
+            write: previewAs == nil ? offer : nil,
+            ownLines: own
+        )
+    }
+
+    func closeKnownFor() {
+        knownFor = nil
+        knownForWriteFirst = false
+    }
+
+    /// "Leave your card for Maria".
+    func openLeaveCard() {
+        guard let content, previewAs == nil else { return }
+        guard let username = content.header.username ?? (UserSocialEndpoints.isUUID(identifier) ? nil : identifier) else { return }
+        leaveCard = ProfileLeaveCardModel(username: username, firstName: content.header.firstName)
+    }
+
+    func closeLeaveCard() {
+        leaveCard = nil
+    }
+
+    // MARK: - Handshakes (P4)
+
+    /// "Shake hands": from someone else's page only that person can read the code.
+    func openHandshake() {
+        guard let content, previewAs == nil else { return }
+        handshake = ProfileHandshakeModel(withUserId: content.isOwner ? nil : content.header.userId)
+    }
+
+    func closeHandshake() {
+        handshake = nil
+    }
+
+    /// Your own handshakes (`GET /me/handshakes`), from "Met in person" on your page.
+    func openHandshakes() {
+        guard content?.isOwner == true, previewAs == nil else { return }
+        handshakesOpen = true
+    }
+
+    /// A line, a card, the doors or the shelf changed: the page reads again (anyone's page, the owner's too).
+    private func watchPage() {
+        guard pageObserver == nil else { return }
+        pageObserver = ProfileObserverToken(
+            NotificationCenter.default.addObserver(forName: .profilePageChanged, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    Self.recent[cacheKey] = nil
+                    await load()
+                }
+            }
+        )
     }
 
     /// A piece was made, changed or removed in the editor: the page, the owner's list and an open piece read again.

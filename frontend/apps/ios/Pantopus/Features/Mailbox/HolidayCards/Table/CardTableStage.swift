@@ -42,7 +42,8 @@ struct CardTableStage: View {
             CardTableVignette(spread: pose.spread)
                 .frame(width: layout.screen.width, height: layout.screen.height)
                 .zIndex(31)
-            if let pages, pose.spread > 0 {
+            // The Duo's real fold; two sides laid apart have none.
+            if let pages, pages.gap == 0, pose.spread > 0 {
                 CardTableCrease(pages: pages, screen: layout.screen, spread: pose.spread, halfClosed: model.fold.isHalfClosed)
                     .zIndex(31.5)
             }
@@ -219,7 +220,7 @@ struct CardTableStage: View {
         let setup = model.sendingSetup
         return CardTableEnvelopeFront(
             paper: art.envelopeFront,
-            stamp: art.stamp(number: content.number, mood: content.mood),
+            stamp: art.stamp(number: content.number, mood: content.tableMood),
             postmark: art.postmark,
             fromName: content.fromName,
             toName: content.toName,
@@ -228,6 +229,7 @@ struct CardTableStage: View {
             sealed: setup?.sealedForChristmas ?? content.sealed,
             reveal: model.addressing,
             isLetter: content.isLetter,
+            thankYouLabel: content.thankYou?.envelopeLabel,
             travelMarks: model.travelMarks,
             // Being sealed, the newest postmark waits for the table's own thump (as the web does).
             strike: setup == nil ? model.strikeShown : CardTableAddress.progress(model.addressing, CardTableAddress.postmark)
@@ -377,7 +379,8 @@ private struct CardTableCardView: View {
                 year: content.year,
                 number: content.number,
                 signature: content.signature,
-                leaf: model.noteLeaves == nil ? .whole : .second
+                leaf: model.noteLeaves == nil ? .whole : .second,
+                strip: content.thankYou?.strip
             )
             .equatable()
         }
@@ -397,7 +400,8 @@ private struct CardTableCardView: View {
             year: content.year,
             number: content.number,
             signature: content.signature,
-            leaf: .first
+            leaf: .first,
+            strip: content.thankYou?.strip
         )
         .equatable()
         return face(leaf, darken: 0.22 * turned)
@@ -409,6 +413,22 @@ private struct CardTableCardView: View {
     private func frontDrawing(_ content: CardTableContent) -> some View {
         if content.isLetter {
             CardTableLetterSheet(paperGrain: art.paper, title: "Welcome to \(content.firstName)")
+        } else if let front = content.photoFront, let style = front.look {
+            // A decorated photo style (photo styles): its effects move and its foil follows the light.
+            CardPhotoStyleTableFront(style: style, front: front, content: content, model: model, pose: pose, paperGrain: art.paper)
+        } else if let front = content.photoFront {
+            // A photo card (cards-next 4.2): the photo in its frame, veiled first when covered.
+            CardPhotoFrontFace(
+                frame: front.frame,
+                photo: model.photoFrontImage,
+                aspect: front.aspect,
+                caption: front.caption,
+                year: content.year,
+                mailedOn: content.mailedOn,
+                paperGrain: art.paper,
+                veil: model.photoFrontVeiled ? "Tap to view \(content.firstName)’s photo" : nil
+            )
+            .equatable()
         } else {
             CardTableFront(
                 picture: picture,
@@ -416,7 +436,8 @@ private struct CardTableCardView: View {
                 paper: content.paper,
                 caption: content.caption,
                 year: content.year,
-                mailedOn: content.mailedOn
+                mailedOn: content.mailedOn,
+                strip: content.thankYou?.strip
             )
             .equatable()
         }

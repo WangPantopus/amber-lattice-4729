@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -66,6 +67,7 @@ import app.pantopus.android.ui.screens.mailbox.cards.table.CardPrintPhoto
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardTableDialog
 import app.pantopus.android.ui.screens.mailbox.cards.table.LetterCardPrint
 import app.pantopus.android.ui.screens.mailbox.cards.table.LinkPageOnTable
+import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoStyles
 import app.pantopus.android.ui.screens.mailbox.components.MailAddressBook
 import app.pantopus.android.ui.screens.mailbox.components.MailPiece
 import app.pantopus.android.ui.screens.mailbox.components.MailPieceMapper
@@ -103,9 +105,12 @@ internal fun LookStep(
     to: CardRecipient,
     design: HolidayCardDesign,
     preview: HolidayCardPreview,
+    /** A link's name on its envelope (the card improvements, Wave 3.2). */
+    linkName: String? = null,
 ) {
     val zone = HolidayCardTimes.zone(cards.timeZone)
     val from = preview.piece.senderDisplay.trim().ifEmpty { "Someone" }
+    PhotoStyles.load(LocalContext.current)
     val card = lookCard(preview, design, cards.year)
     val sealed = preview.sealed
     Column(modifier = Modifier.fillMaxWidth().padding(top = Spacing.s3).testTag("sendCardLook")) {
@@ -119,7 +124,7 @@ internal fun LookStep(
                 modifier = Modifier.semantics { heading() },
             )
             Text(
-                lookIntro(to, preview),
+                guestLookIntro(to, preview, cards.improved) ?: lookIntro(to, preview),
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
                 color = DeskInk.quiet,
@@ -128,8 +133,8 @@ internal fun LookStep(
         }
         when (to) {
             is CardRecipient.Person -> PersonLook(to, preview, card, from, sealed)
-            is CardRecipient.Email -> EmailLook(to, preview, card, from, sealed, zone)
-            CardRecipient.Link -> LinkLook(preview, card, from, sealed, zone)
+            is CardRecipient.Email -> EmailLook(to, preview, card, from, sealed, zone, guest = cards.improved)
+            CardRecipient.Link -> LinkLook(preview, card, from, sealed, zone, linkName, guest = cards.improved)
             // A list's look shows its first card, to that one person or address (ListLookStep).
             is CardRecipient.Several -> Unit
         }
@@ -198,7 +203,7 @@ private fun PersonLook(
                 "The seal lifts at 7 a.m. where $first lives. The card slides out of the envelope picture side up."
             } else {
                 // "Ivy M." ends the sentence itself.
-                "A Christmas card from ${from.removeSuffix(".")}. It slides out of the envelope picture side up."
+                "A ${card.name ?: CHRISTMAS_CARD} from ${from.removeSuffix(".")}. It slides out of the envelope picture side up."
             },
             fontSize = 15.sp,
             lineHeight = 22.sp,
@@ -221,6 +226,8 @@ private fun EmailLook(
     from: String,
     sealed: Boolean,
     zone: ZoneId,
+    /** The card improvements are on: the page opens it for a guest when the server says so (`link_page.guest_open`). */
+    guest: Boolean = false,
 ) {
     preview.email?.let { email ->
         val heading =
@@ -235,11 +242,11 @@ private fun EmailLook(
         }
     }
     preview.linkPage?.let { page ->
-        LookSection("The page its link opens", horizontal = Spacing.s3) { LinkPagePicture(page, zone) }
+        LookSection("The page its link opens", horizontal = Spacing.s3) { LinkPagePicture(page, zone, guest && page.guestOpen, card) }
     }
     val envelope = lookEnvelope(preview, to.email, card)
     val state = if (sealed) "sealed until Christmas morning" else "in its envelope"
-    val spoken = "Christmas card from $from to ${to.email}, $state."
+    val spoken = "${card.kindTitle} from $from to ${to.email}, $state."
     LookSection("After they join with that address", horizontal = Spacing.s3) {
         MailboxFrame("In their Mailbox") {
             Box(modifier = Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken }) { MailPiece(envelope) }
@@ -267,13 +274,15 @@ private fun LinkLook(
     from: String,
     sealed: Boolean,
     zone: ZoneId,
+    linkName: String? = null,
+    guest: Boolean = false,
 ) {
     preview.linkPage?.let { page ->
-        LookSection("The page your link opens", horizontal = Spacing.s3) { LinkPagePicture(page, zone) }
+        LookSection("The page your link opens", horizontal = Spacing.s3) { LinkPagePicture(page, zone, guest && page.guestOpen, card) }
     }
-    val envelope = lookEnvelope(preview, "Their name", card)
+    val envelope = lookEnvelope(preview, linkName ?: "Their name", card)
     val state = if (sealed) "sealed until Christmas morning" else "in its envelope"
-    val spoken = "Christmas card from $from, $state."
+    val spoken = "${card.kindTitle} from $from, $state."
     LookSection("After they join", horizontal = Spacing.s3) {
         MailboxFrame("In their Mailbox") {
             Box(modifier = Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken }) { MailPiece(envelope) }
@@ -287,7 +296,7 @@ private fun LinkLook(
             }
             LetterCardPrint(card, from.substringBefore(' '), "you", modifier = Modifier.padding(top = Spacing.s3, start = Spacing.s2))
         }
-        OpenTheWayTheyWill(card, from, to = null, modifier = Modifier.fillMaxWidth().padding(top = Spacing.s3))
+        OpenTheWayTheyWill(card, from, to = linkName, modifier = Modifier.fillMaxWidth().padding(top = Spacing.s3))
     }
 }
 
@@ -389,7 +398,11 @@ internal fun CardPictureSide(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(3.dp)
-    val caption = card.caption?.takeIf { it.isNotBlank() }?.let { if (it.last() in ".!?") it else "$it." } ?: "A Christmas picture."
+    // A photo card is read by its own caption (cards-next 4.2); a decorated style by its name and words.
+    val caption =
+        (PhotoStyles.spoken(card.front) ?: card.front?.let { it.caption.orEmpty() } ?: card.caption.orEmpty())
+            .takeIf { it.isNotBlank() }
+            ?.let { if (it.last() in ".!?") it else "$it." } ?: "A Christmas picture."
     HolidayCardFront(
         design = card.design,
         caption = card.caption,
@@ -397,6 +410,9 @@ internal fun CardPictureSide(
         year = card.year,
         mailedOn = card.mailedOn,
         pictureHeight = card.pictureHeight,
+        front = card.front,
+        frontPhoto = card.photo.takeIf { card.front != null },
+        from = from.substringBefore(' '),
         modifier =
             modifier
                 .shadow(6.dp, shape)
@@ -645,8 +661,13 @@ private fun withNameInBold(
 private fun LinkPagePicture(
     page: HolidayCardPreviewLinkPage,
     zone: ZoneId,
+    /** Opened as a guest (the card improvements, with `link_page.guest_open`): open and read it there, or save it. */
+    guest: Boolean = false,
+    /** The card it's for: a thank-you card's name and cream envelope (cards-next Wave 5). */
+    card: MailLetterCard? = null,
 ) {
-    if (LaunchFeatures.cardTable) return LinkPageOnTable(page)
+    if (LaunchFeatures.cardTable) return LinkPageOnTable(page, guest = guest, name = card?.name, cream = card?.cream == true)
+    val forYou = "A ${card?.name ?: CHRISTMAS_CARD} for you"
     val shape = RoundedCornerShape(16.dp)
     Column(
         modifier =
@@ -667,13 +688,13 @@ private fun LinkPagePicture(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "A Christmas card for you".uppercase(),
+                    forYou.uppercase(),
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.08.em,
                     color = PantopusColors.appTextMuted,
-                    modifier = Modifier.clearAndSetSemantics { contentDescription = "A Christmas card for you" },
+                    modifier = Modifier.clearAndSetSemantics { contentDescription = forYou },
                 )
                 Text(
                     "From ${page.senderName}",
@@ -722,7 +743,13 @@ private fun LinkPagePicture(
                     .border(1.dp, PantopusColors.appBorderSubtle, inner)
                     .padding(14.dp),
         ) {
-            Text("A Christmas card", fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
+            Text(
+                "A ${card?.name ?: CHRISTMAS_CARD}",
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = PantopusColors.appText,
+            )
             Text(
                 (if (page.sealed) "It’s sealed until Christmas morning. " else "") + "You’ll see the card once it’s in your mailbox.",
                 fontSize = 14.sp,
@@ -879,8 +906,14 @@ internal fun LookEndLines(
 }
 
 /** Step 5's take-back line for one card. */
-internal fun lookTakeBackLine(to: CardRecipient?): String =
-    if (to is CardRecipient.Email || to is CardRecipient.Link) {
+internal fun lookTakeBackLine(
+    to: CardRecipient?,
+    /** "Right away" to a person (the card improvements, Wave 3.3) can't be taken back. */
+    arrival: String? = null,
+): String =
+    if (comesRightAway(to, arrival)) {
+        RIGHT_AWAY_NO_TAKE_BACK
+    } else if (to is CardRecipient.Email || to is CardRecipient.Link) {
         "You can take it back until they open it."
     } else {
         "You can take it back until the carrier picks it up at 7 a.m. their time."
@@ -891,6 +924,9 @@ internal val HolidayCardPreview.sealed: Boolean
     get() = piece.card?.sealed == true || piece.card?.arrival == "sealed_christmas"
 
 /** The card as the page they open it on shows it: its picture and printing, the postmark, and the note on its back. */
+/** "Christmas card", or a thank-you card's name as a title ("Thank-you card"; cards-next Wave 5). */
+private val MailLetterCard.kindTitle: String get() = (name ?: CHRISTMAS_CARD).replaceFirstChar { it.uppercase() }
+
 internal fun lookCard(
     preview: HolidayCardPreview,
     design: HolidayCardDesign,
@@ -918,7 +954,13 @@ internal fun lookCard(
         // The sender's own upload, as it will go: never covered for them.
         photo = card?.photo?.let { CardPrintPhoto.own(it) },
         voice = card?.voice?.let { CardGreetingVoice.own(it) },
-        mood = card?.mood ?: design.mood,
+        // A decorated style's own mood: the sender's table opens as theirs will (photo-styles round).
+        mood = PhotoStyles.of(card?.front)?.mood ?: card?.mood ?: design.mood,
+        front = card?.front,
+        // A thank-you card (cards-next Wave 5): its name, strip and cream envelope, as it will arrive.
+        name = card?.name?.takeIf { card.isThankYou },
+        strip = card?.strip?.takeIf { card.isThankYou },
+        cream = card?.isThankYou == true && card.envelope == "cream",
     )
 }
 
@@ -933,13 +975,16 @@ private fun lookEnvelope(
 ): MailPieceModel {
     val row = preview.piece.asRow(card, preview.sealed)
     val morning = theirMorning(preview.piece.deliveredAt, preview.arrivesOn)
-    return MailPieceMapper
-        .piece(
-            row = row,
-            book = MailAddressBook(personName = toName),
-            zone = morning?.first ?: ZoneId.systemDefault(),
-            now = morning?.second ?: Instant.now(),
-        ).copy(to = toName, toLine = null)
+    val book = MailAddressBook(personName = toName)
+    val zone = morning?.first ?: ZoneId.systemDefault()
+    val now = morning?.second ?: Instant.now()
+    val piece = MailPieceMapper.piece(row = row, book = book, zone = zone, now = now).copy(to = toName, toLine = null)
+    if (preview.piece.card?.arrival != "now") return piece
+    // Right away (Wave 3.3) doesn't wait for their 7 a.m. mail: the row's line and its spoken words carry no time,
+    // as the web and iPhone say it; the envelope and its postmark stay as drawn. (With no delivery time the mapper
+    // falls back to when it was made, so neither is given.)
+    val timeless = MailPieceMapper.piece(row = row.copy(deliveredAt = null, createdAt = ""), book = book, zone = zone, now = now)
+    return piece.copy(meta = timeless.meta, accessibilityLabel = timeless.accessibilityLabel)
 }
 
 /**

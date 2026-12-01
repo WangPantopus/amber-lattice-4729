@@ -188,6 +188,9 @@ struct StampPostageLine: View {
     var count = 1
     /// The card carries a photo or greeting: it goes only with a bought stamp, even while free cards are left.
     var media = false
+    /// The cards on a list whose photo or greeting goes only with a bought stamp (cards-next Wave 2: past the free
+    /// photo cards); 0 for a card without one.
+    var mediaCards = 0
 
     var body: some View {
         if let balance = store.balance {
@@ -223,11 +226,16 @@ struct StampPostageLine: View {
     }
 
     private func isShort(_ balance: StampBalance) -> Bool {
-        balance.available < count || (media && balance.paidRemaining < 1)
+        balance.available < count || ((media || mediaCards > 0) && balance.paidRemaining < max(1, boughtForMedia))
+    }
+
+    /// Of `count`, the cards that spend a bought stamp for their photo or greeting.
+    private var boughtForMedia: Int {
+        min(count, max(0, mediaCards))
     }
 
     private func line(_ balance: StampBalance) -> String {
-        if media {
+        if media || mediaCards > 0 {
             let paid = max(0, balance.paidRemaining)
             if paid == 0 { return HolidayCardMediaRow.needsStampLine }
             return "1 bought stamp, for the photo or greeting (\(plural(paid - 1, "bought stamp")) left after this)."
@@ -241,7 +249,12 @@ struct StampPostageLine: View {
     /// What the list's cards cost: free cards first, then stamps; or how many they need.
     private func listLine(_ balance: StampBalance) -> String {
         if balance.available < count { return "\(count) cards need \(plural(count, "stamp")). You have \(have(balance))." }
-        let free = min(balance.freeRemaining, count)
+        let bought = boughtForMedia
+        if bought > max(0, balance.paidRemaining) {
+            return "\(count) cards need \(plural(bought, "bought stamp")) for the photo or greeting. You have \(have(balance))."
+        }
+        // A card whose photo or greeting needs a bought stamp takes one; the others take free cards first.
+        let free = min(balance.freeRemaining, count - bought)
         let paid = count - free
         let left = balance.available - count
         if free > 0,
@@ -293,8 +306,11 @@ struct StampBooksSheet: View {
     var short: StampShort?
     /// Opened for a card's photo or greeting, which go only with a bought stamp.
     var forMedia = false
+    /// The words while a thank-you card can be sent (Wave 5); nil: as before.
+    var season: StampSeasonWords?
     @Environment(\.dismiss) private var dismiss
 
+    private static let lede = "Send a little Christmas joy to everyone on your list. One stamp sends one digital card to one person."
     private static let finePrint = "Digital delivery only. Christmas cards can be sent until December 31; "
         + "unused stamps stay in your account. Receiving cards and replying are always free."
 
@@ -304,12 +320,12 @@ struct StampBooksSheet: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: Spacing.s1) {
                         // Wraps to a second line on a narrow screen (the closed Duo) instead of being cut short.
-                        Text("Christmas stamp books")
+                        Text(season?.title ?? "Christmas stamp books")
                             .font(.system(size: 28, design: .serif))
                             .foregroundStyle(MailPaper.cardText)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityAddTraits(.isHeader)
-                        Text("Send a little Christmas joy to everyone on your list. One stamp sends one digital card to one person.")
+                        Text(season?.lede ?? Self.lede)
                             .font(.system(size: 15))
                             .foregroundStyle(MailPaper.cardTextMuted)
                     }
@@ -361,7 +377,7 @@ struct StampBooksSheet: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(MailPaper.cardTextSoft)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(Self.finePrint)
+                Text(season?.finePrint ?? Self.finePrint)
                     .font(.system(size: 12.5))
                     .foregroundStyle(MailPaper.cardFooter)
                     .fixedSize(horizontal: false, vertical: true)

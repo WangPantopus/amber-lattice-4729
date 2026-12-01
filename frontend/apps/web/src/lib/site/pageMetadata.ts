@@ -23,9 +23,22 @@ export function publicPageMetadata({ path, title, description }: { path: string;
     metadataBase: new URL(SITE_URL),
     title: { absolute: fullTitle },
     description,
-    alternates: { canonical: path },
+    alternates: {
+      canonical: path,
+      types: {
+        'application/rss+xml': [{ url: `${SITE_URL}/guides/feed.xml`, title: 'Pantopus Guides' }],
+      },
+    },
     robots: { index: true, follow: true },
     openGraph: { type: 'website', url: path, siteName: 'Pantopus', title: fullTitle, description, images: [image] },
     twitter: { card: 'summary_large_image', title: fullTitle, description, images: [image.url] },
   };
+}
+
+/**
+ * The tags of a page search engines should not list (a password reset, an email confirmation): its own title, so a
+ * browser tab and a history entry say what it is, and no indexing.
+ */
+export function unlistedPageMetadata(title: string): Metadata {
+  return { title: { absolute: `${title} | Pantopus` }, robots: { index: false, follow: true } };
 }

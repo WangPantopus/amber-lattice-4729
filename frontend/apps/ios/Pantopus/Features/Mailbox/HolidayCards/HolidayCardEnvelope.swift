@@ -33,7 +33,7 @@ struct HolidayCardEnvelopePiece: View {
                     if let line = model.fromLine { Text(line).lineLimit(1) }
                 }
                 .font(.system(size: 13, design: .serif).italic())
-                .foregroundStyle(MailPaper.cardEnvelopeInk)
+                .foregroundStyle(onCream ? MailPaper.tablePenInk : MailPaper.cardEnvelopeInk)
                 .frame(maxWidth: geo.size.width * 0.48, alignment: .leading)
                 .padding(.leading, Spacing.s4)
                 .padding(.top, Spacing.s4)
@@ -55,7 +55,7 @@ struct HolidayCardEnvelopePiece: View {
                     if let line = model.toLine { Text(line).lineLimit(1) }
                 }
                 .font(.system(size: 16, design: .serif).italic())
-                .foregroundStyle(MailPaper.cardEnvelopeAddress)
+                .foregroundStyle(onCream ? MailPaper.tablePenInk : MailPaper.cardEnvelopeAddress)
                 .minimumScaleFactor(0.8)
                 .frame(width: geo.size.width * 0.58, alignment: .leading)
                 .offset(x: geo.size.width * 0.38, y: 72)
@@ -84,11 +84,11 @@ struct HolidayCardEnvelopePiece: View {
                     .padding(.trailing, Spacing.s4)
                     .padding(.bottom, Spacing.s2)
                 } else {
-                    Text("Christmas card")
+                    Text(model.card?.thankYou?.name ?? "Christmas card")
                         .font(.system(size: 11, weight: .semibold))
                         .tracking(1.1)
                         .textCase(.uppercase)
-                        .foregroundStyle(MailPaper.cardEnvelopeLabel)
+                        .foregroundStyle(onCream ? MailPaper.wax : MailPaper.cardEnvelopeLabel)
                         .frame(maxHeight: .infinity, alignment: .bottomLeading)
                         .padding(.leading, Spacing.s4)
                         .padding(.bottom, Spacing.s3)
@@ -97,7 +97,7 @@ struct HolidayCardEnvelopePiece: View {
         }
         .frame(height: 150)
         .background { paperBackground }
-        .mailPaper(MailPaper.cardEnvelope, edge: MailPaper.cardSealInk.opacity(0.35), radius: 6, torn: model.isOpened)
+        .mailPaper(onCream ? MailPaper.letter : MailPaper.cardEnvelope, edge: edge, radius: 6, torn: model.isOpened)
         // Its picture, before it's opened: the card never slides out blank.
         .task(id: model.card?.design) {
             guard let design = model.card?.design else { return }
@@ -110,11 +110,20 @@ struct HolidayCardEnvelopePiece: View {
         }
     }
 
+    /// A thank-you card's cream linen envelope (Wave 5), in place of the red one.
+    private var onCream: Bool {
+        model.card?.thankYou?.cream == true
+    }
+
+    private var edge: Color {
+        onCream ? MailPaper.letterEdge : MailPaper.cardSealInk.opacity(0.35)
+    }
+
     /// The real red paper with the key on; otherwise the faint light flecks of the drawn red paper.
     @ViewBuilder
     private var paperBackground: some View {
         if LaunchFeatures.cardTable {
-            if let paper = CardTableSmallArt.shared.envelopePaper {
+            if let paper = onCream ? CardTableSmallArt.shared.creamEnvelopePaper : CardTableSmallArt.shared.envelopePaper {
                 Image(uiImage: paper)
                     .resizable()
                     .scaledToFill()
@@ -209,14 +218,24 @@ struct HolidayCardTakenOut: View {
         words
             .frame(maxWidth: .infinity, minHeight: 150, maxHeight: 150, alignment: .topLeading)
             .background {
-                if let paper = CardTableSmallArt.shared.envelopePaper {
+                if let paper = cream ? CardTableSmallArt.shared.creamEnvelopePaper : CardTableSmallArt.shared.envelopePaper {
                     Image(uiImage: paper)
                         .resizable()
                         .scaledToFill()
                         .clipped()
+                        // Filled about 140 pt past the row's top and bottom and clipped only where it's drawn: untouchable,
+                        // so it no longer takes the taps meant for what lies above or below (the next row in Mail, the
+                        // ✕ and "See their profile" of the envelope sheet), as the envelope row's paper since November 15.
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
             }
-            .mailPaper(MailPaper.cardEnvelope, edge: MailPaper.cardSealInk.opacity(0.35), radius: 6, torn: false)
+            .mailPaper(
+                cream ? MailPaper.letter : MailPaper.cardEnvelope,
+                edge: cream ? MailPaper.letterEdge : MailPaper.cardSealInk.opacity(0.35),
+                radius: 6,
+                torn: false
+            )
             .overlay(alignment: .topLeading) {
                 takenOutCard
                     .rotationEffect(.degrees(-3))
@@ -237,14 +256,23 @@ struct HolidayCardTakenOut: View {
             .foregroundStyle(MailPaper.tablePenInk)
             .lineLimit(1)
             .minimumScaleFactor(0.7)
+            // The pen at its own size in a 26 pt line from 106 pt down, as the web lays it, so the slip stays under the
+            // day beside the card.
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(height: 26)
             .padding(.horizontal, 14)
-            .padding(.vertical, 6)
+            .padding(.vertical, 4)
             .background(MailPaper.letter, in: RoundedRectangle(cornerRadius: 2, style: .continuous))
             .shadow(color: .black.opacity(0.3), radius: 3, x: 0, y: 2)
             .rotationEffect(.degrees(-2))
             .padding(.leading, 6)
-            .padding(.bottom, 16)
+            .padding(.bottom, 10)
             .accessibilityHidden(true)
+    }
+
+    /// A thank-you card lies on the cream envelope (Wave 5).
+    private var cream: Bool {
+        card.thankYou?.cream == true
     }
 
     /// Who, the caption and the day, beside the card.
@@ -252,12 +280,13 @@ struct HolidayCardTakenOut: View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             Text(who)
                 .font(Font(CardTableType.pen(22)))
-                .foregroundStyle(MailPaper.tableFromName)
+                .foregroundStyle(cream ? MailPaper.tablePenInk : MailPaper.tableFromName)
                 .lineLimit(1)
                 .frame(height: 26, alignment: .leading)
-            Text(card.caption ?? "A Christmas card")
+            // A photo card's own caption (the round on), never the stock "Merry Christmas".
+            Text(card.ownCaption ?? HolidayCardWords.kindWithArticle(card.thankYou))
                 .font(.system(size: 15, design: .serif).italic())
-                .foregroundStyle(MailPaper.tableToName)
+                .foregroundStyle(cream ? MailPaper.tablePenInk : MailPaper.tableToName)
                 .lineLimit(2)
                 .lineSpacing(2)
                 .padding(.top, Spacing.s1)
@@ -265,7 +294,7 @@ struct HolidayCardTakenOut: View {
                 .font(.system(size: 11, weight: .semibold, design: .serif))
                 .tracking(1.1)
                 .textCase(.uppercase)
-                .foregroundStyle(MailPaper.tableGold)
+                .foregroundStyle(cream ? MailPaper.wax : MailPaper.tableGold)
                 .lineLimit(1)
                 .padding(.top, Spacing.s2)
         }
@@ -274,8 +303,22 @@ struct HolidayCardTakenOut: View {
         .padding(.top, 18)
     }
 
-    /// The card's paper with its picture over the top 86%, 125 by 150 (5:6).
+    /// The card's paper with its picture over the top 86%, 125 by 150 (5:6); a photo card's own photo in its frame when
+    /// the read gives it (the round on).
+    @ViewBuilder
     private var takenOutCard: some View {
+        if let thumb = CardFrontThumb.shown(card.frontThumb) {
+            CardFrontThumbFace(thumb: thumb, year: card.year, mailedOn: model.postmarkDate.isEmpty ? nil : model.postmarkDate)
+                .frame(width: 125, height: 150)
+                .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
+                .shadow(color: MailPaper.cardTakenOutShadow, radius: 7, x: 0, y: 6)
+                .shadow(color: .black.opacity(0.3), radius: 1, x: 0, y: 1)
+        } else {
+            stockCard
+        }
+    }
+
+    private var stockCard: some View {
         ZStack(alignment: .top) {
             MailPaper.cardPaper(card.paper)
             HolidayCardPictureImage(design: card.design, thumb: true) { image in

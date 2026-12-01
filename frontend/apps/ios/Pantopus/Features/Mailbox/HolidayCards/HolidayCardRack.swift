@@ -87,7 +87,8 @@ struct HolidayCardRack: View {
                     sideways(screen: screen, insets: insets, hingeX: hingeX)
                 case let .upright(hingeY, _):
                     tabletop(screen: screen, insets: insets, hingeY: hingeY)
-                case .single:
+                // Laid open is the card table's own choice; the reader never says it.
+                case .single, .laidOpen:
                     if Self.liesBeside(screen) {
                         beside(screen: screen, insets: insets)
                     } else {
@@ -108,6 +109,8 @@ struct HolidayCardRack: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sendCardLarge")
+        // An iPhone may turn sideways while a card is this large (option B, round on).
+        .cardTableTurns(HolidayCardDoors.shared.improved)
     }
 
     // MARK: Layouts
@@ -187,7 +190,9 @@ struct HolidayCardRack: View {
     /// name across the top. Upright, and in a narrow window, it's the phone's column.
     @MainActor
     static func liesBeside(_ screen: CGSize) -> Bool {
-        WideLayout.isPad && screen.width >= 900 && screen.width >= screen.height * 1.15
+        guard screen.width >= screen.height * 1.15 else { return false }
+        // An iPhone held sideways, with the round's switch on (cards on big screens, option B), lays it beside too.
+        return WideLayout.isPad ? screen.width >= 900 : HolidayCardDoors.shared.improved
     }
 
     /// The widest the card gets in the column: the table's (`CardTableLayout.cardCap`), and on a big upright iPad up to
@@ -301,6 +306,7 @@ struct HolidayCardRack: View {
         TabView(selection: $shownId) {
             ForEach(designs) { design in
                 HolidayCardRackCard(design: design, paperGrain: art?.paper, year: year, width: cardWidth)
+                    .strip(viewModel.cards?.thankYouStrip(for: design.id))
                     .padding(.top, 6)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .tag(design.id)
@@ -348,7 +354,7 @@ struct HolidayCardRack: View {
     }
 
     private var writeButton: some View {
-        HolidayCardWaxButton(title: "Write on this card", action: write)
+        HolidayCardWaxButton(title: viewModel.pickButtonTitle, action: write)
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity)
             .accessibilityIdentifier("sendCardLargeWrite")
@@ -381,9 +387,17 @@ private struct HolidayCardRackCard: View {
     let paperGrain: UIImage?
     let year: Int
     let width: CGFloat
+    /// A thank-you card's line under its picture (Wave 5); nil: "CHRISTMAS, {year}".
+    private var strip: String?
 
     @State private var picture: UIImage?
     @Environment(\.displayScale) private var displayScale
+
+    func strip(_ line: String?) -> Self {
+        var card = self
+        card.strip = line
+        return card
+    }
 
     init(design: HolidayCardDesign, paperGrain: UIImage?, year: Int, width: CGFloat) {
         self.design = design
@@ -401,7 +415,8 @@ private struct HolidayCardRackCard: View {
             paper: design.paper,
             caption: design.caption,
             year: year,
-            mailedOn: nil
+            mailedOn: nil,
+            strip: strip
         )
         .frame(width: width, height: width / CardTableShape.aspect)
         .compositingGroup()
@@ -436,6 +451,7 @@ private struct HolidayCardRackWords: View {
     @ScaledMetric(relativeTo: .title3) private var verseSize: CGFloat = 19
     @ScaledMetric(relativeTo: .title2) private var penSize: CGFloat = 28
     @ScaledMetric(relativeTo: .subheadline) private var referenceSize: CGFloat = 15
+    @ScaledMetric(relativeTo: .footnote) private var creditSize: CGFloat = 13
 
     var body: some View {
         VStack(spacing: 10) {
@@ -460,6 +476,13 @@ private struct HolidayCardRackWords: View {
                 Text(design.caption)
                     .font(Font(CardTableType.pen(penSize * scale)))
                     .foregroundStyle(MailPaper.tableCream)
+            }
+            // A museum painting's artist, date and museum: one quiet line, never on the card itself.
+            if let credit = design.credit?.trimmingCharacters(in: .whitespacesAndNewlines), !credit.isEmpty {
+                Text(credit)
+                    .font(.system(size: creditSize * scale, design: .serif))
+                    .foregroundStyle(MailPaper.tableCreamSoft)
+                    .accessibilityIdentifier("sendCardLargeCredit")
             }
         }
         .multilineTextAlignment(.center)

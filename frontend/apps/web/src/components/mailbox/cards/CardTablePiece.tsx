@@ -8,7 +8,7 @@
 // its sheet over the table.
 // ============================================================
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
@@ -35,6 +35,7 @@ import { launchFeatures } from '@/lib/featureFlags';
 import type { SentHolidayCard } from '@pantopus/api';
 import PassOnSheet, { type PassOnReady } from './PassOnSheet';
 import { arrivalLine, firstName, sendMessage, takeBackLine } from './SendCardFlow';
+import { holdForCard } from './cardNoticeHold';
 
 /** "Ivy and Cass" from the cards a reader passed on: first names, a masked address, or "someone" for a link not yet opened. */
 function passedNames(passed: { first_name: string | null; to_name: string | null; by_link?: boolean }[]): string {
@@ -103,6 +104,9 @@ export default function CardTablePiece({
   // side up, with the reply lying on it. The card itself (or, once gone, the reply's own picture) comes from the joined read.
   const replyPiece = piece.card_reply ?? null;
   const joined = useCardExchange(piece.card?.sealed ? null : piece.id);
+  // Wave 4.1: someone who just came to this card from its email or link sees no briefing notice or guidance over it.
+  const joinedFor = Boolean(piece.card?.joined_for);
+  useEffect(() => (joinedFor ? holdForCard() : undefined), [joinedFor]);
   const exchange = joined.data ?? null;
   const original = replyPiece ? exchange?.original ?? null : null;
   const card: TableCard = piece.card ?? original?.card ?? {
@@ -128,6 +132,12 @@ export default function CardTablePiece({
   const theirs = useCardArrivals(senderId);
   const sendBack: TableMenuItem | null = senderId && theirs.isSuccess
     ? { label: `Send ${firstNameOf(from)} a card`, short: 'Send a card', onSelect: () => router.push(sendOneBackPath({ userId: senderId, name: from })) }
+    : null;
+  // "Send a thank-you card" on an opened Christmas card (Wave 5, `send_thank_you` on the piece read): the send flow at
+  // the thank-you shelf, this card's sender chosen. The server says when it can be sent (never this browser's clock).
+  const thanksTo = piece.card?.send_thank_you ?? null;
+  const sendThanks: TableMenuItem | null = thanksTo && !blockedNow
+    ? { label: thanksTo.label, short: 'Thank you', onSelect: () => router.push(`${sendOneBackPath({ userId: thanksTo.to.user_id, name: thanksTo.to.name })}&thanks=1`) }
     : null;
 
   // Write back (Part 3): the server says whether this reader can write back now (can_reply), and their own reply once it's
@@ -207,6 +217,33 @@ export default function CardTablePiece({
   // Open the next card (mail-cards-experience Part 4): only when the Mailbox list opened this card and handed it the
   // others waiting. It replaces this card's page, so ✕ and Back still go to the Mailbox.
   const [waiting] = useState(() => nextCards(piece.id));
+
+  // Hand off from the guest card table: when a recipient tapped Write back, Pass it on, or Send a card before joining,
+  // carry them straight into that action once their card lands in the mailbox, and strip `?intent=` from the URL.
+  // Only while GET /cards says the card improvements are on (before them there was no guest table to come from).
+  const improved = Boolean(season.data?.improved);
+  const intentHandled = useRef(false);
+  useEffect(() => {
+    if (!improved || intentHandled.current || typeof window === 'undefined' || card.sealed || blockedNow) return;
+    const url = new URL(window.location.href);
+    const intent = url.searchParams.get('intent');
+    if (!intent) return;
+    const consume = () => {
+      intentHandled.current = true;
+      url.searchParams.delete('intent');
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    };
+    if (intent === 'reply' && !replyPiece && exchange?.can_reply) {
+      consume();
+      setWriting(true);
+    } else if (intent === 'pass-on' && travel?.can_pass_on && travel.next_place) {
+      consume();
+      setPassingOn(true);
+    } else if (intent === 'send-back' && senderId && theirs.isSuccess) {
+      consume();
+      router.push(sendOneBackPath({ userId: senderId, name: from }));
+    }
+  }, [improved, blockedNow, card.sealed, exchange?.can_reply, from, replyPiece, router, senderId, theirs.isSuccess, travel?.can_pass_on, travel?.next_place]);
   const nextCard = waiting.length ? {
     count: waiting.length,
     onOpen: () => {
@@ -276,7 +313,8 @@ export default function CardTablePiece({
     items.push({ label: 'Shred', onSelect: () => { void shred(); } });
     if (!card.sealed && !replyPiece) items.push({ label: 'Open it again', onSelect: () => setReplay((n) => n + 1) });
     // "Share this card" is never in the quiet row on a reader's card: its corner button and this line (Part 3, Fix 1).
-    if (!card.sealed && !replyPiece) items.push({ label: 'Share this card', onSelect: () => setSheet('share') });
+    if (!card.sealed && !replyPiece && !card.front) items.push({ label: 'Share this card', onSelect: () => setSheet('share') });
+    if (sendThanks) items.push({ label: sendThanks.label, onSelect: sendThanks.onSelect });
     if (sendBack) items.push({ label: sendBack.label, onSelect: sendBack.onSelect });
     if (piece.sender_user_id) {
       // As drawn for card memories (wave 4 drawing 6): the card itself is reported, and the person is named.
@@ -286,7 +324,7 @@ export default function CardTablePiece({
     return items;
     // The menu follows the piece; its handlers read the latest piece through this same render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filed, archived, card.sealed, piece.sender_user_id, piece.recipient_home_id, from, sendBack?.label, writeBack?.label, Boolean(replyPiece), nextCard?.count, passOn?.label, journey?.label]);
+  }, [filed, archived, card.sealed, piece.sender_user_id, piece.recipient_home_id, from, sendBack?.label, sendThanks?.label, writeBack?.label, Boolean(replyPiece), nextCard?.count, passOn?.label, journey?.label]);
 
   // A reply waits for the joined read, so its table is made once, with the room the reply needs.
   if (replyPiece && joined.isPending) return null;
@@ -299,6 +337,7 @@ export default function CardTablePiece({
       // The joined pair is laid out with room for the reply under the card: a new table when it comes.
       key={reply ? 'joined' : 'card'}
       card={card}
+      improved={improved}
       // Its photo and greeting open through the reader's own route (memories contract section 4); on a reply, the card is
       // the reader's own, from their Sent.
       mediaFrom={replyPiece ? (original ? (fileId) => ({ sent: original.id, fileId }) : null) : (fileId) => ({ piece: piece.id, fileId })}
@@ -312,11 +351,13 @@ export default function CardTablePiece({
       passOn={passOn}
       journey={journey}
       menu={menu}
-      sendBack={passedAll ? null : sendBack}
+      // "Send a thank-you card" (Wave 5) takes the quiet row's place of "Send {name} a card", which stays in the ⋯ menu.
+      sendBack={passedAll ? null : sendThanks ?? sendBack}
       writeBack={passedAll ? null : writeBack}
       reply={reply}
       nextCard={nextCard}
-      onShare={replyPiece ? undefined : () => setSheet('share')}
+      // A photo card (Wave 4.2) has no public page, share picture or share video.
+      onShare={replyPiece || card.front ? undefined : () => setSheet('share')}
       onClose={onClose}
       overlay={(
         <>
@@ -390,7 +431,7 @@ export default function CardTablePiece({
           goneWords: passTo.kind === 'link' ? 'Your card is ready.' : `On its way to ${passFirst}.`,
           gone: passSent ? (
             <>
-              <p>{arrivalLine(passSent.card)}</p>
+              <p>{arrivalLine(passSent.card, improved)}</p>
               {passSent.link ? <p data-testid="passOnLink" style={{ userSelect: 'text', WebkitUserSelect: 'text' }}>{passSent.link}</p> : null}
               {takeBackLine(passSent.card) ? <p>{takeBackLine(passSent.card)}</p> : null}
               <div data-row>

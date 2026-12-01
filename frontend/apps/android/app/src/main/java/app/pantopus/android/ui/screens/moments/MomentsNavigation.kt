@@ -3,6 +3,8 @@ package app.pantopus.android.ui.screens.moments
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -10,6 +12,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import app.pantopus.android.data.api.models.moments.MomentRingDto
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeScreen
+import app.pantopus.android.ui.screens.moments.studio.MomentsStudioGateViewModel
 import app.pantopus.android.ui.screens.moments.viewer.MomentsViewerScreen
 import kotlinx.coroutines.flow.StateFlow
 
@@ -20,10 +23,21 @@ object MomentsRoutes {
     /** The full-screen viewer (V1 to V5). Its queue comes from the map ([app.pantopus.android.data.moments.MomentsPlayback]). */
     const val WATCH = "moments/watch"
 
+    /** Photos and videos shared from another app, by their names in the share folder, joined with commas. */
+    const val SHARED_KEY = "shared"
+
     /** Posting (P1 to P4): the camera first, or the Library or Text tab with `mode`. */
-    const val COMPOSE = "moments/compose?$MODE_KEY={$MODE_KEY}"
+    const val COMPOSE = "moments/compose?$MODE_KEY={$MODE_KEY}&$SHARED_KEY={$SHARED_KEY}"
 
     fun compose(mode: String = "camera"): String = "moments/compose?$MODE_KEY=$mode"
+
+    /**
+     * Posting what another app's share sheet handed to Pantopus ([app.pantopus.android.sharein.ShareInActivity]): once
+     * where you are and the 18+ question are settled, the first one takes the Post screen as if picked from the
+     * library, and each of the others after it.
+     */
+    fun composeShared(files: List<String>): String =
+        "moments/compose?$MODE_KEY=camera&$SHARED_KEY=${android.net.Uri.encode(files.joinToString(","))}"
 
     /** Screens with the whole window: no tab bar under the viewer or the camera. */
     val fullScreen: Set<String> = setOf(WATCH, COMPOSE)
@@ -68,7 +82,14 @@ fun NavGraphBuilder.momentsRoutes(
     external: MomentsExternalRoutes,
 ) {
     composable(MomentsRoutes.WATCH) {
-        MomentsViewerScreen(onClose = { if (!nav.popBackStack()) external.openMap() }, onOpenProfile = external.openProfile)
+        // "Pulse, reinvented": with its switch on for the person, the viewer also draws the Moment's stamps.
+        val gate: MomentsStudioGateViewModel = hiltViewModel()
+        val studio by gate.studio.collectAsStateWithLifecycle()
+        MomentsViewerScreen(
+            onClose = { if (!nav.popBackStack()) external.openMap() },
+            onOpenProfile = external.openProfile,
+            studio = studio,
+        )
     }
     composable(
         route = MomentsRoutes.COMPOSE,
@@ -78,8 +99,15 @@ fun NavGraphBuilder.momentsRoutes(
                     type = NavType.StringType
                     defaultValue = "camera"
                 },
+                navArgument(MomentsRoutes.SHARED_KEY) {
+                    type = NavType.StringType
+                    defaultValue = ""
+                },
             ),
     ) {
-        MomentsComposeScreen(onClose = { if (!nav.popBackStack()) external.openMap() })
+        // "Pulse, reinvented": with its switch on for the person, a shot opens the Studio instead of today's Post screen.
+        val gate: MomentsStudioGateViewModel = hiltViewModel()
+        val studio by gate.studio.collectAsStateWithLifecycle()
+        MomentsComposeScreen(onClose = { if (!nav.popBackStack()) external.openMap() }, studio = studio)
     }
 }

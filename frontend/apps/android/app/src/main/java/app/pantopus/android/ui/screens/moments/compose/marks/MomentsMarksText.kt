@@ -67,6 +67,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
@@ -98,23 +99,35 @@ internal class LabelFrame(
     val pictureHeight: Int,
     val floor: Float = Float.MAX_VALUE,
     val ceiling: Float = 0f,
+    // "Pulse, reinvented"'s Studio on its canvas (PHASE-6 I): px of a label that stay on the picture as drawn, anywhere
+    // on it; 0 keeps today's rules.
+    val keep: Float = 0f,
 ) {
+    val typingClearance get() = if (keep > 0f) Spacing.s2 else TYPING_TOOLS + Spacing.s2
+
     /**
      * [label] kept inside the part every phone shows, below the editor's top buttons ([ceiling]) and above its bottom
      * controls ([floor]), so it can always be picked up again; the top buttons win where both can't be met.
      */
     fun kept(label: MomentLabel): MomentLabel {
-        val inside = MomentMarksPainter.keptIn(label, pictureWidth, pictureHeight)
+        val inside =
+            if (keep > 0f) {
+                val keepX = keep * pictureWidth / width
+                MomentMarksPainter.keptAnywhere(label, pictureWidth, pictureHeight, keepX, keep * pictureHeight / height)
+            } else {
+                MomentMarksPainter.keptIn(label, pictureWidth, pictureHeight)
+            }
         // The upright box around it, when it's turned.
         val box = MomentMarksPainter.turnedBounds(MomentMarksPainter.layout(inside, width, height).box, inside.turn)
-        val upper = max(ceiling, MomentMarkRules.labelBox(pictureWidth, pictureHeight).top * height)
+        val upper = if (keep > 0f) ceiling else max(ceiling, MomentMarkRules.labelBox(pictureWidth, pictureHeight).top * height)
         val shift =
             when {
                 box.top < upper -> upper - box.top
                 box.bottom > floor -> -(box.bottom - floor).coerceAtMost(box.top - upper)
                 else -> 0f
             }
-        return if (shift != 0f) inside.copy(y = inside.y + shift / height) else inside
+        // "Pulse, reinvented"'s Studio: its canvas is drawn between the editor's controls, so they hold nothing back.
+        return if (shift != 0f && keep == 0f) inside.copy(y = inside.y + shift / height) else inside
     }
 
     /** [label] moved by [dx], [dy] px and scaled by [zoom], kept as [kept] keeps it. */
@@ -135,7 +148,7 @@ internal class LabelFrame(
     ): MomentLabel {
         if (turn == label.turn) return label
         val candidate = label.copy(turn = turn)
-        return if (MomentMarksPainter.fitsTurned(candidate, pictureWidth, pictureHeight)) kept(candidate) else label
+        return if (keep > 0f || MomentMarksPainter.fitsTurned(candidate, pictureWidth, pictureHeight)) kept(candidate) else label
     }
 }
 
@@ -411,7 +424,7 @@ private fun LabelField(
     // A label typed in low on the picture is raised above the keyboard and the controls over it, and goes back after.
     val window = LocalView.current.rootView.height
     val keyboardTop = window - WindowInsets.ime.getBottom(density)
-    val clear = with(density) { (TYPING_TOOLS + Spacing.s2).toPx() }
+    val clear = with(density) { frame.typingClearance.toPx() }
     var bottom by remember { mutableStateOf(0f) }
     val raise = (bottom - (keyboardTop - clear)).coerceAtLeast(0f).takeIf { keyboardUp } ?: 0f
     val style =
@@ -420,7 +433,10 @@ private fun LabelField(
                 color = letterColor,
                 fontSize = letters.toSp(),
                 lineHeight = (letters * MomentMarkRules.LINE_HEIGHT).toSp(),
-                fontWeight = FontWeight.Bold,
+                // The Studio's lettering asks its typeface's own weight, as the painter draws it; today's bold system font
+                // (no family) for Classic.
+                fontWeight = if (label.font == MomentFont.Classic) FontWeight.Bold else label.font.weight,
+                fontFamily = label.font.takeIf { it != MomentFont.Classic }?.let { FontFamily(it.typeface) },
                 textAlign = TextAlign.Center,
                 // Unhinted, like the painter's letters, so the words wrap where the photo's do.
                 textMotion = TextMotion.Animated,
@@ -497,12 +513,20 @@ internal fun TextTools(
     editing: MomentMarksEditing,
     onEdit: ((MomentMarksEditing) -> MomentMarksEditing) -> Unit,
     modifier: Modifier = Modifier,
+    // "Pulse, reinvented"'s Studio: the ten letterings over the looks, and colours from the photo under the inks.
+    studio: Boolean = false,
+    photo: List<Int> = emptyList(),
+    // "Pulse, reinvented"'s Studio on a photo: "Behind" for the picked label (the subject lifted on the phone).
+    lift: SubjectLift? = null,
+    measuring: Boolean = false,
 ) {
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         if (!editing.typing) {
             Text(
                 text =
-                    if (editing.marks.labels.isEmpty()) {
+                    if (editing.dropping) {
+                        DROPPER_HINT
+                    } else if (!measuring && editing.marks.labels.isEmpty()) {
                         "Tap the picture to add words."
                     } else {
                         "Drag to move. Pinch to resize. Twist to turn."
@@ -515,6 +539,10 @@ internal fun TextTools(
             )
             Spacer(Modifier.height(14.dp))
         }
+        if (studio) {
+            StudioLetterings(picked = editing.font, onPick = { font -> onEdit { it.fonted(font) } })
+            Spacer(Modifier.height(Spacing.s3))
+        }
         Row(
             modifier = Modifier.fillMaxWidth().keepsKeyboard().semantics { contentDescription = "Look" },
             horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
@@ -523,9 +551,29 @@ internal fun TextTools(
                 StyleButton(style, on = style == editing.style, compact = editing.typing) { onEdit { it.styled(style) } }
             }
         }
+        if (studio && lift != null) {
+            Spacer(Modifier.height(Spacing.s2))
+            if (measuring) Spacer(Modifier.height(BEHIND_BUTTON_HEIGHT)) else StudioBehindRow(editing, onEdit, lift)
+        }
         Spacer(Modifier.height(14.dp))
         Box(Modifier.keepsKeyboard()) {
-            Inks(picked = editing.textInk, onPick = { ink -> onEdit { it.inked(ink) } }, group = "Text color")
+            Inks(
+                picked = editing.textInk,
+                onPick = { ink -> onEdit { it.inked(ink).copy(dropping = false) } },
+                group = "Text color",
+                picking = editing.textTint,
+            )
+        }
+        if (studio) {
+            Box(Modifier.keepsKeyboard()) {
+                PhotoColors(
+                    photo = photo,
+                    picked = editing.textTint,
+                    onPick = { color -> onEdit { it.tinted(color).copy(dropping = false) } },
+                    dropping = editing.dropping,
+                    onDropper = { onEdit { it.copy(dropping = !it.dropping) } },
+                )
+            }
         }
     }
 }

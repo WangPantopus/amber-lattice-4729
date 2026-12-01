@@ -143,6 +143,9 @@ internal fun mapLink(map: Map<String, Any?>?): ProfilePageLink? {
     return when (map.str("kind")) {
         "tab" -> map.str("tab")?.let { ProfilePageLink.Tab(it) }
         "record" -> ProfilePageLink.Record
+        "circle" -> ProfilePageLink.Circle
+        "known_for" -> ProfilePageLink.KnownFor
+        "known_for_write" -> ProfilePageLink.KnownForWrite
         "month" -> map.str("month")?.let { ProfilePageLink.Month(it) }
         "piece" -> map.str("id")?.let { ProfilePageLink.Piece(it, map.str("user_id")) }
         "business" -> map.str("username")?.let { ProfilePageLink.Business(it) }
@@ -178,8 +181,81 @@ internal fun mapLine(map: Map<String, Any?>?): ProfileLine? {
                     .takeIf { it.name != null || it.did != null }
             },
         whenText = map.str("when"),
+        role = mapRole(map),
     )
 }
+
+/** A role or school line's own fields (P2.6), or null when the line isn't one. */
+private fun mapRole(map: Map<String, Any?>): ProfileRole? {
+    val relation = map.str("relation")?.takeIf { it == "worked" || it == "learned" } ?: return null
+    val id = map.str("id") ?: return null
+    val where = map.obj("where")
+    return ProfileRole(
+        id = id,
+        title = map.str("title") ?: return null,
+        relation = relation,
+        from = map.str("from"),
+        to = map.str("to"),
+        whereName = where?.str("name"),
+        whereTyped = where?.get("typed") as? Boolean ?: false,
+        status = map.str("status"),
+        mineShowNameOnLinks = map.obj("mine")?.get("show_name_on_links") as? Boolean,
+    )
+}
+
+/** A Known-for line (P3.2): the line, who wrote it (by name where this view may), when, what it is tied to. */
+internal fun mapKnownForLine(line: Map<String, Any?>): KnownForLine? {
+    val base = mapLine(line) ?: return null
+    val who = line.obj("who")
+    return KnownForLine(
+        line = base,
+        whoName = who?.str("name"),
+        whoPortrait = who?.str("portrait_url"),
+        whoDid = who?.str("did"),
+        whoUserId = who?.str("user_id"),
+        whenText = line.str("when"),
+        id = line.str("id"),
+        tiedTo = line.obj("tied_to")?.str("text"),
+        mine = line.obj("mine")?.get("take_back") == true,
+        status = line.str("status"),
+        onTop = line["on_top"] == true,
+    )
+}
+
+/** "Write a line about Maria" (P3.2 Write, or the `known_for_write` block itself). */
+private fun mapKnownForWrite(map: Map<String, Any?>?): KnownForWrite? {
+    val text = map?.str("text") ?: return null
+    return KnownForWrite(text, map.int("left_this_year"), map.int("of"))
+}
+
+/** The work circle's groups and "Hired by" (the `circle` block and `GET …/circle`, P2.6, p2.8). */
+internal fun mapCircle(map: Map<String, Any?>): ProfileCircle =
+    ProfileCircle(
+        groups =
+            map.objs("groups").mapNotNull { g ->
+                val key = g.str("key")?.takeIf { it in CIRCLE_GROUPS } ?: return@mapNotNull null
+                val people =
+                    g.objs("people").map { p ->
+                        CirclePerson(
+                            name = p.str("name"),
+                            userId = p.str("user_id"),
+                            username = p.str("username"),
+                            portraitUrl = p.str("portrait_url"),
+                            did = p.str("did"),
+                            signed = p.str("ink") == "signed",
+                            sharedPieces = p.int("shared_pieces") ?: 0,
+                            kind = p.str("kind")?.takeIf { it == "business" || it == "place" } ?: "person",
+                        )
+                    }
+                CircleGroup(key, g.str("title") ?: key, g.int("count") ?: people.size, people)
+            },
+        hiredBy = mapLine(map.obj("hired_by")),
+    )
+
+/** `GET …/circle/:userId`'s pieces (p2.6): the pieces the two share that this viewer may open. */
+internal fun mapCirclePieces(map: Map<String, Any?>): List<WorkPiece> = map.objs("pieces").mapNotNull(::mapPiece)
+
+private val CIRCLE_GROUPS = setOf("taught_or_led", "works_beside", "learned_from")
 
 private fun mapMore(map: Map<String, Any?>?): ProfileMore? {
     val text = map?.str("text") ?: return null
@@ -208,8 +284,8 @@ private fun mapBlock(
     inCommon: (Map<String, Any?>) -> ProfileInCommonResponse?,
 ): ProfileBlock? {
     val kind = map.str("kind") ?: return null
-    // The 2.1.6 apps stop at the profile with its pieces (SPEC §5, the stopping point): Known for, doors, the shelf and
-    // the work circle are not shown even where a server sends them, so nothing on the page mentions them.
+    // What this app doesn't draw yet (phase 3: Known for, doors, the shelf) is not shown even where a server sends it,
+    // so nothing on the page mentions it; the owner gets a `notice` row for anything waiting on them instead.
     if (kind in NOT_IN_THIS_RELEASE) return null
     val id = map.str("id") ?: kind
     val title = map.str("title")
@@ -228,19 +304,16 @@ private fun mapBlock(
         "known_for" ->
             map
                 .objs("lines")
-                .mapNotNull { line ->
-                    val base = mapLine(line) ?: return@mapNotNull null
-                    val who = line.obj("who")
-                    KnownForLine(
-                        line = base,
-                        whoName = who?.str("name"),
-                        whoPortrait = who?.str("portrait_url"),
-                        whoDid = who?.str("did"),
-                        whoUserId = who?.str("user_id"),
-                        whenText = line.str("when"),
-                    )
-                }.takeIf { it.isNotEmpty() }
-                ?.let { ProfileBlock.KnownFor(id, title, it, mapMore(map.obj("more"))) }
+                .mapNotNull(::mapKnownForLine)
+                .takeIf { it.isNotEmpty() }
+                ?.let { ProfileBlock.KnownFor(id, title, it, mapMore(map.obj("more")), mapKnownForWrite(map.obj("write"))) }
+        "known_for_write" -> mapKnownForWrite(map)?.let { ProfileBlock.KnownForWriteOnly(id, title, it) }
+        "lines_for_you" ->
+            map
+                .objs("lines")
+                .mapNotNull(::mapKnownForLine)
+                .takeIf { it.isNotEmpty() }
+                ?.let { ProfileBlock.LinesForYou(id, title, it) }
         "in_common" -> inCommon(map)?.takeIf { it.hasAnything() }?.let { ProfileBlock.InCommon(id, title, it) }
         "doors" -> {
             val doors =
@@ -316,6 +389,10 @@ private fun mapBlock(
                     )
                 }
         "work_rings" -> mapWorkRings(map, id, title)
+        "circle" ->
+            mapCircle(map).takeIf { c -> c.groups.any { it.people.isNotEmpty() } || c.hiredBy != null }?.let {
+                ProfileBlock.Circle(id, title, map.str("text"), it, opens = map.obj("link")?.str("kind") == "circle")
+            }
         "owns" ->
             map
                 .objs("lines")
@@ -372,6 +449,7 @@ private fun mapPiece(map: Map<String, Any?>): WorkPiece? {
         hidden = map["hidden"] == true,
         audience = map.str("audience")?.takeIf { it in AUDIENCES },
         withName = map.obj("with")?.str("name"),
+        tieId = map.str("tie_id"),
     )
 }
 
@@ -417,8 +495,74 @@ fun mapProfilePiece(dto: ProfilePieceDto): ProfilePieceDetail? {
         attachments = attachments,
         ownerRole = map.str("owner_role"),
         howItWillShow = map.strs("how_it_will_show"),
+        credits = map.objs("credits").mapNotNull(::mapCredit),
+        suggested = map.objs("suggested_credits").mapNotNull(::mapSuggested),
     )
 }
+
+/** A credit (P2.5, p2.7); null without an id or anything to call the party. */
+fun mapCredit(map: Map<String, Any?>): PieceCredit? {
+    val id = map.str("id") ?: return null
+    val party = map.obj("party") ?: return null
+    val name = party.str("name")
+    val did = party.str("did")
+    if (name == null && did == null) return null
+    return PieceCredit(
+        id = id,
+        name = name,
+        did = did,
+        userId = party.str("user_id"),
+        username = party.str("username"),
+        portraitUrl = party.str("portrait_url"),
+        typed = party["typed"] == true,
+        role = map.str("role"),
+        relation = map.str("relation") ?: "with",
+        ink = ProfileInk.fromApi(map.str("ink")),
+        how = map.str("how"),
+        status = map.str("status") ?: if (ProfileInk.fromApi(map.str("ink")) == ProfileInk.Signed) "signed" else "said",
+        mine =
+            map.obj("mine")?.let { mine ->
+                TieChoices(showOnMyWork = mine["show_on_my_work"] != false, showNameOnLinks = mine["show_name_on_links"] == true)
+            },
+    )
+}
+
+private fun mapSuggested(map: Map<String, Any?>): SuggestedCredit? {
+    val userId = map.str("user_id") ?: return null
+    val name = map.str("name") ?: return null
+    return SuggestedCredit(
+        userId = userId,
+        name = name,
+        username = map.str("username"),
+        portraitUrl = map.str("portrait_url"),
+        relation = map.str("relation") ?: "for",
+        role = map.str("role"),
+        why = map.str("why"),
+    )
+}
+
+/** `GET /me/asks` (P2.5). */
+fun mapAsks(map: Map<String, Any?>): List<ProfileAsk> =
+    map.objs("asks").mapNotNull { ask ->
+        val id = ask.str("id") ?: return@mapNotNull null
+        val from = ask.obj("from")
+        val piece = ask.obj("piece")
+        ProfileAsk(
+            id = id,
+            kind = ask.str("kind") ?: "credit",
+            fromName = from?.str("name") ?: return@mapNotNull null,
+            fromUserId = from.str("user_id"),
+            fromPortraitUrl = from.str("portrait_url"),
+            pieceId = piece?.str("id"),
+            pieceTitle = piece?.str("title"),
+            pieceWhen = piece?.str("when"),
+            pieceCoverUrl = piece?.str("cover_url"),
+            role = ask.str("role"),
+            relation = ask.str("relation"),
+            businessName = ask.obj("business")?.str("name"),
+            whenText = ask.str("when"),
+        )
+    }
 
 /** A link on a piece as a card of words (P2.4); null for anything but a public http(s) page. */
 fun mapLinkCard(link: Map<String, Any?>): PieceLinkCard? {
@@ -503,7 +647,7 @@ private fun mapWorkRings(
 }
 
 private const val YEAR_CHARS = 4
-private val NOT_IN_THIS_RELEASE = setOf("known_for", "doors", "shelf", "circle", "lines_for_you", "cards_for_you")
+private val NOT_IN_THIS_RELEASE = setOf("doors", "shelf", "cards_for_you")
 private val PIECE_FILTERS = setOf("all", "did", "built", "owns")
 
 private fun mapRecordChart(

@@ -43,6 +43,8 @@ final class MailSentPieceViewModel {
     /// Another card can go now (a stamp left, or without stamps today's card not used): "Send this card to someone
     /// else" shows (experience plan Part 6).
     private(set) var canSendAnother = false
+    /// The card read that said so, for which pictures can go now.
+    private var cards: HolidayCardsResponse?
     /// The card and its reply, once a reply has come or been written (experience plan Part 3), and the joined card up.
     private(set) var replyPair: CardReplyPair?
     var joined: CardReplyPair?
@@ -105,7 +107,15 @@ final class MailSentPieceViewModel {
             canSendAnother = false
             return
         }
+        self.cards = cards
         canSendAnother = cards.postageEnabled ? (cards.stamps?.available ?? 0) > 0 : HolidayCardWords.today(cards) == nil
+    }
+
+    /// Whether the send flow would keep this picture (or, for the photo card, open its studio), as it decides once it
+    /// opens: never a picture taken out of Pantopus (founder, 2026-11-30), which would open Pick a card empty.
+    func offers(_ design: String) -> Bool {
+        guard let cards else { return false }
+        return cards.sendsNow(design) || (cards.improved && design == cards.photoCard?.design)
     }
 
     /// After "Take your card back?". True when it's gone; too late, the

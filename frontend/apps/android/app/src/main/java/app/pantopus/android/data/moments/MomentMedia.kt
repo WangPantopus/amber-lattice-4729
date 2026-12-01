@@ -330,7 +330,7 @@ object MomentMedia {
                 val overlay =
                     if (unchanged) null else withContext(Dispatchers.Default) { overlay(source.file, marks, placement) }
                 try {
-                    export(context, source.file, part, bitrate, overlay, placement, onProgress)
+                    export(context, source, part, bitrate, overlay, placement, onProgress)
                 } finally {
                     overlay?.recycle()
                 }
@@ -413,14 +413,14 @@ object MomentMedia {
     @OptIn(UnstableApi::class)
     private suspend fun export(
         context: Context,
-        source: File,
+        source: MomentMediaFile.Video,
         part: MomentVideoPart?,
         bitrate: Int,
         overlay: Bitmap?,
         placement: MomentPlacement?,
         onProgress: (Float) -> Unit,
     ): File {
-        val (width, height) = displaySize(source)
+        val (width, height) = displaySize(source.file)
         val shortSide = min(width, height)
         val out = newFile(context, "mp4")
         val presentation =
@@ -463,19 +463,19 @@ object MomentMedia {
                                 }
                             },
                         ).build()
-                // A part of a longer video is only its stretch (the last runs to the end of the file).
+                // Leave the end open only when the selected stretch reaches the end of the source.
                 val clip =
                     part?.let {
                         MediaItem.ClippingConfiguration
                             .Builder()
                             .setStartPositionMs(it.startMs)
-                            .apply { if (it.index < it.count) setEndPositionMs(it.endMs) }
+                            .apply { if (it.endMs < source.durationMs) setEndPositionMs(it.endMs) }
                             .build()
                     }
                 val media =
                     MediaItem
                         .Builder()
-                        .setUri(Uri.fromFile(source))
+                        .setUri(Uri.fromFile(source.file))
                         .apply { if (clip != null) setClippingConfiguration(clip) }
                         .build()
                 val item =

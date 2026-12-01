@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.mailbox.cards
 
 import android.net.Uri
+import app.pantopus.android.data.api.models.mailbox.CardFrontBody
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.mailbox.CardMediaUploads
@@ -22,22 +23,39 @@ class SendCardMedia(
     private val scope: CoroutineScope,
     private val media: CardMediaUploads,
     private val form: MutableStateFlow<SendCardForm>,
+    private val motionMaxBytes: () -> Long?,
     private val message: (NetworkError, String) -> String,
 ) {
     private var photoJob: Job? = null
 
     /**
-     * "Add a photo" or "Replace" (memories plan step 4): the picked photo, prepared on the phone (upright, at most
-     * 1600 px, no EXIF), uploads at once with its progress. A failure keeps the note and says why.
+     * "Use this photo card" in the studio (cards-next 4.2): the photo card's design, its frame and caption, and the
+     * cropped photo uploading as the card's photo; on to Who it's for, or the note once someone is chosen.
      */
-    fun addPhoto(uri: Uri) {
+    fun usePhotoCard(
+        cropped: Uri,
+        front: CardFrontBody,
+        design: String,
+    ) {
+        form.update { it.copy(design = design, photoFront = front, samePicture = false, step = it.stepAfterPick(improved = true)) }
+        replacePhoto(cropped, motionLimit = null)
+    }
+
+    /** Add or replace the print under the note, including its motion when the server accepts it. */
+    fun addPhoto(uri: Uri) = replacePhoto(uri, motionMaxBytes())
+
+    private fun replacePhoto(
+        uri: Uri,
+        motionLimit: Long?,
+    ) {
         photoJob?.cancel()
         val before = form.value.photo
         media.forget(before?.local)
+        media.forget(before?.motion?.local)
         form.update { it.copy(photo = CardPhotoDraft(alt = before?.alt.orEmpty())) }
         photoJob =
             scope.launch {
-                val prepared = media.preparePhoto(uri)
+                val prepared = media.preparePhoto(uri, motionLimit)
                 if (prepared == null) {
                     form.update {
                         it.copy(photo = it.photo?.copy(failed = "We couldn’t read this photo. Try another one."))
@@ -45,7 +63,15 @@ class SendCardMedia(
                     return@launch
                 }
                 form.update {
-                    it.copy(photo = it.photo?.copy(local = prepared.file, width = prepared.width, height = prepared.height))
+                    it.copy(
+                        photo =
+                            it.photo?.copy(
+                                local = prepared.file,
+                                width = prepared.width,
+                                height = prepared.height,
+                                motion = prepared.motion?.let { clip -> CardMotionDraft(local = clip) },
+                            ),
+                    )
                 }
                 uploadPhoto(prepared.file)
             }
@@ -75,12 +101,38 @@ class SendCardMedia(
                     form.copy(photo = photo.copy(failed = message(result.error, "upload your photo")))
             }
         }
+        if (result is NetworkResult.Success) {
+            form.value.photo?.takeIf { it.local == file }?.motion?.local?.let { uploadMotion(it) }
+        }
+    }
+
+    private suspend fun uploadMotion(clip: File) {
+        try {
+            val result = media.upload("live", clip, "video/mp4") {}
+            val id = (result as? NetworkResult.Success)?.data?.fileId
+            form.update { current ->
+                val photo = current.photo ?: return@update current
+                val motion = photo.motion?.takeIf { it.local == clip } ?: return@update current
+                current.copy(photo = photo.copy(motion = motion.copy(local = null, fileId = id, failed = id == null)))
+            }
+        } finally {
+            media.forget(clip)
+        }
+    }
+
+    fun toggleMotion() {
+        form.update { current ->
+            val photo = current.photo ?: return@update current
+            val motion = photo.motion ?: return@update current
+            current.copy(photo = photo.copy(motion = motion.copy(sendMotion = !motion.sendMotion)))
+        }
     }
 
     /** "Remove": the card goes without a photo, on purpose. */
     fun removePhoto() {
         photoJob?.cancel()
         media.forget(form.value.photo?.local)
+        media.forget(form.value.photo?.motion?.local)
         form.update { it.copy(photo = null) }
     }
 

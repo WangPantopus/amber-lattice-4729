@@ -93,9 +93,12 @@ private fun ProfileBlock.leads(): Boolean =
 
 /** The header card's lines: the first tab's untitled `lines` block that comes first (`key_lines`). */
 private fun ProfilePageTab.keyLines(): ProfileBlock.Lines? =
-    (blocks.firstOrNull { it !is ProfileBlock.Notice } as? ProfileBlock.Lines)?.takeIf {
+    (blocks.firstOrNull { !it.waitsForOwner() } as? ProfileBlock.Lines)?.takeIf {
         it.title == null || it.id == "key_lines"
     }
+
+/** What waits for the owner (notices, "Lines for you"): drawn right under the header card, before the key lines. */
+private fun ProfileBlock.waitsForOwner(): Boolean = this is ProfileBlock.Notice || this is ProfileBlock.LinesForYou
 
 /** What the page around the blocks needs from today's screen. */
 internal class SourcesFrameSlots(
@@ -219,8 +222,8 @@ private fun FirstTab(
 ) {
     val keyLines = tab?.keyLines()
     // Notices (things waiting for the owner that this app can't show yet) stand right under the header card.
-    val notices = tab?.blocks.orEmpty().filterIsInstance<ProfileBlock.Notice>()
-    val rest = tab?.blocks.orEmpty().filterNot { it is ProfileBlock.Notice }.let { if (keyLines != null) it.drop(1) else it }
+    val notices = tab?.blocks.orEmpty().filter { it.waitsForOwner() }
+    val rest = tab?.blocks.orEmpty().filterNot { it.waitsForOwner() }.let { if (keyLines != null) it.drop(1) else it }
     val leading = rest.takeWhile { it.leads() }
     val after = rest.drop(leading.size)
     val record = tabs.firstOrNull { it.key == "record" }

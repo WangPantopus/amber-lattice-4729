@@ -8,6 +8,7 @@ import type { SentPiece, SentTrailStep } from '@pantopus/api';
 import type { MailItemV2 } from '@/types/mailbox';
 import { calendarDay } from '../MailRow';
 import { emailGoesAt, shortDay } from '../cards/cardArt';
+import { cardKindTitle, isThankYouCard } from '../cards/cardKind';
 
 /** The first word of their name ("Maya" of "Maya O."). */
 export function firstName(name: string | null | undefined): string {
@@ -25,10 +26,13 @@ export function linkOpened(piece: SentPiece): boolean {
   return piece.status === 'claimed';
 }
 
-/** "To Maya O. · Christmas card", by email "To d***@example.com · by email", by link "To whoever opens your link". */
+/**
+ * "To Maya O. · Christmas card" (a thank-you card: "· Thank-you card", Wave 5), by email "To d***@example.com · by email",
+ * by link "To whoever opens your link".
+ */
 export function sentToLine(piece: SentPiece): string {
   if (piece.by_link) return linkOpened(piece) ? `To ${piece.to_name || 'them'} · by link` : 'To whoever opens your link';
-  return `To ${piece.to_name || 'them'} · ${piece.kind === 'letter' ? 'Letter' : (piece.by_email ? 'by email' : 'Christmas card')}`;
+  return `To ${piece.to_name || 'them'} · ${piece.kind === 'letter' ? 'Letter' : (piece.by_email ? 'by email' : cardKindTitle(piece.card))}`;
 }
 
 /** Where it is now, in a line. Their 7 a.m. mail comes by their clock, so only their day is said. */
@@ -85,9 +89,12 @@ export function sentDayLabel(sentAt: string, timeZone?: string, now = new Date()
   }
 }
 
-/** The name on the envelope: a card by link has none until someone opens it. */
+/**
+ * The name on the envelope. A card by link has none until someone opens it, unless its sender wrote one on the envelope
+ * (Wave 3.2): the server then answers that name as `to_name`, and "them" for a link with no name.
+ */
 export function sentEnvelopeName(piece: SentPiece): string {
-  if (piece.by_link && !linkOpened(piece)) return 'Their name';
+  if (piece.by_link && !linkOpened(piece)) return piece.to_name && piece.to_name !== 'them' ? piece.to_name : 'Their name';
   return piece.to_name || '';
 }
 
@@ -116,6 +123,10 @@ export function sentEnvelope(piece: SentPiece): MailItemV2 {
       arrival: piece.arrival,
       sealed_until: null,
       sealed: piece.sealed,
+      // A thank-you card (Wave 5): its name and cream envelope, as the other person's Mailbox draws it.
+      ...(isThankYouCard(piece.card) ? { kind: piece.card.kind, name: piece.card.name, strip: piece.card.strip, envelope: piece.card.envelope } : {}),
+      // A photo card's own photo (the card round): the sender's, never covered.
+      ...(piece.card.front_thumb ? { front_thumb: piece.card.front_thumb } : {}),
     },
   } as unknown as MailItemV2;
 }
@@ -144,7 +155,10 @@ export function trailLabel(step: SentTrailStep, piece: SentPiece): string {
       break;
     case 'picked_up': label = 'Picked up by the carrier'; break;
     case 'delivered':
-      label = piece.arrival === 'christmas_morning' ? `Delivered with ${first}’s Christmas morning mail` : `Delivered with ${first}’s 7 a.m. mail`;
+      // Right away (Wave 3.3, only while the card round is on) didn't wait for any mail.
+      label = piece.arrival === 'now'
+        ? 'Delivered right away'
+        : piece.arrival === 'christmas_morning' ? `Delivered with ${first}’s Christmas morning mail` : `Delivered with ${first}’s 7 a.m. mail`;
       break;
     case 'opens': label = 'Opens on Christmas morning'; break;
     case 'joined': label = piece.kind === 'letter' ? (step.done ? 'They claimed your letter' : 'They claim your letter') : (step.done ? 'They joined Pantopus and have it' : 'They join Pantopus and have it'); break;

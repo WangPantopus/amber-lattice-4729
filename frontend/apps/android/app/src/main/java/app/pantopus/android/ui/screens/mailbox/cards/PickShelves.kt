@@ -88,6 +88,7 @@ import app.pantopus.android.data.api.models.mailbox.HolidayCardCollection
 import app.pantopus.android.data.api.models.mailbox.HolidayCardDesign
 import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
 import app.pantopus.android.data.api.models.mailbox.StampBalance
+import app.pantopus.android.data.api.models.mailbox.thankYouNow
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
@@ -127,7 +128,9 @@ internal class CardShelfPart(
  * E2); a collection it doesn't name follows, in the collections' order. Without `opening`, the collections' order.
  */
 internal fun HolidayCardsResponse.openingOf(shelves: List<CardShelf>): List<CardShelf> {
-    val picked = shelves.filter { it.pick != null }
+    // While Christmas cards are open the row stays Christmas: the thank-you shelf is last, below (cards-next Wave 5).
+    val thanksLast = thankYouNow?.takeIf { !it.only }?.collections?.map { it.id }.orEmpty().toSet()
+    val picked = shelves.filter { it.pick != null && it.collection.id !in thanksLast }
     val byId = picked.associateBy { it.collection.id }
     val named = opening.mapNotNull { byId[it] }.distinct()
     return named + picked.filterNot { it in named }
@@ -199,6 +202,7 @@ internal fun PickShelves(
     cards: HolidayCardsResponse,
     chosen: String?,
     to: CardRecipient?,
+    backNote: String?,
     stamps: StampBalance?,
     onStamps: () -> Unit,
     open: String?,
@@ -220,7 +224,7 @@ internal fun PickShelves(
         val page = shelves.firstOrNull { it.collection.id == open }
         if (page == null) {
             places.SaveableStateProvider("shelves") {
-                ShelvesPage(shelves, picks, sizes, chosen, to, stamps, onStamps, onOpen = { onOpen(it) }, onLarge = onLarge)
+                ShelvesPage(shelves, picks, sizes, chosen, to, backNote, stamps, onStamps, onOpen = { onOpen(it) }, onLarge = onLarge)
             }
         } else {
             places.SaveableStateProvider("collection.${page.collection.id}") {
@@ -239,6 +243,7 @@ private fun ShelvesPage(
     sizes: ShelfSizes,
     chosen: String?,
     to: CardRecipient?,
+    backNote: String?,
     stamps: StampBalance?,
     onStamps: () -> Unit,
     onOpen: (String) -> Unit,
@@ -255,7 +260,10 @@ private fun ShelvesPage(
         modifier = Modifier.fillMaxSize().testTag("sendCardShelves"),
         contentPadding = PaddingValues(bottom = Spacing.s6),
     ) {
-        item(key = "to") { ToWithStamps(to, stamps, onStamps) }
+        item(key = "to") {
+            backNote?.let { DeskNote(it, Modifier.padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s2)) }
+            ToWithStamps(to, stamps, onStamps)
+        }
         if (picks.isNotEmpty()) {
             item(key = "picks") {
                 OpeningRow(picks, sizes, chosen, onLarge) { shelf ->
@@ -828,6 +836,7 @@ internal fun ShelvesBar(
     chosen: String?,
     onLarge: (String?) -> Unit,
     onNext: () -> Unit,
+    nextLabel: String = WRITE_ON_THIS_CARD,
 ) {
     val picked = cards.designOf(chosen)
     val reduceMotion = rememberReduceMotion()
@@ -837,6 +846,6 @@ internal fun ShelvesBar(
         exit = if (reduceMotion) ExitTransition.None else shrinkVertically(shrinkTowards = Alignment.Top) + slideOutVertically { it },
     ) {
         // A card stays chosen once it is; the bar only leaves with the step.
-        if (picked != null) PickBarBody(picked, onLarge = onLarge, onNext = onNext)
+        if (picked != null) PickBarBody(picked, onLarge = onLarge, onNext = onNext, nextLabel = nextLabel)
     }
 }

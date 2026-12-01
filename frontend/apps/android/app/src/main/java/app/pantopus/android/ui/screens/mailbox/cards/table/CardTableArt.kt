@@ -166,15 +166,57 @@ internal class CardTableArt private constructor(
             synchronized(this) { keptLetter = SoftReference(art) }
             return art
         }
+
+        private var keptCream = SoftReference<CardTableArt>(null)
+
+        /**
+         * A thank-you card's cream linen envelope with the card's gold seal (cards-next Wave 5): its link page and its
+         * share pictures, as the web draws them. On the table it takes the letter's set, as the web's table does.
+         */
+        suspend fun loadCream(context: Context): CardTableArt {
+            synchronized(this) { keptCream.get() }?.let { return it }
+            val base = load(context)
+            val letter = loadLetter(context)
+            val art =
+                CardTableArt(
+                    front = letter.front,
+                    pocket = letter.pocket,
+                    inside = letter.inside,
+                    flapOut = letter.flapOut,
+                    flapIn = letter.flapIn,
+                    flapGold = base.flapGold,
+                    pocketShadow = base.pocketShadow,
+                    flapShadow = base.flapShadow,
+                    wax = base.wax,
+                    waxCracked = base.waxCracked,
+                    postmark = base.postmark,
+                    light = base.light,
+                    grain = base.grain,
+                    cloth = base.cloth,
+                    stamps = base.stamps,
+                    star = base.star,
+                )
+            synchronized(this) { keptCream = SoftReference(art) }
+            return art
+        }
     }
 }
 
 /** The table's art once it's read; null until then, and only the table's colour shows. */
 @Composable
-internal fun rememberCardTableArt(letter: Boolean = false): CardTableArt? {
+internal fun rememberCardTableArt(
+    letter: Boolean = false,
+    /** A thank-you card's cream envelope with the gold seal (cards-next Wave 5): the link page and share pictures. */
+    cream: Boolean = false,
+): CardTableArt? {
     val context = LocalContext.current
-    val art by produceState(initialValue = null as CardTableArt?, context, letter) {
-        value = if (letter) CardTableArt.loadLetter(context) else CardTableArt.load(context)
+    val art by produceState(initialValue = null as CardTableArt?, context, letter, cream) {
+        value =
+            when {
+                cream -> CardTableArt.loadCream(context)
+                letter -> CardTableArt.loadLetter(context)
+                else -> CardTableArt.load(context)
+            }
     }
     return art
 }
@@ -195,14 +237,17 @@ internal sealed interface CardPictureState {
 internal fun rememberCardPicture(
     design: String,
     wanted: Boolean = true,
+    /** A photo card's own photo (cards-next 4.2): read instead of the design's picture. */
+    photo: CardPrintPhoto? = null,
 ): CardPictureState {
     val context = LocalContext.current
-    val state by produceState<CardPictureState>(CardPictureState.Loading, design, wanted) {
+    val state by produceState<CardPictureState>(CardPictureState.Loading, design, wanted, photo?.url) {
         if (!wanted) return@produceState
         value = CardPictureState.Loading
         var tries = 0
         while (isActive) {
-            val picture = CardPictures.read(context, design, useOlderCopy = tries >= NEW_COPY_TRIES && tries % 2 == 1)
+            val older = tries >= NEW_COPY_TRIES && tries % 2 == 1
+            val picture = if (photo != null) PhotoFront.read(context, photo) else CardPictures.read(context, design, useOlderCopy = older)
             if (picture != null) {
                 value = CardPictureState.Loaded(picture)
                 return@produceState

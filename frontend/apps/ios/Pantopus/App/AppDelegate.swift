@@ -30,6 +30,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         }
     }
 
+    /// Upright on an iPhone, sideways too while the card table is up (`CardTableOrientation`); every way on an iPad.
+    func application(_: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        CardTableOrientation.supported(in: window)
+    }
+
     func application(
         _: UIApplication,
         didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]? = nil
@@ -144,6 +149,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             var account: String?
             if case let .signedIn(user) = AuthManager.shared.state { account = user.id }
             MomentsUploadReminder.appWillTerminate(account: account)
+            // The posting card on the Lock Screen says the same as that reminder.
+            PostingLiveActivityController.shared.appWillTerminate()
         }
     }
 

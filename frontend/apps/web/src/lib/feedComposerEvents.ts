@@ -4,9 +4,36 @@ export const FEED_COMPOSER_OPEN_EVENT = 'pantopus:feed-composer-open';
 export const FEED_POST_CREATED_EVENT = 'pantopus:feed-post-created';
 export const MAGIC_TASK_OPEN_EVENT = 'pantopus:magic-task-open';
 
+/** The new Pulse's "+" opens the Studio for a Moment (a Post's draft comes with it when one was being written). */
+export const PULSE_STUDIO_OPEN_EVENT = 'pantopus:pulse-studio-open';
+
+/**
+ * A draft carried between the two things "+" makes on the new Pulse: a Moment (it fades in 24 h, made in the Studio)
+ * and a Post (it stays, made in the Pulse composer). Switching from one to the other keeps the pictures, the words,
+ * the picked place and who it is for.
+ */
+export interface FeedComposerDraft {
+  content?: string;
+  mediaFiles?: File[];
+  location?: {
+    latitude: number;
+    longitude: number;
+    locationName: string;
+    source?: 'gps' | 'search';
+    geocodePlaceId?: string;
+  } | null;
+  audience?: 'nearby' | 'connections';
+  /** Written under the person's made-up name (words only). */
+  penName?: boolean;
+}
+
 /** What the Pulse composer opens with: a post to quote ("Repost with your words"), or a new post. */
 export interface FeedComposerOpenDetail {
   quotedPost?: Post | null;
+  /** Opened from the new Pulse's Studio: what was being made there. */
+  draft?: FeedComposerDraft | null;
+  /** Opened from the new Pulse's "+": the composer shows "Post · stays | Moment · 24h" to go to the Studio. */
+  momentSwitch?: boolean;
 }
 
 export function openFeedComposer(detail?: FeedComposerOpenDetail): void {
@@ -19,12 +46,37 @@ export function openQuoteComposer(post: Post): void {
   openFeedComposer({ quotedPost: post });
 }
 
+/** "Moment · 24h" in the Pulse composer: the new Pulse opens its Studio, with the Post's draft when there was one. */
+export function openPulseStudio(draft?: FeedComposerDraft | null): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent<FeedComposerDraft | null>(PULSE_STUDIO_OPEN_EVENT, { detail: draft ?? null }));
+}
+
 export function openMagicTaskComposer(): void {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent(MAGIC_TASK_OPEN_EVENT));
 }
 
-export function notifyFeedPostCreated(): void {
+/**
+ * A post just made, and which of the new Pulse's lists it is in: `close` (sent to connections only: Close circle),
+ * `around` (sent to people nearby: Around me), or null for neither or not known.
+ */
+export interface FeedPostCreatedDetail {
+  lists: 'close' | 'around' | null;
+}
+
+/** Which of the new Pulse's lists a new post is in, from where the server sent it. */
+export function pulseListOf(post: { distribution_targets?: readonly string[] | null; audience?: string | null } | null | undefined): FeedPostCreatedDetail['lists'] {
+  const targets = post?.distribution_targets;
+  if (Array.isArray(targets)) {
+    if (targets.includes('place')) return 'around';
+    if (targets.includes('connections')) return 'close';
+    return null;
+  }
+  return post?.audience === 'connections' ? 'close' : null;
+}
+
+export function notifyFeedPostCreated(detail?: FeedPostCreatedDetail): void {
   if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent(FEED_POST_CREATED_EVENT));
+  window.dispatchEvent(new CustomEvent<FeedPostCreatedDetail>(FEED_POST_CREATED_EVENT, { detail: detail ?? { lists: null } }));
 }

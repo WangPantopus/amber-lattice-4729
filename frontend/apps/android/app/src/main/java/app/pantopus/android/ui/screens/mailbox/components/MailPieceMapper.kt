@@ -8,6 +8,7 @@ import app.pantopus.android.data.api.models.mailbox.v2.MailCard
 import app.pantopus.android.data.api.models.mailbox.v2.MailDelivery
 import app.pantopus.android.data.api.models.mailbox.v2.MailHome
 import app.pantopus.android.data.api.net.NetworkError
+import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoStyles
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -130,11 +131,14 @@ object MailPieceMapper {
             MailPieceCard(
                 design = it.design,
                 sealed = it.sealed,
-                caption = it.caption,
+                caption = it.frontThumb?.rowCaption ?: it.caption,
+                frontThumb = if (it.sealed) null else it.frontThumb,
+                mailedOn = row.postmark?.date,
                 paper = it.paper,
                 number = it.number,
                 year = it.year,
                 openedAt = row.openedAt ?: row.viewedAt,
+                name = it.name.takeIf { _ -> it.isThankYou },
             )
         } ?: row.cardReply?.let { replyCard(it, from) }
 
@@ -146,7 +150,7 @@ object MailPieceMapper {
         cameToday: Boolean,
     ): String? =
         row.card?.let { cardLabel(it, from, row.viewed, whenWords, cameToday) }
-            ?: row.cardReply?.let { replyLabel(from, whenWords) }
+            ?: row.cardReply?.let { replyLabel(from, whenWords, it.cardName) }
 
     /** A reply to a Christmas card (plan Part 3), as the row draws it: the card it answers, with who wrote back. */
     private fun replyCard(
@@ -154,13 +158,14 @@ object MailPieceMapper {
         from: String,
     ): MailPieceCard = MailPieceCard(design = reply.design, sealed = false, caption = reply.caption, paper = reply.paper, replyFrom = from)
 
-    /** One sentence for a screen reader: "Maya wrote back to your Christmas card, today". */
+    /** One sentence for a screen reader: "Maya wrote back to your Christmas card, today" (or thank-you card, Wave 5). */
     private fun replyLabel(
         from: String,
         whenWords: String?,
+        cardName: String,
     ): String {
         val first = from.trim().substringBefore(' ').ifEmpty { "Someone" }
-        return listOfNotNull("$first wrote back to your Christmas card", whenWords).joinToString(", ")
+        return listOfNotNull("$first wrote back to your $cardName", whenWords).joinToString(", ")
     }
 
     /** A Christmas card's stamp goes with its picture, so the one its sender looked over is the one that comes. */
@@ -234,7 +239,8 @@ object MailPieceMapper {
         val card = row.card
         if (card != null) {
             val state = if (card.sealed) "Opens Christmas morning" else "Opened".takeIf { row.viewed }
-            return listOfNotNull(whenWords, "Christmas card", state).joinToString(" · ")
+            val name = card.name?.takeIf { card.isThankYou }?.replaceFirstChar { it.uppercase() } ?: "Christmas card"
+            return listOfNotNull(whenWords, name, state).joinToString(" · ")
         }
         return listOfNotNull(
             whenWords,
@@ -297,7 +303,12 @@ object MailPieceMapper {
             }
         val came = whenWords?.let { if (cameToday) ", came today at $it" else ", came $it" }.orEmpty()
         // "7:00 a.m." already ends the sentence.
-        return "Christmas card from $from$state$came".let { if (it.endsWith(".")) it else "$it." }
+        // A thank-you card says so (cards-next Wave 5).
+        val kind = card.name?.takeIf { card.isThankYou }?.replaceFirstChar { it.uppercase() } ?: "Christmas card"
+        val description = "$kind from $from$state$came".let { if (it.endsWith(".")) it else "$it." }
+        // A photo card's decorated style is read by its name and words once its photo shows (photo-styles round).
+        val front = card.frontThumb?.let { PhotoStyles.spoken(it) ?: it.rowCaption }
+        return if (viewed && !card.sealed && front != null) "$description $front" else description
     }
 
     /** "$184.00" (a bill's dollars and cents); another currency keeps its code ("12.50 CAD"). */

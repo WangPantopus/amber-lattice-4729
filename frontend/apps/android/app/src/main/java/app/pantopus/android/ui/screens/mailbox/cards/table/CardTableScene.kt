@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.zIndex
@@ -119,7 +120,7 @@ private fun Modifier.pinned(
 
 /** The grey cloth multiplied by the picture's colour, filling the screen with room to move against the tilt. */
 @Composable
-private fun TableCloth(
+internal fun TableCloth(
     state: CardTableState,
     art: CardTableArt,
     g: TableGeometry,
@@ -559,7 +560,7 @@ private fun drawAddressSide(
         1.15f,
         -0.8f,
         width * 0.6f,
-        if (card.letter) PantopusColors.tablePen else PantopusColors.tableEnvelopeFrom,
+        if (card.letter || card.cream) PantopusColors.tablePen else PantopusColors.tableEnvelopeFrom,
         paints,
     )
     card.to?.takeIf { it.isNotBlank() && reveal.name > 0f }?.let { to ->
@@ -576,7 +577,7 @@ private fun drawAddressSide(
             1.1f,
             -1.6f,
             width * 0.78f,
-            if (card.letter) PantopusColors.tablePen else PantopusColors.tableEnvelopeTo,
+            if (card.letter || card.cream) PantopusColors.tablePen else PantopusColors.tableEnvelopeTo,
             paints,
         )
         canvas.restoreToCount(saved)
@@ -608,10 +609,10 @@ private fun drawAddressSide(
         paints.text.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
         paints.text.textSize = size
         paints.text.letterSpacing = 0.2f
-        // A letter says so in its seal's red (plan Part 10).
-        paints.text.color = (if (card.letter) PantopusColors.cardWax else PantopusColors.tableGold).toArgb()
+        // A letter says so in its seal's red (plan Part 10), as a thank-you card on the cream envelope does (Wave 5).
+        paints.text.color = (if (card.letter || card.cream) PantopusColors.cardWax else PantopusColors.tableGold).toArgb()
         val baseline = height * (1f - 0.054f) - size * 0.2f
-        val label = if (card.letter) "A LETTER FOR YOU" else "CHRISTMAS CARD"
+        val label = if (card.letter) "A LETTER FOR YOU" else card.name?.uppercase() ?: "CHRISTMAS CARD"
         canvas.drawText(label, width * 0.068f - size * 0.1f, baseline, paints.text)
     }
     // The postmarks of the towns on its way here, over the names as stamped ink is; the first cancels the stamp.
@@ -749,10 +750,19 @@ private fun TableCardLayer(
     val out = state.cardOutForOrder
     val density = LocalDensity.current.density
     val painter = remember(faceArt, density) { faceArt?.let { CardFacePainter(it, density) } }
+    // A photo card's decorated style (photo-styles round): its full-size layers.
+    val context = LocalContext.current
+    val style = remember(state.card.front?.style) { PhotoStyles.find(context, state.card.front?.style) }
+    val layers = rememberStyleLayers(style, style?.shapeFor(state.card.frontPhoto?.ratio), small = false)
+    // Its effects and foil move here, on the table (photo-styles PR 2); still with animations off or while it rests.
+    val motion = rememberStyleMotion(style, state)
     // A long note goes over two leaves where the card can be turned: not while it's being sealed (plan Part 9).
     val words =
-        remember(state.card) {
-            state.card.words(cardPaperColor(state.card.paper)).copy(leaves = state.sending == null && !state.card.letter)
+        remember(state.card, state.frontUncovered) {
+            state.card.words(cardPaperColor(state.card.paper)).copy(leaves = state.sending == null && !state.card.letter).let {
+                // An uncovered photo card's front shows its photo (cards-next 4.2).
+                if (state.frontUncovered) it.copy(veil = null) else it
+            }
         }
     LaunchedEffect(painter, words, g.cardWidth) {
         painter?.let { state.leavesLaid(it.twoLeaves(words, g.cardWidth / 100f)) }
@@ -790,7 +800,7 @@ private fun TableCardLayer(
                     .graphicsLayer { alpha = if (state.cardBackShows) 0f else 1f }
                     .drawBehind {
                         val face = painter ?: return@drawBehind
-                        drawIntoCanvas { face.drawFront(it.nativeCanvas, size.width, words, loaded) }
+                        drawIntoCanvas { face.drawFront(it.nativeCanvas, size.width, words, loaded, layers = layers, clock = motion()) }
                     },
             )
             Box(

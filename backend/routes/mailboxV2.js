@@ -498,6 +498,10 @@ router.get('/drawer/:drawer', verifyToken, async (req, res) => {
       return res.status(500).json({ error: "Couldn't load your mail. Try again in a moment.", code: 'MAIL_UNAVAILABLE' });
     }
 
+    // A photo card's own photo in its frame, for the row and the mantel (the card round; holidayCardMedia.frontThumbs):
+    // started now, so its reads go out alongside the packages, the time zone and the senders' names. It never throws.
+    const frontThumbsRead = cardMedia.frontThumbs(mail || [], { readerId: userId });
+
     // For packages, join MailPackage data
     const packageMailIds = (mail || []).filter(m => m.mail_object_type === 'package').map(m => m.id);
     let packageData = {};
@@ -515,11 +519,14 @@ router.get('/drawer/:drawer', verifyToken, async (req, res) => {
 
     // The database's order is the order: newest delivery first, the Counter soonest due first.
     const timeZone = (await mailDelivery.personTimeZone(userId)) || mailDelivery.FALLBACK_TIME_ZONE;
-    const enrichedMail = (await nameMailSenders(mail || [], userId)).map(m => mailPiece.present(presentMailSender({
+    const named = await nameMailSenders(mail || [], userId);
+    const frontThumbs = await frontThumbsRead;
+    const enrichedMail = named.map(m => mailPiece.present(presentMailSender({
       ...m,
       sender_display: resolveSenderDisplay(m),
       sender_trust: resolveSenderTrust(m),
       package: packageData[m.id] || null,
+      ...(frontThumbs.has(m.id) ? { card_front_thumb: frontThumbs.get(m.id) } : {}),
     }, userId), { timeZone }));
 
     // A bundle's pieces (on the Counter, in the Vault, Archived) say which bundle they came in.
@@ -584,7 +591,7 @@ router.get('/search', verifyToken, async (req, res) => {
       const result = await query.range(nextOffset, nextOffset + limit - 1);
       if (result.error?.code === 'PGRST103') break;
       if (result.error) {
-        logger.error('Mail search failed', { code: result.error.code });
+        logger.error('Mail search failed', { errorCode: result.error.code });
         return res.status(500).json({ error: "Couldn't search your mail. Try again in a moment.", code: 'MAIL_UNAVAILABLE' });
       }
       const found = result.data || [];
@@ -694,6 +701,10 @@ router.get('/item/:id', verifyToken, async (req, res) => {
     if (holidayCards.isCard(mail) && holidayCards.mediaOf(objectPayload)?.photo) {
       mail.card_photo_covered = await cardMedia.photoCovered(userId, mail.sender_user_id);
     }
+    // Whether they joined for this card (the card round, Wave 4.1): the apps then hold their other notices.
+    if (holidayCards.isCard(mail) && await holidayCards.joinedFor(mail, userId)) mail.card_joined_for = true;
+    // "Send a thank-you card" on a Christmas card they received, while one can be sent (Wave 5).
+    if (holidayCards.isCard(mail)) mail.card_send_thank_you = await holidayCards.sendThankYou(mail, userId);
     if (!mail.opened_at && !mail.removed && !holidayCards.isSealed(mail)) {
       const now = new Date().toISOString();
       const opened = { opened_at: now, viewed: true, viewed_at: mail.viewed_at || now,

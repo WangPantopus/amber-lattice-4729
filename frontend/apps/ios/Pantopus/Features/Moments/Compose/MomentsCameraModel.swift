@@ -115,9 +115,10 @@ final class MomentsCameraModel {
         controller.stopVideo()
     }
 
-    /// "0:12" while recording, up to 0:30.
+    /// "0:12" while recording, up to the longest a video may be now (I-M12: it stopped at 0:30 under a one-minute limit).
     var timeLabel: String {
-        String(format: "0:%02d", min(Int(elapsed), 30))
+        let seconds = min(Int(elapsed), Int(MomentsMediaExport.maxVideoSeconds))
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 
     /// The video finished: by letting go, at the limit, or because the camera stopped.

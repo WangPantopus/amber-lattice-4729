@@ -1,0 +1,548 @@
+=== #5298 (origin/and15/text) ===
+diff --git a/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/MomentsComposeViewModel.kt b/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/MomentsComposeViewModel.kt
+index 9903012512..7506dbe799 100644
+--- a/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/MomentsComposeViewModel.kt
++++ b/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/MomentsComposeViewModel.kt
+@@ -58,6 +58,7 @@ import app.pantopus.android.ui.screens.moments.compose.marks.MomentLook
+ import app.pantopus.android.ui.screens.moments.compose.marks.MomentMarks
+ import app.pantopus.android.ui.screens.moments.compose.marks.MomentMarksEditing
+ import app.pantopus.android.ui.screens.moments.compose.marks.MomentMarksKeeper
++import app.pantopus.android.ui.screens.moments.compose.marks.MomentMarksPainter
+ import app.pantopus.android.ui.screens.moments.compose.marks.MomentMarksTool
+ import app.pantopus.android.ui.screens.moments.compose.marks.MomentPlacement
+ import app.pantopus.android.ui.screens.moments.compose.marks.MomentPlacementPainter
+@@ -1221,7 +1222,8 @@ class MomentsComposeViewModel
+          * Today's Post screen takes the Moment from the Studio (the switch went off): the picture and the words stay; the
+          * stamps, the made-up name and the mentions, which today's screens don't offer, go. Nothing changes when there were none.
+          */
+-        fun leaveStudio() =
++        fun leaveStudio() {
++            val before = _state.value
+             _state.update {
+                 if (!it.holdsStudioChoices) {
+                     it
+@@ -1239,6 +1241,34 @@ class MomentsComposeViewModel
+                     )
+                 }
+             }
++            heldToTodaysLabelBox(before)
++        }
++
++        /**
++         * "Pulse, reinvented" (PHASE-6 I): words the Studio put beyond today's label box on its canvas come back into it once
++         * when today's Post screen takes the Moment, and are drawn in again as the editor's Done draws them.
++         */
++        private fun heldToTodaysLabelBox(before: MomentsComposeUiState) {
++            val placed = before.placement?.takeIf { before.whole } ?: return
++            val canvas = MomentPlacement.CANVAS
++            val labels =
++                before.marks.labels.map { if (it.text.isBlank()) it else MomentMarksPainter.keptIn(it, canvas.width, canvas.height) }
++            val held = before.marks.copy(labels = labels)
++            if (held == before.marks) return
++            _state.update { it.copy(marks = held) }
++            when (val media = before.media) {
++                is MomentMediaFile.Video -> prepare(media)
++                is MomentMediaFile.Photo ->
++                    marksKeeper.draw(
++                        held,
++                        placed,
++                        media.file,
++                        onDrawn = { file -> _state.update { it.copy(media = MomentMediaFile.Photo(file)) } },
++                        onFailed = { drawn, place -> _state.update { it.copy(marks = drawn, placement = place, notice = MARKS_FAILED) } },
++                    )
++                null -> Unit
++            }
++        }
+ 
+         /** The Sky's rows (`MomentsComposeSky.kt`). */
+         fun setPinAtPlace(on: Boolean) = _state.update { it.withPinAtPlace(on) }
+diff --git a/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/marks/MomentMarksPainter.kt b/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/marks/MomentMarksPainter.kt
+index ea32e03022..825cb09493 100644
+--- a/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/marks/MomentMarksPainter.kt
++++ b/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/marks/MomentMarksPainter.kt
+@@ -308,6 +308,28 @@ object MomentMarksPainter {
+         )
+     }
+ 
++    /**
++     * "Pulse, reinvented"'s Studio on its canvas (PHASE-6 I): [label] anywhere on a picture [width] × [height] px, never
++     * pushed back toward the middle, with at least [keepX] × [keepY] px of its box (the upright box around it when it's
++     * turned) still on the picture, and its letters between the smallest the picture check reads and the largest. Today's
++     * editor keeps [keptIn].
++     */
++    fun keptAnywhere(
++        label: MomentLabel,
++        width: Int,
++        height: Int,
++        keepX: Float,
++        keepY: Float,
++    ): MomentLabel {
++        val sized = label.copy(size = label.size.coerceIn(MomentMarkRules.smallestLetters(width, height), MomentMarkRules.LARGEST_LETTERS))
++        val box = turnedBounds(layout(sized, width.toFloat(), height.toFloat()).box, sized.turn)
++        val halfX = box.width() / width / 2
++        val halfY = box.height() / height / 2
++        val onX = minOf(keepX / width, 2 * halfX)
++        val onY = minOf(keepY / height, 2 * halfY)
++        return sized.copy(x = sized.x.coerceIn(onX - halfX, 1f - onX + halfX), y = sized.y.coerceIn(onY - halfY, 1f - onY + halfY))
++    }
++
+     /**
+      * [label] turned can be held where a label may go on a picture [width] × [height] px: once kept ([keptIn]), the upright
+      * box around it fits there. A twist that can't fit isn't applied (step R3).
+diff --git a/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/marks/MomentsMarksEditor.kt b/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/marks/MomentsMarksEditor.kt
+index 9174367b88..dffc698c26 100644
+--- a/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/marks/MomentsMarksEditor.kt
++++ b/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/marks/MomentsMarksEditor.kt
+@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
+ import androidx.compose.runtime.snapshots.SnapshotStateList
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.composed
+ import androidx.compose.ui.draw.alpha
+ import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.draw.clipToBounds
+@@ -76,6 +77,7 @@ import androidx.compose.ui.layout.ContentScale
+ import androidx.compose.ui.layout.Layout
+ import androidx.compose.ui.layout.Placeable
+ import androidx.compose.ui.layout.layout
++import androidx.compose.ui.layout.onSizeChanged
+ import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.platform.LocalDensity
+ import androidx.compose.ui.platform.LocalView
+@@ -92,8 +94,11 @@ import androidx.compose.ui.text.TextStyle
+ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.text.style.TextAlign
+ import androidx.compose.ui.unit.Constraints
++import androidx.compose.ui.unit.Density
++import androidx.compose.ui.unit.Dp
+ import androidx.compose.ui.unit.IntSize
+ import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.max
+ import androidx.compose.ui.unit.sp
+ import androidx.compose.ui.viewinterop.AndroidView
+ import androidx.lifecycle.compose.LifecycleResumeEffect
+@@ -111,6 +116,7 @@ import app.pantopus.android.ui.theme.Radii
+ import app.pantopus.android.ui.theme.Spacing
+ import java.io.File
+ import kotlin.math.max
++import kotlin.math.min
+ import kotlin.math.roundToInt
+ 
+ /**
+@@ -270,6 +276,8 @@ internal fun MomentsMarksEditor(
+     // "Pulse, reinvented"'s Studio on a photo: its subject, lifted on the phone for words behind it.
+     val lift = rememberSubjectLift(picture.takeIf { studio && video == null }, editing, onEdit)
+     val cancel = { if (editing.changed) asksDiscard = true else onClose(false) }
++    // "Pulse, reinvented"'s Studio: how tall its tools stand with the keyboard down, so its canvas sits above them (K1).
++    var toolsHeight by remember { mutableStateOf(0) }
+     BackHandler(onBack = cancel)
+     Box(
+         modifier =
+@@ -280,7 +288,7 @@ internal fun MomentsMarksEditor(
+                 .pointerInput(Unit) { detectTapGestures { } }
+                 .testTag("moments.marks"),
+     ) {
+-        if (picture != null) MarksCanvas(picture, editing, onEdit, video)
++        if (picture != null) MarksCanvas(picture, editing, onEdit, video, studio, toolsHeight)
+         // The viewer's own top fade, over the strip its top bar covers and a little below.
+         Box(
+             modifier =
+@@ -314,6 +322,7 @@ internal fun MomentsMarksEditor(
+                 .fillMaxWidth()
+                 .navigationBarsPadding()
+                 .padding(start = Spacing.s4, end = Spacing.s4, bottom = Spacing.s6)
++                .measuredInStudio(studio) { toolsHeight = it }
+         when (editing.tool) {
+             MomentMarksTool.Text -> {
+                 val density = LocalDensity.current
+@@ -444,6 +453,8 @@ private fun MarksCanvas(
+     editing: MomentMarksEditing,
+     onEdit: ((MomentMarksEditing) -> MomentMarksEditing) -> Unit,
+     video: File?,
++    studio: Boolean = false,
++    toolsHeight: Int = 0,
+ ) {
+     val image = remember(picture) { picture.asImageBitmap() }
+     val backdrop = remember(picture) { MomentPlacementPainter.backdrop(picture) }
+@@ -455,17 +466,22 @@ private fun MarksCanvas(
+     val shownMarks =
+         remember(editing.marks, editing.placement == null, editing.tool, pictureSize) { editing.shownOnCanvas(pictureSize).marks }
+     val shown = editing.copy(marks = shownMarks)
++    // "Pulse, reinvented"'s Studio on its canvas (PHASE-6 I); anywhere else today's frame, all its values today's.
++    val statusTop = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
++    val toolsReach =
++        with(LocalDensity.current) { toolsHeight.toDp() + WindowInsets.navigationBars.getBottom(this).toDp() } + Spacing.s6
++    val fit = StudioCanvasFit(studio && editing.placement != null, statusTop, toolsReach)
+     BoxWithConstraints(
+         modifier =
+             Modifier
+                 .fillMaxSize()
+-                .padding(bottom = VIEWER_REPLY_BAR)
++                .padding(top = fit.top, bottom = fit.bottom)
+                 .clip(RoundedCornerShape(bottomStart = VIEWER_CORNER, bottomEnd = VIEWER_CORNER)),
+         contentAlignment = Alignment.Center,
+     ) {
+         val frameWidth = constraints.maxWidth.toFloat()
+         val frameHeight = constraints.maxHeight.toFloat()
+-        val scale = max(frameWidth / surface.width, frameHeight / surface.height)
++        val scale = fit.scale(frameWidth / surface.width, frameHeight / surface.height)
+         val density = LocalDensity.current
+         // The width picked is in dp on this screen; the line keeps it as a share of the picture's width as shown.
+         val lineWidth = with(density) { editing.width.points.dp.toPx() } / (surface.width * scale)
+@@ -476,7 +492,7 @@ private fun MarksCanvas(
+         // And below the editor's top buttons (with the phone turned sideways, the label box's top can be above them).
+         val ceiling =
+             WindowInsets.statusBars.getTop(density) + with(density) { TOP_BUTTONS_BELOW_FRAME_TOP.toPx() } - (frameHeight - drawnHeight) / 2
+-        val frame = LabelFrame(drawnWidth, drawnHeight, surface.width, surface.height, floor, ceiling)
++        val frame = LabelFrame(drawnWidth, drawnHeight, surface.width, surface.height, floor, ceiling, fit.keep(density))
+         // A new label's letters: 22 dp on this screen, kept as a share of the picture's width (never below the smallest).
+         val letters = with(density) { MomentMarkRules.NEW_LABEL_POINTS.dp.toPx() } / drawnWidth
+         val stroke by rememberUpdatedState { points: List<Float> -> onEdit { it.drawn(points, lineWidth) } }
+@@ -916,3 +932,47 @@ internal fun Inks(
+         }
+     }
+ }
++
++/**
++ * "Pulse, reinvented"'s Studio (PHASE-6 I, K1): the tools' height, kept while the keyboard is down, so the Studio's canvas
++ * sits above them. Off the Studio ([studio] false) it is this modifier as it was, and no keyboard inset is read.
++ */
++private fun Modifier.measuredInStudio(
++    studio: Boolean,
++    onHeight: (Int) -> Unit,
++): Modifier =
++    if (!studio) {
++        this
++    } else {
++        composed {
++            val keyboardDown = WindowInsets.ime.getBottom(LocalDensity.current) == 0
++            onSizeChanged { if (keyboardDown) onHeight(it.height) }
++        }
++    }
++
++/** "Pulse, reinvented"'s Studio: how much of a label stays on its canvas (PHASE-6 F2, I). */
++private val STUDIO_KEEP_ON = 24.dp
++
++/**
++ * "Pulse, reinvented"'s Studio on its canvas (PHASE-6 I), [on]: the editor shows the whole canvas between its top buttons
++ * (under [statusTop]) and its tools (reaching [toolsReach] up from the screen's bottom), and words go anywhere on it
++ * with 24 dp kept on. Off: today's frame, today's cover scale
++ * and today's label rules.
++ */
++private class StudioCanvasFit(
++    private val on: Boolean,
++    statusTop: Dp,
++    toolsReach: Dp,
++) {
++    val top: Dp = if (on) statusTop + TOP_BUTTONS_BELOW_FRAME_TOP else 0.dp
++
++    // Above the Studio's tools as they stand (its Text has more rows than today's), never lower than before.
++    val bottom: Dp = if (on) max(VIEWER_REPLY_BAR + TOOLS_ABOVE_FRAME_BOTTOM, toolsReach + Spacing.s3) else VIEWER_REPLY_BAR
++
++    fun scale(
++        byWidth: Float,
++        byHeight: Float,
++    ): Float = if (on) min(byWidth, byHeight) else max(byWidth, byHeight)
++
++    fun keep(density: Density): Float = if (on) with(density) { STUDIO_KEEP_ON.toPx() } else 0f
++}
+diff --git a/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/marks/MomentsMarksText.kt b/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/marks/MomentsMarksText.kt
+index 05830a77d2..8e05f40501 100644
+--- a/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/marks/MomentsMarksText.kt
++++ b/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/marks/MomentsMarksText.kt
+@@ -99,23 +99,33 @@ internal class LabelFrame(
+     val pictureHeight: Int,
+     val floor: Float = Float.MAX_VALUE,
+     val ceiling: Float = 0f,
++    // "Pulse, reinvented"'s Studio on its canvas (PHASE-6 I): px of a label that stay on the picture as drawn, anywhere
++    // on it; 0 keeps today's rules.
++    val keep: Float = 0f,
+ ) {
+     /**
+      * [label] kept inside the part every phone shows, below the editor's top buttons ([ceiling]) and above its bottom
+      * controls ([floor]), so it can always be picked up again; the top buttons win where both can't be met.
+      */
+     fun kept(label: MomentLabel): MomentLabel {
+-        val inside = MomentMarksPainter.keptIn(label, pictureWidth, pictureHeight)
++        val inside =
++            if (keep > 0f) {
++                val keepX = keep * pictureWidth / width
++                MomentMarksPainter.keptAnywhere(label, pictureWidth, pictureHeight, keepX, keep * pictureHeight / height)
++            } else {
++                MomentMarksPainter.keptIn(label, pictureWidth, pictureHeight)
++            }
+         // The upright box around it, when it's turned.
+         val box = MomentMarksPainter.turnedBounds(MomentMarksPainter.layout(inside, width, height).box, inside.turn)
+-        val upper = max(ceiling, MomentMarkRules.labelBox(pictureWidth, pictureHeight).top * height)
++        val upper = if (keep > 0f) ceiling else max(ceiling, MomentMarkRules.labelBox(pictureWidth, pictureHeight).top * height)
+         val shift =
+             when {
+                 box.top < upper -> upper - box.top
+                 box.bottom > floor -> -(box.bottom - floor).coerceAtMost(box.top - upper)
+                 else -> 0f
+             }
+-        return if (shift != 0f) inside.copy(y = inside.y + shift / height) else inside
++        // "Pulse, reinvented"'s Studio: its canvas is drawn between the editor's controls, so they hold nothing back.
++        return if (shift != 0f && keep == 0f) inside.copy(y = inside.y + shift / height) else inside
+     }
+ 
+     /** [label] moved by [dx], [dy] px and scaled by [zoom], kept as [kept] keeps it. */
+@@ -136,7 +146,7 @@ internal class LabelFrame(
+     ): MomentLabel {
+         if (turn == label.turn) return label
+         val candidate = label.copy(turn = turn)
+-        return if (MomentMarksPainter.fitsTurned(candidate, pictureWidth, pictureHeight)) kept(candidate) else label
++        return if (keep > 0f || MomentMarksPainter.fitsTurned(candidate, pictureWidth, pictureHeight)) kept(candidate) else label
+     }
+ }
+ 
+=== #5300 (origin/and15/video) ===
+diff --git a/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/MomentsComposeViewModel.kt b/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/MomentsComposeViewModel.kt
+index 7506dbe799..716de3dd38 100644
+--- a/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/MomentsComposeViewModel.kt
++++ b/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/MomentsComposeViewModel.kt
+@@ -1057,7 +1057,10 @@ class MomentsComposeViewModel
+ 
+         /** "Pulse, reinvented"'s Studio (PHASE-5 A): the photo shows and posts whole, on [backdrop]'s two colours. */
+         fun setWhole(backdrop: MomentPlacementPainter.Backdrop) =
+-            _state.update { if (it.media is MomentMediaFile.Photo) it.copy(whole = true, wholeBackdrop = backdrop) else it }
++            _state.update {
++                val shown = it.media is MomentMediaFile.Photo || it.media is MomentMediaFile.Video
++                if (shown) it.copy(whole = true, wholeBackdrop = backdrop) else it
++            }
+ 
+         /**
+          * "Pulse, reinvented"'s Studio's first screen (PHASE-5 A): the whole photo of [picture] px (as it came) moved, sized,
+@@ -1068,7 +1071,7 @@ class MomentsComposeViewModel
+             picture: IntSize,
+         ) {
+             val current = _state.value
+-            val media = current.media as? MomentMediaFile.Photo ?: return
++            val media = current.media ?: return
+             if (!current.whole || current.posting || current.marking != null) return
+             if (current.placement == next) return
+             // Between whole as taken and the canvas, what lies on the photo moves with it, so it stays where it was.
+@@ -1076,6 +1079,8 @@ class MomentsComposeViewModel
+             _state.update {
+                 it.copy(marks = moved.marks, stamps = moved.stamps, dots = moved.dots, items = moved.items, placement = next)
+             }
++            // A video is exported again where it is placed, as Resize's Done exports it (PHASE-5 A on a video).
++            if (media is MomentMediaFile.Video) return prepare(media)
+             marksKeeper.draw(
+                 moved.marks,
+                 next,
+=== #5301 (origin/and15/trim) ===
+diff --git a/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/MomentsComposeScreen.kt b/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/MomentsComposeScreen.kt
+index db2f5b83b7..87fc6fbedc 100644
+--- a/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/MomentsComposeScreen.kt
++++ b/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/MomentsComposeScreen.kt
+@@ -286,6 +286,7 @@ fun MomentsComposeScreen(
+                         onItems = viewModel::setItems,
+                         onWhole = viewModel::setWhole,
+                         onPlaceWhole = viewModel::placeWhole,
++                        onTrim = viewModel::setTrim,
+                     )
+                 } else {
+                     ReviewStep(
+diff --git a/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/MomentsComposeViewModel.kt b/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/MomentsComposeViewModel.kt
+index 716de3dd38..71e9f5659b 100644
+--- a/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/MomentsComposeViewModel.kt
++++ b/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/MomentsComposeViewModel.kt
+@@ -77,6 +77,7 @@ import app.pantopus.android.ui.screens.moments.studio.sentStamps
+ import app.pantopus.android.ui.screens.moments.studio.sentWhole
+ import app.pantopus.android.ui.screens.moments.studio.stampElevation
+ import app.pantopus.android.ui.screens.moments.studio.studioPair
++import app.pantopus.android.ui.screens.moments.studio.studioTrimmedParts
+ import app.pantopus.android.ui.screens.moments.studio.wholeMoved
+ import dagger.hilt.android.lifecycle.HiltViewModel
+ import dagger.hilt.android.qualifiers.ApplicationContext
+@@ -263,6 +264,8 @@ data class MomentsComposeUiState(
+     /** "Pulse, reinvented"'s Studio (PHASE-5 A, CONTRACT 10c): the photo posts whole, on these colours. Only the Studio sets it. */
+     val whole: Boolean = false,
+     val wholeBackdrop: MomentPlacementPainter.Backdrop? = null,
++    /** "Pulse, reinvented"'s Studio (PHASE-5 A): the part of the video that posts, in ms; null is all of it. Only the Studio sets it. */
++    val trim: LongRange? = null,
+ ) {
+     val kind: String
+         get() =
+@@ -649,17 +652,19 @@ class MomentsComposeViewModel
+             // Text and Draw on the video go over every frame of every part, and so does where Resize placed it.
+             val marks = _state.value.marks
+             val placement = _state.value.placement
++            // "Pulse, reinvented"'s Studio: only the trimmed part posts (null everywhere else: all of it, as today).
++            val trim = _state.value.trim
+             preparation =
+                 viewModelScope.async {
+                     val limits = limits()
+-                    val parts = MomentMedia.parts(media.durationMs, limits)
++                    val parts = trim?.let { studioTrimmedParts(it, limits) } ?: MomentMedia.parts(media.durationMs, limits)
+                     _state.update { if (it.media == media) it.copy(videoParts = parts.size) else it }
+                     val made = mutableListOf<PreparedVideo>()
+                     val ready =
+                         try {
+                             parts.forEachIndexed { at, part ->
+                                 // A video posted as one Moment is exported whole (the camera's may go up as it is).
+-                                val stretch = part.takeIf { parts.size > 1 }
++                                val stretch = part.takeIf { parts.size > 1 || trim != null }
+                                 made +=
+                                     MomentMedia.prepareVideo(context, media, stretch, limits.videoBytes, marks, placement) { done ->
+                                         readyProgress = (at + done) / parts.size
+@@ -1055,6 +1060,15 @@ class MomentsComposeViewModel
+         /** "Pulse, reinvented"'s Studio: its playable items as they are now (added, moved, turned, removed). */
+         fun setItems(items: List<MomentPlayItemDto>) = _state.update { it.copy(items = items) }
+ 
++        /** "Pulse, reinvented"'s Studio (PHASE-5 A): only [range] of the video posts (null: all of it); it is exported again. */
++        fun setTrim(range: LongRange?) {
++            val current = _state.value
++            val media = current.media as? MomentMediaFile.Video ?: return
++            if (current.posting || current.marking != null || current.trim == range) return
++            _state.update { it.copy(trim = range) }
++            prepare(media)
++        }
++
+         /** "Pulse, reinvented"'s Studio (PHASE-5 A): the photo shows and posts whole, on [backdrop]'s two colours. */
+         fun setWhole(backdrop: MomentPlacementPainter.Backdrop) =
+             _state.update {
+@@ -1183,7 +1197,9 @@ class MomentsComposeViewModel
+         /** Another picture takes the sheet: it starts with no marks, as taken, and nothing kept for the last one stays. */
+         private fun forgetMarks() {
+             marksKeeper.drop()
+-            _state.update { it.copy(marks = MomentMarks(), placement = null, marking = null, whole = false, wholeBackdrop = null) }
++            _state.update {
++                it.copy(marks = MomentMarks(), placement = null, marking = null, whole = false, wholeBackdrop = null, trim = null)
++            }
+         }
+ 
+         /** Post right after the editor's Done waits for the marks to be drawn in, so what uploads carries them. */
+@@ -1229,6 +1245,8 @@ class MomentsComposeViewModel
+          */
+         fun leaveStudio() {
+             val before = _state.value
++            // A trimmed video (PHASE-5 A2) is all of it again on today's screen, so it is exported again as today.
++            val trimmed = (before.media as? MomentMediaFile.Video)?.takeIf { before.trim != null }
+             _state.update {
+                 if (!it.holdsStudioChoices) {
+                     it
+@@ -1243,10 +1261,12 @@ class MomentsComposeViewModel
+                         items = emptyList(),
+                         whole = false,
+                         wholeBackdrop = null,
++                        trim = null,
+                     )
+                 }
+             }
+             heldToTodaysLabelBox(before)
++            trimmed?.let(::prepare)
+         }
+ 
+         /**
+=== #5303 (origin/and15/several) ===
+diff --git a/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/MomentsComposeScreen.kt b/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/MomentsComposeScreen.kt
+index 87fc6fbedc..fbfe4dda56 100644
+--- a/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/MomentsComposeScreen.kt
++++ b/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/MomentsComposeScreen.kt
+@@ -287,6 +287,9 @@ fun MomentsComposeScreen(
+                         onWhole = viewModel::setWhole,
+                         onPlaceWhole = viewModel::placeWhole,
+                         onTrim = viewModel::setTrim,
++                        waitingPicked = viewModel.waitingPicked,
++                        onPickNext = viewModel::pickNext,
++                        onLeaveOut = viewModel::leaveOut,
+                     )
+                 } else {
+                     ReviewStep(
+diff --git a/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/MomentsComposeViewModel.kt b/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/MomentsComposeViewModel.kt
+index 71e9f5659b..5f2d25b9cb 100644
+--- a/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/MomentsComposeViewModel.kt
++++ b/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/compose/MomentsComposeViewModel.kt
+@@ -765,8 +765,30 @@ class MomentsComposeViewModel
+             }
+         }
+ 
++        private val waitingFlow = MutableStateFlow<List<Uri>>(emptyList())
++
+         /** The ones picked together that haven't had the sheet yet. */
+         private var waiting: List<Uri> = emptyList()
++            set(value) {
++                field = value
++                // "Pulse, reinvented"'s Studio row (PHASE-5 A5) shows them.
++                waitingFlow.value = value
++            }
++
++        /** "Pulse, reinvented"'s Studio row (PHASE-5 A5): the ones picked together still waiting, in order. Only the Studio reads it. */
++        val waitingPicked: StateFlow<List<Uri>> = waitingFlow.asStateFlow()
++
++        /** "Pulse, reinvented"'s Studio row (PHASE-5 A5): [uri], still waiting, posts next; the one on screen stays as it is. */
++        fun pickNext(uri: Uri) {
++            if (uri in waiting) waiting = listOf(uri) + (waiting - uri)
++        }
++
++        /** "Pulse, reinvented"'s Studio row (PHASE-5 A5): [uri], still waiting, is left out and never posts. */
++        fun leaveOut(uri: Uri) {
++            if (uri !in waiting) return
++            waiting = waiting - uri
++            _state.update { it.copy(pickedTogether = it.pickedTogether - 1) }
++        }
+ 
+         /**
+          * A Moment was made for the one on the sheet: the next one picked with it takes the sheet (one that can't be
+=== #5367 (origin/and20/placed) ===
+diff --git a/frontend/apps/android/app/src/main/java/app/pantopus/android/data/api/models/moments/MomentsDtos.kt b/frontend/apps/android/app/src/main/java/app/pantopus/android/data/api/models/moments/MomentsDtos.kt
+index 24818f9b46..0c5b89969e 100644
+--- a/frontend/apps/android/app/src/main/java/app/pantopus/android/data/api/models/moments/MomentsDtos.kt
++++ b/frontend/apps/android/app/src/main/java/app/pantopus/android/data/api/models/moments/MomentsDtos.kt
+@@ -202,6 +202,8 @@ data class MomentDto(
+     val sound: app.pantopus.android.data.moments.sound.MomentSoundDto? = null,
+     /** "Pulse, reinvented" (CONTRACT 10b): a photo's motion clip, for a reader whose switch is on; else null. */
+     val motion: MomentMotionDto? = null,
++    /** "Pulse, reinvented" (CONTRACT 10c): a whole video's place on the canvas, read safely by `videoPlacement()`; else null. */
++    val placement: Map<String, Any?>? = null,
+ )
+ 
+ /**
+diff --git a/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/viewer/MomentsViewerScreen.kt b/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/viewer/MomentsViewerScreen.kt
+index 6d23145c6b..dd68ff2095 100644
+--- a/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/viewer/MomentsViewerScreen.kt
++++ b/frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/moments/viewer/MomentsViewerScreen.kt
+@@ -162,6 +162,7 @@ import app.pantopus.android.ui.screens.moments.components.MomentImages
+ import app.pantopus.android.ui.screens.moments.components.MomentLayerHold
+ import app.pantopus.android.ui.screens.moments.components.MomentMetaPills
+ import app.pantopus.android.ui.screens.moments.components.MomentMotionLayer
++import app.pantopus.android.ui.screens.moments.components.MomentPlacedStage
+ import app.pantopus.android.ui.screens.moments.components.MomentSignal
+ import app.pantopus.android.ui.screens.moments.components.MomentSignalBadge
+ import app.pantopus.android.ui.screens.moments.components.MomentStampsOverlay
+@@ -661,18 +662,21 @@ fun MomentsViewerScreen(
+                         ) {
+                             // "Pulse, reinvented": a whole Moment fits on its backdrop, never cut (PHASE-5 A).
+                             MomentWholeFrame(load.moment, on = studio) {
+-                                MomentStage(
+-                                    moment = load.moment,
+-                                    player = player,
+-                                    videoStarted = videoStarted,
+-                                    // A card's words give way to the quick reactions and the reply, as the caption does.
+-                                    wordsHidden = typing || reacting,
+-                                    onReady = {
+-                                        ready = true
+-                                        if (load.moment.kind != "video") viewModel.shown(load.moment)
+-                                    },
+-                                    onFailed = viewModel::next,
+-                                )
++                                // A placed video at its author's place on the canvas (CONTRACT 10c).
++                                MomentPlacedStage(load.moment, on = studio) {
++                                    MomentStage(
++                                        moment = load.moment,
++                                        player = player,
++                                        videoStarted = videoStarted,
++                                        // A card's words give way to the quick reactions and the reply, as the caption does.
++                                        wordsHidden = typing || reacting,
++                                        onReady = {
++                                            ready = true
++                                            if (load.moment.kind != "video") viewModel.shown(load.moment)
++                                        },
++                                        onFailed = viewModel::next,
++                                    )
++                                }
+                                 // Under what lies on the picture, so its dots and items keep their touches (PHASE-5 C).
+                                 if (studio) MomentMotionLayer(load.moment)
+                                 if (studio) MomentBeforeAfterLayer(load.moment)

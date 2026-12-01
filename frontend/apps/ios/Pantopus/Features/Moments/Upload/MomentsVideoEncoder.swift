@@ -280,8 +280,12 @@ enum MomentsVideoEncoder {
         /// Moves one track's samples from the reader to the writer, as fast as the writer takes them.
         private func carry(_ index: Int) async {
             let queue = DispatchQueue(label: "app.pantopus.ios.moments.encode.\(index)")
+            // The track ends once (I-H5): the writer can call this block again after the track was marked finished, and
+            // a second resume of the same continuation ends the app.
+            let ended = OSAllocatedUnfairLock(initialState: false)
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 pairs[index].input.requestMediaDataWhenReady(on: queue) { [self] in
+                    guard !ended.withLock({ $0 }) else { return }
                     let (input, output) = pairs[index]
                     while input.isReadyForMoreMediaData {
                         if !stopping.withLock({ $0 }), let sample = output.copyNextSampleBuffer() {
@@ -292,6 +296,11 @@ enum MomentsVideoEncoder {
                             // The writer refused it: nothing more can be written, so reading stops for every track.
                             cancel()
                         }
+                        let first = ended.withLock { done in
+                            defer { done = true }
+                            return !done
+                        }
+                        guard first else { return }
                         input.markAsFinished()
                         continuation.resume()
                         return

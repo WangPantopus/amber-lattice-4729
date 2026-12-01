@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { Eye, Lock, Mail, Phone } from 'lucide-react';
+import { Eye, Lock, Mail, Phone, Sparkles } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type {
   ProfileDoor, ProfileLink, ProfileLinesBlock, ProfileMonthRead, ProfilePage, ProfilePageSummary, ProfilePageTab,
-  ProfilePieceRead, ProfilePreviewView, ProfileCanDoBlock, ProfilePiecesBlock, ProfileRoleLine, ProfileCircleRead, ProfileShelfBlock, ProfileKnownForBlock, ProfileKnownForLine, ProfileKnownForWrite, ProfileKnownForWriteBlock, ProfileOpenDoorsBlock,
+  ProfilePieceRead, ProfilePreviewView, ProfileCanDoBlock, ProfileMet, ProfilePiecesBlock, ProfileRoleLine, ProfileCircleRead, ProfileShelfBlock, ProfileKnownForBlock, ProfileKnownForLine, ProfileKnownForWrite, ProfileKnownForWriteBlock, ProfileOpenDoorsBlock,
 } from '@pantopus/api';
 import { buildGigPath, buildPlanPath, buildSupportTrainPath, buildUserProfilePath } from '@pantopus/utils';
 import BottomSheet from '@/components/ui/BottomSheet';
@@ -22,8 +22,12 @@ import ShelfEditor from './ShelfEditor';
 import CircleView from './CircleView';
 import KnownForScreen, { type KnownState } from './KnownFor';
 import { DoorsEditor, LeaveCardSheet } from './Doors';
+import { printOnly } from './print';
+import { HandshakesScreen, MetSheet, findMetWith, type Face } from './Handshakes';
+import AskRecord from './AskRecord';
+import { toast } from '@/components/ui/toast-store';
 
-const SKIES: Record<string, string> = {
+export const SKIES: Record<string, string> = {
   day: '/profile-sources/sky-day.svg',
   dawn: '/profile-sources/sky-dawn.svg',
   evening: '/profile-sources/sky-evening-rain.svg',
@@ -108,14 +112,15 @@ function withOwnDoors(blocks: ProfilePageTab['blocks'], firstName: string): Prof
   return at < 0 ? [...blocks, doors] : [...blocks.slice(0, at), doors, ...blocks.slice(at)];
 }
 
-function SummaryWell({ summary, onOpenRecord }: { summary: ProfilePageSummary; onOpenRecord: (() => void) | null }) {
+/** "12 years on record", the ink meter and each ink's months (board 1; the card's back, board 17). */
+export function SummaryWell({ summary, onOpenRecord, className = 'mx-4' }: { summary: ProfilePageSummary; onOpenRecord: (() => void) | null; className?: string }) {
   const parts = ([
     ['seen', summary.seen_months],
     ['signed', summary.signed_months],
     ['said', summary.said_months],
   ] as const).filter(([, months]) => typeof months === 'number' && months > 0);
   return (
-    <div className="mx-4 rounded-2xl bg-app-surface-sunken px-3.5 py-3 flex flex-col gap-2">
+    <div className={`${className} rounded-2xl bg-app-surface-sunken px-3.5 py-3 flex flex-col gap-2`}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <p className="text-[0.9375rem] leading-[1.3125rem] font-semibold text-app">{yearsText(summary.years)}</p>
         {onOpenRecord ? (
@@ -204,23 +209,7 @@ function OpenedSheet({ opened, onClose, onRetry }: { opened: Opened | null; onCl
 const PRINT_CSS = `
 @media print {
   @page { margin: 14mm 12mm; }
-  html, body { background: #fff !important; }
-  body *:not(:has(.profile-sources)):not(.profile-sources):not(.profile-sources *) { display: none !important; }
-  body *:has(.profile-sources) {
-    display: block !important; position: static !important; margin: 0 !important; padding: 0 !important;
-    width: auto !important; max-width: none !important; min-height: 0 !important; height: auto !important;
-    overflow: visible !important; border: 0 !important; box-shadow: none !important; background: #fff !important;
-    transform: none !important;
-  }
-  .profile-sources {
-    color-scheme: light;
-    -webkit-print-color-adjust: exact; print-color-adjust: exact;
-    --app-bg: 255 255 255; --app-surface: 255 255 255; --app-surface-sunken: 243 244 246;
-    --app-border: 229 231 235; --app-border-subtle: 243 244 246; --app-border-strong: 209 213 219;
-    --app-text: 17 24 39; --app-text-strong: 31 41 55; --app-text-secondary: 78 85 99; --app-text-muted: 95 103 117;
-    --color-link: #0369A1;
-    --color-identity-home: #15803D; --color-identity-business: #7C3AED; --color-identity-personal: #0369A1;
-  }
+  ${printOnly('profile-sources')}
   .profile-sources section { break-inside: avoid; box-shadow: none !important; }
   .profile-sources .lg\\:sticky { position: static !important; }
 }
@@ -255,6 +244,10 @@ export interface SourcesProfileProps {
   onReread?: (() => void) | null;
   /** False while this is a stand-in page (a signed-in visit draws the visitor's page first): it opens no piece. */
   ready?: boolean;
+  /** The owner's Share your profile (board 21), for a handshake's "Who sees it: Change". */
+  onShare?: (() => void) | null;
+  /** The signed-in viewer's own face, beside the other person's on a handshake (board 19). */
+  viewerFace?: Face | null;
 }
 
 /**
@@ -264,7 +257,7 @@ export interface SourcesProfileProps {
  */
 export default function SourcesProfile({
   page, viewerId, actions, afterHeader, afterPage, postsReadable, previewAs = null, viaLink = null, signedOut = false,
-  onDoor, onConnect, onReport, onJoin, onChanged = null, onReread = null, ready = true,
+  onDoor, onConnect, onReport, onJoin, onChanged = null, onReread = null, ready = true, onShare = null, viewerFace = null,
 }: SourcesProfileProps) {
   const router = useRouter();
   const tabsId = useId();
@@ -305,6 +298,12 @@ export default function SourcesProfile({
   // The owner's doors open to change, and a visitor's "Leave your card" sheet (P3.3).
   const [doorsEdit, setDoorsEdit] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
+  // Handshakes (P4): the owner's list (the Met in person line), and the viewer's own handshake with this person.
+  const [handshakesOpen, setHandshakesOpen] = useState(false);
+  const [youMet, setYouMet] = useState<ProfileMet | null>(null);
+  const youMetRound = useRef(0);
+  // Ask the record (P5.3): a signed-in viewer other than the owner, on the page itself (never a link, never a preview).
+  const [askOpen, setAskOpen] = useState(false);
   // Each new read of the page (after a change) reads the owner's offers again.
   // The first page is read with round 0 already, so only a later read of the page counts.
   const [pageRound, setPageRound] = useState(0);
@@ -333,6 +332,7 @@ export default function SourcesProfile({
   const accountName = header.account_name?.trim() && header.account_name.trim() !== name ? header.account_name.trim() : null;
   const asOf = dayText(page.footer?.as_of);
   const contact = (page.actions || []).filter((action) => (action.kind === 'call' && action.phone) || (action.kind === 'email' && action.email));
+  const askAction = !inert && !viaLink && viewerId && page.view !== 'owner' ? (page.actions || []).find((action) => action.kind === 'ask') ?? null : null;
 
   const openTab = useCallback((key: string) => {
     setActiveKey(key);
@@ -578,9 +578,24 @@ export default function SourcesProfile({
       case 'circle': return { onClick: () => openCircle() };
       case 'known_for': return { onClick: () => openKnown(false) };
       case 'known_for_write': return inert ? null : { onClick: () => openKnown(true) };
+      // The owner's handshakes (P4.3): who they met, to undo or remove one.
+      case 'handshakes': return owner ? { onClick: () => setHandshakesOpen(true) } : null;
       default: return null;
     }
-  }, [tabs, openTab, load, openPiece, openCircle, openKnown, inert, header.username, personId, router, viaLink]);
+  }, [tabs, openTab, load, openPiece, openCircle, openKnown, inert, owner, header.username, personId, router, viaLink]);
+
+  // "You and Maria have met" (P4.3): the viewer's own handshake with this person, read when they open it.
+  const openYouMet = useCallback(() => {
+    const round = ++youMetRound.current;
+    findMetWith(personId).then(
+      (met) => {
+        if (round !== youMetRound.current || !mountedRef.current) return;
+        if (met) setYouMet(met);
+        else (onReread ?? onChanged)?.(); // already taken back: the page reads itself again
+      },
+      () => { if (round === youMetRound.current) toast.error('Couldn’t open it. Check your connection and try again.'); },
+    );
+  }, [personId, onReread, onChanged]);
 
   const closeOpened = useCallback(() => { openRound.current += 1; setOpened(null); }, []);
   const personTarget = useCallback(
@@ -623,7 +638,9 @@ export default function SourcesProfile({
       onDoor?.(door);
     },
     onConnect: onConnect ?? (() => {}),
+    onYouMet: viewerId && !inert && !viaLink && page.view !== 'owner' ? openYouMet : null,
   };
+  const connectState = (page.actions || []).find((action) => action.kind === 'connect')?.state;
 
   const moveTab = (event: KeyboardEvent<HTMLButtonElement>) => {
     const index = tabs.findIndex((tab) => tab.key === shownKey);
@@ -677,9 +694,19 @@ export default function SourcesProfile({
           </p>
         ) : null}
       </div>
-      {actions || contact.length > 0 ? (
+      {actions || contact.length > 0 || askAction ? (
         <div className="px-4 pb-4 flex flex-col gap-2.5 print:hidden">
           {actions}
+          {askAction ? (
+            <button
+              type="button"
+              onClick={() => setAskOpen(true)}
+              className="min-h-[3rem] px-4 py-2 rounded-xl inline-flex items-center justify-center gap-2 border border-app-strong bg-surface text-[1.0625rem] font-semibold text-app hover-bg-app focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-link)]"
+            >
+              <Sparkles aria-hidden="true" className="w-[1.125rem] h-[1.125rem] text-violet-600 dark:text-violet-300" />
+              {askAction.text?.trim() || 'Ask the record'}
+            </button>
+          ) : null}
           {contact.length > 0 ? (
             <div className="flex flex-wrap gap-2.5 [&>*]:flex-1 [&>*]:basis-[8rem]">
               {contact.map((action) => (
@@ -874,6 +901,30 @@ export default function SourcesProfile({
           onSaved={() => { setDoorsEdit(false); onChanged?.(); }}
         />
       ) : null}
+      {owner ? (
+        <HandshakesScreen
+          open={handshakesOpen}
+          onClose={() => setHandshakesOpen(false)}
+          me={{ name, portraitUrl: header.portrait_url ?? null, seed: personId }}
+          onChanged={() => onChanged?.()}
+          onChangeWho={onShare ? () => { setHandshakesOpen(false); onShare(); } : null}
+        />
+      ) : null}
+      {askAction ? (
+        <AskRecord open={askOpen} onClose={() => setAskOpen(false)} identifier={header.username || personId} firstName={firstName} />
+      ) : null}
+      <MetSheet
+        met={youMet}
+        me={viewerFace}
+        onClose={() => setYouMet(null)}
+        onConnect={connectState === 'none' && onConnect ? () => { setYouMet(null); onConnect(); } : null}
+        onRemoved={() => {
+          setYouMet(null);
+          (onReread ?? onChanged)?.();
+          // The line that opened it goes: the focus lands on the page's open tab, never the top of the page.
+          window.setTimeout(() => document.querySelector<HTMLElement>('.profile-sources [role="tab"][aria-selected="true"]')?.focus(), 400);
+        }}
+      />
       {owner && shelfEdit ? (
         <ShelfEditor
           onClose={() => setShelfEdit(false)}

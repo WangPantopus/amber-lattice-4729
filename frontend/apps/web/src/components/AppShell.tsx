@@ -14,7 +14,9 @@ import { useDesktopNotifications } from '@/hooks/useDesktopNotifications';
 import { NavIcons, HomeIcons, BusinessIcons } from '@/lib/icons';
 import { useMomentBadge } from './moments/useMomentBadge';
 import { useMomentsAccess } from './moments/useMomentsAccess';
+import { useReinventedOn } from './reinvented/pulse/useReinventedOn';
 import MobileTabBar, { hidesMobileTabs, isConversation } from '@/components/MobileTabBar';
+import HomePrompt from '@/components/reinvented/HomePrompt';
 import { PantopusMark } from '@/components/brand/PantopusMark';
 import UnifiedFAB, { routeHasFab } from '@/components/UnifiedFAB';
 import dynamic from 'next/dynamic';
@@ -51,15 +53,19 @@ import FloatingChatWidget from '@/components/chat/FloatingChatWidget';
 import NamePrompt from '@/components/profile/NamePrompt';
 import BriefingNotice from '@/components/BriefingNotice';
 import GuidanceHost from '@/components/guidance/GuidanceHost';
+import { useCardNoticeHold } from '@/components/mailbox/cards/cardNoticeHold';
 import { toast } from '@/components/ui/toast-store';
 import useViewerHome from '@/hooks/useViewerHome';
 import { useTabScroll } from '@/hooks/useTabScroll';
 import { useSyncChanged } from '@/hooks/useSyncChanged';
 import { prefetchHomeTiles } from '@/utils/tilePrefetch';
 import {
-  FEED_COMPOSER_OPEN_EVENT, MAGIC_TASK_OPEN_EVENT, notifyFeedPostCreated, type FeedComposerOpenDetail,
+  FEED_COMPOSER_OPEN_EVENT, MAGIC_TASK_OPEN_EVENT, notifyFeedPostCreated, pulseListOf, type FeedComposerOpenDetail,
+  openPulseStudio,
+  type FeedComposerDraft,
 } from '@/lib/feedComposerEvents';
 import { launchFeatures, webFeatureFlags } from '@/lib/featureFlags';
+import { isSwitchedOff } from '@/components/reinvented/switchOff';
 import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import { useShellReadsReleased } from '@/lib/shellReads';
 import { hubTodayQuery } from '@/lib/hubToday';
@@ -236,6 +242,8 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const searchParams = useSearchParams();
   // "Keep this address handy · Save privately" after sign-up: the briefings notice waits until it's answered.
   const placePreviewOpen = pathname === '/app/place' && Boolean(searchParams.get('preview'));
+  // A Christmas card someone just came to (Wave 4.1): the briefings notice and guidance cards wait.
+  const cardHold = useCardNoticeHold(pathname ?? '');
   const queryClient = useQueryClient();
   // Each tab's page opens again where you left it.
   useTabScroll(pathname);
@@ -292,7 +300,11 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   // A conversation on a phone is exactly the window the browser shows: only its
   // thread scrolls, so the page can't slide its header under the top bar.
   const isMomentsPage = pathname === '/app/moments' || pathname.startsWith('/app/moments/');
-  const isMapWorkspace = isMomentsPage || pathname === '/app/plans';
+  // Pulse, reinvented (phase 1): while its switch is on for the person, /app/feed is the one Pulse tab, a list over a
+  // map that fills the window like the Moments map. The feed page reads the switch itself; this shares its answer.
+  const reinventedPulse = useReinventedOn(pathname === '/app/feed') && pathname === '/app/feed';
+  const isMapWorkspace = isMomentsPage || pathname === '/app/plans' || reinventedPulse;
+  const pulseOwnsTop = reinventedPulse && isMobile;
   const fillsWindow = isMapWorkspace || (isMobile && isConversation(pathname));
   // The map workspaces use the space left by the actual tab bar, including its safe area.
   const mobileTabPadding =
@@ -304,6 +316,12 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   useEffect(() => {
     persistSidebarCollapsed(collapsed);
   }, [collapsed]);
+  useEffect(() => { if (!pulseOwnsTop) return undefined; const open = () => sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: true }); window.addEventListener('pantopus:open-menu', open); return () => window.removeEventListener('pantopus:open-menu', open); }, [pulseOwnsTop]);
+  const wasPulse = useRef(false);
+  useEffect(() => {
+    if (wasPulse.current && !reinventedPulse) sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: Boolean(document.querySelector('aside:hover')) && (isTablet || (isDesktop && collapsed)) });
+    wasPulse.current = reinventedPulse;
+  }, [reinventedPulse, isTablet, isDesktop, collapsed]);
 
   // ── Close mobile drawer on route change ───────────────────
   useEffect(() => {
@@ -340,9 +358,22 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
 
   // "Repost with your words": the composer opens with the post it quotes under the text box.
   const [quotedPost, setQuotedPost] = useState<Post | null>(null);
+  // The new Pulse's "+" (Moment | Post): the composer opened as its Post side, with what the Studio was making (if
+  // anything), and "Moment · 24h" beside its title to go (back) to the Studio. `opened` counts the openings, so each
+  // one starts its own composer.
+  const [pulsePost, setPulsePost] = useState<{ draft: FeedComposerDraft | null; momentSwitch: boolean; opened: number }>({
+    draft: null,
+    momentSwitch: false,
+    opened: 0,
+  });
+  // What the open composer holds now, for "Moment · 24h" to take to the Studio.
+  const pulsePostDraft = useRef<FeedComposerDraft | null>(null);
   useEffect(() => {
     const openComposer = (event: Event) => {
-      setQuotedPost((event as CustomEvent<FeedComposerOpenDetail | undefined>).detail?.quotedPost ?? null);
+      const detail = (event as CustomEvent<FeedComposerOpenDetail | undefined>).detail;
+      setQuotedPost(detail?.quotedPost ?? null);
+      setPulsePost((was) => ({ draft: detail?.draft ?? null, momentSwitch: detail?.momentSwitch === true, opened: was.opened + 1 }));
+      pulsePostDraft.current = null;
       appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: true });
     };
     // Launch cut #4 (Open Gigs): the open-post task composer is hidden.
@@ -366,7 +397,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const avatarUrl = profile?.avatar_url ?? profile?.profilePicture ?? profile?.profile_picture_url ?? null;
 
   // Sidebar is "narrow" on tablet OR desktop-collapsed
-  const showCollapsed = isTablet || (isDesktop && collapsed);
+  const showCollapsed = isTablet || (isDesktop && (collapsed || reinventedPulse));
   // Sidebar structural width (affects content margin)
   const sidebarWidth = isMobile ? 0 : showCollapsed ? SIDEBAR_COLLAPSED : SIDEBAR_EXPANDED;
   // Visual width (may be wider on hover-expand overlay)
@@ -429,8 +460,20 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
     appDispatch({ type: 'SET_FEED_POSTING', value: true });
     try {
       const { mediaFiles, ...composerData } = data;
-      const postData = { ...composerData } as Parameters<typeof api.posts.createPost>[0];
-      const res = await api.posts.createPost(await withFreshFix(postData));
+      const postData = { ...composerData } as Parameters<typeof api.posts.createPost>[0] & { studio?: unknown };
+      let res: Awaited<ReturnType<typeof api.posts.createPost>>;
+      let withoutLayers = false;
+      try {
+        res = await api.posts.createPost(await withFreshFix(postData));
+      } catch (refused) {
+        // Pulse, reinvented: the switch went off while the composer was open. The post goes out once more without what
+        // the Stamp, Play and Illuminate bar placed; every photo and the words go as they are.
+        if (postData.studio === undefined || !isSwitchedOff(refused)) throw refused;
+        const { studio: _studio, ...plain } = postData;
+        void queryClient.invalidateQueries({ queryKey: ['featureFlag', 'pulse_reinvented'] });
+        res = await api.posts.createPost(await withFreshFix(plain));
+        withoutLayers = true;
+      }
       const newPost = res.post;
       if (typeof newPost?.id !== 'string' || !newPost.id.trim()) {
         throw new Error('Post could not be confirmed. Try again.');
@@ -456,8 +499,10 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
       }
 
       appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: false });
-      notifyFeedPostCreated();
-      toast.success('Posted!');
+      // The new Pulse opens the list the post is in and says where it went.
+      notifyFeedPostCreated({ lists: pulseListOf(newPost) });
+      if (withoutLayers) toast.success('Posted. The stamp, poll and dots were left off: the new Pulse isn’t on for you right now.');
+      else toast.success('Posted!');
       return true;
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to post.');
@@ -498,7 +543,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
        *  pushed the bell, messages and avatar off a phone's screen. There its buttons, spacing and
        *  wordmark keep their normal size (px, and max-lg: on the parts desktop shares).
        *  While a bell's panel is open the bar stacks above the + button (z-50), which covered it. */}
-      <header className={`fixed top-0 right-0 h-14 bg-surface border-b border-app z-50 has-[[data-notification-panel]]:z-[60] flex items-center px-4${offsetSlides ? ' transition-[left] duration-200 ease-in-out' : ''}`} style={topBarStyle}>
+      <header className={`fixed top-0 right-0 h-14 bg-surface border-b border-app z-50 has-[[data-notification-panel]]:z-[60] flex items-center px-4${offsetSlides ? ' transition-[left] duration-200 ease-in-out' : ''}${pulseOwnsTop ? ' hidden' : ''}`} style={topBarStyle}>
         {/* Mobile: hamburger + brand */}
         {isMobile && (
           <>
@@ -570,6 +615,8 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
             if (showCollapsed) sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: true });
           }}
           onMouseLeave={() => sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: false })}
+          onFocus={() => { if (reinventedPulse && showCollapsed) sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: true }); }}
+          onBlur={(e) => { if (hoverExpanded && !e.currentTarget.contains(e.relatedTarget as Node | null) && !e.currentTarget.matches(':hover')) sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: false }); }}
         >
           {/* ── Brand ── */}
           <div className="h-14 flex items-center gap-3 flex-shrink-0 border-b border-app overflow-hidden" style={sidebarHeaderPadStyle}>
@@ -620,7 +667,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
             </button>
 
             {/* Collapse toggle (desktop only, not during hover-expand) */}
-            {isDesktop && !hoverExpanded && (
+            {isDesktop && !hoverExpanded && !reinventedPulse && (
               <button onClick={() => sidebarDispatch({ type: 'TOGGLE_COLLAPSED' })} className={`w-full flex items-center text-app-muted hover-bg-app transition text-xs border-t border-app ${showLabels ? 'gap-2 px-4 py-2.5' : 'justify-center py-2.5'}`} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
                 {collapsed ? (
                   <ChevronsRight className="w-4 h-4" />
@@ -719,7 +766,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
           above it (its top edge 144 px up), pb-40 lets the last row scroll clear.
           z-0 makes this a stacking context, so nothing inside rises above the header, tab bar or floating
           buttons. A dialog that stays in here sets data-covers-shell, which suspends that while it's open. */}
-      <main key="content" className={`pt-14 ${fillsWindow ? 'flex h-dvh flex-col overflow-hidden' : 'min-h-screen'}${offsetSlides ? ' transition-[margin-left] duration-200 ease-in-out' : ''} relative z-0 has-[[data-covers-shell]]:z-auto${mobileTabPadding}`} style={contentStyle}>
+      <main key="content" className={`${pulseOwnsTop ? '' : 'pt-14 '}${fillsWindow ? 'flex h-dvh flex-col overflow-hidden' : 'min-h-screen'}${offsetSlides ? ' transition-[margin-left] duration-200 ease-in-out' : ''} relative z-0 has-[[data-covers-shell]]:z-auto${mobileTabPadding}`} style={contentStyle}>
         {offlineNotice}
         {children}
       </main>
@@ -730,20 +777,24 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
           carries them at md+ in its own order, with Messages). Business context
           keeps its own navigation, and a conversation has the whole window. */}
       {showMobileTabs && <MobileTabBar unreadMail={mailUnread} accountId={user?.id} />}
+      {/* "Set your Home once" (2026-11-30): offered once, after a post near where the person posted before. */}
+      <HomePrompt accountId={user?.id} />
 
       {/* ═══════════════════════════════════════════════════════
        *  UNIFIED FAB + COMPOSER
        * ═══════════════════════════════════════════════════════ */}
       {/* Launch cut #4 (Open Gigs): no "Hire Help" (open-post composer). */}
       {/* A page anyone can open (a person's profile) has nothing to create for someone signed out. */}
-      {publicPage && !user ? null : (
+      {/* The new Pulse has its own + (Pulse, reinvented: it opens the Studio); today's Pulse keeps this one. */}
+      {(publicPage && !user) || reinventedPulse ? null : (
         <UnifiedFAB showHireHelp={launchFeatures.openGigs} onHireHelp={() => appDispatch({ type: 'SET_COMPOSER_OPEN', value: true })} hideOnPageFABRoutes />
       )}
       {!isMapWorkspace && <FloatingChatWidget />}
       {/* Guidance cards for new accounts (founder 2026-11-16; they replaced the older promo pop-ups). */}
-      <GuidanceHost user={me ?? null} computer={!isMobile} blocked={namePromptOpen || feedComposerOpen || composerOpen || placePreviewOpen || mobileOpen} />
+      {/* Neither covers a Christmas card someone just came to (Wave 4.1, cardNoticeHold): they wait for the next visit. */}
+      <GuidanceHost user={me ?? null} computer={!isMobile} blocked={namePromptOpen || feedComposerOpen || composerOpen || placePreviewOpen || mobileOpen || cardHold} />
       {/* Asked once of an account with no name (sign-up didn't ask before October 2026). */}
-      {user?.id && !namePromptOpen && !feedComposerOpen && !composerOpen && !placePreviewOpen && <BriefingNotice key={user.id} accountId={user.id} />}
+      {user?.id && !namePromptOpen && !feedComposerOpen && !composerOpen && !placePreviewOpen && !cardHold && <BriefingNotice key={user.id} accountId={user.id} />}
       <NamePrompt
         user={user}
         onOpenChange={setNamePromptOpen}
@@ -758,11 +809,49 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
         <>
           <div className="fixed inset-0 z-[70] bg-black/35 backdrop-blur-[2px]" onClick={() => appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: false })} />
           <div className="fixed left-1/2 top-1/2 z-[71] w-[min(100vw-2rem,44rem)] max-h-[88vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[28px] border border-app bg-surface shadow-2xl">
-            <div className="flex items-center justify-between border-b border-app px-5 py-4">
-              <div>
+            {/* The new Pulse's composer (Moment | Post) lays its header out for the switch; every other composer keeps
+                today's header exactly. */}
+            <div
+              className={
+                pulsePost.momentSwitch && !quotedPost
+                  ? 'flex flex-wrap items-center justify-between gap-y-2 border-b border-app px-5 py-4'
+                  : 'flex items-center justify-between border-b border-app px-5 py-4'
+              }
+            >
+              <div className={pulsePost.momentSwitch && !quotedPost ? 'min-w-0 flex-1' : undefined}>
                 <h3 className="text-sm font-semibold text-app">{quotedPost ? 'Repost with your words' : 'Post to Pulse'}</h3>
-                <p className="text-xs text-app-muted">Choose where this post should go without leaving the page.</p>
+                <p className={`text-xs text-app-muted${pulsePost.momentSwitch && !quotedPost ? ' hidden sm:block' : ''}`}>
+                  {pulsePost.momentSwitch && !quotedPost
+                    ? 'A Post stays on Pulse: up to 9 photos and videos, a title and as many words as it needs.'
+                    : 'Choose where this post should go without leaving the page.'}
+                </p>
               </div>
+              {/* The new Pulse's "+": Post (it stays) or Moment (it fades in 24 h). One click goes to the Studio, with
+                  the pictures and words written here. */}
+              {pulsePost.momentSwitch && !quotedPost && (
+                <div
+                  className="order-last flex basis-full rounded-full border border-app bg-surface-muted p-0.5 text-xs font-semibold sm:order-none sm:ml-3 sm:mr-2 sm:inline-flex sm:shrink-0 sm:basis-auto"
+                  role="group"
+                  aria-label="What to make"
+                >
+                  <span className="flex-1 rounded-full bg-primary-600 px-3 py-1.5 text-center text-white shadow-sm sm:flex-none" aria-current="true">
+                    Post <span className="font-medium text-white/75">· stays</span>
+                  </span>
+                  {/* 44 px tall to the finger: the drawn pill is smaller. */}
+                  <button
+                    type="button"
+                    className="relative flex-1 rounded-full px-3 py-1.5 text-center text-app-muted transition before:absolute before:inset-x-0 before:-inset-y-2 before:content-[''] hover:text-app sm:flex-none"
+                    disabled={feedPosting}
+                    onClick={() => {
+                      const draft = pulsePostDraft.current;
+                      appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: false });
+                      openPulseStudio(draft);
+                    }}
+                  >
+                    Moment <span className="font-medium opacity-70">· 24h</span>
+                  </button>
+                </div>
+              )}
               <button onClick={() => appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: false })} className="rounded-lg p-1.5 text-app-muted transition hover:text-app hover-bg-app" aria-label="Close Pulse composer">
                 <X className="h-5 w-5" />
               </button>
@@ -770,8 +859,11 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
             <div className="p-4">
               <PostComposer
                 // A quote opens fresh for its post: Connections and a plain post, the original under the text box.
-                key={quotedPost?.id ?? 'new-post'}
+                key={quotedPost?.id ?? (pulsePost.momentSwitch ? `new-post-${pulsePost.opened}` : 'new-post')}
                 quotedPost={quotedPost}
+                handoff={quotedPost ? null : pulsePost.draft}
+                draftRef={pulsePost.momentSwitch && !quotedPost ? pulsePostDraft : undefined}
+                studioBar={pulsePost.momentSwitch && !quotedPost}
                 // The audience choice (Neighborhood | Connections) and the post types of the Pulse composer.
                 activeSurface={quotedPost ? 'place' : undefined}
                 onCancel={quotedPost ? () => appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: false }) : undefined}
@@ -831,6 +923,8 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
   const plansOn = useFeatureFlagState('plans').enabled;
   const momentsOn = useMomentsAccess().data?.enabled;
   const newMoments = useMomentBadge(!!momentsOn);
+  // Pulse, reinvented (phase 1): every Moment is in Pulse while its switch is on, so the sidebar drops only Moments.
+  const reinventedOn = useReinventedOn(!!momentsOn);
   const onCards = currentPath === '/app/mailbox/cards';
 
   // ── Prefetch on hover/focus of primary nav items ──────────
@@ -905,12 +999,12 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
       <SidebarItem icon={NavIcons.today} label="Today" active={startsWith('/app/today') || startsWith('/app/hub/today')} onClick={() => go('/app/today')} onPrefetch={prefetchToday} showLabel={showLabels} testId="sidebar-today" />
       {/* The Pulse tab, named Nearby until the founder's November 7 decision (its test id stays). */}
       <SidebarItem icon={NavIcons.pulse} label="Pulse" active={startsWith('/app/feed') || startsWith('/app/beacons') || startsWith('/app/gigs') || startsWith('/app/marketplace')} onClick={() => go('/app/feed')} onPrefetch={prefetchNearby} showLabel={showLabels} testId="sidebar-nearby" />
-      {momentsOn && <SidebarItem icon={NavIcons.moments} label="Moments" active={startsWith('/app/moments')} onClick={() => go('/app/moments')} onPrefetch={() => router.prefetch('/app/moments')} showLabel={showLabels} accent="teal" accessory={newMoments ? <span aria-label="New Moments" className="h-2 w-2 rounded-full bg-teal-500"/> : undefined} testId="sidebar-moments" />}
+      {momentsOn && !reinventedOn && <SidebarItem icon={NavIcons.moments} label="Moments" active={startsWith('/app/moments')} onClick={() => go('/app/moments')} onPrefetch={() => router.prefetch('/app/moments')} showLabel={showLabels} accent="teal" accessory={newMoments ? <span aria-label="New Moments" className="h-2 w-2 rounded-full bg-teal-500"/> : undefined} testId="sidebar-moments" />}
       {plansOn && <SidebarItem icon={NavIcons.plans} label="Plans" active={startsWith('/app/plans')} onClick={() => go('/app/plans')} onPrefetch={() => router.prefetch('/app/plans')} showLabel={showLabels} testId="sidebar-plans" />}
       {launchFeatures.mailbox ? <SidebarItem icon={christmasMail ? NavIcons.christmasMail : NavIcons.mail} label="Mail" active={startsWith('/app/mailbox') && !(cardsOpen && onCards)} onClick={() => go('/app/mailbox/personal')} onPrefetch={prefetchMail} showLabel={showLabels} count={mailUnread} countLabel="unopened" testId="sidebar-mail" /> : null}
       {/* While Christmas cards are open (Mail's "Send a Christmas card" row shows), the send flow is one step away,
           right under Mail (TABCARD 2d, founder 2026-11-13). */}
-      {cardsOpen ? <SidebarItem icon={NavIcons.christmasMail} label="Send a Christmas card" active={onCards} onClick={() => go('/app/mailbox/cards')} showLabel={showLabels} testId="navDrawer.item.send-a-christmas-card" /> : null}
+      {cardsOpen ? <SidebarItem icon={NavIcons.christmasMail} label={cardsOpen} active={onCards} onClick={() => go('/app/mailbox/cards')} showLabel={showLabels} testId="navDrawer.item.send-a-christmas-card" /> : null}
       <SidebarItem icon={NavIcons.messages} label="Messages" active={startsWith('/app/chat')} onClick={() => go('/app/chat')} onPrefetch={prefetchMessages} showLabel={showLabels} count={chatUnread} testId="sidebar-messages" />
       {/* Launch cut #5 (Public scheduling): the Scheduling entry is hidden. */}
       {webFeatureFlags.scheduling && launchFeatures.publicScheduling ? <SidebarItem icon={NavIcons.scheduling} label="Scheduling" active={startsWith('/app/scheduling')} onClick={() => go('/app/scheduling')} onPrefetch={prefetchScheduling} showLabel={showLabels} testId="sidebar-scheduling" /> : null}

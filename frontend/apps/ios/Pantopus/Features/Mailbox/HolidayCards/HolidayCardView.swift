@@ -70,7 +70,9 @@ struct HolidayCardView: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Christmas card from \(from)\(card.card.sealed ? ", sealed until Christmas morning" : "")")
+        .accessibilityLabel(
+            "\(HolidayCardWords.kindName(card.card.thankYou)) from \(from)\(card.card.sealed ? ", sealed until Christmas morning" : "")"
+        )
         .accessibilityHint("Shows who sent it and its trail.")
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("mailLetterEnvelope")
@@ -93,7 +95,7 @@ struct HolidayCardView: View {
     private var envelopeStage: some View {
         VStack(spacing: Spacing.s4) {
             envelope
-            Text("A Christmas card from \(HolidayCardWords.withoutPeriod(from)).")
+            Text("\(HolidayCardWords.kindWithArticle(card.card.thankYou)) from \(HolidayCardWords.withoutPeriod(from)).")
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)
@@ -132,6 +134,13 @@ struct HolidayCardView: View {
         }
     }
 
+    /// A photo card (cards-next 4.2) whose photo isn't covered: the photo in its frame. Covered, this reader shows the
+    /// stock front as an older build does.
+    private var photoFront: CardPhotoFrontSpec? {
+        guard !card.card.sealed, card.card.photo?.covered != true else { return nil }
+        return CardPhotoFrontSpec(front: card.card.front, photo: card.card.photo) { .piece(mailId: letter.piece.id, fileId: $0.fileId) }
+    }
+
     private var theCard: some View {
         HolidayCardFlip(showBack: showBack) {
             HolidayCardFront(
@@ -140,7 +149,9 @@ struct HolidayCardView: View {
                 paper: card.card.paper,
                 height: card.card.height,
                 year: card.card.year,
-                mailedOn: card.mailedOn
+                mailedOn: card.mailedOn,
+                photoFront: photoFront,
+                strip: card.card.thankYou?.strip
             )
             .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
             .shadow(color: MailPaper.cardShadow.opacity(0.28), radius: 15, x: 0, y: 14)
@@ -150,7 +161,8 @@ struct HolidayCardView: View {
                 fromName: from,
                 year: card.card.year,
                 signature: card.card.signature,
-                noteText: card.note
+                noteText: card.note,
+                strip: card.card.thankYou?.strip
             ) { width in
                 HolidayCardReadNote(text: card.note, number: card.card.number, cardWidth: width)
             }

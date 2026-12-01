@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import app.pantopus.android.data.api.models.mailbox.CardSignature
+import app.pantopus.android.data.api.models.mailbox.v2.MailCardFront
 import app.pantopus.android.ui.screens.mailbox.components.MailStamp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -36,6 +37,12 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlin.math.sin
+
+/** A sent card's public link: its id, and the link's id while it's public. */
+data class CardPublicLink(
+    val cardId: String,
+    val publicId: String?,
+)
 
 /**
  * A card on the table (launch key `card_table`): everything the moment needs. The sender's [from] and the recipient's
@@ -85,7 +92,23 @@ data class CardOnTable(
     val travel: CardTravel? = null,
     /** The table it opens on, from the server (`reverence`, `santa`, `nostalgia`); null: decided by its number. */
     val mood: String? = null,
+    /** A photo card's frame and caption (cards-next 4.2); null for every other card. */
+    val front: MailCardFront? = null,
+    /** A photo card's own photo, drawn as its front ([front]); veiled while it's covered. */
+    val frontPhoto: CardPrintPhoto? = null,
+    /** A thank-you card (cards-next Wave 5): its name ("thank-you card"), its strip, and its cream envelope. */
+    val name: String? = null,
+    val strip: String? = null,
+    val cream: Boolean = false,
+    /**
+     * A card you sent, from Sent: its id and its public link's id (null while private), for the share sheet's "Public
+     * link" (2026-11-29: Christmas cards can be public, private by default). Null for every other card.
+     */
+    val publicLink: CardPublicLink? = null,
 ) {
+    /** A photo card whose photo can be drawn now; a covered one shows its veil. */
+    val frontPhotoShown: CardPrintPhoto? get() = frontPhoto?.takeIf { front != null && !it.covered }
+
     /** The first name, the only one a shared picture or the words on the table ever use. */
     val fromFirst: String = from.trim().substringBefore(' ').removeSuffix(",").ifEmpty { "Someone" }
 
@@ -95,7 +118,7 @@ data class CardOnTable(
     val travels: Boolean get() = !letter && !travel?.postmarks.isNullOrEmpty()
 
     /** What the table is called to a screen reader. */
-    val kind: String get() = if (letter) "Letter" else "Christmas card"
+    val kind: String get() = if (letter) "Letter" else name?.replaceFirstChar { it.uppercase() } ?: "Christmas card"
 
     /** Something lies on the table with it once it's turned over: its own photo (memories plan). */
     val hasMedia: Boolean get() = !sealed && !letter && (photo != null || voice != null)
@@ -110,7 +133,7 @@ data class CardOnTable(
     internal fun words(paperColor: Int): CardFaceWords =
         CardFaceWords(
             number = cardNumber(number, design),
-            caption = caption,
+            caption = front?.let { it.caption?.takeIf { c -> c.isNotBlank() }.orEmpty() } ?: caption,
             paper = paperColor,
             year = year,
             postmarkDay = cardPostmarkDay(mailedOn),
@@ -118,6 +141,11 @@ data class CardOnTable(
             from = fromFirst,
             signature = signature,
             letterTitle = "Welcome to ${from.trim()}".takeIf { letter },
+            frame = front?.frame,
+            strip = strip,
+            veil = PhotoFront.veilWords(fromFirst).takeIf { front != null && frontPhoto?.covered == true },
+            photoAspect = frontPhoto?.ratio,
+            style = front?.style,
         )
 }
 
@@ -359,7 +387,13 @@ internal class CardTableState(
     val lightY = TableSpring(40f, 11f)
 
     /** The mood the card's picture sets (plan Part 7). */
-    val mood = if (card.letter) CardMood.Letter else CardMood.of(card.number, card.design, card.mood)
+    val mood =
+        if (card.letter) {
+            CardMood.Letter
+        } else {
+            // A decorated style's own mood when the server sent none (the sender's own table before a read).
+            CardMood.of(card.number, card.design, card.mood ?: PhotoStyles.of(card.front)?.mood)
+        }
 
     /** Santa's envelope lands with a little more bounce (damping 9.6, as web's same spring). */
     val drop = TableSpring(58f, if (mood == CardMood.Santa) 9.6f else 11.5f, start = 0f)
@@ -462,6 +496,20 @@ internal class CardTableState(
     /** "Read it in print" has the note's bookmark up over the table (plan Part 2). */
     var printOpen by mutableStateOf(false)
 
+    /** A covered photo card's photo was uncovered here (cards-next 4.2): the front shows it. */
+    var frontUncovered by mutableStateOf(false)
+
+    /** A photo card's own photo to draw as the front now: shown to the reader, or uncovered here. */
+    val frontPhotoNow: CardPrintPhoto?
+        get() = card.frontPhotoShown ?: card.frontPhoto?.takeIf { card.front != null && frontUncovered }
+
+    /** The front's picture is read: a photo card's own photo once it can be drawn, else the design's. */
+    val pictureWanted: Boolean get() = card.hasPicture && (card.front == null || frontPhotoNow != null)
+
+    /** "Tap to view Maya's photo" shows now: a covered photo card lying picture side up. */
+    val uncoversFront: Boolean
+        get() = card.front != null && card.frontPhoto?.covered == true && !frontUncovered && step == TableStep.Out && !backUp
+
     /** Its note can be read in print (plan Part 2): a card being read, not sealed, with a note; never a letter. */
     val printable: Boolean get() = sending == null && card.printable
 
@@ -511,6 +559,9 @@ internal class CardTableState(
 
     /** The phone's own tilt is moving the light. */
     private var sensorLive = false
+
+    /** The tilt sensor moves the light now (a style's foil follows it; without it the foil drifts on its own). */
+    val tiltLive: Boolean get() = sensorLive
 
     /** With no sensor, the light drifts by itself; not with animations off or in Battery Saver. */
     var driftAllowed = false
@@ -615,7 +666,7 @@ internal class CardTableState(
         var nextHint = ""
         when (step) {
             TableStep.Front -> {
-                nextWords = if (sealed) "$first sealed this card." else "A Christmas card from $first."
+                nextWords = if (sealed) "$first sealed this card." else "A ${card.name ?: "Christmas card"} from $first."
                 nextPrimary = "Turn it over"
                 nextHint = if (envelopeTurnedOnce) "or swipe it" else "or swipe it, the way you'd turn it in your hand"
             }
@@ -1039,6 +1090,13 @@ internal class CardTableState(
         y: Float,
     ) {
         val g = geometry ?: return
+        // A photo card's covered front (cards-next 4.2): a tap on its picture side shows the photo instead of turning it.
+        if (uncoversFront) {
+            pendingTurn?.cancel()
+            frontUncovered = true
+            onTap(TableTap.Soft)
+            return
+        }
         val now = nowMs()
         val twice = now - lastTapMs < DOUBLE_TAP_MS && hypot(x - lastTapX, y - lastTapY) < 44f * g.density
         pendingTurn?.cancel()
@@ -1330,6 +1388,8 @@ internal class CardTableState(
             if (controlsHidden) 1 else 0,
             if (openedReported) 1 else 0,
             if (enlargedOnce) 1 else 0,
+            // A covered photo the reader uncovered stays uncovered across a turn of the phone.
+            if (frontUncovered) 1 else 0,
         )
 
     private fun restore(saved: List<Int>) {
@@ -1341,6 +1401,7 @@ internal class CardTableState(
         controlsHidden = saved[6] == 1
         openedReported = saved[7] == 1
         enlargedOnce = saved.getOrNull(8) == 1
+        frontUncovered = saved.getOrNull(9) == 1
         drop.jump(0f)
         when (step) {
             TableStep.Front -> Unit

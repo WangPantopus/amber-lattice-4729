@@ -103,6 +103,12 @@ class ProfileSourcesLoader(
     /** The piece opened over the page (board 8); null when none is open. */
     val piece: StateFlow<ProfilePieceState?> = _piece.asStateFlow()
 
+    private val _circle = MutableStateFlow<ProfileCircleState?>(null)
+
+    /** The work circle opened over the page (board 9); null when it isn't open. */
+    val circle: StateFlow<ProfileCircleState?> = _circle.asStateFlow()
+
+    private var circleJob: Job? = null
     private var job: Job? = null
     private var monthJob: Job? = null
     private var pieceJob: Job? = null
@@ -141,6 +147,7 @@ class ProfileSourcesLoader(
         if (_state.value != ProfileSourcesState.Off) _state.value = ProfileSourcesState.Unavailable
         _month.value = null
         closePiece()
+        closeCircle()
     }
 
     /** Opens [at] on the Record chart; a month with nothing for this viewer shows that plainly. */
@@ -203,6 +210,56 @@ class ProfileSourcesLoader(
     fun closePiece() {
         pieceJob?.cancel()
         _piece.value = null
+    }
+
+    /** Opens the whole work circle (board 9) as the page's viewer, or the owner's Preview as audience, gets it. */
+    fun openCircle() {
+        val page = (_state.value as? ProfileSourcesState.Ready)?.page ?: return
+        val shown = _preview.value ?: page
+        circleJob?.cancel()
+        _circle.value = ProfileCircleState.Loading
+        circleJob =
+            scope.launch {
+                _circle.value =
+                    when (val result = pages.circle(page.header.userId, shown.previewAs?.key)) {
+                        is NetworkResult.Success -> ProfileCircleState.Ready(result.data)
+                        is NetworkResult.Failure -> ProfileCircleState.Failed
+                    }
+            }
+    }
+
+    /** Chooses someone in the circle: the pieces the two share that this viewer may open. Again: unchosen. */
+    fun chooseInCircle(person: CirclePerson) {
+        val ready = _circle.value as? ProfileCircleState.Ready ?: return
+        val page = (_state.value as? ProfileSourcesState.Ready)?.page ?: return
+        val shown = _preview.value ?: page
+        circleJob?.cancel()
+        if (ready.chosen == person) {
+            _circle.value = ready.copy(chosen = null, shared = null)
+            return
+        }
+        _circle.value = ready.copy(chosen = person, shared = null)
+        val other = person.userId
+        if (other == null) {
+            // Someone shown without a name (or a typed place): no read names them; nothing to list.
+            _circle.value = ready.copy(chosen = person, shared = emptyList())
+            return
+        }
+        circleJob =
+            scope.launch {
+                val shared =
+                    when (val result = pages.circlePieces(page.header.userId, other, shown.previewAs?.key)) {
+                        is NetworkResult.Success -> result.data
+                        is NetworkResult.Failure -> emptyList()
+                    }
+                val now = _circle.value as? ProfileCircleState.Ready
+                if (now?.chosen == person) _circle.value = now.copy(shared = shared)
+            }
+    }
+
+    fun closeCircle() {
+        circleJob?.cancel()
+        _circle.value = null
     }
 
     /** Preview as on the new page: the server's `?as=` answer, exactly what that viewer gets. */

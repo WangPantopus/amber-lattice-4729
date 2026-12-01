@@ -81,7 +81,8 @@ struct HolidayCardSealStep: View {
                 store: viewModel.stamps,
                 design: design.id,
                 count: recipient.entries?.count ?? 1,
-                media: recipient.entries == nil && viewModel.carriesMedia
+                media: viewModel.mediaSpendsBoughtStamp,
+                mediaCards: recipient.entries.map { viewModel.mediaBoughtCards($0.count) } ?? 0
             )
             .padding(.top, Spacing.s3)
         }
@@ -105,7 +106,8 @@ struct HolidayCardSealStep: View {
                 if viewModel.travelOffered {
                     HolidayCardTravelRow(
                         isOn: Binding(get: { viewModel.travels }, set: { viewModel.setTravels($0) }),
-                        firstName: travelFirstName
+                        firstName: travelFirstName,
+                        improved: viewModel.improved
                     )
                 }
             }
@@ -133,6 +135,7 @@ struct HolidayCardSealStep: View {
     /// Until when it can be taken back (each card on a list on its own).
     private var sealNote: String {
         if let entries = recipient.entries { return HolidayCardWords.sealNote(list: entries) }
+        if case .person = recipient, viewModel.arrival == .now { return HolidayCardWords.rightAwayNote }
         return recipient.isLink ? HolidayCardWords.sealNoteByLink : HolidayCardWords.sealNote(byEmail: recipient.isEmail)
     }
 
@@ -148,7 +151,7 @@ struct HolidayCardSealStep: View {
             trust: .neighbor,
             from: viewModel.fromName,
             fromLine: nil,
-            to: recipient.envelopeName,
+            to: viewModel.envelopeName(recipient),
             toLine: nil,
             note: nil,
             postmarkTown: nil,
@@ -159,7 +162,12 @@ struct HolidayCardSealStep: View {
             stamp: MailStampArt.forCard(number: design.number),
             peekLine: nil,
             meta: MailPieceMeta(parts: [], due: nil, dueIsSettled: false),
-            card: MailCard(design: design, year: cards.year, sealed: viewModel.arrival == .sealedChristmas)
+            card: MailCard(
+                design: design,
+                year: cards.year,
+                sealed: viewModel.arrival == .sealedChristmas,
+                thankYou: viewModel.cardThankYou
+            )
         )
     }
 
@@ -259,7 +267,7 @@ struct HolidayCardSealFooter: View {
     }
 
     private var needsBoughtStamp: Bool {
-        recipient.entries == nil && viewModel.carriesMedia && viewModel.boughtStampsLeft == 0
+        viewModel.mediaNeedsBoughtStamp
     }
 
     /// The stamp books, saying how many more a list's cards need.
@@ -307,7 +315,7 @@ struct HolidayCardSentView: View {
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(MailPaper.cardText)
                         .lineLimit(1)
-                    Text(HolidayCardWords.arrivalLine(card))
+                    Text(HolidayCardWords.arrivalLine(card, improved: viewModel.improved))
                         .font(.system(size: 14))
                         .foregroundStyle(MailPaper.cardTextSoft)
                         .fixedSize(horizontal: false, vertical: true)
@@ -327,8 +335,13 @@ struct HolidayCardSentView: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("sendCardSent")
             if card.byLink, card.canTakeBack {
-                CardTableLinkActions(cardId: card.id, link: viewModel.sentLink, fromName: viewModel.fromName)
-                    .padding(.top, Spacing.s4)
+                CardTableLinkActions(
+                    cardId: card.id,
+                    link: viewModel.sentLink,
+                    fromName: viewModel.fromName,
+                    thankYou: viewModel.cardThankYou
+                )
+                .padding(.top, Spacing.s4)
             }
             if let line = HolidayCardWords.takeBackLine(card) {
                 muted(line).padding(.top, Spacing.s3)

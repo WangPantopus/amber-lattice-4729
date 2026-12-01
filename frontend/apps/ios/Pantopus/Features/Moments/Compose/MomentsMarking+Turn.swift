@@ -53,7 +53,8 @@ extension MomentsMarking {
 
     /// The upright box around `label`, laid out and turned, fits inside the part every phone shows.
     func fits(_ label: MomentMarks.Label) -> Bool {
-        let safe = MomentMarks.safeBox(aspect: aspect)
+        // The Studio's Text goes anywhere on its canvas (`labelBounds`): a turn is held to the same box a move is (I-H13).
+        let safe = labelBounds ?? MomentMarks.safeBox(aspect: aspect)
         let unit = MomentMarksDrawing.unit
         let box = MomentMarksDrawing.turned(MomentMarksDrawing.lay(label, aspect: aspect).box.size, by: label.turn)
         return box.width <= safe.width * unit + 0.5 && box.height <= safe.height * unit / max(aspect, 0.01) + 0.5

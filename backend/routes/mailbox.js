@@ -32,7 +32,8 @@ const notificationService = require('../services/notificationService');
 const emailService = require('../services/emailService');
 const smsService = require('../services/smsService');
 const { isBlocked } = require('../services/blockService');
-const { skipForLaunchCut, areLaunchFeaturesEnabled } = require('../utils/featureFlags');
+const cardNotice = require('../services/cardNotice');
+const { skipForLaunchCut, areLaunchFeaturesEnabled, cardImprovementsOn, cardGuestOpenEnabled, cardMediaFreeLimit } = require('../utils/featureFlags');
 // Other people are named the way neighbors see them: by their Local Profile (a business by the business).
 const { loadChatPeople } = require('../services/chatPeople');
 const { localDisplayNames } = require('../utils/identityProfiles');
@@ -412,15 +413,34 @@ function closedEscrowReason(mail) {
   return null;
 }
 
+// Whether a waiting (escrow) Christmas card is still sealed: honors sealed_until once Christmas morning passes.
+function isCardEscrowSealed(mail, now = new Date()) {
+  const card = mail?.mail_extracted?.card;
+  if (!card) return false;
+  if (card.sealed_until) return holidayCards.isSealed(mail, now);
+  return card.arrival === 'sealed_christmas';
+}
+
+// A real recipient name to write on a guest envelope (never a masked email address).
+function guestEnvelopeName(card) {
+  const raw = typeof card?.to_name === 'string' ? card.to_name.trim() : '';
+  // A link went to no address: its name is the one its sender wrote on the envelope, whatever it holds.
+  if (card?.by_link) return raw || null;
+  if (!raw || raw.includes('@') || raw.includes('***')) return null;
+  return raw;
+}
+
 // The front of a card on its link's page (GET /claim/:mailId) and on Look it over's picture of that page: the stock
 // picture the sender picked, as the public /cards/<slug> page draws it, from the season's list alone (never the
 // stored caption). Nothing of the note, the signature, the sender's own photo or voice. A card sealed until Christmas
 // shows no front (null), and neither does a picture that isn't on the list.
-function cardLinkFront(card) {
-  if (!card || card.arrival === 'sealed_christmas') return null;
-  const design = holidayCards.designById(card.design);
+function cardLinkFront(card, sealed = card?.arrival === 'sealed_christmas') {
+  if (!card || sealed) return null;
+  // A catalog card or a thank-you card; never the photo card, whose front is the sender's own (pictureDesign).
+  const design = holidayCards.pictureDesign(card.design);
   if (!design) return null;
-  return { design: design.id, caption: design.caption, paper: design.paper, table: design.table || null, mood: design.mood || null };
+  return { design: design.id, caption: design.caption, ...(design.credit ? { credit: design.credit } : {}),
+    paper: design.paper, table: design.table || null, mood: design.mood || null };
 }
 
 // Who a letter a person sent in their own name is from on its link's page (GET /claim/:mailId), and on a card's look
@@ -1748,6 +1768,11 @@ router.get('/campaigns', verifyToken, async (req, res) => {
 
 const CARD_ARRIVALS = [...new Set([...holidayCards.PERSON_ARRIVALS, ...holidayCards.EMAIL_ARRIVALS])];
 const CARD_SIGNATURE_FIELD = Joi.object().unknown(true).allow(null);
+// A photo card's front (the card round, Wave 4): its frame, its decorated style (photo styles; the frame is then the
+// server's own) and the sender's line under the photo. Only its shape is checked here; checkCardSender checks the rest
+// (holidayCards.cleanFront). Read only with the photo card's design.
+const CARD_FRONT_FIELD = Joi.object({ frame: Joi.string().max(40), style: Joi.string().allow('', null).max(40),
+  caption: Joi.string().allow('', null).max(400) }).allow(null);
 const CARD_MEDIA_FIELDS = {
   photo: Joi.string().uuid().allow(null),
   photo_alt: Joi.string().allow('', null).max(800),
@@ -1764,6 +1789,9 @@ const sendCardSchema = Joi.object({
     user_id: Joi.string().uuid(),
     email: Joi.string().email().max(320),
     link: Joi.boolean().valid(true),
+    // The name on a link's envelope ("Mom"; the card round, cardImprovementsOn): optional, read only with `link`,
+    // checked by checkCard (holidayCards.cleanToName, 40 letters). Ignored while the round is off.
+    name: Joi.string().allow('', null).max(400),
   }).xor('user_id', 'email', 'link').required(),
   // One per card draft, sent again with every retry of it: a repeat of the send answers with the card it stored
   // (services/holidayCards requestRowId). Apps from before it send none and are answered as before.
@@ -1776,6 +1804,7 @@ const sendCardSchema = Joi.object({
   ...CARD_MEDIA_FIELDS,
   // "Let it travel" (launch key card_travel): the card starts a journey. While the key is off it's an ordinary card.
   travel: Joi.boolean(),
+  front: CARD_FRONT_FIELD,
 }).with('photo', 'request_id').with('voice', 'request_id').with('photo_live', 'request_id');
 
 // A list (POST /cards/batch and its look): the same picture, note and choice of arrival for up to 20 people or
@@ -1799,10 +1828,13 @@ const cardListSchema = Joi.object({
   })).min(1).max(CARD_LIST_MAX).unique(sameCardRecipient).unique('request_id').required(),
   // One signature for the whole list, as one note (sendCardSchema).
   signature: CARD_SIGNATURE_FIELD,
-  // Accepted only to be refused clearly (CARD_MEDIA_ONE_PERSON): a photo or voice goes on a card to one person.
+  // A photo, its Live Photo clip and a voice greeting go on every card of the list while the card round is on
+  // (cardImprovementsOn; one private file, tied to each card). Off, they are accepted only to be refused clearly
+  // (CARD_MEDIA_ONE_PERSON): a photo or voice goes on a card to one person.
   ...CARD_MEDIA_FIELDS,
   // "Let it travel" (card_travel): each card of the list starts a journey of its own.
   travel: Joi.boolean(),
+  front: CARD_FRONT_FIELD,
 });
 
 const cardsOn = () => areLaunchFeaturesEnabled(['mailbox', 'holiday_cards']);
@@ -1859,8 +1891,17 @@ async function removeCardObject(objectId) {
 // repeated (a double tap, a lost answer retried, Android's own resend) the database refuses a second card. A card is
 // answered as sent only once settleCard has decided it is the day's card; every repeat answers from what is stored.
 
-const CARD_REQUEST_SELECT = 'id, sender_user_id, created_at, delivered_at, escrow_status, escrow_expires_at, object_id, mail_extracted';
+// recipient_user_id and sender_display: who a right-away card's notice goes to and names (announceRightAwayCard).
+const CARD_REQUEST_SELECT = 'id, sender_user_id, recipient_user_id, sender_display, created_at, delivered_at, escrow_status, escrow_expires_at, object_id, mail_extracted';
 const cardNote = (message) => String(message || '').replace(/\r\n?/g, '\n').trim();
+// A send for the photo card (holidayCards.PHOTO_CARD), which is one only while the card round is on: its front as
+// asked, { front } or { refusal } (holidayCards.cleanFront). { front: null } for every other card.
+const isPhotoCardSend = (body) => cardImprovementsOn() && holidayCards.isPhotoCardDesign(body.design);
+const photoCardFront = (body) => (isPhotoCardSend(body) ? holidayCards.cleanFront(body.front) : { front: null });
+
+// The name a send asks to have on its link's envelope: { name } ('' for none, for a card that isn't by link, and
+// while the card round is off), or { refusal } when it is too long (holidayCards.cleanToName).
+const linkEnvelopeName = (to) => (cardImprovementsOn() && to?.link === true ? holidayCards.cleanToName(to.name) : { name: '' });
 const cardRequestDigest = (body) => holidayCards.requestDigest({
   design: String(body.design), message: cardNote(body.message), arrival: body.arrival,
   // A retry of a signed card must sign the same; a refused signature digests as none (the send refuses it anyway).
@@ -1872,6 +1913,10 @@ const cardRequestDigest = (body) => holidayCards.requestDigest({
   media: cardMedia.digestMedia(body),
   // A card that travels (card_travel); one that doesn't keeps the digest it always had.
   travel: body.travel === true && cardTravel.travelOn(),
+  // The name on a link's envelope (the card round); a card without one keeps the digest it always had.
+  toName: linkEnvelopeName(body.to).name || null,
+  // A photo card's frame and line (the card round); every other card keeps the digest it always had.
+  front: photoCardFront(body).front || null,
 });
 // A card by link's own link. Throws when the server has no secret to make it with (nothing is stored then).
 const cardLinkOf = (mailId) => {
@@ -1983,8 +2028,49 @@ const refuseCard = (status, error, code) => ({ refusal: { status, body: { error,
 
 // A card's own photo or voice greeting goes only on a card sent with a bought stamp (founder, 2026-11-11; migration
 // 20261111090000_card_media_bought_stamp). Without one left, the apps open the stamp books, as for no stamps at all.
+// While the card round is on (cardImprovementsOn) a person's first cards with one are free (founder, 2026-11-28: two;
+// featureFlags cardMediaFreeLimit): such a card takes a stamp like a card without them, free ones first, and the ones
+// after it spend a bought stamp as before (migration 20261128120000_card_media_free_allowance).
 const MEDIA_NEEDS_STAMP_WORDS = 'Free stamps send your card and note. A photo or voice greeting needs a bought stamp.';
-const cardMediaNeedsStamp = () => refuseCard(402, MEDIA_NEEDS_STAMP_WORDS, 'CARD_MEDIA_NEEDS_STAMP');
+const cardMediaNeedsStamp = (words = MEDIA_NEEDS_STAMP_WORDS, more = null) =>
+  ({ refusal: { status: 402, body: { error: words, code: 'CARD_MEDIA_NEEDS_STAMP', ...(more || {}) } } });
+// The same refusal once the free ones are used (`limit` of them; none while they are off), for one card or, on a list,
+// for `cards` of which `free` can still go free and `paid` need a bought stamp.
+function mediaNeedsStampWords({ limit = 0, cards = 1, free = 0, paid = 1 } = {}) {
+  if (limit <= 0) return MEDIA_NEEDS_STAMP_WORDS;
+  const freeOnes = `${limit} free photo or voice ${limit === 1 ? 'card' : 'cards'}`;
+  if (cards <= 1) return `You’ve used your ${freeOnes}. Adding more uses a bought stamp.`;
+  const stamps = `${paid} bought ${paid === 1 ? 'stamp' : 'stamps'}`;
+  return free > 0
+    ? `Your first ${limit === 1 ? 'photo or voice card is' : `${limit} photo or voice cards are`} free. These ${cards} cards need ${stamps}.`
+    : `You’ve used your ${freeOnes}. These ${cards} cards need ${stamps}.`;
+}
+
+/**
+ * How many of this person's free photo or voice cards are taken: their cards stored on one (mail_extracted.card.
+ * media_free), whoever has them now and whether or not that person deleted theirs. Only a card taken back or one whose
+ * invitation ran out gives its place back, like its stamp. The database counts the same rows, under the sender's stamp
+ * lock, as it stores a card (mail_stamp_card_accounting), and its answer is the one that decides. Throws when unreadable.
+ */
+async function freeMediaCardsUsed(senderId) {
+  const { count, error } = await supabaseAdmin.from('Mail').select('id', { count: 'exact', head: true })
+    .eq('sender_user_id', senderId)
+    .contains('tags', [holidayCards.CARD_TAG])
+    .eq('mail_extracted->card->>media_free', 'true')
+    .or('escrow_status.is.null,escrow_status.not.in.(withdrawn,expired)');
+  if (error) throw new Error(error.message);
+  return Number(count) || 0;
+}
+
+/**
+ * This person's free photo or voice cards now: { limit, remaining }, or null while there are none to have (the card
+ * round or CARD_MEDIA_FREE is off, or digital stamps aren't on for them: such a card always takes a stamp).
+ */
+async function freeMediaAllowance(senderId) {
+  const limit = mailStamps.enabled(senderId) ? cardMediaFreeLimit() : 0;
+  if (limit <= 0) return null;
+  return { limit, remaining: Math.max(0, limit - await freeMediaCardsUsed(senderId)) };
+}
 
 /** The bought stamps a person has left now: none while stamp books aren't on for them. Throws when unreadable. */
 async function boughtStampsLeft(senderId) {
@@ -2019,6 +2105,9 @@ async function checkCard(senderId, body, now) {
   if (body.to.link === true && !cardTableOn()) {
     return refuseCard(400, 'Sending a card by link isn’t open yet. Send it to a name or an email.', 'CARD_LINK_OFF');
   }
+  if (linkEnvelopeName(body.to).refusal) {
+    return refuseCard(400, `Keep the name on the envelope to ${holidayCards.TO_NAME_LIMIT} letters.`, 'CARD_TO_NAME_TOO_LONG');
+  }
   const from = await checkCardSender(senderId, body, now);
   if (from.refusal) return from;
   const ownRowId = body.request_id ? holidayCards.requestRowId(senderId, String(body.request_id).toLowerCase()) : null;
@@ -2027,10 +2116,37 @@ async function checkCard(senderId, body, now) {
 
 // The checks of the card itself and of who sends it: the design, the note, a personal account, the season and one card
 // a day. Answers { refusal }, or { design, message, sender, senderZone, signature } for checkCardRecipient.
-async function checkCardSender(senderId, body, now) {
+async function checkCardSender(senderId, body, now, { listRowIds = null } = {}) {
   const refuse = refuseCard;
-  const design = holidayCards.designById(body.design);
+  // The photo card is a design only while the card round is on; off, it is unknown like any other id.
+  const photoCard = isPhotoCardSend(body);
+  // A thank-you card (the card round, Wave 5) is a design only while the round is on; whether its days have come is
+  // told by the sender's clock, below, where the season is.
+  const thankYou = cardImprovementsOn() && holidayCards.isThankYouDesign(body.design);
+  // A retired picture (holidayCards RETIRED_NUMBERS) is no card to send any more, as an unknown id isn't.
+  const design = photoCard ? holidayCards.PHOTO_CARD
+    : thankYou ? holidayCards.designOf(body.design) : holidayCards.pickableDesign(body.design);
   if (!design) return refuse(400, 'Pick one of the Christmas cards.', 'CARD_DESIGN_UNKNOWN');
+  if (thankYou && body.travel === true) {
+    return refuse(400, 'A thank-you card doesn’t travel. Turn that off to send it.', 'CARD_THANK_YOU_NO_TRAVEL');
+  }
+  // A photo card: its photo is the front, in one of three frames, with a line of the sender's own. It takes a still
+  // photo, never travels, and nothing else has a front of its own.
+  let front = null;
+  if (photoCard) {
+    if (!body.photo) return refuse(400, 'Add the photo for your photo card.', 'CARD_FRONT_NEEDS_PHOTO');
+    if (body.photo_live) return refuse(400, 'A photo card takes a still photo. Choose the photo without its Live Photo.', 'CARD_FRONT_NO_LIVE');
+    if (body.travel === true) return refuse(400, 'A photo card doesn’t travel. Turn that off to send it.', 'CARD_FRONT_NO_TRAVEL');
+    const asked = photoCardFront(body);
+    if (asked.refusal === 'CARD_FRONT_CAPTION_TOO_LONG') {
+      return refuse(400, `Keep the line under your photo to ${holidayCards.photoCardControls().caption_limit} letters.`, asked.refusal);
+    }
+    // An unknown frame or style (CARD_FRONT_FRAME_UNKNOWN, CARD_FRONT_STYLE_UNKNOWN).
+    if (asked.refusal) return refuse(400, 'Choose a style for your photo card.', asked.refusal);
+    front = asked.front;
+  } else if (cardImprovementsOn() && body.front) {
+    return refuse(400, 'Only a photo card has a front of its own. Make a photo card, or pick this card again.', 'CARD_FRONT_NOT_PHOTO_CARD');
+  }
   const message = cardNote(body.message);
   if (!message) return refuse(400, 'Write a few words on the back of the card.', 'CARD_MESSAGE_EMPTY');
   if ([...message].length > holidayCards.MESSAGE_LIMIT) {
@@ -2047,25 +2163,45 @@ async function checkCardSender(senderId, body, now) {
   let media = { media: null, files: [] };
   try {
     media = await cardMedia.checkRefs(senderId, body, {
-      rowId: body.request_id ? holidayCards.requestRowId(senderId, body.request_id) : null, now });
+      rowId: body.request_id ? holidayCards.requestRowId(senderId, body.request_id) : null,
+      // On a list (the card round), every card of it: the file may already be on some of them (holidayCardMedia).
+      ...(listRowIds ? { listRowIds } : {}), now });
   } catch (mediaErr) {
     if (mediaErr.refusal) return refuse(mediaErr.status, mediaErr.message, mediaErr.code);
     throw mediaErr;
   }
+  // A photo card's photo was cropped on the device to one of the card's shapes; one that wasn't is refused.
+  if (photoCard && !holidayCards.photoCardShape(media.media?.photo?.width, media.media?.photo?.height)) {
+    return refuse(400, 'Crop the photo again: it doesn’t fit the card.', 'CARD_FRONT_SHAPE');
+  }
   // ...and they go only on a card sent with a bought stamp, so one must be left (Look it over and every send ask again).
   // The database decides once more as it stores the card, so a send racing another can't spend a free one on it.
-  if (media.media && (await boughtStampsLeft(senderId)) < 1) return cardMediaNeedsStamp();
+  // While the card round is on, the first cards with them are free (freeMediaAllowance): one card needs a bought stamp
+  // only once those are used; a list counts its own cards against both (POST /cards/batch).
+  let freeMedia = null;
+  if (media.media && cardImprovementsOn()) {
+    freeMedia = await freeMediaAllowance(senderId);
+    if (!listRowIds && !(freeMedia?.remaining > 0) && (await boughtStampsLeft(senderId)) < 1) {
+      return cardMediaNeedsStamp(mediaNeedsStampWords({ limit: freeMedia?.limit || 0 }));
+    }
+  } else if (media.media && (await boughtStampsLeft(senderId)) < 1) return cardMediaNeedsStamp();
 
   // A person sends Christmas cards; a business account doesn't.
   const { data: sender, error: senderError } = await supabaseAdmin.from('User')
     .select('id, email, account_type').eq('id', senderId).maybeSingle();
   if (senderError) throw new Error(senderError.message);
   if (!sender || sender.account_type === 'business') {
-    return refuse(403, 'Christmas cards are sent from a personal account.', 'CARD_SENDER_NOT_PERSON');
+    return refuse(403, `${thankYou ? 'Thank-you cards' : 'Christmas cards'} are sent from a personal account.`, 'CARD_SENDER_NOT_PERSON');
   }
 
   const senderZone = (await mailDelivery.personTimeZone(senderId)) || mailDelivery.FALLBACK_TIME_ZONE;
-  if (!holidayCards.seasonOpen(senderZone, now)) return refuse(410, 'Christmas cards are done for this year.', 'CARDS_CLOSED');
+  if (thankYou) {
+    // Its collection's days, where the sender lives: before them (or while the collection isn't there at all) it is
+    // no design yet; after them, thank-you cards are over. Christmas cards closing doesn't close these.
+    const days = holidayCards.thankYouSendable(design.id, senderZone, now);
+    if (days === 'unknown') return refuse(400, 'Pick one of the Christmas cards.', 'CARD_DESIGN_UNKNOWN');
+    if (days !== 'open') return refuse(410, 'Thank-you cards are done for this season.', 'CARDS_CLOSED');
+  } else if (!holidayCards.seasonOpen(senderZone, now)) return refuse(410, 'Christmas cards are done for this year.', 'CARDS_CLOSED');
   if (!mailStamps.enabled(senderId) && (await cardsSentToday(senderId, senderZone, now)).length) {
     return refuse(429, 'You’ve sent today’s card. You can send another tomorrow.', 'CARD_DAILY_LIMIT');
   }
@@ -2077,6 +2213,8 @@ async function checkCardSender(senderId, body, now) {
     travelFrom = cardTravel.stopOf(town, mailDelivery.localDate(now, senderZone));
   }
   return { design, message, sender, senderZone, signature: signed.signature, media: media.media, mediaFiles: media.files,
+    ...(freeMedia ? { freeMedia } : {}),
+    ...(front ? { front } : {}),
     ...(travelFrom ? { travelFrom } : {}) };
 }
 
@@ -2098,6 +2236,27 @@ const cardSameMorning = (name, arrival) => refuseCard(429, arrival === 'christma
   : `You’ve already sent ${name || 'this person'} a card for that morning. You can send another after 7 a.m. where they live.`,
 'CARD_SAME_MORNING');
 
+// Right away (the card round): one such card from a sender to the same person in a day where that person lives. The
+// card carries that day (mail_extracted.card.instant_day, the server's alone), whoever has it now and whether or not
+// they deleted it. `ownRowId` as in cardForSameMorning. The database decides the same rule again as it stores the
+// card (admit_one_card_per_morning, migration 20261128130000), for sends that arrive at once.
+async function cardRightAwayThatDay(senderId, toUserId, day, ownRowId = null) {
+  let query = supabaseAdmin.from('Mail').select('id')
+    .eq('sender_user_id', senderId).eq('recipient_user_id', toUserId)
+    .contains('tags', [holidayCards.CARD_TAG]).eq('mail_extracted->card->>instant_day', day);
+  if (ownRowId) query = query.neq('id', ownRowId);
+  const { data, error } = await query.limit(1);
+  if (error) throw new Error(error.message);
+  return Boolean(data?.length);
+}
+const cardSameDay = (name) => refuseCard(429,
+  `You’ve already sent ${name || 'this person'} a card right away today. This one can go with their morning mail.`, 'CARD_SAME_DAY');
+
+// What checkCardSender found of the sender's free photo or voice cards, carried to storeCard (absent: none to have),
+const freeMediaOf = (from) => ({ ...(from.freeMedia ? { freeMedia: from.freeMedia } : {}),
+  // ...and a photo card's front, which storeCard puts in the card's private copy.
+  ...(from.front ? { front: from.front } : {}) });
+
 // The checks of who it goes to: the person (or the address), when it can arrive by their clock, and the email limits,
 // counting `earlierAddresses` (those before it on the same list) as sent. `from` is what checkCardSender answered.
 async function checkCardRecipient(senderId, body, now, from, { earlierAddresses = [], ownRowId = null, travel = null, free = false } = {}) {
@@ -2109,8 +2268,14 @@ async function checkCardRecipient(senderId, body, now, from, { earlierAddresses 
   const toEmail = toUserId || byLink ? null : normalizeEscrowContact(body.to.email);
   const arrivalClosed = () => refuse(400, 'That choice isn’t open any more. Choose when it arrives again.', 'CARD_ARRIVAL_CLOSED');
   const card = {
-    design: design.id, caption: design.caption, holiday: holidayCards.SEASON.holiday, year: holidayCards.SEASON.year,
+    design: design.id, caption: design.caption, holiday: holidayCards.SEASON.holiday,
+    // A thank-you card carries the year it was sent, where its sender lives ("THANK YOU, 2027"); `holiday` stays what
+    // apps from before it read on every card.
+    year: holidayCards.isThankYouDesign(design.id) ? Number(mailDelivery.localDate(now, senderZone).slice(0, 4)) : holidayCards.SEASON.year,
     arrival, sealed_until: null, take_back_until: null, to_name: null,
+    // A photo card in a style that opens on another table (a faith style's candlelit one): that table's name, never the
+    // style or the line, which stay in its private copy (holidayCards.photoCardMood, cardView).
+    ...(holidayCards.photoCardMood(from.front) ? { mood: holidayCards.photoCardMood(from.front) } : {}),
   };
   // A card that travels (card_travel): a journey of its own when it starts one, or the pass-on's place in its journey.
   if (travel) card.travel = travel;
@@ -2120,21 +2285,31 @@ async function checkCardRecipient(senderId, body, now, from, { earlierAddresses 
     const refusal = await personRefusal(senderId, toUserId);
     if (refusal) return { refusal };
     const recipientZone = (await mailDelivery.personTimeZone(toUserId)) || mailDelivery.FALLBACK_TIME_ZONE;
-    const open = holidayCards.arrivalsFor({ byEmail: false, timeZone: recipientZone, now, nextRound: mailDelivery.nextRound });
+    // While the card round is on a person can also get a card right away (`now`); off, it isn't one of their choices.
+    const open = holidayCards.arrivalsFor({ byEmail: false, ...(cardImprovementsOn() ? { all: true } : {}),
+      timeZone: recipientZone, now, nextRound: mailDelivery.nextRound });
     if (!open.includes(arrival)) return arrivalClosed();
+    const rightAway = arrival === 'now';
     const timing = holidayCards.personDelivery({ arrival, timeZone: recipientZone, now, nextRound: mailDelivery.nextRound });
     const people = await loadChatPeople([senderId, toUserId]);
+    if (rightAway) {
+      // One right-away card from a sender to the same person in a day where they live, refused here, before anything
+      // is stored or a stamp is spent.
+      const day = mailDelivery.localDate(now, recipientZone);
+      if (await cardRightAwayThatDay(senderId, toUserId, day, ownRowId)) return cardSameDay(people.get(String(toUserId))?.displayName);
+      card.instant_day = day;
     // One card from a sender to the same person for one morning, refused here, before anything is stored or a stamp is
     // spent: with digital stamps, nothing else kept one sender's 50 cards in 24 hours from all going to one mailbox.
-    if (await cardForSameMorning(senderId, toUserId, timing.delivered_at, ownRowId)) {
+    } else if (await cardForSameMorning(senderId, toUserId, timing.delivered_at, ownRowId)) {
       return cardSameMorning(people.get(String(toUserId))?.displayName, arrival);
     }
     Object.assign(card, { sealed_until: timing.sealed_until, take_back_until: timing.take_back_until,
       arrives_on: mailDelivery.localDate(new Date(timing.delivered_at), recipientZone),
       to_name: people.get(String(toUserId))?.displayName || null });
-    return { design, message, signature, media, mediaFiles, arrival, senderZone, toUserId, toEmail: null, card, zone: recipientZone,
+    return { design, message, signature, media, mediaFiles, ...freeMediaOf(from), arrival, senderZone, toUserId, toEmail: null, card, zone: recipientZone,
       senderDisplay: people.get(String(senderId))?.displayName || 'Someone',
-      delivery: { delivered_at: timing.delivered_at, special_delivery: false }, escrowExpiresAt: null };
+      // Right away it is a special delivery: in their box now, with its own notice (services/cardNotice).
+      delivery: { delivered_at: timing.delivered_at, special_delivery: rightAway }, escrowExpiresAt: null };
   }
 
   if (!byLink && toEmail === normalizeEscrowContact(sender.email || '')) {
@@ -2168,14 +2343,59 @@ async function checkCardRecipient(senderId, body, now, from, { earlierAddresses 
   // email it goes now, at the sender's next 7 a.m. or at 7 a.m. on Christmas morning (holidayCards.emailDelivery), and
   // waits its 90 days from then.
   const timing = holidayCards.emailDelivery({ arrival, timeZone: senderZone, now, nextRound: mailDelivery.nextRound });
-  Object.assign(card, byLink ? { by_link: true } : { to_name: maskContact(toEmail) }, { sealed_until: timing.sealed_until });
+  // By link, the name its sender wrote on the envelope, if any (the card round): theirs to see in Sent, and on the
+  // link's own page and table. Never on a public card page or a journey page.
+  const envelopeName = byLink ? linkEnvelopeName(body.to).name : '';
+  Object.assign(card, byLink ? { by_link: true, ...(envelopeName ? { to_name: envelopeName } : {}) } : { to_name: maskContact(toEmail) },
+    { sealed_until: timing.sealed_until });
   const emailSendAt = byLink ? null : timing.send_at;
   const waitsFrom = emailSendAt ? Math.max(now.getTime(), Date.parse(emailSendAt)) : now.getTime();
-  return { design, message, signature, media, mediaFiles, arrival, senderZone, toUserId: null, toEmail, card, zone: senderZone,
+  return { design, message, signature, media, mediaFiles, ...freeMediaOf(from), arrival, senderZone, toUserId: null, toEmail, card, zone: senderZone,
     senderDisplay: (await loadChatPeople([senderId])).get(String(senderId))?.displayName || 'Someone',
     delivery: { delivered_at: now.toISOString(), special_delivery: false },
     emailSendAt: emailSendAt && Date.parse(emailSendAt) > now.getTime() ? emailSendAt : null,
     escrowExpiresAt: new Date(waitsFrom + ESCROW_EXPIRY_DAYS * 24 * 60 * 60 * 1000).toISOString() };
+}
+
+/**
+ * The welcome strip's card (GET /cards `welcome`; the card round, Wave 4.1), or null: for an account under 14 days old
+ * (as GET /cards/waiting) where sending is open, that has opened a Christmas card in its own mailbox and has sent
+ * nothing yet (no card that wasn't taken back, no reply to one). { card_id, from_first_name, can_write_back }: the
+ * newest such card, the first word of its sender's name as the Mailbox names them, and whether a reply to it can be
+ * written now. An account older than that costs one read. Throws on a read failure (the caller leaves the strip out).
+ */
+async function cardWelcome(userId, { now, timeZone }) {
+  if (!holidayCards.sendingOpen(timeZone, now)) return null;
+  const { data: account, error: accountError } = await supabaseAdmin.from('User').select('created_at').eq('id', userId).maybeSingle();
+  if (accountError) throw new Error(accountError.message);
+  const joined = Date.parse(account?.created_at);
+  if (!Number.isFinite(joined) || now.getTime() - joined > CARD_WAITING_JOINED_MS) return null;
+  const [sent, opened] = await Promise.all([
+    supabaseAdmin.from('Mail').select('id').eq('sender_user_id', userId)
+      .or(`tags.cs.{${holidayCards.CARD_TAG}},tags.cs.{${holidayCards.REPLY_TAG}}`)
+      .or('escrow_status.is.null,escrow_status.neq.withdrawn').limit(1),
+    onlyDelivered(supabaseAdmin.from('Mail')
+      .select(`${REPLY_ROW_SELECT}, sender_entity_id, sender_business_name, opened_at, viewed`)
+      .eq('recipient_user_id', userId).eq('drawer', 'personal').contains('tags', [holidayCards.CARD_TAG])
+      .or('opened_at.not.is.null,viewed.eq.true').eq('archived', false).is('deleted_at', null), now)
+      .order('delivered_at', { ascending: false }).order('id', { ascending: false }).limit(5),
+  ]);
+  if (sent.error || opened.error) throw new Error((sent.error || opened.error).message);
+  if (sent.data?.length) return null;
+  const card = (opened.data || []).find((row) => holidayCards.isCard(row));
+  if (!card) return null;
+  const named = await nameMailSender(card, userId);
+  // Whether "Write back" can be offered: replies are on, none is written yet, and the card can be answered now.
+  let canWriteBack = false;
+  if (repliesOn()) {
+    try {
+      canWriteBack = !(await mailRow(holidayCards.replyRowId(card.id))) && !(await replyOpenRefusal(card, userId, now));
+    } catch (err) {
+      logger.warn('Card welcome: reply not checked', { userId, error: err.message });
+    }
+  }
+  return { card_id: card.id, from_first_name: String(named?.sender_display || '').trim().split(/\s+/)[0] || 'Someone',
+    can_write_back: canWriteBack };
 }
 
 /**
@@ -2201,10 +2421,23 @@ router.get('/cards', verifyToken, async (req, res) => {
     const timeZone = (await mailDelivery.personTimeZone(senderId)) || mailDelivery.FALLBACK_TIME_ZONE;
     const [today] = await cardsSentToday(senderId, timeZone, now);
     const arrivals = (byEmail, all = false) => holidayCards.arrivalsFor({ byEmail, all, timeZone, now, nextRound: mailDelivery.nextRound });
-    const stamps = await stampsRead;
     const controls = cardMedia.controls();
+    // The card round (cardImprovementsOn): the answer says so, and with it how many photo or voice cards are still free.
+    const improved = cardImprovementsOn();
+    const freeMediaRead = improved && controls.photo.usable ? freeMediaAllowance(senderId).catch(() => null) : null;
+    // The welcome strip under the mantel (Wave 4.1), for a new account that opened a card and has sent none.
+    const welcomeRead = improved ? cardWelcome(senderId, { now, timeZone }).catch((err) => {
+      logger.warn('Card welcome not read', { userId: senderId, error: err.message });
+      return null;
+    }) : null;
+    const stamps = await stampsRead;
     const saved = await savedRead;
+    const freeMedia = await freeMediaRead;
+    const welcome = await welcomeRead;
+    const thankYou = improved ? holidayCards.thankYouControls(timeZone, now) : null;
     return res.json({
+      // The apps draw the round's experience only from an answer that says so (absent while it is off).
+      ...(improved ? { improved: true } : {}),
       open: holidayCards.seasonOpen(timeZone, now),
       holiday: holidayCards.SEASON.holiday,
       year: holidayCards.SEASON.year,
@@ -2216,9 +2449,24 @@ router.get('/cards', verifyToken, async (req, res) => {
       ...(cardTableOn() ? { signature: { w: holidayCards.SIGNATURE_BOX.w, h: holidayCards.SIGNATURE_BOX.h,
         max_bytes: holidayCards.SIGNATURE_MAX_BYTES, saves: true, saved } } : {}),
       // Which of a card's own photo and voice can be added now (launch key holiday_card_memories), their limits, and,
-      // while they can, the bought stamp they need (founder, 2026-11-11).
+      // while they can, the bought stamp they need (founder, 2026-11-11). While the card round is on: `free_allowance`,
+      // how many of the person's free photo or voice cards are left of how many, and `bought_stamp` is left out while
+      // one is (so apps from before the round offer a photo and voice too) and sent as before once none is.
       media: controls.photo.usable
-        ? { ...controls, bought_stamp: await boughtStampControls(senderId, postage, stamps) } : controls,
+        ? { ...controls,
+          ...(freeMedia ? { free_allowance: { limit: freeMedia.limit, remaining: freeMedia.remaining } } : {}),
+          ...(freeMedia?.remaining > 0 ? {} : { bought_stamp: await boughtStampControls(senderId, postage, stamps) }) }
+        : controls,
+      // Thank-you cards (the card round, Wave 5), while one can be sent now by their clock: the collections and
+      // designs (never among `collections` and `designs`, which stay Christmas alone), what to call one, what it
+      // prints, its envelope, its arrivals, and whether Christmas cards are over (`only`). Absent: none can be sent.
+      ...(thankYou ? { thank_you: thankYou } : {}),
+      // The photo card (the card round, Wave 4.2), while a photo can be added at all: its design id (it is never among
+      // `designs`), frames, the longest line under the photo and the shapes a photo is cropped to. Absent: no pill.
+      ...(improved && controls.photo.usable ? { photo_card: holidayCards.photoCardControls() } : {}),
+      // "{first name}’s card is on your mantel" (Wave 4.1): the card, whose it is, whether they can write back to it,
+      // and the stamps they can send with (null when the balance can't be read). Absent: no strip.
+      ...(welcome ? { welcome: { ...welcome, stamps: stamps ? stamps.available : null } } : {}),
       // A long passage's verse isn't printed under its card on "Pick a card" (holidayCards.pickACardDesign).
       designs: holidayCards.DESIGNS.map(holidayCards.pickACardDesign),
       // Each with its short name, public name, opening card and (Christmas with Jesus Christ) parts: older apps ignore them.
@@ -2229,7 +2477,10 @@ router.get('/cards', verifyToken, async (req, res) => {
       ...(cardShelvesOn() ? { shelves: true } : {}),
       // By email, `email` is the two choices older apps word; `email_all` the four (an email at your next 7 a.m. or on
       // Christmas morning, next_round_at and christmas_morning_at below), for apps that word them.
-      arrivals: { person: arrivals(false), email: arrivals(true), email_all: arrivals(true, true) },
+      // `person_all` (the card round): a person's choices with Right away among them, for apps that word it; `person`
+      // stays what apps from before the round read.
+      arrivals: { person: arrivals(false), email: arrivals(true), email_all: arrivals(true, true),
+        ...(improved ? { person_all: arrivals(false, true) } : {}) },
       next_round_at: mailDelivery.nextRound(timeZone, now).toISOString(),
       christmas_morning_at: holidayCards.christmasMorning(timeZone).toISOString(),
       time_zone: timeZone,
@@ -2242,7 +2493,10 @@ router.get('/cards', verifyToken, async (req, res) => {
       // "Let it travel" (launch key card_travel): the switch is on to begin with (D5), the sender's town ("Boise, ID", or
       // null: the apps ask "Where does it start?" once, D4) and how many people one person may pass a card to (D1).
       // Absent while the key is off: the apps show no switch.
-      ...(travelTown ? { travel: { on: true, town: await travelTown, places: cardTravel.PLACES } } : {}),
+      // While the card round is on, `default_on: false`: an app that reads `improved` starts the switch off (founder,
+      // November 28); absent, it starts on, as before.
+      ...(travelTown ? { travel: { on: true, town: await travelTown, places: cardTravel.PLACES,
+        ...(improved ? { default_on: false } : {}) } } : {}),
     });
   } catch (err) {
     logger.error('Cards read error', { error: err.message, userId: req.user.id });
@@ -2318,7 +2572,8 @@ router.delete('/cards/signature', verifyToken, cardSignatureLimiter, async (req,
  * GET /api/mailbox/cards/designs
  * Public (no sign-in; on with Christmas cards): the season's pictures for the public card pages (/cards, /cards/<slug>),
  * where the Christmas card ads send people (founder, November 13: the pages open without the rest of card_table).
- * Only what's printed on a card anyway, never anyone's card, and `free_cards` while digital stamps are on. Cached an hour.
+ * Only what's printed on a card anyway, never anyone's card, and `free_cards` while digital stamps are on (with the card
+ * round on, `improved` and `media_free_limit` too). Cached an hour.
  */
 router.get('/cards/designs', (req, res) => {
   if (!cardsOn()) return sendCardsOff(res);
@@ -2327,14 +2582,36 @@ router.get('/cards/designs', (req, res) => {
     year: holidayCards.SEASON.year,
     collections: holidayCards.COLLECTIONS,
     opening: holidayCards.OPENING,
-    designs: holidayCards.DESIGNS.map(({ id, number, slug, caption, paper, collection, table, mood, verse }) =>
-      ({ id, number, slug, caption, paper, collection, table, mood, ...(verse ? { verse } : {}) })),
+    designs: holidayCards.DESIGNS.map(({ id, number, slug, caption, paper, collection, table, mood, verse, credit }) =>
+      ({ id, number, slug, caption, paper, collection, table, mood, ...(verse ? { verse } : {}), ...(credit ? { credit } : {}) })),
     // The shelves, a page per collection (launch key card_shelves). Absent: today's pages.
     ...(cardShelvesOn() ? { shelves: true } : {}),
+    // The pictures and collections taken out of Pantopus (founder, 2026-11-30), never among the fields above: only so
+    // the website sends their old pages (/cards/<slug>, /cards/collection/<slug>) to /cards, and still draws a card
+    // already sent with one whose sender made it public (/cards/<slug>?card=<id>). Older websites ignore it.
+    retired: {
+      collections: holidayCards.RETIRED_COLLECTION_SLUGS,
+      designs: holidayCards.RETIRED_DESIGNS.map(({ id, number, slug, caption, paper, table, mood }) => ({ id, number, slug, caption, paper, table, mood })),
+    },
+    // Thank-you cards (the card round, Wave 5), for the website's pages: every thank-you collection there is, each
+    // with its days and whether it is open now by Pacific time (nobody is signed in here), and their designs. The
+    // fields above stay Christmas alone. Absent while the round is off.
+    ...(holidayCards.thankYouPublic(mailDelivery.FALLBACK_TIME_ZONE) ? { thank_you: holidayCards.thankYouPublic(mailDelivery.FALLBACK_TIME_ZONE) } : {}),
     // With digital stamps on for everyone: the free cards an account starts with, for the pages' "first 7 are free".
     ...(mailStamps.enabled() ? { free_cards: mailStamps.FREE_CARDS } : {}),
+    // The card round (cardImprovementsOn), for the public pages (the pricing page, polish P1): `improved`, as on
+    // GET /cards, and, while a person's first photo or voice cards are free (with digital stamps on for everyone and a
+    // photo addable, as GET /cards gives `free_allowance`), how many. Both absent while the round is off.
+    ...(cardImprovementsOn() ? { improved: true } : {}),
+    ...(publicMediaFreeLimit() > 0 ? { media_free_limit: publicMediaFreeLimit() } : {}),
   });
 });
+
+// The free photo or voice cards a person starts with, for the public list: none unless digital stamps are on for
+// everyone and a photo can be added at all (cardMediaFreeLimit is none while the card round is off).
+function publicMediaFreeLimit() {
+  return mailStamps.enabled() && cardMedia.controls().photo.usable ? cardMediaFreeLimit() : 0;
+}
 
 // POST /cards/shared: how sharing is used, nothing else. A hand can't share faster than this.
 const cardSharedLimiter = rateLimit({
@@ -2548,8 +2825,13 @@ router.get('/cards/arrivals', verifyToken, async (req, res) => {
     if (refusal) return res.status(refusal.status).json(refusal.body);
     const now = new Date();
     const timeZone = (await zoneRead) || mailDelivery.FALLBACK_TIME_ZONE;
+    const improved = cardImprovementsOn();
     return res.json({
+      // The card round: the answer says so, and `arrivals_all` has Right away among their choices (GET /cards
+      // arrivals.person_all, by their clock).
+      ...(improved ? { improved: true } : {}),
       arrivals: holidayCards.arrivalsFor({ byEmail: false, timeZone, now, nextRound: mailDelivery.nextRound }),
+      ...(improved ? { arrivals_all: holidayCards.arrivalsFor({ byEmail: false, all: true, timeZone, now, nextRound: mailDelivery.nextRound }) } : {}),
       next_round_on: mailDelivery.localDate(mailDelivery.nextRound(timeZone, now), timeZone),
     });
   } catch (err) {
@@ -2581,7 +2863,8 @@ router.get('/cards/waiting', verifyToken, async (req, res) => {
       mailDelivery.personTimeZone(userId),
     ]);
     if (accountError) throw new Error(accountError.message);
-    if (!holidayCards.seasonOpen(timeZone || mailDelivery.FALLBACK_TIME_ZONE, now)) return none();
+    // While a card of any kind can be sent where they live (thank-you cards too, while the card round is on).
+    if (!holidayCards.sendingOpen(timeZone || mailDelivery.FALLBACK_TIME_ZONE, now)) return none();
     const joined = Date.parse(account?.created_at);
     if (!Number.isFinite(joined) || now.getTime() - joined > CARD_WAITING_JOINED_MS) return none();
     // Unopened as the Mailbox counts it: opened neither in a reader (opened_at) nor marked read (viewed).
@@ -2650,13 +2933,39 @@ function recordCardSent(mailId, { senderId, via, listSize, travels, postage }) {
   })().catch((err) => logger.warn('Card sent not counted', { error: err.message }));
 }
 
+// A card that went right away to a person (mail_extracted.card.instant_day) is announced once (services/cardNotice):
+// as it is stored, and again on any repeat of its send, which is safe (the notice is kept once per card) and covers a
+// send that stored the card and stopped before telling them. Never awaited: the answer doesn't wait for it.
+function announceRightAwayCard(mail) {
+  if (!mail?.mail_extracted?.card?.instant_day || !mail.recipient_user_id || mail.escrow_status) return;
+  void cardNotice.announceRightAway({ mailId: mail.id, recipientUserId: mail.recipient_user_id, senderName: mail.sender_display });
+}
+
 /**
  * Store a card that passed checkCard and answer as its send does ({ status, body }): 201 { card } (with { link } by
  * link), or why it didn't go. With digital stamps on, the database takes the card's stamp as it stores it, free ones
  * first, or refuses it (mail_stamp_card_accounting), so a card that isn't stored costs nothing. `listSize`: it went
  * with others on one list (POST /cards/batch). Throws when it can't tell what became of the card.
  */
-async function storeCard({ senderId, checked, requestId, rowId, digest, now, listSize = null, free = false }) {
+async function storeCard(send) {
+  const { checked, free = false } = send;
+  // A card with its own photo or voice while the sender has free ones to use (the card round; checked.freeMedia): it
+  // is stored asking for a free place when one looks left (`mediaFree` says so for a card on a list), and the database,
+  // counting under the sender's stamp lock, either gives it one or refuses with CARD_MEDIA_FREE_USED. Then it is
+  // stored again as every such card was before: one that spends a bought stamp, or isn't stored.
+  const allowance = !free && (checked.media || checked.mediaFiles?.length) ? checked.freeMedia || null : null;
+  if (allowance && (send.mediaFree ?? allowance.remaining > 0)) {
+    const answer = await storeCardOnce({ ...send, mediaFreeOf: allowance.limit });
+    if (answer !== MEDIA_FREE_USED) return answer;
+  }
+  return storeCardOnce({ ...send, mediaFreeOf: 0 });
+}
+// storeCardOnce's answer when the database found none of the sender's free photo or voice cards left for this one.
+const MEDIA_FREE_USED = Symbol('CARD_MEDIA_FREE_USED');
+
+// One try of storeCard. `mediaFreeOf`: above 0, the card asks for one of that many free photo or voice cards.
+// `tied`: its list already tied its photo and voice to it (POST /cards/batch), and unties what wasn't stored.
+async function storeCardOnce({ senderId, checked, requestId, rowId, digest, now, listSize = null, free = false, tied = false, mediaFreeOf = 0 }) {
   const { design, message, signature, media, mediaFiles = [], arrival, senderZone, toUserId, toEmail, card, delivery } = checked;
   // `free`: a card passed on (card_travel) is stored with no postage mark, so the database takes no stamp for it, and it
   // is never the day's card (settled as it's stored).
@@ -2664,8 +2973,14 @@ async function storeCard({ senderId, checked, requestId, rowId, digest, now, lis
   if (requestId) card.request = { id: requestId, digest, ...(postage || free ? { settled_at: now.toISOString() } : {}) };
   if (postage) card.postage_v1 = true;
   // A card with its own photo or voice spends a bought stamp, or isn't stored (mail_stamp_card_accounting). The mark is
-  // the server's alone: GET routes never show it (services/mailPiece).
-  if (media || mediaFiles.length) card.media_stamp = 'paid';
+  // the server's alone: GET routes never show it (services/mailPiece). On one of the sender's free ones it carries
+  // `media_free` instead, with how many they have (`media_free_limit`), and takes a stamp like a card without them;
+  // those marks are the server's alone too.
+  delete card.media_stamp;
+  delete card.media_free;
+  delete card.media_free_limit;
+  if ((media || mediaFiles.length) && mediaFreeOf > 0) Object.assign(card, { media_free: true, media_free_limit: mediaFreeOf });
+  else if (media || mediaFiles.length) card.media_stamp = 'paid';
   const byLink = Boolean(card.by_link);
   // A link's token, and an email's, come from the row's id (so a retry of the email carries the same link), so the id is
   // known before the insert. Without the server's secret an email's token is random, as it always was.
@@ -2678,7 +2993,7 @@ async function storeCard({ senderId, checked, requestId, rowId, digest, now, lis
 
   // A photo or voice is tied to the card's id (from its request ID) before the card is stored, so its routes can tell
   // whose it is; a send that loses one to another card meanwhile is refused (services/holidayCardMedia).
-  if (mediaFiles.length) {
+  if (!tied && mediaFiles.length) {
     try {
       await cardMedia.bind(rowId, mediaFiles);
     } catch (bindErr) {
@@ -2687,7 +3002,7 @@ async function storeCard({ senderId, checked, requestId, rowId, digest, now, lis
       return cardUnavailable();
     }
   }
-  const untie = () => (mediaFiles.length ? cardMedia.unbind(rowId, mediaFiles) : null);
+  const untie = () => (!tied && mediaFiles.length ? cardMedia.unbind(rowId, mediaFiles) : null);
 
   // The note, the signature and the card's own photo and voice live only in the card's private stored copy, never in
   // the Mail row (services/holidayCards).
@@ -2695,11 +3010,13 @@ async function storeCard({ senderId, checked, requestId, rowId, digest, now, lis
   try {
     objectResult = await createMailObject({ senderId, objectPayload: {
       version: 'mailjson_v1', objectFormat: 'plain_text', mimeType: 'text/plain',
-      envelope: { type: 'letter', subject: holidayCards.SUBJECT, attachments: [] },
+      envelope: { type: 'letter', subject: holidayCards.subjectOf(card), attachments: [] },
       recipient: toUserId
         ? { mode: 'user', userId: toUserId, deliveryTargetType: 'user', deliveryTargetId: toUserId }
         : { mode: 'contact' },
-      body: { content: message, payload: { card, ...(signature ? { signature } : {}), ...(media ? { media } : {}) } },
+      // A photo card's frame and line too (holidayCards.frontOf): the sender's own words, so here and never in the row.
+      body: { content: message, payload: { card, ...(signature ? { signature } : {}), ...(media ? { media } : {}),
+        ...(checked.front ? { front: checked.front } : {}) } },
       createdAt: now.toISOString(),
     } });
   } catch (objectErr) {
@@ -2712,9 +3029,10 @@ async function storeCard({ senderId, checked, requestId, rowId, digest, now, lis
     ...(linkRowId || rowId ? { id: linkRowId || rowId } : {}),
     sender_user_id: senderId, sender_entity_id: null, sender_display: checked.senderDisplay,
     sender_trust: 'pantopus_user', sender_business_name: null, sender_address: null,
-    type: 'letter', subject: holidayCards.SUBJECT, display_title: holidayCards.SUBJECT, content: '', content_excerpt: '',
+    // "A Christmas card", or "A thank-you card": what every list, and an app that doesn't know cards, shows.
+    type: 'letter', subject: holidayCards.subjectOf(card), display_title: holidayCards.subjectOf(card), content: '', content_excerpt: '',
     preview_text: null, attachments: [], payout_amount: null, category: holidayCards.CARD_TAG,
-    tags: [holidayCards.CARD_TAG, holidayCards.SEASON.tag], priority: 'normal', expires_at: null,
+    tags: [holidayCards.CARD_TAG, holidayCards.isThankYou(card) ? holidayCards.THANK_YOU.tag : holidayCards.SEASON.tag], priority: 'normal', expires_at: null,
     object_id: objectResult.objectId, mail_type: 'letter', primary_action: 'open', action_required: false,
     ack_required: false, ack_status: null, mail_object_type: 'envelope',
     // By email, where its email is (services/cardEmail): its first try starts once the card is settled, or at its 7 a.m.
@@ -2741,8 +3059,12 @@ async function storeCard({ senderId, checked, requestId, rowId, digest, now, lis
       mail = found;
     } else {
       await removeCardObject(objectResult.objectId);
+      // None of their free photo or voice cards is left after all: storeCard stores it again, on a bought stamp.
+      if (!found && mediaFreeOf > 0 && insertError?.message === 'CARD_MEDIA_FREE_USED') return MEDIA_FREE_USED;
       if (!found) await untie();
-      if (insertError?.message === 'CARD_MEDIA_NEEDS_STAMP') return cardMediaNeedsStamp().refusal;
+      if (insertError?.message === 'CARD_MEDIA_NEEDS_STAMP') {
+        return cardMediaNeedsStamp(mediaNeedsStampWords({ limit: checked.freeMedia?.limit || 0 })).refusal;
+      }
       if (['STAMPS_REQUIRED', 'STAMP_DAILY_LIMIT'].includes(insertError?.message)) {
         const needsStamp = insertError.message === 'STAMPS_REQUIRED';
         return { status: needsStamp ? 402 : 429, body: {
@@ -2757,6 +3079,8 @@ async function storeCard({ senderId, checked, requestId, rowId, digest, now, lis
       if (answered) return answered;
       // Another send to the same person for the same morning was stored first (the database's rule).
       if (insertError?.message === 'CARD_SAME_MORNING') return cardSameMorning(card.to_name, arrival).refusal;
+      // ...or another right-away card to them today (the same rule, by day).
+      if (insertError?.message === 'CARD_SAME_DAY') return cardSameDay(card.to_name).refusal;
       logger.error('Card not stored', { senderId, error: insertError?.message || null });
       return cardUnavailable();
     }
@@ -2810,6 +3134,9 @@ async function storeCard({ senderId, checked, requestId, rowId, digest, now, lis
     })();
   }
 
+  // Right away: its one notice, who it is from and nothing of the note, after the answer is decided.
+  announceRightAwayCard(mail);
+
   const onList = listSize ? { listSize } : {};
   const withMedia = media ? { withPhoto: Boolean(media.photo), withVoice: Boolean(media.voice), withLive: Boolean(media.live) } : {};
   const travelling = card.travel ? { travelHop: card.travel.hop } : {};
@@ -2852,7 +3179,10 @@ router.post('/cards', verifyToken, validate(sendCardSchema), async (req, res) =>
     // A card this send's request ID stored answers it, unless it lost the day's card to another draft (null: send).
     const earlier = rowId ? await cardOfRequest(rowId, senderId) : null;
     const repeated = earlier ? await repeatAnswer(earlier, digest, now) : null;
-    if (repeated) return reply(res, repeated);
+    if (repeated) {
+      if (repeated.status === 200) announceRightAwayCard(earlier);
+      return reply(res, repeated);
+    }
 
     const checked = await checkCard(senderId, req.body, now);
     if (checked.refusal) return reply(res, checked.refusal);
@@ -2875,18 +3205,23 @@ async function cardLook(senderId, checked, now) {
   if (toEmail || byLink) {
     const { senderName, senderVerified } = await claimPagePerson(senderId, senderDisplay);
     linkPage = { sender_name: senderName, sender_verified: senderVerified, sealed, sent_to: byLink ? '' : maskContact(toEmail),
-      sent_on: now.toISOString(), front: cardLinkFront({ ...card, arrival }), ...(byLink ? { by_link: true } : {}) };
+      sent_on: now.toISOString(), front: cardLinkFront({ ...card, arrival }, sealed), ...(byLink ? { by_link: true } : {}),
+      // The name on a link's envelope, as its page will show it (the card round).
+      ...(cardImprovementsOn() && guestEnvelopeName(card) ? { to_name: guestEnvelopeName(card) } : {}),
+      // Whether they can open it before signing up (the card round; absent while it is off).
+      ...(cardImprovementsOn() ? { guest_open: cardTableOn() && cardGuestOpenEnabled() } : {}) };
   }
   return {
     piece: {
       id: 'preview', kind: 'letter', type: 'letter', mail_object_type: 'envelope', sender_display: senderDisplay,
-      sender_trust: 'pantopus_user', sender_business_name: null, subject: holidayCards.SUBJECT, content: message,
+      sender_trust: 'pantopus_user', sender_business_name: null, subject: holidayCards.subjectOf(card), content: message,
       created_at: now.toISOString(), delivered_at: toEmail || byLink ? null : delivery.delivered_at,
       postmark: { town: null, date: mailDelivery.localDate(now, zone) },
       // Their own signature, photo and voice show here as their own note does, sealed or not, never covered; the photo
       // and voice open through GET /cards/media/:fileId.
       card: { ...holidayCards.cardView({ mail_extracted: { card } }, now), signature: signature || null,
-        ...holidayCards.mediaView({ card_media: media || null, card_photo_covered: false }, false),
+        ...holidayCards.mediaView({ card_media: media ? { ...media, ...(checked.front ? { front: checked.front } : {}) } : null,
+          card_photo_covered: false }, false),
         // A card that travels (card_travel): its first postmark, the town it starts in, as the envelope will carry it.
         ...(card.travel ? { travel: cardTravel.previewView(card.travel) } : {}) },
     },
@@ -2947,7 +3282,8 @@ function listArrival(arrival, byEmail, keepForEmail = false) {
   return arrival === 'now' ? 'next_morning' : arrival;
 }
 
-// A card's own photo and voice go on a card to one person: each is tied to one card (services/holidayCardMedia).
+// A card's own photo and voice go on a card to one person: each is tied to one card (services/holidayCardMedia). A
+// list's answer while the card round is off (cardImprovementsOn); on, they go on every card of the list.
 const cardMediaOnePerson = () => ({ status: 400, body: { code: 'CARD_MEDIA_ONE_PERSON',
   error: 'A photo or voice greeting goes on a card to one person. Send this card on its own, or remove them.' } });
 
@@ -2965,18 +3301,24 @@ async function inGroups(items, size, fn) {
  * and last the 50 cards in 24 hours, as the database counts them, so cards past it neither go nor count for stamps.
  * A card an earlier try of its request ID stored answers from what became of it. Answers { refusal } for the whole
  * list, or { items } in list order, each { requestId, rowId, digest } with `checked` (ready to store) or `answer`
- * ({ status, body }: sent before, taken back, or refused).
+ * ({ status, body }: sent before, taken back, or refused). While the card round is on, the list's photo and voice go
+ * on every card: `mediaFiles` are their files (none without them) and `freeMedia` the sender's free photo or voice
+ * cards ({ limit, remaining }, or absent).
  */
 async function checkCardList(senderId, body, now) {
-  const from = await checkCardSender(senderId, body, now);
-  if (from.refusal) return from;
+  // Each card carries the list's photo and voice (the card round), so its request ID stands for a card with them.
+  const listMedia = cardImprovementsOn() ? Object.fromEntries(['photo', 'photo_alt', 'photo_live', 'voice', 'front']
+    .filter((field) => body[field]).map((field) => [field, body[field]])) : {};
   const items = body.recipients.map(({ to, request_id: id }) => {
     const single = { design: body.design, message: body.message,
       arrival: listArrival(body.arrival, Boolean(to.email), body.emails_keep_arrival === true), to,
-      signature: body.signature, ...(body.travel === true ? { travel: true } : {}) };
+      signature: body.signature, ...listMedia, ...(body.travel === true ? { travel: true } : {}) };
     const requestId = String(id).toLowerCase();
     return { requestId, rowId: holidayCards.requestRowId(senderId, requestId), single, digest: cardRequestDigest(single) };
   });
+  const from = await checkCardSender(senderId, body, now,
+    cardImprovementsOn() ? { listRowIds: items.map((item) => item.rowId) } : {});
+  if (from.refusal) return from;
   const checkOne = async (item, earlierAddresses) => {
     try {
       if (item.single.to.email && cardEmailSchema.validate(item.single.to.email).error) {
@@ -3012,7 +3354,24 @@ async function checkCardList(senderId, body, now) {
       delete item.checked;
     }
   }
-  return { items };
+  return { items, mediaFiles: from.mediaFiles || [], ...freeMediaOf(from) };
+}
+
+/**
+ * A list with a photo or voice (the card round): how many of its `ready` cards can go on the sender's free photo or
+ * voice cards, the first ones on the list, and whether the rest have the bought stamps they need. Answers { free }, or
+ * { refusal }: 402 CARD_MEDIA_NEEDS_STAMP with `needed_paid` (the bought stamps the list needs) and
+ * `free_media_remaining`, and nothing is sent. { free: 0 } for a list without them.
+ */
+function listMediaStamps(list, ready, stamps) {
+  if (!list.mediaFiles.length || !ready.length) return { free: 0 };
+  const remaining = list.freeMedia?.remaining || 0;
+  const free = Math.min(ready.length, remaining);
+  const paid = ready.length - free;
+  if (paid <= (Number(stamps.paid_remaining) || 0)) return { free };
+  return cardMediaNeedsStamp(
+    mediaNeedsStampWords({ limit: list.freeMedia?.limit || 0, cards: ready.length, free, paid }),
+    { needed_paid: paid, free_media_remaining: remaining });
 }
 
 // One card's line in a list's answer: sent now, sent by an earlier try of the list, or not sent and why.
@@ -3029,19 +3388,22 @@ function listLine({ requestId, answer }) {
  * can get it will see it (the fields of POST /cards/preview; none when nobody can), and for each card, in list order,
  * what sending would do: { request_id, status: 'ready', to_name, by_email, arrival, arrives_on, opens_on }, 'already_sent'
  * with its `card`, or 'refused' with `error` and `code` (also those past 50 cards in 24 hours). `stamps` is the balance
- * and `needed` the stamps the ready cards take.
+ * and `needed` the stamps the ready cards take. With a photo or voice (the card round; off, 400 CARD_MEDIA_ONE_PERSON):
+ * 402 CARD_MEDIA_NEEDS_STAMP when the ready cards need more bought stamps than are left (listMediaStamps).
  */
 router.post('/cards/batch/preview', verifyToken, validate(cardListSchema), async (req, res) => {
   if (!cardsOn()) return sendCardsOff(res);
   const senderId = req.user.id;
   // Without digital stamps it's one card a day: there's no list.
   if (!mailStamps.enabled(senderId)) return sendCardsOff(res);
-  if (req.body.photo || req.body.voice) return reply(res, cardMediaOnePerson());
+  if (!cardImprovementsOn() && (req.body.photo || req.body.voice)) return reply(res, cardMediaOnePerson());
   try {
     const now = new Date();
     const list = await checkCardList(senderId, req.body, now);
     if (list.refusal) return reply(res, list.refusal);
     const stamps = await mailStamps.balance(senderId);
+    const short = listMediaStamps(list, list.items.filter((item) => item.checked), stamps);
+    if (short.refusal) return reply(res, short.refusal);
     const recipients = list.items.map((item) => {
       if (!item.checked) {
         const line = listLine(item);
@@ -3076,12 +3438,16 @@ router.post('/cards/batch/preview', verifyToken, validate(cardListSchema), async
  * { results, stamps }: for each card, in list order, { request_id, status: 'sent' | 'already_sent', card } or
  * { request_id, status: 'not_sent', error, code }, and the balance after. A card that didn't go used no stamp; sending
  * the list again with the same request IDs sends only those (the others answer 'already_sent').
+ * While the card round is on the list also takes { photo, photo_alt, photo_live, voice }, which go on every card (off:
+ * 400 CARD_MEDIA_ONE_PERSON). The first cards go on the sender's free photo or voice cards and the rest each spend a
+ * bought stamp; short of those, nothing is sent: 402 CARD_MEDIA_NEEDS_STAMP (listMediaStamps). The list sent again, its
+ * rest, or an address corrected under a new request ID carries the same photo and voice.
  */
 router.post('/cards/batch', verifyToken, validate(cardListSchema), async (req, res) => {
   if (!cardsOn()) return sendCardsOff(res);
   const senderId = req.user.id;
   if (!mailStamps.enabled(senderId)) return sendCardsOff(res);
-  if (req.body.photo || req.body.voice) return reply(res, cardMediaOnePerson());
+  if (!cardImprovementsOn() && (req.body.photo || req.body.voice)) return reply(res, cardMediaOnePerson());
   try {
     const now = new Date();
     const list = await checkCardList(senderId, req.body, now);
@@ -3094,15 +3460,33 @@ router.post('/cards/batch', verifyToken, validate(cardListSchema), async (req, r
         code: 'STAMPS_REQUIRED', needed: ready.length, available: stamps.available,
       });
     }
+    const short = listMediaStamps(list, ready, stamps);
+    if (short.refusal) return reply(res, short.refusal);
+    // The list's photo and voice are tied to every card about to be stored, before any is (services/holidayCardMedia).
+    const tied = list.mediaFiles.length > 0 && ready.length > 0;
+    const readyIds = ready.map((item) => item.rowId);
+    if (tied) {
+      try {
+        await cardMedia.bindList(readyIds, list.mediaFiles, { listRowIds: list.items.map((item) => item.rowId) });
+      } catch (bindErr) {
+        if (bindErr.refusal) return res.status(bindErr.status).json({ error: bindErr.message, code: bindErr.code });
+        logger.warn('Card list media not tied', { senderId, error: bindErr.message });
+        return sendCardUnavailable(res);
+      }
+    }
+    const freeOnes = new Set(readyIds.slice(0, short.free));
     await inGroups(ready, 4, async (item) => {
       try {
         item.answer = await storeCard({ senderId, checked: item.checked, requestId: item.requestId, rowId: item.rowId,
-          digest: item.digest, now, listSize: list.items.length });
+          digest: item.digest, now, listSize: list.items.length,
+          ...(tied ? { tied: true, mediaFree: freeOnes.has(item.rowId) } : {}) });
       } catch (err) {
         logger.warn('Card on a list not sent', { senderId, error: err.message });
         item.answer = cardUnavailable();
       }
     });
+    // A card that wasn't stored after all loses its tie, so the file is on the list's stored cards alone.
+    if (tied) await cardMedia.unbindList(readyIds.filter((id, i) => ready[i].answer?.status !== 201), list.mediaFiles);
     return res.json({ results: list.items.map(listLine), stamps: await mailStamps.balance(senderId).catch(() => null) });
   } catch (err) {
     logger.error('Card list send error', { error: err.message, userId: senderId });
@@ -3394,7 +3778,7 @@ router.post('/cards/:id/reply', verifyToken, validate(replySchema), async (req, 
     try {
       objectResult = await createMailObject({ senderId: userId, objectPayload: {
         version: 'mailjson_v1', objectFormat: 'plain_text', mimeType: 'text/plain',
-        envelope: { type: 'letter', subject: holidayCards.REPLY_SUBJECT, attachments: [] },
+        envelope: { type: 'letter', subject: holidayCards.replySubjectOf(original.mail_extracted.card), attachments: [] },
         recipient: { mode: 'user', userId: toUserId, deliveryTargetType: 'user', deliveryTargetId: toUserId },
         body: { content: message, payload: { card_reply: data, ...(signature ? { signature } : {}) } },
         createdAt: now.toISOString(),
@@ -3405,8 +3789,8 @@ router.post('/cards/:id/reply', verifyToken, validate(replySchema), async (req, 
     }
     const stored = {
       id: rowId, sender_user_id: userId, sender_entity_id: null, sender_display: fromName, sender_trust: 'pantopus_user',
-      sender_business_name: null, sender_address: null, type: 'letter', subject: holidayCards.REPLY_SUBJECT,
-      display_title: holidayCards.REPLY_SUBJECT, content: '', content_excerpt: '', preview_text: null, attachments: [],
+      sender_business_name: null, sender_address: null, type: 'letter', subject: holidayCards.replySubjectOf(original.mail_extracted.card),
+      display_title: holidayCards.replySubjectOf(original.mail_extracted.card), content: '', content_excerpt: '', preview_text: null, attachments: [],
       payout_amount: null, category: holidayCards.REPLY_TAG, tags: [holidayCards.REPLY_TAG, holidayCards.SEASON.tag],
       priority: 'normal', expires_at: null, object_id: objectResult.objectId, mail_type: 'letter', primary_action: 'open',
       action_required: false, ack_required: false, ack_status: null, mail_object_type: 'envelope',
@@ -3870,6 +4254,108 @@ router.get('/cards/journeys/:journey', journeyLimiter, async (req, res) => {
   }
 });
 
+// Whether a public card's page shows its words yet: what GET /cards/public/:publicId answers by, and what
+// PUT /cards/:id/public tells the apps (`shows_now`), so the two never disagree. Once the card has reached its person
+// and its seal has lifted. A card by email set for a later 7 a.m. or for Christmas morning is stored as delivered the
+// moment it is sent, so it also waits for its email to go: the link gave the card away before its email did. Never a
+// photo card, which has no public page (its front is the sender's own photo).
+function publicCardShowsNow(mail, now = new Date()) {
+  const emailAt = holidayCards.emailSendAt(mail);
+  return !holidayCards.isPhotoCardDesign(mail?.mail_extracted?.card?.design)
+    && !holidayCards.isSealed(mail, now)
+    && Boolean(mail?.delivered_at) && Date.parse(mail.delivered_at) <= now.getTime()
+    && !(emailAt && Date.parse(emailAt) > now.getTime());
+}
+
+/**
+ * PUT /api/mailbox/cards/:id/public  { public: true | false }
+ * The sender's choice to let anyone with the link read their card (founder, 2026-11-29: Christmas cards can be public
+ * as well, private by default). On, the card gets a random link id (`mail_extracted.card.public`, written by the
+ * server only), kept if it has one; off, the id goes and its link stops working at once. Answers { public_id } (null
+ * while private). Only the sender's own card, never a reply or one taken back, and never a photo card
+ * (400 CARD_PUBLIC_PHOTO_CARD; one that has a link can still turn it off).
+ */
+router.put('/cards/:id/public', verifyToken, async (req, res) => {
+  if (!sentOn()) return sendCardsOff(res);
+  const senderId = req.user.id;
+  const { id } = req.params;
+  const notHere = () => res.status(404).json({ error: 'This card isn’t here any more.', code: 'CARD_NOT_FOUND' });
+  if (!UUID_REGEX.test(id)) return notHere();
+  if (typeof req.body?.public !== 'boolean') {
+    return res.status(400).json({ error: 'Say whether the card is public.', code: 'CARD_PUBLIC_INVALID' });
+  }
+  try {
+    const { data: mail, error } = await supabaseAdmin.from('Mail')
+      .select('id, sender_user_id, escrow_status, delivered_at, mail_extracted').eq('id', id).maybeSingle();
+    if (error) throw new Error(error.message);
+    const card = mail?.mail_extracted?.card;
+    if (!mail || String(mail.sender_user_id) !== String(senderId) || !holidayCards.isCard(mail)
+      || card.withdrawn || mail.escrow_status === 'withdrawn') return notHere();
+    if (req.body.public && holidayCards.isPhotoCardDesign(card.design)) {
+      return res.status(400).json({ error: 'A photo card can’t be made public.', code: 'CARD_PUBLIC_PHOTO_CARD' });
+    }
+    const current = card.public?.id || null;
+    const next = req.body.public ? (current || crypto.randomUUID()) : null;
+    if (next !== current) {
+      // Only this key is written, against the row as it is now (holidayCards.setCardKeys): the whole value written back
+      // undid a change made meanwhile, such as the card's email being marked sent.
+      await holidayCards.setCardKeys(id, next ? { set: { public: { id: next, at: new Date().toISOString() } } } : { unset: ['public'] });
+      logger.info('Christmas card public link changed', { mailId: id, senderId, public: Boolean(next) });
+    }
+    // Whether the link shows the card's words yet (GET /cards/public/:publicId waits until it has arrived and its seal
+    // has lifted), so the apps don't say "now" for a card still on its way.
+    return res.json({ public_id: next, shows_now: publicCardShowsNow(mail) });
+  } catch (err) {
+    logger.error('Card public link error', { error: err.message, mailId: id, userId: senderId });
+    return res.status(503).json({ error: 'Couldn’t change who can see your card just now. Try again in a moment.', code: 'CARD_UNAVAILABLE' });
+  }
+});
+
+/**
+ * GET /api/mailbox/cards/public/:publicId
+ * Public, no sign-in: a card its sender made public (PUT /cards/:id/public), for its page (/cards/<slug>?card=<id>).
+ * What a share picture with "words and name" shows: the picture, its caption, the note and the sender's first name.
+ * Never the recipient, an address, the signature, a photo, a voice or any id of a person or of mail. Only once the
+ * card has reached its person and its seal has lifted (by email, once its email has gone: publicCardShowsNow), so the
+ * link never gives it away first; 404 otherwise, for a photo card, and for a link turned off. Not cached, so turning
+ * it off works at once.
+ */
+router.get('/cards/public/:publicId', journeyLimiter, async (req, res) => {
+  if (!cardsOn()) return sendCardsOff(res);
+  const notHere = () => res.status(404).json({ error: 'This card isn’t public.', code: 'CARD_NOT_PUBLIC' });
+  const publicId = String(req.params.publicId || '').toLowerCase();
+  if (!UUID_REGEX.test(publicId)) return notHere();
+  try {
+    const { data: rows, error } = await supabaseAdmin.from('Mail')
+      .select('id, sender_user_id, sender_display, delivered_at, escrow_status, object_id, mail_extracted')
+      .eq('mail_extracted->card->public->>id', publicId).limit(1);
+    if (error) throw new Error(error.message);
+    const mail = rows?.[0];
+    const now = new Date();
+    if (!mail || !holidayCards.isCard(mail) || mail.mail_extracted.card.withdrawn || mail.escrow_status === 'withdrawn'
+      || !publicCardShowsNow(mail, now)) {
+      return notHere();
+    }
+    const view = holidayCards.cardView(mail, now);
+    const [{ payload }, people] = await Promise.all([
+      mail.object_id ? mailObjects.readPayload(mail.object_id) : { payload: null },
+      loadChatPeople([mail.sender_user_id]),
+    ]);
+    const fromName = people.get(String(mail.sender_user_id))?.displayName || mail.sender_display || '';
+    res.set('Cache-Control', 'private, no-store');
+    return res.json({
+      card: {
+        design: view.design, slug: view.slug, caption: view.caption, year: view.year, ...holidayCards.kindFields(mail.mail_extracted.card, { short: true }),
+        note: payload?.body?.content || '',
+        from: String(fromName).trim().split(/\s+/)[0] || null,
+      },
+    });
+  } catch (err) {
+    logger.error('Public card read error', { error: err.message });
+    return res.status(503).json({ error: 'Couldn’t load this card just now. Try again in a moment.', code: 'CARD_UNAVAILABLE' });
+  }
+});
+
 // One page of the joined card for this reader ({ id, from_name, to_name, sent_on, delivered_on, card | card_reply, note,
 // photo, voice }), read from the piece's private stored copy. `own`: the reader wrote it (never covered, also while it
 // waits or is sealed for the other person). A sealed card shows no note, signature, photo or voice.
@@ -4118,9 +4604,11 @@ router.get('/sent', verifyToken, async (req, res) => {
       .limit(limit + 1);
     if (error) throw new Error(error.message);
     const page = (data || []).slice(0, limit);
-    const contexts = await sentContexts(page, userId);
+    // A photo card's own photo in its frame for its row (the card round; holidayCardMedia.frontThumbs), never covered.
+    const [contexts, frontThumbs] = await Promise.all([sentContexts(page, userId),
+      cardMedia.frontThumbs(page, { readerId: userId, own: true, now })]);
     return res.json({
-      items: page.map((mail, i) => holidayCards.sentPiece(mail, { ...contexts[i], now })),
+      items: page.map((mail, i) => holidayCards.sentPiece(mail, { ...contexts[i], frontThumb: frontThumbs.get(mail.id) || null, now })),
       next: (data || []).length > limit ? sentCursor(page[page.length - 1]) : null,
     });
   } catch (err) {
@@ -4253,6 +4741,10 @@ router.get('/:id', verifyToken, async (req, res) => {
             mail.card_signature = holidayCards.signatureOf(objectData.payload);
             mail.card_media = holidayCards.mediaOf(objectData.payload);
             if (mail.card_media?.photo) mail.card_photo_covered = await cardMedia.photoCovered(userId, mail.sender_user_id);
+            // Whether they joined for this card (the card round, Wave 4.1): the apps then hold their other notices.
+            if (await holidayCards.joinedFor(mail, userId)) mail.card_joined_for = true;
+            // "Send a thank-you card" on a Christmas card they received, while one can be sent (Wave 5).
+            mail.card_send_thank_you = await holidayCards.sendThankYou(mail, userId);
           }
           if ((!mail.attachments || mail.attachments.length === 0) && Array.isArray(objectAttachments)) {
             mail.attachments = objectAttachments;
@@ -4342,6 +4834,8 @@ router.get('/:id/card-media/:fileId', verifyToken, async (req, res) => {
       return cardMedia.notFound(res);
     }
     const file = await cardMedia.boundFile(req.params.fileId, mail.id);
+    // A covered photo card's photo is read only after their tap: their list and mantel draw it from then on.
+    if (file) await cardMedia.noteUncovered(mail, userId, file);
     return file ? await cardMedia.send(req, res, file) : cardMedia.notFound(res);
   } catch (err) {
     logger.error('Card media read error', { error: err.message, mailId: id, userId });
@@ -5108,6 +5602,10 @@ router.get('/claim/:mailId', async (req, res) => {
     }
     // A Christmas card shows its front (the stock picture, unless it's sealed until Christmas), never its note.
     const card = holidayCards.isCard(mail) ? mail.mail_extracted.card : null;
+    // The card round (cardImprovementsOn): a sealed card's page stops saying sealed once its Christmas morning has
+    // passed, and says whether it opens without signing in and the name on its envelope. Off: as before the round.
+    const improved = cardImprovementsOn();
+    const cardSealed = card ? (improved ? isCardEscrowSealed(mail) : card.arrival === 'sealed_christmas') : false;
     if (card) previewText = null;
     // A travelling card (card_travel): its envelope's postmarks and how far it came, towns and dates only (Part 7).
     const travel = card?.travel ? await cardTravel.linkView(mail.id).catch(() => null) : null;
@@ -5117,23 +5615,33 @@ router.get('/claim/:mailId', async (req, res) => {
     if (card) {
       const webServer = !req.get('origin') && /^(node|undici)\b/i.test(String(req.get('user-agent') || ''));
       if (pageSeenDue(`${mail.id}:${webServer ? 'server' : 'reader'}`)) {
-        void recordFunnelEvent('card_page_seen', { meta: { via: cardVia(mail), sealed: card.arrival === 'sealed_christmas',
+        void recordFunnelEvent('card_page_seen', { meta: { via: cardVia(mail), sealed: cardSealed,
           ...(webServer ? { web_server: true } : {}) } });
       }
     }
 
+    const toName = card && improved ? guestEnvelopeName(card) : null;
     return res.json({
+      // The page draws the round's experience only from an answer that says so (absent while it is off).
+      ...(improved ? { improved: true } : {}),
       mail: {
         id: mail.id,
         senderName: sender.senderName,
         senderVerified: sender.senderVerified,
         senderKind: sender.senderKind,
-        subject: card ? holidayCards.SUBJECT : (mail.subject || mail.display_title || null),
+        subject: card ? holidayCards.subjectOf(card) : (mail.subject || mail.display_title || null),
         previewText,
         mailType: mail.mail_type || mail.type || null,
         outcomeDescription,
         card: card ? { holiday: card.holiday || holidayCards.SEASON.holiday, year: card.year || holidayCards.SEASON.year,
-          sealed: card.arrival === 'sealed_christmas', front: cardLinkFront(card), ...(card.by_link ? { by_link: true } : {}),
+          // A thank-you card: what it is, its name, the line under its picture and its envelope (none on a Christmas card).
+          ...holidayCards.kindFields(card),
+          sealed: cardSealed,
+          ...(improved && cardSealed && card.sealed_until ? { sealed_until: card.sealed_until } : {}),
+          front: cardLinkFront(card, cardSealed),
+          ...(improved ? { guest_open: cardTableOn() && cardGuestOpenEnabled() } : {}),
+          ...(toName ? { to_name: toName } : {}),
+          ...(card.by_link ? { by_link: true } : {}),
           ...(travel ? { travel } : {}) } : null,
         // The address or number to sign in with, masked as in the sender's expiry notice. A card by link went to none.
         sentTo: card?.by_link ? '' : maskContact(mail.escrow_recipient_contact || ''),
@@ -5144,6 +5652,153 @@ router.get('/claim/:mailId', async (req, res) => {
   } catch (err) {
     logger.error('Escrow claim preview error', { error: err.message, mailId: req.params.mailId });
     return res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// Guest opening of a Christmas card from its link or email (explicit human action on /open/:mailId, never on GET so
+// link-preview bots and email scanners never read private notes or media). Ordinary letters, bills and sealed cards
+// stay gated. Strictly rate-limited per IP and per card.
+const CARD_GUEST_OPEN_LIMIT = { error: 'Too many tries right now. Try again in a few minutes.', code: 'CARD_GUEST_LIMIT' };
+const cardGuestOpenNetworkLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30, keyGenerator: clientIpKey, message: CARD_GUEST_OPEN_LIMIT });
+const cardGuestOpenCardLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 30, keyGenerator: (req) => `guest-open:${req.params.mailId}`, message: CARD_GUEST_OPEN_LIMIT });
+// A card's photo, Live Photo clip and voice are counted apart from its opens: each open reads up to three of them, and
+// counted together a link several people opened (a family's group chat) stopped opening after the seventh.
+const cardGuestMediaCardLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 120, keyGenerator: (req) => `guest-media:${req.params.mailId}`, message: CARD_GUEST_OPEN_LIMIT });
+// The same for one network address: sharing the opens' 30, a family on one Wi-Fi got about seven opens of a card with
+// a photo, a clip and a voice (four requests each).
+const cardGuestMediaNetworkLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 120, keyGenerator: clientIpKey, message: CARD_GUEST_OPEN_LIMIT });
+const cardGuestOpenSchema = Joi.object({
+  token: Joi.string().max(256).required(),
+});
+// While the card round is off (cardImprovementsOn) these two routes aren't there, as before it: the request falls
+// through to the app's own 404, before any limiter or check answers.
+const whileCardRoundOn = (req, res, next) => (cardImprovementsOn() ? next() : next('route'));
+
+/**
+ * POST /api/mailbox/claim/:mailId/open  { token }
+ * Public (no sign-in): opens a pending Christmas card on the browser table so the recipient can break the wax seal and
+ * read the card before deciding to save it or write back. Never opens ordinary letters or bills, and never reads
+ * MailObject for a card still sealed until Christmas morning. Photos are always returned covered until tapped.
+ */
+router.post('/claim/:mailId/open', whileCardRoundOn, cardGuestOpenNetworkLimiter, validate(cardGuestOpenSchema), cardGuestOpenCardLimiter, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  res.set('Referrer-Policy', 'no-referrer');
+  if (!cardTableOn() || !cardGuestOpenEnabled()) {
+    return res.status(404).json({ error: 'Opening without signing in is not available right now.', code: 'CARD_GUEST_OFF' });
+  }
+  try {
+    const { mailId } = req.params;
+    const { token } = req.body;
+    if (!UUID_REGEX.test(mailId)) return sendClaimLinkInvalid(res);
+
+    const { data: mail, error } = await supabaseAdmin
+      .from('Mail')
+      .select('id, sender_user_id, sender_entity_id, sender_business_name, sender_display, object_id, escrow_recipient_contact, escrow_status, escrow_claim_token, escrow_claim_token_hash, escrow_expires_at, created_at, mail_extracted')
+      .eq('id', mailId)
+      .maybeSingle();
+    if (error) {
+      logger.error('Guest card open read failed', { error: error.message, mailId });
+      return res.status(500).json({ error: 'Couldn’t open this card just now. Try again in a moment.' });
+    }
+    if (!mail || !claimTokenMatches(mail, token)) return sendClaimLinkInvalid(res);
+
+    const closed = closedEscrowReason(mail);
+    if (closed) return res.status(closed.status).json({ error: closed.error, code: closed.code, card: closed.card });
+
+    if (!holidayCards.isCard(mail)) {
+      return res.status(403).json({ error: 'Sign in to read this letter.', code: 'CARD_GUEST_NOT_CARD' });
+    }
+
+    const now = new Date();
+    const card = mail.mail_extracted.card;
+    const sealed = isCardEscrowSealed(mail, now);
+    const sender = sentAsBusiness(mail)
+      ? { ...claimPageSender(mail), senderKind: 'business' }
+      : { ...(await claimPagePerson(mail.sender_user_id, mail.sender_display)), senderKind: 'person' };
+    const travel = card?.travel ? await cardTravel.linkView(mail.id).catch(() => null) : null;
+    const journeyId = card?.travel?.journey || null;
+    const toName = guestEnvelopeName(card);
+
+    if (sealed) {
+      // Never read MailObject or expose the chosen picture while sealed until Christmas morning.
+      return res.json({
+        senderName: sender.senderName,
+        toName,
+        mailedOn: mail.created_at,
+        note: '',
+        card: {
+          design: '',
+          number: null,
+          caption: null,
+          paper: '#f7f0e2',
+          table: null,
+          mood: null,
+          year: card.year || holidayCards.SEASON.year,
+          sealed: true,
+          sealed_until: card.sealed_until || null,
+          verse: null,
+          signature: null,
+          photo: null,
+          voice: null,
+          ...(travel ? { travel } : {}),
+        },
+        journey: null,
+        by_link: Boolean(card.by_link),
+      });
+    }
+
+    const { payload } = mail.object_id ? await mailObjects.readPayload(mail.object_id) : { payload: null };
+    const note = typeof payload?.body?.content === 'string' ? payload.body.content : '';
+    const view = holidayCards.cardView({ ...mail, object_payload: payload, card_photo_covered: true }, now);
+    logger.info('Card guest opened', { mailId: mail.id, via: cardVia(mail) });
+
+    return res.json({
+      senderName: sender.senderName,
+      toName,
+      mailedOn: mail.created_at,
+      note,
+      card: {
+        ...view,
+        sealed: false,
+        ...(travel ? { travel } : {}),
+      },
+      journey: journeyId,
+      by_link: Boolean(card.by_link),
+    });
+  } catch (err) {
+    logger.error('Guest card open error', { error: err.message, mailId: req.params.mailId });
+    return res.status(503).json({ error: 'Couldn’t open this card just now. Try again in a moment.' });
+  }
+});
+
+/**
+ * GET /api/mailbox/claim/:mailId/card-media/:fileId
+ * Public (token in X-Card-Claim-Token header, never in URL): streams a pending, unsealed Christmas card's photo,
+ * Live Photo clip or voice greeting for a guest viewing the card on the browser table. Private and no-store.
+ */
+router.get('/claim/:mailId/card-media/:fileId', whileCardRoundOn, cardGuestMediaNetworkLimiter, cardGuestMediaCardLimiter, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  res.set('Referrer-Policy', 'no-referrer');
+  if (!cardTableOn() || !cardGuestOpenEnabled() || !cardMedia.memoriesOn()) return cardMedia.notFound(res);
+  try {
+    const { mailId, fileId } = req.params;
+    const token = String(req.get('x-card-claim-token') || '');
+    if (!UUID_REGEX.test(mailId) || !token) return cardMedia.notFound(res);
+
+    const { data: mail, error } = await supabaseAdmin
+      .from('Mail')
+      .select('id, escrow_status, escrow_claim_token, escrow_claim_token_hash, escrow_expires_at, mail_extracted')
+      .eq('id', mailId)
+      .maybeSingle();
+    if (error || !mail || !claimTokenMatches(mail, token)) return cardMedia.notFound(res);
+    if (closedEscrowReason(mail) || !holidayCards.isCard(mail) || isCardEscrowSealed(mail)) return cardMedia.notFound(res);
+
+    const file = await cardMedia.boundFile(fileId, mail.id);
+    return file ? await cardMedia.send(req, res, file) : cardMedia.notFound(res);
+  } catch (err) {
+    logger.error('Guest card media error', { error: err.message, mailId: req.params.mailId });
+    if (!res.headersSent) return res.status(503).json({ error: 'Couldn’t open it just now. Try again in a moment.', code: 'CARD_MEDIA_UNAVAILABLE' });
+    return undefined;
   }
 });
 
@@ -5199,7 +5854,15 @@ router.post('/claim/:mailId/code', mailCodeNetworkLimiter, validate(mailCodeSche
 
     const card = holidayCards.isCard(mail);
     const { senderName } = sentAsBusiness(mail) ? claimPageSender(mail) : await claimPagePerson(mail.sender_user_id, mail.sender_display);
-    const sent = await mailClaimCode.sendCode({ address, senderName, card, mailId, req });
+    // Email-addressed pieces include a return link that pre-fills the code on /open/:mailId (never auto-submitting on
+    // GET), helping mobile in-app browser users who lose their tab when checking email.
+    // Part of the card round (cardImprovementsOn): off, the code's email carries no link, as before.
+    const returnLinkBase = cardImprovementsOn() && !holidayCards.isByLink(mail) && req.body.token
+      ? cardEmail.escrowClaimLink(mail.id, req.body.token)
+      : null;
+    // A thank-you card's code email names it (mailClaimCode.codeEmail); a Christmas card's is what it was.
+    const sent = await mailClaimCode.sendCode({ address, senderName,
+      card: card && holidayCards.isThankYou(mail) ? holidayCards.THANK_YOU.name : card, mailId, req, returnLinkBase });
     if (sent !== 'sent') {
       return res.status(503).json({
         error: sent === 'unavailable' ? 'Email can’t be sent just now. Try again in a few minutes.' : 'Couldn’t send your code. Try again in a moment.',
@@ -5380,7 +6043,7 @@ router.post('/claim/:mailId', verifyToken, async (req, res) => {
         await notificationService.createNotification(card ? {
           userId: mail.sender_user_id,
           type: 'holiday_card_claimed',
-          title: 'Your Christmas card arrived',
+          title: `Your ${holidayCards.cardWords(mail.mail_extracted?.card).name} arrived`,
           body: `${byLink ? `${claimerName || 'Someone'} opened your link and has your card.`
             : (claimerName ? `${claimerName} joined Pantopus and has your card.` : 'They joined Pantopus and have your card.')}${
             rewarded ? ' You gained one more free card to send.' : ''}`,

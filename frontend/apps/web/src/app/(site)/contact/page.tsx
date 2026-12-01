@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { LayoutDashboard } from 'lucide-react';
+import { jsonLd, webPageLd } from '@/lib/site/jsonLd';
 import { publicPageMetadata } from '@/lib/site/pageMetadata';
+import SiteFooter from '@/components/site/SiteFooter';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Pantopus — /contact
@@ -18,6 +20,22 @@ export const metadata = publicPageMetadata({
 export default function ContactPage() {
   return (
     <div className="min-h-screen bg-app-surface">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: jsonLd(
+            webPageLd({
+              type: 'ContactPage',
+              path: '/contact',
+              name: 'Contact Pantopus: support, business, privacy',
+              description:
+                'Write to Pantopus about your account, a business question or your privacy, at support, business or privacy@pantopus.com. We reply in 1 to 2 business days.',
+              breadcrumb: [{ name: 'Contact', path: '/contact' }],
+              mainEntityOrg: true,
+            }),
+          ),
+        }}
+      />
       <SiteNav />
 
       <main>
@@ -116,7 +134,7 @@ export default function ContactPage() {
                 },
               ].map(({ href, label, detail, icon }) => (
                 <Link
-                  key={href}
+                  key={label}
                   href={href}
                   className="flex items-center gap-4 bg-app-surface border border-app-border-subtle rounded-xl p-5 hover:border-primary-200 dark:hover:border-primary-700 hover:shadow-sm transition group"
                 >
@@ -217,51 +235,5 @@ function SiteNav() {
         </div>
       </div>
     </nav>
-  );
-}
-
-function SiteFooter() {
-  return (
-    <footer className="bg-gray-900 text-slate-400 py-16">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid md:grid-cols-5 gap-8 mb-12">
-          <div className="md:col-span-2">
-            <div className="flex items-center gap-2.5 mb-3">
-              <LayoutDashboard className="w-5 h-5 text-primary-600" />
-              <span className="text-lg font-bold text-white">Pantopus</span>
-            </div>
-            <p className="text-sm text-slate-400 leading-relaxed max-w-xs">
-              Real life, connected. Every account starts at a real home.
-            </p>
-          </div>
-          <div>
-            <h3 className="text-white font-semibold mb-4 text-sm">Product</h3>
-            <ul className="space-y-2.5 text-sm">
-              <li><Link href="/#how-it-works" className="hover:text-white transition">How it works</Link></li>
-              <li><Link href="/start" className="hover:text-white transition">See your place</Link></li>
-              <li><Link href="/property-records" className="hover:text-white transition">Property records</Link></li>
-              <li><Link href="/tax-check" className="hover:text-white transition">Property tax check</Link></li>
-            </ul>
-          </div>
-          <div>
-            <h3 className="text-white font-semibold mb-4 text-sm">Company</h3>
-            <ul className="space-y-2.5 text-sm">
-              <li><Link href="/about" className="hover:text-white transition">About</Link></li>
-              <li><Link href="/contact" className="hover:text-white transition">Contact</Link></li>
-            </ul>
-          </div>
-          <div>
-            <h3 className="text-white font-semibold mb-4 text-sm">Legal</h3>
-            <ul className="space-y-2.5 text-sm">
-              <li><Link href="/privacy" className="hover:text-white transition">Privacy</Link></li>
-              <li><Link href="/terms" className="hover:text-white transition">Terms</Link></li>
-            </ul>
-          </div>
-        </div>
-        <div className="border-t border-gray-800 pt-8 text-center text-sm text-slate-400">
-          <p>© 2026 Pantopus. All rights reserved.</p>
-        </div>
-      </div>
-    </footer>
   );
 }

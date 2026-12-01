@@ -33,9 +33,13 @@ struct PantopusApp: App {
                 .environment(socketClient)
                 .environment(appLock)
                 .task {
+                    #if DEBUG
                     if !ProcessInfo.processInfo.isUITestSeededAuthSession {
                         await authManager.restoreSession()
                     }
+                    #else
+                    await authManager.restoreSession()
+                    #endif
                     PilotEvents.shared.authChanged()
                     if scenePhase == .active { PilotEvents.shared.enterForeground() }
                     #if DEBUG
@@ -53,6 +57,8 @@ struct PantopusApp: App {
                 .onOpenURL { url in
                     guard !StripeAPI.handleURLCallback(with: url) else { return }
                     guard !AuthManager.isOAuthCallback(url) else { return }
+                    // The share extension bringing the app forward with what was shared to it.
+                    guard !ShareInCoordinator.shared.take(url) else { return }
                     // SwiftUI also delivers HTTPS universal links through this entry point.
                     guard !WebLinkFallback.openIfNeeded(url) else { return }
                     DeepLinkRouter.shared.handle(url: url)
@@ -73,7 +79,6 @@ struct PantopusApp: App {
                     switch phase {
                     case .active:
                         PilotEvents.shared.enterForeground()
-                        SocketClient.shared.reconnectNowIfWaiting()
                         ChatOutbox.shared.enteredForeground()
                         capturePrivacy.coversAppSwitcher = false
                         appLock.appDidBecomeActive()
@@ -81,8 +86,18 @@ struct PantopusApp: App {
                         // Proactive DPoP refresh when < 120 s of access-token
                         // life remain, so the first request after a long
                         // background never pays the 401 + replay tax
-                        // (CONTRACT "Client behaviour").
-                        Task { await authManager.refreshIfExpiringSoon() }
+                        // (CONTRACT "Client behaviour"), then reconnect the
+                        // realtime socket with the fresh token.
+                        let resumeGeneration = SocketClient.shared.beginForegroundResume()
+                        Task {
+                            await authManager.refreshIfExpiringSoon()
+                            let token: String? = if case .signedIn = authManager.state {
+                                authManager.accessToken
+                            } else {
+                                nil
+                            }
+                            SocketClient.shared.completeForegroundResume(generation: resumeGeneration, token: token)
+                        }
                     case .inactive:
                         // Transient interruption — Control Centre, the
                         // notification shade, an incoming call, or the
@@ -95,6 +110,7 @@ struct PantopusApp: App {
                         capturePrivacy.coversAppSwitcher = !appLock.isPrompting
                     case .background:
                         PilotEvents.shared.enterBackground()
+                        SocketClient.shared.enterBackground()
                         ChatOutbox.shared.enteredBackground()
                         capturePrivacy.coversAppSwitcher = true
                         appLock.appDidEnterBackground()
@@ -111,17 +127,18 @@ struct PantopusApp: App {
     private static func bootAuthManager() -> AuthManager {
         #if DEBUG
         if UITestArrivalFixture.enabled { return UITestArrivalFixture.makeAuthManager() }
-        #endif
         if ProcessInfo.processInfo.isUITestSignedInSession {
             return AuthManager.previewSignedIn
         }
         if ProcessInfo.processInfo.isUITestSignedOutSession {
             return AuthManager.previewSignedOut
         }
+        #endif
         return AuthManager.shared
     }
 }
 
+#if DEBUG
 private extension ProcessInfo {
     /// True when the process was launched by a UI test that wants a
     /// seeded signed-in session.
@@ -137,6 +154,7 @@ private extension ProcessInfo {
         isUITestSignedInSession || isUITestSignedOutSession
     }
 }
+#endif
 
 /// Top-level router — shows auth or main content based on session state.
 struct RootView: View {
@@ -174,7 +192,7 @@ struct RootView: View {
                         .readableColumn()
                         .id(hint.userId)
                 case .signedIn:
-                    RootTabView()
+                    RootTabsWhenOrdered()
                 }
             }
             // While covered the subtree takes no touches and drops out of the
@@ -312,6 +330,45 @@ struct RootView: View {
               let planId = next.planId,
               DeepLinkRouter.shared.activeContentArrival == nil else { return }
         DeepLinkRouter.shared.handle(path: "/plans/\(planId)")
+    }
+}
+
+/// The signed-in tabs, made once their order is known (founder, 2026-11-30). An account with no Home whose
+/// "Pulse, reinvented" switch this phone has never read (a newcomer's first launch, right after sign-up) shows the
+/// splash until the switch's first answer, at most `RootTabOrder.switchWait`, so the bar is made Pulse first or not
+/// from the start and never moves. Every other launch makes the tabs at once.
+private struct RootTabsWhenOrdered: View {
+    @Environment(AuthManager.self) private var auth
+    @State private var waiting = RootTabOrder.waitsForSwitch()
+
+    var body: some View {
+        if waiting {
+            SplashView().task {
+                if case let .signedIn(user) = auth.state {
+                    // Whichever comes first, the answer or the wait, ends the splash. The check runs on in its own
+                    // task and keeps its answer for later (a task group would wait for it too, up to the network's
+                    // timeouts).
+                    let account = user.id
+                    let (first, done) = AsyncStream<Void>.makeStream()
+                    Task { @MainActor in
+                        await PulseReinventedFlags.shared.refresh(account: account)
+                        done.yield()
+                    }
+                    let deadline = Task {
+                        try? await Task.sleep(for: RootTabOrder.switchWait)
+                        done.yield()
+                    }
+                    for await _ in first {
+                        break
+                    }
+                    deadline.cancel()
+                    done.finish()
+                }
+                waiting = false
+            }
+        } else {
+            RootTabView()
+        }
     }
 }
 

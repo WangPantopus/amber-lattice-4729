@@ -406,7 +406,7 @@ async function updateConversation(conversationId, { messages, messageCount, titl
       missingColumn
         ? 'AIConversation.messages is missing; is the migration applied?'
         : 'AIConversation.messages could not be saved',
-      { conversationId, code: error.code, error: error.message },
+      { conversationId, errorCode: error.code, error: error.message },
     );
     delete update.messages;
     ({ error } = await save(update));
@@ -1305,7 +1305,7 @@ async function suggestPost({ files = [], fields, userId }) {
     const response = await complete({
       client,
       model: DRAFT_MODEL,
-      system: prompts.POST_SUGGESTION_SYSTEM,
+      system: prompts.postSuggestionSystem(fields),
       messages: [{ role: 'user', content }],
       schema: schemas.claudeSchemas.postSuggestion,
       effort: DRAFT_EFFORT,
@@ -1319,7 +1319,7 @@ async function suggestPost({ files = [], fields, userId }) {
       // Treated as invalid below.
     }
     const suggestion = reading && typeof reading === 'object' && typeof reading.body === 'string'
-      ? postSuggestion.composerFields(reading, { postType: fields.postType, timeZone })
+      ? postSuggestion.composerFields(reading, { postType: fields.postType, timeZone, studio: fields.studio === true })
       : null;
     const valid = Boolean(suggestion) && schemas.validatePostSuggestion(suggestion);
     await log({
@@ -1952,7 +1952,7 @@ async function getConversationMessages(userId, conversationId, { cards = [] } = 
     .maybeSingle();
   if (error) {
     // Most likely the messages column (migration ai_conversation_messages) isn't applied yet.
-    logger.warn('getConversationMessages error', { userId, conversationId, code: error.code, error: error.message });
+    logger.warn('getConversationMessages error', { userId, conversationId, errorCode: error.code, error: error.message });
     const { data: row } = await supabaseAdmin.from('AIConversation').select('id, title')
       .eq('id', conversationId).eq('user_id', userId).maybeSingle();
     return row ? { conversationId: row.id, title: row.title, messages: [] } : null;
@@ -2057,7 +2057,8 @@ async function suggestCardNote({ design, to, count, hint, note, passedOver, user
     const response = await complete({
       client,
       model: DRAFT_MODEL,
-      system: prompts.cardNoteSystem({ limit: holidayCards.MESSAGE_LIMIT, target: cardNote.TARGET_LETTERS }),
+      system: prompts.cardNoteSystem({ limit: holidayCards.MESSAGE_LIMIT, target: cardNote.TARGET_LETTERS,
+        thankYou: holidayCards.isThankYouDesign(design?.id) }),
       messages: [{ role: 'user', content: cardNote.userContent({ design, to, count, hint, note, passedOver }) }],
       schema: cardNote.cardNoteClaudeSchema,
       effort: DRAFT_EFFORT,

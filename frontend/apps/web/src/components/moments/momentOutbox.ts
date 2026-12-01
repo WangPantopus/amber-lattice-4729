@@ -2,6 +2,7 @@ import { moments } from '@pantopus/api';
 import { ApiRequestError } from '@pantopus/api/client';
 import type { Moment, NewMoment } from '@pantopus/api/endpoints/moments';
 import { peekMe } from '@/lib/me';
+import { offerHomePrompt } from '@/components/reinvented/HomePrompt';
 import type { PreparedMedia } from './momentMedia';
 import {
   deviceFix,
@@ -201,13 +202,16 @@ export async function postJob(
       assertAccount(job.account, version);
       const label = job.parts.length > 1 ? 'Part ' + (i + 1) + ' of ' + job.parts.length + ' · ' : '';
       stage(label + 'Sharing…');
-      let { moment } = await createPart(part.body, controller.signal, async () => {
+      const made = await createPart(part.body, controller.signal, async () => {
         stage(label + 'Updating your location…');
         if (!freshFix || !recentFix(freshFix.timestamp)) freshFix = await deviceFix(0, controller.signal);
         controller.signal.throwIfAborted();
         assertAccount(job.account, version);
         return freshFix;
       });
+      // "Set your Home once" (2026-11-30): the app shell offers it after a post near where the person posted before.
+      offerHomePrompt(made);
+      let { moment } = made;
       if (part.media && moment.state === 'uploading') {
         assertAccount(job.account, version);
         stage(label + 'Uploading ' + part.body.kind + '…');

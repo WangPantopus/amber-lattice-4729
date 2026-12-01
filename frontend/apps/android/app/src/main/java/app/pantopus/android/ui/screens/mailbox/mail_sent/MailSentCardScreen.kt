@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +52,7 @@ import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.mailbox.SentCard
 import app.pantopus.android.data.api.models.mailbox.SentCardStep
 import app.pantopus.android.data.api.models.mailbox.SentCardTravel
+import app.pantopus.android.data.api.models.mailbox.forSending
 import app.pantopus.android.data.mailbox.HolidayCardsRepository
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.Shimmer
@@ -63,13 +65,16 @@ import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardBack
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardFlip
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardFront
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardTimes
+import app.pantopus.android.ui.screens.mailbox.cards.LocalCardStrip
 import app.pantopus.android.ui.screens.mailbox.cards.SEND_THIS_CARD_AGAIN
 import app.pantopus.android.ui.screens.mailbox.cards.TakeBackDialog
 import app.pantopus.android.ui.screens.mailbox.cards.canSendAnother
+import app.pantopus.android.ui.screens.mailbox.cards.designOf
 import app.pantopus.android.ui.screens.mailbox.cards.rememberCardLeaves
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardGreetingVoice
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardLinkBox
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardPrintPhoto
+import app.pantopus.android.ui.screens.mailbox.cards.table.CardPublicLink
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardReplyState
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardReplyTable
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardReplyViewModel
@@ -78,6 +83,8 @@ import app.pantopus.android.ui.screens.mailbox.cards.table.CardTableDialog
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardTableSendBack
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardTravel
 import app.pantopus.android.ui.screens.mailbox.cards.table.LetterCardPrint
+import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoFront
+import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoStyles
 import app.pantopus.android.ui.screens.mailbox.cards.table.SEE_ITS_JOURNEY
 import app.pantopus.android.ui.screens.mailbox.cards.table.joined
 import app.pantopus.android.ui.screens.mailbox.cards.table.openJourney
@@ -183,8 +190,13 @@ fun MailSentCardScreen(
                                     onEmailAgain = viewModel::emailAgain,
                                 ),
                         )
-                        // Only while another card can go now: a stamp left, or today's card not used.
-                        val design = shown.card.card?.design
+                        // Only while another card can go now (a stamp left, or today's card not used), with a picture
+                        // Pick a card has now: never one taken out of Pantopus (founder, 2026-11-30), whose Write step
+                        // would be empty. The photo card's opens the studio, as before.
+                        val design =
+                            shown.card.card?.design?.takeIf {
+                                it == PhotoFront.DESIGN || cards?.forSending()?.designOf(it) != null
+                            }
                         if (onSendAgain != null && design != null && cards.canSendAnother(null)) {
                             CardButton(
                                 SEND_THIS_CARD_AGAIN,
@@ -289,7 +301,9 @@ private fun SentCardPage(
     emailAgain: EmailAgain,
 ) {
     val waitingLink = card.byLink && card.status != "claimed"
-    val to = if (waitingLink) "whoever opens your link" else card.toName?.takeIf { it.isNotBlank() } ?: "them"
+    // A link waiting with the name on its envelope (the card improvements, Wave 3.2) is "to Mom" too.
+    val named = MailSentWords.nameOnEnvelope(card)
+    val to = if (waitingLink && named == null) "whoever opens your link" else named ?: "them"
     // A household is said whole ("their household’s 7 a.m. mail"), a person by their first name.
     val first = if (card.toHousehold) to else to.trim().split(Regex("\\s+")).firstOrNull()?.takeIf { it.isNotEmpty() } ?: to
     val sent = HolidayCardTimes.shortDay(card.sentAt, zone)
@@ -340,8 +354,11 @@ private fun SentCardPage(
         sentLetterCard(card)?.let { face ->
             val from = card.envelope?.from?.takeIf { it.isNotBlank() } ?: "You"
             PageSection("The card you sent") {
-                BothSides(face, from, first)
-                if (LaunchFeatures.cardTable) TheWayTheyDid(card, face, from)
+                // A thank-you card prints its strip under its picture and on its back, both sides and the note side (Wave 5).
+                CompositionLocalProvider(LocalCardStrip provides face.strip) {
+                    BothSides(face, from, first)
+                    if (LaunchFeatures.cardTable) TheWayTheyDid(card, face, from)
+                }
             }
         }
     }
@@ -411,7 +428,7 @@ private fun ColumnScope.TheWayTheyDid(
         face.tableCard(
             id = "sent-${card.id}",
             from = from,
-            to = card.toName?.takeIf { !card.byLink || card.status == "claimed" },
+            to = MailSentWords.nameOnEnvelope(card),
         )
     Row(
         modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = Spacing.s2),
@@ -425,21 +442,30 @@ private fun ColumnScope.TheWayTheyDid(
             fill = false,
             modifier = Modifier.testTag("mailSentPieceSeeIt"),
         )
-        CardButton(
-            "Share",
-            onClick = { sharing = true },
-            kind = CardButtonKind.Words,
-            fill = false,
-            icon = PantopusIcon.Share,
-            modifier = Modifier.testTag("mailSentPieceShare"),
-        )
+        // No Share for a photo card (cards-next 4.2): its front is the sender's own photo, as the web.
+        if (face.front == null) {
+            CardButton(
+                "Share",
+                onClick = { sharing = true },
+                kind = CardButtonKind.Words,
+                fill = false,
+                icon = PantopusIcon.Share,
+                modifier = Modifier.testTag("mailSentPieceShare"),
+            )
+        }
     }
     if (playing) {
         CardTableDialog(card = onTable, firstOpen = true, onClose = { playing = false }, mine = true)
     }
     if (sharing) {
         CardShareSheet(
-            card = onTable.copy(sealed = card.sealed, note = if (card.sealed) "" else onTable.note),
+            card =
+                onTable.copy(
+                    sealed = card.sealed,
+                    note = if (card.sealed) "" else onTable.note,
+                    // Your card's public link (never a reply's).
+                    publicLink = if (card.cardReply == null) CardPublicLink(card.id, card.card?.publicId) else null,
+                ),
             mine = true,
             onClose = { sharing = false },
         )
@@ -458,7 +484,10 @@ private fun ColumnScope.BothSides(
     // A long note goes over two leaves, as the reader sees it (plan Part 9).
     val leaves = rememberCardLeaves()
     val shape = RoundedCornerShape(3.dp)
-    val caption = card.caption?.takeIf { it.isNotBlank() } ?: "A Christmas picture"
+    // A photo card is read by its own caption (cards-next 4.2).
+    val caption =
+        (PhotoStyles.spoken(card.front) ?: card.front?.let { it.caption.orEmpty() } ?: card.caption.orEmpty())
+            .ifBlank { "A Christmas picture" }
     HolidayCardFlip(
         showBack = showBack,
         leaves = leaves,
@@ -476,6 +505,8 @@ private fun ColumnScope.BothSides(
                 year = card.year,
                 mailedOn = card.mailedOn,
                 pictureHeight = card.pictureHeight,
+                front = card.front,
+                frontPhoto = card.photo.takeIf { card.front != null },
                 modifier = Modifier.shadow(6.dp, shape).clip(shape),
             )
         },
@@ -799,6 +830,11 @@ private fun sentLetterCard(card: SentCard): MailLetterCard? {
         photo = face.photo?.let { CardPrintPhoto.sent(card.id, it) },
         voice = face.voice?.let { CardGreetingVoice.sent(card.id, it) },
         mood = face.mood,
+        front = face.front,
+        // A thank-you card (cards-next Wave 5): its name, the strip under its picture and its cream envelope.
+        name = face.name.takeIf { face.isThankYou },
+        strip = face.strip.takeIf { face.isThankYou },
+        cream = face.isThankYou && face.envelope == "cream",
     )
 }
 
@@ -854,7 +890,8 @@ private fun sentTrailTitle(
     return when (step.step) {
         "sealed" -> "Sealed by you"
         "picked_up" -> "Picked up by the carrier"
-        "delivered" -> "Delivered with $first’s $round mail"
+        // Right away (Wave 3.3, only while the card round is on) didn't wait for any mail.
+        "delivered" -> if (card.arrival == "now") "Delivered right away" else "Delivered with $first’s $round mail"
         "opens" -> "Opens on Christmas morning"
         // Once claimed, Sent names the person instead of the address it went to (as the web says it).
         "emailed" -> "${if (letter) "Sent" else "Emailed"} to $contactTo"

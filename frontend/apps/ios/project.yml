@@ -119,10 +119,15 @@ targets:
         PantopusMetaAppID: $(PANTOPUS_META_APP_ID)
         # The hand a Christmas card's caption is printed in (holiday_cards):
         # Nothing You Could Do; and its note's pen (card_table): La Belle
-        # Aurore. Both SIL Open Font License (Resources/Fonts).
+        # Aurore. The photo-card styles' lettering: Pinyon Script and
+        # Cormorant Garamond (roman and italic, variable weight). All SIL
+        # Open Font License, each with its licence (Resources/Fonts).
         UIAppFonts:
           - NothingYouCouldDo.ttf
           - LaBelleAurore.ttf
+          - PinyonScript-Regular.ttf
+          - CormorantGaramond.ttf
+          - CormorantGaramond-Italic.ttf
         LSRequiresIPhoneOS: true
         # Phase 6b — active-task Live Activity (PantopusWidgets extension).
         NSSupportsLiveActivities: true
@@ -142,11 +147,11 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         ITSAppUsesNonExemptEncryption: false
         NSLocationWhenInUseUsageDescription: "Pantopus uses your location to help find your address and show nearby activity."
-        NSLocationAlwaysAndWhenInUseUsageDescription: "Pantopus uses your location to help find your address and show nearby activity."
-        NSCameraUsageDescription: "Pantopus uses the camera for profile photos, photos of your mail and home, photos and videos you post, and photos you send in chat."
+        NSCameraUsageDescription: "Pantopus uses the camera for profile photos, photos of your mail and home, photos and videos you post, photos you send in chat, and to read the code on another phone when you shake hands."
         NSPhotoLibraryUsageDescription: "Pantopus uses photos you choose for your profile, posts, Moments, home records and mail."
         NSPhotoLibraryAddUsageDescription: "Pantopus saves images you choose to export, like a QR code or your own Moment, to your photo library."
         NSMicrophoneUsageDescription: "Pantopus uses the microphone for voice messages in chat, a spoken greeting on a Christmas card, and the sound of videos you post."
+        NSSpeechRecognitionUsageDescription: "Pantopus turns your voice into words on your iPhone, so others can read along with a voice you post."
         NSFaceIDUsageDescription: "Pantopus uses Face ID to continue signed in after a reinstall, to unlock the app, and to confirm sensitive actions like payments and removing devices."
         UIBackgroundModes:
           - remote-notification
@@ -160,6 +165,10 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLSchemes:
               - pantopus
+        # A person or group from Pantopus chats, suggested in the share sheet's
+        # top row (ShareSuggestions.swift donates them; PantopusShare takes the tap).
+        NSUserActivityTypes:
+          - INSendMessageIntent
     entitlements:
       path: Pantopus/Resources/Pantopus.entitlements
       properties:
@@ -249,6 +258,8 @@ targets:
       - target: PantopusWidgets
       # Runs before a push is shown, also embedded into PlugIns.
       - target: PantopusNotificationService
+      # Pantopus in other apps' share sheets, also embedded into PlugIns.
+      - target: PantopusShare
     scheme:
       testTargets:
         - PantopusTests
@@ -277,6 +288,8 @@ targets:
       # sources glob already includes them) and this extension, which
       # cannot import the app module.
       - path: Pantopus/Core/LiveActivity/GigActivityAttributes.swift
+      # The posting card (a Moment's photo or video on its way).
+      - path: Pantopus/Core/LiveActivity/PostingActivityAttributes.swift
       - path: Pantopus/Core/Widgets/GigWidgetSnapshot.swift
       # "Today at your address": its snapshot, and the living sky the Today
       # tab draws (the widget draws the same picture, still).
@@ -360,6 +373,65 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.pantopus.app.notifications
         PRODUCT_NAME: PantopusNotificationService
+        TARGETED_DEVICE_FAMILY: "1,2" # matches the app
+        SKIP_INSTALL: YES
+      configs:
+        Debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+        Staging:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: STAGING
+          SWIFT_COMPILATION_MODE: wholemodule
+        Release:
+          SWIFT_COMPILATION_MODE: wholemodule
+
+  # Pantopus in other apps' share sheets (founder, 2026-11-27): a photo, video,
+  # link or words shared from Photos, Safari or any app. It copies what was
+  # shared into the App Group and opens the app on the composer the person
+  # picked (ShareViewController.swift). Needs its own App ID and App Store
+  # profile, like the widget (APP_STORE_TARGETS in the Fastfile).
+  PantopusShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: PantopusShare
+        excludes:
+          # Bundled explicitly below, like the app's manifest.
+          - "PrivacyInfo.xcprivacy"
+      - path: PantopusShare/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      # Shared contract: the extension writes the share, the app reads it.
+      - path: Pantopus/Core/ShareIn/ShareInbox.swift
+    entitlements:
+      path: PantopusShare/PantopusShare.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.app.pantopus.ios
+    info:
+      path: PantopusShare/Info.plist
+      properties:
+        # The name under the icon in the share sheet's row of apps.
+        CFBundleDisplayName: Pantopus
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            # People and groups from Pantopus chats in the share sheet's top
+            # row: the app donates each chat a message is sent in
+            # (ShareSuggestions.swift), and a tap on one arrives as this intent.
+            IntentsSupported:
+              - INSendMessageIntent
+            # What Pantopus takes: up to ten photos or videos, a link, words.
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsImageWithMaxCount: 10
+              NSExtensionActivationSupportsMovieWithMaxCount: 10
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsText: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pantopus.app.share
+        PRODUCT_NAME: PantopusShare
         TARGETED_DEVICE_FAMILY: "1,2" # matches the app
         SKIP_INSTALL: YES
       configs:

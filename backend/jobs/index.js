@@ -24,6 +24,12 @@
 //   - processQuorumActions       → hourly at :33 (owner votes nobody opened)
 //   - fastCheckLocationLapse     → hourly at :17 (FASTVERIFY: a location check that missed its second match, told once)
 //   - momentsCleanup             → every 10 minutes (Moments: checks left behind, files 7 days after the end)
+//   - pulseStrands               → every 10 minutes (Pulse, reinvented: strands, "went because of you")
+//   - pulseMorningMail           → every hour (Pulse, reinvented: tomorrow's mail, at 7 in the morning)
+//   - pulseSeals                 → every 30 minutes (Pulse, reinvented: relics that open with rain)
+//   - pulseConvergence           → every 5 minutes (Pulse, reinvented: Convergences and the sky strip)
+//   - pulseSearchIndex           → every 2 minutes (Pulse, reinvented: the search index)
+//   - pulseBeams                 → every 10 minutes (Pulse, reinvented: a heading goes when its Moment ends)
 //   - momentsShareLater          → every minute (Moments shared later: the push to connections at their time)
 //   - cardMediaCleanup           → daily at 04:50 UTC (a card's own photo or voice nobody can read any more)
 //   - aroundYouFeeds             → hourly at :36 (Around you: wildfires, federal notices, road projects, calendars)
@@ -70,6 +76,7 @@ const processClaimWindows = require('./processClaimWindows');
 const validateHomeCoordinates = require('./validateHomeCoordinates');
 const notifyClaimWindowExpiry = require('./notifyClaimWindowExpiry');
 const expireInitiatedHomeClaims = require('./expireInitiatedHomeClaims');
+const claimDocumentReminders = require('./claimDocumentReminders');
 const processQuorumActions = require('./processQuorumActions');
 const evidenceRetentionSweep = require('./evidenceRetentionSweep');
 const homeDocumentRecovery = require('./homeDocumentRecovery');
@@ -98,6 +105,7 @@ const draftBusinessReminder = require('./draftBusinessReminder');
 // Mail escrow expiry
 const mailEscrowExpiry = require('./mailEscrowExpiry');
 const cardEmailSend = require('./cardEmailSend');
+const cardNotice = require('../services/cardNotice');
 const mailDeletedPurge = require('./mailDeletedPurge');
 // Home intelligence jobs
 const nfipTractWarm = require('./nfipTractWarm');
@@ -128,6 +136,12 @@ const { runSupportTrainReminders } = require('./supportTrainReminders');
 const { runPlansTick } = require('./planJobs');
 // Moments: picture checks left behind, and files deleted 7 days after the end
 const momentsCleanup = require('./momentsCleanup');
+const pulseStrands = require('./pulseStrands');
+const pulseMorningMail = require('./pulseMorningMail');
+const pulseSeals = require('./pulseSeals');
+const pulseConvergence = require('./pulseConvergence');
+const pulseSearchIndex = require('./pulseSearchIndex');
+const pulseBeams = require('./pulseBeams');
 const fastCheckLocationLapse = require('./fastCheckLocationLapse');
 const momentsShareLater = require('./momentsShareLater');
 const cardMediaCleanup = require('./cardMediaCleanup');
@@ -183,13 +197,34 @@ function envFlagEnabled(name, defaultValue = true) {
   return !['false', '0', 'no', 'off'].includes(String(value).trim().toLowerCase());
 }
 
+// Job name → when its run in this process started.
+const runningJobs = new Map();
+const activeCronTasks = [];
+// A run older than this no longer holds its job back: a run that never settles (a call
+// that hangs with no timeout) would otherwise keep the job from running until a restart.
+const MAX_OVERLAP_HOLD_MS = 60 * 60 * 1000;
+
 /**
- * Wraps a job function with error handling and timing.
- * Prevents one job crash from killing the whole process.
+ * Wraps a job function with overlap protection, error handling, and timing.
+ * Prevents one job crash from killing the whole process and prevents a slow
+ * cron tick from overlapping itself inside the same process. The API and each
+ * worker hold their own list, so this does not stop two processes running the
+ * same job at once.
  */
 function wrapJob(name, fn) {
   const wrapped = async () => {
     const start = Date.now();
+    const runningSince = runningJobs.get(name);
+    if (runningSince !== undefined) {
+      if (start - runningSince < MAX_OVERLAP_HOLD_MS) {
+        logger.warn(`[CRON] Skipping overlapping run: ${name}`);
+        return;
+      }
+      logger.error(`[CRON] Previous run still not finished, starting anyway: ${name}`, {
+        running_ms: start - runningSince,
+      });
+    }
+    runningJobs.set(name, start);
     // The job's database calls (count, time, slowest), so its load on the database shows in the log.
     const ledger = dbTiming.open();
     logger.info(`[CRON] Starting: ${name}`);
@@ -205,10 +240,26 @@ function wrapJob(name, fn) {
         elapsed_ms: elapsed,
         ...dbTiming.fields(ledger),
       });
+    } finally {
+      if (runningJobs.get(name) === start) runningJobs.delete(name);
     }
   };
   wrapped.jobName = name;
   return wrapped;
+}
+
+/**
+ * Stop all scheduled node-cron tasks (used on graceful shutdown).
+ */
+function stopJobs() {
+  while (activeCronTasks.length > 0) {
+    const task = activeCronTasks.pop();
+    try {
+      task?.stop?.();
+    } catch (err) {
+      logger.warn('[CRON] Error stopping cron task', { error: err.message });
+    }
+  }
 }
 
 /**
@@ -241,7 +292,9 @@ function startJobs(options = {}) {
       return null;
     }
     scheduledJobs.push(jobName);
-    return cron.schedule(expression, task, cronOptions);
+    const scheduled = cron.schedule(expression, task, cronOptions);
+    if (scheduled) activeCronTasks.push(scheduled);
+    return scheduled;
   };
 
   // ─── Authorize Upcoming Gigs ───
@@ -495,6 +548,24 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Claim document reminders ───
+  // Hourly at :27: a claim still without a document a day after it was filed reminds the claimant (once, and once
+  // more after a week). Daily at 16:05 UTC (8:05 am Pacific in winter): one email to the review team when a
+  // document has waited more than a day. Neither changes a claim.
+  scheduleCron('27 * * * *', wrapJob('remindClaimantsAboutDocuments', () => claimDocumentReminders.remindClaimants()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+  scheduleCron('5 16 * * *', wrapJob('remindReviewersAboutClaims', () => claimDocumentReminders.remindReviewers()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+  // Hourly at :47: a claim the person filed themself that has had no document for 30 days closes, and they are told.
+  scheduleCron('47 * * * *', wrapJob('closeClaimsWithoutDocuments', () => claimDocumentReminders.closeUndocumented()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
   // ─── Process Quorum Actions (owner votes) ───
   // Runs hourly at :33.
   // Settles owner votes nobody opened: expiry, the 7-day waiting period
@@ -705,6 +776,13 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // Every 5 minutes: the push of a Christmas card that went right away, once the person's quiet hours end, or one a
+  // server left unsent; dropped when the card was opened meanwhile (services/cardNotice). Each send is claimed first.
+  scheduleCron('*/5 * * * *', wrapJob('cardNoticeHeldPushes', cardNotice.releaseHeld), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
   // ─── Mail Deleted Purge ───
   // Runs daily at 4:40 AM UTC.
   // Removes letters deleted more than 30 days ago; until then a member
@@ -862,6 +940,36 @@ function startJobs(options = {}) {
     scheduled: true,
     timezone: 'UTC',
   });
+  // Every 10 minutes (Pulse, reinvented; switch on only): strands, "went because of you" (CONTRACT 8c).
+  scheduleCron('5-59/10 * * * *', wrapJob('pulseStrands', pulseStrands), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+  // Every 30 minutes (Pulse, reinvented; switch on only): relics that open with rain (CONTRACT 8g).
+  scheduleCron('15,45 * * * *', wrapJob('pulseSeals', pulseSeals), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+  // Every 5 minutes (Pulse, reinvented; switch on only): Convergences, by their stated rules (CONTRACT 8h).
+  scheduleCron('*/5 * * * *', wrapJob('pulseConvergence', pulseConvergence), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+  // Every hour (Pulse, reinvented; switch on only): tomorrow's mail, sent at 7 in the morning (CONTRACT 8j).
+  scheduleCron('2 * * * *', wrapJob('pulseMorningMail', pulseMorningMail), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+  // Every 2 minutes (Pulse, reinvented; switch on only): the search index for Ask the map and Atlas search (CONTRACT 9a).
+  scheduleCron('1-59/2 * * * *', wrapJob('pulseSearchIndex', pulseSearchIndex), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+  // Every 10 minutes (Pulse, reinvented; switch on only): a Moment's heading goes when the Moment ends (CONTRACT 9h).
+  scheduleCron('7-59/10 * * * *', wrapJob('pulseBeams', pulseBeams), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
   // Every minute: a Moment shared later goes live by itself at its time; this sends its push to connections then.
   scheduleCron('* * * * *', wrapJob('momentsShareLater', momentsShareLater), {
     scheduled: true,
@@ -908,6 +1016,12 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // Legacy Expo push receipt drain — every 15 minutes (no-op when PUSH_EXPO_ENABLED=false or queue empty).
+  scheduleCron('6,21,36,51 * * * *', wrapJob('pushCheckReceipts', () => require('../services/pushService').checkReceipts()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
   logger.info('[CRON] Background jobs initialized', {
     scheduled_count: scheduledJobs.length,
     skipped_count: skippedJobs.length,
@@ -916,4 +1030,4 @@ function startJobs(options = {}) {
   });
 }
 
-module.exports = { startJobs };
+module.exports = { startJobs, stopJobs };

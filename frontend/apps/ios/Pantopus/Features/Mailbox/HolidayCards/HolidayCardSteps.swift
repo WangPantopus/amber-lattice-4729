@@ -52,12 +52,21 @@ enum HolidayCardDesk {
     static func wax(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Theme.Color.error : MailPaper.wax
     }
+
+    /// The same for the links and counts that used the wax red as it is (Who it's for, the letters count): the lighter
+    /// red in dark mode only while the round is on, so with it off they're exactly as before (polish, November 29).
+    static func wax(_ scheme: ColorScheme, improved: Bool) -> Color {
+        improved ? wax(scheme) : MailPaper.wax
+    }
 }
 
 // MARK: - Step 1: who it's for
 
 struct HolidayCardToStep: View {
     @Bindable var viewModel: HolidayCardFlowViewModel
+    /// An iPad's desk (cards on big screens, one shape across the steps): the chosen card large on the left where Write
+    /// lays its front, and the search, email and link left-aligned on the right. Nil keeps the column as before.
+    var desk: HolidayCardWriteDesk?
     @Environment(\.colorScheme) private var scheme
     @FocusState private var focused: Bool
     /// The system contact picker is up (plan 11.7).
@@ -65,10 +74,17 @@ struct HolidayCardToStep: View {
 
     var body: some View {
         Group {
-            if viewModel.byEmail {
-                byEmail
+            if let desk, let design = viewModel.design {
+                HStack(alignment: .top, spacing: HolidayCardWriteDesk.gap) {
+                    deskCard(design)
+                        .frame(maxWidth: desk.cardWidth)
+                    form
+                        .frame(maxWidth: Self.deskFormWidth)
+                }
+                // The card where Write on the back lays its front, so it stays put from step to step.
+                .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                byName
+                form
             }
         }
         .sheet(isPresented: $pickingContact) {
@@ -83,6 +99,18 @@ struct HolidayCardToStep: View {
         }
     }
 
+    /// Its links' wax red on the desk: readable in dark mode while the round is on; as before with it off.
+    private var linkInk: Color {
+        HolidayCardDesk.wax(scheme, improved: viewModel.improved)
+    }
+
+    /// Under the search: with `improved` they can read it before joining (Wave 1).
+    private var joinLine: String {
+        viewModel.improved
+            ? "They don’t need Pantopus. They can open and read it right away."
+            : "They don’t need Pantopus yet. They join to open it."
+    }
+
     /// One card can go to a list (digital stamps on): people and addresses are added, then "Continue".
     private var many: Bool {
         viewModel.maxRecipients > 1
@@ -90,6 +118,9 @@ struct HolidayCardToStep: View {
 
     private var byName: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
+            if viewModel.improved, !onDesk, let design = viewModel.design {
+                chosenCard(design)
+            }
             if many {
                 HolidayCardListChips(viewModel: viewModel)
             }
@@ -116,13 +147,13 @@ struct HolidayCardToStep: View {
             )
             results
             if LaunchFeatures.cardTable {
-                // Plan 11.6: the invitation is already here.
-                Text("They don’t need Pantopus yet. They join to open it.")
+                // Plan 11.6: the invitation is already here. With `improved` they can read it before joining (Wave 1).
+                Text(joinLine)
                     .font(.system(size: 14))
                     .foregroundStyle(HolidayCardDesk.muted(scheme))
-                    .multilineTextAlignment(.center)
+                    .multilineTextAlignment(textAlignment)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, alignment: lineAlignment)
                     .padding(.top, Spacing.s3)
                     .accessibilityIdentifier("sendCardJoinToOpen")
             }
@@ -131,13 +162,13 @@ struct HolidayCardToStep: View {
                 viewModel.byEmail = true
             } label: {
                 HStack(spacing: Spacing.s2) {
-                    Icon(.mail, size: 18, color: MailPaper.wax)
+                    Icon(.mail, size: 18, color: linkInk)
                     Text(many ? "Not on Pantopus? Add their email" : "Not on Pantopus? Send it to their email")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(MailPaper.wax)
-                        .multilineTextAlignment(.center)
+                        .foregroundStyle(linkInk)
+                        .multilineTextAlignment(textAlignment)
                 }
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: lineAlignment)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -148,22 +179,23 @@ struct HolidayCardToStep: View {
             if LaunchFeatures.cardTable, viewModel.listed.isEmpty {
                 Button {
                     focused = false
-                    viewModel.choose(.link)
+                    // With `improved`, the name on its envelope is asked first (cards-next 3.2).
+                    if viewModel.improved { viewModel.byLink = true } else { viewModel.choose(.link) }
                 } label: {
-                    VStack(spacing: 2) {
+                    VStack(alignment: onDesk ? .leading : .center, spacing: 2) {
                         HStack(spacing: Spacing.s2) {
-                            Icon(.link, size: 18, color: MailPaper.wax)
+                            Icon(.link, size: 18, color: linkInk)
                             Text("Send it by link.")
                                 .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(MailPaper.wax)
+                                .foregroundStyle(linkInk)
                         }
-                        Text("Text it, or paste it anywhere. The first person to open it keeps the card.")
+                        Text(HolidayCardWords.linkLine(improved: viewModel.improved))
                             .font(.system(size: 13))
                             .foregroundStyle(HolidayCardDesk.muted(scheme))
-                            .multilineTextAlignment(.center)
+                            .multilineTextAlignment(textAlignment)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: lineAlignment)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -277,6 +309,10 @@ struct HolidayCardToStep: View {
 
     private var byEmail: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
+            if viewModel.improved, !onDesk, let design = viewModel.design {
+                chosenCard(design)
+                    .padding(.bottom, Spacing.s2)
+            }
             if many {
                 HolidayCardListChips(viewModel: viewModel)
                     .padding(.bottom, Spacing.s2)
@@ -295,7 +331,7 @@ struct HolidayCardToStep: View {
                     } label: {
                         Text("Choose from contacts")
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(MailPaper.wax)
+                            .foregroundStyle(linkInk)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                     }
@@ -321,13 +357,11 @@ struct HolidayCardToStep: View {
                 )
                 .accessibilityLabel("Their email address")
                 .accessibilityIdentifier("sendCardEmail")
-            Text(
-                "They get an email saying you sent them a Christmas card. They join Pantopus with this address to open it. "
-                    + "The email never shows your note."
-            )
-            .font(.system(size: 14))
-            .foregroundStyle(HolidayCardDesk.muted(scheme))
-            .fixedSize(horizontal: false, vertical: true)
+            Text(HolidayCardWords.emailLine(improved: viewModel.improved, card: viewModel.cardName))
+                .font(.system(size: 14))
+                .foregroundStyle(HolidayCardDesk.muted(scheme))
+                .fixedSize(horizontal: false, vertical: true)
+            freeCardLine
             HolidayCardWaxButton(
                 title: many ? "Add to the list" : "Continue",
                 isEnabled: viewModel.emailIsValid && !(many && viewModel.listIsFull)
@@ -342,6 +376,211 @@ struct HolidayCardToStep: View {
             }
             .padding(.top, 2)
             .accessibilityIdentifier("sendCardSearchInstead")
+        }
+        .task {
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            focused = true
+        }
+    }
+}
+
+// MARK: - Who it's for with `improved` (cards-next 3.1, 3.2)
+
+extension HolidayCardToStep {
+    /// The search, the email form or the link's form.
+    @ViewBuilder
+    var form: some View {
+        if viewModel.byLink, viewModel.improved {
+            byLink
+        } else if viewModel.byEmail {
+            byEmail
+        } else {
+            byName
+        }
+    }
+
+    /// The column beside the chosen card on an iPad's desk: about a phone's form.
+    static let deskFormWidth: CGFloat = 480
+
+    /// The chosen card is drawn large beside the form (an iPad's desk), not as a small line over it.
+    var onDesk: Bool {
+        desk != nil && viewModel.design != nil
+    }
+
+    /// The lines under the search: left-aligned beside the card on an iPad's desk, centred in the column as before.
+    var lineAlignment: Alignment {
+        onDesk ? .leading : .center
+    }
+
+    var textAlignment: TextAlignment {
+        onDesk ? .leading : .center
+    }
+
+    /// The card already picked, small, with its caption and "Change" (back to Pick a card).
+    func chosenCard(_ design: HolidayCardDesign) -> some View {
+        HStack(spacing: Spacing.s3) {
+            Group {
+                if let photoFront = viewModel.photoFrontSpec {
+                    // A photo card (cards-next 4.2): its own front, small.
+                    CardPhotoFrontPage(
+                        spec: photoFront,
+                        year: viewModel.cards?.year ?? 2026,
+                        mailedOn: nil,
+                        preview: viewModel.attachments.photo?.preview,
+                        small: true
+                    )
+                } else {
+                    HolidayCardPictureView(design: design.id, paper: design.paper, height: design.height, thumb: true)
+                }
+            }
+            .frame(width: 40)
+            .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
+            .shadow(color: MailPaper.cardShadow.opacity(0.22), radius: 3, x: 0, y: 2)
+            .accessibilityHidden(true)
+            Text(viewModel.isPhotoCard ? "Your photo card" : design.caption)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(HolidayCardDesk.text(scheme))
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel(viewModel.isPhotoCard ? "Your photo card" : "Your card: \(design.caption)")
+            Button {
+                focused = false
+                viewModel.changeCard()
+            } label: {
+                Text("Change")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(linkInk)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Change the card")
+            .accessibilityIdentifier("sendCardChangeCard")
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("sendCardChosenCard")
+    }
+
+    /// The chosen card large, where Write on the back lays its front, with its line and "Change" under it (an iPad's
+    /// desk).
+    func deskCard(_ design: HolidayCardDesign) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            HolidayCardFront(
+                design: design.id,
+                caption: design.caption,
+                paper: design.paper,
+                height: design.height,
+                year: viewModel.cards?.year ?? 2026,
+                photoFront: viewModel.photoFrontSpec,
+                photoPreview: viewModel.attachments.photo?.preview,
+                strip: viewModel.cardThankYou?.strip
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+            .shadow(color: MailPaper.cardShadow.opacity(0.24), radius: 13, x: 0, y: 12)
+            .accessibilityHidden(true)
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.s3) {
+                Text(viewModel.isPhotoCard ? "Your photo card" : design.caption)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(HolidayCardDesk.text(scheme))
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityLabel(viewModel.isPhotoCard ? "Your photo card" : "Your card: \(design.caption)")
+                Button {
+                    focused = false
+                    viewModel.changeCard()
+                } label: {
+                    Text("Change")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(linkInk)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Change the card")
+                .accessibilityIdentifier("sendCardChangeCard")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("sendCardChosenCard")
+    }
+
+    /// Polish P4: under their address, or the link's envelope, the free card the server gives when someone joins from
+    /// a card sent by email or link. Only while the round and digital stamps are on and Christmas cards can be sent:
+    /// the server gives that card only then, so a thank-you card shows it on December 27, not January 2. (`open` here
+    /// also holds while only thank-you cards are open, so those days are left out by name.)
+    @ViewBuilder
+    var freeCardLine: some View {
+        if viewModel.improved, let cards = viewModel.cards, cards.postageEnabled, cards.open, cards.onlyThankYou == nil {
+            Text("If they join from your card, you get one more free card.")
+                .font(.system(size: 14))
+                .foregroundStyle(HolidayCardDesk.muted(scheme))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("sendCardJoinFreeCard")
+        }
+    }
+
+    /// "Send it by link" with `improved`: an optional name for the envelope, as the email form is laid out.
+    var byLink: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            if !onDesk, let design = viewModel.design {
+                chosenCard(design)
+                    .padding(.bottom, Spacing.s2)
+            }
+            Text("Name on the envelope (optional)")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(HolidayCardDesk.text(scheme))
+            TextField(
+                "",
+                text: $viewModel.linkName,
+                prompt: Text("e.g. Mom, Aunt Lin, The Patel family").foregroundStyle(MailPaper.cardTextMuted)
+            )
+            .font(.system(size: 16))
+            .foregroundStyle(MailPaper.cardText)
+            .textInputAutocapitalization(.words)
+            .autocorrectionDisabled()
+            .submitLabel(.done)
+            .focused($focused)
+            .onChange(of: viewModel.linkName) { _, name in
+                // Cut as the server counts letters (code points: an emoji can be several), as the note is.
+                let limit = HolidayCardFlowViewModel.linkNameLimit
+                if HolidayCardNote.letters(name) > limit {
+                    viewModel.linkName = String(String.UnicodeScalarView(name.unicodeScalars.prefix(limit)))
+                }
+            }
+            .padding(.horizontal, Spacing.s4)
+            .frame(minHeight: 48)
+            .typesInFieldOnTap($focused)
+            .background(MailPaper.cardField, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                    .strokeBorder(focused ? MailPaper.wax : MailPaper.cardFieldEdge, lineWidth: 1)
+            )
+            .accessibilityLabel("Name on the envelope, optional")
+            .accessibilityIdentifier("sendCardLinkName")
+            Text("Written in ink on the front of the envelope. Leave blank if you’d rather keep it unnamed.")
+                .font(.system(size: 14))
+                .foregroundStyle(HolidayCardDesk.muted(scheme))
+                .fixedSize(horizontal: false, vertical: true)
+            Text(
+                "Anyone with the link can open and read your card right away — no account needed. The first person "
+                    + "to save it to a mailbox keeps it."
+            )
+            .font(.system(size: 14))
+            .foregroundStyle(HolidayCardDesk.muted(scheme))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, Spacing.s2)
+            freeCardLine
+            HolidayCardWaxButton(title: "Continue") {
+                focused = false
+                viewModel.chooseLink()
+            }
+            .padding(.top, Spacing.s3)
+            .accessibilityIdentifier("sendCardLinkContinue")
+            HolidayCardPaperButton(title: "Search Pantopus instead", fullWidth: true) {
+                viewModel.byLink = false
+            }
+            .padding(.top, 2)
+            .accessibilityIdentifier("sendCardLinkSearchInstead")
         }
         .task {
             try? await Task.sleep(nanoseconds: 350_000_000)
@@ -375,6 +614,11 @@ struct HolidayCardPickStep: View {
     }
 
     var body: some View {
+        // "Make a photo card" (cards-next 4.2): one quiet pill over the catalog while the server offers it.
+        if viewModel.photoCardSpec != nil {
+            HolidayCardPhotoCardPill { viewModel.makesPhotoCard = true }
+                .padding(.bottom, Spacing.s3)
+        }
         if cards.showsShelves {
             // The card shelves (server switch `card_shelves`): the opening row, then a shelf per collection.
             HolidayCardShelves(viewModel: viewModel, cards: cards)
@@ -569,7 +813,28 @@ struct HolidayCardPickBar: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack(spacing: Spacing.s3) {
-                if let picked = viewModel.design {
+                if viewModel.isPhotoCard {
+                    // Your photo card (cards-next 4.2): back to the studio rather than the card rack.
+                    HolidayCardFront(
+                        design: CardPhotoFrontSpec.designId,
+                        caption: nil,
+                        paper: nil,
+                        year: cards.year,
+                        photoFront: viewModel.photoFrontSpec,
+                        photoPreview: viewModel.attachments.photo?.preview
+                    )
+                    .frame(width: 40)
+                    .shadow(color: MailPaper.cardShadow.opacity(0.22), radius: 3, x: 0, y: 2)
+                    .accessibilityHidden(true)
+                    Text("Your photo card")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(HolidayCardDesk.text(scheme))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("sendCardPickedCaption")
+                    HolidayCardPaperButton(title: "Change it") { viewModel.makesPhotoCard = true }
+                        .fixedSize()
+                        .accessibilityIdentifier("sendCardChangePhotoCard")
+                } else if let picked = viewModel.design {
                     Button { viewModel.largeDesign = picked } label: {
                         HolidayCardPictureView(design: picked.id, paper: picked.paper, height: picked.height, thumb: true)
                             .frame(width: 40)
@@ -595,7 +860,7 @@ struct HolidayCardPickBar: View {
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 }
             }
-            HolidayCardWaxButton(title: "Write on this card", isEnabled: viewModel.design != nil) { viewModel.toWrite() }
+            HolidayCardWaxButton(title: viewModel.pickButtonTitle, isEnabled: viewModel.design != nil) { viewModel.toWrite() }
                 .accessibilityIdentifier("sendCardWriteOn")
         }
         .frame(maxWidth: 560)
@@ -642,6 +907,13 @@ struct HolidayCardWriteStep: View {
     @Bindable var viewModel: HolidayCardFlowViewModel
     let cards: HolidayCardsResponse
     let design: HolidayCardDesign
+    /// An iPad's desk (cards on big screens): the front and the back side by side; nil turns the card over as before.
+    var desk: HolidayCardWriteDesk?
+    /// On the desk, where the caret is down the back as the note is written (0 top, 1 foot), to keep it in view.
+    var onCaret: ((CGFloat) -> Void)?
+
+    /// The back on an iPad's desk, which the flow scrolls to.
+    static let deskBackId = "sendCardDeskBack"
     @State private var showBack = true
     /// The pad for signing beside FROM is up (plan 8.2).
     @State private var signing = false
@@ -653,7 +925,9 @@ struct HolidayCardWriteStep: View {
         let count = viewModel.letterCount
         let empty = viewModel.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         Group {
-            if WideLayout.isPad {
+            if let desk {
+                deskSides(desk, count: count, empty: empty)
+            } else if WideLayout.isPad {
                 // On an iPad window wide enough the card is written in one column with everything done to it beside it
                 // in the other; one column, in this order, in a narrower window and at the accessibility sizes. The same
                 // views either way, so turning the iPad keeps what's being written.
@@ -687,49 +961,119 @@ struct HolidayCardWriteStep: View {
         }
     }
 
+    /// An iPad's desk: the front and the back side by side, the letters count under the back, and the controls beside
+    /// them (held sideways) or under them (upright). Nothing turns over: both sides show.
+    @ViewBuilder
+    private func deskSides(_ desk: HolidayCardWriteDesk, count: Int, empty: Bool) -> some View {
+        let width = desk.cardWidth
+        let sides = HStack(alignment: .top, spacing: HolidayCardWriteDesk.gap) {
+            front
+                .frame(maxWidth: width)
+            VStack(alignment: .trailing, spacing: Spacing.s2) {
+                back(keyboardBar: HolidayCardNoteKeyboardBar(
+                    canSeal: !empty && viewModel.attachments.wait == nil,
+                    onSeal: { viewModel.toSeal() },
+                    onCaret: onCaret
+                ))
+                .frame(maxWidth: width)
+                .id(Self.deskBackId)
+                countText(count)
+            }
+        }
+        if desk.controlsBeside {
+            HStack(alignment: .top, spacing: HolidayCardWriteDesk.gap) {
+                sides
+                VStack(spacing: Spacing.s3) { controls(count: count, empty: empty, turns: false) }
+                    .frame(maxWidth: HolidayCardWriteDesk.controlsWidth)
+            }
+            .frame(maxWidth: .infinity)
+        } else {
+            VStack(spacing: Spacing.s3) {
+                sides
+                VStack(spacing: Spacing.s3) { controls(count: count, empty: empty, turns: false) }
+                    .frame(maxWidth: width * 2 + HolidayCardWriteDesk.gap)
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
     /// The card, its back up to write on (turned over to see the picture).
     private var card: some View {
         HolidayCardFlip(showBack: showBack) {
-            HolidayCardFront(design: design.id, caption: design.caption, paper: design.paper, height: design.height, year: cards.year)
-                .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-                .shadow(color: MailPaper.cardShadow.opacity(0.24), radius: 13, x: 0, y: 12)
+            front
         } back: {
-            HolidayCardBack(
-                paper: design.paper,
-                fromName: viewModel.fromName,
-                year: cards.year,
-                signature: viewModel.signature,
-                noteText: viewModel.message
-            ) { width in
-                HolidayCardNoteText(
-                    text: $viewModel.message,
-                    cardWidth: width,
-                    placeholder: viewModel.placeholder,
-                    isEditable: true,
-                    limit: cards.messageLimit
-                )
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-            .shadow(color: MailPaper.cardShadow.opacity(0.24), radius: 13, x: 0, y: 12)
+            back(keyboardBar: nil)
         }
+    }
+
+    /// The picture side.
+    private var front: some View {
+        HolidayCardFront(
+            design: design.id,
+            caption: design.caption,
+            paper: design.paper,
+            height: design.height,
+            year: cards.year,
+            photoFront: viewModel.photoFrontSpec,
+            photoPreview: viewModel.attachments.photo?.preview,
+            strip: viewModel.cardThankYou?.strip
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+        .shadow(color: MailPaper.cardShadow.opacity(0.24), radius: 13, x: 0, y: 12)
+    }
+
+    /// The note side, written on; with a bar over the keyboard on an iPad's desk.
+    private func back(keyboardBar: HolidayCardNoteKeyboardBar?) -> some View {
+        HolidayCardBack(
+            paper: design.paper,
+            fromName: viewModel.fromName,
+            year: cards.year,
+            signature: viewModel.signature,
+            noteText: viewModel.message,
+            strip: viewModel.cardThankYou?.strip
+        ) { width in
+            HolidayCardNoteText(
+                text: $viewModel.message,
+                cardWidth: width,
+                placeholder: viewModel.placeholder,
+                isEditable: true,
+                limit: cards.messageLimit,
+                keyboardBar: keyboardBar
+            )
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+        .shadow(color: MailPaper.cardShadow.opacity(0.24), radius: 13, x: 0, y: 12)
     }
 
     /// Everything under the card: turning it over and the letters left, help, the photo and greeting, signing, and
     /// "Seal it".
+    /// The letters count: wax red once the note is full, muted before.
+    private func countInk(_ count: Int) -> Color {
+        count >= cards.messageLimit ? HolidayCardDesk.wax(scheme, improved: viewModel.improved) : HolidayCardDesk.muted(scheme)
+    }
+
+    /// "52 of 300 letters".
+    private func countText(_ count: Int) -> some View {
+        Text("\(count) of \(cards.messageLimit) letters")
+            .font(.system(size: 13, weight: count >= cards.messageLimit ? .semibold : .regular))
+            .foregroundStyle(countInk(count))
+            .accessibilityIdentifier("sendCardCount")
+    }
+
+    /// `turns`: "Turn it over" and the count lead; on an iPad's desk both sides show and the count is under the back.
     @ViewBuilder
-    private func controls(count: Int, empty: Bool) -> some View {
-        HStack {
-            HolidayCardPaperButton(title: showBack ? "Turn it over" : "Back to writing", isPressed: !showBack) {
-                // The keyboard goes while the picture side is up.
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                showBack.toggle()
+    private func controls(count: Int, empty: Bool, turns: Bool = true) -> some View {
+        if turns {
+            HStack {
+                HolidayCardPaperButton(title: showBack ? "Turn it over" : "Back to writing", isPressed: !showBack) {
+                    // The keyboard goes while the picture side is up.
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    showBack.toggle()
+                }
+                .accessibilityIdentifier("sendCardTurn")
+                Spacer(minLength: Spacing.s2)
+                countText(count)
             }
-            .accessibilityIdentifier("sendCardTurn")
-            Spacer(minLength: Spacing.s2)
-            Text("\(count) of \(cards.messageLimit) letters")
-                .font(.system(size: 13, weight: count >= cards.messageLimit ? .semibold : .regular))
-                .foregroundStyle(count >= cards.messageLimit ? MailPaper.wax : HolidayCardDesk.muted(scheme))
-                .accessibilityIdentifier("sendCardCount")
         }
         // A note the table writes over two leaves (plan Part 9).
         if LaunchFeatures.cardTable, CardTableNoteLayout.leaves(viewModel.message) != nil {
@@ -742,22 +1086,47 @@ struct HolidayCardWriteStep: View {
         if cards.noteHelp, let recipient = viewModel.recipient {
             noteHelpRow(recipient)
         }
-        // The card's own photo and greeting (memories plan steps 4 and 7): one person's card only, while the server
-        // takes them.
-        let onePerson = viewModel.recipient?.entries == nil
+        // On an iPad's desk the extras get their own small heading, so they read as optional and sit clear of "Seal it"
+        // (the founder's review for the web, in the same shape here).
+        if !turns {
+            Text("Personalize (optional)")
+                .font(.system(size: 11, weight: .semibold))
+                .tracking(1.1)
+                .textCase(.uppercase)
+                .foregroundStyle(HolidayCardDesk.muted(scheme))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, Spacing.s1)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("sendCardPersonalize")
+        }
+        // The card's own photo and greeting (memories plan steps 4 and 7): one person's card only (a list too with
+        // `improved`, cards-next Wave 2), while the server takes them.
+        let takesMedia = viewModel.improved || viewModel.recipient?.entries == nil
+        let needsStamp = cards.mediaStamp == .buy || viewModel.mediaNeedsAnyStamp
         let attachments = viewModel.attachments
         if attachments.photo != nil || attachments.voice != nil || attachments.recorder.recording
-            || (onePerson && (cards.takesPhoto || cards.takesVoice)) {
+            || (takesMedia && (cards.takesPhoto || cards.takesVoice)) {
             HolidayCardMediaRow(
                 attachments: attachments,
-                takesPhoto: onePerson && cards.takesPhoto,
-                takesVoice: onePerson && cards.takesVoice,
-                takesLive: onePerson && cards.takesLivePhoto,
+                takesPhoto: takesMedia && cards.takesPhoto,
+                takesVoice: takesMedia && cards.takesVoice,
+                takesLive: takesMedia && cards.takesLivePhoto,
                 liveMaxBytes: cards.livePhotoMaxBytes,
                 forName: viewModel.greetingFor,
                 gift: CardTableMood(mood: design.mood, number: design.number) == .reverence,
-                needsStamp: cards.mediaStamp == .buy
+                needsStamp: needsStamp,
+                needsStampText: viewModel.mediaNeedsStampLine,
+                freeHint: viewModel.freeMediaHint,
+                photoIsFront: viewModel.isPhotoCard
             ) { viewModel.openStampsForMedia() }
+                // A photo shared to Mail from another app's share sheet goes on the card here, as if picked
+                // (`ShareInCardPhoto`). Where this card can't take one it waits, and the row says why.
+                .onAppear {
+                    if takesMedia, cards.takesPhoto, !needsStamp, attachments.photo == nil,
+                       let shared = ShareInCardPhoto.shared.take() {
+                        attachments.add(shared)
+                    }
+                }
         }
         if cards.signature != nil {
             signRow
@@ -775,7 +1144,7 @@ struct HolidayCardWriteStep: View {
                     .accessibilityIdentifier("sendCardSealWait")
             }
         }
-        .padding(.top, Spacing.s2)
+        .padding(.top, turns ? Spacing.s2 : Spacing.s6)
     }
 
     /// "Help me write it": three notes from Pantopus AI to pick from; the one picked lands on the back, face up.

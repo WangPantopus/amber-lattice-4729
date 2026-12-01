@@ -28,10 +28,15 @@ struct HolidayCardLookStep: View {
     /// On an iPad, what ends the page (until when it can be taken back, the postage, a list's lines), at the foot of its
     /// second column when it has two; nil where the page's own stack puts it under the step (phones).
     var end: AnyView?
+    /// An iPad's desk held sideways (cards on big screens, in the web's shape): the front and the back where Write on
+    /// the back had them, and what they'll see in a column beside. Nil keeps the page as before.
+    var desk: HolidayCardWriteDesk?
     /// The envelope as their Mailbox draws it, and torn open on the morning
     /// they open it (a sealed card's seal lifted).
     private let envelope: MailPieceModel
     private let openedEnvelope: MailPieceModel
+    /// A card that goes right away comes with no morning mail: its row has no 7 a.m. to say.
+    private let comesRightAway: Bool
 
     @State private var showBack = false
     /// A long note's first leaf: 0 on the back, 1 lifted by Read on (plan Part 9).
@@ -50,7 +55,8 @@ struct HolidayCardLookStep: View {
         design: HolidayCardDesign,
         recipient: HolidayCardRecipient,
         preview: HolidayCardPreview,
-        end: AnyView? = nil
+        end: AnyView? = nil,
+        desk: HolidayCardWriteDesk? = nil
     ) {
         self.viewModel = viewModel
         self.cards = cards
@@ -58,17 +64,21 @@ struct HolidayCardLookStep: View {
         self.recipient = recipient
         self.preview = preview
         self.end = end
+        self.desk = desk
         // Their name, or the address typed: never their own address.
         let shut = MailPieceModel(
             mail: preview.piece,
-            recipient: MailPieceRecipient(name: recipient.envelopeName, addressLine: nil),
+            recipient: MailPieceRecipient(name: viewModel.envelopeName(recipient), addressLine: nil),
             opened: false
         )
         // Their mail comes at 7 a.m. where they live: the line their Mailbox
-        // shows that morning, never turned into this phone's time.
+        // shows that morning, never turned into this phone's time. Right away,
+        // there is no morning mail: only what the card is.
         let sealed = preview.piece.item.card?.sealed == true
+        comesRightAway = viewModel.arrival == .now
         envelope = shut.with(meta: MailPieceMeta(
-            parts: ["7:00 a.m.", "Christmas card"] + (sealed ? ["Opens Christmas morning"] : []),
+            parts: (comesRightAway ? [] : ["7:00 a.m."]) + [HolidayCardWords.kindName(preview.piece.item.card?.thankYou)] +
+                (sealed ? ["Opens Christmas morning"] : []),
             due: nil,
             dueIsSettled: false
         ))
@@ -77,7 +87,9 @@ struct HolidayCardLookStep: View {
 
     var body: some View {
         Group {
-            if WideLayout.isPad {
+            if let desk, !recipient.isEmail {
+                if desk.controlsBeside { deskSections(desk) } else { stackedDeskSections(desk) }
+            } else if WideLayout.isPad {
                 // On an iPad window wide enough, two columns: their Mailbox and the card coming out of it on the left,
                 // the back and the end of the page on the right (an email: the email and its page, then their Mailbox
                 // once they join). One column, in this order, in a narrower window and at the accessibility sizes.
@@ -125,6 +137,24 @@ struct HolidayCardLookStep: View {
         preview.piece.item.card
     }
 
+    /// A photo card (cards-next 4.2): your photo in its frame as the front, and not again beside the card. A look that
+    /// comes sealed until Christmas is read without its photo and front, as a sealed card is: the flow's own front
+    /// stands in, as on the sealing table, or the stock picture showed where their photo goes.
+    private var photoFront: CardPhotoFrontSpec? {
+        CardPhotoFrontSpec(front: card?.front, photo: card?.photo) { .own(fileId: $0.fileId) } ?? viewModel.photoFrontSpec
+    }
+
+    /// What the front says: a photo card's own (its style's greeting and family line), else the picture's caption.
+    private var frontWords: String {
+        guard let photoFront else { return card?.caption ?? design.caption }
+        return CardPhotoStyleWords.spoken(style: photoFront.look, caption: photoFront.caption)
+    }
+
+    /// The photo beside the card: none on a photo card.
+    private var besidePhoto: CardPhoto? {
+        photoFront == nil ? card?.photo : nil
+    }
+
     private var arrival: HolidayCardArrival? {
         card?.arrival.flatMap(HolidayCardArrival.init(rawValue:)) ?? viewModel.arrival
     }
@@ -166,6 +196,18 @@ struct HolidayCardLookStep: View {
     }
 
     private var intro: String {
+        // With `improved` and guest opening on, they can read it before joining (the web's words).
+        if recipient.isEmail, viewModel.improved, let page = preview.linkPage, page.guestOpen {
+            if recipient.isLink {
+                return "Anyone with your link can open and read the card"
+                    + (page.sealed ? " once Christmas morning arrives" : " right away")
+                    + " — no account needed. The first person to save it keeps it."
+            }
+            let after = page.sealed
+                ? "they get a reminder on Christmas morning when it opens."
+                : "they can open and read the card right away without an account, and join free to keep it or write back."
+            return "They aren’t on Pantopus yet. The email never shows your note; " + after
+        }
         if recipient.isEmail {
             if recipient.isLink {
                 return "The first person to open your link keeps the card. "
@@ -180,6 +222,10 @@ struct HolidayCardLookStep: View {
         case .christmasMorning:
             return "It comes on Christmas morning with the 7 a.m. mail. Use Back to change anything."
         default:
+            // Both sides already show on the desk (the web's words at that width).
+            if desk != nil {
+                return "Everything \(first) will receive. Preview how it opens, or go Back to change anything."
+            }
             return "Open the envelope and turn the card over, the way \(first) will. Use Back to change anything."
         }
     }
@@ -216,7 +262,8 @@ struct HolidayCardLookStep: View {
         Text(
             verbatim: sealed
                 ? "The seal lifts at 7 a.m. where \(first) lives. The card slides out of the envelope picture side up."
-                : "A Christmas card from \(HolidayCardWords.withoutPeriod(from)). It slides out of the envelope picture side up."
+                : "\(HolidayCardWords.kindWithArticle(card?.thankYou ?? viewModel.cardThankYou)) from "
+                + "\(HolidayCardWords.withoutPeriod(from)). It slides out of the envelope picture side up."
         )
         .font(.system(size: 15))
         .foregroundStyle(HolidayCardDesk.soft(scheme))
@@ -250,9 +297,7 @@ struct HolidayCardLookStep: View {
                 HolidayCardTurningBack(note: note, lift: leafLift) { backFace($0) }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(
-                "Card from \(from): \(HolidayCardWords.captionSentence(card?.caption ?? design.caption)) On the back: \(note)"
-            )
+            .accessibilityLabel("Card from \(from): \(HolidayCardWords.captionSentence(frontWords)) On the back: \(note)")
         }
         // A fresh one plays the rise again.
         .id(replays)
@@ -265,26 +310,128 @@ struct HolidayCardLookStep: View {
         HStack(spacing: Spacing.s2) {
             HolidayCardTurnButton(showBack: $showBack, leafLift: $leafLift, note: note)
                 .accessibilityIdentifier("sendCardLookTurn")
-            Button {
-                if LaunchFeatures.cardTable {
-                    tableContent = lookContent
-                } else {
-                    openAgain()
-                }
-            } label: {
-                Text(LaunchFeatures.cardTable ? "Open it the way they will" : "Open it again")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(HolidayCardDesk.link(scheme))
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint(reduceMotion ? "Shows the picture side again." : "Shows the card sliding out of its envelope again.")
-            .accessibilityIdentifier("sendCardLookOpenAgain")
+            openTheirWay
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 18)
+    }
+
+    /// "Open it the way they will": the card table, as they'll open it.
+    private var openTheirWay: some View {
+        Button {
+            if LaunchFeatures.cardTable {
+                tableContent = lookContent
+            } else {
+                openAgain()
+            }
+        } label: {
+            Text(LaunchFeatures.cardTable ? "Open it the way they will" : "Open it again")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(HolidayCardDesk.link(scheme))
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(reduceMotion ? "Shows the picture side again." : "Shows the card sliding out of its envelope again.")
+        .accessibilityIdentifier("sendCardLookOpenAgain")
+    }
+
+    // MARK: An iPad's desk
+
+    /// Held sideways on an iPad's desk: the card coming out picture side up where Write on the back had its front, the
+    /// back beside it, and in the third column what they'll see, the words about opening it and the page's end (until
+    /// when it can be taken back, the postage). Nothing turns over: both sides show.
+    private func deskSections(_ desk: HolidayCardWriteDesk) -> some View {
+        HStack(alignment: .top, spacing: HolidayCardWriteDesk.gap) {
+            VStack(alignment: .leading, spacing: Spacing.s0) {
+                sectionLabel(sealed ? "On Christmas morning" : "When \(first) opens it")
+                risingCard
+                openTheirWay
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, Spacing.s3)
+            }
+            .frame(maxWidth: desk.cardWidth)
+            VStack(alignment: .leading, spacing: Spacing.s0) {
+                sectionLabel("On the back")
+                backOnly
+                    .rotationEffect(.degrees(1))
+                    .padding(.top, Spacing.s4)
+                ownMedia
+            }
+            .frame(maxWidth: desk.cardWidth)
+            VStack(alignment: .leading, spacing: Spacing.s0) {
+                heading
+                deskMailbox
+                if let end { end }
+            }
+            .frame(maxWidth: HolidayCardWriteDesk.controlsWidth)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// The open Duo: the card coming out and its back side by side, as on Write on the back, and under them what they'll
+    /// see, how it opens and the page's end.
+    private func stackedDeskSections(_ desk: HolidayCardWriteDesk) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s0) {
+            HStack(alignment: .top, spacing: HolidayCardWriteDesk.gap) {
+                VStack(alignment: .leading, spacing: Spacing.s0) {
+                    sectionLabel(sealed ? "On Christmas morning" : "When \(first) opens it")
+                    risingCard
+                    openTheirWay
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, Spacing.s3)
+                }
+                .frame(maxWidth: desk.cardWidth)
+                VStack(alignment: .leading, spacing: Spacing.s0) {
+                    sectionLabel("On the back")
+                    backOnly
+                        .rotationEffect(.degrees(1))
+                        .padding(.top, Spacing.s4)
+                    ownMedia
+                }
+                .frame(maxWidth: desk.cardWidth)
+            }
+            VStack(alignment: .leading, spacing: Spacing.s0) {
+                heading
+                deskMailbox
+                if let end { end }
+            }
+            .padding(.top, Spacing.s6)
+        }
+        .frame(maxWidth: desk.cardWidth * 2 + HolidayCardWriteDesk.gap)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// Their Mailbox on the day and, while it's sealed, what a tap before Christmas shows; then how it opens.
+    @ViewBuilder
+    private var deskMailbox: some View {
+        let day = HolidayCardWords.longDay(preview.arrivesOn)
+        sectionLabel("In \(HolidayCardWords.possessive(first)) Mailbox" + (day.isEmpty ? "" : " · \(day)"))
+            .padding(.top, 18)
+        mailboxFrame(label: "Today", showsLine: true) { EmptyView() }
+            .padding(.top, Spacing.s2)
+        if sealed {
+            sectionLabel("If \(first) taps it before Christmas")
+                .padding(.top, Spacing.s5)
+            HolidayCardSealedNotice(
+                from: from,
+                opensOn: preview.opensOn ?? card?.sealedUntil,
+                inDays: preview.sealedDays.map { HolidayCardWords.inDays(count: $0) }
+            )
+            .padding(.top, 10)
+        }
+        Text(
+            verbatim: sealed
+                ? "The seal lifts at 7 a.m. where \(first) lives. The card slides out of the envelope picture side up."
+                : "\(HolidayCardWords.kindWithArticle(card?.thankYou ?? viewModel.cardThankYou)) from "
+                + "\(HolidayCardWords.withoutPeriod(from)). It slides out of the envelope picture side up."
+        )
+        .font(.system(size: 14))
+        .foregroundStyle(HolidayCardDesk.soft(scheme))
+        .lineSpacing(3)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.top, Spacing.s4)
     }
 
     /// The opening once more, picture side up; with Reduce Motion nothing moves.
@@ -319,9 +466,9 @@ struct HolidayCardLookStep: View {
                 .padding(.top, 26)
             Group {
                 if LaunchFeatures.cardTable {
-                    CardTableLinkPagePicture(page: page)
+                    CardTableLinkPagePicture(page: page, thankYou: card?.thankYou ?? viewModel.cardThankYou)
                 } else {
-                    HolidayCardLinkPagePicture(page: page)
+                    HolidayCardLinkPagePicture(page: page, thankYou: card?.thankYou ?? viewModel.cardThankYou)
                 }
             }
             .padding(.top, Spacing.s2)
@@ -369,7 +516,7 @@ struct HolidayCardLookStep: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(showsLine ? envelope.spokenWithArrival : envelope.accessibilityLabel)
+            .accessibilityLabel(showsLine && !comesRightAway ? envelope.spokenWithArrival : envelope.accessibilityLabel)
             more()
         }
         .padding(.horizontal, 14)
@@ -387,7 +534,10 @@ struct HolidayCardLookStep: View {
             paper: card?.paper ?? design.paper,
             height: card?.height ?? design.height,
             year: card?.year ?? cards.year,
-            mailedOn: envelope.postmarkDate
+            mailedOn: envelope.postmarkDate,
+            photoFront: photoFront,
+            photoPreview: viewModel.attachments.photo?.preview,
+            strip: card?.thankYou?.strip ?? viewModel.cardThankYou?.strip
         )
         .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
         .shadow(color: MailPaper.cardShadow.opacity(0.28), radius: 15, x: 0, y: 14)
@@ -406,7 +556,8 @@ struct HolidayCardLookStep: View {
             year: card?.year ?? cards.year,
             signature: card?.signature,
             noteText: note,
-            leaf: leaf
+            leaf: leaf,
+            strip: card?.thankYou?.strip ?? viewModel.cardThankYou?.strip
         ) { width in
             HolidayCardReadNote(text: note, number: design.number, cardWidth: width, leaf: leaf)
         }
@@ -452,16 +603,16 @@ private extension HolidayCardLookStep {
     /// The sender's own photo beside the card, never covered (memories plan step 4).
     @ViewBuilder
     var ownMedia: some View {
-        if card?.photo != nil || card?.voice != nil {
+        if besidePhoto != nil || card?.voice != nil {
             CardMediaBeside(
-                photo: card?.photo,
+                photo: besidePhoto,
                 voice: card?.voice,
                 from: .own,
                 number: card?.number ?? design.number,
                 moodName: card?.mood ?? design.mood,
                 day: preview.piece.item.postmark?.date ?? preview.piece.item.createdAt,
                 fromName: from,
-                forName: recipient.envelopeName
+                forName: viewModel.envelopeName(recipient)
             )
             .padding(.top, -Spacing.s4)
             .accessibilityIdentifier("sendCardLookPhoto")
@@ -485,7 +636,7 @@ private extension HolidayCardLookStep {
 
     /// The card as it'll lie on the table, for "Open it the way they will".
     var lookContent: CardTableContent {
-        CardTableContent(
+        var content = CardTableContent(
             design: design.id,
             number: design.number,
             caption: card?.caption ?? design.caption,
@@ -496,18 +647,22 @@ private extension HolidayCardLookStep {
             mailedOn: envelope.postmarkDate,
             note: note,
             fromName: from,
-            toName: recipient.envelopeName,
+            toName: viewModel.envelopeName(recipient),
             sealed: false,
             sealedUntil: nil,
             sealedInDays: "",
             sealedDayCount: 0,
             verse: design.verse,
             signature: card?.signature,
-            photo: card?.photo,
+            photo: besidePhoto,
             voice: card?.voice,
             mediaFrom: .own,
-            mood: card?.mood ?? design.mood
+            // A decorated photo style's own table (photo styles): a faith style is looked over by candlelight.
+            mood: photoFront?.look?.mood ?? card?.mood ?? design.mood
         )
+        content.photoFront = photoFront
+        content.thankYou = card?.thankYou ?? viewModel.cardThankYou
+        return content
     }
 }
 
@@ -517,13 +672,20 @@ struct HolidayCardLookEnd: View {
     let viewModel: HolidayCardFlowViewModel
     let byEmail: Bool
 
+    /// A card to a person that comes right away (cards-next 3.3): it can't be taken back.
+    private var rightAway: Bool {
+        guard case .person = viewModel.recipient else { return false }
+        return viewModel.arrival == .now
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HolidayCardLookNote(
-                text: viewModel.recipient?.isLink == true ? HolidayCardWords.sealNoteByLink : HolidayCardWords.sealNote(byEmail: byEmail)
+                text: viewModel.recipient?.isLink == true ? HolidayCardWords.sealNoteByLink
+                    : rightAway ? HolidayCardWords.rightAwayNote : HolidayCardWords.sealNote(byEmail: byEmail)
             )
             if viewModel.cards?.postageEnabled == true, let design = viewModel.design {
-                StampPostageLine(store: viewModel.stamps, design: design.id, media: viewModel.carriesMedia)
+                StampPostageLine(store: viewModel.stamps, design: design.id, media: viewModel.mediaSpendsBoughtStamp)
             }
         }
         .padding(.top, Spacing.s3)
@@ -563,7 +725,7 @@ struct HolidayCardLookFooter: View {
     }
 
     private var needsBoughtStamp: Bool {
-        viewModel.carriesMedia && viewModel.boughtStampsLeft == 0
+        viewModel.mediaNeedsBoughtStamp
     }
 
     var body: some View {

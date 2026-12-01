@@ -1,0 +1,1372 @@
+/* The Studio (Pulse, reinvented; components/reinvented/studio/Studio.tsx). Board B2: a dark full-screen canvas, the
+   picture in the 9:16 frame that is posted, the tool rail on the right and one bar at the bottom. Always dark, like a
+   camera. On a wide window the frame stands in the middle and the drawer sits beside it instead of over it. */
+
+.st-studio {
+  --st-night: #0b1220;
+  --st-glass: rgba(11, 18, 32, 0.58);
+  --st-line: rgba(255, 255, 255, 0.26);
+  --st-soft: rgba(255, 255, 255, 0.12);
+  --st-blue: #0369a1;
+  position: fixed;
+  inset: 0;
+  z-index: 85;
+  background: var(--st-night);
+  color: #fff;
+  font-family: inherit;
+  color-scheme: dark;
+}
+.st-studio button {
+  font-family: inherit;
+  cursor: pointer;
+}
+.st-studio button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.st-studio :is(button, input, select, textarea):focus-visible,
+.st-drawer:focus-visible {
+  outline: 3px solid #7dd3fc;
+  outline-offset: 2px;
+}
+.st-stage {
+  position: relative;
+  height: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 24px;
+}
+.st-frame {
+  position: relative;
+  height: 100%;
+  /* A drag on the frame's side margins selects nothing (LEAD-7's look, 08:55); fields keep their own selection. */
+  user-select: none;
+  -webkit-user-select: none;
+  width: min(100%, calc(100dvh * 9 / 16));
+  overflow: hidden;
+  /* PHASE-6 K1: the canvas sizes itself by the frame's room (container units). */
+  container-type: size;
+  background: var(--st-night);
+}
+.st-frame :is(input, textarea, [contenteditable='true']) {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.st-studio[data-wide] .st-stage {
+  padding: 24px;
+  box-sizing: border-box;
+}
+.st-studio[data-wide] .st-frame {
+  width: min(100%, calc((100dvh - 48px) * 9 / 16));
+  border-radius: 22px;
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.45);
+}
+
+/* The posted 9:16 picture, top of the frame (a phone's extra height sits under it, where the bar is). */
+.st-art {
+  position: absolute;
+  inset: 0 0 auto;
+  /* PHASE-6 K1: fitted, whole, in the room above the bottom bar (its height is --st-foot-h, set by the Studio), so the bar
+     never covers it; centred in the frame when that makes it narrower. */
+  width: min(100cqw, (100cqh - var(--st-foot-h, 0px)) * 9 / 16);
+  margin: 0 auto;
+  aspect-ratio: 9 / 16;
+  max-height: 100%;
+  overflow: hidden;
+}
+.st-picture {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #152025;
+}
+.st-picture > :is(img, video) {
+  position: absolute;
+  max-width: none;
+  pointer-events: none;
+  user-select: none;
+}
+.st-picture > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+.st-unreadable {
+  position: absolute;
+  inset: 45% 10% auto;
+  text-align: center;
+  font-size: 14px;
+  color: #e2e8f0;
+}
+.st-art .mo-camera {
+  position: absolute;
+  inset: 0;
+  height: auto;
+  background: var(--st-night);
+}
+.st-shade-top,
+.st-shade-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+}
+.st-shade-top {
+  top: 0;
+  height: 150px;
+  background: linear-gradient(to bottom, rgba(11, 18, 32, 0.5), rgba(11, 18, 32, 0));
+}
+.st-shade-bottom {
+  bottom: 0;
+  height: 304px;
+  background: linear-gradient(to top, rgba(11, 18, 32, 0.85), rgba(11, 18, 32, 0));
+}
+
+/* Top row: close, start over, "1 of 3". */
+.st-top {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  left: 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.st-round {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--st-glass);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.st-round[aria-pressed='true'] {
+  background: #fff;
+  color: var(--st-night);
+}
+.st-aa {
+  font-size: 17px;
+  font-weight: 700;
+}
+.st-pill-small {
+  height: 32px;
+  padding: 0 13px;
+  border: 1px solid var(--st-line);
+  border-radius: 16px;
+  background: var(--st-glass);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+.st-count {
+  font-size: 13px;
+  font-weight: 700;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+}
+
+/* The tool rail: label on the left of each round button. */
+.st-rail {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  right: 16px;
+  display: grid;
+  gap: 12px;
+}
+.st-tool {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+/* Only the round buttons take presses: the rows and their labels reach over the picture, where a press is the picture's
+   (or the eyedropper's) (LEAD-7's look, 08:55: the rows were 159 px wide to the pointer). */
+.st-rail,
+.st-tool,
+.st-tool > span {
+  pointer-events: none;
+}
+.st-rail button {
+  pointer-events: auto;
+}
+.st-tool > span {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+}
+
+/* A tool's own controls (Text, Draw), under the top row. */
+.st-toolpanel {
+  position: absolute;
+  top: calc(max(16px, env(safe-area-inset-top)) + 56px);
+  left: 16px;
+  right: 76px;
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 18px;
+  background: rgba(11, 18, 32, 0.78);
+  backdrop-filter: blur(6px);
+}
+.st-toolpanel > input,
+.st-drawer :is(input:not([type]), select) {
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--st-line);
+  border-radius: 12px;
+  background: var(--st-soft);
+  color: #fff;
+  font-size: 15px;
+  min-width: 0;
+}
+.st-drawer select option {
+  color: #0f172a;
+}
+.st-inks,
+.st-pens,
+.st-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.st-inks button,
+.st-swatches button {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.5);
+  padding: 0;
+}
+.st-inks button[aria-pressed='true'],
+.st-swatches button[aria-pressed='true'] {
+  border-color: #fff;
+  box-shadow: 0 0 0 3px #7dd3fc;
+}
+/* Text looks: each chip says its name in its own font; one row that scrolls sideways. */
+.st-looks {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: 0 -2px;
+  padding: 2px;
+}
+.st-looks button {
+  flex: none;
+  height: 32px;
+  padding: 0 13px;
+  border: 1px solid var(--st-line);
+  border-radius: 17px;
+  background: var(--st-soft);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.st-looks button:not([style]) {
+  font-weight: 700;
+}
+.st-looks button[aria-pressed='true'] {
+  border-color: #fff;
+  background: #fff;
+  color: var(--st-night);
+}
+.st-inks-from {
+  margin-left: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+.st-pens button {
+  height: 32px;
+  min-width: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--st-line);
+  border-radius: 16px;
+  background: var(--st-soft);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.st-pens button[aria-pressed='true'] {
+  background: #fff;
+  color: var(--st-night);
+}
+.st-pens i {
+  border-radius: 50%;
+  background: currentColor;
+}
+.st-done {
+  justify-self: end;
+  height: 32px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 17px;
+  background: #fff;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* Words on a colour (today's text card). */
+.st-words {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 90px 28px 200px;
+}
+.st-words textarea {
+  width: 100%;
+  min-height: 40%;
+  resize: none;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font-size: clamp(22px, 6vw, 30px);
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+.st-words textarea::placeholder {
+  color: rgba(255, 255, 255, 0.7);
+}
+.st-words small {
+  position: absolute;
+  right: 20px;
+  bottom: 190px;
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+/* Before anything is chosen. */
+.st-start {
+  position: absolute;
+  inset: 34% 28px auto;
+  text-align: center;
+}
+.st-start p {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 24px;
+}
+.st-start small {
+  color: #cbd5e1;
+  font-size: 13px;
+}
+
+/* The bottom: status lines, the caption, the bar. */
+.st-foot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  /* One column the width of the frame: a long place name shortens with "…" instead of pushing Post out of sight. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.st-status {
+  margin: 0 16px;
+  font-size: 13px;
+  line-height: 18px;
+  color: #f1f5f9;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+.st-status[role='alert'] {
+  justify-self: start;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: rgba(127, 29, 29, 0.85);
+  text-shadow: none;
+}
+.st-caption {
+  margin: 0 16px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #fff;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 24px;
+  caret-color: #7dd3fc;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+.st-caption::placeholder {
+  color: rgba(255, 255, 255, 0.75);
+}
+.st-studio .st-caption:focus-visible {
+  outline: none;
+}
+.st-swatches {
+  margin: 0 16px;
+}
+.st-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 14px 16px max(16px, env(safe-area-inset-bottom));
+  border-radius: 24px 24px 0 0;
+  background: rgba(11, 18, 32, 0.86);
+}
+.st-who {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+/* See the picture first (PHASE-5 A2): Fit / Fill, Turn and Reset under the picture, on the first screen. */
+.st-adjust {
+  display: flex;
+  gap: 8px;
+  margin: 0 16px;
+  flex-wrap: wrap;
+}
+.st-adjust .st-chip {
+  background: rgba(11, 18, 32, 0.72);
+}
+.st-adjust .st-chip:disabled {
+  opacity: 0.45;
+}
+/* The details as one line (PHASE-5 A4). */
+.st-summary strong {
+  font-size: 14px;
+  line-height: 18px;
+}
+.st-chip {
+  height: 32px;
+  padding: 0 15px;
+  border: 1px solid var(--st-line);
+  border-radius: 17px;
+  background: var(--st-soft);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.st-chip[aria-pressed='true'] {
+  border-color: #fff;
+  background: #fff;
+  color: #0f172a;
+  font-weight: 700;
+}
+.st-row {
+  display: flex;
+  gap: 10px;
+}
+.st-when {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--st-line);
+  border-radius: 24px;
+  background: var(--st-soft);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+}
+.st-when > span {
+  flex: 1;
+  min-width: 0;
+}
+.st-when strong,
+.st-when small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.st-when strong {
+  font-size: 14px;
+  line-height: 17px;
+}
+.st-when small {
+  font-size: 12px;
+  line-height: 15px;
+  color: #e2e8f0;
+}
+.st-post {
+  flex: none;
+  min-width: 92px;
+  height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 24px;
+  background: var(--st-blue);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.st-dock {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding: 16px 16px max(20px, env(safe-area-inset-bottom));
+  border-radius: 24px 24px 0 0;
+  background: rgba(11, 18, 32, 0.86);
+}
+.st-dock button {
+  height: 72px;
+  border: 1px solid var(--st-line);
+  border-radius: 18px;
+  background: var(--st-soft);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 6px;
+}
+.st-dock svg {
+  width: 22px;
+  height: 22px;
+}
+/* Moment | Post (the new Pulse's "+"): one capsule under Camera · Library · Words. A Moment fades in 24 hours and is made
+   here; a Post stays and is made in the Pulse composer. */
+.st-dock .st-lifetime {
+  grid-column: 1 / -1;
+  justify-self: center;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px;
+  border: 1px solid var(--st-line);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.6);
+  font-size: 12px;
+  font-weight: 700;
+}
+.st-dock .st-lifetime span,
+.st-dock .st-lifetime button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  min-width: 0;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 12px;
+  font-weight: 600;
+}
+.st-dock .st-lifetime button {
+  position: relative;
+}
+/* 44 px tall to the finger; the drawn capsule stays 36. */
+.st-dock .st-lifetime button::before {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+.st-dock .st-lifetime span {
+  background: #fff;
+  color: #0b1220;
+  font-weight: 700;
+}
+.st-lifetime small {
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.6;
+}
+/* Two to nine picked at once: one Post that stays, or that many Moments. */
+.st-many {
+  position: absolute;
+  inset: 30% 20px auto;
+  z-index: 2;
+  display: grid;
+  gap: 12px;
+  text-align: center;
+}
+.st-many p {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.8);
+}
+.st-many > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.st-many button {
+  display: grid;
+  gap: 2px;
+  padding: 12px;
+  border: 1px solid var(--st-line);
+  border-radius: 16px;
+  background: var(--st-soft);
+  color: #fff;
+  text-align: left;
+}
+.st-many button.st-many-post {
+  border-color: transparent;
+  background: var(--st-blue);
+}
+.st-many strong {
+  font-size: 13px;
+}
+.st-many small {
+  font-size: 11px;
+  opacity: 0.8;
+}
+/* In the drawer: more photos or details than a Moment takes go to a Post. */
+.st-to-post {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--st-line);
+  border-radius: 14px;
+  background: var(--st-soft);
+  color: inherit;
+  text-align: left;
+}
+.st-to-post span {
+  font-size: 14px;
+  font-weight: 700;
+}
+.st-to-post small {
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+/* Gates: pending uploads, the 18+ line, loading. */
+.st-panel {
+  position: absolute;
+  inset: 22% 20px auto;
+  display: grid;
+  gap: 12px;
+  padding: 20px;
+  border-radius: 22px;
+  background: rgba(17, 26, 43, 0.94);
+  text-align: center;
+  justify-items: center;
+}
+.st-panel h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.st-panel p {
+  margin: 0;
+  color: #cbd5e1;
+  font-size: 14px;
+}
+.st-pending {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--st-soft);
+}
+.st-pending > div {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+.st-linkish {
+  border: 0;
+  background: none;
+  color: #7dd3fc;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+/* The drawer: a sheet over the bottom on a phone, a panel beside the frame on a wide window. */
+.st-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(2, 6, 15, 0.45);
+}
+.st-drawer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: 78%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px 16px max(20px, env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  border-radius: 24px 24px 0 0;
+  background: #111a2b;
+  box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.4);
+}
+.st-studio:not([data-wide]) .st-drawer {
+  width: min(100%, calc(100dvh * 9 / 16));
+  margin: 0 auto;
+}
+.st-drawer[data-wide] {
+  position: relative;
+  flex: none;
+  width: 400px;
+  max-height: calc(100dvh - 48px);
+  align-self: flex-start;
+  border-radius: 22px;
+  padding: 18px 18px 22px;
+  background: #111a2b;
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.45);
+}
+.st-drawer header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 40px;
+}
+.st-drawer h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+.st-drawer fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 18px;
+}
+.st-group {
+  display: grid;
+  gap: 10px;
+}
+.st-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+.st-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.st-where {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--st-soft);
+}
+.st-where > div {
+  flex: 1;
+  min-width: 0;
+}
+.st-where strong,
+.st-where small {
+  display: block;
+}
+.st-where strong {
+  font-size: 14px;
+}
+.st-where small,
+.st-hint,
+.st-group > small {
+  font-size: 12px;
+  color: #cbd5e1;
+}
+.st-where button {
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--st-line);
+  border-radius: 50%;
+  background: var(--st-soft);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.st-map {
+  height: 150px;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.st-map > * {
+  height: 100%;
+}
+.st-note {
+  margin: 0;
+  font-size: 13px;
+  color: #e2e8f0;
+  display: grid;
+  gap: 8px;
+}
+.st-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+.st-check input {
+  width: 18px;
+  height: 18px;
+  accent-color: #38bdf8;
+}
+.st-field {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #e2e8f0;
+}
+.st-field input[type='range'] {
+  accent-color: #38bdf8;
+}
+.st-picture-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px 12px;
+}
+/* The sliders shrink and the row wraps, so Turn and Done stay on a 375 px screen (LEAD-7's look, 08:55). */
+.st-picture-row .st-field {
+  flex: 1 1 110px;
+  min-width: 0;
+}
+.st-picture-row .st-field input[type='range'] {
+  width: 100%;
+  min-width: 0;
+}
+.st-why {
+  margin: -4px 0 0 6px;
+  font-size: 12px;
+  line-height: 16px;
+  color: #cbd5e1;
+}
+.st-pending-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+}
+/* While the eyedropper waits for a tap, the tool's controls step aside so the whole photo can be tapped (LEAD-7's look,
+   08:55: at 375 the Draw panel covered almost all of a wide photo). Escape or a tap brings them back. */
+.st-frame[data-picking] .st-toolpanel {
+  visibility: hidden;
+}
+/* While a tool's controls are open, the rail keeps its buttons and drops its labels (the controls sit there). */
+.st-frame[data-tool] .st-tool > span {
+  visibility: hidden;
+}
+
+/* The tray (board B5): a sheet over the lower part of the frame; "Checked by Pantopus" stamps only in phase 0. */
+.st-tray-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: rgba(11, 18, 32, 0.3);
+}
+.st-tray {
+  position: absolute;
+  z-index: 5;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  min-height: 40%;
+  max-height: 70%;
+  overflow-y: auto;
+  padding: 12px 16px max(20px, env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  border-radius: 24px 24px 0 0;
+  /* Solid: nothing of the Studio shows through the tray's fields (LEAD-8's look, 09:36). */
+  background: #0b1220;
+}
+.st-tray header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 40px;
+}
+.st-tray h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+.st-tray-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 12px 0 8px;
+}
+.st-tray-head strong {
+  font-size: 13px;
+  line-height: 18px;
+}
+.st-tray-head span {
+  font-size: 12px;
+  line-height: 18px;
+  color: #cbd5e1;
+}
+.st-tray-stamps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.st-tray-stamps button {
+  height: 32px;
+  padding: 0 12px 0 9px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: #fff;
+  color: #0f172a;
+  font-size: 14px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.st-tray-play i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: #047857;
+}
+.st-tray-stamps button[aria-pressed='true'] {
+  border-color: #7dd3fc;
+  background: #e0f2fe;
+}
+/* "This isn't on for you right now": above everything in the frame until the person continues. */
+.st-wentoff {
+  z-index: 6;
+}
+
+/* "+ Ask / Kind" (phase 1, board B2's second state): beside the caption, the kind as a chip with one line on what it
+   does, the offer "Keep until answered?" when the words ask something, and the pill in the kind's colour. */
+.st-kind-row {
+  position: relative;
+  margin: -4px 16px 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.st-kind-add,
+.st-kind-offer > button:first-child,
+.st-kind-chip {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 16px;
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.st-kind-add {
+  border: 1px solid var(--st-line);
+  background: rgba(15, 23, 42, 0.55);
+  color: #fff;
+}
+.st-kind-offer {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.st-kind-offer > button:first-child {
+  border: 0;
+  background: #e0f2fe;
+  color: #075985;
+}
+.st-kind-offer > button:last-child,
+.st-kind-chip > button {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: inherit;
+  display: inline-grid;
+  place-items: center;
+}
+.st-kind-offer > button:last-child {
+  color: #fff;
+}
+.st-kind-chip {
+  padding-right: 4px;
+  background: #e0f2fe;
+  color: #075985;
+}
+.st-kind-hint {
+  font-size: 13px;
+  color: #f1f5f9;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+.st-kind-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 5;
+  width: min(300px, calc(100vw - 32px));
+  padding: 6px;
+  border-radius: 16px;
+  background: #111a2b;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  display: grid;
+}
+.st-kind-menu > button {
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #fff;
+  text-align: left;
+  display: grid;
+  gap: 2px;
+}
+.st-kind-menu > button:hover,
+.st-kind-menu > button:focus-visible {
+  background: var(--st-soft);
+}
+.st-kind-menu strong {
+  font-size: 14px;
+}
+.st-kind-menu span {
+  font-size: 12px;
+  color: #cbd5e1;
+}
+.st-when[data-kind] {
+  border-color: transparent;
+  background: #e0f2fe;
+  color: #075985;
+}
+.st-when[data-kind] small {
+  color: #0c4a6e;
+}
+.st-when[data-kind='alert'] {
+  background: #fee2e2;
+  color: #991b1b;
+}
+.st-when[data-kind='alert'] small {
+  color: #7f1d1d;
+}
+.st-kind-group :is(input[type='datetime-local'], input[type='tel']) {
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--st-line);
+  border-radius: 12px;
+  background: var(--st-soft);
+  color: #fff;
+  font-size: 15px;
+  min-width: 0;
+  color-scheme: dark;
+}
+
+/* Blur before posting (BlurTool.tsx): boxes the person drags over faces, plates, numbers and labels. */
+.st-blur-layer {
+  position: absolute;
+  inset: 0;
+  /* Under the Studio's controls (the X, the rail, Blur's own panel, the Discard question): over the picture only (LEAD-7's
+     look, 08:55: at 4 it covered its own panel and the way out). */
+  z-index: 0;
+  pointer-events: none;
+}
+.st-blur-layer[data-active] {
+  pointer-events: auto;
+  cursor: crosshair;
+  touch-action: none;
+}
+.st-blur-box {
+  position: absolute;
+  border: 2px dashed rgba(255, 255, 255, 0.85);
+  border-radius: 6px;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+.st-blur-draft {
+  border-color: #7dd3fc;
+}
+.st-blur-box button {
+  position: absolute;
+  top: -12px;
+  right: -12px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #0f172a;
+  color: #fff;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.st-blur-box button svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Before and after (§7g): which of the two photos the stage shows while composing. */
+.st-ba-switch {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(12, 18, 24, 0.6);
+}
+.st-ba-switch button {
+  height: 32px;
+  max-width: 9em;
+  overflow: hidden;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.st-ba-switch button[aria-pressed='true'] {
+  background: #fff;
+  color: #15191e;
+}
+
+/* Retake (§8e): the title of a new Retake, and the banner while adding a frame. */
+.st-retake-title {
+  width: 100%;
+  height: 38px;
+  margin-top: 6px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+}
+.st-retake-banner {
+  /* Beside the X it takes the room left in the top row, up to the rail, and wraps to two lines rather than being cut
+     (LEAD-8's look, 09:36: "Adding your piece to “Best fall …" at 375). */
+  max-width: min(60vw, calc(100cqw - 150px));
+  min-height: 32px;
+  padding: 6px 12px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  border: 0;
+  border-radius: 16px;
+  background: rgba(12, 18, 24, 0.7);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+/* The X stays first, at the top left, with the banner after it. */
+.st-top .st-retake-banner {
+  order: 1;
+}
+/* Draw's eyedropper: a round button in the colour row; the picture takes one tap for it. */
+.st-inks .st-dropper {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--st-soft);
+  color: #fff;
+}
+.st-inks .st-dropper[aria-pressed='true'] {
+  background: #fff;
+  color: var(--st-night);
+}
+.st-picture canvas[data-picking] {
+  cursor: crosshair;
+}
+/* Film looks: each look on a small copy of the photo, one row that scrolls sideways; the one picked is ringed. */
+.st-filmlooks {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: 0 -2px;
+  padding: 2px;
+}
+.st-filmlooks button {
+  flex: none;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.8;
+}
+.st-filmlooks img {
+  width: 60px;
+  height: 76px;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 3px solid transparent;
+}
+.st-filmlooks button[aria-pressed='true'] {
+  opacity: 1;
+  font-weight: 800;
+}
+.st-filmlooks button[aria-pressed='true'] img {
+  border-color: #7dd3fc;
+}
+/* Several picked at once (PHASE-5 A5): the picture before and the next one, beside "2 of 3". */
+.st-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.st-browse {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(11, 18, 32, 0.72);
+  color: #fff;
+  cursor: pointer;
+}
+.st-browse:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+/* PHASE-6 K3: where an item and one of the Studio's small controls (the close button, the tool rail) overlap, the item gets
+   the touch: the items stack over the controls, and everything that opens over the canvas stacks over the items. */
+.st-studio .sp-layer[data-edit] .sp-stamp,
+.st-studio .pl-item[data-edit],
+.st-studio .dt-dot {
+  z-index: 1;
+}
+.st-studio :is(.st-toolpanel, .st-words, .st-start, .st-foot, .st-panel, .st-scrim, .st-drawer) {
+  z-index: 2;
+}
+/* While an item is dragged the controls fade to 30% and take no touches, and come back when it is let go. */
+.st-studio :is(.st-top, .st-rail, .st-foot, .st-toolpanel) {
+  transition: opacity 0.15s ease;
+}
+.st-studio[data-dragging] :is(.st-top, .st-rail, .st-foot, .st-toolpanel) {
+  opacity: 0.3;
+  pointer-events: none;
+}
+/* PHASE-6 F3: the details are a real sheet on a narrow screen: a grabber over the summary line, which a drag up opens, and
+   one on the drawer's header, which a drag down closes. The browser leaves those drags to the Studio. */
+.st-grabber {
+  display: block;
+  width: 36px;
+  height: 5px;
+  margin: -4px auto 0;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.35);
+  touch-action: none;
+}
+.st-studio:not([data-wide]) .st-bar .st-row,
+.st-drawer-head {
+  touch-action: none;
+}
+/* The header stays at the top while the settings scroll under it: it is the sheet's handle and holds Done (LEAD-7's look,
+   08:55: it scrolled away with the settings). */
+.st-drawer header.st-drawer-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  margin: -10px -16px 0;
+  padding: 20px 16px 6px;
+  background: #111a2b;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.st-drawer-head .st-grabber {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  margin: 0 0 0 -18px;
+}
+
+/* "Write it with AI" in the Studio (StudioWriteWithAI.tsx): a dark chip beside Illuminate's light one, so the two read
+   apart, with Undo and Pantopus AI's one-sentence note. */
+.st-write {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.st-write-main,
+.st-write-undo {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(15, 23, 42, 0.72);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.st-write-main:disabled {
+  opacity: 0.85;
+}
+.st-write-note {
+  flex-basis: 100%;
+  font-size: 13px;
+  color: #f1f5f9;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+.st-spin {
+  animation: st-write-spin 0.9s linear infinite;
+}
+@keyframes st-write-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-spin {
+    animation: none;
+  }
+}
+.st-write-quote {
+  margin: 8px 0 12px;
+  padding: 8px 12px;
+  border-left: 3px solid rgba(255, 255, 255, 0.4);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 40vh;
+  overflow-y: auto;
+}

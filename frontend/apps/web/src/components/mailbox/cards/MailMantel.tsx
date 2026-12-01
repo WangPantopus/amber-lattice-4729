@@ -11,6 +11,8 @@
 import type { CSSProperties } from 'react';
 import type { MailItemV2 } from '@/types/mailbox';
 import { PaperFront } from './CardPaper';
+import { CardThumbFace, cardOwnCaption, shownThumb } from './CardFrontThumb';
+import { usePhotoStyles } from './photoStyles';
 import { firstNameOf, seededRandom, TABLE_ART } from './cardArt';
 import styles from './MailMantel.module.css';
 
@@ -31,7 +33,8 @@ export function mantelCards(items: MailItemV2[], now = new Date()): MailItemV2[]
   const season = seasonNow(now);
   if (season === null) return [];
   return items
-    .filter((item) => item.card && !item.card.sealed && item.opened_at && !item.removed && item.card.year === season)
+    // Christmas cards alone: a thank-you card (Wave 5) never stands on the mantel.
+    .filter((item) => item.card && !item.card.sealed && item.opened_at && !item.removed && item.card.year === season && item.card.kind !== 'thank_you')
     .sort((a, b) => Date.parse(b.opened_at as string) - Date.parse(a.opened_at as string))
     .slice(0, MOST);
 }
@@ -49,6 +52,8 @@ function turnOf(number: number | null | undefined): number {
 
 export default function MailMantel({ items, onOpen }: { items: MailItemV2[]; onOpen: (item: MailItemV2) => void }) {
   const cards = mantelCards(items);
+  // A decorated photo card is said as itself (the styles' lazy chunk, which its face loads anyway).
+  const { kit } = usePhotoStyles(cards.some((item) => shownThumb(item.card)?.style));
   if (!cards.length) return null;
   const rowWidth = FIRST_LEFT + cards.length * CARD_W + (cards.length - 1) * GAP + AFTER;
   return (
@@ -61,6 +66,8 @@ export default function MailMantel({ items, onOpen }: { items: MailItemV2[]; onO
           {cards.map((item, i) => {
             const card = item.card!;
             const left = FIRST_LEFT + i * (CARD_W + GAP);
+            // A photo card stands with its own photo in its frame where the read gives it (the card round); covered, its stock frame.
+            const thumb = shownThumb(card);
             return (
               <div key={item.id} role="listitem">
                 <span className={styles.foot} style={{ left }} aria-hidden="true" />
@@ -68,18 +75,22 @@ export default function MailMantel({ items, onOpen }: { items: MailItemV2[]; onO
                   type="button"
                   className={styles.card}
                   style={{ left, '--rz': `${turnOf(card.number).toFixed(2)}deg` } as CSSProperties}
-                  aria-label={`Card from ${firstNameOf(item.sender_display) || 'someone'}: ${card.caption || 'A Christmas card'}`}
+                  aria-label={`Card from ${firstNameOf(item.sender_display) || 'someone'}: ${(thumb && kit && kit.styleOf(thumb.style) ? kit.spokenFront(kit.styleOf(thumb.style)!, thumb.caption) : cardOwnCaption(card)) || 'A Christmas card'}`}
                   data-testid="mailMantelCard"
                   onClick={() => onOpen(item)}
                 >
-                  <PaperFront
-                    design={card.design}
-                    caption={card.caption}
-                    paper={card.paper}
-                    year={card.year}
-                    mailedOn={item.postmark?.date || item.created_at}
-                    className={styles.face}
-                  />
+                  {thumb ? (
+                    <CardThumbFace design={card.design} year={card.year} thumb={thumb} mailedOn={item.postmark?.date || item.created_at} className={styles.face} />
+                  ) : (
+                    <PaperFront
+                      design={card.design}
+                      caption={card.caption}
+                      paper={card.paper}
+                      year={card.year}
+                      mailedOn={item.postmark?.date || item.created_at}
+                      className={styles.face}
+                    />
+                  )}
                 </button>
               </div>
             );

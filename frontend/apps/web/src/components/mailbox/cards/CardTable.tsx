@@ -9,7 +9,7 @@
 // nothing about the server: reading it marks nothing.
 // ============================================================
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import TravelPostmarks, { travelCameLine } from './TravelPostmarks';
 import travelStyles from './CardTravel.module.css';
@@ -17,7 +17,10 @@ import { cardMood, cardStampFile, cardTrimmedPicture, daysUntil, firstNameOf, po
 import { cardPen } from './cardFont';
 import { playCardSound, preloadCardSounds } from './cardSounds';
 import type { CardPhoto, CardSignature, CardVoice, CardTravel } from '@pantopus/api';
-import CardPrint, { type PrintSource } from './CardPrint';
+import CardPrint, { useCardMediaUrl, type PrintSource } from './CardPrint';
+import { PhotoFrontContext, type PhotoFront } from './PhotoCardFront';
+import { usePhotoStyles } from './photoStyles';
+import { CardStripContext, cardKindName, cardKindTitle, isThankYouCard } from './cardKind';
 import CardGreeting, { spokenLength } from './CardGreeting';
 import { PaperBack, PaperFront, PaperLeaf, useNoteLeaves } from './CardPaper';
 import { CardTableEngine, type TableState } from './cardTableEngine';
@@ -63,6 +66,8 @@ export type TableCard = {
   sealed_until?: string | null;
   /** The whole verse printed on a Christmas with Jesus Christ picture: "Read the verse" (design plan 6.2). */
   verse?: string | null;
+  /** A museum painting's artist, date and museum (HolidayCardDesign.credit); never printed on the card. */
+  credit?: string | null;
   /** Signed beside FROM (design plan 8.2); like the note, not while it's sealed. */
   signature?: CardSignature | null;
   /** The card's own photo (memories plan step 4); null while sealed. `covered` until the reader taps it. */
@@ -71,6 +76,13 @@ export type TableCard = {
   voice?: CardVoice | null;
   /** A card that travels (server key card_travel): the postmarks of the towns on the way, and how far it came. */
   travel?: Pick<CardTravel, 'postmarks' | 'miles' | 'towns'> | null;
+  /** A photo card (Wave 4.2): its `photo` is its front, in this frame (or decorated `style`). Null while sealed. */
+  front?: { frame: 'heirloom' | 'midnight' | 'arch'; style?: string | null; caption: string | null } | null;
+  /** A thank-you card (Wave 5): what to call it, what it prints under its picture, its cream envelope. */
+  kind?: 'thank_you';
+  name?: string;
+  strip?: string;
+  envelope?: 'cream';
 };
 
 /** A line in the ⋯ menu, or a quiet button under the card. A quiet button may also carry its short words (used when two
@@ -100,6 +112,8 @@ export type SendMoment = {
   /** Step 5, once the envelope has gone: the words at the top, and the line and buttons under the table. */
   goneWords: string;
   gone: ReactNode;
+  /** Quick seal (Wave 3.5, `improved`, after the first full sealing on this device): a quiet link under the button. */
+  quickSeal?: boolean;
 };
 
 /** A failed picture tries again rather than showing broken: a weak connection is no reason to lose the envelope. */
@@ -184,7 +198,13 @@ export default function CardTable({
   overlay,
   letter = null,
   mediaFrom = null,
+  improved = false,
 }: {
+  /**
+   * The card improvements of November 28 (the read the page drew from said `improved`): a sealed card's "Not yet" line
+   * lies just under the words above it, on dark glass, and the words stay (Wave 3.6).
+   */
+  improved?: boolean;
   card: TableCard;
   /** The note. A sealed card's never reaches this far. */
   note: string;
@@ -234,11 +254,16 @@ export default function CardTable({
   const [replyFront, setReplyFront] = useState(true);
   const replyFrontRef = useRef(replyFront);
   replyFrontRef.current = replyFront;
+  // The round's switch (big-screens build): on a wide table the reply lies beside the card (the engine decides by room).
+  const improvedRef = useRef(improved);
+  improvedRef.current = improved;
   const [replyLanded, setReplyLanded] = useState(false);
   const engineRef = useRef<CardTableEngine | null>(null);
   const moreRef = useRef<HTMLButtonElement | null>(null);
   const [mounted, setMounted] = useState(false);
   const [ui, setUi] = useState<TableState>({ step: startOnTable && !card.sealed ? 'out' : 'front', backUp: false, turnedOnce: false, envTurnedOnce: false, heldOnce: false, send: sendMoment ? 'ready' : null });
+  const replyBesideRef = useRef(false);
+  replyBesideRef.current = Boolean(ui.replyBeside);
   // Why the seal didn't take, in place of the words until the next press.
   const [refusal, setRefusal] = useState<string | null>(null);
   const momentRef = useRef(sendMoment);
@@ -279,27 +304,61 @@ export default function CardTable({
   // and it stays once fetched (turning back or enlarging doesn't fetch it again).
   const [mediaSeen, setMediaSeen] = useState(false);
   const isLetter = Boolean(letter);
+  // A photo card (Wave 4.2): the photo is the card's front, in its frame, veiled first while it's covered; it isn't laid
+  // on the table a second time. Without a way to read it here (the sealing table), the page's own front (its context).
+  const frontPhoto = !isLetter && !card.sealed && card.front && card.photo ? card.photo : null;
+  const [frontUncovered, setFrontUncovered] = useState(false);
+  const frontSource = frontPhoto && mediaFrom && (!frontPhoto.covered || frontUncovered) ? mediaFrom(frontPhoto.file_id) : null;
+  const { url: frontUrl } = useCardMediaUrl(frontSource);
+  const pageFront = useContext(PhotoFrontContext);
+  const { kit: styleKit } = usePhotoStyles(Boolean(card.front?.style));
+  const pageStrip = useContext(CardStripContext);
+  const frontCoverRef = useRef<(() => void) | null>(null);
+  const tableFront: PhotoFront | null = frontPhoto && card.front && mediaFrom ? {
+    design: card.design,
+    frame: card.front.frame,
+    style: card.front.style ?? null,
+    caption: card.front.caption,
+    aspect: frontPhoto.width && frontPhoto.height ? frontPhoto.width / frontPhoto.height : null,
+    src: frontUrl,
+    alt: frontPhoto.alt,
+    covered: frontPhoto.covered && !frontUncovered ? { name: firstNameOf(fromName), onUncover: () => setFrontUncovered(true) } : null,
+  } : pageFront;
+  // A decorated style's effects play here, on the reader's table and on "Open it the way they will" (never while it's
+  // being sealed, nor anywhere else).
+  const liveFront: PhotoFront | null = tableFront && tableFront.style && !sendMoment ? { ...tableFront, live: true } : tableFront;
   // The card's own photo and voice greeting lie on the table beside it once it's turned over (wave 4 drawings 3 and 4).
-  const photo = !isLetter && !card.sealed && !sendMoment && mediaFrom ? card.photo ?? null : null;
+  const photo = !isLetter && !card.sealed && !sendMoment && mediaFrom && !frontPhoto ? card.photo ?? null : null;
   const voice = !isLetter && !card.sealed && !sendMoment && mediaFrom ? card.voice ?? null : null;
   const hasMedia = Boolean(photo || voice);
   // A long note runs onto a second leaf on a table that can be turned (Part 9); the sealing moment keeps one side.
   const leavesOn = !isLetter && !card.sealed && !sendMoment;
   const leaves = useNoteLeaves(leavesOn ? note : '', card.number, leavesOn);
-  // The envelope's pictures: the cream set for a letter.
-  const envArt = (name: string) => art(isLetter ? `cream-${name}` : name);
-  const waxWhole = isLetter ? LETTER_WAX_WHOLE : WAX_WHOLE;
-  const waxCracked = isLetter ? LETTER_WAX_CRACKED : WAX_CRACKED;
+  // The envelope's pictures: the cream set for a letter, and for a thank-you card (Wave 5, `envelope: 'cream'`), with the
+  // letter's red wax and inks.
+  const cream = isLetter || (isThankYouCard(card) && card.envelope === 'cream');
+  const kindTitle = cardKindTitle(card);
+  const envArt = (name: string) => art(cream ? `cream-${name}` : name);
+  const waxWhole = cream ? LETTER_WAX_WHOLE : WAX_WHOLE;
+  const waxCracked = cream ? LETTER_WAX_CRACKED : WAX_CRACKED;
   const stampSrc = isLetter ? LETTER_STAMP : cardStampFile(card.number, card.design, card.mood);
   const letterRef = useRef(letter);
   letterRef.current = letter;
   const days = daysWords(card.sealed_until);
 
+  // Wave 3.6: where the line goes, just under the words (null: its usual place).
+  const [toastTop, setToastTop] = useState<number | null>(null);
   const say = useCallback((text: string) => {
+    if (improved) {
+      const stage = stageRef.current;
+      const words = stage?.querySelector<HTMLElement>('[data-el="words"]');
+      const box = words?.textContent?.trim() ? words.getBoundingClientRect() : null;
+      setToastTop(stage && box ? Math.round(box.bottom - stage.getBoundingClientRect().top + 12) : null);
+    }
     setToast(text);
     window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 2600);
-  }, []);
+  }, [improved]);
 
   useEffect(() => { setMounted(true); }, []);
   useDarkPage(mounted, tableEdge(card.table));
@@ -314,6 +373,7 @@ export default function CardTable({
       mood: isLetter ? undefined : mood,
       media: hasMedia,
       reply: Boolean(replyRef.current),
+      replyBeside: improvedRef.current,
       wholeSrc: waxWhole,
       crackedSrc: waxCracked,
       callbacks: {
@@ -322,7 +382,10 @@ export default function CardTable({
         onTableTap: () => setControlsHidden((hidden) => !hidden),
         // The joined pair: a tap on the card, with the reply in front, brings the card to the front instead of turning it.
         onCardTap: () => {
-          if (!replyRef.current || !replyFrontRef.current) return false;
+          // A photo card's covered front (Wave 4.2): a tap on its picture side shows the photo instead of turning it.
+          if (frontCoverRef.current) { frontCoverRef.current(); return true; }
+          // With the reply beside it (a wide table), nothing lies over the card: a tap turns it (founder's review, fix 8).
+          if (!replyRef.current || !replyFrontRef.current || replyBesideRef.current) return false;
           setReplyFront(false);
           return true;
         },
@@ -365,7 +428,7 @@ export default function CardTable({
     (stage.querySelector('[data-el="lFront"]') as HTMLElement).style.visibility = 'hidden';
     const pictures = isLetter
       ? [...ALL_ART.map((src) => src.replace(/\/(env-|wax-gold)([^/]*)$/, (_, a: string, b: string) => (a === 'env-' ? `/cream-env-${b}` : `/wax-red${b}`))), stampSrc]
-      : [...ALL_ART, cardTrimmedPicture(card.design), stampSrc];
+      : [...ALL_ART, ...(card.design ? [cardTrimmedPicture(card.design)] : []), stampSrc];
     const ready = pictures.map((src) => {
       const image = new Image();
       image.src = src;
@@ -391,6 +454,7 @@ export default function CardTable({
   // The engine knows when the note runs onto a second leaf (Part 9): then "Read on" and a tap lift its first leaf.
   const twoLeaves = Boolean(leaves);
   useEffect(() => { if (mounted) engineRef.current?.setLeaves(twoLeaves); }, [mounted, twoLeaves]);
+  useEffect(() => { if (mounted) engineRef.current?.setReplyBeside(improved); }, [mounted, improved]);
 
   // Read the verse (design plan 6.2): the bookmark over the table.
   const [verseOpen, setVerseOpen] = useState(false);
@@ -527,6 +591,7 @@ export default function CardTable({
   if (!mounted) return null;
 
   const { step, backUp, turnedOnce, envTurnedOnce, heldOnce, send } = ui;
+  frontCoverRef.current = tableFront?.covered && step === 'out' && !backUp ? tableFront.covered.onUncover : null;
   // Sealing it, the card isn't sealed to the sender: only its envelope says so once it's addressed.
   const sealed = card.sealed && !sendMoment;
   let words = '';
@@ -556,7 +621,7 @@ export default function CardTable({
     else if (step === 'flap') { primary = 'Take the letter out'; hint = 'or pull it out with your finger'; }
     else if (step === 'out') { primary = 'Read the letter'; }
   } else if (step === 'front') {
-    words = sealed ? `${from} sealed this card.` : `A Christmas card from ${from}.`;
+    words = sealed ? `${from} sealed this card.` : `A ${cardKindName(card)} from ${from}.`;
     // A travelling card past its first stop (Part 3): how far it came, under the words.
     if (!sealed) wordsSub = travelCameLine(card.travel);
     primary = 'Turn it over';
@@ -569,7 +634,8 @@ export default function CardTable({
     hint = 'or pull it out with your finger';
   } else if (step === 'out') {
     // A long note's first leaf (Part 9): "Read on" lifts it; the card's own back, the second leaf, turns it back.
-    primary = backUp ? (twoLeaves && ui.leafUp ? 'Read on' : 'Turn it back') : 'Turn it over';
+    // With the reply beside it, "it" could be either: the button says which (founder's review, fix 8).
+    primary = backUp ? (twoLeaves && ui.leafUp ? 'Read on' : ui.replyBeside ? 'Turn card back' : 'Turn it back') : ui.replyBeside ? 'Turn card over' : 'Turn it over';
     if (!turnedOnce) hint = 'or swipe it';
     // Until it's been enlarged once (the card could always be enlarged, but nothing said so).
     else if (!enlargedOnce) hint = typeof window !== 'undefined' && window.matchMedia?.('(hover: none)').matches ? 'double-tap the card to enlarge it' : 'double-click the card to enlarge it';
@@ -585,7 +651,8 @@ export default function CardTable({
   // A reply in front prints its own words (Part 3).
   const replyPrintable = !sendMoment && Boolean(reply?.note.trim());
   const printable = cardPrintable || replyPrintable;
-  const printsReply = replyPrintable && replyLanded && replyFront && step === 'out' && !ui.enlarged;
+  // With the reply beside the card, both lie open: the card's own words print once its note side is up, else the reply's.
+  const printsReply = replyPrintable && replyLanded && (ui.replyBeside ? !(cardPrintable && backUp) : replyFront) && step === 'out' && !ui.enlarged;
   const readPrint = printsReply || (cardPrintable && step === 'out' && backUp && !ui.enlarged);
   const readVerse = !sendMoment && !isLetter && !sealed && step === 'out' && !ui.enlarged && Boolean(card.verse) && !readPrint;
   // With larger text it is a full button beside "Turn it back", and the line under it stays empty.
@@ -628,7 +695,9 @@ export default function CardTable({
   const sendButton = !sendMoment || send === 'ready' || send === 'in' || send === 'seal';
 
   // Read aloud as one sentence, as today's card is. The envelope reads as what it is.
-  const caption = card.caption || 'A Christmas picture';
+  // A decorated photo card is said as itself: "A photo card, Red Linen: Merry Christmas, The Huber Family".
+  const decorated = styleKit && card.front?.style ? styleKit.styleOf(card.front.style) : null;
+  const caption = decorated && styleKit ? styleKit.spokenFront(decorated, card.front?.caption) : card.caption || 'A Christmas picture';
   const captionSentence = /[.!?]$/.test(caption) ? caption : `${caption}.`;
   // What lies with it, said once it's turned over (the photo and the greeting are on the table, not in the card).
   const mediaSentence = photo || voice
@@ -640,25 +709,29 @@ export default function CardTable({
     ? [words, send === 'addressed' ? `Addressed to ${toName}.` : '', send === 'sending' ? 'Sealing it.' : ''].filter(Boolean).join(' ')
     : step === 'out' && !sealed
     ? `Card from ${fromName}: ${captionSentence} On the back: ${note}${mediaSentence}${reply ? ` ${reply.fromName} wrote back: ${reply.note}` : ''}`
-    : `Christmas card from ${fromName}${sealed ? ', sealed until Christmas morning' : ''}${wordsSub ? `. ${wordsSub}` : ''}`;
+    : `${kindTitle} from ${fromName}${sealed ? ', sealed until Christmas morning' : ''}${wordsSub ? `. ${wordsSub}` : ''}`;
   const day = postmarkDay(mailedOn || new Date().toISOString());
   const [month, date] = day.split(' ');
   // On the table once it's turned over (how much of them shows follows the card's own turn, from the engine), and not
-  // while it's enlarged (it would lie over them).
-  const mediaShown = hasMedia && turnedOver && !ui.enlarged;
+  // while it's enlarged (it would lie over them). Nor where they lie under the card (a narrow table) while a reply lies
+  // on it: the reply takes that place, and they would cover its first lines. They come back once the reply isn't shown.
+  const mediaUnderReply = Boolean(reply) && Boolean(ui.mediaBelow) && !ui.replyBeside;
+  const mediaShown = hasMedia && turnedOver && !ui.enlarged && !mediaUnderReply;
   if (mediaShown && !mediaSeen) setMediaSeen(true);
 
   return createPortal(
-    <>
+    // A thank-you card's strip (Wave 5) under its picture and on its back; a Christmas card's page strip passes through.
+    <CardStripContext.Provider value={isThankYouCard(card) && card.strip ? card.strip : pageStrip}>
       <div
         ref={stageRef}
         className={styles.stage}
         role="dialog"
         aria-modal="true"
-        aria-label={sendMoment ? `Your card for ${sendMoment.firstName}` : isLetter ? `Letter from ${fromName}` : `Christmas card from ${fromName}`}
+        aria-label={sendMoment ? `Your card for ${sendMoment.firstName}` : isLetter ? `Letter from ${fromName}` : `${kindTitle} from ${fromName}`}
         tabIndex={-1}
         data-send={sendMoment ? '1' : undefined}
         data-mood={isLetter ? 'letter' : mood}
+        data-envelope={cream && !isLetter ? 'cream' : undefined}
       >
         <div className={styles.safe} data-el="safe" />
         <div
@@ -689,17 +762,25 @@ export default function CardTable({
                   <LetterSheet className={`${styles.side} ${styles.sideBack}`} title={`Welcome to ${fromName}`}><SidePieces side="Back" /></LetterSheet>
                 </>
               ) : (<>
-              <PaperFront
-                design={card.design}
-                caption={card.caption}
-                paper={card.paper}
-                year={card.year}
-                mailedOn={mailedOn}
-                className={styles.side}
-                style={{ position: 'absolute', inset: 0, aspectRatio: 'auto' }}
-              >
-                <SidePieces side="Front" />
-              </PaperFront>
+              {card.design ? (
+                <PhotoFrontContext.Provider value={liveFront}>
+                <PaperFront
+                  design={card.design}
+                  caption={card.caption}
+                  paper={card.paper}
+                  year={card.year}
+                  mailedOn={mailedOn}
+                  className={styles.side}
+                  style={{ position: 'absolute', inset: 0, aspectRatio: 'auto' }}
+                >
+                  <SidePieces side="Front" />
+                </PaperFront>
+                </PhotoFrontContext.Provider>
+              ) : (
+                <div className={styles.side} style={{ position: 'absolute', inset: 0, background: card.paper }}>
+                  <SidePieces side="Front" />
+                </div>
+              )}
               <PaperBack
                 number={card.number}
                 paper={card.paper}
@@ -792,7 +873,7 @@ export default function CardTable({
               <div className={styles.toName} style={{ fontFamily: PEN, fontSize: `calc(var(--ew) * ${fitOnEnvelope(toName, 0.094, 0.78).toFixed(4)})` }}>{toName}</div>
               {card.sealed
                 ? <div className={styles.sealedMark}>Do not open<br />until Christmas</div>
-                : <div className={styles.kind}>{isLetter ? 'A letter for you' : 'Christmas card'}</div>}
+                : <div className={styles.kind}>{isLetter ? 'A letter for you' : kindTitle}</div>}
             </div>
           </div>
         </div>
@@ -801,7 +882,7 @@ export default function CardTable({
             stay put while it moves, and screen readers reach them. */}
         {hasMedia ? (
           <div
-            className={`${styles.media} ${mediaShown ? styles.mediaShown : ''} ${ui.enlarged ? styles.mediaAway : ''}`}
+            className={`${styles.media} ${mediaShown ? styles.mediaShown : ''} ${ui.enlarged || mediaUnderReply ? styles.mediaAway : ''}`}
             inert={!mediaShown}
             data-testid="cardTableMedia"
           >
@@ -887,11 +968,17 @@ export default function CardTable({
               ))}
             </div>
           ) : null}
-          <div className={`${styles.words} ${words && !toast ? '' : styles.hidden}`} data-el="words" aria-live="polite">
+          <div className={`${styles.words} ${words && (!toast || improved) ? '' : styles.hidden}`} data-el="words" aria-live="polite">
             {words}
             {wordsSub && words ? <small className={travelStyles.wordsSub} data-el="wordsSub" data-testid="cardTableTravelLine">{wordsSub}</small> : null}
           </div>
-          <div className={`${styles.toast} ${toast ? styles.toastOn : ''}`} role="status">{toast}</div>
+          <div
+            className={`${styles.toast} ${improved ? styles.toastClear : ''} ${toast ? styles.toastOn : ''}`}
+            style={improved && toastTop !== null ? { top: toastTop } : undefined}
+            role="status"
+          >
+            {toast}
+          </div>
           {verseOpen && card.verse ? (
             <div className={styles.bookmarkShade} data-ui onClick={() => setVerseOpen(false)}>
               <section
@@ -977,6 +1064,13 @@ export default function CardTable({
                     </button>
                   ) : <div className={styles.hint}>{readPrint ? '' : hint}</div>}
                 </div>
+              ) : sendMoment?.quickSeal && sendButton ? (
+                // Quick seal (Wave 3.5): one quiet link in the hint's slot, in the style of "Read it in print".
+                <div className={styles.hintSlot}>
+                  <button type="button" className={styles.verseLink} data-ui data-testid="cardTableQuickSeal" onClick={() => { setRefusal(null); engineRef.current?.quickSeal(); }}>
+                    Quick seal
+                  </button>
+                </div>
               ) : <div className={styles.hint}>{hint}</div>}
               {/* One row of quiet buttons, at most two (Fix 1). Its room is kept while any can be offered, so the card never
                   moves when they show; screen readers get the full words whichever show. */}
@@ -1019,7 +1113,7 @@ export default function CardTable({
         </div>
       </div>
       {overlay}
-    </>,
+    </CardStripContext.Provider>,
     document.body,
   );
 }

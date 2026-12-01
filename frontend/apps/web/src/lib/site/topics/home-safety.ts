@@ -76,6 +76,7 @@ export const homeSafety: TopicPage = {
   related: [
     { href: '/guides/how-to-find-your-flood-zone', label: 'How to find your flood zone' },
     { href: '/guides/what-a-radon-zone-means', label: 'What a radon zone means' },
+    { href: '/guides/how-to-remove-your-address-from-data-brokers', label: 'Remove your address from data brokers' },
     { href: '/home-buying', label: 'Buying a home' },
     { href: '/place', label: 'Place' },
     { href: '/property-records', label: 'Property records by county' },

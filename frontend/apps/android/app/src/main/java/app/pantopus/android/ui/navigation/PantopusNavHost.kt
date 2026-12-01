@@ -39,6 +39,18 @@ import app.pantopus.android.ui.screens.profile.NamePromptHost
 import app.pantopus.android.ui.screens.root.ProvideScrollAwayHeaders
 import app.pantopus.android.ui.screens.root.RootTabScreen
 import app.pantopus.android.ui.theme.PantopusColors
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+
+/**
+ * Takes the link parked through sign-in and opens it, as one step; true when there was one. The effect that calls
+ * this restarts when the signed-in profile changes, and a restart between the take and the open would lose the link.
+ */
+private suspend fun openParkedLink(userId: String): Boolean {
+    val parked = withContext(NonCancellable) { PendingDeepLinkStore.takeAsync(userId = userId) }
+    if (parked != null) DeepLinkRouter.handle(parked)
+    return parked != null
+}
 
 /** Mirrors iOS `auth.welcomeBackToast`; present only while the toast is up. */
 const val WELCOME_BACK_TOAST_TAG = "auth.welcomeBackToast"
@@ -88,11 +100,10 @@ fun PantopusNavHost(viewModel: RootViewModel = hiltViewModel()) {
         // into DeepLinkRouter so RootTabScreen consumers navigate.
         val signedIn = authState as? AuthRepository.State.SignedIn
         if (signedIn != null && prev !is AuthRepository.State.SignedIn) {
+            val openedParked = openParkedLink(signedIn.user.id)
+            // After the take: a link stashed during launch asks for the login screen from the storage lane.
             DeepLinkRouter.acknowledgeLoginPresentation()
-            val parked = PendingDeepLinkStore.take(userId = signedIn.user.id)
-            if (parked != null) {
-                DeepLinkRouter.handle(parked)
-            } else if (prev is AuthRepository.State.SignedOut || prev is AuthRepository.State.Resumable) {
+            if (!openedParked && (prev is AuthRepository.State.SignedOut || prev is AuthRepository.State.Resumable)) {
                 // Signing in or up (not a session restored at launch) may also open a household invitation emailed
                 // to this address before it had an account, else a plan invitation.
                 val homeInvite = viewModel.unopenedHomeInvite()
@@ -128,7 +139,7 @@ fun PantopusNavHost(viewModel: RootViewModel = hiltViewModel()) {
                     ) {
                         // The tabs' headers slide away while a page scrolls down (founder request 2026-11-07).
                         // The guidance cards for new users (founder 2026-11-16) sit over the tabs.
-                        ProvideScrollAwayHeaders { GuidanceRoot(content = { RootTabScreen() }) }
+                        ProvideScrollAwayHeaders { GuidanceRoot(content = { RootTabsWhenOrdered() }) }
                         // One-time "What should we call you?" for an account with no name.
                         NamePromptHost(userId = state.user.id)
                         // Step-up coordinator (device_key biometric / password
@@ -231,5 +242,26 @@ private fun SplashScreen() {
         contentAlignment = Alignment.Center,
     ) {
         CircularProgressIndicator(color = PantopusColors.primary600)
+    }
+}
+
+/**
+ * The signed-in tabs, made once their order is known (founder, 2026-11-30). An account with no Home whose "Pulse,
+ * reinvented" switch this phone has never read (a newcomer's first launch, right after sign-up) shows the splash until
+ * the switch's first answer, at most [app.pantopus.android.data.homes.RootTabOrder.SWITCH_WAIT_MILLIS], so the bar is
+ * made Pulse first or not from the start and never moves. Every other launch makes the tabs at once. As on iPhone.
+ */
+@Composable
+private fun RootTabsWhenOrdered() {
+    val order: app.pantopus.android.ui.screens.root.RootTabOrderViewModel = hiltViewModel()
+    var waiting by rememberSaveable { mutableStateOf(order.waitsForSwitch()) }
+    if (waiting) {
+        SplashScreen()
+        LaunchedEffect(Unit) {
+            order.awaitSwitch()
+            waiting = false
+        }
+    } else {
+        RootTabScreen()
     }
 }

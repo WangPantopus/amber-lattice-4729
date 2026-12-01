@@ -4,10 +4,9 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/lib/query-keys';
-import { blocks, moments, users } from '@pantopus/api';
+import { blocks, moments } from '@pantopus/api';
 import type { Moment, Point } from '@pantopus/api/endpoints/moments';
 import { POST_REACTION_EMOJIS } from '@pantopus/ui-utils';
-import { buildUserProfilePath } from '@pantopus/utils';
 import {
   BadgeCheck,
   ChevronLeft,
@@ -34,7 +33,9 @@ import {
 } from 'lucide-react';
 import MomentDialog from './MomentDialog';
 import { MomentFace } from './MomentFace';
+import { momentAuthorPath, opensProfile } from './momentAuthor';
 import { colors, messageOf, timeAgo } from './momentState';
+import type { StudioViewerSlots } from '@/components/reinvented/viewer/slots';
 
 type Sheet = 'menu' | 'report' | 'mute' | 'block' | 'delete' | 'seen' | 'react' | null;
 interface Props {
@@ -48,6 +49,8 @@ interface Props {
   onWatchedPlace(point: Point | null): void;
   onRemove(id: string, author?: string): void;
   onPlace(point: Point): void;
+  /** "Pulse, reinvented": given only while `pulse_reinvented` is on for the person; without it, today's viewer. */
+  studio?: StudioViewerSlots;
 }
 function Action({
   children,
@@ -72,6 +75,38 @@ const reasonLabels = {
   safety: 'Safety concern',
   other: 'Other',
 };
+
+// Every read signs each link anew, so the read made again every 30 seconds gave the same file a new address each time:
+// a video went back to its start and stopped, and a voice or a place sound played again. The first link to a file is
+// kept while its Moment shows. A new one comes through for another file, after "Reload media", and once the kept one is
+// 10 minutes old (a link lasts 15).
+const LINK_KEPT_MS = 10 * 60_000;
+type KeptLinks = Map<string, { url: string; at: number }>;
+type LinkedMoment = Moment & {
+  sound?: { url?: string | null } | null;
+  motion?: { url?: string | null } | null;
+  dots?: ({ id?: string; audio_url?: string | null } | null)[] | null;
+};
+/** The same stored file: only what follows the "?" differs from one signing to the next. */
+const sameFile = (a: string, b: string) => a.split('?')[0] === b.split('?')[0];
+
+function withFirstLinks(kept: KeptLinks, moment: Moment, at: number): Moment {
+  const first = (name: string, url: string): string => {
+    const had = kept.get(name);
+    if (had && sameFile(had.url, url) && at - had.at < LINK_KEPT_MS) return had.url;
+    kept.set(name, { url, at });
+    return url;
+  };
+  const m: LinkedMoment = { ...moment };
+  if (m.media_url) m.media_url = first('media', m.media_url);
+  if (m.poster_url) m.poster_url = first('poster', m.poster_url);
+  if (m.sound?.url) m.sound = { ...m.sound, url: first('sound', m.sound.url) };
+  if (m.motion?.url) m.motion = { ...m.motion, url: first('motion', m.motion.url) };
+  if (Array.isArray(m.dots)) {
+    m.dots = m.dots.map((dot) => (dot?.audio_url ? { ...dot, audio_url: first(`dot:${dot.id ?? ''}`, dot.audio_url) } : dot));
+  }
+  return m;
+}
 
 export default function MomentViewer(props: Props) {
   const { id, account, onClose, onSelect, onSeen, onRemove, wide, ids } = props;
@@ -108,7 +143,21 @@ export default function MomentViewer(props: Props) {
     refetchOnWindowFocus: 'always',
     refetchInterval: 30_000,
   });
-  const detail = query.isError ? undefined : query.data?.moment;
+  const read = query.isError ? undefined : query.data?.moment;
+  const shown = read && (props.studio?.shown?.(read) ?? read);
+  // Worked out once for each read (not on every draw), for one Moment and one "Reload media" at a time.
+  const links = useRef<{ of: string; kept: KeptLinks; from: Moment; detail: Moment } | null>(null);
+  let detail = shown;
+  if (shown) {
+    const of = `${shown.id}:${attempt}`;
+    const held = links.current;
+    if (held && held.of === of && held.from === shown) detail = held.detail;
+    else {
+      const kept: KeptLinks = held && held.of === of ? held.kept : new Map();
+      detail = withFirstLinks(kept, shown, Date.now());
+      links.current = { of, kept, from: shown, detail };
+    }
+  }
   const ended = !!detail && (detail.state === 'ended' || Date.parse(detail.expires_at) <= now);
   const moment = ended ? undefined : detail;
   const { onWatchedPlace } = props;
@@ -135,8 +184,11 @@ export default function MomentViewer(props: Props) {
     },
     [ids, index, onClose, onSelect],
   );
-  const halt = paused || holding || typing || hidden || !!sheet || busy || mediaFailed || !!note;
+  const halt =
+    paused || holding || typing || hidden || !!sheet || busy || mediaFailed || !!note || !!(moment && props.studio?.holds(moment, account));
   const present = !!moment && (moment.kind === 'text' || ready) && !mediaFailed;
+  // A loop (only with `studio`): its span repeats, muted, for as long as a photo shows.
+  const loop = !!moment && moment.kind === 'video' && !!props.studio?.loops?.(moment);
 
   useEffect(() => {
     const tick = setInterval(() => setNow(Date.now()), 1000);
@@ -166,7 +218,7 @@ export default function MomentViewer(props: Props) {
     else void v.play().catch(() => setPaused(true));
   }, [halt, moment?.id, moment?.kind, ready, mediaFailed]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!present || halt || moment?.kind === 'video' || moment?.state !== 'live') return;
+    if (!present || halt || (moment?.kind === 'video' && !loop) || moment?.state !== 'live') return;
     let last = performance.now();
     const timer = setInterval(() => {
       const at = performance.now();
@@ -174,12 +226,16 @@ export default function MomentViewer(props: Props) {
       last = at;
       setProgress(Math.min(elapsed.current / 6000, 1));
       if (elapsed.current >= 6000) {
+        // A dot, a pin, the replies or a voice opened in this last moment holds the Moment. The layers keep that in
+        // flags of their own, which this screen reads only when it next draws: asked here too, so the Moment never
+        // moves on (and closes the panel just opened) between the tap and that draw.
+        if (moment && props.studio?.holds(moment, account)) return;
         clearInterval(timer);
         step(1);
       }
     }, 70);
     return () => clearInterval(timer);
-  }, [present, halt, step, moment?.kind, moment?.state]);
+  }, [present, halt, step, moment?.kind, moment?.state, loop]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (
@@ -223,6 +279,12 @@ export default function MomentViewer(props: Props) {
       setBusy(false);
     }
   };
+  // The author's profile, from the header's face and name and from Open profile in the menu; yours is your own page.
+  const openProfile = () =>
+    void act(async () => {
+      if (!moment) return;
+      window.location.assign(own ? '/app/profile' : await momentAuthorPath(moment.author));
+    });
   const closeSheet = () => {
     if (!busy) {
       setSheet(null);
@@ -298,19 +360,20 @@ export default function MomentViewer(props: Props) {
                 src={moment.media_url}
                 poster={moment.poster_url || undefined}
                 playsInline
-                muted={muted}
+                muted={muted || loop}
                 preload="auto"
                 onLoadedData={() => setReady(true)}
                 onError={() => setMediaFailed(true)}
-                onEnded={() => step(1)}
+                onEnded={loop ? undefined : () => step(1)}
                 onTimeUpdate={(e) => {
                   const v = e.currentTarget;
-                  if (v.duration > 0) setProgress(v.currentTime / v.duration);
+                  if (!loop && v.duration > 0) setProgress(v.currentTime / v.duration);
                 }}
               />
             ) : (
               <p>{moment.state === 'checking' ? 'Checking media…' : 'Media unavailable'}</p>
             )}
+            {props.studio?.overPicture(moment)}
           </div>
           <div className="mo-watch-top">
             <div
@@ -324,26 +387,47 @@ export default function MomentViewer(props: Props) {
               ))}
             </div>
             <div className="mo-watch-by">
-              <MomentFace author={moment.author} />
-              <div>
-                <strong>
-                  {own ? 'Your Moment' : moment.author.name}{' '}
-                  {moment.author.verified && <BadgeCheck size={14} />}
-                </strong>
-                <small>
-                  {[
-                    moment.place_label,
-                    moment.earlier
-                      ? new Date(moment.created_at).toDateString() === new Date(now).toDateString()
-                        ? 'Earlier today'
-                        : 'Yesterday'
-                      : timeAgo(moment.created_at, now),
-                    left > 59 ? `${Math.ceil(left / 60)}h left` : `${left}m left`,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </small>
-              </div>
+              {(() => {
+                const by = (
+                  <>
+                    <MomentFace author={moment.author} />
+                    <div>
+                      <strong>
+                        {own ? 'Your Moment' : moment.author.name}{' '}
+                        {moment.author.verified && <BadgeCheck size={14} />}
+                      </strong>
+                      <small>
+                        {[
+                          moment.place_label,
+                          moment.earlier
+                            ? new Date(moment.created_at).toDateString() === new Date(now).toDateString()
+                              ? 'Earlier today'
+                              : 'Yesterday'
+                            : timeAgo(moment.created_at, now),
+                          left > 59 ? `${Math.ceil(left / 60)}h left` : `${left}m left`,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </small>
+                    </div>
+                  </>
+                );
+                // The face and the name open the author's profile, as Open profile in the menu does; your own
+                // Moment's and the Pantopus account's open nothing.
+                return own || !opensProfile(moment.author) ? (
+                  by
+                ) : (
+                  <button
+                    type="button"
+                    className="mo-watch-author"
+                    aria-label={`Open ${moment.author.name}’s profile`}
+                    disabled={busy}
+                    onClick={openProfile}
+                  >
+                    {by}
+                  </button>
+                );
+              })()}
               <button
                 aria-label={paused ? 'Play Moment' : 'Pause Moment'}
                 onClick={() => setPaused((p) => !p)}
@@ -415,7 +499,7 @@ export default function MomentViewer(props: Props) {
                 </span>
               )}
             </div>
-            {moment.caption && <p>{moment.caption}</p>}
+            {moment.caption && <p>{props.studio?.caption ? props.studio.caption(moment) : moment.caption}</p>}
           </div>
           <div className="mo-watch-bottom">
             {note && (
@@ -471,11 +555,11 @@ export default function MomentViewer(props: Props) {
                   </>
                 )}
                 <button type="button" aria-label="React to Moment" onClick={() => setSheet('react')}>
-                  {activeReaction || <SmilePlus />}
+                  {props.studio ? props.studio.reactButton(moment) : activeReaction || <SmilePlus />}
                 </button>
               </form>
             )}
-            {moment.kind === 'video' && (
+            {moment.kind === 'video' && !loop && (
               <button aria-label={muted ? 'Turn sound on' : 'Mute video'} onClick={() => setMuted((v) => !v)}>
                 {muted ? <VolumeX /> : <Volume2 />}
               </button>
@@ -504,21 +588,12 @@ export default function MomentViewer(props: Props) {
                 </div>
                 {sheet === 'menu' && (
                   <>
-                    <Action
-                      onClick={() =>
-                        void act(async () => {
-                          if (own) {
-                            window.location.assign('/app/profile');
-                            return;
-                          }
-                          const profile = await users.getProfileById(moment.author.id);
-                          window.location.assign(buildUserProfilePath(profile.username || moment.author.id));
-                        })
-                      }
-                    >
-                      <UserRound />
-                      Open profile
-                    </Action>
+                    {(own || opensProfile(moment.author)) && (
+                      <Action onClick={openProfile}>
+                        <UserRound />
+                        Open profile
+                      </Action>
+                    )}
                     {moment.state === 'live' && (
                       <Action
                         onClick={() =>
@@ -544,6 +619,7 @@ export default function MomentViewer(props: Props) {
                         Show on map
                       </Action>
                     )}
+                    {props.studio?.menu(moment, () => setSheet(null))}
                     {own ? (
                       <>
                         <Action
@@ -580,7 +656,8 @@ export default function MomentViewer(props: Props) {
                     )}
                   </>
                 )}
-                {sheet === 'react' && (
+                {sheet === 'react' && props.studio?.reactions(moment, () => setSheet(null))}
+                {sheet === 'react' && !props.studio && (
                   <div className="mo-reactions">
                     {POST_REACTION_EMOJIS.map((r) => (
                       <button
@@ -616,7 +693,7 @@ export default function MomentViewer(props: Props) {
                           <MomentFace author={v.user} />
                           <strong>{v.user.name}</strong>
                           <small>{v.replied ? 'Replied' : timeAgo(v.viewed_at)}</small>
-                          {v.reaction}
+                          {props.studio ? props.studio.seenMark(v) : v.reaction}
                         </div>
                       ))
                     ) : (

@@ -28,6 +28,10 @@ struct MailSentPieceView: View {
     /// "See it the way they did": the real moment, full screen.
     @State private var tableContent: CardTableContent?
     @State private var tableSharesSealed = false
+    /// "Public link" as last changed in a share sheet on this page; nil until one changes it. The page's Share and the
+    /// table are both built from Sent's read, which is from before the change: kept in either of them alone, the other
+    /// (and the table opened again) showed the switch off while the card was public.
+    @State private var publicChange: CardPublicLink?
 
     init(viewModel: MailSentPieceViewModel, onSendThisCard: ((String) -> Void)? = nil, onBack: @escaping () -> Void) {
         _viewModel = State(initialValue: viewModel)
@@ -63,7 +67,19 @@ struct MailSentPieceView: View {
             closeLabel: "Back to your card",
             isSender: true,
             sharesSealed: tableSharesSealed
-        ))
+        ) { keepPublicChange($0) })
+    }
+
+    /// The table's Share or the page's changed "Public link": the new id (nil: private), for both.
+    private func keepPublicChange(_ publicId: String?) {
+        publicChange = CardPublicLink(cardId: viewModel.id, publicId: publicId)
+    }
+
+    /// The card for the table and for Share, with "Public link" as last changed here.
+    private func tableCard(_ piece: MailSentPiece, envelope: MailPieceModel) -> CardTableContent {
+        var content = CardTableContent(sent: piece, from: envelope.from, mailedOn: envelope.postmarkDate)
+        if let publicChange, publicChange.cardId == piece.id { content.publicLink?.publicId = publicChange.publicId }
+        return content
     }
 
     private var oneColumn: some View {
@@ -198,7 +214,7 @@ struct MailSentPieceView: View {
                 MailPieceView(model: envelope)
                 // While nobody has opened it, its link can still be copied.
                 if piece.byLink, piece.canTakeBack {
-                    CardTableLinkActions(cardId: piece.id, link: nil, fromName: envelope.from)
+                    CardTableLinkActions(cardId: piece.id, link: nil, fromName: envelope.from, thankYou: piece.card.thankYou)
                 }
             }
             if piece.isLetter {
@@ -217,7 +233,7 @@ struct MailSentPieceView: View {
         let envelope = MailPieceModel.sent(piece)
         Group {
             if LaunchFeatures.cardTable, !piece.isLetter {
-                let content = CardTableContent(sent: piece, from: envelope.from, mailedOn: envelope.postmarkDate)
+                let content = tableCard(piece, envelope: envelope)
                 VStack(spacing: 10) {
                     HolidayCardPaperButton(title: "See it the way they did", fullWidth: true) {
                         tableSharesSealed = piece.sealed
@@ -227,7 +243,10 @@ struct MailSentPieceView: View {
                     if let travel = piece.travel {
                         MailSentJourneyButton(travel: travel)
                     }
-                    CardTableSentShareButton(content: content, sharesSealed: piece.sealed)
+                    // Never a photo card's (cards-next 4.2).
+                    if !content.isPhotoCard {
+                        CardTableSentShareButton(content: content, sharesSealed: piece.sealed) { keepPublicChange($0) }
+                    }
                 }
             }
             sendAgain(piece)
@@ -254,12 +273,22 @@ struct MailSentPieceView: View {
             // Before the carrier's postmark, the day you sent it (as the web).
             mailedOn: envelope.isPostmarked
                 ? envelope.postmarkDate
-                : MailDates.parse(piece.sentAt).map { MailDates.postmarkDay($0, calendar: .current) }
+                : MailDates.parse(piece.sentAt).map { MailDates.postmarkDay($0, calendar: .current) },
+            // A photo card (cards-next 4.2): your photo in its frame.
+            photoFront: CardPhotoFrontSpec(front: piece.card.front, photo: piece.card.photo) { .sent(cardId: piece.id, fileId: $0.fileId) },
+            strip: piece.card.thankYou?.strip
         )
         .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
         .shadow(color: MailPaper.cardShadow.opacity(0.28), radius: 15, x: 0, y: 14)
         func backFace(_ leaf: CardTableLeaf) -> some View {
-            HolidayCardBack(paper: piece.card.paper, fromName: from, year: piece.card.year, noteText: note, leaf: leaf) { width in
+            HolidayCardBack(
+                paper: piece.card.paper,
+                fromName: from,
+                year: piece.card.year,
+                noteText: note,
+                leaf: leaf,
+                strip: piece.card.thankYou?.strip
+            ) { width in
                 HolidayCardReadNote(text: note, number: piece.card.number, cardWidth: width, leaf: leaf)
             }
             .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
@@ -437,9 +466,11 @@ private extension MailSentPieceView {
     /// Your own photo beside the card, never covered (memories plan step 4).
     @ViewBuilder
     func ownMedia(_ piece: MailSentPiece, from: String) -> some View {
-        if piece.card.photo != nil || piece.card.voice != nil {
+        // A photo card's photo is its front, not beside it (cards-next 4.2).
+        let photo = piece.card.front == nil ? piece.card.photo : nil
+        if photo != nil || piece.card.voice != nil {
             CardMediaBeside(
-                photo: piece.card.photo,
+                photo: photo,
                 voice: piece.card.voice,
                 from: .sent(cardId: piece.id),
                 number: piece.card.number,
@@ -518,15 +549,18 @@ private extension MailSentPieceView {
             HolidayCardPaperButton(title: title, fullWidth: true) { viewModel.joined = pair }
                 .accessibilityIdentifier("mailSentJoined")
                 .fullScreenCover(item: $viewModel.joined) { pair in
-                    CardTableJoinedPage(pair: pair, closeLabel: "Back to your card") { viewModel.joined = nil }
+                    // Your card with their reply, or their card with yours.
+                    CardTableJoinedPage(pair: pair, cardIsYours: piece.cardReply == nil, closeLabel: "Back to your card") {
+                        viewModel.joined = nil
+                    }
                 }
         }
     }
 
-    /// "Send this card to someone else" (experience plan Part 6), when another card can go now.
+    /// "Send this card to someone else" (experience plan Part 6), when another card can go now with its picture.
     @ViewBuilder
     func sendAgain(_ piece: MailSentPiece) -> some View {
-        if !piece.isLetter, viewModel.canSendAnother, let onSendThisCard {
+        if !piece.isLetter, viewModel.canSendAnother, viewModel.offers(piece.card.design), let onSendThisCard {
             HolidayCardPaperButton(title: "Send this card to someone else", fullWidth: true) {
                 onSendThisCard(piece.card.design)
             }

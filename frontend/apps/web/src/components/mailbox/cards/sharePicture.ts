@@ -8,6 +8,7 @@
 import { cardStampFile, firstNameOf, isVerseReference, PAPER_SERIF, postmarkDay, TABLE_ART, tableTint, cardTrimmedPicture } from './cardArt';
 import { postmarksSvgString } from './TravelPostmarks';
 import { cardHand, cardPen } from './cardFont';
+import { isThankYouCard, stripFooter } from './cardKind';
 import { measureNote, NOTE_HEIGHT, penWords, type NoteFit } from './CardPaper';
 import { drawableSignature, signaturePath, SIGNATURE_INK, SIGNATURE_LINE, SIGNATURE_ON_CARD, SIGNATURE_STROKE, SIGNATURE_W } from './cardSignature';
 import type { CardSignature, CardTravelPostmark } from '@pantopus/api';
@@ -24,6 +25,14 @@ export type ShareCard = {
   mood?: string | null;
   year: number;
   sealed: boolean;
+  /**
+   * A thank-you card (Wave 5) as its read gives it: `strip` ("THANK YOU, 2026") prints where a Christmas card prints
+   * "CHRISTMAS, 2026", and `envelope: 'cream'` is its cream linen envelope. Absent: a Christmas card, as before.
+   */
+  kind?: string | null;
+  name?: string | null;
+  strip?: string | null;
+  envelope?: string | null;
 };
 
 export type ShareDetails = {
@@ -250,7 +259,7 @@ function cardFront(ctx: Ctx, details: ShareDetails, art: Art, width: number, x: 
     const yearSize = u * 2.2;
     ctx.fillStyle = '#2b2622';
     ctx.font = `${yearSize}px ${SERIF}`;
-    spacedText(ctx, `CHRISTMAS, ${card.year}`, u * 4.2, baselineIn(ctx, u * 114.2, yearSize, yearSize), yearSize * 0.42);
+    spacedText(ctx, (isThankYouCard(card) && card.strip) || `CHRISTMAS, ${card.year}`, u * 4.2, baselineIn(ctx, u * 114.2, yearSize, yearSize), yearSize * 0.42);
 
     drawPostmark(ctx, u, postmarkDay(details.mailedOn || new Date().toISOString()), card.year);
     paperFinish(ctx, art.paper, width, h, u);
@@ -371,7 +380,7 @@ function cardBack(ctx: Ctx, details: ShareDetails, art: Art, fit: NoteFit, width
     const footSize = u * 1.9;
     ctx.font = `${footSize}px ${SERIF}`;
     ctx.fillStyle = '#8a7f70';
-    spacedText(ctx, `PANTOPUS POST · CHRISTMAS ${card.year}`, width / 2, baselineIn(ctx, h - (u * 3.2) - footSize, footSize, footSize), footSize * 0.3, true);
+    spacedText(ctx, isThankYouCard(card) && card.strip ? `PANTOPUS POST · ${stripFooter(card.strip)}` : `PANTOPUS POST · CHRISTMAS ${card.year}`, width / 2, baselineIn(ctx, h - (u * 3.2) - footSize, footSize, footSize), footSize * 0.3, true);
 
     paperFinish(ctx, art.paper, width, h, u);
   });
@@ -605,15 +614,20 @@ type Art = {
   wax: HTMLImageElement;
 };
 
-async function loadArt(design: string, sealed: boolean): Promise<Art> {
+async function loadArt(design: string, sealed: boolean, cream = false): Promise<Art> {
+  // A thank-you card's cream linen envelope (Wave 5) has the same parts as the red one.
+  const env = cream ? 'cream-env-' : 'env-';
   const [cloth, light, grain, paper, flapIn, flapOut, flapShadow, inside, pocket, pocketShadow, wax] = await Promise.all(
-    ['table-cloth.webp', 'light.webp', 'grain.png', 'paper.webp', 'env-flap-in.webp', 'env-flap-out.webp', 'env-flap-shadow.webp',
-      'env-inside.webp', 'env-pocket.webp', 'env-pocket-shadow.webp', 'wax-gold.webp'].map(artImage),
+    ['table-cloth.webp', 'light.webp', 'grain.png', 'paper.webp', `${env}flap-in.webp`, `${env}flap-out.webp`, `${env}flap-shadow.webp`,
+      `${env}inside.webp`, `${env}pocket.webp`, `${env}pocket-shadow.webp`, 'wax-gold.webp'].map(artImage),
   );
   // A sealed card must not give its picture away: it isn't even fetched for this.
   const picture = sealed ? wax : await image(cardTrimmedPicture(design));
   return { picture, cloth, light, grain, paper, flapIn, flapOut, flapShadow, inside, pocket, pocketShadow, wax };
 }
+
+/** A thank-you card's cream envelope (Wave 5). */
+const creamEnvelope = (card: ShareCard): boolean => isThankYouCard(card) && card.envelope === 'cream';
 
 async function loadFonts() {
   await Promise.all([
@@ -675,7 +689,7 @@ async function toJpeg(canvas: HTMLCanvasElement): Promise<Blob> {
 export async function drawShareSet(details: ShareDetails, withNote: boolean): Promise<Blob[]> {
   const { card } = details;
   if (card.sealed) return [await drawSharePicture(details, 'post', false)];
-  const [art] = await Promise.all([loadArt(card.design, false), loadFonts()]);
+  const [art] = await Promise.all([loadArt(card.design, false, creamEnvelope(card)), loadFonts()]);
   const [width, height] = SIZES.post;
   const showNote = withNote && Boolean(details.note.trim());
   const one = async (draw: (ctx: Ctx) => void) => {
@@ -700,7 +714,7 @@ export async function drawShareSet(details: ShareDetails, withNote: boolean): Pr
  */
 export async function drawSharePicture(details: ShareDetails, format: 'story' | 'post' | 'open', withNote: boolean): Promise<Blob> {
   const { card } = details;
-  const [art, , travelArt] = await Promise.all([loadArt(card.design, card.sealed), loadFonts(), loadTravelArt(details)]);
+  const [art, , travelArt] = await Promise.all([loadArt(card.design, card.sealed, creamEnvelope(card)), loadFonts(), loadTravelArt(details)]);
   const [width, height] = SIZES[format];
   const [canvas, ctx] = canvasOf(width, height);
   const story = format === 'story';

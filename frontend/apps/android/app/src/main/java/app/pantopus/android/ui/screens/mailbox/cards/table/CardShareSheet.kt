@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -151,7 +152,8 @@ private fun ShareSheetBody(
     var showNote by rememberSaveable(card.id) { mutableStateOf(false) }
     var say by rememberSaveable(card.id) { mutableStateOf("") }
     val format = ShareFormat.entries.first { it.key == formatKey }
-    val tableArt = rememberCardTableArt()
+    // A thank-you card shares on its cream envelope (cards-next Wave 5), as the web.
+    val tableArt = rememberCardTableArt(cream = card.cream)
     val faceArt = rememberCardFaceArt()
     val picture = rememberCardPicture(card.design, wanted = !card.sealed)
     val pieces = SharePieces(tableArt, faceArt, picture)
@@ -205,6 +207,7 @@ private fun ShareSheetBody(
                     if (!card.sealed && format != ShareFormat.Link) {
                         NoteSwitch(card, mine, showNote) { showNote = it }
                     }
+                    if (offersPublicLink(card, mine)) PublicSwitch(card, viewModel) { say = it }
                     ActionTiles(
                         canDraw = drawn !is SharePictureState.Failed,
                         canDrawAll = picture !is CardPictureState.Failed,
@@ -374,6 +377,85 @@ private fun SizeChoice(
                 )
             }
         }
+    }
+}
+
+/** "Public link": your own card from Sent, with words, a page and no seal (founder, 2026-11-29). */
+private fun offersPublicLink(
+    card: CardOnTable,
+    mine: Boolean,
+): Boolean {
+    val hasPage = !card.sealed && !card.slug.isNullOrBlank()
+    return mine && card.publicLink != null && hasPage && card.note.isNotBlank()
+}
+
+/**
+ * "Public link", private by default: on, anyone with the link reads the card's words and your first name on its page;
+ * off, its link stops working. Says how it went through [onSay].
+ */
+@Composable
+private fun PublicSwitch(
+    card: CardOnTable,
+    viewModel: CardShareViewModel,
+    onSay: (String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val changes by viewModel.publicChanges.collectAsStateWithLifecycle()
+    val isPublic = remember(changes, card) { viewModel.publicIdFor(card) != null }
+    var busy by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("cardSharePublicRow"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                "Public link",
+                fontSize = 14.5.sp,
+                lineHeight = 1.35.em,
+                fontWeight = FontWeight.SemiBold,
+                color = PantopusColors.tableCream,
+            )
+            Text(
+                if (isPublic) {
+                    "Anyone with the link can read your words and first name. Your address never shows."
+                } else {
+                    "Only the person you sent it to can read your words. The link shows the picture."
+                },
+                fontSize = 12.5.sp,
+                lineHeight = 1.3.em,
+                color = PantopusColors.tableCreamFaint,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        Switch(
+            checked = isPublic,
+            enabled = !busy,
+            onCheckedChange = { on ->
+                busy = true
+                scope.launch {
+                    val done = viewModel.setPublic(card, on)
+                    busy = false
+                    onSay(
+                        when {
+                            !done -> "Couldn't change who can see your card. Try again."
+                            on -> "Anyone with the link can read your card now."
+                            else -> "Your card is private again. Its link stopped working."
+                        },
+                    )
+                }
+            },
+            colors =
+                SwitchDefaults.colors(
+                    checkedTrackColor = PantopusColors.cardWax,
+                    checkedThumbColor = PantopusColors.tableCream,
+                    checkedBorderColor = PantopusColors.cardWax,
+                    uncheckedTrackColor = PantopusColors.tableCream18,
+                    uncheckedThumbColor = PantopusColors.tableCream,
+                    uncheckedBorderColor = PantopusColors.tableCream18,
+                ),
+            modifier = Modifier.semantics { contentDescription = "Public link" }.testTag("cardSharePublic"),
+        )
     }
 }
 
@@ -706,6 +788,8 @@ private suspend fun shareLink(
     card: CardOnTable,
     viewModel: CardShareViewModel,
 ): String {
+    // A public card's link is its own page, which shows its words.
+    if (viewModel.publicIdFor(card) != null) return viewModel.cardPageLink(card)
     val journey = card.travel?.journey?.takeIf { card.travels && !card.sealed } ?: return viewModel.cardPageLink(card)
     return CardTravel.journeyUrl(journey)
 }
@@ -742,7 +826,7 @@ private suspend fun runAction(
         when (action) {
             ShareAction.Instagram -> sendTo(context, uri, INSTAGRAM, "Share this card")
             ShareAction.Facebook -> sendTo(context, uri, FACEBOOK, "Share this card")
-            ShareAction.Email -> composeEmail(context, uri, mine, link)
+            ShareAction.Email -> composeEmail(context, uri, mine, link, card.name ?: "Christmas card")
             else -> sendTo(context, uri, null, "Share this card")
         }
         ""
@@ -816,11 +900,13 @@ private fun composeEmail(
     uri: Uri,
     mine: Boolean,
     link: String,
+    /** What the card is called: a thank-you card's name (cards-next Wave 5). */
+    kind: String,
 ) {
     val send =
         picturesIntent(uri).apply {
-            putExtra(Intent.EXTRA_SUBJECT, if (mine) "A Christmas card I sent" else "Look what came in the mail")
-            val opening = if (mine) "I sent this Christmas card on Pantopus." else "I got this Christmas card on Pantopus."
+            putExtra(Intent.EXTRA_SUBJECT, if (mine) "A $kind I sent" else "Look what came in the mail")
+            val opening = if (mine) "I sent this $kind on Pantopus." else "I got this $kind on Pantopus."
             putExtra(Intent.EXTRA_TEXT, "$opening You can send one too: $link")
         }
     // Each mail app by name: a chooser with a mailto selector finds no apps at all on recent Android.
@@ -965,7 +1051,8 @@ private fun rememberShareFilm(
 ): ShareFilm {
     val context = LocalContext.current
     val film = remember(card.id) { ShareFilm() }
-    LaunchedEffect(card.id) { film.url = viewModel.shareVideoUrl(card) }
+    // A thank-you card has no share video (cards-next Wave 5).
+    LaunchedEffect(card.id) { film.url = if (card.name != null) null else viewModel.shareVideoUrl(card) }
     LaunchedEffect(film.video, film.url) {
         val source = film.url
         if (!film.video || source == null || film.settled) return@LaunchedEffect

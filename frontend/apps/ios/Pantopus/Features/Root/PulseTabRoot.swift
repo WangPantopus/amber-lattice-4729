@@ -104,7 +104,8 @@ public struct PulseTabRoot: View {
     public var body: some View {
         // A fold or a turn replaces the layout inside (one stack or two columns); this stays, so it sees the change.
         ZStack {
-            tabContent
+            // "Pulse, reinvented": the Studio the new Pulse's + opens is presented here, outside the navigation stack.
+            tabContent.modifier(ReinventedStudioCover())
         }
         .onChange(of: rootTabs.selected, initial: true) { _, selected in
             detailModels.tabSelected(selected == RootTab.pulseHome)
@@ -183,9 +184,10 @@ public struct PulseTabRoot: View {
         }
     }
 
-    /// The October 13 feed side by side with the post (the Pulse redesign keeps its own stack).
+    /// The October 13 feed side by side with the post (the Pulse redesign keeps its own stack; "Pulse, reinvented",
+    /// only while its switch is on, puts its own list and map side by side).
     private var isSideBySide: Bool {
-        sideBySide && !LaunchFeatures.pulseRedesign
+        sideBySide && !LaunchFeatures.pulseRedesign && !(PulseReinventedFlags.shared.isOn && !ReinventedServer.shared.behind)
     }
 
     /// Folded or turned upright, the stack starts at the feed: what was open beside it goes back on top once the
@@ -225,6 +227,9 @@ public struct PulseTabRoot: View {
                 onRefresh: refreshQuietCard,
                 isActive: path.isEmpty && rootTabs.selected == .pulse && presentedSurface == nil
             )
+        } else if PulseReinventedFlags.shared.isOn, !ReinventedServer.shared.behind {
+            // "Pulse, reinvented" (phase 1), only while its switch is on: the one Pulse tab, beside today's feed.
+            ReinventedPulseView(onOpenPost: { path.open(.post(postId: $0), sideBySide: isSideBySide) }, onRoute: { path.append($0) })
         } else {
             // Launch cut #11 off: the October 13 feed, `GET /api/posts/feed`.
             FeedView(
@@ -472,6 +477,8 @@ private final class PulseDetailModels {
         let isEditing = if case .editPost = route { true } else { false }
         let isQuoting = if case .quote = route { true } else { false }
         let session = PulseComposeSession(editing: isEditing, quoting: isQuoting)
+        // Opened from the new Pulse's + (Moment | Post): it starts with what the Studio held, and shows the way back.
+        if case .compose = route, let draft = ReinventedCreateSwitch.shared.take() { session.start(with: draft) }
         composeSessions[route] = session
         return session
     }

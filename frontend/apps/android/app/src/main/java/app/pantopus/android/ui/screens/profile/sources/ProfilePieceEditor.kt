@@ -142,6 +142,8 @@ internal fun ProfilePieceEditor(
     var confirmLeave by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
     var monthOpen by rememberSaveable { mutableStateOf(false) }
+    var addingCredit by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(s.creditsAdded) { addingCredit = false }
     val leave: () -> Unit = {
         if (s.dirty && !s.done) {
             confirmLeave = true
@@ -248,6 +250,20 @@ internal fun ProfilePieceEditor(
                 )
             }
             SkillsField(skills = s.skills, onAdd = vm::addSkill, onRemove = vm::removeSkill)
+            EditorCredits(
+                credits = s.credits,
+                suggested = s.suggested.filterNot { c -> s.credits.any { it.userId == c.userId } },
+                saved = s.id != null,
+                asking = s.creditSaving,
+                onAsk = { c -> vm.addCredit(CreditCandidate(c.userId, c.name, c.portraitUrl), role = null, relation = c.relation) },
+                onAdd = {
+                    vm.dismissCreditNotice()
+                    vm.loadConnections()
+                    addingCredit = true
+                },
+                onRemove = vm::removeCredit,
+            )
+            if (!addingCredit) s.creditNotice?.let { Text(it, style = SourcesType.secondary.copy(color = PantopusColors.error)) }
             Field(label = "Who sees it") { AudienceChoice(s.audience, vm::setAudience) }
             Column(Modifier.sourcesCard()) {
                 SwitchRow("Pin it to the top of your Work", s.pinned, vm::setPinned)
@@ -312,6 +328,17 @@ internal fun ProfilePieceEditor(
         )
     }
     s.proof?.let { proof -> ProofDialog(proof, onCheck = vm::checkProof, onClose = vm::closeProof) }
+    if (addingCredit) {
+        val named = s.credits.mapNotNull { it.userId }.toSet()
+        AddCreditSheet(
+            suggested = emptyList(),
+            connections = s.connections.filterNot { it.userId in named || it.userId == ownerId },
+            saving = s.creditSaving,
+            notice = s.creditNotice,
+            onDismiss = { addingCredit = false },
+            onAdd = vm::addCredit,
+        )
+    }
     if (confirmLeave) {
         AlertDialog(
             onDismissRequest = { confirmLeave = false },
@@ -343,7 +370,7 @@ internal fun ProfilePieceEditor(
 }
 
 @Composable
-private fun EditorTopBar(
+internal fun EditorTopBar(
     title: String,
     onClose: () -> Unit,
     onSaveDraft: (() -> Unit)?,
@@ -428,7 +455,7 @@ private fun OfferBanner(offer: PieceOffer) {
 
 /** A field's label, with its "20 of 60" on the right when it has one. */
 @Composable
-private fun Field(
+internal fun Field(
     label: String,
     counter: String? = null,
     content: @Composable () -> Unit,
@@ -922,16 +949,18 @@ internal fun HowItWillShow(
 
 /** A month and its year, nothing finer (a piece says "August 2026"). Months to come can't be chosen. */
 @Composable
-private fun MonthPicker(
+internal fun MonthPicker(
     chosen: YearMonth?,
     onChoose: (YearMonth?) -> Unit,
     onDismiss: () -> Unit,
+    title: String = "When was it?",
+    allowNone: Boolean = true,
 ) {
     val now = YearMonth.now()
     var year by remember { mutableIntStateOf(chosen?.year ?: now.year) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("When was it?") },
+        title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -979,7 +1008,7 @@ private fun MonthPicker(
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
         dismissButton = {
-            if (chosen != null) TextButton(onClick = { onChoose(null) }) { Text("No month") }
+            if (chosen != null && allowNone) TextButton(onClick = { onChoose(null) }) { Text("No month") }
         },
     )
 }

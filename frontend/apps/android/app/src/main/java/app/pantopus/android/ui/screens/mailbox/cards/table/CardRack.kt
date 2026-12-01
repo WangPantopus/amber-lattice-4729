@@ -103,12 +103,14 @@ internal fun CardRack(
     onSeen: (String) -> Unit,
     onClose: (String) -> Unit,
     onWrite: (String) -> Unit,
+    /** The button's words: "Write on this card", or "Choose who it’s for" with Pick a card first (Wave 3.1). */
+    writeLabel: String = WRITE_ON,
 ) {
     if (designs.isEmpty()) return
     val pager = rememberPagerState(initialPage = designs.indexOfFirst { it.id == start }.coerceAtLeast(0)) { designs.size }
     val shown = { designs[pager.currentPage.coerceIn(0, designs.lastIndex)].id }
     FullScreenWindow(onDismissRequest = { onClose(shown()) }) {
-        RackContent(designs, pager, collection, year, onSeen, onClose = { onClose(shown()) }, onWrite = { onWrite(shown()) })
+        RackContent(designs, pager, collection, year, onSeen, onClose = { onClose(shown()) }, onWrite = { onWrite(shown()) }, writeLabel)
     }
 }
 
@@ -121,6 +123,7 @@ private fun RackContent(
     onSeen: (String) -> Unit,
     onClose: () -> Unit,
     onWrite: () -> Unit,
+    writeLabel: String = WRITE_ON,
 ) {
     val context = LocalContext.current
     val art = rememberCardTableArt()
@@ -151,7 +154,11 @@ private fun RackContent(
         val verseHeight = { design: HolidayCardDesign ->
             design.verse?.takeIf { it.isNotBlank() }?.let { measure(it, rackVerseStyle) + 10.dp } ?: 0.dp
         }
-        val captionHeight = { design: HolidayCardDesign -> measure(design.caption.ifBlank { " " }, rackCaptionStyle) }
+        // A museum painting's credit, one quiet line under the caption, is measured with it.
+        val captionHeight = { design: HolidayCardDesign ->
+            measure(design.caption.ifBlank { " " }, rackCaptionStyle) +
+                (design.creditLine?.let { measure(it, rackCreditStyle) + 10.dp } ?: 0.dp)
+        }
         val textReserve = designs.maxOf { verseHeight(it) + captionHeight(it) }
         // Only the references ("John 3:16 (KJV)"), for a verse collection on a short screen.
         val referenceReserve = designs.maxOf { captionHeight(it) }
@@ -205,7 +212,7 @@ private fun RackContent(
             versesShown,
             Modifier.padding(top = textTop).height(wordsRoom),
         )
-        RackActions(bottom, swipes = designs.size > 1, onWrite)
+        RackActions(bottom, swipes = designs.size > 1, onWrite, writeLabel)
         RackTop(top, collection, pager, designs.size, onClose)
     }
 }
@@ -407,9 +414,22 @@ private fun RackWords(
                         .fillMaxWidth()
                         .clearAndSetSemantics {
                             liveRegion = LiveRegionMode.Polite
-                            contentDescription = "${sentence(design.caption)} ${page + 1} of ${designs.size}."
+                            contentDescription =
+                                listOfNotNull(
+                                    sentence(design.caption),
+                                    design.creditLine?.let { sentence(it.replace(" · ", ", ")) },
+                                    "${page + 1} of ${designs.size}.",
+                                ).joinToString(" ")
                         }.testTag("cardRackCaption"),
             )
+            // A museum painting's artist, date and museum, quietly, never on the card itself (heard with the caption).
+            design.creditLine?.let { credit ->
+                Text(
+                    credit,
+                    style = rackCreditStyle,
+                    modifier = Modifier.widthIn(max = 560.dp).clearAndSetSemantics {}.testTag("cardRackCredit"),
+                )
+            }
         }
     }
 }
@@ -420,6 +440,7 @@ private fun RackActions(
     bottom: Dp,
     swipes: Boolean,
     onWrite: () -> Unit,
+    writeLabel: String = WRITE_ON,
 ) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Column(
@@ -441,7 +462,7 @@ private fun RackActions(
                         .testTag("cardRackWrite"),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(WRITE_ON, style = rackWriteStyle)
+                Text(writeLabel, style = rackWriteStyle)
             }
             Text(
                 if (swipes) SWIPE_HINT else "",
@@ -451,6 +472,10 @@ private fun RackActions(
         }
     }
 }
+
+/** A museum painting's credit line, when its picture has one. */
+private val HolidayCardDesign.creditLine: String?
+    get() = credit?.trim()?.takeIf { it.isNotEmpty() }
 
 /** Words read as a sentence: they keep their own last mark ("One more run?"), or get a full stop. */
 private fun sentence(words: String): String = words.trim().let { if (it.isEmpty() || it.last() in ".?!…") it else "$it." }
@@ -476,6 +501,16 @@ private val rackVerseStyle =
         color = PantopusColors.tableCream,
         textAlign = TextAlign.Center,
         shadow = rackShadow,
+    )
+
+/** A museum painting's credit under its caption: a quiet serif line, as the web and iPhone set it. */
+private val rackCreditStyle =
+    TextStyle(
+        fontFamily = FontFamily.Serif,
+        fontSize = 13.sp,
+        lineHeight = 1.35.em,
+        color = PantopusColors.tableCreamSoft,
+        textAlign = TextAlign.Center,
     )
 
 /** A card's caption written in the pen under it. */

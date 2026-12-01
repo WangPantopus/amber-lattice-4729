@@ -1,5 +1,8 @@
 package app.pantopus.android.data.api.models.moments
 
+import app.pantopus.android.data.api.models.reinvented.MomentPlanDto
+import app.pantopus.android.data.api.models.reinvented.MomentRepliesStateDto
+import app.pantopus.android.data.living.MomentHeadingBody
 import com.squareup.moshi.FromJson
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
@@ -21,6 +24,8 @@ data class MomentAuthorDto(
     val verified: Boolean = false,
     /** `person`, `business` or `pantopus`. */
     val kind: String = "person",
+    /** Posted under a made-up name (made-up-names contract); false from a server without it. */
+    @Json(name = "made_up_name") val madeUpName: Boolean = false,
 )
 
 /** One Moment in a ring, oldest first (the order they play in). */
@@ -159,6 +164,52 @@ data class MomentDto(
     @Json(name = "live_until") val liveUntil: String? = null,
     /** The weather when it was posted ("31°F · Snow"); only on a Moment taken here whose author showed it. */
     val weather: MomentWeatherDto? = null,
+    /** "Pulse, reinvented" (CONTRACT 2c): the stamps placed on it, with their values; only to a person whose switch is on. */
+    val stamps: List<MomentStampDto>? = null,
+    /** "Pulse, reinvented" (CONTRACT 4): the signal you gave it (one of the five), for a person whose switch is on. */
+    @Json(name = "my_signal") val mySignal: String? = null,
+    /** "Pulse, reinvented" (CONTRACT 3): until when its author may still change it; the author's own, switch on only. */
+    @Json(name = "editable_until") val editableUntil: String? = null,
+    /** "Pulse, reinvented" (CONTRACT 3): every stamp's kept value an edit may place, by kind (null where none). */
+    @Json(name = "stamp_choices") val stampChoices: Map<String, MomentStampValueDto?>? = null,
+    /** "Pulse, reinvented" (CONTRACT 5b): a guess-the-spot Moment's guesses, for a reader whose switch is on; else null. */
+    val guess: MomentGuessStateDto? = null,
+    /** "Pulse, reinvented" (CONTRACT 6d): "Keep this?" is offered on the author's own Moment; false from today's server. */
+    @Json(name = "keep_offer") val keepOffer: Boolean = false,
+    /** "Pulse, reinvented" (CONTRACT 6g): the plan started from it that this reader may see in Plans; else null. */
+    val plan: MomentPlanDto? = null,
+    /** "Pulse, reinvented" (CONTRACT 8a): replies people can see on it, for a reader whose switch is on; else null. */
+    val replies: MomentRepliesStateDto? = null,
+    /** "Pulse, reinvented" (CONTRACT 7h): the people its caption mentions, for a reader whose switch is on; else null. */
+    val mentions: List<MomentAuthorDto>? = null,
+    /** "Pulse, reinvented" (CONTRACT 7b, 7g): its playable items, for a reader whose switch is on; else null. */
+    val play: List<MomentPlayItemDto>? = null,
+    /** "Pulse, reinvented" (CONTRACT 7c): Illuminate's dots, for a reader whose switch is on; else null. */
+    val dots: List<MomentDotDto>? = null,
+    /** "Pulse, reinvented" (CONTRACT 8e): the Retake it belongs to, for a reader whose switch is on; else null. */
+    val retake: app.pantopus.android.data.api.models.reinvented.MomentRetakeStateDto? = null,
+    /** "Pulse, reinvented" (CONTRACT 8h): the convergence it joined, for a reader whose switch is on; else null. */
+    val convergence: app.pantopus.android.data.api.models.reinvented.MomentConvergenceStateDto? = null,
+    /** "Pulse, reinvented" (CONTRACT 10c): its author's whole picture, shown fit and never cut; false from today's server. */
+    val whole: Boolean = false,
+    /** "Pulse, reinvented" (CONTRACT 10c): the two colours a whole picture sits on; else null. */
+    val backdrop: MomentBackdropDto? = null,
+    /** "Pulse, reinvented" (CONTRACT 8i): the pinboard it starts or is a piece of, for a reader whose switch is on; else null. */
+    val pinboard: app.pantopus.android.data.api.models.reinvented.MomentPinboardStateDto? = null,
+    /** "Pulse, reinvented" (CONTRACT 8g): how it opens later, for a reader whose switch is on; else null. */
+    val seal: app.pantopus.android.data.api.models.reinvented.MomentSealStateDto? = null,
+    /** "Pulse, reinvented" (CONTRACT 7e): its place sound or voice, for a reader whose switch is on; else null. */
+    val sound: app.pantopus.android.data.moments.sound.MomentSoundDto? = null,
+    /** "Pulse, reinvented" (CONTRACT 10b): a photo's motion clip, for a reader whose switch is on; else null. */
+    val motion: MomentMotionDto? = null,
+    /** "Pulse, reinvented" (CONTRACT 7j): the span a video repeats, muted, for a reader whose switch is on; else null. */
+    val loop: MomentLoopDto? = null,
+    /** The author kept this Moment as a post. Older and switch-off answers omit this field. */
+    val kept: Boolean = false,
+    /** "Pulse, reinvented" (CONTRACT 10c): a whole video's place on the canvas, read safely by `videoPlacement()`; else null. */
+    val placement: Map<String, Any?>? = null,
+    /** "Pulse, reinvented" (CONTRACT 7g): this step's deck, for a reader whose switch is on; else null. */
+    val deck: app.pantopus.android.data.moments.deck.MomentDeckDto? = null,
 )
 
 /**
@@ -218,6 +269,8 @@ data class MomentsMapResponse(
      */
     @Json(name = "float_on") val floatOn: Boolean = false,
     val sun: MomentSunDto? = null,
+    /** "Pulse, reinvented" (CONTRACT 5d): live guess-the-spot Moments here, with no point; only for a reader whose switch is on. */
+    @Json(name = "guess_spots") val guessSpots: List<MomentGuessSpotDto>? = null,
     /** The Sky: your own Moments waiting to share later, for your row only; empty while the Sky is off for you. */
     val scheduled: List<MomentDto> = emptyList(),
 )
@@ -249,6 +302,8 @@ data class MomentsUnseenResponse(
 @JsonClass(generateAdapter = true)
 data class MomentEnvelope(
     val moment: MomentDto,
+    /** `POST /api/moments` only (2026-11-30): someone with no Home posted again near where they posted before. */
+    @Json(name = "home_prompt") val homePrompt: Boolean = false,
 )
 
 /** A point for place-preview; none (location off) asks only for the 18+ state and `has_connections` (contract v3.4). */
@@ -370,6 +425,33 @@ data class CreateMomentBody(
     @Json(name = "taken_here") val takenHere: Boolean? = null,
     /** API v4.1: "Show the weather" was on; the server reads the weather itself (a phone's reading is never sent). */
     @Json(name = "show_weather") val showWeather: Boolean? = null,
+    /**
+     * "Pulse, reinvented"'s Studio: `pen_name` posts the Moment under the person's made-up name (made-up-names contract,
+     * "Moments"); left out otherwise.
+     */
+    @Json(name = "post_as") val postAs: String? = null,
+    /** "Pulse, reinvented"'s Studio: the stamps placed on it (CONTRACT 2b); left out otherwise. */
+    val stamps: List<MomentStampPlacement>? = null,
+    /** The Studio: the height reading for an elevation stamp (CONTRACT 2b); left out otherwise. */
+    val elevation: MomentAltitudeBody? = null,
+    /** The Studio's "Guess the spot" (CONTRACT 5a): `true` only when picked; left out otherwise. */
+    val guess: Boolean? = null,
+    /** The Studio drawer's "Also show in Explore" (CONTRACT 6f): `true` only when chosen; left out otherwise. */
+    val explore: Boolean? = null,
+    /** The Studio's mentions (CONTRACT 7h): up to five person ids named in the caption; left out otherwise. */
+    val mentions: List<String>? = null,
+    /** The Studio's playable items (CONTRACT 7b, 7g: before and after so far); left out otherwise. */
+    val play: List<MomentPlayItemDto>? = null,
+    /** The Studio's dots (CONTRACT 7c): up to eight; left out otherwise. */
+    val dots: List<MomentDotDto>? = null,
+    /** CONTRACT 9h: the compass at the camera's own shot, switch on only (`data/living/LivingCompass.kt`); null left out. */
+    val heading: MomentHeadingBody? = null,
+    /** The Studio's whole photo (CONTRACT 10c): `true` only when it shows whole; left out otherwise. */
+    val whole: Boolean? = null,
+    /** The Studio's whole photo (CONTRACT 10c): the two colours it sits on, with `whole` only; left out otherwise. */
+    val backdrop: MomentBackdropDto? = null,
+    /** The Studio's loop (CONTRACT 7j): the whole file is the loop, `bounce` says it plays back too; left out otherwise. */
+    val loop: MomentLoopBody? = null,
 )
 
 /**
@@ -389,6 +471,8 @@ data class MomentViewerDto(
     @Json(name = "viewed_at") val viewedAt: String? = null,
     val reaction: String? = null,
     val replied: Boolean = false,
+    /** "Pulse, reinvented" (CONTRACT 4): their signal, for an author whose switch is on. */
+    val signal: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

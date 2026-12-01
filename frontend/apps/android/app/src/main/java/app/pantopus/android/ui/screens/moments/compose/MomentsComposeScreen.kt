@@ -99,6 +99,7 @@ import app.pantopus.android.ui.screens.compose.placepicker.MediaCaptureLocation
 import app.pantopus.android.ui.screens.compose.placepicker.PlacePickerLimits
 import app.pantopus.android.ui.screens.compose.placepicker.PlacePickerSheet
 import app.pantopus.android.ui.screens.compose.placepicker.PostPlaceTag
+import app.pantopus.android.ui.screens.feed.reinvented.after.rememberStudioPost
 import app.pantopus.android.ui.screens.moments.components.MomentCardBackground
 import app.pantopus.android.ui.screens.moments.components.MomentHaptics
 import app.pantopus.android.ui.screens.moments.components.StageKeyboardResize
@@ -110,13 +111,17 @@ import app.pantopus.android.ui.screens.moments.compose.marks.MomentPlacedStill
 import app.pantopus.android.ui.screens.moments.compose.marks.MomentPlacement
 import app.pantopus.android.ui.screens.moments.compose.marks.MomentsMarksEditor
 import app.pantopus.android.ui.screens.moments.compose.marks.MomentsMarksPills
+import app.pantopus.android.ui.screens.moments.compose.marks.rememberLooked
+import app.pantopus.android.ui.screens.moments.studio.MomentsStudioStep
+import app.pantopus.android.ui.screens.moments.studio.StudioBeforeAfterActions
+import app.pantopus.android.ui.screens.moments.studio.StudioFrontBackMode
+import app.pantopus.android.ui.screens.moments.studio.StudioMotion
 import app.pantopus.android.ui.screens.moments.viewer.StageSystemBars
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
-import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -128,9 +133,15 @@ import kotlinx.coroutines.withContext
 @Composable
 fun MomentsComposeScreen(
     onClose: () -> Unit,
+    // "Pulse, reinvented" (its switch on for the person): a photo, a video or a text card opens the Studio instead of the
+    // Post sheet.
+    studio: Boolean = false,
     viewModel: MomentsComposeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // Back from the Studio to today's Post screen (the switch went off): the Studio's own choices go.
+    LaunchedEffect(studio) { if (!studio) viewModel.leaveStudio() }
+    var bothCameras by rememberSaveable { mutableStateOf(false) }
     val close by rememberUpdatedState(onClose)
     LaunchedEffect(state.done) { if (state.done) close() }
     StageSystemBars()
@@ -205,18 +216,28 @@ fun MomentsComposeScreen(
 
     Box(modifier = Modifier.fillMaxSize().background(PantopusColors.momentStage).semantics { testTagsAsResourceId = true }) {
         when (state.step) {
-            ComposeStep.Camera ->
-                CameraStep(
-                    state = state,
-                    hasCamera = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
-                    askCamera = { cameraPermission.launch(Manifest.permission.CAMERA) },
-                    onClose = closeOrAsk,
-                    // The in-app camera: a Moment taken here, just now (the Live mark).
-                    onCaptured = { media -> viewModel.captured(media, fromCamera = true) },
-                    onLibrary = openLibrary,
-                    onText = { viewModel.showStep(ComposeStep.Text) },
-                    onNotice = { message -> if (message != null) viewModel.showNotice(message) else viewModel.clearNotice() },
-                )
+            ComposeStep.Camera -> {
+                if (!(studio && bothCameras)) {
+                    CameraStep(
+                        state = state,
+                        hasCamera =
+                            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
+                        askCamera = { cameraPermission.launch(Manifest.permission.CAMERA) },
+                        onClose = closeOrAsk,
+                        // The in-app camera: a Moment taken here, just now (the Live mark).
+                        onCaptured = { media -> viewModel.captured(media, fromCamera = true) },
+                        onLibrary = openLibrary,
+                        onText = { viewModel.showStep(ComposeStep.Text) },
+                        onNotice = { message -> if (message != null) viewModel.showNotice(message) else viewModel.clearNotice() },
+                    )
+                }
+                if (studio) {
+                    StudioFrontBackMode(bothCameras, { bothCameras = true }, { bothCameras = false }) {
+                        bothCameras = false
+                        viewModel.captured(it, fromCamera = true)
+                    }
+                }
+            }
             ComposeStep.Text ->
                 TextStep(
                     state = state,
@@ -228,34 +249,86 @@ fun MomentsComposeScreen(
                     onLibrary = openLibrary,
                 )
             ComposeStep.Review ->
-                ReviewStep(
-                    state = state,
-                    avatarUrl = viewModel.avatarUrl,
-                    // Retake asks first when the photo has marks on it or was resized.
-                    onBack = { if (state.marks.isEmpty && state.placement == null) viewModel.backFromReview() else asksDiscard = true },
-                    onMarks = viewModel::openMarks,
-                    onShowArea = viewModel::setShowArea,
-                    onHours = viewModel::setHours,
-                    onAudience = viewModel::setAudience,
-                    onCaption = viewModel::setCaption,
-                    onPost = { viewModel.post() },
-                    onPlace = viewModel::pickPlace,
-                    onFindPlace = { viewModel.findPlace(true) },
-                    onNoLocation = viewModel::setNoLocation,
-                    onShowHeight = viewModel::setShowHeight,
-                    onShowWeather = viewModel::setShowWeather,
-                    sky = MomentsSkyActions(viewModel::setPinAtPlace, viewModel::setShareLater, viewModel::pickShareLater),
-                )
+                if (studio) {
+                    MomentsStudioStep(
+                        state = state,
+                        avatarUrl = viewModel.avatarUrl,
+                        onBack = { if (state.marks.isEmpty && state.placement == null) viewModel.backFromReview() else asksDiscard = true },
+                        onMarks = viewModel::openMarks,
+                        onShowArea = viewModel::setShowArea,
+                        onHours = viewModel::setHours,
+                        onAudience = viewModel::setAudience,
+                        onCaption = viewModel::setCaption,
+                        onText = viewModel::setText,
+                        onPost =
+                            rememberStudioPost(state, viewModel::readyForStudioKind, onDone = { close() }) {
+                                viewModel.post(motion = StudioMotion.selection(state))
+                            },
+                        onPlace = viewModel::pickPlace,
+                        onFindPlace = { viewModel.findPlace(true) },
+                        onNoLocation = viewModel::setNoLocation,
+                        onShowHeight = viewModel::setShowHeight,
+                        onShowWeather = viewModel::setShowWeather,
+                        sky = MomentsSkyActions(viewModel::setPinAtPlace, viewModel::setShareLater, viewModel::pickShareLater),
+                        onMadeUp = viewModel::setMadeUp,
+                        onStamps = viewModel::setStamps,
+                        onGuess = viewModel::setGuess,
+                        onLook = viewModel::setLook,
+                        onPhotostrip = viewModel::photostrip,
+                        onLiftCutout = viewModel::liftCutout,
+                        onPlaceCutout = viewModel::placeCutout,
+                        onMoveCutout = viewModel::moveStudioCutout,
+                        onTrayOpen = viewModel::readLookPicture,
+                        lookPicture = viewModel.marksPicture,
+                        onMention = viewModel::addMention,
+                        beforeAfter =
+                            StudioBeforeAfterActions(
+                                make = viewModel::beforeAfter,
+                                words = viewModel::setPairWords,
+                                takeApart = viewModel::takeApartBeforeAfter,
+                            ),
+                        onDots = viewModel::setDots,
+                        onItems = viewModel::setItems,
+                        onWhole = viewModel::setWhole,
+                        onPlaceWhole = viewModel::placeWhole,
+                        onTrim = viewModel::setTrim,
+                        waitingPicked = viewModel.waitingPicked,
+                        onPickNext = viewModel::pickNext,
+                        onLeaveOut = viewModel::leaveOut,
+                    )
+                } else {
+                    ReviewStep(
+                        state = state,
+                        avatarUrl = viewModel.avatarUrl,
+                        // Retake asks first when the photo has marks on it or was resized.
+                        onBack = { if (state.marks.isEmpty && state.placement == null) viewModel.backFromReview() else asksDiscard = true },
+                        onMarks = viewModel::openMarks,
+                        onShowArea = viewModel::setShowArea,
+                        onHours = viewModel::setHours,
+                        onAudience = viewModel::setAudience,
+                        onCaption = viewModel::setCaption,
+                        onPost = { viewModel.post() },
+                        onPlace = viewModel::pickPlace,
+                        onFindPlace = { viewModel.findPlace(true) },
+                        onNoLocation = viewModel::setNoLocation,
+                        onShowHeight = viewModel::setShowHeight,
+                        onShowWeather = viewModel::setShowWeather,
+                        sky = MomentsSkyActions(viewModel::setPinAtPlace, viewModel::setShareLater, viewModel::pickShareLater),
+                    )
+                }
         }
         // Text, Draw and Resize on the photo, over the Post screen (its own Back handler takes Back while it's up).
         state.marking?.let { editing ->
             val picture by viewModel.marksPicture.collectAsStateWithLifecycle()
             MomentsMarksEditor(
-                picture = picture,
+                // "Pulse, reinvented": the Studio's film look shows over the photo (none in today's composer).
+                picture = rememberLooked(picture, editing.marks.look),
                 editing = editing,
                 onEdit = viewModel::editMarks,
                 onClose = viewModel::closeMarks,
                 video = (state.media as? MomentMediaFile.Video)?.file,
+                // "Pulse, reinvented": opened from the Studio, Text offers its letterings.
+                studio = studio,
             )
         }
         // The place picker (the Pulse composer's) around the Moment's pin: venues within reach of it, and search.
@@ -359,7 +432,8 @@ fun MomentsComposeScreen(
             ComposeGate.NeedsAdult ->
                 AdultSheet(
                     onConfirm = {
-                        viewModel.confirmAdult(then = if (state.step == ComposeStep.Review) ({ viewModel.post() }) else null)
+                        val motion = if (studio) StudioMotion.selection(state) else null
+                        viewModel.confirmAdult(then = if (state.step == ComposeStep.Review) ({ viewModel.post(motion = motion) }) else null)
                     },
                     onNotNow = close,
                 )
@@ -386,7 +460,10 @@ private fun CameraStep(
     onText: () -> Unit,
     onNotice: (String?) -> Unit,
 ) {
-    LaunchedEffect(hasCamera, state.gate) { if (!hasCamera && state.gate == ComposeGate.Open) askCamera() }
+    // Not while something shared from another app is about to take the Post screen: it needs no camera.
+    LaunchedEffect(hasCamera, state.gate, state.sharedWaiting) {
+        if (!hasCamera && state.gate == ComposeGate.Open && !state.sharedWaiting) askCamera()
+    }
     val controller = remember { MomentsCameraController() }
     var front by remember { mutableStateOf(false) }
     var flash by remember { mutableStateOf(false) }
@@ -733,13 +810,8 @@ private fun ReviewStep(
     // Under the marks editor, TalkBack reads only the editor.
     Box(modifier = Modifier.fillMaxSize().then(if (state.marking != null) Modifier.clearAndSetSemantics {} else Modifier)) {
         when (val media = state.media) {
-            is MomentMediaFile.Photo ->
-                AsyncImage(
-                    model = media.file,
-                    contentDescription = "Your photo",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
+            // Whole, as readers will see it: never cut to fill the screen (founder, 2026-11-29).
+            is MomentMediaFile.Photo -> MomentWholePhotoPreview(media.file)
             is MomentMediaFile.Video -> VideoStill(media, state.marks, state.placement)
             null ->
                 Box(
@@ -860,7 +932,7 @@ private fun ReviewStep(
  * canvas at its [placement] when Resize placed it.
  */
 @Composable
-private fun VideoStill(
+internal fun VideoStill(
     media: MomentMediaFile.Video,
     marks: MomentMarks,
     placement: MomentPlacement?,

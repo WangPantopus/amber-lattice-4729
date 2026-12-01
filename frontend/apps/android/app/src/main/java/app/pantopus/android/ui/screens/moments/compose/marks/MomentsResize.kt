@@ -189,16 +189,18 @@ internal suspend fun PointerInputScope.detectPlacementGestures(
     onStart: () -> Unit,
     onGesture: (centroid: Offset, pan: Offset, zoom: Float, turn: Float) -> Unit,
     onEnd: () -> Unit,
+    onCancel: () -> Unit = onEnd,
 ) {
     awaitEachGesture {
         var zoom = 1f
         var turn = 0f
         var pan = Offset.Zero
         var started = false
+        var cancelled: Boolean
         awaitFirstDown(requireUnconsumed = false)
         do {
             val event = awaitPointerEvent()
-            val cancelled = event.changes.any { it.isConsumed }
+            cancelled = event.changes.any { it.isConsumed }
             if (!cancelled) {
                 val zoomBy = event.calculateZoom()
                 val turnBy = event.calculateRotation()
@@ -221,7 +223,9 @@ internal suspend fun PointerInputScope.detectPlacementGestures(
                 }
             }
         } while (!cancelled && event.changes.any { it.pressed })
-        if (started) onEnd()
+        if (started) {
+            if (cancelled) onCancel() else onEnd()
+        }
     }
 }
 

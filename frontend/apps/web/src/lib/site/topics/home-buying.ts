@@ -70,6 +70,7 @@ export const homeBuying: TopicPage = {
   pillars: ['place', 'today'],
   related: [
     { href: '/guides/what-to-check-before-buying-a-house', label: 'What to check before buying a house' },
+    { href: '/guides/how-to-check-your-homestead-exemption', label: 'Homestead exemption by state' },
     { href: '/home-safety', label: 'How safe is your address?' },
     { href: '/property-records', label: 'Property records by county' },
     { href: '/tax-check', label: 'The property tax check' },

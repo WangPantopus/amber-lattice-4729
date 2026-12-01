@@ -11,6 +11,7 @@ import type { MailItemV2 } from '@/types/mailbox';
 import { parseDisplayDate } from '@pantopus/ui-utils';
 import MailPiece, { pieceFade, pieceKind, pieceSentence } from './MailPiece';
 import { isMailRead } from './MailItemCard';
+import { cardKindTitle } from './cards/cardKind';
 
 /** The calendar day of `at` in a time zone, as YYYY-MM-DD. */
 export function calendarDay(at: Date, timeZone?: string): string {
@@ -69,7 +70,8 @@ export function pieceLineBits(item: MailItemV2, when: string, read: boolean): st
   const kind = pieceKind(item);
   return (item.card ? [
     when,
-    'Christmas card',
+    // A thank-you card (Wave 5) says so, as its row's own sentence does.
+    cardKindTitle(item.card),
     item.card.sealed ? 'Opens Christmas morning' : read ? 'Opened' : null,
   ] : [
     when,

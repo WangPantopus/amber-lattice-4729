@@ -17,7 +17,8 @@ enum MailSentWords {
         if piece.byLink {
             return piece.status == .claimed ? "To \(piece.toName) · by link" : "To whoever opens your link"
         }
-        return "To \(piece.toName) · \(piece.isLetter ? "Letter" : (piece.byEmail ? "by email" : "Christmas card"))"
+        let kind = piece.isLetter ? "Letter" : (piece.byEmail ? "by email" : HolidayCardWords.kindName(piece.card.thankYou))
+        return "To \(piece.toName) · \(kind)"
     }
 
     /// Where it is now, as its row and its page say it.
@@ -169,8 +170,7 @@ enum MailSentWords {
         let first = HolidayCardWords.possessive(recipientFirst(piece))
         let title = switch step.step {
         case "sealed": "Sealed by you"
-        case "delivered" where piece.arrival == .christmasMorning: "Delivered with \(first) Christmas morning mail"
-        case "delivered": "Delivered with \(first) 7 a.m. mail"
+        case "delivered": deliveredTitle(piece, possessive: first)
         case "picked_up": "Picked up by the carrier"
         case "opens": "Opens on Christmas morning"
         // Once claimed, the name is whoever joined, not the address it went to.
@@ -182,6 +182,16 @@ enum MailSentWords {
         default: step.step.replacingOccurrences(of: "_", with: " ").capitalized
         }
         return step.done ? title : "\(title) · not yet"
+    }
+
+    /// The delivered step: with their 7 a.m. or Christmas morning mail, or right away (cards-next 3.3), which waited for
+    /// no mail; its day stays beside it, as on the web and Android.
+    private static func deliveredTitle(_ piece: MailSentPiece, possessive first: String) -> String {
+        switch piece.arrival {
+        case .christmasMorning: "Delivered with \(first) Christmas morning mail"
+        case .now: "Delivered right away"
+        default: "Delivered with \(first) 7 a.m. mail"
+        }
     }
 
     /// "WED DEC 9 · 6:12 PM" for a moment (this phone's clock), "THU DEC 10"
@@ -231,7 +241,7 @@ extension MailPieceModel {
             trust: .neighbor,
             from: MailPieceModel.firstText(piece.envelope.from) ?? "You",
             fromLine: nil,
-            to: piece.byLink && piece.status != .claimed ? "Their name" : piece.toName,
+            to: piece.envelopeName,
             toLine: nil,
             note: nil,
             postmarkTown: nil,
@@ -243,9 +253,25 @@ extension MailPieceModel {
             stamp: piece.card.number.map(MailStampArt.forCard(number:)) ?? MailStampArt.forPiece(piece.id),
             peekLine: nil,
             meta: MailPieceMeta(parts: [], due: nil, dueIsSettled: false),
-            card: piece.isLetter ? nil : MailCard(design: design, year: piece.card.year, sealed: piece.sealed),
+            card: piece.isLetter ? nil : MailCard(
+                design: design,
+                year: piece.card.year,
+                sealed: piece.sealed,
+                thankYou: piece.card.thankYou,
+                frontThumb: piece.card.frontThumb
+            ),
             isPostmarked: posted != nil,
             cardIsWithThem: !piece.isLetter && !piece.sealed && (piece.status == .delivered || piece.status == .claimed)
         )
+    }
+}
+
+extension MailSentPiece {
+    /// The name on its envelope: by link, the name its sender wrote on it (cards-next 3.2) until someone opens it, else
+    /// "Their name" as before; the server says "them" for a link with no name.
+    var envelopeName: String {
+        guard byLink, status != .claimed else { return toName }
+        let written = toName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return written.isEmpty || written == "them" ? "Their name" : written
     }
 }

@@ -37,6 +37,7 @@ struct MailSenderSheet: View {
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(letter.piece.accessibilityLabel)
                 whoSentIt
+                picture
                 trail
             }
             .padding(.horizontal, Spacing.s4)
@@ -82,6 +83,21 @@ struct MailSenderSheet: View {
             }
         }
         .accessibilityElement(children: .contain)
+    }
+
+    /// A museum painting's artist, date and museum, quietly; not while the card is still sealed (as the web's).
+    @ViewBuilder private var picture: some View {
+        if let card = letter.card?.card, !card.sealed, let credit = MailPieceModel.firstText(card.credit) {
+            VStack(alignment: .leading, spacing: 6) {
+                sectionTitle("The picture")
+                Text(credit)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("mailSenderSheetCredit")
+        }
     }
 
     private var trail: some View {

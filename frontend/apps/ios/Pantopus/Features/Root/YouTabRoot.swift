@@ -22,6 +22,9 @@ public enum YouRoute: Hashable {
     case pieceEditor(ProfilePieceEditorStart)
     /// Adding or changing a role or school on your own Work (P2.6).
     case roleEditor(ProfileRoleEditorStart)
+    /// Your own shelf (P3.1) and doors (P3.3) on the profile.
+    case shelfEditor
+    case doorsEditor(firstName: String)
     /// B.1 — unified Mailbox root (drawer chips × tabs). Entry point for
     /// mailbox navigation from the You tab.
     case mailboxRoot
@@ -784,6 +787,16 @@ public struct YouTabRoot: View {
         case .help, .developerTools: .helpCenter
         case let .piece(start): .pieceEditor(start)
         case let .role(start): .roleEditor(start)
+        case .shelf: .shelfEditor
+        case let .doors(firstName): .doorsEditor(firstName: firstName)
+        case let .conversation(userId, name):
+            .chatConversation(InboxConversationDestination(
+                mode: .person(otherUserId: userId),
+                displayName: name,
+                initials: initials(from: name),
+                identityKind: nil,
+                verified: false
+            ))
         }
     }
 
@@ -2348,6 +2361,14 @@ public struct YouTabRoot: View {
             }
         case let .roleEditor(start):
             ProfileRoleEditor(start: start) {
+                if !path.isEmpty { path.removeLast() }
+            }
+        case .shelfEditor:
+            ProfileShelfEditor {
+                if !path.isEmpty { path.removeLast() }
+            }
+        case let .doorsEditor(firstName):
+            ProfileDoorsEditor(firstName: firstName) {
                 if !path.isEmpty { path.removeLast() }
             }
         case .myHomes:

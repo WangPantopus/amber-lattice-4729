@@ -5,46 +5,82 @@ package app.pantopus.android.ui.screens.moments.compose
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
-import android.provider.MediaStore
+import androidx.compose.ui.unit.IntSize
+import androidx.core.content.FileProvider
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.moments.CreateMomentBody
 import app.pantopus.android.data.api.models.moments.MomentAltitudeBody
+import app.pantopus.android.data.api.models.moments.MomentDotDto
 import app.pantopus.android.data.api.models.moments.MomentDto
 import app.pantopus.android.data.api.models.moments.MomentLocationBody
 import app.pantopus.android.data.api.models.moments.MomentPlaceChoiceDto
 import app.pantopus.android.data.api.models.moments.MomentPlacePreviewDto
+import app.pantopus.android.data.api.models.moments.MomentPlayItemDto
 import app.pantopus.android.data.api.models.moments.MomentSeriesDto
+import app.pantopus.android.data.api.models.moments.MomentStampPlacement
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.location.HeightReading
+import app.pantopus.android.data.moments.MomentBeforeAfterPicture
 import app.pantopus.android.data.moments.MomentHeight
 import app.pantopus.android.data.moments.MomentLimits
 import app.pantopus.android.data.moments.MomentMedia
 import app.pantopus.android.data.moments.MomentMediaFile
+import app.pantopus.android.data.moments.MomentPhotostrip
 import app.pantopus.android.data.moments.MomentsPosting
 import app.pantopus.android.data.moments.MomentsRepository
 import app.pantopus.android.data.moments.PreparedVideo
 import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.plans.PlanGpsFix
 import app.pantopus.android.data.plans.PlanLocationResolver
+import app.pantopus.android.data.pulse.PulseReinventedFeature
+import app.pantopus.android.sharein.shareInFile
 import app.pantopus.android.ui.screens.compose.placepicker.PostPlaceTag
 import app.pantopus.android.ui.screens.compose.pulse.MediaLocationAccess
 import app.pantopus.android.ui.screens.compose.pulse.PickedPlace
 import app.pantopus.android.ui.screens.compose.pulse.readPickedPlace
+import app.pantopus.android.ui.screens.feed.living.livingHeading
+import app.pantopus.android.ui.screens.feed.reinvented.after.TogetherCreate
+import app.pantopus.android.ui.screens.feed.reinvented.after.sentExplore
 import app.pantopus.android.ui.screens.moments.MomentsRoutes
 import app.pantopus.android.ui.screens.moments.components.MomentCardBackground
 import app.pantopus.android.ui.screens.moments.components.line
 import app.pantopus.android.ui.screens.moments.components.takenLabel
 import app.pantopus.android.ui.screens.moments.components.takenLongAgo
+import app.pantopus.android.ui.screens.moments.compose.marks.MomentCutout
+import app.pantopus.android.ui.screens.moments.compose.marks.MomentCutoutLift
+import app.pantopus.android.ui.screens.moments.compose.marks.MomentCutoutStore
+import app.pantopus.android.ui.screens.moments.compose.marks.MomentLook
 import app.pantopus.android.ui.screens.moments.compose.marks.MomentMarks
 import app.pantopus.android.ui.screens.moments.compose.marks.MomentMarksEditing
 import app.pantopus.android.ui.screens.moments.compose.marks.MomentMarksKeeper
+import app.pantopus.android.ui.screens.moments.compose.marks.MomentMarksPainter
 import app.pantopus.android.ui.screens.moments.compose.marks.MomentMarksTool
 import app.pantopus.android.ui.screens.moments.compose.marks.MomentPlacement
+import app.pantopus.android.ui.screens.moments.compose.marks.MomentPlacementPainter
+import app.pantopus.android.ui.screens.moments.compose.marks.shape
 import app.pantopus.android.ui.screens.moments.map.metersBetween
+import app.pantopus.android.ui.screens.moments.studio.StudioMention
+import app.pantopus.android.ui.screens.moments.studio.StudioMotion
+import app.pantopus.android.ui.screens.moments.studio.StudioPair
+import app.pantopus.android.ui.screens.moments.studio.holdsStudioChoices
+import app.pantopus.android.ui.screens.moments.studio.itemsBeyond
+import app.pantopus.android.ui.screens.moments.studio.loop.sentLoop
+import app.pantopus.android.ui.screens.moments.studio.sentBackdrop
+import app.pantopus.android.ui.screens.moments.studio.sentDots
+import app.pantopus.android.ui.screens.moments.studio.sentGuess
+import app.pantopus.android.ui.screens.moments.studio.sentMentions
+import app.pantopus.android.ui.screens.moments.studio.sentPlay
+import app.pantopus.android.ui.screens.moments.studio.sentStamps
+import app.pantopus.android.ui.screens.moments.studio.sentWhole
+import app.pantopus.android.ui.screens.moments.studio.stampElevation
+import app.pantopus.android.ui.screens.moments.studio.studioPair
+import app.pantopus.android.ui.screens.moments.studio.studioTrimmedParts
+import app.pantopus.android.ui.screens.moments.studio.wholeFit
+import app.pantopus.android.ui.screens.moments.studio.wholeMoved
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -55,6 +91,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -145,6 +183,8 @@ enum class ComposeGate { Locating, NeedsLocation, NeedsAdult, NotEligible, Open 
 
 data class MomentsComposeUiState(
     val gate: ComposeGate = ComposeGate.Locating,
+    /** A photo or video shared from another app is on its way to the Post screen: the camera isn't asked for meanwhile. */
+    val sharedWaiting: Boolean = false,
     val step: ComposeStep = ComposeStep.Camera,
     /** The fix the camera's chip and a text card pin at. */
     val here: ComposePin? = null,
@@ -206,6 +246,28 @@ data class MomentsComposeUiState(
     val shot: CameraShot? = null,
     /** "Show the weather": on unless this person turned it off last time (kept per account on this phone). */
     val showWeather: Boolean = true,
+    /**
+     * "Pulse, reinvented"'s Studio: under the person's made-up name. People nearby only, with a place; no height, no
+     * Live mark, no weather (made-up-names contract, "Moments"). Only the Studio sets it.
+     */
+    val madeUp: Boolean = false,
+    /** "Pulse, reinvented"'s Studio: the stamps placed on the picture (CONTRACT 2b). Only the Studio sets them. */
+    val stamps: List<MomentStampPlacement> = emptyList(),
+    /** "Pulse, reinvented"'s Studio: "Guess the spot" picked (CONTRACT 5a). Only the Studio sets it. */
+    val guess: Boolean = false,
+    /** "Pulse, reinvented"'s Studio: people picked after "@" in the caption (CONTRACT 7h). Only the Studio sets it. */
+    val mentions: List<StudioMention> = emptyList(),
+    /** "Pulse, reinvented"'s Studio: before and after (CONTRACT 7g). Only the Studio sets it. */
+    val pair: StudioPair? = null,
+    /** "Pulse, reinvented"'s Studio: Illuminate's dots (CONTRACT 7c). Only the Studio sets them. */
+    val dots: List<MomentDotDto> = emptyList(),
+    /** "Pulse, reinvented"'s Studio: playable items placed on the picture (CONTRACT 7b, 7k). Only the Studio sets them. */
+    val items: List<MomentPlayItemDto> = emptyList(),
+    /** "Pulse, reinvented"'s Studio (PHASE-5 A, CONTRACT 10c): the photo posts whole, on these colours. Only the Studio sets it. */
+    val whole: Boolean = false,
+    val wholeBackdrop: MomentPlacementPainter.Backdrop? = null,
+    /** "Pulse, reinvented"'s Studio (PHASE-5 A): the part of the video that posts, in ms; null is all of it. Only the Studio sets it. */
+    val trim: LongRange? = null,
 ) {
     val kind: String
         get() =
@@ -264,7 +326,7 @@ data class MomentsComposeUiState(
     val canFindPlace: Boolean get() = (if (sky) place?.canPin == true else !showArea) && pin != null && !noLocationOn
 
     /** The venue that names the Moment: only for an exact pin. */
-    val pickedVenue: MomentVenue? get() = venue?.takeIf { !showArea }
+    val pickedVenue: MomentVenue? get() = venue?.takeIf { if (madeUp && sky) pinsHere else !showArea }
 
     /** How far from the pin the picker's places may be (the server's number, else 1500 m). */
     val pickWithinM: Int get() = place?.pickWithinM ?: DEFAULT_PICK_WITHIN_M
@@ -280,7 +342,8 @@ data class MomentsComposeUiState(
      * The "Show elevation" row is on the sheet: only where the server allows it (heights are on for you and the spot
      * isn't your home), for an exact pin, with a reading. Never for an area or with no location.
      */
-    val offersHeight: Boolean get() = place?.canShowHeight == true && (sky || !showArea) && !noLocationOn && heightFeet != null
+    val offersHeight: Boolean
+        get() = place?.canShowHeight == true && (sky || !showArea) && !noLocationOn && heightFeet != null && !madeUp
 
     /** What goes with the post: the reading, only while the row is on the sheet and switched on. */
     val shownHeight: MomentAltitudeBody?
@@ -295,7 +358,7 @@ data class MomentsComposeUiState(
     val offersLive: Boolean
         get() =
             shot != null && media != null && pin?.capture == false && takenAt == null && !noLocationOn && !floats &&
-                place?.atHome == false
+                place?.atHome == false && !madeUp
 
     /** "31°F · Snow" for "Show the weather": the preview's reading at the fix, while the Live line shows; null without one. */
     val weatherLine: String? get() = place?.weather?.takeIf { offersLive }?.line()?.first
@@ -331,6 +394,7 @@ class MomentsComposeViewModel
         private val locations: PlanLocationResolver,
         private val auth: AuthRepository,
         @ApplicationContext private val context: Context,
+        private val pulse: PulseReinventedFeature,
     ) : ViewModel() {
         /** The sheet opens with the "How long" and "Who sees it" this person posted with last time (on this phone). */
         private val choices = context.getSharedPreferences(CHOICES_PREFS, Context.MODE_PRIVATE)
@@ -347,6 +411,25 @@ class MomentsComposeViewModel
                 ),
             )
         val state: StateFlow<MomentsComposeUiState> = _state.asStateFlow()
+
+        init {
+            // Shared from another app: taken once nothing stands before taking, picking or writing (where you are,
+            // then 18+), exactly as if picked from the library. Each of several is its own Moment.
+            val shared =
+                savedState.get<String>(MomentsRoutes.SHARED_KEY).orEmpty().split(',').mapNotNull { name ->
+                    shareInFile(context, name)?.let { FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it) }
+                }
+            if (shared.isNotEmpty()) {
+                _state.update { it.copy(sharedWaiting = true) }
+                viewModelScope.launch {
+                    _state.first { it.gate == ComposeGate.Open }
+                    picked(shared)
+                    // On the Post screen, or it couldn't be opened and a notice says so: the camera is the camera again.
+                    _state.first { it.step == ComposeStep.Review || it.notice != null }
+                    _state.update { it.copy(sharedWaiting = false) }
+                }
+            }
+        }
 
         /** Your photo, for the pin on the Post sheet. */
         val avatarUrl: String? get() = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.avatarUrl
@@ -571,17 +654,19 @@ class MomentsComposeViewModel
             // Text and Draw on the video go over every frame of every part, and so does where Resize placed it.
             val marks = _state.value.marks
             val placement = _state.value.placement
+            // "Pulse, reinvented"'s Studio: only the trimmed part posts (null everywhere else: all of it, as today).
+            val trim = _state.value.trim
             preparation =
                 viewModelScope.async {
                     val limits = limits()
-                    val parts = MomentMedia.parts(media.durationMs, limits)
+                    val parts = trim?.let { studioTrimmedParts(it, limits) } ?: MomentMedia.parts(media.durationMs, limits)
                     _state.update { if (it.media == media) it.copy(videoParts = parts.size) else it }
                     val made = mutableListOf<PreparedVideo>()
                     val ready =
                         try {
                             parts.forEachIndexed { at, part ->
                                 // A video posted as one Moment is exported whole (the camera's may go up as it is).
-                                val stretch = part.takeIf { parts.size > 1 }
+                                val stretch = part.takeIf { parts.size > 1 || trim != null }
                                 made +=
                                     MomentMedia.prepareVideo(context, media, stretch, limits.videoBytes, marks, placement) { done ->
                                         readyProgress = (at + done) / parts.size
@@ -682,8 +767,30 @@ class MomentsComposeViewModel
             }
         }
 
+        private val waitingFlow = MutableStateFlow<List<Uri>>(emptyList())
+
         /** The ones picked together that haven't had the sheet yet. */
         private var waiting: List<Uri> = emptyList()
+            set(value) {
+                field = value
+                // "Pulse, reinvented"'s Studio row (PHASE-5 A5) shows them.
+                waitingFlow.value = value
+            }
+
+        /** "Pulse, reinvented"'s Studio row (PHASE-5 A5): the ones picked together still waiting, in order. Only the Studio reads it. */
+        val waitingPicked: StateFlow<List<Uri>> = waitingFlow.asStateFlow()
+
+        /** "Pulse, reinvented"'s Studio row (PHASE-5 A5): [uri], still waiting, posts next; the one on screen stays as it is. */
+        fun pickNext(uri: Uri) {
+            if (uri in waiting) waiting = listOf(uri) + (waiting - uri)
+        }
+
+        /** "Pulse, reinvented"'s Studio row (PHASE-5 A5): [uri], still waiting, is left out and never posts. */
+        fun leaveOut(uri: Uri) {
+            if (uri !in waiting) return
+            waiting = waiting - uri
+            _state.update { it.copy(pickedTogether = it.pickedTogether - 1) }
+        }
 
         /**
          * A Moment was made for the one on the sheet: the next one picked with it takes the sheet (one that can't be
@@ -696,7 +803,14 @@ class MomentsComposeViewModel
                     val next = waiting.first()
                     waiting = waiting.drop(1)
                     if (open(next)) {
-                        _state.update { it.copy(posting = false, pickedAt = it.pickedTogether - waiting.size) }
+                        _state.update {
+                            it.copy(
+                                posting = false,
+                                pickedAt = it.pickedTogether - waiting.size,
+                                stamps = emptyList(),
+                                guess = false,
+                            )
+                        }
                         return@launch
                     }
                 }
@@ -764,7 +878,7 @@ class MomentsComposeViewModel
                 captured(media, takenAt)
                 // A photo whose location Android hides can still pin where it was taken once the app may read it.
                 // The photo picker's items never give it up, whatever is allowed: asking would get the person nothing.
-                val couldRead = capture.hidden && !video && !fromPhotoPicker(uri)
+                val couldRead = capture.hidden && !video && !MediaLocationAccess.fromPhotoPicker(uri)
                 if (couldRead && MediaLocationAccess.mayAsk(context)) {
                     pickedSource = uri to mime
                     _state.update { it.copy(askMediaLocation = true) }
@@ -772,10 +886,6 @@ class MomentsComposeViewModel
             }
             return true
         }
-
-        /** `content://media/picker/…`: an item Android's photo picker handed over. */
-        private fun fromPhotoPicker(uri: Uri): Boolean =
-            uri.authority == MediaStore.AUTHORITY && uri.pathSegments.firstOrNull()?.startsWith("picker") == true
 
         /** The answer to "Pin where this photo was taken?" (asked once on a phone). */
         fun mediaLocationAnswered() {
@@ -853,6 +963,8 @@ class MomentsComposeViewModel
                     notice = null,
                     pickedTogether = 0,
                     pickedAt = 0,
+                    stamps = emptyList(),
+                    guess = false,
                 )
             }
         }
@@ -899,20 +1011,291 @@ class MomentsComposeViewModel
             }
         }
 
+        /**
+         * "Pulse, reinvented"'s Studio tray: a film look over the whole photo, drawn in with its marks from the photo as it
+         * came (Original takes it off), as the editor's Done draws them. Never under a Post in flight or an open editor.
+         */
+        fun setLook(look: MomentLook) {
+            val current = _state.value
+            val media = current.media as? MomentMediaFile.Photo ?: return
+            if (current.posting || current.marking != null || current.marks.look == look) return
+            val marks = current.marks.copy(look = look)
+            _state.update { it.copy(marks = marks) }
+            marksKeeper.draw(
+                marks,
+                current.placement,
+                media.file,
+                onDrawn = { file -> _state.update { it.copy(media = MomentMediaFile.Photo(file)) } },
+                onFailed = { drawn, placed -> _state.update { it.copy(marks = drawn, placement = placed, notice = MARKS_FAILED) } },
+            )
+        }
+
+        /**
+         * "Pulse, reinvented"'s Studio tray: the photostrip. The photo in the Studio (as Text, Draw and Resize left it) and
+         * up to three photos picked with it that still wait, each cropped 4:3, one under the other on white, become one
+         * picture and one Moment; the photos in the strip leave the queue (videos waiting stay). Its marks are drawn in.
+         */
+
+        /**
+         * "Pulse, reinvented"'s Studio tray: before and after (CONTRACT 7g). The photo in the Studio (as Text, Draw and a
+         * look left it) and the next photo picked with it that waits become one side-by-side picture and one Moment; the
+         * after leaves the queue. Its words and drawings are drawn in; the before as drawn is kept for "Take apart".
+         */
+        fun beforeAfter() {
+            val current = _state.value
+            if (current.media !is MomentMediaFile.Photo || current.studioPair != null || current.placement != null) return
+            if (current.posting || current.marking != null || current.marks.cutouts.isNotEmpty()) return
+            viewModelScope.launch {
+                if (marksKeeper.busy && !marksKeeper.awaitDrawn()) return@launch
+                val shown = (_state.value.media as? MomentMediaFile.Photo)?.file ?: return@launch
+                val next = waiting.firstOrNull { !MomentMedia.isVideo(context, it) } ?: return@launch
+                val copy = MomentMedia.copyIn(context, next, "jpg")
+                val made = copy?.let { withContext(Dispatchers.Default) { MomentBeforeAfterPicture.make(context, shown, it) } }
+                copy?.let { runCatching { it.delete() } }
+                if (made == null) {
+                    _state.update { it.copy(notice = "Couldn't open the after photo. Try another one.") }
+                    return@launch
+                }
+                waiting = waiting - next
+                forgetMarks()
+                val pair = StudioPair(made = made, before = shown, after = next)
+                _state.update { it.copy(media = MomentMediaFile.Photo(made), pickedTogether = it.pickedTogether - 1, pair = pair) }
+            }
+        }
+
+        /** "Pulse, reinvented"'s Studio tray: "Take apart". The before back (its words and drawings drawn in), the after next. */
+        fun takeApartBeforeAfter() {
+            val current = _state.value
+            val pair = current.studioPair ?: return
+            if (current.posting || current.marking != null) return
+            waiting = listOf(pair.after) + waiting
+            forgetMarks()
+            runCatching { pair.made.delete() }
+            _state.update { it.copy(media = MomentMediaFile.Photo(pair.before), pickedTogether = it.pickedTogether + 1, pair = null) }
+        }
+
+        /** "Pulse, reinvented"'s Studio: Illuminate's dots as they are now (added, written, moved, removed). */
+        fun setDots(dots: List<MomentDotDto>) = _state.update { it.copy(dots = dots.take(MomentDotDto.MOST)) }
+
+        /** "Pulse, reinvented"'s Studio: its playable items as they are now (added, moved, turned, removed). */
+        fun setItems(items: List<MomentPlayItemDto>) = _state.update { it.copy(items = items) }
+
+        /**
+         * "Pulse, reinvented"'s Studio (CONTRACT 7j): [video] takes the place of the video on the sheet, as Loop made it or
+         * put it back.
+         */
+        fun useStudioVideo(
+            video: MomentMediaFile.Video,
+            trim: LongRange?,
+        ) {
+            val current = _state.value
+            val busy = current.posting || current.done || current.marking != null
+            if (busy || current.media !is MomentMediaFile.Video) return
+            // What was made ready for the video on the sheet goes while that video keeps its own file (Loop holds it).
+            dropPreparation()
+            _state.update { it.copy(media = video, trim = trim) }
+            prepare(video)
+        }
+
+        /**
+         * "Pulse, reinvented"'s Studio (PHASE-5 C, "Make it a loop"): a motion photo's loop takes the photo's place, or the
+         * photo comes back as it came; like another picture on the sheet, it starts with no marks.
+         */
+        fun useStudioLoopKind(media: MomentMediaFile) {
+            val current = _state.value
+            val busy = current.posting || current.done || current.marking != null
+            val swaps = current.media != null && (current.media is MomentMediaFile.Photo) != (media is MomentMediaFile.Photo)
+            if (busy || !swaps) return
+            dropPreparation()
+            forgetMarks()
+            _state.update { it.copy(media = media) }
+            prepare(media)
+        }
+
+        /** "Pulse, reinvented"'s Studio (PHASE-5 A): only [range] of the video posts (null: all of it); it is exported again. */
+        fun setTrim(range: LongRange?) {
+            val current = _state.value
+            val media = current.media as? MomentMediaFile.Video ?: return
+            if (current.posting || current.marking != null || current.trim == range) return
+            _state.update { it.copy(trim = range) }
+            prepare(media)
+        }
+
+        /** "Pulse, reinvented"'s Studio (PHASE-5 A): the photo shows and posts whole, on [backdrop]'s two colours. */
+        fun setWhole(backdrop: MomentPlacementPainter.Backdrop) =
+            _state.update {
+                val shown = it.media is MomentMediaFile.Photo || it.media is MomentMediaFile.Video
+                if (shown) it.copy(whole = true, wholeBackdrop = backdrop) else it
+            }
+
+        /**
+         * "Pulse, reinvented"'s Studio's first screen (PHASE-5 A): the whole photo of [picture] px (as it came) moved, sized,
+         * turned or filled on the canvas ([next]), or whole as taken again (null). It is drawn in as Resize's Done draws it.
+         */
+        fun placeWhole(
+            next: MomentPlacement?,
+            picture: IntSize,
+        ) {
+            val current = _state.value
+            val media = current.media ?: return
+            if (!current.whole || current.posting || current.marking != null) return
+            if (current.placement == next) return
+            // Between whole as taken and the canvas, what lies on the photo moves with it, so it stays where it was.
+            val moved = if ((current.placement == null) == (next == null)) current else current.wholeMoved(picture.shape, next == null)
+            _state.update {
+                it.copy(marks = moved.marks, stamps = moved.stamps, dots = moved.dots, items = moved.items, placement = next)
+            }
+            // A video is exported again where it is placed, as Resize's Done exports it (PHASE-5 A on a video).
+            if (media is MomentMediaFile.Video) return prepare(media)
+            marksKeeper.draw(
+                moved.marks,
+                next,
+                media.file,
+                onDrawn = { file -> _state.update { it.copy(media = MomentMediaFile.Photo(file)) } },
+                onFailed = { drawn, placed -> _state.update { it.copy(marks = drawn, placement = placed, notice = MARKS_FAILED) } },
+            )
+        }
+
+        /** "Pulse, reinvented"'s Studio tray: the two words over before and after's halves. */
+        fun setPairWords(
+            before: String,
+            after: String,
+        ) = _state.update { it.copy(pair = it.pair?.copy(beforeWords = before, afterWords = after)) }
+
+        fun photostrip() {
+            val current = _state.value
+            if (current.media !is MomentMediaFile.Photo || waiting.isEmpty()) return
+            if (current.posting || current.marking != null) return
+            viewModelScope.launch {
+                if (marksKeeper.busy && !marksKeeper.awaitDrawn()) return@launch
+                val shown = (_state.value.media as? MomentMediaFile.Photo)?.file ?: return@launch
+                val used = waiting.filterNot { MomentMedia.isVideo(context, it) }.take(MomentPhotostrip.MOST - 1)
+                val copies = used.mapNotNull { MomentMedia.copyIn(context, it, "jpg") }
+                val strip = withContext(Dispatchers.Default) { MomentPhotostrip.make(context, listOf(shown) + copies) }
+                copies.forEach { runCatching { it.delete() } }
+                if (strip == null) {
+                    _state.update { it.copy(notice = "Couldn't make the strip.") }
+                    return@launch
+                }
+                waiting = waiting - used.toSet()
+                forgetMarks()
+                runCatching { shown.delete() }
+                _state.update { it.copy(media = MomentMediaFile.Photo(strip), pickedTogether = it.pickedTogether - used.size) }
+            }
+        }
+
+        /**
+         * "Pulse, reinvented"'s Studio: a long press on the photo at ([x], [y]), shares of the picture as shown, lifts the
+         * thing there on the phone as a cutout where it was, and keeps it in "Your cutouts". Drawn in like every mark.
+         */
+        fun liftCutout(
+            x: Float,
+            y: Float,
+        ) {
+            val media = _state.value.media as? MomentMediaFile.Photo ?: return
+            if (_state.value.posting || _state.value.marking != null) return
+            viewModelScope.launch {
+                marksKeeper.read(media) {}
+                val picture = withTimeoutOrNull(CUTOUT_READ_MS) { marksKeeper.picture.filterNotNull().first() } ?: return@launch
+                val now = _state.value
+                val id = (now.marks.cutouts.maxOfOrNull { it.id } ?: 0) + 1
+                val cutout = MomentCutoutLift.at(context, picture, now.placement, x, y, id)
+                if (cutout == null) {
+                    _state.update { it.copy(notice = "Nothing to lift there.") }
+                    return@launch
+                }
+                withContext(Dispatchers.IO) { MomentCutoutStore.keep(context, accountId, cutout.image) }
+                redrawStudio(now.marks.copy(cutouts = now.marks.cutouts + cutout))
+            }
+        }
+
+        /** "Pulse, reinvented"'s Studio tray: one of "Your cutouts" in the middle of the photo. */
+        fun placeCutout(file: java.io.File) {
+            if (_state.value.media !is MomentMediaFile.Photo || _state.value.posting || _state.value.marking != null) return
+            viewModelScope.launch {
+                val image = withContext(Dispatchers.IO) { MomentCutoutStore.read(file) } ?: return@launch
+                val now = _state.value
+                val id = (now.marks.cutouts.maxOfOrNull { it.id } ?: 0) + 1
+                redrawStudio(now.marks.copy(cutouts = now.marks.cutouts + MomentCutout(id, image, 0.5f, 0.5f, CUTOUT_PLACED_WIDTH)))
+            }
+        }
+
+        /** Commit the finished gesture through the same photo export as lifting and placing a cutout. */
+        fun moveStudioCutout(
+            cutout: MomentCutout,
+            picture: IntSize,
+        ) {
+            val now = _state.value
+            val photoOnCanvas = now.whole && now.media is MomentMediaFile.Photo
+            if (!photoOnCanvas || now.posting || now.marking != null) return
+            val saved = now.marks.cutouts.firstOrNull { it.id == cutout.id } ?: return
+            if (saved.image !== cutout.image) return
+            val marks = now.marks.copy(cutouts = now.marks.cutouts.map { if (it.id == cutout.id) cutout else it })
+            val next = now.copy(marks = marks)
+            if (now.placement == null && next.itemsBeyond(picture.shape)) {
+                _state.value = next
+                placeWhole(wholeFit(picture.shape), picture)
+            } else {
+                redrawStudio(marks)
+            }
+        }
+
+        /** "Pulse, reinvented"'s Studio: what to blur before posting (shares of the photo as it came), drawn in like every mark. */
+        fun setBlur(boxes: List<app.pantopus.android.ui.screens.moments.studio.blur.MomentBlurBox>) {
+            val current = _state.value
+            if (current.media !is MomentMediaFile.Photo || current.posting || current.marking != null) return
+            if (current.marks.blur != boxes) redrawStudio(current.marks.copy(blur = boxes))
+        }
+
+        /** The Studio's marks changed outside the editor: drawn into the photo as the editor's Done draws them. */
+        private fun redrawStudio(marks: MomentMarks) {
+            val media = _state.value.media as? MomentMediaFile.Photo ?: return
+            _state.update { it.copy(marks = marks) }
+            marksKeeper.draw(
+                marks,
+                _state.value.placement,
+                media.file,
+                onDrawn = { file -> _state.update { it.copy(media = MomentMediaFile.Photo(file)) } },
+                onFailed = { drawn, placed -> _state.update { it.copy(marks = drawn, placement = placed, notice = MARKS_FAILED) } },
+            )
+        }
+
+        /** The Studio uses the original photo or the video's first frame for its whole preview and film looks. */
+        fun readLookPicture() {
+            val media = _state.value.media ?: return
+            marksKeeper.read(media) {}
+        }
+
         /** Another picture takes the sheet: it starts with no marks, as taken, and nothing kept for the last one stays. */
         private fun forgetMarks() {
             marksKeeper.drop()
-            _state.update { it.copy(marks = MomentMarks(), placement = null, marking = null) }
+            _state.update {
+                it.copy(marks = MomentMarks(), placement = null, marking = null, whole = false, wholeBackdrop = null, trim = null)
+            }
+        }
+
+        /** A Kind uses the finished picture the person saw when leaving the editor, including a pending blur or placement. */
+        suspend fun readyForStudioKind(tapped: MomentsComposeUiState): MomentsComposeUiState? {
+            if (!pulse.on.value || _state.value.media != tapped.media) return null
+            if (tapped.media !is MomentMediaFile.Photo) return tapped
+            if (!marksKeeper.awaitStudioPicture()) return null
+            val drawn = _state.value
+            return tapped.copy(media = drawn.media).takeIf {
+                pulse.on.value && drawn.media is MomentMediaFile.Photo && drawn.marks == tapped.marks && drawn.placement == tapped.placement
+            }
         }
 
         /** Post right after the editor's Done waits for the marks to be drawn in, so what uploads carries them. */
-        private fun waitsForMarks(retried: Boolean): Boolean {
+        private fun waitsForMarks(
+            retried: Boolean,
+            motion: StudioMotion.Selection?,
+        ): Boolean {
             if (!marksKeeper.busy) return false
             _state.update { it.copy(posting = true, notice = null) }
             viewModelScope.launch {
                 val drawn = marksKeeper.awaitDrawn()
                 _state.update { it.copy(posting = false) }
-                if (drawn) post(retried)
+                if (drawn) post(retried, motion)
             }
             return true
         }
@@ -921,7 +1304,92 @@ class MomentsComposeViewModel
 
         fun setAudience(audience: String) = _state.update { it.copy(audience = audience) }
 
+        /**
+         * The Studio's "Made-up name", or back to the person's own name. Under it: people nearby only, with a place. It
+         * floats over its area (the founder, 2026-11-27); "Pin it at a place" stays the author's own choice in the drawer.
+         */
+        fun setMadeUp(on: Boolean) =
+            _state.update {
+                when {
+                    on == it.madeUp -> it
+                    on ->
+                        it.copy(
+                            madeUp = true,
+                            audience = "nearby",
+                            noLocation = false,
+                            showArea = it.showArea || !it.sky,
+                            placeKey = null,
+                            venue = null,
+                            pinsAtPlace = false,
+                            findingPlace = false,
+                        )
+                    else -> it.copy(madeUp = false)
+                }
+            }
+
         fun setShowArea(on: Boolean) = _state.update { it.copy(showArea = on) }
+
+        /** The Studio's stamps, moved, sized, turned, put on or taken off. */
+        fun setStamps(stamps: List<MomentStampPlacement>) = _state.update { it.copy(stamps = stamps) }
+
+        /** The Studio's "Guess the spot", on or off. */
+        fun setGuess(on: Boolean) = _state.update { it.copy(guess = on) }
+
+        /**
+         * Today's Post screen takes the Moment from the Studio (the switch went off): the picture and the words stay; the
+         * stamps, the made-up name and the mentions, which today's screens don't offer, go. Nothing changes when there were none.
+         */
+        fun leaveStudio() {
+            val before = _state.value
+            // A trimmed video (PHASE-5 A2) is all of it again on today's screen, so it is exported again as today.
+            val trimmed = (before.media as? MomentMediaFile.Video)?.takeIf { before.trim != null }
+            _state.update {
+                if (!it.holdsStudioChoices) {
+                    it
+                } else {
+                    it.copy(
+                        stamps = emptyList(),
+                        madeUp = false,
+                        guess = false,
+                        mentions = emptyList(),
+                        pair = null,
+                        dots = emptyList(),
+                        items = emptyList(),
+                        whole = false,
+                        wholeBackdrop = null,
+                        trim = null,
+                    )
+                }
+            }
+            heldToTodaysLabelBox(before)
+            trimmed?.let(::prepare)
+        }
+
+        /**
+         * "Pulse, reinvented" (PHASE-6 I): words the Studio put beyond today's label box on its canvas come back into it once
+         * when today's Post screen takes the Moment, and are drawn in again as the editor's Done draws them.
+         */
+        private fun heldToTodaysLabelBox(before: MomentsComposeUiState) {
+            val placed = before.placement?.takeIf { before.whole } ?: return
+            val canvas = MomentPlacement.CANVAS
+            val labels =
+                before.marks.labels.map { if (it.text.isBlank()) it else MomentMarksPainter.keptIn(it, canvas.width, canvas.height) }
+            val held = before.marks.copy(labels = labels)
+            if (held == before.marks) return
+            _state.update { it.copy(marks = held) }
+            when (val media = before.media) {
+                is MomentMediaFile.Video -> prepare(media)
+                is MomentMediaFile.Photo ->
+                    marksKeeper.draw(
+                        held,
+                        placed,
+                        media.file,
+                        onDrawn = { file -> _state.update { it.copy(media = MomentMediaFile.Photo(file)) } },
+                        onFailed = { drawn, place -> _state.update { it.copy(marks = drawn, placement = place, notice = MARKS_FAILED) } },
+                    )
+                null -> Unit
+            }
+        }
 
         /** The Sky's rows (`MomentsComposeSky.kt`). */
         fun setPinAtPlace(on: Boolean) = _state.update { it.withPinAtPlace(on) }
@@ -960,6 +1428,9 @@ class MomentsComposeViewModel
 
         fun setCaption(caption: String) = _state.update { it.copy(caption = caption.take(MAX_CAPTION)) }
 
+        /** "Pulse, reinvented"'s Studio: a person picked after "@" in the caption (sent while their "@Name" stays in it). */
+        fun addMention(person: StudioMention) = _state.update { it.copy(mentions = (it.mentions + person).distinctBy { m -> m.id }) }
+
         fun clearNotice() = _state.update { it.copy(notice = null) }
 
         /** A short notice over the camera ("Couldn't take the photo."), gone after a few seconds. */
@@ -972,10 +1443,13 @@ class MomentsComposeViewModel
         }
 
         /** Post: makes the Moment now (so its location is checked while fresh); a photo or video then uploads. */
-        fun post(retried: Boolean = false) {
+        fun post(
+            retried: Boolean = false,
+            motion: StudioMotion.Selection? = null,
+        ) {
             val current = _state.value
-            if (current.posting || waitsForMarks(retried)) return
-            if (current.noLocationOn) return postWithoutLocation(current)
+            if (current.posting || waitsForMarks(retried, motion)) return
+            if (current.noLocationOn) return postWithoutLocation(current, motion)
             val pin = current.pin ?: return
             _state.update { it.copy(posting = true, notice = null) }
             viewModelScope.launch {
@@ -1024,8 +1498,22 @@ class MomentsComposeViewModel
                         // still holds for this pin (a re-read fix or the LOCATION_TOO_OLD retry included); the server checks again.
                         takenHere = true.takeIf { current.liveFor(usable, now) },
                         showWeather = true.takeIf { current.weatherFor(usable, now) },
+                        postAs = "pen_name".takeIf { current.madeUp },
+                        // The Studio's stamps that may show on this Moment, and the height for an elevation stamp.
+                        stamps = current.sentStamps,
+                        elevation = current.stampElevation(usable),
+                        guess = current.sentGuess,
+                        explore = current.sentExplore,
+                        mentions = current.sentMentions,
+                        play = current.sentPlay,
+                        dots = current.sentDots,
+                        // Live beams (CONTRACT 9h): the compass nearest this Moment's own shot, with the Live mark and switch on only.
+                        heading = current.livingHeading(pulse.on.value, usable, now),
+                        whole = current.sentWhole,
+                        backdrop = current.sentBackdrop,
+                        loop = current.sentLoop,
                     )
-                if (publish(body, current, videos, usable.latitude to usable.longitude, retried)) {
+                if (publish(body, current, videos, usable.latitude to usable.longitude, retried, motion)) {
                     saveChoices(current)
                     postedOne()
                 }
@@ -1056,14 +1544,17 @@ class MomentsComposeViewModel
             videos: List<PreparedVideo>?,
             pinned: Pair<Double, Double>?,
             retried: Boolean,
+            motion: StudioMotion.Selection?,
         ): Boolean {
             val media = current.media
             if (videos != null && videos.size > 1 && media is MomentMediaFile.Video) {
                 return publishParts(body, media, videos, pinned, retried)
             }
-            return when (val result = repository.create(body)) {
+            return when (val result = TogetherCreate.create(body, current) ?: repository.create(body)) {
                 is NetworkResult.Success -> {
                     val moment = result.data
+                    // "Pulse, reinvented" (CONTRACT 7e): the Studio's sound goes up for this Moment; switch on, own name only.
+                    app.pantopus.android.data.moments.sound.MomentsStudioSounds.send(moment, current.madeUp, pulse.on.value)
                     val video = videos?.firstOrNull()
                     when {
                         media == null -> posting.posted(moment)
@@ -1074,6 +1565,8 @@ class MomentsComposeViewModel
                         else -> {
                             val latitude = pinned?.let { moment.latitude ?: it.first }
                             posting.start(moment, media, latitude, pinned?.let { moment.longitude ?: it.second })
+                            // "Pulse, reinvented"'s Studio: a motion photo's kept clip follows its photo up (PHASE-5 C).
+                            if (pulse.on.value) motion?.posted(moment.id, current)
                             // The photo that posts carries its marks: the one as it came isn't needed any more.
                             marksKeeper.drop()
                         }
@@ -1081,7 +1574,7 @@ class MomentsComposeViewModel
                     true
                 }
                 is NetworkResult.Failure -> {
-                    handlePostFailure(result.error, retried)
+                    handlePostFailure(result.error, retried, motion)
                     false
                 }
             }
@@ -1192,7 +1685,10 @@ class MomentsComposeViewModel
         ) = ComposePin(fix.latitude, fix.longitude, fix.at, capture = false, height = fixHeightFor(place))
 
         /** A Moment with no location: connections only, no pin, no place (contract v3.4). */
-        private fun postWithoutLocation(current: MomentsComposeUiState) {
+        private fun postWithoutLocation(
+            current: MomentsComposeUiState,
+            motion: StudioMotion.Selection?,
+        ) {
             _state.update { it.copy(posting = true, notice = null) }
             viewModelScope.launch {
                 val videos = (current.media as? MomentMediaFile.Video)?.let { awaitVideo(it) ?: return@launch }
@@ -1209,8 +1705,14 @@ class MomentsComposeViewModel
                         clientRequestId = requestId,
                         takenAt = current.takenAt?.toString()?.takeIf { current.media != null },
                         shareLater = current.shareLaterChoice?.key,
+                        mentions = current.sentMentions,
+                        play = current.sentPlay,
+                        dots = current.sentDots,
+                        whole = current.sentWhole,
+                        backdrop = current.sentBackdrop,
+                        loop = current.sentLoop,
                     )
-                if (publish(body, current, videos, pinned = null, retried = true)) {
+                if (publish(body, current, videos, pinned = null, retried = true, motion = motion)) {
                     choices.edit().putInt("$accountId.hours", current.hours).apply()
                     postedOne()
                 }
@@ -1220,6 +1722,7 @@ class MomentsComposeViewModel
         private fun handlePostFailure(
             error: NetworkError,
             retried: Boolean,
+            motion: StudioMotion.Selection? = null,
         ) {
             _state.update { it.copy(posting = false) }
             when (error.serverCode) {
@@ -1231,7 +1734,7 @@ class MomentsComposeViewModel
                             locations.newFix()?.let { fix ->
                                 val pin = freshPin(fix, _state.value.place)
                                 _state.update { it.copy(pin = pin) }
-                                post(retried = true)
+                                post(retried = true, motion = motion)
                             } ?: _state.update { it.copy(notice = NO_FIX) }
                         }
                     } else {
@@ -1245,6 +1748,9 @@ class MomentsComposeViewModel
                     _state.update { it.copy(notice = "You've posted ${it.limits.dailyLimit} Moments today. Try again tomorrow.") }
                 "MEDIA_TOO_LONG" ->
                     _state.update { it.copy(notice = "A Moment's video can be up to ${it.limits.spoken(it.limits.videoMs)}.") }
+                // "Pulse, reinvented": the Studio's post refused, the switch is off for this person now (CONTRACT 1).
+                // Today's Post screen takes the Moment as it is, and Post goes again from there.
+                "PULSE_REINVENTED_OFF" -> pulse.refusedOff()
                 else -> _state.update { it.copy(notice = error.message) }
             }
         }
@@ -1262,6 +1768,10 @@ class MomentsComposeViewModel
         private companion object {
             const val MAX_TEXT = 200
             const val MAX_CAPTION = 100
+
+            /** "Pulse, reinvented"'s Studio: how long a cutout waits for the photo to be read, and a placed one's width. */
+            const val CUTOUT_READ_MS = 10_000L
+            const val CUTOUT_PLACED_WIDTH = 0.4f
             const val CHOICES_PREFS = "pantopus.moments.post"
             const val DEFAULT_HOURS = 24
             val ALLOWED_HOURS = setOf(1, 6, 24, 48)

@@ -87,7 +87,10 @@ function present(mail, { timeZone = FALLBACK_TIME_ZONE } = {}) {
   // card_signature, card_media and card_photo_covered only carry a card's signature, photo and voice to cardView (GET
   // /api/mailbox/:id); apps read them under card. Which reports share a card is the server's and the admins' alone.
   // card_travel carries a travelling card's view to cardView the same way (services/cardTravel readerView).
-  const { card_signature: _signature, card_media: _media, card_photo_covered: _covered, card_travel: _travel, ...rest } = mail;
+  // card_joined_for says the reader joined for this card (holidayCards.joinedFor), the same way.
+  // card_front_thumb carries a photo card's front for a list to cardView the same way (holidayCardMedia.frontThumbs).
+  const { card_signature: _signature, card_media: _media, card_photo_covered: _covered, card_travel: _travel,
+    card_joined_for: _joinedFor, card_send_thank_you: _sendThankYou, card_front_thumb: _frontThumb, ...rest } = mail;
   if (rest.mail_extracted?.reports) {
     const { reports: _reports, ...extracted } = rest.mail_extracted;
     rest.mail_extracted = extracted;
@@ -95,9 +98,14 @@ function present(mail, { timeZone = FALLBACK_TIME_ZONE } = {}) {
   // The mark that a card carries its own photo or voice (it spent a bought stamp) is the server's alone: a sealed card
   // never says what's inside. So is where a card by email's email got to (services/cardEmail).
   // A travelling card's stored journey (its parent's id, who heard of it) is the server's too: apps read card.travel.
+  // The same goes for the marks of a card on one of its sender's free photo or voice cards (media_free and how many
+  // they have, media_free_limit), and the day a right-away card counts for (instant_day); the card round of November 28.
+  // And the mark that its reader uncovered a photo card's photo (photo_uncovered; holidayCardMedia.noteUncovered).
   if (rest.mail_extracted?.card?.media_stamp !== undefined || rest.mail_extracted?.card?.email !== undefined
-    || rest.mail_extracted?.card?.travel !== undefined) {
-    const { media_stamp: _mediaStamp, email: _email, travel: _storedTravel, ...card } = rest.mail_extracted.card;
+    || rest.mail_extracted?.card?.travel !== undefined || rest.mail_extracted?.card?.media_free !== undefined
+    || rest.mail_extracted?.card?.instant_day !== undefined || rest.mail_extracted?.card?.photo_uncovered !== undefined) {
+    const { media_stamp: _mediaStamp, media_free: _mediaFree, media_free_limit: _mediaFreeLimit, instant_day: _instantDay,
+      email: _email, travel: _storedTravel, photo_uncovered: _photoUncovered, ...card } = rest.mail_extracted.card;
     rest.mail_extracted = { ...rest.mail_extracted, card };
   }
   return {

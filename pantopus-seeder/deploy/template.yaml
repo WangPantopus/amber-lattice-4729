@@ -13,9 +13,9 @@ Parameters:
     Description: Deployment environment — controls resource naming and scheduling
   SchedulesEnabled:
     Type: String
-    Default: 'true'
+    Default: 'false'
     AllowedValues: ['true', 'false']
-    Description: Keep all scheduled jobs paused while validating a deployment.
+    Description: Enable all scheduled jobs at once (legacy catch-all). Defaults to false so deployments opt in to individual job switches explicitly.
   BriefingsEnabled:
     Type: String
     Default: 'false'
@@ -379,9 +379,32 @@ Resources:
     Condition: RunHostMonitoring
     Properties:
       AlarmName: !Sub pantopus-backend-status-${Environment}
-      AlarmDescription: 'Backend EC2 instance or system status check failed in two of three minutes. Notification only: no automatic reboot, recovery or replacement. API health separately detects missing service.'
+      AlarmDescription: 'Backend EC2 system status check failed in two of three minutes. Triggers automatic EC2 host recovery and notifies the alarm topic. API health separately detects missing service.'
       Namespace: AWS/EC2
-      MetricName: StatusCheckFailed
+      MetricName: StatusCheckFailed_System
+      Dimensions:
+        - Name: InstanceId
+          Value: !Ref BackendInstanceId
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 3
+      DatapointsToAlarm: 2
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: missing
+      AlarmActions:
+        - !Ref JobAlarmTopic
+        - !Sub arn:aws:automate:${AWS::Region}:ec2:recover
+      OKActions: [!Ref JobAlarmTopic]
+
+  BackendInstanceStatusAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: RunHostMonitoring
+    Properties:
+      AlarmName: !Sub pantopus-backend-instance-status-${Environment}
+      AlarmDescription: 'Backend EC2 instance status check failed in two of three minutes (OS/guest issue). Notification only; system hardware failures are recovered by BackendStatusAlarm.'
+      Namespace: AWS/EC2
+      MetricName: StatusCheckFailed_Instance
       Dimensions:
         - Name: InstanceId
           Value: !Ref BackendInstanceId
@@ -415,6 +438,12 @@ Resources:
       TreatMissingData: missing
       AlarmActions: [!Ref JobAlarmTopic]
       OKActions: [!Ref JobAlarmTopic]
+
+  # The functions below have no AWS::Logs::LogGroup here: Lambda made each one's
+  # /aws/lambda/<function name> group on its first run, and CloudFormation can't
+  # adopt a group that already exists (the create fails and the update rolls back).
+  # Their 30-day retention is set outside the stack, once per group:
+  #   aws logs put-retention-policy --log-group-name /aws/lambda/<function name> --retention-in-days 30
 
   # ---------------------------------------------------------------------------
   # Fetcher Lambda — pulls content from RSS feeds and sources into the queue
@@ -1186,6 +1215,85 @@ Resources:
       AlarmActions:
         - !Ref JobAlarmTopic
 
+  NoBidNudgeErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub pantopus-no-bid-nudge-errors-${Environment}
+      AlarmDescription: 'A scheduled no-bid nudge run crashed or reported a caught/partial failure. Check CloudWatch logs.'
+      ActionsEnabled: !If [RunSchedules, true, false]
+      Metrics:
+        - Id: failures
+          Expression: FILL(crashes, 0) + FILL(outcomes, 0)
+          ReturnData: true
+        - Id: crashes
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Errors
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref NoBidNudgeFunction
+            Period: 900
+            Stat: Sum
+        - Id: outcomes
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: !Sub Pantopus/ScheduledJobs/${Environment}
+              MetricName: RunFailures
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref NoBidNudgeFunction
+            Period: 900
+            Stat: Sum
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref JobAlarmTopic
+
+  SeederSportsNationalFetcherErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub pantopus-seeder-sports-national-fetcher-errors-${Environment}
+      AlarmDescription: !Sub 'pantopus-seeder-sports-national-fetcher-${Environment} failed: national sports news fetching. Check its CloudWatch logs.'
+      ActionsEnabled: !If [RunSchedules, true, false]
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref SeederSportsNationalFetcherFunction
+      Statistic: Sum
+      Period: 900
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref JobAlarmTopic
+
+  SeederSportsPosterErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub pantopus-seeder-sports-poster-errors-${Environment}
+      AlarmDescription: !Sub 'pantopus-seeder-sports-poster-${Environment} failed: national sports posting. Check its CloudWatch logs.'
+      ActionsEnabled: !If [RunSchedules, true, false]
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref SeederSportsPosterFunction
+      Statistic: Sum
+      Period: 900
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref JobAlarmTopic
+
   # Missing invocations detect stopped schedules, regardless of eligible recipients.
   # Actions follow the same switches as the schedules; intentional pauses are silent.
   FetcherMissingRunsAlarm:
@@ -1341,6 +1449,86 @@ Resources:
           Value: !Ref JobTriggerFunction
       Statistic: Sum
       Period: 10800
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions:
+        - !Ref JobAlarmTopic
+
+  MailMissingRunsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub pantopus-mail-notifications-missing-runs-${Environment}
+      AlarmDescription: 'No scheduled invocation in the expected window. Check schedule state, invocation permissions, throttles and Lambda logs.'
+      ActionsEnabled: !If [RunMail, true, false]
+      Namespace: AWS/Lambda
+      MetricName: Invocations
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref MailNotificationsFunction
+      Statistic: Sum
+      Period: 900
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions:
+        - !Ref JobAlarmTopic
+
+  NoBidNudgeMissingRunsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub pantopus-no-bid-nudge-missing-runs-${Environment}
+      AlarmDescription: 'No scheduled invocation in the expected window. Check schedule state, invocation permissions, throttles and Lambda logs.'
+      ActionsEnabled: !If [RunSchedules, true, false]
+      Namespace: AWS/Lambda
+      MetricName: Invocations
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref NoBidNudgeFunction
+      Statistic: Sum
+      Period: 21600
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions:
+        - !Ref JobAlarmTopic
+
+  SportsNationalFetcherMissingRunsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub pantopus-seeder-sports-national-fetcher-missing-runs-${Environment}
+      AlarmDescription: 'No scheduled invocation in the expected window. Check schedule state, invocation permissions, throttles and Lambda logs.'
+      ActionsEnabled: !If [RunSchedules, true, false]
+      Namespace: AWS/Lambda
+      MetricName: Invocations
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref SeederSportsNationalFetcherFunction
+      Statistic: Sum
+      Period: 21600
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions:
+        - !Ref JobAlarmTopic
+
+  SportsPosterMissingRunsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub pantopus-seeder-sports-poster-missing-runs-${Environment}
+      AlarmDescription: 'No scheduled invocation in the expected window. Check schedule state, invocation permissions, throttles and Lambda logs.'
+      ActionsEnabled: !If [RunSchedules, true, false]
+      Namespace: AWS/Lambda
+      MetricName: Invocations
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref SeederSportsPosterFunction
+      Statistic: Sum
+      Period: 86400
       EvaluationPeriods: 1
       Threshold: 1
       ComparisonOperator: LessThanThreshold

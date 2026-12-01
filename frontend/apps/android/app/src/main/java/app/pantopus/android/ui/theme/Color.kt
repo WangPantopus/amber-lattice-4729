@@ -349,6 +349,32 @@ object PantopusColors {
     /** The card's paper when a design names none — `#F7F0E2`. */
     val cardPaper = Color(0xFFF7F0E2)
 
+    /**
+     * A thank-you card's cream linen envelope in the Mailbox's rows (cards-next Wave 5), in the letter's inks as the web
+     * draws it: who it's from and the postmark `#2C3A64`, the caption `#3A3226`, under the paper `#EFE4CF`.
+     */
+    val cardCreamEnvelopeInk = Color(0xFF2C3A64)
+    val cardCreamEnvelopeCaption = Color(0xFF3A3226)
+    val cardCreamEnvelope = Color(0xFFEFE4CF)
+
+    /** A photo card's Midnight Velvet stock — `#1C2233` — and Winter Arch's alabaster mat — `#F7F3EA` (cards-next 4.2). */
+    val cardFrontMidnight = Color(0xFF1C2233)
+    val cardFrontArch = Color(0xFFF7F3EA)
+
+    /** A photo card's photo box before its photo (`#E9E1D0`; Midnight `#262D40`), and its veil while covered. */
+    val cardFrontBox = Color(0xFFE9E1D0)
+    val cardFrontBoxMidnight = Color(0xFF262D40)
+    val cardFrontVeil = Color(0xFFE8DECA)
+    val cardFrontVeilMidnight = Color(0xFF252C40)
+    val cardFrontVeilInk = Color(0xFF3A2F24)
+    val cardFrontVeilPill = Color(0x8CFFFFFF)
+    val cardFrontVeilPillMidnight = Color(0x1FF6ECD9)
+
+    /** Winter Arch's caption `#4A4036` and year `#6B5F52`; Midnight's year, cream at 85%. */
+    val cardFrontArchCaption = Color(0xFF4A4036)
+    val cardFrontArchYear = Color(0xFF6B5F52)
+    val cardFrontMidnightYear = Color(0xD9F6ECD9)
+
     /** The card's aged edges `rgb(110 80 30 / 13%)`, its paper grain `rgb(120 95 60 / 7%)`, its ruled lines `rgb(120 100 70 / 22%)`. */
     val cardEdgeShade = Color(0x216E501E)
     val cardGrain = Color(0x12785F3C)
@@ -855,6 +881,31 @@ object PantopusColors {
     val momentMarksEdgeDark = Color(0x73000000)
     val momentMarksEdgeLight = Color(0xB3FFFFFF)
     val momentMarksShadow = Color(0x99000000)
+
+    /**
+     * "Pulse, reinvented": the Studio after a shot (board B2). The bar at the bottom — `#0B1220` at 94%; a "who sees
+     * it" chip's outline and the pill's fill and outline — white at 30%, 12% and 22%; the pill's second line — white
+     * at 72%.
+     */
+    val studioBar = Color(0xF00B1220)
+    val studioChipOutline = Color(0x4DFFFFFF)
+    val studioPillFill = Color(0x1FFFFFFF)
+    val studioPillOutline = Color(0x38FFFFFF)
+    val studioPillSecondary = Color(0xB8FFFFFF)
+
+    /**
+     * "Pulse, reinvented" step 3: the stamps Pantopus checked (boards B1, B2, B3, B5). The postmark's wet red while the
+     * Moment reads "Live from here" — `#C81E1E`; its dried ink once it reads "Taken here" — `#334155`; its paper —
+     * `#FFFBF0` at 94%; a stamp chip over the picture — `#0B1220` at 55%, with a white 18% edge; the shadow under a
+     * stamp — black 40%; a picked stamp's take-off button — black 75%.
+     */
+    val studioWetInk = Color(0xFFC81E1E)
+    val studioDriedInk = Color(0xFF334155)
+    val studioPaper = Color(0xF0FFFBF0)
+    val studioStampChip = Color(0x8C0B1220)
+    val studioStampChipEdge = Color(0x2EFFFFFF)
+    val studioStampShadow = Color(0x66000000)
+    val studioStampRemove = Color(0xBF000000)
 
     /**
      * The profile with sources (SPEC 2026-11-23, boards 1, 12, 13): the ring's "now" dot and the record tab's

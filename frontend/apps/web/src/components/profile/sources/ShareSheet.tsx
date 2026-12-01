@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Copy, Eye, Printer, QrCode, Send } from 'lucide-react';
+import { ChevronRight, Copy, Eye, IdCard, Printer, QrCode, Send } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { ProfilePartSetting, ProfileRings, ProfileShare, ProfileSharePart } from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
@@ -13,6 +13,7 @@ import { AvatarRing } from './RingArt';
 import { card, overline } from './blocks';
 import { GROUPS } from './parts';
 import LinksSection from './LinksSection';
+import WhoSeesWhat, { REACH_WORD, choicesOf, reachOf } from './WhoSeesWhat';
 
 const linkLabel = (url: string) => url.replace(/^https?:\/\//, '').replace(/\/$/, '');
 
@@ -61,13 +62,17 @@ export interface ShareSheetProps {
   onSaveAsPdf: () => void;
   /** Saved parts change what visitors get: the page reads itself again. */
   onSaved?: (share: ProfileShare) => void;
+  /** "Your card" (board 17): the printable card's page, `/<username>?card=1`; absent on the card's own page. */
+  cardHref?: string | null;
+  /** Board 15's "See your profile as": Preview as at a distance (`world`, `nearby`…) or as a connection. */
+  onPreviewAs?: ((audience: string) => void) | null;
 }
 
 /**
  * Share your profile (board 21): the main link, and which parts it shows. A part switched off simply isn't on the page
  * a visitor gets: nothing says it exists. On is "anyone with the link"; off keeps the part to people signed in.
  */
-export default function ShareSheet({ open, onClose, name, seed, photoUrl, rings, onSeeAsVisitor, onSaveAsPdf, onSaved }: ShareSheetProps) {
+export default function ShareSheet({ open, onClose, name, seed, photoUrl, rings, onSeeAsVisitor, onSaveAsPdf, onSaved, cardHref = null, onPreviewAs = null }: ShareSheetProps) {
   const [share, setShare] = useState<ProfileShare | null>(null);
   // The Work row's "<n> of your <m> pieces" (phase 2): the share's own count, else the owner's pieces read.
   const [myCounts, setMyCounts] = useState<{ shown: number; total: number } | null>(null);
@@ -77,9 +82,24 @@ export default function ShareSheet({ open, onClose, name, seed, photoUrl, rings,
   const [error, setError] = useState('');
   const [codeOpen, setCodeOpen] = useState(false);
   const [canSend, setCanSend] = useState(false);
-  // What "off" returns a part to: a part kept to connections stays there when it is switched off again.
+  // What "off" returns a part to: a part kept to connections, or to a distance, stays there when it is switched off again.
   const offSetting = useRef<Record<string, ProfilePartSetting>>({});
+  // Who sees what (board 15): open, and picks waiting to be saved together (arrow keys along a track save once).
+  const [whoOpen, setWhoOpen] = useState(false);
+  const pendingReach = useRef<Record<string, ProfilePartSetting>>({});
+  const reachTimer = useRef<number | null>(null);
   const round = useRef(0);
+  // What the server last answered, and which save was started last. A failed save goes back to the server's answer:
+  // the screen as it was before the last pick already held the earlier picks of the same save as if they were saved.
+  const confirmed = useRef<ProfileShare | null>(null);
+  const saveRound = useRef(0);
+  // An answer with the picks still waiting to be saved laid over it, so a pick made meanwhile doesn't jump back.
+  const withWaiting = (answer: ProfileShare): ProfileShare => {
+    const waiting = pendingReach.current;
+    return Object.keys(waiting).length
+      ? { ...answer, parts: answer.parts.map((p) => (waiting[p.key] ? { ...p, setting: waiting[p.key] } : p)) }
+      : answer;
+  };
 
   useEffect(() => {
     setCanSend(typeof navigator !== 'undefined' && typeof navigator.share === 'function');
@@ -91,7 +111,8 @@ export default function ShareSheet({ open, onClose, name, seed, photoUrl, rings,
     try {
       const next = await api.profilePage.getShare();
       if (mine !== round.current) return;
-      for (const part of next.parts || []) if (part.setting === 'connections') offSetting.current[part.key] = 'connections';
+      for (const part of next.parts || []) if (part.setting !== 'anyone') offSetting.current[part.key] = part.setting as ProfilePartSetting;
+      confirmed.current = next;
       setShare(next);
       setLoadState('ready');
       if (!next.work_pieces) {
@@ -114,17 +135,20 @@ export default function ShareSheet({ open, onClose, name, seed, photoUrl, rings,
 
   const save = async (key: string, body: Parameters<typeof api.profilePage.saveShare>[0], optimistic: ProfileShare) => {
     const before = share;
+    const mine = ++saveRound.current;
     setShare(optimistic);
     setSaving(key);
     setStatus('');
     setError('');
     try {
       const saved = await api.profilePage.saveShare(body);
-      setShare(saved);
+      confirmed.current = saved;
+      // A save started after this one shows its own picks until its own answer comes.
+      if (mine === saveRound.current) setShare(withWaiting(saved));
       setStatus('Saved.');
       onSaved?.(saved);
     } catch (err) {
-      setShare(before);
+      if (mine === saveRound.current) setShare(confirmed.current ? withWaiting(confirmed.current) : before);
       setError(extractApiError(err, "Your change wasn't saved. Try again."));
     } finally {
       setSaving(null);
@@ -136,6 +160,22 @@ export default function ShareSheet({ open, onClose, name, seed, photoUrl, rings,
     const setting: ProfilePartSetting = on ? 'anyone' : offSetting.current[part.key] ?? 'members';
     const parts = share.parts.map((p) => (p.key === part.key ? { ...p, setting } : p));
     void save(part.key, { parts: { [part.key]: setting } as Record<string, ProfilePartSetting> }, { ...share, parts });
+  };
+
+  // A stop picked on a track (board 15): shown at once, saved a moment later with any other picks made meanwhile.
+  const setReach = (part: ProfileSharePart, setting: ProfilePartSetting) => {
+    if (!share) return;
+    if (setting !== 'anyone') offSetting.current[part.key] = setting;
+    pendingReach.current = { ...pendingReach.current, [part.key]: setting };
+    setShare((prev) => (prev ? { ...prev, parts: prev.parts.map((p) => (p.key === part.key ? { ...p, setting } : p)) } : prev));
+    setStatus('');
+    if (reachTimer.current) window.clearTimeout(reachTimer.current);
+    reachTimer.current = window.setTimeout(() => {
+      reachTimer.current = null;
+      const parts = pendingReach.current;
+      pendingReach.current = {};
+      void save('reach', { parts }, { ...share, parts: share.parts.map((p) => (parts[p.key] ? { ...p, setting: parts[p.key] } : p)) });
+    }, 450);
   };
 
   const setListed = (on: boolean) => {
@@ -159,6 +199,18 @@ export default function ShareSheet({ open, onClose, name, seed, photoUrl, rings,
   const setCards = (on: boolean) => {
     if (!share) return;
     void save('cards_enabled', { cards_enabled: on }, { ...share, cards_enabled: on });
+  };
+
+  // "Let people shake hands with me" (P4.5): only while the server sends `handshakes_enabled`.
+  const setHandshakes = (on: boolean) => {
+    if (!share) return;
+    void save('handshakes_enabled', { handshakes_enabled: on }, { ...share, handshakes_enabled: on });
+  };
+
+  // "Let people ask about my record" (P5.3): only while the server sends `ask_enabled`.
+  const setAsk = (on: boolean) => {
+    if (!share) return;
+    void save('ask_enabled', { ask_enabled: on }, { ...share, ask_enabled: on });
   };
 
   const url = share?.url || '';
@@ -221,6 +273,15 @@ export default function ShareSheet({ open, onClose, name, seed, photoUrl, rings,
         <p className="rounded-2xl border border-sky-200 bg-sky-50 px-3.5 py-3 text-[0.8125rem] leading-[1.125rem] text-sky-900">
           A part you switch off simply isn&apos;t there. Nothing on the page says it exists, and the page closes up around it.
         </p>
+        {(share.parts || []).some((p) => Array.isArray(p.choices) && p.choices.length > 0) ? (
+          <button type="button" onClick={() => setWhoOpen(true)} className={`${card} w-full flex items-center gap-3 px-4 py-3 min-h-[3.5rem] text-left hover-bg-app focus-visible:outline focus-visible:outline-2 focus-visible:outline-[color:var(--color-link)]`}>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm leading-5 font-semibold text-app">Who sees what</span>
+              <span className="block text-xs leading-4 text-app-muted">Choose how far each part travels, from your connections to anyone with the link.</span>
+            </span>
+            <ChevronRight aria-hidden="true" className="w-[1.125rem] h-[1.125rem] shrink-0 text-app-muted" />
+          </button>
+        ) : null}
         <div className="sr-only" role="status" aria-live="polite">{status}</div>
         {error ? <p role="alert" className="text-[0.8125rem] leading-[1.125rem] text-app-error">{error}</p> : null}
         {GROUPS.map((group) => {
@@ -243,12 +304,25 @@ export default function ShareSheet({ open, onClose, name, seed, photoUrl, rings,
                     : p.key === 'work' && workCount && workCount.total > 0
                       ? `${workCount.shown} of your ${workCount.total} ${workCount.total === 1 ? 'piece' : 'pieces'}`
                       : p.detail;
+                  // With distances (phase 5) a part that can't reach the link (the city) has no switch: its reach word
+                  // opens Who sees what. A part kept to a distance says how far it goes.
+                  const reach = reachOf(part.setting);
+                  const linkable = !part.choices || choicesOf(part).includes('anyone');
+                  const reachDetail = on || cityHeld || !part.choices || reach === 'world' ? detail
+                    : reach === 'connections' ? 'Connections only'
+                      : `People signed in, ${String(REACH_WORD[reach] ?? reach).toLowerCase()} and closer`;
                   return (
                     <Row
                       key={p.key}
                       label={p.label}
-                      detail={detail}
-                      control={<Switch on={on && !cityHeld} label={p.label} disabled={cityHeld || saving !== null} onChange={(next) => setPart(part, next)} />}
+                      detail={reachDetail}
+                      control={linkable || cityHeld
+                        ? <Switch on={on && !cityHeld} label={p.label} disabled={cityHeld || saving !== null} onChange={(next) => setPart(part, next)} />
+                        : (
+                          <button type="button" onClick={() => setWhoOpen(true)} aria-label={`${p.label}: ${REACH_WORD[reach] ?? reach}. Choose how far it travels`} className="shrink-0 min-h-[2.75rem] px-1 text-sm font-semibold text-app-link hover:underline">
+                            {REACH_WORD[reach] ?? reach}
+                          </button>
+                        )}
                     />
                   );
                 })}
@@ -284,6 +358,24 @@ export default function ShareSheet({ open, onClose, name, seed, photoUrl, rings,
             />
           </section>
         ) : null}
+        {typeof share.handshakes_enabled === 'boolean' ? (
+          <section className={`${card} overflow-hidden`}>
+            <Row
+              label="Let people shake hands with me"
+              detail={share.handshakes_enabled ? 'Two of you with verified homes can shake hands in the Pantopus app, phone to phone.' : 'Off: nobody can shake hands with you, and your handshakes stop showing.'}
+              control={<Switch on={share.handshakes_enabled} label="Let people shake hands with me" disabled={saving !== null} onChange={setHandshakes} />}
+            />
+          </section>
+        ) : null}
+        {typeof share.ask_enabled === 'boolean' ? (
+          <section className={`${card} overflow-hidden`}>
+            <Row
+              label="Let people ask about my record"
+              detail={share.ask_enabled ? 'Someone signed in can ask Pantopus AI about your Seen and Signed lines they can see. You aren’t told who asked.' : 'Off: nobody can ask about your record.'}
+              control={<Switch on={share.ask_enabled} label="Let people ask about my record" disabled={saving !== null} onChange={setAsk} />}
+            />
+          </section>
+        ) : null}
         <section className={`${card} overflow-hidden`}>
           <Row
             label="Let search engines list this page"
@@ -309,10 +401,25 @@ export default function ShareSheet({ open, onClose, name, seed, photoUrl, rings,
           <button type="button" onClick={onSaveAsPdf} className="min-h-[2.75rem] px-3 rounded-xl bg-app-surface-sunken text-app text-[0.9375rem] font-semibold hover-bg-app inline-flex items-center justify-center gap-1.5">
             <Printer aria-hidden="true" className="w-4 h-4" />Save as PDF
           </button>
+          {cardHref ? (
+            <Link href={cardHref} onClick={onClose} className="min-h-[2.75rem] px-3 rounded-xl bg-app-surface-sunken text-app text-[0.9375rem] font-semibold hover-bg-app inline-flex items-center justify-center gap-1.5">
+              <IdCard aria-hidden="true" className="w-4 h-4" />Your card
+            </Link>
+          ) : null}
         </div>
       ) : undefined}
     >
       <div className="pb-2">{body}</div>
+      <WhoSeesWhat
+        open={whoOpen && Boolean(share)}
+        onClose={() => setWhoOpen(false)}
+        share={share}
+        saving={false}
+        onSet={setReach}
+        onPreview={onPreviewAs ? (audience) => { setWhoOpen(false); onPreviewAs(audience); } : null}
+        status={status}
+        error={error}
+      />
     </BottomSheet>
   );
 }

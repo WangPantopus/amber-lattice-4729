@@ -151,6 +151,13 @@ enum MailPaper {
     static let cardRowEdge = dynamic(light: 0xE3D8C3, dark: 0xBFB49F)
     static let cardRowLine = dynamic(light: 0xE7DCC6, dark: 0xC4B9A3)
     static let cardNote = dynamic(light: 0xFBF6EC, dark: 0xE2DCCF)
+    // The photo card's three frames (cards-next 4.2), drawn in code: Heirloom Cream's cotton paper, Midnight Velvet's
+    // stock, gold and cream, and Winter Arch's alabaster mat.
+    static let photoHeirloom = Color(red: 0xF7 / 255, green: 0xF0 / 255, blue: 0xE2 / 255)
+    static let photoMidnight = Color(red: 0x1C / 255, green: 0x22 / 255, blue: 0x33 / 255)
+    static let photoGold = Color(red: 0xD8 / 255, green: 0xB7 / 255, blue: 0x6F / 255)
+    static let photoCream = Color(red: 0xF6 / 255, green: 0xEC / 255, blue: 0xD9 / 255)
+    static let photoArch = Color(red: 0xF7 / 255, green: 0xF3 / 255, blue: 0xEA / 255)
     static let cardPressed = dynamic(light: 0xF5EFE3, dark: 0xD9D2C3)
     /// A person's initial in the search rows.
     static let cardAvatar = Color(red: 0xEB / 255, green: 0xE3 / 255, blue: 0xD4 / 255)
@@ -174,6 +181,47 @@ enum MailPaper {
             return Color(uiColor: uiColor(0xF7F0E2))
         }
         return Color(uiColor: uiColor(value))
+    }
+
+    /// The photo styles' foil (the board's `.foil` gradient), and its paler copy for light stock (`.foil.light`).
+    static let foil: [(color: UIColor, location: CGFloat)] = [
+        (uiColor(0x7A5718), 0), (uiColor(0xB8913E), 0.16), (uiColor(0xF1D98F), 0.27), (uiColor(0xFFF6D4), 0.33),
+        (uiColor(0xE2BF66), 0.42), (uiColor(0x9A7428), 0.58), (uiColor(0xE3C473), 0.74), (uiColor(0xF7E7B0), 0.82),
+        (uiColor(0x8A6420), 1)
+    ]
+    static let foilLight: [(color: UIColor, location: CGFloat)] = [
+        (uiColor(0x6E4C12), 0), (uiColor(0xA07A2A), 0.16), (uiColor(0xCFA94F), 0.27), (uiColor(0xE2C472), 0.33),
+        (uiColor(0xC39A43), 0.42), (uiColor(0x86601D), 0.58), (uiColor(0xBF9640), 0.74), (uiColor(0xD9B862), 0.82),
+        (uiColor(0x74521A), 1)
+    ]
+
+    /// An ink or stock from the photo styles' table (`CardPhotoStyles.json`): `#rrggbb`, `#rrggbbaa` or
+    /// `rgba(r, g, b, a)`; clear when it can't be read.
+    static func styleInk(_ css: String?) -> Color {
+        Color(uiColor: styleUIColor(css) ?? .clear)
+    }
+
+    /// The same as a UIKit colour, nil when it can't be read.
+    static func styleUIColor(_ css: String?) -> UIColor? {
+        let text = (css ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+        if text.hasPrefix("#") {
+            let digits = String(text.dropFirst())
+            guard digits.count == 6 || digits.count == 8, let value = UInt64(digits, radix: 16) else { return nil }
+            let rgb = digits.count == 8 ? UInt32(value >> 8) : UInt32(value)
+            let alpha = digits.count == 8 ? CGFloat(value & 0xFF) / 255 : 1
+            return uiColor(rgb).withAlphaComponent(alpha)
+        }
+        guard text.hasPrefix("rgb"), let open = text.firstIndex(of: "("), let close = text.lastIndex(of: ")") else { return nil }
+        let parts = text[text.index(after: open)..<close].split(separator: ",").compactMap {
+            Double($0.trimmingCharacters(in: .whitespaces))
+        }
+        guard parts.count >= 3 else { return nil }
+        return UIColor(
+            red: CGFloat(parts[0]) / 255,
+            green: CGFloat(parts[1]) / 255,
+            blue: CGFloat(parts[2]) / 255,
+            alpha: parts.count > 3 ? CGFloat(parts[3]) : 1
+        )
     }
 
     /// A colour that dims in dark mode (paper under a lamp, not inverted).

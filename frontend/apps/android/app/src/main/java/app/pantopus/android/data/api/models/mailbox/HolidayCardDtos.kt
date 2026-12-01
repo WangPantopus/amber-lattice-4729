@@ -1,6 +1,7 @@
 package app.pantopus.android.data.api.models.mailbox
 
 import app.pantopus.android.data.api.models.mailbox.v2.MailCard
+import app.pantopus.android.data.api.models.mailbox.v2.MailCardFrontThumb
 import app.pantopus.android.data.api.models.mailbox.v2.MailCardPostmark
 import app.pantopus.android.data.api.models.mailbox.v2.MailPostmark
 import com.squareup.moshi.Json
@@ -56,6 +57,141 @@ data class HolidayCardsResponse(
      * [collections]' order. Absent from older servers: the collections' order.
      */
     val opening: List<String> = emptyList(),
+    /**
+     * The card improvements of November 28 are on (the server's `CARD_IMPROVEMENTS`): the send flow draws the new
+     * experience only while this read says so. Absent while it's off, and from older servers: the flow as it was.
+     */
+    val improved: Boolean = false,
+    /**
+     * The welcome strip under the mantel (cards-next Wave 4.1, only while the improvements are on): a new account with an
+     * opened card that has sent nothing yet. Absent: no strip.
+     */
+    val welcome: CardWelcome? = null,
+    /** "Make a photo card" (cards-next Wave 4.2, only while improved and a photo can be added); absent: no pill. */
+    @Json(name = "photo_card") val photoCard: PhotoCardRules? = null,
+    /** Thank-you cards that can be sent now (cards-next Wave 5, only while improved); absent: nothing new. */
+    @Json(name = "thank_you") val thankYou: ThankYouRules? = null,
+)
+
+/** Thank-you cards can be sent now: only from a read that says `improved` (cards-next Wave 5). */
+val HolidayCardsResponse.thankYouNow: ThankYouRules? get() = thankYou?.takeIf { improved }
+
+/**
+ * What the send flow draws from (cards-next Wave 5): with thank-you cards open, their collections after every Christmas
+ * collection, or alone once [ThankYouRules.only]; open while either kind can be sent. Without them, this read as it is.
+ */
+fun HolidayCardsResponse.forSending(): HolidayCardsResponse {
+    val thanks = thankYouNow ?: return this
+    val ids = thanks.collections.map { it.id }
+    return copy(
+        open = true,
+        designs = designs + thanks.designs,
+        collections = if (thanks.only) thanks.collections else collections + thanks.collections,
+        // The opening row stays Christmas while Christmas cards are open; the thank-you shelf is last (as web and iPhone).
+        opening = if (thanks.only) ids else opening,
+        // The photo card prints CHRISTMAS and goes only while Christmas cards do (the server refuses it after): none then.
+        photoCard = photoCard.takeIf { !thanks.only },
+    )
+}
+
+/** A thank-you design while thank-you cards are open (Wave 5): no travel switch, its own strip and envelope. */
+fun HolidayCardsResponse.isThankYouDesign(id: String?): Boolean = thankYouNow?.designs?.any { it.id == id } == true
+
+/** What a thank-you design prints under its picture while thank-you cards are open ("THANK YOU, 2026"); else null. */
+fun HolidayCardsResponse.thankYouStrip(id: String?): String? = thankYouNow?.takeIf { isThankYouDesign(id) }?.strip
+
+/**
+ * The arrival choices for [design]: a thank-you card's own (`thank_you.arrivals`, nothing sealed; cards-next Wave 5), else
+ * the read's.
+ */
+fun HolidayCardsResponse.arrivalsFor(design: String?): HolidayCardArrivals {
+    val own = thankYouNow?.takeIf { isThankYouDesign(design) }?.arrivals ?: return arrivals
+    return HolidayCardArrivals(person = own.person, email = own.email, emailAll = own.email, personAll = own.person, link = own.link)
+}
+
+/** A thank-you design's choices for a person, which their own clock's choices are narrowed to; null for anything else. */
+fun HolidayCardsResponse.thankYouPersonArrivals(design: String?): List<String>? =
+    thankYouNow?.takeIf { isThankYouDesign(design) }?.arrivals?.person
+
+/** What a thank-you design is called while thank-you cards are open ("thank-you card"); else null. */
+fun HolidayCardsResponse.thankYouName(id: String?): String? = thankYouNow?.takeIf { isThankYouDesign(id) }?.name
+
+/**
+ * `thank_you` on `GET /api/mailbox/cards`: [only] once Christmas cards are closed (the entry reads [entry] and Pick a
+ * card shows these collections alone), what to call one, the strip a card sent now prints, its envelope, and the
+ * collections and designs open now. Every word and date comes from here, never the phone's clock.
+ */
+@JsonClass(generateAdapter = true)
+data class ThankYouRules(
+    val only: Boolean = false,
+    val entry: String = "Send a thank-you card",
+    val name: String = "thank-you card",
+    val plural: String = "thank-you cards",
+    val strip: String? = null,
+    val envelope: String? = null,
+    @Json(name = "closes_on") val closesOn: String? = null,
+    val collections: List<HolidayCardCollection> = emptyList(),
+    val designs: List<HolidayCardDesign> = emptyList(),
+    /** The choices for a thank-you card: nothing sealed. Null from a server without it: the read's own. */
+    val arrivals: ThankYouArrivals? = null,
+)
+
+/** `thank_you.arrivals`: how a thank-you card can come, to a person, by email and by link. */
+@JsonClass(generateAdapter = true)
+data class ThankYouArrivals(
+    val person: List<String> = emptyList(),
+    val email: List<String> = emptyList(),
+    val link: List<String> = emptyList(),
+)
+
+/**
+ * `welcome` on `GET /api/mailbox/cards`: the newest opened card ([cardId]), its sender's first name, whether a reply can be
+ * written to it now, and the stamps they can send with ([stamps], null when unreadable).
+ */
+@JsonClass(generateAdapter = true)
+data class CardWelcome(
+    @Json(name = "card_id") val cardId: String,
+    @Json(name = "from_first_name") val fromFirstName: String = "Someone",
+    @Json(name = "can_write_back") val canWriteBack: Boolean = false,
+    val stamps: Int? = null,
+)
+
+/**
+ * `photo_card`: the photo card's design id, its frames (the first the default), its decorated styles in studio order
+ * (photo-styles round; none from a server before it, or while the card improvements are off), the caption's limit and
+ * the shapes.
+ */
+@JsonClass(generateAdapter = true)
+data class PhotoCardRules(
+    val design: String = "christmas-2026-photo",
+    val frames: List<String> = listOf("heirloom", "midnight", "arch"),
+    @Json(name = "default_frame") val defaultFrame: String = "heirloom",
+    val styles: List<String> = emptyList(),
+    @Json(name = "caption_limit") val captionLimit: Int = 42,
+    val shapes: List<PhotoCardShape> = emptyList(),
+) {
+    /** The photo card's stock fields, as the server's design entry has them; it's in no collection. */
+    fun stockDesign(): HolidayCardDesign =
+        HolidayCardDesign(id = design, caption = "Merry Christmas", paper = "#f7f0e2", height = 1056, table = "#1c2233", mood = "nostalgia")
+}
+
+/** One shape a photo card's photo is cropped to: `portrait` 4:5, `square` 1:1, `landscape` 4:3. */
+@JsonClass(generateAdapter = true)
+data class PhotoCardShape(
+    val id: String,
+    val w: Int,
+    val h: Int,
+)
+
+/**
+ * `front` on a photo card's send: its frame, its caption (left out when blank) and its decorated style (photo-styles
+ * round; left out for a plain frame). With a style, [frame] is the style's own fallback frame.
+ */
+@JsonClass(generateAdapter = true)
+data class CardFrontBody(
+    val frame: String,
+    val caption: String? = null,
+    val style: String? = null,
 )
 
 /**
@@ -67,6 +203,11 @@ data class HolidayCardTravelRules(
     val on: Boolean = true,
     val town: String? = null,
     val places: Int = 2,
+    /**
+     * Where the switch starts while the card improvements are on (Wave 3.4): false, off to begin with. Absent: on, as
+     * [on] always started it.
+     */
+    @Json(name = "default_on") val defaultOn: Boolean? = null,
 )
 
 /** A town from `GET /api/mailbox/cards/towns` (the Census lists the server carries): its id, name, state and label. */
@@ -135,6 +276,15 @@ data class HolidayCardMediaRules(
     val voice: CardMediaRule? = null,
     /** A photo or voice greeting goes only on a card sent with a bought stamp (founder 2026-11-11); absent on older servers. */
     @Json(name = "bought_stamp") val boughtStamp: CardBoughtStamp? = null,
+    /** The free photo or voice cards a person has, while the card improvements are on (cards-next Wave 2). */
+    @Json(name = "free_allowance") val freeAllowance: CardFreeAllowance? = null,
+)
+
+/** `media.free_allowance`: the first [limit] cards with a photo or greeting need no bought stamp; [remaining] are left. */
+@JsonClass(generateAdapter = true)
+data class CardFreeAllowance(
+    val limit: Int = 0,
+    val remaining: Int = 0,
 )
 
 /**
@@ -148,8 +298,8 @@ data class CardBoughtStamp(
     val remaining: Int? = null,
     val state: String? = null,
 ) {
-    val toBuy: Boolean get() = state == "buy"
-    val unavailable: Boolean get() = state == "unavailable"
+    val toBuy: Boolean get() = required && state == "buy"
+    val unavailable: Boolean get() = required && state == "unavailable"
 }
 
 /** One kind of card media: [usable] is false while the key is off; the size and length limits the server keeps. */
@@ -159,8 +309,10 @@ data class CardMediaRule(
     @Json(name = "max_bytes") val maxBytes: Long? = null,
     /** A photo is stored at most this many pixels on its long side. */
     @Json(name = "long_side") val longSide: Int? = null,
-    /** A voice greeting is at most this many seconds. */
+    /** A voice greeting or moving photo is at most this many seconds. */
     @Json(name = "max_seconds") val maxSeconds: Int? = null,
+    /** Only the photo rule includes the optional moving part. */
+    val live: CardMediaRule? = null,
 )
 
 /**
@@ -283,6 +435,11 @@ data class HolidayCardDesign(
      * older servers: the app decides by its number ([app.pantopus.android.ui.screens.mailbox.cards.table.CardMood]).
      */
     val mood: String? = null,
+    /**
+     * A museum painting's artist, date and museum as one line ("Claude Monet · 1890–91 · Art Institute of Chicago"), shown
+     * quietly under the card on Pick a card's larger view; never printed on the card. Absent on every other picture.
+     */
+    val credit: String? = null,
 )
 
 /** A collection on "Pick a card" (Christmas as a Kid …): its name, who it's for, and its pictures in order. */
@@ -326,6 +483,13 @@ data class HolidayCardArrivals(
      * Absent from an older server: [email] then.
      */
     @Json(name = "email_all") val emailAll: List<String>? = null,
+    /**
+     * To a person, with "Right away" too, while the card improvements are on (Wave 3.3): `next_morning`, `now`, and
+     * before Christmas morning `sealed_christmas` and `christmas_morning`. Absent: [person].
+     */
+    @Json(name = "person_all") val personAll: List<String>? = null,
+    /** A card by link's own choices (a thank-you card's, cards-next Wave 5); absent: [email]. */
+    val link: List<String>? = null,
 )
 
 /**
@@ -350,6 +514,8 @@ data class HolidayCardWaiting(
 data class HolidayCardArrivalsFor(
     /** The arrivals open to them now. */
     val arrivals: List<String> = emptyList(),
+    /** [arrivals] with "Right away" too, while the card improvements are on (Wave 3.3); absent: [arrivals]. */
+    @Json(name = "arrivals_all") val arrivalsAll: List<String>? = null,
     /** The day of their next 7 a.m. mail where they live ("2026-10-31"). */
     @Json(name = "next_round_on") val nextRoundOn: String? = null,
 )
@@ -359,6 +525,9 @@ data class HolidayCardArrivalsFor(
 data class SentHolidayCard(
     val id: String,
     val design: String? = null,
+    /** A thank-you card (cards-next Wave 5): `kind: thank_you` and what to call it; null for a Christmas card. */
+    val kind: String? = null,
+    val name: String? = null,
     /** Their name as they show it, or the masked email address. */
     @Json(name = "to_name") val toName: String? = null,
     @Json(name = "by_email") val byEmail: Boolean = false,
@@ -425,6 +594,9 @@ data class SendHolidayCardBody(
     val voice: String? = null,
     /** "Let it travel" left on (travelling card plan Part 2): true; null (left out) for an ordinary card. */
     val travel: Boolean? = null,
+    /** A photo card's frame and caption (cards-next 4.2); null for every other card. */
+    val front: CardFrontBody? = null,
+    @Json(name = "photo_live") val photoLive: String? = null,
 )
 
 /** `GET /api/mailbox/cards/share-video/:design` (the server's launch key `card_share_video`): where the picture's video is. */
@@ -453,6 +625,8 @@ data class HolidayCardRecipient(
     val email: String? = null,
     /** By a link: the first person to open it keeps the card (launch key `card_table`). */
     val link: Boolean? = null,
+    /** By a link, the name written on its envelope ("Mom"; Wave 3.2, only while the card improvements are on). */
+    val name: String? = null,
 )
 
 /**
@@ -470,6 +644,10 @@ data class SendHolidayCardListBody(
     @Json(name = "use_stamp") val useStamp: Boolean = true,
     /** One signature for the whole list, as one note (plan 8.2). */
     val signature: CardSignature? = null,
+    /** The photo, its words and the voice greeting each card of the list carries (only while [HolidayCardsResponse.improved]). */
+    val photo: String? = null,
+    @Json(name = "photo_alt") val photoAlt: String? = null,
+    val voice: String? = null,
     /**
      * Each address keeps the list's choice too (its email at the sender's 7 a.m. or on Christmas morning): true where the
      * server offers every email choice ([HolidayCardArrivals.emailAll]), else left out.
@@ -477,6 +655,9 @@ data class SendHolidayCardListBody(
     @Json(name = "emails_keep_arrival") val emailsKeepArrival: Boolean? = null,
     /** "Let it travel" left on: each card of the list starts a journey of its own; null (left out) otherwise. */
     val travel: Boolean? = null,
+    /** A photo card's frame and caption (cards-next 4.2). */
+    val front: CardFrontBody? = null,
+    @Json(name = "photo_live") val photoLive: String? = null,
 )
 
 /** A person or an address on a list, and its card's request ID. */
@@ -611,6 +792,18 @@ data class TakeBackHolidayCardResponse(
     @Json(name = "taken_back") val takenBack: Boolean = false,
 )
 
+/** `PUT /api/mailbox/cards/:id/public`'s body: whether anyone with the link may read the card. */
+@JsonClass(generateAdapter = true)
+data class CardPublicRequest(
+    @Json(name = "public") val isPublic: Boolean,
+)
+
+/** The card's public link id after `PUT /cards/:id/public`; null while private. */
+@JsonClass(generateAdapter = true)
+data class CardPublicResponse(
+    @Json(name = "public_id") val publicId: String? = null,
+)
+
 /**
  * `POST /api/mailbox/cards/preview` (the body of sending one): exactly what the other person will see, from the same
  * checks and lookups as sending it. Nothing is stored or sent. A person's card: the piece as their Mailbox draws it and
@@ -733,7 +926,10 @@ data class SentCard(
     @Json(name = "card_reply") val cardReply: CardReplyFace? = null,
     /** A card that travels (the server's switch `card_travel`): its journey, towns, miles and the town it's in now. */
     val travel: SentCardTravel? = null,
-)
+) {
+    /** A thank-you card's name ("thank-you card"; cards-next Wave 5), from its [card]; null for a Christmas card. */
+    val name: String? get() = card?.name?.takeIf { card.isThankYou }
+}
 
 /** `POST /api/mailbox/cards/:id/email-again`: the card's email went this time. */
 @JsonClass(generateAdapter = true)
@@ -771,7 +967,22 @@ data class SentCardFace(
     val photo: CardPhoto? = null,
     /** The card's voice greeting (the card's page only). */
     val voice: CardVoice? = null,
-)
+    /** A photo card's front (cards-next 4.2): its own photo drawn in this frame. */
+    val front: app.pantopus.android.data.api.models.mailbox.v2.MailCardFront? = null,
+    @Json(name = "front_thumb") val frontThumb: MailCardFrontThumb? = null,
+    /** Its public link's id while its sender made it public (`PUT /cards/:id/public`); null while private. */
+    @Json(name = "public_id") val publicId: String? = null,
+    /**
+     * A thank-you card (cards-next Wave 5): `kind: thank_you`, what to call it, what's printed under its picture (the
+     * Sent page only) and its envelope (`cream`). A Christmas card has none of these.
+     */
+    val kind: String? = null,
+    val name: String? = null,
+    val strip: String? = null,
+    val envelope: String? = null,
+) {
+    val isThankYou: Boolean get() = kind == "thank_you"
+}
 
 /**
  * One step of a sent card's trail: `sealed`, `picked_up`, `delivered`, `opens`, `emailed`, `joined` or `returned`, when
@@ -795,4 +1006,6 @@ data class HolidayCardPreviewLinkPage(
     @Json(name = "sent_on") val sentOn: String? = null,
     /** A card by link: any account opens it, so the page names no address. */
     @Json(name = "by_link") val byLink: Boolean = false,
+    /** The page opens and reads it without an account (sent only while the card improvements are on). */
+    @Json(name = "guest_open") val guestOpen: Boolean = false,
 )

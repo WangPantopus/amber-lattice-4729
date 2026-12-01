@@ -10,37 +10,6 @@
 
 import SwiftUI
 
-extension CardTableContent {
-    /// A card from the Mailbox.
-    @MainActor
-    init(letter: MailLetter, card: HolidayCardLetter, now: Date = Date()) {
-        design = card.card.design
-        number = card.card.number
-        caption = card.card.caption ?? ""
-        paper = card.card.paper
-        table = card.card.table
-        slug = card.card.slug
-        year = card.card.year
-        mailedOn = card.mailedOn
-        note = card.note
-        fromName = letter.senderName
-        toName = card.envelope.to
-        sealed = card.card.sealed
-        sealedUntil = card.card.sealedUntil
-        sealedInDays = card.card.sealedUntil.map { HolidayCardWords.inDays($0, now: now) } ?? "soon"
-        sealedDayCount = card.card.sealedUntil
-            .flatMap { MailDates.parse($0) }
-            .map { MailDates.daysBetween(now, $0, calendar: .current) } ?? 0
-        verse = card.card.sealed ? nil : card.card.verse
-        signature = card.card.sealed ? nil : card.card.signature
-        photo = card.card.sealed ? nil : card.card.photo
-        voice = card.card.sealed ? nil : card.card.voice
-        mediaFrom = .piece(mailId: letter.piece.id)
-        travel = CardTravelEnvelope(card.card.travel, year: card.card.year)
-        mood = card.card.mood
-    }
-}
-
 /// Where a tab's root shows the card table. On the open Duo a cover presented from inside side-by-side Mail is shown
 /// again each time the halves redraw, and a sheet over it (Share, Who sent it) went and came back in a loop; the tab's
 /// root stays put, so the Mail screens hand it their page. Without one (another tab) a screen presents it itself.
@@ -297,6 +266,9 @@ private struct MailCardTablePage: View {
             .task(id: sendBackPerson?.id) { await checkSendBack() }
             .onAppear(perform: offerNextCard)
             .task(id: model.content.sealed) { await readExchange() }
+            // The reader joined Pantopus for this card (cards-next 4.1): guidance cards and the briefings notice wait.
+            .onChange(of: letter?.card?.card.joinedFor == true, initial: true) { GuidanceCenter.shared.joinedForCardOnScreen = $1 }
+            .onDisappear { GuidanceCenter.shared.joinedForCardOnScreen = false }
             .task(id: senderPersonId) { await readBlocked() }
             .fullScreenCover(isPresented: $writingBack) {
                 CardTableReplySheet(cardId: viewModel.mailId, content: model.content) { sent in
@@ -305,7 +277,12 @@ private struct MailCardTablePage: View {
                 }
             }
             .fullScreenCover(item: $joined) { pair in
-                CardTableJoinedPage(pair: pair, closeLabel: "Back to the card") { joined = nil }
+                CardTableJoinedPage(
+                    pair: pair,
+                    cardIsYours: false,
+                    photoUncovered: !model.photoFrontVeiled,
+                    closeLabel: "Back to the card"
+                ) { joined = nil }
             }
             .modifier(CardTableTravelReader(viewModel: viewModel, model: model))
     }
@@ -328,6 +305,8 @@ private struct MailCardTablePage: View {
             ) {
                 writingBack = true
             }
+            // Opened from the welcome strip's "Write back" (cards-next 4.1): straight to the reply.
+            if CardTableWriteBackIntent.take(viewModel.mailId) { writingBack = true }
         } else if let reply = exchange.reply, let pair = CardReplyPair(exchange) {
             // The row drops the day (the joined card shows it); VoiceOver still hears it.
             model.writeBack = CardTableMenuItem(
@@ -364,8 +343,7 @@ private struct MailCardTablePage: View {
         }
     }
 
-    /// Who "Send {first name} a card" goes to: the person who sent it, on an opened card, when this page can open
-    /// the send flow.
+    /// Who "Send {first name} a card" goes to: the sender of an opened card, when this page can open the send flow.
     private var sendBackPerson: (id: String, name: String)? {
         guard onSendCard != nil, !model.content.sealed, let id = senderPersonId else { return nil }
         return (id, model.content.fromName)
@@ -373,6 +351,11 @@ private struct MailCardTablePage: View {
 
     private func checkSendBack() async {
         guard let person = sendBackPerson, model.sendBack == nil else { return }
+        // An opened Christmas card the server offers a thank-you card for (Wave 5): that, in its place.
+        if let thanks = letter?.card?.card.sendThankYou {
+            model.sendBack = HolidayCardThankYouIntent.item(thanks) { sendCard(to: (thanks.userId, thanks.name)) }
+            return
+        }
         guard await HolidayCardSendBack.isOpen(to: person.id), !Task.isCancelled else { return }
         model.sendBack = CardTableMenuItem(
             title: "Send \(model.content.firstName) a card",
@@ -441,9 +424,12 @@ private struct MailCardTablePage: View {
                 model.restart(animated: true)
             })
             // Share keeps its corner button, and its line here, now that it's no longer a quiet button on a reader's card.
-            items.append(CardTableMenuItem(title: "Share this card", identifier: "cardTableMenuShare") {
-                model.isSharing = true
-            })
+            // Never a photo card's (cards-next 4.2).
+            if !model.content.isPhotoCard {
+                items.append(CardTableMenuItem(title: "Share this card", identifier: "cardTableMenuShare") {
+                    model.isSharing = true
+                })
+            }
         }
         if let sendBack = model.sendBack {
             items.append(CardTableMenuItem(title: sendBack.title, identifier: "cardTableMenuSendBack", action: sendBack.action))

@@ -966,6 +966,28 @@
 .mo-watch-by svg {
   width: 17px;
 }
+/* The face and the name as one way to the author's profile (drawn as before, over the round buttons' look). */
+.mo-watch-by .mo-watch-author {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  margin: -3px 0 -3px -3px;
+  padding: 3px 8px 3px 3px;
+  border-radius: 999px;
+  text-align: left;
+}
+.mo-watch-author > div {
+  min-width: 0;
+  flex: 1;
+}
+.mo-watch-author:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 1px;
+}
 .mo-watch-top button:hover,
 .mo-watch-bottom button:hover {
   background: #ffffff26;

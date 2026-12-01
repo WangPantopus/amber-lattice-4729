@@ -183,7 +183,8 @@ struct CardTablePose {
         spreadIsSideways = pages?.isSideways ?? true
         if let pages {
             let gapAcross = pages.isSideways ? 0 : (pages.noteFrame.minY - pages.pictureFrame.maxY) * open
-            notePageX = pages.isSideways ? left + g.cardWidth * pageScaleNow : left
+            // Laid open, the note side comes out from behind the picture and moves over by the gap between them.
+            notePageX = pages.isSideways ? left + g.cardWidth * pageScaleNow + pages.gap * open : left
             notePageY = pages.isSideways ? cardTopNow : cardTopNow + g.cardHeight * pageScaleNow + gapAcross
             notePageTurn = 90 * (1 - open)
         } else {

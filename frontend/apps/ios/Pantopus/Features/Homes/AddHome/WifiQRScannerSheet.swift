@@ -159,7 +159,8 @@ struct WifiQRScannerSheet: View {
 // MARK: - Live metadata capture (device only)
 
 #if !targetEnvironment(simulator)
-private struct WifiQRScannerPreview: UIViewControllerRepresentable {
+/// The live camera reading QR codes; also the profile handshake's scanner (`ProfileHandshakeScanner`).
+struct WifiQRScannerPreview: UIViewControllerRepresentable {
     let isPaused: Bool
     let onPayload: (String) -> Void
 
@@ -173,7 +174,7 @@ private struct WifiQRScannerPreview: UIViewControllerRepresentable {
     }
 }
 
-private final class WifiQRScannerController: UIViewController,
+final class WifiQRScannerController: UIViewController,
     AVCaptureMetadataOutputObjectsDelegate {
     private let session = AVCaptureSession()
     private let sessionQueue = DispatchQueue(

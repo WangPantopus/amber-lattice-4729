@@ -151,6 +151,7 @@ import app.pantopus.android.core.security.findFragmentActivity
 import app.pantopus.android.core.security.rememberAppLockManager
 import app.pantopus.android.data.ai.AIPdfCheck
 import app.pantopus.android.data.links.LinkPreview
+import app.pantopus.android.sharein.ShareInShortcuts
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.KeyboardResizeEffect
 import app.pantopus.android.ui.components.PrimaryButton
@@ -272,6 +273,8 @@ fun ChatConversationScreen(
     // cards are open and the send flow could pick them by name.
     val cardsOpen by christmasCards.open.collectAsStateWithLifecycle()
     val cardGoesTo by christmasCards.sendableTo.collectAsStateWithLifecycle()
+    // Once only thank-you cards are open (cards-next Wave 5), the row says so in the server's words.
+    val thankYouOnly by christmasCards.thankYouOnly.collectAsStateWithLifecycle()
     val cardPersonId =
         (args.mode as? ChatThreadMode.Person)?.otherUserId?.takeIf {
             it.isNotBlank() && onSendCard != null && cardsOpen && chrome.mode == ChatConversationMode.Dm &&
@@ -781,6 +784,18 @@ fun ChatConversationScreen(
                             showFanUpgradePrompt = true
                         } else {
                             viewModel.send()
+                            // The share sheet may offer this chat by name: a person's or a group's, never a
+                            // business inbox's, a creator's or fan's thread, or the assistant's.
+                            if (conversationMode == ChatConversationMode.Dm) {
+                                val app = lockContext.applicationContext
+                                val name = args.counterparty.displayName
+                                when (val thread = args.mode) {
+                                    is ChatThreadMode.Person -> ShareInShortcuts.chatUsed(app, "person", thread.otherUserId, name)
+                                    is ChatThreadMode.Room ->
+                                        if (thread.asBusinessUserId == null) ShareInShortcuts.chatUsed(app, "room", thread.id, name)
+                                    ChatThreadMode.Ai -> Unit
+                                }
+                            }
                         }
                     },
                     onAttach = {
@@ -933,6 +948,7 @@ fun ChatConversationScreen(
         if (showDetailsSheet) {
             ConversationDetailsSheet(
                 counterpartyName = activeCounterparty.displayName,
+                sendCardWords = thankYouOnly?.entry ?: "Send a Christmas card",
                 onSendCard =
                     sendCardTo?.let { userId ->
                         {
@@ -4368,6 +4384,8 @@ private fun SendLimitNoticeBanner(
 @Composable
 private fun ConversationDetailsSheet(
     counterpartyName: String,
+    /** The card row's words: "Send a Christmas card", or thank-you cards' entry once only they are open (Wave 5). */
+    sendCardWords: String,
     /** "Send a Christmas card", the menu's first row (it has no profile row: the header opens the profile). */
     onSendCard: (() -> Unit)?,
     topics: List<ChatConversationTopic>,
@@ -4414,7 +4432,7 @@ private fun ConversationDetailsSheet(
                 ) {
                     ChristmasEnvelopeIcon(size = 20.dp)
                     Text(
-                        text = "Send a Christmas card",
+                        text = sendCardWords,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = PantopusColors.appText,

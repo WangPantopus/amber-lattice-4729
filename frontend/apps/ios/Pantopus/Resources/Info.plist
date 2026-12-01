@@ -47,13 +47,11 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Pantopus uses the camera for profile photos, photos of your mail and home, photos and videos you post, and photos you send in chat.</string>
+	<string>Pantopus uses the camera for profile photos, photos of your mail and home, photos and videos you post, photos you send in chat, and to read the code on another phone when you shake hands.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Pantopus uses Face ID to continue signed in after a reinstall, to unlock the app, and to confirm sensitive actions like payments and removing devices.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Pantopus connects to the local development server on your Mac while testing.</string>
-	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Pantopus uses your location to help find your address and show nearby activity.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Pantopus uses your location to help find your address and show nearby activity.</string>
 	<key>NSMicrophoneUsageDescription</key>
@@ -62,8 +60,14 @@
 	<string>Pantopus saves images you choose to export, like a QR code or your own Moment, to your photo library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Pantopus uses photos you choose for your profile, posts, Moments, home records and mail.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Pantopus turns your voice into words on your iPhone, so others can read along with a voice you post.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>INSendMessageIntent</string>
+	</array>
 	<key>PantopusAPIBaseURL</key>
 	<string>$(PANTOPUS_API_BASE_URL)</string>
 	<key>PantopusLaunchFeatures</key>
@@ -88,6 +92,9 @@
 	<array>
 		<string>NothingYouCouldDo.ttf</string>
 		<string>LaBelleAurore.ttf</string>
+		<string>PinyonScript-Regular.ttf</string>
+		<string>CormorantGaramond.ttf</string>
+		<string>CormorantGaramond-Italic.ttf</string>
 	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>

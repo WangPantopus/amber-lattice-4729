@@ -34,6 +34,7 @@ import app.pantopus.android.data.moments.MomentsDot
 import app.pantopus.android.data.moments.MomentsFeature
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.data.plans.PlansFeature
+import app.pantopus.android.data.pulse.PulseReinventedFeature
 import app.pantopus.android.data.realtime.SocketManager
 import app.pantopus.android.data.saved_places.TodayAreaStore
 import app.pantopus.android.data.store.SavedCopyReadAhead
@@ -41,12 +42,14 @@ import app.pantopus.android.data.store.StoreSync
 import app.pantopus.android.push.ASSISTANT_RECIPIENT
 import app.pantopus.android.push.PushTokenSyncer
 import app.pantopus.android.push.ReminderActionReceiver
+import app.pantopus.android.sharein.ShareInAccountStore
 import app.pantopus.android.ui.components.CutoutBand
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.closesKeyboardOnTapOrScroll
 import app.pantopus.android.ui.guidance.GuidanceDebug
 import app.pantopus.android.ui.navigation.PantopusNavHost
+import app.pantopus.android.ui.screens.feed.reinvented.after.PostcardWidgetSync
 import app.pantopus.android.ui.screens.mailbox.cards.ChristmasToday
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTheme
@@ -112,6 +115,12 @@ class MainActivity : FragmentActivity() {
     /** The Moments tab's dot: read with the flag, and every few minutes while the app is open. */
     @Inject lateinit var momentsDot: MomentsDot
 
+    /** "Pulse, reinvented"'s one server switch (founder, 2026-11-26): read at sign-in and on every foreground. */
+    @Inject lateinit var pulseReinvented: PulseReinventedFeature
+
+    /** "Pulse, reinvented"'s postcard widget (CONTRACT 8j): follows the switch above; reads nothing unless one is placed. */
+    @Inject lateinit var postcardWidget: PostcardWidgetSync
+
     /** The guidance cards' record: app opens (a cold start, or a return after 30 minutes) and the seen cards. */
     @Inject lateinit var guidance: GuidanceRepository
 
@@ -144,10 +153,16 @@ class MainActivity : FragmentActivity() {
         storeSync.start()
         plansFeature.start()
         momentsFeature.start()
+        pulseReinvented.start()
+        postcardWidget.start()
         guidance.start()
         observeAppLockPrivacyHold()
         lifecycleScope.launch {
-            authRepository.state.collect { pilotEvents.authChanged() }
+            authRepository.state.collect { state ->
+                pilotEvents.authChanged()
+                // Signed out: the share sheet offers nobody's name, places or chats (ShareInActivity).
+                if (state is AuthRepository.State.SignedOut) ShareInAccountStore.clear(applicationContext)
+            }
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -215,12 +230,14 @@ class MainActivity : FragmentActivity() {
         // for the on-screen conversation is skipped only while visible.
         activeChatThread.isForeground = true
         chatOutbox.foregrounded()
-        socketManager.reconnectNow()
+        socketManager.foregrounded()
         pilotEvents.enterForeground()
         appLockManager.appDidBecomeActive()
         storeSync.foregrounded()
         plansFeature.foregrounded()
         momentsFeature.foregrounded()
+        pulseReinvented.foregrounded()
+        postcardWidget.foregrounded()
         guidance.foregrounded()
         launchPushTokenSync()
     }
@@ -233,6 +250,7 @@ class MainActivity : FragmentActivity() {
         // lock the app in the user's hands on every rotation.
         appLockManager.appDidEnterBackground(isConfigurationChange = isChangingConfigurations)
         if (!isChangingConfigurations) {
+            socketManager.backgrounded()
             pilotEvents.enterBackground()
             guidance.backgrounded()
             storeSync.backgrounded()
@@ -269,7 +287,8 @@ class MainActivity : FragmentActivity() {
         val destination = DeepLinkRouter.resolve(uri) as? DeepLinkRouter.Destination.HomeTask
         if (recipient == null || session == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return true
         if (destination == null || !destination.openDueDateEdit) return true
-        // Existing encrypted pending-route storage binds the cold login replay.
+        // Existing encrypted pending-route storage binds the cold login replay. Called here, not from a lifecycle
+        // coroutine: the router moves its own storage off the main thread, and a recreated Activity can't drop the link.
         DeepLinkRouter.handle(uri.toString(), expectedUserId = recipient)
         intent.removeExtra(ReminderActionReceiver.ACTION)
         lifecycleScope.launch {

@@ -199,9 +199,11 @@ public enum ProfilePageActionDTO: Decodable, Sendable, Hashable {
     case call(phone: String)
     case email(email: String)
     case leaveCard(note: String?)
+    /// "Shake hands" (P4.1): on your own page while you may, on another's when both of you may.
+    case handshake(text: String)
 
     enum CodingKeys: String, CodingKey {
-        case kind, views, url, state, phone, email, note
+        case kind, views, url, state, phone, email, note, text
     }
 
     public init(from decoder: any Decoder) throws {
@@ -215,6 +217,7 @@ public enum ProfilePageActionDTO: Decodable, Sendable, Hashable {
         case "call": self = try .call(phone: c.decode(String.self, forKey: .phone))
         case "email": self = try .email(email: c.decode(String.self, forKey: .email))
         case "leave_card": self = .leaveCard(note: try? c.decodeIfPresent(String.self, forKey: .note))
+        case "handshake": self = .handshake(text: (try? c.decode(String.self, forKey: .text)) ?? "Shake hands")
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: c, debugDescription: "Unknown action")
         }
     }
@@ -283,9 +286,19 @@ public enum ProfilePageLinkDTO: Decodable, Sendable, Hashable {
     case url(URL, site: String?)
     /// The whole work circle (`GET …/circle`).
     case circle
+    /// Every shown Known-for line (`GET …/known-for`, board 14).
+    case knownFor
+    /// "Write a line about Maria" (`GET …/known-for/write`).
+    case knownForWrite
+    /// A door: today's conversation with the person, `text` in the composer, unsent (P3.3).
+    case message(userId: String, text: String?)
+    /// "Send a card": today's card flow addressed to the person (P3.3).
+    case sendCard(userId: String, name: String?)
+    /// Your own handshakes (`GET /me/handshakes`), from "Met in person" (P4.3).
+    case handshakes
 
     enum CodingKeys: String, CodingKey {
-        case kind, tab, month, id, username, url, site
+        case kind, tab, month, id, username, url, site, text, name
         case userId = "user_id"
     }
 
@@ -297,6 +310,13 @@ public enum ProfilePageLinkDTO: Decodable, Sendable, Hashable {
         case "tab": self = try .tab(c.decode(String.self, forKey: .tab))
         case "record": self = .record
         case "circle": self = .circle
+        case "known_for": self = .knownFor
+        case "known_for_write": self = .knownForWrite
+        case "handshakes": self = .handshakes
+        case "message":
+            self = try .message(userId: c.decode(String.self, forKey: .userId), text: try? c.decodeIfPresent(String.self, forKey: .text))
+        case "send_card":
+            self = try .sendCard(userId: c.decode(String.self, forKey: .userId), name: try? c.decodeIfPresent(String.self, forKey: .name))
         case "month": self = try .month(c.decode(String.self, forKey: .month))
         case "piece":
             let userId: String? = (try? c.decodeIfPresent(String.self, forKey: .userId)).flatMap(\.self)
@@ -334,8 +354,8 @@ public struct ProfilePageMoreDTO: Decodable, Sendable, Hashable {
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         text = try c.decode(String.self, forKey: .text)
-        // A link this app can't follow yet (Known for's "All 4 lines" opens a sheet the phones don't draw) drops the
-        // whole label: a count nobody can open reads as a dead button. No link at all keeps the plain words (§3.3).
+        // A link this app can't follow drops the whole label: a count nobody can open reads as a dead button. No link
+        // at all keeps the plain words (§3.3).
         if (try? c.decodeNil(forKey: .link)) == false {
             link = try c.decode(ProfilePageLinkDTO.self, forKey: .link)
         } else {

@@ -20,7 +20,8 @@ extension PulsePostDetailViewModel {
 
     var canShareConversation: Bool {
         guard let post = conversation?.post else { return false }
-        return post.readScope == "public" && post.viewer?.canShare == true
+        // The server's answer (`viewer.can_share`: its link opens for anyone), for a post of any audience.
+        return post.viewer?.canShare == true
             && (post.moderation?.state == nil || post.moderation?.state == "live")
     }
 

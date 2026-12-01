@@ -59,42 +59,69 @@ struct MailboxRootHeader: View {
         .accessibilityIdentifier("mailboxRootPendingBanner")
     }
 
+    @ViewBuilder
     private var drawerRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Spacing.s2) {
-                ForEach(viewModel.drawers) { drawer in
-                    MailboxDrawerChip(
-                        label: drawer.label,
-                        icon: drawer.icon,
-                        accent: drawer.accent,
-                        isActive: drawer == viewModel.selectedDrawer && !viewModel.showsSent,
-                        unread: viewModel.drawerBadge(drawer)
-                    ) {
-                        viewModel.selectDrawer(drawer)
-                    }
-                    .accessibilityIdentifier("mailboxRootDrawer.\(drawer.rawValue)")
-                    // The guidance pointer "Me and Home": one ring around both chips.
-                    .guidanceAnchor(.tipMailMeHome, when: drawer == .me || drawer == .home)
-                }
-                // What you've sent: not a drawer, so no count.
-                if viewModel.showsSentChip {
-                    MailboxDrawerChip(
-                        label: "Sent",
-                        icon: .send,
-                        accent: MailboxDrawer.me.accent,
-                        isActive: viewModel.showsSent,
-                        unread: 0
-                    ) {
-                        viewModel.selectSent()
-                    }
-                    .accessibilityIdentifier("mailboxRootDrawer.sent")
-                }
+        if WideLayout.isPad, viewModel.christmasCards?.improved == true {
+            // An iPad's Mail column with the round's switch on (cards on big screens): every chip whole, a little
+            // tighter or without their icons where they need it, and only then scrolling, so "Sent" never shows cut.
+            ViewThatFits(in: .horizontal) {
+                chips(.full)
+                chips(.tight)
+                chips(.bare)
+                scrollingChips
             }
-            .padding(.horizontal, Spacing.s4)
-            .padding(.top, Spacing.s4)
-            .padding(.bottom, Spacing.s1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("mailboxRootDrawerRow")
+        } else {
+            scrollingChips
+        }
+    }
+
+    private var scrollingChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            chips(.full)
         }
         .accessibilityIdentifier("mailboxRootDrawerRow")
+    }
+
+    private func chips(_ fit: MailboxDrawerChip.Fit) -> some View {
+        HStack(spacing: fit == .full ? Spacing.s2 : 6) {
+            ForEach(viewModel.drawers) { drawer in
+                MailboxDrawerChip(
+                    label: drawer.label,
+                    icon: drawer.icon,
+                    accent: drawer.accent,
+                    isActive: drawer == viewModel.selectedDrawer && !viewModel.showsSent,
+                    unread: viewModel.drawerBadge(drawer),
+                    fit: fit
+                ) {
+                    viewModel.selectDrawer(drawer)
+                }
+                // Each chip whole: a row that doesn't fit is never squeezed (it gives way to a narrower one, or scrolls).
+                .fixedSize()
+                .accessibilityIdentifier("mailboxRootDrawer.\(drawer.rawValue)")
+                // The guidance pointer "Me and Home": one ring around both chips.
+                .guidanceAnchor(.tipMailMeHome, when: drawer == .me || drawer == .home)
+            }
+            // What you've sent: not a drawer, so no count.
+            if viewModel.showsSentChip {
+                MailboxDrawerChip(
+                    label: "Sent",
+                    icon: .send,
+                    accent: MailboxDrawer.me.accent,
+                    isActive: viewModel.showsSent,
+                    unread: 0,
+                    fit: fit
+                ) {
+                    viewModel.selectSent()
+                }
+                .fixedSize()
+                .accessibilityIdentifier("mailboxRootDrawer.sent")
+            }
+        }
+        .padding(.horizontal, fit == .full ? Spacing.s4 : Spacing.s3)
+        .padding(.top, Spacing.s4)
+        .padding(.bottom, Spacing.s1)
     }
 
     private var tabBar: some View {
@@ -126,12 +153,20 @@ private struct MailboxDrawerChip: View {
     let accent: Color
     let isActive: Bool
     let unread: Int
+    /// How much room it takes: as drawn, a little tighter, or without its icon (an iPad's narrow Mail column).
+    var fit: Fit = .full
     let onTap: () -> Void
+
+    enum Fit {
+        case full, tight, bare
+    }
 
     var body: some View {
         Button(action: onTap) {
-            HStack(spacing: Spacing.s2) {
-                Icon(icon, size: 16, color: foreground)
+            HStack(spacing: fit == .full ? Spacing.s2 : 6) {
+                if fit != .bare {
+                    Icon(icon, size: 16, color: foreground)
+                }
                 Text(label)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(foreground)
@@ -140,8 +175,8 @@ private struct MailboxDrawerChip: View {
                     MailboxChipBadge(count: unread, onAccent: isActive, accent: accent)
                 }
             }
-            .padding(.leading, Spacing.s3)
-            .padding(.trailing, 14)
+            .padding(.leading, fit == .full ? Spacing.s3 : 10)
+            .padding(.trailing, fit == .full ? 14 : 11)
             .frame(height: 40)
             .background(background)
             .overlay(

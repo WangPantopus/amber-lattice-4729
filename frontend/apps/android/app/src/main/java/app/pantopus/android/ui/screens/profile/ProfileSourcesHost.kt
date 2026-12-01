@@ -4,6 +4,7 @@ package app.pantopus.android.ui.screens.profile
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,12 +38,21 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
+import app.pantopus.android.ui.screens.profile.sources.AskedOfYou
+import app.pantopus.android.ui.screens.profile.sources.CirclePerson
+import app.pantopus.android.ui.screens.profile.sources.KnownForActions
+import app.pantopus.android.ui.screens.profile.sources.KnownForListScreen
+import app.pantopus.android.ui.screens.profile.sources.OwnerRolesCard
 import app.pantopus.android.ui.screens.profile.sources.OwnerWorkStart
+import app.pantopus.android.ui.screens.profile.sources.PieceCreditActions
 import app.pantopus.android.ui.screens.profile.sources.PieceEditorRequest
 import app.pantopus.android.ui.screens.profile.sources.PieceEditorRequestSaver
 import app.pantopus.android.ui.screens.profile.sources.PieceEditorResult
 import app.pantopus.android.ui.screens.profile.sources.PieceOffer
 import app.pantopus.android.ui.screens.profile.sources.ProfileBlock
+import app.pantopus.android.ui.screens.profile.sources.ProfileCircleScreen
+import app.pantopus.android.ui.screens.profile.sources.ProfileCircleState
+import app.pantopus.android.ui.screens.profile.sources.ProfileKnownForViewModel
 import app.pantopus.android.ui.screens.profile.sources.ProfileMonthSheet
 import app.pantopus.android.ui.screens.profile.sources.ProfileMonthState
 import app.pantopus.android.ui.screens.profile.sources.ProfileOwnerWorkViewModel
@@ -52,14 +62,24 @@ import app.pantopus.android.ui.screens.profile.sources.ProfilePageLink
 import app.pantopus.android.ui.screens.profile.sources.ProfilePieceEditor
 import app.pantopus.android.ui.screens.profile.sources.ProfilePieceScreen
 import app.pantopus.android.ui.screens.profile.sources.ProfilePieceState
+import app.pantopus.android.ui.screens.profile.sources.ProfileRoleEditor
 import app.pantopus.android.ui.screens.profile.sources.ProfileSourcesFrame
+import app.pantopus.android.ui.screens.profile.sources.ProfileTiesViewModel
 import app.pantopus.android.ui.screens.profile.sources.RecordMonth
+import app.pantopus.android.ui.screens.profile.sources.RoleEditorRequest
+import app.pantopus.android.ui.screens.profile.sources.RoleEditorRequestSaver
+import app.pantopus.android.ui.screens.profile.sources.RoleEditorResult
+import app.pantopus.android.ui.screens.profile.sources.RoleSignatureActions
 import app.pantopus.android.ui.screens.profile.sources.SourcesBlockActions
 import app.pantopus.android.ui.screens.profile.sources.SourcesFrameSlots
 import app.pantopus.android.ui.screens.profile.sources.SourcesType
 import app.pantopus.android.ui.screens.profile.sources.SourcesVisitorBar
+import app.pantopus.android.ui.screens.profile.sources.WORKED_LEARNED
+import app.pantopus.android.ui.screens.profile.sources.WriteLineSheet
+import app.pantopus.android.ui.screens.profile.sources.newRoleEditor
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
+import kotlinx.coroutines.flow.StateFlow
 import java.util.UUID
 
 /** Where the profile with sources hands off to today's screen and the app. */
@@ -91,7 +111,21 @@ internal class SourcesHostCallbacks(
     val onOpenPiece: (pieceId: String, ownerId: String?) -> Unit = { _, _ -> },
     val onClosePiece: () -> Unit = {},
     val onRetryPiece: () -> Unit = {},
+    /** A short line over the page ("Signed."), in the profile's toast. */
+    val onToast: (String) -> Unit = {},
+    /** The work circle opened over the page (board 9), someone in it chosen, and closed again. */
+    val onOpenCircle: () -> Unit = {},
+    val onChooseInCircle: (CirclePerson) -> Unit = {},
+    val onCloseCircle: () -> Unit = {},
 )
+
+/**
+ * A flow of a view-model that only some modes have (the owner's Work, signing, Known for: none in Preview as),
+ * collected in its own group. Collected through `?.` instead, switching between the owner's page and Preview as left
+ * the page's remembered state out of step and closed the app.
+ */
+@Composable
+private fun <T> collectedOrNull(flow: StateFlow<T>?): T? = if (flow == null) null else flow.collectAsStateWithLifecycle().value
 
 /**
  * The profile with sources inside today's profile screen: [page] is drawn by `ProfileSourcesFrame`, and everything
@@ -111,6 +145,7 @@ internal fun ProfileSourcesPage(
     viewerId: String?,
     host: SourcesHostCallbacks,
     piece: ProfilePieceState? = null,
+    circle: ProfileCircleState? = null,
 ) {
     val owner = mode as? ProfileFrameMode.Owner
     val preview = mode as? ProfileFrameMode.Preview
@@ -119,9 +154,45 @@ internal fun ProfileSourcesPage(
     val context = LocalContext.current
     // Phase 2 (board 10): the owner's offers and pieces at the top of Work, and the piece editor over the page.
     val ownerWork: ProfileOwnerWorkViewModel? = if (owner != null && preview == null) hiltViewModel() else null
-    val ownerPieces = ownerWork?.state?.collectAsStateWithLifecycle()?.value
+    val ownerPieces = collectedOrNull(ownerWork?.state)
     LaunchedEffect(ownerWork) { ownerWork?.load() }
+    // Signing (P2.5): "Asked of you" on the owner's own Work, and a signer's own choices on any piece they signed.
+    val ties: ProfileTiesViewModel? = if (preview == null && viewerId != null) hiltViewModel() else null
+    val asks = collectedOrNull(ties?.asks).orEmpty()
+    val asksBusy = collectedOrNull(ties?.busy).orEmpty()
+    val tiesNotice = collectedOrNull(ties?.notice)
+    val tiesChanged = collectedOrNull(ties?.changed) ?: 0
+    LaunchedEffect(ties, owner != null) { if (owner != null) ties?.loadAsks() }
+    LaunchedEffect(tiesNotice) {
+        tiesNotice?.let {
+            host.onToast(it)
+            ties?.dismissNotice()
+        }
+    }
+    LaunchedEffect(tiesChanged) {
+        if (tiesChanged > 0) {
+            ownerWork?.load()
+            host.onPiecesChanged()
+            if (piece != null) host.onRetryPiece()
+        }
+    }
     var editor by rememberSaveable(stateSaver = PieceEditorRequestSaver) { mutableStateOf<PieceEditorRequest?>(null) }
+    // Known for (P3.2): the writer's sheet, a line taken back, every line opened, the person's Lines for you.
+    val knownFor: ProfileKnownForViewModel? = if (preview == null && viewerId != null) hiltViewModel() else null
+    val knownForList = collectedOrNull(knownFor?.list)
+    val knownForSheet = collectedOrNull(knownFor?.sheet)
+    val knownForBusy = collectedOrNull(knownFor?.busy).orEmpty()
+    val knownForNotice = collectedOrNull(knownFor?.notice)
+    val knownForChanged = collectedOrNull(knownFor?.changed) ?: 0
+    LaunchedEffect(knownForNotice) {
+        knownForNotice?.let {
+            host.onToast(it)
+            knownFor?.dismissNotice()
+        }
+    }
+    LaunchedEffect(knownForChanged) { if (knownForChanged > 0) host.onPiecesChanged() }
+    // Roles and schools (P2.6): the owner's role editor over the page.
+    var roleEditor by rememberSaveable(stateSaver = RoleEditorRequestSaver) { mutableStateOf<RoleEditorRequest?>(null) }
 
     fun openEditor(
         pieceId: String?,
@@ -150,6 +221,9 @@ internal fun ProfileSourcesPage(
             is ProfilePageLink.Posts -> host.onOpenPosts()
             is ProfilePageLink.Moments -> host.onOpenMoments(link.userId)
             is ProfilePageLink.Url -> host.onOpenUrl(link.url)
+            ProfilePageLink.Circle -> host.onOpenCircle()
+            ProfilePageLink.KnownFor -> knownFor?.openList(header.userId, owner = owner != null, audience = null)
+            ProfilePageLink.KnownForWrite -> header.username?.let { knownFor?.openSheet(it) }
         }
     }
     val blockActions =
@@ -159,7 +233,23 @@ internal fun ProfileSourcesPage(
             onConnect = callbacks.onConnect.takeIf { actions.connection == ProfileConnection.None && preview == null },
             viewerId = viewerId,
             interactive = preview == null,
+            onEditRole = if (owner != null && preview == null) { role -> roleEditor = newRoleEditor(role) } else null,
+            roleSignature =
+                ties?.takeIf { owner == null && preview == null }?.let { vm ->
+                    RoleSignatureActions(onNameOnLinks = vm::setBusinessNameOnLinks, onTakeOff = vm::takeBusinessNameOff)
+                },
+            knownFor =
+                knownFor?.let { vm ->
+                    KnownForActions(
+                        onWrite = { header.username?.let(vm::openSheet) },
+                        onTakeBack = { line -> line.id?.let(vm::takeBack) },
+                        onShow = { line, shown -> line.id?.let { vm.setShown(it, shown) } },
+                        busy = knownForBusy,
+                    )
+                },
         )
+    // With no roles yet, the owner's Work still ends with the way to add one.
+    val workHasRoles = page.tabs.firstOrNull { it.key == "work" }?.blocks?.any { it.id == WORKED_LEARNED } == true
     val slots =
         SourcesFrameSlots(
             topBar = {
@@ -207,12 +297,25 @@ internal fun ProfileSourcesPage(
             workStart =
                 owner?.takeIf { preview == null }?.let {
                     {
-                        OwnerWorkStart(
-                            offers = ownerPieces?.offered.orEmpty(),
-                            onStart = { offer -> openEditor(pieceId = null, offer = offer) },
-                            onAdd = { openEditor(pieceId = null, offer = null) },
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            AskedOfYou(
+                                asks = asks,
+                                busy = asksBusy,
+                                onOpen = { ask -> ask.pieceId?.let { id -> host.onOpenPiece(id, ask.fromUserId) } },
+                                onSign = { ask, choices -> ties?.sign(ask, choices) },
+                                onDecline = { ask -> ties?.decline(ask) },
+                            )
+                            OwnerWorkStart(
+                                offers = ownerPieces?.offered.orEmpty(),
+                                onStart = { offer -> openEditor(pieceId = null, offer = offer) },
+                                onAdd = { openEditor(pieceId = null, offer = null) },
+                            )
+                        }
                     }
+                },
+            workEnd =
+                owner?.takeIf { preview == null && !workHasRoles }?.let {
+                    { OwnerRolesCard(title = null, lines = emptyList(), onEdit = { role -> roleEditor = newRoleEditor(role) }) }
                 },
             pageEnd = {
                 if (owner != null) {
@@ -244,7 +347,9 @@ internal fun ProfileSourcesPage(
         )
     // An opened piece covers the page, which stays where it was underneath (its scroll, its tab) for Back.
     Box(Modifier.fillMaxSize()) {
-        Box(if (piece != null || editor != null) Modifier.clearAndSetSemantics { } else Modifier) {
+        // Whatever is open over the page hides the page from TalkBack.
+        val covered = listOfNotNull(piece, editor, circle, roleEditor, knownForList).isNotEmpty()
+        Box(if (covered) Modifier.clearAndSetSemantics { } else Modifier) {
             ProfileSourcesFrame(
                 page = page,
                 selectedTab = selectedTab,
@@ -253,6 +358,32 @@ internal fun ProfileSourcesPage(
                 actions = blockActions,
                 month = month?.takeIf { it !is ProfileMonthState.Empty }?.at,
             )
+        }
+        if (knownForList != null) {
+            KnownForListScreen(
+                state = knownForList,
+                firstName = header.firstName,
+                busy = knownForBusy,
+                onClose = { knownFor?.closeList() },
+                onShow = { line, shown -> line.id?.let { knownFor?.setShown(it, shown) } },
+                onToggleTop = { line -> line.id?.let { knownFor?.toggleOnTop(it) } },
+                onTakeBack = { line -> line.id?.let { knownFor?.takeBack(it) } },
+            )
+            BackHandler { knownFor?.closeList() }
+        }
+        if (circle != null) {
+            Box(if (piece != null || editor != null) Modifier.clearAndSetSemantics { } else Modifier) {
+                ProfileCircleScreen(
+                    state = circle,
+                    header = header,
+                    onClose = host.onCloseCircle,
+                    onChoose = host.onChooseInCircle,
+                    onOpenPiece = { p ->
+                        val link = p.line.link as? ProfilePageLink.Piece
+                        host.onOpenPiece(link?.id ?: p.id, link?.userId)
+                    },
+                )
+            }
         }
         if (piece != null) {
             Box(if (editor != null) Modifier.clearAndSetSemantics { } else Modifier) {
@@ -265,6 +396,15 @@ internal fun ProfileSourcesPage(
                     onEdit =
                         { openEditor(pieceId = piece.id, offer = null) }
                             .takeIf { owner != null && preview == null && (piece as? ProfilePieceState.Ready)?.foreign != true },
+                    credits =
+                        ties?.let { vm ->
+                            PieceCreditActions(
+                                owner = header,
+                                onOpenPerson = { id -> if (id != header.userId) host.onOpenProfile(id) },
+                                onTakeNameOff = vm::takeNameOff,
+                                onChangeChoices = vm::change,
+                            )
+                        },
                 )
             }
         }
@@ -286,6 +426,23 @@ internal fun ProfileSourcesPage(
                 },
             )
         }
+        roleEditor?.let { request ->
+            ProfileRoleEditor(
+                request = request,
+                onClose = { result ->
+                    roleEditor = null
+                    if (result != RoleEditorResult.Cancelled) host.onPiecesChanged()
+                },
+            )
+        }
+    }
+    knownForSheet?.let { state ->
+        WriteLineSheet(
+            state = state,
+            firstName = header.firstName,
+            onDismiss = { knownFor?.closeSheet() },
+            onWrite = { text, reason, nameOnLinks -> header.username?.let { knownFor?.write(it, text, reason, nameOnLinks) } },
+        )
     }
     val chart = page.tabs.flatMap { it.blocks }.filterIsInstance<ProfileBlock.RecordChart>().firstOrNull()
     if (month != null && month !is ProfileMonthState.Empty && chart != null) {

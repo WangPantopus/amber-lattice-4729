@@ -5,7 +5,9 @@
 // the claim token. Hidden unless both mail_extras and mailbox are on
 // (launch cuts #8 and #10, src/lib/featureFlags.ts). With card_table on, a
 // Christmas card's link previews as the fixed sealed envelope, never the
-// card, whoever it's for and whoever sent it.
+// card, whoever it's for and whoever sent it. A thank-you card (Wave 5) is
+// never sealed: its link previews as its design's own link picture, the one
+// its email shows, and says "thank-you card".
 // ============================================================
 
 import { cache } from 'react';
@@ -37,18 +39,41 @@ const CARD: Metadata = {
   twitter: { card: 'summary_large_image', title: CARD_TITLE, description: CARD_LINE, images: ['/holiday-cards/share/sealed-link.jpg'] },
 };
 
-/** Whether this link is a Christmas card's. Only the server knows, and it tells only that. Shared by the page and its metadata. */
-const isCardLink = cache(async (mailId: string, token: string): Promise<boolean> => {
-  if (!launchFeatures.cardTable || !token) return false;
+const THANKS_TITLE = 'A thank-you card for you';
+const THANKS_LINE = 'Someone sent you a thank-you card on Pantopus.';
+/** A thank-you card's link (Wave 5): its words, and its design's own link picture (made for its email) when known. */
+function thanksMetadata(design: string | null): Metadata {
+  const image = design && /^thank-you-\d{2}$/.test(design) ? `/holiday-cards/share/${design}-link.jpg` : null;
+  return {
+    metadataBase: new URL(APP_WEB_URL),
+    title: THANKS_TITLE,
+    description: THANKS_LINE,
+    robots: { index: false, follow: false },
+    openGraph: { title: THANKS_TITLE, description: THANKS_LINE, type: 'website', ...(image ? { images: [{ url: image, width: 1200, height: 630, alt: 'A thank-you card on its cream envelope' }] } : {}) },
+    twitter: { card: image ? 'summary_large_image' : 'summary', title: THANKS_TITLE, description: THANKS_LINE, ...(image ? { images: [image] } : {}) },
+  };
+}
+
+type CardLink = { thanks: { design: string | null } | null };
+
+/**
+ * Whether this link is a card's, and a thank-you card's (Wave 5) with its design. Only the server knows, and it tells
+ * only that. Shared by the page and its metadata.
+ */
+const cardLink = cache(async (mailId: string, token: string): Promise<CardLink | null> => {
+  if (!launchFeatures.cardTable || !token) return null;
   try {
     const response = await fetch(`${API_BASE_URL.replace(/\/+$/, '')}/api/mailbox/claim/${encodeURIComponent(mailId)}?token=${encodeURIComponent(token)}`, {
       cache: 'no-store',
       headers: { Accept: 'application/json' },
     });
-    const answer = await response.json() as { mail?: { card?: unknown }; card?: unknown };
-    return Boolean(answer.mail?.card || answer.card);
+    type Card = { kind?: string; front?: { design?: string | null } | null };
+    const answer = await response.json() as { mail?: { card?: Card | null }; card?: Card | null };
+    const card = answer.mail?.card || answer.card;
+    if (!card) return null;
+    return { thanks: card.kind === 'thank_you' ? { design: card.front?.design ?? null } : null };
   } catch {
-    return false;
+    return null;
   }
 });
 
@@ -60,7 +85,8 @@ type OpenLetterParams = {
 export async function generateMetadata({ params, searchParams }: OpenLetterParams): Promise<Metadata> {
   const { mailId } = await params;
   const { token } = await searchParams;
-  return (await isCardLink(mailId, typeof token === 'string' ? token : '')) ? CARD : LETTER;
+  const link = await cardLink(mailId, typeof token === 'string' ? token : '');
+  return !link ? LETTER : link.thanks ? thanksMetadata(link.thanks.design) : CARD;
 }
 
 export const viewport: Viewport = {
@@ -73,5 +99,5 @@ export default async function OpenLetterPage({ params, searchParams }: OpenLette
   const { mailId } = await params;
   const { token } = await searchParams;
   const claimToken = typeof token === 'string' ? token : '';
-  return <OpenLetterView mailId={mailId} token={claimToken} isCard={await isCardLink(mailId, claimToken)} />;
+  return <OpenLetterView mailId={mailId} token={claimToken} isCard={Boolean(await cardLink(mailId, claimToken))} />;
 }

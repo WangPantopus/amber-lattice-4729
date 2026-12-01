@@ -139,6 +139,8 @@ export interface MailCard {
   sealed: boolean;
   /** The whole verse printed on a Christmas with Jesus Christ picture ("Read the verse"); not while it's sealed. */
   verse?: string | null;
+  /** A museum painting's artist, date and museum (HolidayCardDesign.credit); never printed on the card. */
+  credit?: string | null;
   /** The sender's signature beside FROM (8.2) on an opened piece and Look it over; null: their typed first name. */
   signature?: { w: number; h: number; strokes: number[][] } | null;
   /** Its public page, /cards/<slug>, and the colour of the cloth it lies on (launch key card_table). */
@@ -155,7 +157,46 @@ export interface MailCard {
   voice?: { file_id: string; duration_ms: number | null } | null;
   /** A card that travels (server key card_travel), for the person it went to. Absent: an ordinary card. */
   travel?: CardTravel | null;
+  /**
+   * A thank-you card (Wave 5, only while the card improvements are on): `kind` 'thank_you', what to call it
+   * ("thank-you card"), what prints under its picture ("THANK YOU, 2026", the year it was sent) and its envelope
+   * ('cream'). A Christmas card has none of them and is drawn exactly as before.
+   */
+  kind?: 'thank_you';
+  name?: string;
+  strip?: string;
+  envelope?: 'cream';
+  /**
+   * Wave 5: "Send a thank-you card" on a Christmas card the reader received and opened, while they can send one; it
+   * opens the send flow at the thank-you shelf with the card's sender chosen.
+   */
+  send_thank_you?: { label: string; to: { user_id: string; name: string } };
+  /**
+   * Wave 4.1 (only while the card improvements are on): the reader got it from an email or a link and joined in the
+   * last 14 days. While it's on screen no briefing notice or guidance card shows.
+   */
+  joined_for?: boolean;
+  /**
+   * Wave 4.2: a photo card's front, its `photo` drawn in this frame with this caption. Null while sealed; absent on a
+   * stock card and on list reads (they draw the design's stock picture).
+   */
+  front?: { frame: 'heirloom' | 'midnight' | 'arch'; style?: string; caption: string | null } | null;
+  /**
+   * A photo card's own photo, small, for its row and its place on the mantel (only while the card round is on). Absent:
+   * the stock picture, as before (a sealed card, a catalog card, the round off).
+   */
+  front_thumb?: CardFrontThumb | null;
 }
+
+/**
+ * A photo card's own photo, small, for its row, its place on the mantel and its Sent row (only while the card round is
+ * on). Shown: its frame and caption, the stored photo's size, and `url`, the small copy's address on this API, read signed
+ * in as the table reads the photo. Covered: a stranger's photo the reader hasn't uncovered on the table, its frame and
+ * caption only.
+ */
+export type CardFrontThumb =
+  | { frame: 'heirloom' | 'midnight' | 'arch'; style?: string; caption: string | null; covered: false; file_id: string; width: number; height: number; url: string }
+  | { frame: 'heirloom' | 'midnight' | 'arch'; style?: string; caption: string | null; covered: true };
 
 /** A postmark on a travelling card's envelope: the town it left and the day it left it (by the sender's clock). */
 export interface CardTravelPostmark {
@@ -193,6 +234,9 @@ export interface CardTravel {
 export interface MailCardReply {
   card_id: string;
   design: string | null;
+  /** A reply to a thank-you card (Wave 5). */
+  kind?: 'thank_you';
+  name?: string;
   number: number | null;
   caption: string | null;
   paper: string;

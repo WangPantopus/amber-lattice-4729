@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -92,9 +91,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.takeOrElse
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.media3.common.MediaItem
@@ -111,6 +114,7 @@ import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import java.io.File
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -261,11 +265,22 @@ internal fun MomentsMarksEditor(
     onEdit: ((MomentMarksEditing) -> MomentMarksEditing) -> Unit,
     onClose: (keep: Boolean) -> Unit,
     video: File? = null,
+    // "Pulse, reinvented"'s Studio: its letterings in Text.
+    studio: Boolean = false,
 ) {
     var asksDiscard by remember { mutableStateOf(false) }
+    // "Pulse, reinvented"'s Studio: up to five colours from the picture, under the six inks.
+    val photo = remember(picture, studio) { picture?.takeIf { studio }?.let(MomentPhotoColors::of).orEmpty() }
+    // "Pulse, reinvented"'s Studio on a photo: its subject, lifted on the phone for words behind it.
+    val lift = rememberSubjectLift(picture.takeIf { studio && video == null }, editing, onEdit)
     val cancel = { if (editing.changed) asksDiscard = true else onClose(false) }
     BackHandler(onBack = cancel)
-    Box(
+    StudioMarksBox(
+        placed = studio && editing.placement != null,
+        topControls = TOP_BUTTONS_BELOW_FRAME_TOP,
+        editing = editing,
+        photo = photo,
+        lift = lift,
         modifier =
             Modifier
                 .fillMaxSize()
@@ -273,8 +288,8 @@ internal fun MomentsMarksEditor(
                 // Nothing on the Post screen under it takes a touch while it's up.
                 .pointerInput(Unit) { detectTapGestures { } }
                 .testTag("moments.marks"),
-    ) {
-        if (picture != null) MarksCanvas(picture, editing, onEdit, video)
+    ) { toolLimit ->
+        picture?.let { MarksCanvas(it, editing, onEdit, video, studio, toolLimit) }
         // The viewer's own top fade, over the strip its top bar covers and a little below.
         Box(
             modifier =
@@ -309,12 +324,8 @@ internal fun MomentsMarksEditor(
                 .navigationBarsPadding()
                 .padding(start = Spacing.s4, end = Spacing.s4, bottom = Spacing.s6)
         when (editing.tool) {
-            MomentMarksTool.Text -> {
-                val density = LocalDensity.current
-                val keyboard = (WindowInsets.ime.getBottom(density) - WindowInsets.navigationBars.getBottom(density)).coerceAtLeast(0)
-                TextTools(editing, onEdit, tools.padding(bottom = with(density) { keyboard.toDp() }))
-            }
-            MomentMarksTool.Draw -> DrawTools(editing, onEdit, tools)
+            MomentMarksTool.Text -> TextTools(editing, onEdit, tools.aboveMarksKeyboard(toolLimit), studio, photo, lift)
+            MomentMarksTool.Draw -> DrawTools(editing, onEdit, tools.studioToolScroll(toolLimit), photo, studio = studio)
             MomentMarksTool.Resize ->
                 ResizeTools(
                     editing,
@@ -324,7 +335,8 @@ internal fun MomentsMarksEditor(
                         Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .padding(start = Spacing.s4, end = Spacing.s4, bottom = VIEWER_REPLY_BAR + Spacing.s3),
+                            .padding(start = Spacing.s4, end = Spacing.s4, bottom = VIEWER_REPLY_BAR + Spacing.s3)
+                            .studioToolScroll(toolLimit),
                 )
         }
     }
@@ -345,11 +357,25 @@ private fun DrawTools(
     editing: MomentMarksEditing,
     onEdit: ((MomentMarksEditing) -> MomentMarksEditing) -> Unit,
     modifier: Modifier,
+    photo: List<Int> = emptyList(),
+    // "Pulse, reinvented"'s Studio: the pens over the inks, and the eyedropper after the photo's colours.
+    studio: Boolean = false,
 ) {
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        MarksHint("Draw with your finger.")
+        MarksHint(drawHint(editing))
         Spacer(Modifier.height(Spacing.s3))
-        Inks(picked = editing.ink, onPick = { ink -> onEdit { it.copy(ink = ink) } }, group = "Ink color")
+        if (studio) {
+            StudioPens(picked = editing.pen, dropping = editing.dropping, onPick = { pen -> onEdit { it.penned(pen) } })
+            Spacer(Modifier.height(Spacing.s2))
+        }
+        Inks(picked = editing.ink, onPick = { ink -> onEdit { it.inkedLines(ink) } }, group = "Ink color", picking = editing.drawTint)
+        PhotoColors(
+            photo = photo,
+            picked = editing.drawTint,
+            onPick = { color -> onEdit { it.tintedLines(color) } },
+            dropping = editing.dropping.takeIf { studio },
+            onDropper = { onEdit { it.copy(dropping = !it.dropping) } },
+        )
     }
 }
 
@@ -423,6 +449,8 @@ private fun MarksCanvas(
     editing: MomentMarksEditing,
     onEdit: ((MomentMarksEditing) -> MomentMarksEditing) -> Unit,
     video: File?,
+    studio: Boolean = false,
+    toolsHeight: Dp = Dp.Unspecified,
 ) {
     val image = remember(picture) { picture.asImageBitmap() }
     val backdrop = remember(picture) { MomentPlacementPainter.backdrop(picture) }
@@ -434,17 +462,23 @@ private fun MarksCanvas(
     val shownMarks =
         remember(editing.marks, editing.placement == null, editing.tool, pictureSize) { editing.shownOnCanvas(pictureSize).marks }
     val shown = editing.copy(marks = shownMarks)
+    // "Pulse, reinvented"'s Studio on its canvas (PHASE-6 I); anywhere else today's frame, all its values today's.
+    val statusTop = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
+    val toolsReach =
+        toolsHeight.takeOrElse { 0.dp } + with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() } + Spacing.s6
+    val fit = StudioCanvasFit(toolsHeight.isSpecified, statusTop, toolsReach)
     BoxWithConstraints(
         modifier =
             Modifier
                 .fillMaxSize()
-                .padding(bottom = VIEWER_REPLY_BAR)
+                .padding(top = fit.top, bottom = fit.bottom)
                 .clip(RoundedCornerShape(bottomStart = VIEWER_CORNER, bottomEnd = VIEWER_CORNER)),
         contentAlignment = Alignment.Center,
     ) {
         val frameWidth = constraints.maxWidth.toFloat()
         val frameHeight = constraints.maxHeight.toFloat()
-        val scale = max(frameWidth / surface.width, frameHeight / surface.height)
+        if (emptyStudioFrame(studio, frameWidth, frameHeight)) return@BoxWithConstraints
+        val scale = fit.scale(frameWidth / surface.width, frameHeight / surface.height)
         val density = LocalDensity.current
         // The width picked is in dp on this screen; the line keeps it as a share of the picture's width as shown.
         val lineWidth = with(density) { editing.width.points.dp.toPx() } / (surface.width * scale)
@@ -455,7 +489,7 @@ private fun MarksCanvas(
         // And below the editor's top buttons (with the phone turned sideways, the label box's top can be above them).
         val ceiling =
             WindowInsets.statusBars.getTop(density) + with(density) { TOP_BUTTONS_BELOW_FRAME_TOP.toPx() } - (frameHeight - drawnHeight) / 2
-        val frame = LabelFrame(drawnWidth, drawnHeight, surface.width, surface.height, floor, ceiling)
+        val frame = LabelFrame(drawnWidth, drawnHeight, surface.width, surface.height, floor, ceiling, fit.keep(density))
         // A new label's letters: 22 dp on this screen, kept as a share of the picture's width (never below the smallest).
         val letters = with(density) { MomentMarkRules.NEW_LABEL_POINTS.dp.toPx() } / drawnWidth
         val stroke by rememberUpdatedState { points: List<Float> -> onEdit { it.drawn(points, lineWidth) } }
@@ -498,6 +532,12 @@ private fun MarksCanvas(
             )
             TopBarLine(MomentMarkRules.labelBox(surface.width, surface.height).top)
             if (text) TextLabels(editing, frame, onEdit)
+            // "Pulse, reinvented"'s Studio: the eyedropper out, over the picture and its labels.
+            if (editing.dropping) {
+                MarksDropper(picture, editing.shownPlacement(pictureSize), backdrop, surface, Size(drawnWidth, drawnHeight)) { color ->
+                    onEdit { it.dropped(color) }
+                }
+            }
         }
         if (editing.tool == MomentMarksTool.Resize) {
             ResizeLayer(editing, pictureSize, Size(frameWidth, frameHeight), onEdit, Modifier.matchParentSize(), video = video != null)
@@ -685,7 +725,7 @@ private fun MarksPicture(
             if (live.isEmpty()) {
                 editing.marks
             } else {
-                editing.marks.copy(strokes = editing.marks.strokes + MomentStroke(live.toList(), editing.ink, lineWidth))
+                editing.marks.copy(strokes = editing.marks.strokes + editing.line(live.toList(), lineWidth))
             }
         // The picture's exact drawn size (the canvas is whole pixels), so labels lay out from its exact shape.
         drawIntoCanvas { MomentMarksPainter.draw(it.nativeCanvas, marks, drawn.width, drawn.height, skip = typed) }
@@ -846,13 +886,15 @@ internal fun Inks(
     picked: MomentInk,
     onPick: (MomentInk) -> Unit,
     group: String,
+    // "Pulse, reinvented"'s Studio: a colour from the photo is picked instead, so no ink shows picked.
+    picking: Int? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = group },
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
     ) {
         MomentInk.entries.forEach { ink ->
-            val on = ink == picked
+            val on = ink == picked && picking == null
             Box(
                 modifier =
                     Modifier
@@ -887,3 +929,36 @@ internal fun Inks(
         }
     }
 }
+
+/** "Pulse, reinvented"'s Studio: how much of a label stays on its canvas (PHASE-6 F2, I). */
+private val STUDIO_KEEP_ON = 24.dp
+
+/**
+ * "Pulse, reinvented"'s Studio on its canvas (PHASE-6 I), [on]: the editor shows the whole canvas between its top buttons
+ * (under [statusTop]) and its tools (reaching [toolsReach] up from the screen's bottom), and words go anywhere on it
+ * with 24 dp kept on. Off: today's frame, today's cover scale
+ * and today's label rules.
+ */
+private class StudioCanvasFit(
+    private val on: Boolean,
+    statusTop: Dp,
+    toolsReach: Dp,
+) {
+    val top: Dp = if (on) statusTop + TOP_BUTTONS_BELOW_FRAME_TOP else 0.dp
+
+    // The Studio reserves the expanded, scrollable Text controls for all three tools.
+    val bottom: Dp = if (on) toolsReach + Spacing.s3 else VIEWER_REPLY_BAR
+
+    fun scale(
+        byWidth: Float,
+        byHeight: Float,
+    ): Float = if (on) min(byWidth, byHeight) else max(byWidth, byHeight)
+
+    fun keep(density: Density): Float = if (on) with(density) { STUDIO_KEEP_ON.toPx() } else 0f
+}
+
+private fun emptyStudioFrame(
+    studio: Boolean,
+    width: Float,
+    height: Float,
+): Boolean = studio && (width <= 0f || height <= 0f)

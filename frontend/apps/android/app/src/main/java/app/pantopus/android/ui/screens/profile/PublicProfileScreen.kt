@@ -170,8 +170,11 @@ fun PublicProfileScreen(
     val sourcesState by viewModel.sources.state.collectAsStateWithLifecycle()
     val sourcesMonth by viewModel.sources.month.collectAsStateWithLifecycle()
     val sourcesPiece by viewModel.sources.piece.collectAsStateWithLifecycle()
+    val sourcesCircle by viewModel.sources.circle.collectAsStateWithLifecycle()
     val sourcesPreview by viewModel.sources.preview.collectAsStateWithLifecycle()
-    var sourcesTab by rememberSaveable { mutableStateOf<String?>(null) }
+    var sourcesTab by rememberSaveable {
+        mutableStateOf(viewModel.initialTab?.takeIf { it in KNOWN_SOURCES_TABS })
+    }
     var sourcesPreviewAudience by remember { mutableStateOf<PreviewAudience?>(null) }
     var showSourcesShare by rememberSaveable { mutableStateOf(false) }
     var showPersonPosts by rememberSaveable { mutableStateOf(false) }
@@ -235,8 +238,14 @@ fun PublicProfileScreen(
     BackHandler(enabled = preview != null) { viewModel.endPreview() }
     // The profile with sources: Back closes the person's posts, ends a preview, then returns from Work or Record to
     // the first tab before it leaves the page.
-    val sourcesFirstTab = (sourcesState as? ProfileSourcesState.Ready)?.page?.tabs?.firstOrNull()?.key
-    BackHandler(enabled = sourcesTab != null && sourcesTab != sourcesFirstTab && !showPersonPosts) { sourcesTab = null }
+    val sourcesTabs = (sourcesState as? ProfileSourcesState.Ready)?.page?.tabs.orEmpty()
+    val sourcesFirstTab = sourcesTabs.firstOrNull()?.key
+    val isOwnerWorkTab = sourcesTab == "work" && (state as? PublicProfileUiState.Loaded)?.content?.isOwner == true
+    val isOnNonFirstSourcesTab =
+        sourcesTab != null &&
+            sourcesTab != sourcesFirstTab &&
+            (sourcesTabs.any { it.key == sourcesTab } || isOwnerWorkTab)
+    BackHandler(enabled = isOnNonFirstSourcesTab && !showPersonPosts) { sourcesTab = null }
     BackHandler(enabled = sourcesPreviewAudience != null) {
         sourcesPreviewAudience = null
         sourcesTab = null
@@ -244,6 +253,7 @@ fun PublicProfileScreen(
     }
     BackHandler(enabled = showPersonPosts) { showPersonPosts = false }
     // Registered last, so an opened piece takes Back before the tab or the page does.
+    BackHandler(enabled = sourcesCircle != null && sourcesPiece == null) { viewModel.sources.closeCircle() }
     BackHandler(enabled = sourcesPiece != null) { viewModel.sources.closePiece() }
     // Your own link on a made-up username offers to pick one first, once (as the ⋯ menu's Share does).
     val shareOwnProfile: (PublicProfileContent) -> Unit = { loaded ->
@@ -394,6 +404,7 @@ fun PublicProfileScreen(
                                         selectedTab = sourcesTab,
                                         month = sourcesMonth,
                                         piece = sourcesPiece,
+                                        circle = sourcesCircle,
                                         viewerId = viewerId,
                                         host =
                                             SourcesHostCallbacks(
@@ -418,6 +429,10 @@ fun PublicProfileScreen(
                                                 onOpenPiece = { pieceId, ownerId -> viewModel.sources.openPiece(pieceId, ownerId) },
                                                 onClosePiece = viewModel.sources::closePiece,
                                                 onRetryPiece = { viewModel.sources.retryPiece() },
+                                                onToast = viewModel::showToast,
+                                                onOpenCircle = viewModel.sources::openCircle,
+                                                onChooseInCircle = viewModel.sources::chooseInCircle,
+                                                onCloseCircle = viewModel.sources::closeCircle,
                                                 onOpenMoments = { userId ->
                                                     MomentRingsHolder.current?.let { entry -> entry.rings.value[userId]?.let(entry.play) }
                                                 },
@@ -1492,3 +1507,5 @@ internal fun ErrorLayout(
         )
     }
 }
+
+private val KNOWN_SOURCES_TABS = setOf("person", "work", "record")

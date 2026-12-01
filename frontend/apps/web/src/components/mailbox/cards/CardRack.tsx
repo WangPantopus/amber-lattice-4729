@@ -8,13 +8,14 @@
 // seen ticked. A verse card shows its whole verse under it.
 // ============================================================
 
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { HolidayCardDesign } from '@pantopus/api';
 import { PaperFront } from './CardPaper';
 import { TABLE_ART, tableEdge, tableTint } from './cardArt';
 import { useDarkPage } from './useDarkPage';
 import styles from './CardRack.module.css';
+import { CardStripContext, CardStripOfContext } from './cardKind';
 
 const art = (name: string) => `${TABLE_ART}${name}`;
 
@@ -25,6 +26,7 @@ export default function CardRack({
   year,
   onClose,
   onWrite,
+  writeLabel = 'Write on this card',
 }: {
   /** The collection's pictures, in grid order. */
   designs: HolidayCardDesign[];
@@ -35,6 +37,8 @@ export default function CardRack({
   /** Back to the grid: the last card seen is the one ticked. */
   onClose: (lastSeen: string) => void;
   onWrite: (id: string) => void;
+  /** Its button's words (Pick a card first, `improved`: "Choose who it’s for" while no one is chosen yet). */
+  writeLabel?: string;
 }) {
   const [mounted, setMounted] = useState(false);
   const [at, setAt] = useState(() => Math.max(0, designs.findIndex((d) => d.id === start)));
@@ -42,9 +46,13 @@ export default function CardRack({
   const dragRef = useRef<{ id: number; x0: number; y0: number; moved: boolean } | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const design = designs[at] ?? designs[0];
+  // The card in view prints its own strip (a thank-you card's "THANK YOU, {year}"), whichever card is chosen.
+  const stripOf = useContext(CardStripOfContext);
   // A collection with verse cards keeps every card at the size that leaves room for a verse, so a card doesn't change size
   // when it's swiped to one whose passage is too long to print under it (Christmas with Jesus Christ, 68-89).
   const roomForVerse = designs.some((d) => d.verse);
+  // A museum painting's credit line under it: room for one quiet line, the same on every card of the rack.
+  const roomForCredit = !roomForVerse && designs.some((d) => d.credit);
   const atRef = useRef(at);
   atRef.current = at;
 
@@ -155,20 +163,25 @@ export default function CardRack({
         >
           <div
             key={design.id}
-            className={`${styles.card} ${roomForVerse ? styles.withVerse : ''} ${drag ? styles.dragging : ''}`}
+            className={`${styles.card} ${roomForVerse ? styles.withVerse : roomForCredit ? styles.withCredit : ''} ${drag ? styles.dragging : ''}`}
             style={{ transform: `translateX(${drag}px) rotate(-1.4deg)` }}
             role="img"
-            aria-label={`${design.caption}${design.verse ? `. ${design.verse}` : ''}`}
+            aria-label={`${design.caption}${design.verse ? `. ${design.verse}` : ''}${design.credit ? `. ${design.credit}` : ''}`}
             data-testid="cardRackCard"
           >
-            <PaperFront design={design.id} caption={design.caption} paper={design.paper} year={year} />
+            {stripOf ? (
+              <CardStripContext.Provider value={stripOf(design.id)}>
+                <PaperFront design={design.id} caption={design.caption} paper={design.paper} year={year} />
+              </CardStripContext.Provider>
+            ) : <PaperFront design={design.id} caption={design.caption} paper={design.paper} year={year} />}
           </div>
           {design.verse ? <blockquote className={styles.verse} aria-hidden="true" data-testid="cardRackVerse">{design.verse}</blockquote> : null}
+          {design.credit ? <p className={styles.credit} aria-hidden="true" data-testid="cardRackCredit">{design.credit}</p> : null}
         </div>
       </div>
       <p className={styles.srOnly} aria-live="polite">{`${design.caption}, ${at + 1} of ${designs.length}`}</p>
       <div className={styles.bottom}>
-        <button type="button" className={styles.primary} data-testid="cardRackWrite" onClick={() => onWrite(design.id)}>Write on this card</button>
+        <button type="button" className={styles.primary} data-testid="cardRackWrite" onClick={() => onWrite(design.id)}>{writeLabel}</button>
         <p className={styles.hint} aria-hidden="true">{designs.length > 1 ? 'Swipe for the next card' : ''}</p>
       </div>
     </div>,

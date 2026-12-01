@@ -59,7 +59,7 @@ extension PublicProfileView {
             onRefresh: refresh,
             onManagePieces: pieces,
             onEditPiece: editPiece,
-            actions: { sourcesActions(payload, content: content, isOwner: isOwner, preview: preview) },
+            actions: { sourcesActions(payload, content: content, page: page, isOwner: isOwner, preview: preview) },
             ownerTop: { sourcesOwnerTop(payload, isOwner: isOwner) },
             ownerBottom: { sourcesOwnerBottom(isOwner: isOwner) }
         )
@@ -69,15 +69,16 @@ extension PublicProfileView {
     private func sourcesActions(
         _ payload: PublicProfileContent,
         content: ProfileSourcesContent,
+        page: ProfilePageModel,
         isOwner: Bool,
         preview: ProfileAudience?
     ) -> some View {
         if let preview {
             previewSourcesActions(content, audience: preview)
         } else if isOwner {
-            ownerSourcesActions
+            ownerSourcesActions(content, page: page)
         } else {
-            visitorSourcesActions(content, payload: payload)
+            visitorSourcesActions(content, payload: payload, page: page)
         }
     }
 
@@ -143,7 +144,17 @@ extension PublicProfileView {
             pieceInk: content.pieceInk,
             openedMonth: page.openedMonth,
             // Your own roles and schools while the server's ties are on (its "Asked of you" answered): pushed editor.
-            editRole: isOwner && viewModel.previewAudience == nil && page.asks != nil ? { open(.role($0)) } : nil
+            editRole: isOwner && viewModel.previewAudience == nil && page.asks != nil ? { open(.role($0)) } : nil,
+            // Your own shelf and doors: pushed editors (P3.1, P3.3).
+            editShelf: isOwner && viewModel.previewAudience == nil ? { open(.shelf) } : nil,
+            editDoors: isOwner && viewModel.previewAudience == nil ? { open(.doors(firstName: content.header.firstName)) } : nil,
+            // "Leave your card" on someone else's page (board 20).
+            leaveCard: !isOwner && viewModel.previewAudience == nil && PublicProfileViewModel.signedInUserId() != nil
+                ? { page.openLeaveCard() }
+                : nil,
+            openConversation: isOwner && viewModel.previewAudience == nil
+                ? { userId, name in openConversation(userId: userId, name: name, start: nil, payload: payload) }
+                : nil
         )
     }
 
@@ -192,6 +203,28 @@ extension PublicProfileView {
             }
         case let .url(url, _):
             openURL(url)
+        case .knownFor:
+            page.openKnownFor(write: false)
+        case .knownForWrite:
+            page.openKnownFor(write: true)
+        case let .message(userId, text):
+            openConversation(userId: userId, name: nil, start: text, payload: payload)
+        case let .sendCard(userId, name):
+            rootTabs?.openChristmasCard(toUserId: userId, toName: name ?? payload.header.displayName)
+        case .handshakes:
+            page.openHandshakes()
+        }
+    }
+
+    /// A door (its sentence in the composer, unsent) or a card's write back: today's conversation with that person.
+    /// The person on this page opens as Message does; on your own page, a visitor's thread opens in your profile's
+    /// stack.
+    func openConversation(userId: String, name: String?, start: String?, payload: PublicProfileContent) {
+        if let start { ChatComposerStart.request(start, for: userId) }
+        if userId == payload.profile.id {
+            onOpenMessages(payload.profile)
+        } else if payload.isOwner, viewModel.previewAudience == nil {
+            open(.conversation(userId: userId, name: name ?? "Conversation"))
         }
     }
 
@@ -199,22 +232,34 @@ extension PublicProfileView {
 
     // MARK: - Buttons
 
-    /// Edit profile and Preview as ▾, as on today's page; Share is in the top bar.
-    private var ownerSourcesActions: some View {
-        ProfileActionRow {
-            ProfileActionButton(title: "Edit profile", icon: .pencil)
-                .button { showEditProfile = true }
-                .accessibilityIdentifier("publicProfileEditProfile")
-            ProfileActionButton(title: "Preview as", icon: .eye, style: .secondary, showsChevron: true)
-                .button(spoken: "Preview your profile as") { showPreviewMenu = true }
-                .accessibilityIdentifier("profilePreviewAs")
+    /// Edit profile and Preview as ▾, as on today's page; Share is in the top bar. "Shake hands" under them while
+    /// the server offers it (a verified home, your switch on).
+    private func ownerSourcesActions(_ content: ProfileSourcesContent, page: ProfilePageModel) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            ProfileActionRow {
+                ProfileActionButton(title: "Edit profile", icon: .pencil)
+                    .button { showEditProfile = true }
+                    .accessibilityIdentifier("publicProfileEditProfile")
+                ProfileActionButton(title: "Preview as", icon: .eye, style: .secondary, showsChevron: true)
+                    .button(spoken: "Preview your profile as") { showPreviewMenu = true }
+                    .accessibilityIdentifier("profilePreviewAs")
+            }
+            if let shake = ProfileOfferedActions(content.page.actions).handshake {
+                ProfileActionButton(title: shake, icon: .users, style: .secondary)
+                    .button { page.openHandshake() }
+                    .accessibilityIdentifier("profileShakeHands")
+            }
         }
     }
 
     /// Connect and Message as today's rules allow (the server says which), today's buttons and confirms for each
     /// state, then Call and Email when the person shows them to this viewer.
     @ViewBuilder
-    private func visitorSourcesActions(_ content: ProfileSourcesContent, payload: PublicProfileContent) -> some View {
+    private func visitorSourcesActions(
+        _ content: ProfileSourcesContent,
+        payload: PublicProfileContent,
+        page: ProfilePageModel
+    ) -> some View {
         let offered = ProfileOfferedActions(content.page.actions)
         if viewModel.connection != .blocked, !content.page.actions.isEmpty {
             let state = liveConnectState(page: offered.connectState)
@@ -241,6 +286,11 @@ extension PublicProfileView {
                     if state == "connected" { connectedMenu }
                 }
                 contactRow(offered, firstName: content.header.firstName)
+                if let shake = offered.handshake {
+                    ProfileActionButton(title: shake, icon: .users, style: .secondary)
+                        .button(spoken: "Shake hands with \(content.header.firstName)") { page.openHandshake() }
+                        .accessibilityIdentifier("profileShakeHands")
+                }
                 sendCardButton(for: payload)
             }
             .task(id: "\(payload.profile.id)|\(HolidayCardDoors.shared.isOpen)") {
@@ -405,6 +455,8 @@ struct ProfileOfferedActions {
     var connectState: String?
     var phone: String?
     var email: String?
+    /// "Shake hands" (P4.1), when both people may.
+    var handshake: String?
 
     init(_ actions: [ProfilePageActionDTO]) {
         for action in actions {
@@ -413,6 +465,7 @@ struct ProfileOfferedActions {
             case let .connect(state): connectState = state
             case let .call(phone): self.phone = phone
             case let .email(email): self.email = email
+            case let .handshake(text): handshake = text
             default: break
             }
         }

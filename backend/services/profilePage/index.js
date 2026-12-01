@@ -9,10 +9,10 @@ const logger = require('../../utils/logger');
 const { serializeProfilePrompts } = require('../../utils/profilePrompts');
 const { findPerson, openFor, PageRefusal, cityLimit, handleOthersSee } = require('./person');
 const { readRows, sourcesFrom, relationshipStatus, bounded } = require('./sources');
-const { readShare, applyShareChange, PART_KEYS } = require('./parts');
+const { readShare, applyShareChange, PART_KEYS, CHOICES, oldSetting } = require('./parts');
 const links = require('./links');
 const { profileLinksEnabled, profileTiesEnabled, profileKnownForEnabled } = require('../../utils/featureFlags');
-const { buildRecord, composePage, composeMonth, composePiece, composeCircle, composeCirclePieces, partContent, firstWord, knownForLines } = require('./compose');
+const { buildRecord, composePage, composeMonth, composePiece, composeCircle, composeCirclePieces, partContent, firstWord, knownForLines, metNamesReach } = require('./compose');
 const { reaches } = require('./parts');
 
 const MONTH_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
@@ -81,10 +81,15 @@ async function momentsFor(req, ctx, rows) {
  * the page's own rows.
  */
 const PARTS_HEADER = 'x-pantopus-profile-parts';
+/** The parts this app named in X-Pantopus-Profile-Parts, or null when it sent no header (a 2.1.5 app). */
+function namedParts(req) {
+  const header = req?.get?.(PARTS_HEADER);
+  if (header === undefined || header === null) return null;
+  return new Set(String(header).split(',').map((p) => p.trim().toLowerCase()).filter(Boolean));
+}
 async function noticesFor(req, ctx, sources = {}) {
-  const header = req.get?.(PARTS_HEADER);
-  if (header === undefined || ctx.view !== 'owner' || ctx.preview) return [];
-  const named = new Set(String(header).split(',').map((p) => p.trim().toLowerCase()).filter(Boolean));
+  const named = namedParts(req);
+  if (named === null || ctx.view !== 'owner' || ctx.preview) return [];
   const base = webBase();
   const site = base.replace(/^https?:\/\//, '');
   const work = `${base}/${encodeURIComponent(ctx.username)}?tab=work`;
@@ -132,6 +137,72 @@ async function personRows(userId, viewerId, options) {
 function blockedEitherWay(rows, viewerId) {
   return relationshipStatus(rows.relationship, viewerId) === 'blocked'
     || (rows.profile_blocks || []).length > 0 || rows.blocked_by_them === true || rows.blocked_by_viewer === true;
+}
+
+// Whether this viewer could open and find a person's own page, as the page read decides it (routes/users.js
+// canViewProfile, visibilityPolicy.isSearchable) and compose.withTiesFor decides it for a piece's owner: not a private
+// profile, and "who can find me" not nobody, nor connections only for someone who isn't one. From the person's rows
+// read for that viewer.
+function findableBy(rows, viewerId) {
+  if ((rows.profile_visibility || 'public') === 'private' || rows.local_profile?.profile_visibility === 'private') return false;
+  const connected = relationshipStatus(rows.relationship, viewerId) === 'connected';
+  return [rows.privacy?.search_visibility, rows.local_profile?.search_visibility]
+    .every((who) => who !== 'nobody' && (who !== 'mutuals' || connected));
+}
+
+/**
+ * The people the person met in person whom this viewer may not read by name (compose.metHow): a block either way with
+ * the viewer, or someone whose own page the viewer couldn't open or find (a private profile was named here to people
+ * who can't open it). The person's rows carry only the block between the person and each one they met, so their rows
+ * for this viewer are read once for all of them, as GET /me/handshakes reads them (handshakes.listMine). Only where
+ * names reach the view. Anyone the read doesn't bring back, or everyone when it fails, stays unnamed. Null when nobody
+ * is named.
+ */
+async function metUnnamedFor(ctx, sources) {
+  if (!ctx.viewerId || ctx.view === 'owner' || !metNamesReach(ctx, ctx.view)
+    || !reaches(ctx.parts, 'met', ctx.view, ctx.distance)) return null;
+  const others = [...new Set((sources.handshakes || []).map((h) => String(h.other_id)))]
+    .filter((id) => id !== String(ctx.viewerId));
+  if (!others.length) return null;
+  const byId = await readRows(others.slice(0, 100), ctx.viewerId, { rowLimit: 1 }).catch((err) => {
+    logger.warn('Profile page met-in-person blocks unavailable; names left out', { error: err.message });
+    return new Map();
+  });
+  return new Set(others.filter((id) => !byId.get(id) || blockedEitherWay(byId.get(id), ctx.viewerId)
+    || !findableBy(byId.get(id), ctx.viewerId)));
+}
+
+/**
+ * A member's distance (CONTRACT P5.1): an owner's preview at a distance stands in for one; a real signed-in member's is
+ * worked out from both verified homes (sources.viewerDistance). Everyone else: world, not known.
+ */
+async function distanceFor(ctx, rows, sources, { keyed = false } = {}) {
+  const { PREVIEW_DISTANCES } = require('./person');
+  if (ctx.preview && PREVIEW_DISTANCES.includes(ctx.preview)) return { distance: ctx.preview, distanceKnown: true };
+  if (keyed || ctx.preview || ctx.view !== 'member' || !ctx.viewerId) return { distance: 'world', distanceKnown: false };
+  const { viewerDistance } = require('./sources');
+  const d = await viewerDistance(rows, sources.homes);
+  return { distance: d.distance, distanceKnown: d.known };
+}
+
+/**
+ * Whether the Shake hands action shows (CONTRACT P4.1): `own`, on the person's own page while they may shake hands at
+ * all (a verified home, their switch on); `withViewer`, on another's page for a signed-in viewer when both may, no
+ * block either way, and they haven't met. Never on a link or in a preview.
+ */
+async function handshakeSides(ctx, sources, rows, { keyed = false } = {}) {
+  if (keyed || ctx.preview || ctx.view === 'link') return { own: false, withViewer: false };
+  const personMay = !['business', 'curator'].includes(ctx.userData.account_type) && (sources.homes || []).length > 0
+    && readShare(rows.share).handshakes_enabled;
+  if (ctx.view === 'owner') return { own: personMay, withViewer: false };
+  const v = rows.viewer_handshake;
+  if (!personMay || !v || !ctx.viewerId || ctx.blockedEitherWay) return { own: false, withViewer: false };
+  if (['business', 'curator'].includes(v.account_type) || !readShare(v.share || null).handshakes_enabled) return { own: false, withViewer: false };
+  const met = (rows.handshakes || []).some((h) => String(h.other_id) === String(ctx.viewerId));
+  if (met) return { own: false, withViewer: false };
+  const { homesFrom } = require('./sources');
+  const viewerHomes = await homesFrom({ occupancies: v.occupancies || [], owners: v.owners || [] });
+  return { own: false, withViewer: viewerHomes.length > 0 };
 }
 
 function contextFrom(opened, stored, found) {
@@ -213,6 +284,14 @@ async function loadPage(req, lookup, { view, keyed = null, inCommon: withInCommo
     ctx.homePlaceLabel = [home.city, home.state].filter(Boolean).join(', ');
     ctx.homePlaceState = home.state;
   }
+  // Phase 5: the parts this app draws, and a member's distance from the person (from verified homes; never sent).
+  ctx.appParts = namedParts(req);
+  Object.assign(ctx, await distanceFor(ctx, rows, sources, { keyed: Boolean(keyed) }));
+  ctx.handshake = await handshakeSides(ctx, sources, rows, { keyed: Boolean(keyed) }).catch((err) => {
+    logger.warn('Profile page handshake action unavailable; left out', { userId, error: err.message });
+    return null;
+  });
+  ctx.metUnnamed = await metUnnamedFor(ctx, sources);
   const record = buildRecord(ctx, sources, { now: new Date() });
   ctx.notices = !notices ? [] : await noticesFor(req, ctx, sources).catch((err) => {
     logger.warn('Profile page notices unavailable; left out', { userId, error: err.message });
@@ -259,6 +338,7 @@ async function getPiece(req, lookup, pieceId, { keyed = null } = {}) {
   const row = candidates.find((r) => String(r.id) === String(pieceId));
   if (!row) throw missing();
   const sources = await sourcesFrom(String(found.userData.id), rows, { pinned: false, owner, viewerId: ctx.viewerId });
+  Object.assign(ctx, await distanceFor(ctx, rows, sources, { keyed: Boolean(keyed) }));
   // Someone asked to sign a credit on this piece, or who signed one, may open it (they were shown it when asked);
   // sources.creditsFrom already left out a block either way and their own switch off.
   const party = !owner && Boolean(ctx.viewerId) && sources.credits.some((c) => String(c.piece_id) === String(row.id)
@@ -279,13 +359,23 @@ async function getPiece(req, lookup, pieceId, { keyed = null } = {}) {
   return ctx.preview ? { ...answer, preview_as: ctx.preview } : answer;
 }
 
+// ---------- Ask the record (CONTRACT P5.3) ----------
+
+/** The page this viewer gets, composed as GET …/:username composes it, for Ask the record (ask.js). */
+async function loadAndCompose(req, lookup) {
+  const loaded = await loadPage(req, lookup, { inCommon: false });
+  return { ctx: loaded.ctx, page: composePage(loaded.ctx, loaded.sources, loaded.extras) };
+}
+const askBox = (req, lookup) => require('./ask').askBox(req, lookup, loadAndCompose);
+const askRecord = (req, lookup) => require('./ask').ask(req, lookup, req.body, loadAndCompose);
+
 // ---------- Known for (CONTRACT P3.2) ----------
 
 /** GET …/known-for: every shown line this viewer may see (the writer's own too), on top first. */
 async function getKnownFor(req, lookup, { keyed = null } = {}) {
   const loaded = await loadPage(req, lookup, { inCommon: false, keyed });
   const { ctx } = loaded;
-  if (!reaches(ctx.parts, 'known_for', ctx.view)) throw new PageRefusal(404, 'KNOWN_FOR_NOT_FOUND', 'Nothing to show here.');
+  if (!reaches(ctx.parts, 'known_for', ctx.view, ctx.distance)) throw new PageRefusal(404, 'KNOWN_FOR_NOT_FOUND', 'Nothing to show here.');
   const answer = { v: 1, lines: knownForLines(ctx, loaded.sources, loaded.record, ctx.view) };
   return ctx.preview ? { ...answer, preview_as: ctx.preview } : answer;
 }
@@ -356,6 +446,7 @@ async function shareBody(req) {
   ]);
   const { ctx } = loaded;
   const content = partContent(ctx, loaded.record);
+  const distancesApp = Boolean(namedParts(req)?.has('distances'));
   // A link for one purpose opens whatever the profile's visibility (founder, SPEC 9.11). Someone whose profile is
   // private or for people on Pantopus only is told so plainly, so nobody shares a link without knowing it opens.
   const linkFields = linksOn ? {
@@ -372,7 +463,11 @@ async function shareBody(req) {
     username_is_made_up: ctx.usernameIsMadeUp,
     url: ctx.shareUrl,
     saved: ctx.saved,
-    parts: PART_KEYS.map((key) => ({ key, setting: ctx.parts[key], has_content: Boolean(content[key]) })),
+    // Phase 5: an app that draws distances gets each stored setting and the choices it may take (the city goes no wider
+    // than people signed in); any other app sees a distance as `members` (CONTRACT P5.1).
+    parts: PART_KEYS.map((key) => (distancesApp
+      ? { key, setting: ctx.parts[key], has_content: Boolean(content[key]), choices: key === 'city' ? CHOICES.filter((c) => c !== 'anyone') : CHOICES }
+      : { key, setting: oldSetting(ctx.parts[key]), has_content: Boolean(content[key]) })),
     search_engines: ctx.searchEngines,
     city_limit: ctx.cityLimit,
     visitor: await visitorFrom(loaded),
@@ -380,18 +475,47 @@ async function shareBody(req) {
     ...(tiesOn ? { ties_enabled: readShare(loaded.rows.share).ties_enabled } : {}),
     ...(profileKnownForEnabled() ? { known_for_enabled: readShare(loaded.rows.share).known_for_enabled } : {}),
     cards_enabled: readShare(loaded.rows.share).cards_enabled,
+    handshakes_enabled: readShare(loaded.rows.share).handshakes_enabled,
+    ask_enabled: readShare(loaded.rows.share).ask_enabled,
     ...linkFields,
   };
 }
 
+/**
+ * Writes only these keys of the saved share (`User.profile_share`), against the row as it is when the write runs
+ * (profile_share_set_keys, migration 20261201120000). Its writers read the value and wrote all of it back, so two
+ * saves at the same moment lost one: a switch just turned off came back on. On a database that doesn't have the
+ * function yet the whole value is written, as before: `whole` answers it, and is only asked for then.
+ */
+async function setShareKeys(userId, keys, whole) {
+  const { error } = await supabaseAdmin.rpc('profile_share_set_keys', { p_user_id: userId, p_set: keys });
+  if (!error) return;
+  if (!['PGRST202', '42883'].includes(error.code)) throw error;
+  const { error: writeError } = await supabaseAdmin.from('User').update({ profile_share: await whole() }).eq('id', userId);
+  if (writeError) throw writeError;
+}
+
+// The switches PUT /me/share saves one at a time (parts.applyShareChange).
+const SHARE_SWITCHES = ['links_enabled', 'ties_enabled', 'known_for_enabled', 'cards_enabled', 'handshakes_enabled', 'ask_enabled'];
+
 async function putShare(req) {
   const stored = await readShareColumn(req.user.id);
-  const change = applyShareChange(readShare(stored), req.body, new Date(), {
+  const current = readShare(stored);
+  const change = applyShareChange(current, req.body, new Date(), {
     links: profileLinksEnabled(), ties: profileTiesEnabled(), knownFor: profileKnownForEnabled(), doors: true,
+    distances: Boolean(namedParts(req)?.has('distances')),
   });
   if (change.error) throw new PageRefusal(400, 'PROFILE_SHARE_INVALID', change.error);
-  const { error } = await supabaseAdmin.from('User').update({ profile_share: change.value }).eq('id', req.user.id);
-  if (error) throw error;
+  // Only what this request changed is written: the switches it named, and for a save of the parts the parts, search
+  // engines and its time (a first save stores both, whichever was sent). The lines on top are never this route's.
+  const keys = { v: 1 };
+  for (const key of SHARE_SWITCHES) if (req.body[key] !== undefined) keys[key] = change.value[key];
+  if (req.body.parts !== undefined || req.body.search_engines !== undefined) {
+    keys.saved_at = change.value.saved_at;
+    if (req.body.parts !== undefined || !current.saved) keys.parts = change.value.parts;
+    if (req.body.search_engines !== undefined || !current.saved) keys.search_engines = change.value.search_engines;
+  }
+  await setShareKeys(req.user.id, keys, () => change.value);
   logger.info('Profile parts saved', { userId: req.user.id });
   return shareBody(req);
 }
@@ -469,7 +593,7 @@ async function openByKey(req, username, key, what = 'page', arg = null) {
         answer = composeMonth(loaded.ctx, loaded.record, arg);
         if (!answer) throw new PageRefusal(404, 'MONTH_NOT_FOUND', 'Nothing to show for that month.');
       } else if (what === 'known_for') {
-        if (!reaches(loaded.ctx.parts, 'known_for', loaded.ctx.view)) throw new PageRefusal(404, 'KNOWN_FOR_NOT_FOUND', 'Nothing to show here.');
+        if (!reaches(loaded.ctx.parts, 'known_for', loaded.ctx.view, loaded.ctx.distance)) throw new PageRefusal(404, 'KNOWN_FOR_NOT_FOUND', 'Nothing to show here.');
         answer = { v: 1, lines: knownForLines(loaded.ctx, loaded.sources, loaded.record, loaded.ctx.view) };
       } else if (what === 'circle') {
         if (arg !== null && !ID_RE.test(String(arg))) throw circleMissing();
@@ -492,6 +616,6 @@ async function openByKey(req, username, key, what = 'page', arg = null) {
 }
 
 module.exports = {
-  getPage, getMonth, getPiece, getCircle, getKnownFor, personIdFor, shareBody, putShare, readShareColumn, PageRefusal, cityLimit,
+  getPage, getMonth, getPiece, getCircle, getKnownFor, askBox, askRecord, personIdFor, shareBody, putShare, readShareColumn, setShareKeys, PageRefusal, cityLimit,
   makeLink, changeLink, removeLink, openByKey, LinkRefusal: links.LinkRefusal,
 };

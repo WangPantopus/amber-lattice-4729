@@ -4,6 +4,7 @@ import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import { usePathname, useRouter } from 'next/navigation';
 import { useBadges } from '@/contexts/BadgeContext';
+import { useFloatingChatHidden } from './floatingChatHidden';
 
 // Every app page shows the closed bubble. Load the inbox and conversation
 // controls only when someone opens them, including on phones where the panel
@@ -28,10 +29,12 @@ export default function FloatingChatWidget() {
 
   const [view, setView] = useState<WidgetView>('closed');
   const [activeChat, setActiveChat] = useState<ActiveChat | null>(null);
+  // A screen that keeps it off while open (the Christmas card send flow).
+  const keptOff = useFloatingChatHidden();
 
   // Keep Home recovery and decision-history text unobstructed. Messages remain in
   // the app header while this focused flow is open.
-  if (pathname?.startsWith('/app/chat') || pathname === '/app/homes/member-removals'
+  if (keptOff || pathname?.startsWith('/app/chat') || pathname === '/app/homes/member-removals'
     || /^\/app\/homes\/[^/]+\/owners\/review-claim\/history\/?$/.test(pathname ?? '')) return null;
 
   const handleSelectConversation = (chat: ActiveChat) => {

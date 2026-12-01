@@ -82,12 +82,44 @@ public struct MomentCreateBody: Encodable, Sendable, Hashable {
     public var takenHere: Bool?
     /// "Show the weather" was on (v4.1): the server reads the weather at the pin itself; left out otherwise.
     public var showWeather: Bool?
+    /// `"pen_name"`: posted under the person's made-up name (`docs/product/made-up-names/README.md`, "Moments"); left
+    /// out for the person's own name.
+    public var postAs: String?
+    /// The Studio's stamps ("Pulse, reinvented", CONTRACT 2b): where each sits; the server fills their values. Left out
+    /// when none were placed.
+    public var stamps: [MomentStampPlacement]?
+    /// The phone's height for an elevation stamp (CONTRACT 2b), apart from `altitude` ("Show elevation").
+    public var elevation: MomentAltitudeBody?
+    /// The Studio's "Guess the spot" (CONTRACT 5a); left out otherwise.
+    public var guess: Bool?
+    /// The Studio's "Also show in Explore" (CONTRACT 6f); left out otherwise.
+    public var explore: Bool?
+    /// The Studio's playable items (CONTRACT 7b, 7g: a before and after, ...); left out when there are none.
+    public var play: [MomentPlayItem]?
+    /// The Studio's mentions in the caption (CONTRACT 7h): up to five connections' ids; left out when none.
+    public var mentions: [String]?
+    /// The Studio's dots on things in the photo (CONTRACT 7c); left out when there are none.
+    public var dots: [MomentDotDTO]?
+    /// The Studio's step deck (CONTRACT 7g): this step, the deck's id and how many; left out otherwise.
+    public var deck: MomentDeckBody?
+    /// The Studio's loop (CONTRACT 7j): the whole file is the loop, `bounce` says it plays back too; left out otherwise.
+    public var loop: MomentLoopBody?
+    /// The camera's heading at the shot (CONTRACT 9h, `MomentsStudioCompass`); left out otherwise.
+    public var heading: MomentHeadingBody?
+    /// The Studio's whole picture (CONTRACT 10c): shown as composed, never cut; left out otherwise.
+    public var whole: Bool?
+    /// A whole video's place on the 9:16 canvas (CONTRACT 10c); left out otherwise.
+    public var placement: MomentWholePlacementDTO?
+    /// The two backdrop colours around a whole picture (CONTRACT 10c); left out otherwise.
+    public var backdrop: MomentBackdropDTO?
 
     private enum CodingKeys: String, CodingKey {
         case kind, hours, audience, caption, text, background, location, altitude, series, pin
         case shareLater = "share_later"
         case takenHere = "taken_here"
         case showWeather = "show_weather"
+        case postAs = "post_as"
+        case stamps, elevation, guess, explore, play, mentions, dots, deck, loop, heading, whole, placement, backdrop
         case showArea = "show_area"
         case clientRequestId = "client_request_id"
         case placeKey = "place_key"

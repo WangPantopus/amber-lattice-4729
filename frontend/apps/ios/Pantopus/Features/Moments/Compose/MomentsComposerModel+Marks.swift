@@ -30,6 +30,11 @@ final class MomentsMarking {
     private(set) var marks = MomentMarks()
     /// Where Done left the picture on the canvas (Resize, `+Resize`); nil: as taken.
     private(set) var placement: MomentPlacement?
+    /// The picture started whole on the canvas (`placeWholeByDefault`): Reset puts it back whole, not as taken.
+    var resetsToWhole = false
+    /// A photo from the album or another app starts whole on the canvas: set by today's composer and "Your day", never
+    /// by the Studio, whose first screen shows every photo whole already. Kept when the marks are cleared.
+    @ObservationIgnored var wholeByDefault = false
     /// While the editor is open: where the picture is being moved to, nil while it's at cover. Resize changes it through
     /// `place(_:)`, which moves the marks when the picture changes state.
     var editingPlacement: MomentPlacement?
@@ -74,6 +79,10 @@ final class MomentsMarking {
     /// A finger is drawing a line.
     @ObservationIgnored private var drawing = false
     @ObservationIgnored private var making: Task<Void, Never>?
+    /// The Studio's Text and Draw tools (`MomentMarks+Studio`), set by the Studio only: nil in today's composer.
+    var studio: MomentsStudioTools?
+    /// Where a label may go, in picture coordinates: nil is today's safe box; only the Studio sets it (PHASE-6 F2).
+    var labelBounds: CGRect?
 
     /// The marks the canvas draws while editing: all but the label being typed in, which is a text field.
     var shown: MomentMarks {
@@ -105,7 +114,7 @@ final class MomentsMarking {
         marks = MomentMarks()
         editing = MomentMarks()
         (placement, editingPlacement, backdrop, gesture) = (nil, nil, nil, nil)
-        (resizeTouched, resizeMoving) = (false, false)
+        (resizeTouched, resizeMoving, resetsToWhole) = (false, false, false)
         isOpen = false
         asksCancel = false
         asksRetake = false
@@ -181,6 +190,7 @@ final class MomentsMarking {
             guard editing.strokes.count < MomentMarks.maxStrokes else { return }
             drawing = true
             editing.strokes.append(MomentMarks.Stroke(points: [point], ink: ink, width: width.points / pictureWidth))
+            if let studio { studio.dress(&editing.strokes[editing.strokes.count - 1]) }
             return
         }
         guard let last = editing.strokes.indices.last, let previous = editing.strokes[last].points.last else { return }
@@ -230,6 +240,7 @@ extension MomentsMarking {
         )), within: rows))
         editing.labels.append(label)
         (typing, picked) = (label.id, label.id)
+        if let studio { update(label.id) { studio.dress(&$0) } }
         return true
     }
 
@@ -284,6 +295,7 @@ extension MomentsMarking {
     /// `label` with its middle where its whole (turned) box stays between `rows` (picture heights); where it's taller
     /// than they are, its top stays below the top buttons (the top buttons win, as on Android).
     private func hold(_ label: MomentMarks.Label, within rows: ClosedRange<CGFloat>) -> MomentMarks.Label {
+        guard labelBounds == nil else { return label }
         var label = label
         let box = MomentMarksDrawing.turned(MomentMarksDrawing.lay(label, aspect: aspect).box.size, by: label.turn)
         let half = box.height / 2 / (MomentMarksDrawing.unit / max(aspect, 0.01))
@@ -357,7 +369,7 @@ extension MomentsMarking {
     /// turned) stays inside.
     func clamped(_ label: MomentMarks.Label) -> MomentMarks.Label {
         var label = label
-        let safe = MomentMarks.safeBox(aspect: aspect)
+        let safe = labelBounds ?? MomentMarks.safeBox(aspect: aspect)
         let unit = MomentMarksDrawing.unit
         let tall = unit / max(aspect, 0.01)
         let smallest = MomentMarks.minLetterSize(aspect: aspect)
@@ -466,10 +478,11 @@ extension MomentsComposerModel {
         }
     }
 
-    /// Retake on a picture with marks, or a placed one, asks first ("Discard this Moment?").
+    /// Retake on a picture with marks, a placed one, or one the Studio holds work of its own for (`studioHoldsWork`)
+    /// asks first ("Discard this Moment?").
     func askRetake() {
         guard !isSending else { return }
-        if marking.marks.isEmpty, marking.placement == nil {
+        if marking.marks.isEmpty, marking.placement == nil, !studioHoldsWork {
             retake()
         } else {
             marking.asksRetake = true

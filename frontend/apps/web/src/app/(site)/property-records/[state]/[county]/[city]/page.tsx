@@ -10,8 +10,18 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Breadcrumb, SiteFooter, SiteNav, linkClass } from '../../../_components/Chrome';
 import CountyLookup from '../../../_components/CountyLookup';
-import { Homes, OfficeRows, Questions, Section, faqLd } from '../../../_components/CountyParts';
-import { SITE_URL, cityPage, cityPath, countyPath, jsonLd, statePath, type GuideCityPage } from '../../../_lib/guide';
+import { HelpfulGuides, Homes, OfficeRows, Questions, Section, faqLd } from '../../../_components/CountyParts';
+import {
+  SITE_URL,
+  cityMetaDescription,
+  cityPage,
+  cityPath,
+  countyPath,
+  jsonLd,
+  placeWebPageLd,
+  statePath,
+  type GuideCityPage,
+} from '../../../_lib/guide';
 
 export const revalidate = 86400;
 export const dynamicParams = true;
@@ -27,7 +37,7 @@ function words(page: GuideCityPage) {
   const { city, state } = page;
   return {
     title: `${city.name}, ${state.abbr} property records`,
-    description: `${city.name}, ${state.name}: the city's own building permit and zoning offices, and what public records say about homes there, with every source named.`,
+    description: cityMetaDescription(page),
   };
 }
 
@@ -37,14 +47,16 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   if (!page) return {};
   const { title, description } = words(page);
   const path = cityPath(page.state.slug, page.county.slug, page.city.slug);
+  const ogUrl = `/api/og/property-records?state=${encodeURIComponent(page.state.slug)}&county=${encodeURIComponent(page.county.slug)}&city=${encodeURIComponent(page.city.slug)}`;
+  const ogImage = { url: ogUrl, width: 1200, height: 630, alt: `${title} on Pantopus` };
   return {
     metadataBase: new URL(SITE_URL),
     title: `${title} | Pantopus`,
     description,
     alternates: { canonical: path },
     robots: { index: true, follow: true },
-    openGraph: { type: 'website', url: path, siteName: 'Pantopus', title, description },
-    twitter: { card: 'summary', title, description },
+    openGraph: { type: 'website', url: path, siteName: 'Pantopus', title, description, images: [ogImage] },
+    twitter: { card: 'summary_large_image', title, description, images: [ogUrl] },
   };
 }
 
@@ -87,7 +99,8 @@ export default async function CityPage({ params }: Params) {
   const { state, county, city } = await params;
   const page = await cityPage(state, county, city);
   if (!page) notFound();
-  const { title } = words(page);
+  const { title, description } = words(page);
+  const path = cityPath(page.state.slug, page.county.slug, page.city.slug);
   return (
     <div className="min-h-screen bg-app-surface">
       <SiteNav />
@@ -97,7 +110,7 @@ export default async function CityPage({ params }: Params) {
             { name: 'Property records', path: '/property-records' },
             { name: page.state.name, path: statePath(page.state.slug) },
             { name: page.county.name, path: countyPath(page.state.slug, page.county.slug) },
-            { name: page.city.name, path: cityPath(page.state.slug, page.county.slug, page.city.slug) },
+            { name: page.city.name, path },
           ]}
         />
         <h1 className="mt-4 text-3xl sm:text-4xl font-extrabold text-app-text dark:text-white leading-tight tracking-tight">
@@ -113,8 +126,23 @@ export default async function CityPage({ params }: Params) {
         </Section>
         <Homes page={page} />
         <Questions questions={page.questions} />
+        <HelpfulGuides hasTax />
         <CountyRecords page={page} />
         <OtherCities page={page} />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: jsonLd(
+              placeWebPageLd({
+                path,
+                name: title,
+                description,
+                placeName: `${page.city.name}, ${page.state.name}`,
+                built: page.built,
+              }),
+            ),
+          }}
+        />
         {page.questions.length ? (
           <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(faqLd(page.questions)) }} />
         ) : null}

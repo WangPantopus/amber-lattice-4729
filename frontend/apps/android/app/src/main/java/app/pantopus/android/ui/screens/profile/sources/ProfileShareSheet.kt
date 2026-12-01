@@ -95,6 +95,7 @@ private val ABOUT_YOU =
 private val WHAT_YOU_DID =
     linkedMapOf(
         "work" to PartWords("Work", "What you can do, your pieces and what you own"),
+        "known_for" to PartWords("Known for", "Writers show by name only if they allow it."),
         "record_work" to PartWords("Record: work and learning", null),
         "record_home" to PartWords("Record: home", "That your home is verified. Never the address."),
         "record_others" to PartWords("Record: with others", null),
@@ -253,6 +254,32 @@ internal fun ProfileShareSheet(
                                     share = share,
                                     saving = s.saving,
                                     onToggle = model::setPart,
+                                    trailing = {
+                                        // P2.5: the person's own choice (not a switch of the app's): off, nobody can ask them.
+                                        // P3.2: the person's own choice. Off: nobody can write, and shown lines stop showing.
+                                        share.knownForEnabled?.let { on ->
+                                            SourcesDivider()
+                                            ShareSwitchRow(
+                                                title = "Let people write lines about me",
+                                                note = "People you did something with can write a line. You choose which show.",
+                                                on = on,
+                                                enabled = "known_for_enabled" !in s.saving,
+                                                tag = "profileSources.share.knownFor",
+                                                onToggle = model::setKnownForEnabled,
+                                            )
+                                        }
+                                        share.tiesEnabled?.let { on ->
+                                            SourcesDivider()
+                                            ShareSwitchRow(
+                                                title = "Let people name me on their work",
+                                                note = "People you worked with can ask you to sign their pieces.",
+                                                on = on,
+                                                enabled = "ties_enabled" !in s.saving,
+                                                tag = "profileSources.share.ties",
+                                                onToggle = model::setTiesEnabled,
+                                            )
+                                        }
+                                    },
                                 )
                                 PartsCard(
                                     title = "Reaching you",

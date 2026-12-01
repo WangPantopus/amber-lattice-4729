@@ -75,7 +75,9 @@ extension MomentsComposerModel {
         guard let account = Self.account else { return }
         let savedHours = defaults.integer(forKey: Self.hoursKey(account))
         if [1, 6, 24, 48].contains(savedHours) { hours = savedHours }
-        if let saved = defaults.string(forKey: Self.audienceKey(account)).flatMap(MomentAudience.init(rawValue:)) { audience = saved }
+        if !keepsAudience, let saved = defaults.string(forKey: Self.audienceKey(account)).flatMap(MomentAudience.init(rawValue:)) {
+            audience = saved
+        }
         showHeight = defaults.bool(forKey: Self.showHeightKey(account))
         live.showWeather = defaults.object(forKey: Self.showWeatherKey(account)) as? Bool ?? true
     }

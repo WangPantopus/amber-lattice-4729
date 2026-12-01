@@ -2,40 +2,154 @@
 //  ProfileShareTies.swift
 //  Pantopus
 //
-//  "Let people name me on their work" in Share your profile (CONTRACT P2.5): off, nobody can ask you, and pieces you
-//  signed stop showing you. Drawn only while the server's ties are on.
+//  The person's own switches in Share your profile: "Let people name me on their work" (P2.5), "Let people write
+//  lines about me" (P3.2) and "Let people leave me a card" (P3.3). Each is drawn only while the server sends it.
+//  They are the person's choices, not Pantopus-wide switches.
 //
 
 import SwiftUI
 
+extension ProfileShareSheet {
+    /// The main link on this build's own web origin (the app's link builder), so a staging build shares staging.
+    static func appURL(_ share: ProfileShareDTO) -> URL? {
+        guard let url = share.url else { return nil }
+        return URL(string: InviteLinks.publicPageURLString(path: url.path))
+    }
+
+    /// "pantopus.com/mariakovacs".
+    static func shown(_ url: URL) -> String {
+        (url.host ?? "") + (url.port.map { ":\($0)" } ?? "") + url.path
+    }
+}
+
+/// "Your card" (board 17, P4.4): the printable card of what your main link shows, made on the web; it opens there in
+/// the browser, where "Save as PDF" prints it.
+struct ProfileShareCardRow: View {
+    let share: ProfileShareDTO
+
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        if !share.usernameIsMadeUp, let url = ProfileShareSheet.appURL(share).flatMap(Self.card) {
+            ProfileBlockCard(padded: false) {
+                ProfileTileRow(
+                    tile: ProfileTile(icon: .idCard, tint: .plain),
+                    title: "Your card",
+                    detail: "Your record on one card to hand over, send or print. Only what your link shows. Opens in your browser."
+                ) { openURL(url) }
+            }
+            .accessibilityIdentifier("profileShareYourCard")
+        }
+    }
+
+    /// The main link with `?card=1`.
+    static func card(_ url: URL) -> URL? {
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        let items = parts.queryItems ?? []
+        parts.queryItems = items + [URLQueryItem(name: "card", value: "1")]
+        return parts.url
+    }
+}
+
+extension ProfileShareModel {
+    /// "Let people write lines about me" (P3.2).
+    func setKnownForEnabled(_ on: Bool) async {
+        await saveSwitch("known_for_enabled", ProfilePageEndpoints.setKnownForEnabled(on))
+    }
+
+    /// "Let people leave me a card" (P3.3).
+    func setCardsEnabled(_ on: Bool) async {
+        await saveSwitch("cards_enabled", ProfilePageEndpoints.setCardsEnabled(on))
+    }
+
+    /// "Let people shake hands with me" (P4.5).
+    func setHandshakesEnabled(_ on: Bool) async {
+        await saveSwitch("handshakes_enabled", ProfilePageEndpoints.setHandshakesEnabled(on))
+    }
+}
+
 struct ProfileShareTiesRow: View {
+    /// One switch: its key in `PUT /me/share`, its state, its words.
+    private struct Switch {
+        let key: String
+        let on: Bool
+        let title: String
+        let detail: String
+        let identifier: String
+    }
+
     let model: ProfileShareModel
     let share: ProfileShareDTO
 
     var body: some View {
         if let tiesEnabled = share.tiesEnabled {
-            ProfileBlockCard(padded: false) {
-                Toggle(isOn: Binding(
-                    get: { tiesEnabled },
-                    set: { on in Task { await model.setTiesEnabled(on) } }
-                )) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Let people name me on their work")
-                            .scaledFont(14, weight: .semibold)
-                            .foregroundStyle(Theme.Color.appText)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text("Off: nobody can ask you, and pieces you signed stop showing you.")
-                            .scaledFont(12)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+            row(Switch(
+                key: "ties_enabled",
+                on: tiesEnabled,
+                title: "Let people name me on their work",
+                detail: tiesEnabled
+                    ? "People you work with can ask you to sign their pieces."
+                    : "Off: nobody can ask you, and pieces you signed stop showing you.",
+                identifier: "profileShareTiesEnabled"
+            )) { on in await model.setTiesEnabled(on) }
+        }
+        if let knownForEnabled = share.knownForEnabled {
+            row(Switch(
+                key: "known_for_enabled",
+                on: knownForEnabled,
+                title: "Let people write lines about me",
+                detail: knownForEnabled
+                    ? "Someone you did something with on Pantopus can write one sentence about you. Nothing shows until you say so."
+                    : "Off: nobody can write one, and lines you showed stop showing.",
+                identifier: "profileShareKnownForEnabled"
+            )) { on in await model.setKnownForEnabled(on) }
+        }
+        if let cardsEnabled = share.cardsEnabled {
+            row(Switch(
+                key: "cards_enabled",
+                on: cardsEnabled,
+                title: "Let people leave me a card",
+                detail: cardsEnabled
+                    ? "Someone signed in can leave you a plain hello. Only you see your cards."
+                    : "Off: nobody can leave you a card.",
+                identifier: "profileShareCardsEnabled"
+            )) { on in await model.setCardsEnabled(on) }
+        }
+        if let handshakesEnabled = share.handshakesEnabled {
+            row(Switch(
+                key: "handshakes_enabled",
+                on: handshakesEnabled,
+                title: "Let people shake hands with me",
+                detail: handshakesEnabled
+                    ? "Someone with a verified home beside you can confirm you met, on both phones."
+                    : "Off: nobody can shake hands with you, and your handshakes stop showing.",
+                identifier: "profileShareHandshakesEnabled"
+            )) { on in await model.setHandshakesEnabled(on) }
+        }
+    }
+
+    private func row(_ item: Switch, save: @escaping @MainActor (Bool) async -> Void) -> some View {
+        ProfileBlockCard(padded: false) {
+            Toggle(isOn: Binding(
+                get: { item.on },
+                set: { value in Task { await save(value) } }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.title)
+                        .scaledFont(14, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(item.detail)
+                        .scaledFont(12)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .tint(Theme.Color.primarySolid)
-                .disabled(model.saving.contains("ties_enabled"))
-                .padding(.horizontal, Spacing.s4)
-                .padding(.vertical, Spacing.s3)
-                .accessibilityIdentifier("profileShareTiesEnabled")
             }
+            .tint(Theme.Color.primarySolid)
+            .disabled(model.saving.contains(item.key))
+            .padding(.horizontal, Spacing.s4)
+            .padding(.vertical, Spacing.s3)
+            .accessibilityIdentifier(item.identifier)
         }
     }
 }

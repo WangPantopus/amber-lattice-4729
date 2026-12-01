@@ -15,9 +15,9 @@ struct MomentsViewerProfile: Identifiable, Hashable {
     let id: String
     let isBusiness: Bool
 
-    /// The profile a face opens; none for the Pantopus account.
+    /// The profile a face opens; none for the Pantopus account, nor for a made-up name (its id is the made-up name's).
     init?(_ author: MomentAuthorDTO) {
-        guard author.kind != .pantopus, !author.id.isEmpty else { return nil }
+        guard author.kind != .pantopus, !author.madeUpName, !author.id.isEmpty else { return nil }
         id = author.id
         isBusiness = author.kind == .business
     }
@@ -28,6 +28,11 @@ extension MomentsViewer {
     var authorAction: (() -> Void)? {
         guard !model.isMine, let author = model.ring?.author, let profile = MomentsViewerProfile(author) else { return nil }
         return { session.profile = profile }
+    }
+
+    /// A name mentioned in the caption ("Pulse, reinvented", `MomentsMentionCaption`) opens that person's profile.
+    func openMention(_ person: MomentAuthorDTO) {
+        if let profile = MomentsViewerProfile(person) { session.profile = profile }
     }
 }
 

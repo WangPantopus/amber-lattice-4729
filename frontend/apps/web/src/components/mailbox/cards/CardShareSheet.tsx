@@ -13,9 +13,13 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
+import type { SentPieceDetail } from '@pantopus/api';
 import { APP_WEB_URL } from '@pantopus/utils';
+import { mailboxKeys } from '@/lib/mailbox-queries';
 import { firstNameOf } from './cardArt';
+import { cardKindName, isThankYouCard } from './cardKind';
 import { drawSharePicture, drawShareSet, type ShareDetails, type ShareFormat } from './sharePicture';
 import styles from './CardShareSheet.module.css';
 
@@ -68,6 +72,7 @@ export default function CardShareSheet({
   details,
   slug,
   mine = false,
+  publicCard = null,
   onClose,
 }: {
   details: ShareDetails;
@@ -75,6 +80,12 @@ export default function CardShareSheet({
   slug?: string | null;
   /** A card you sent: the words talk about your own note. */
   mine?: boolean;
+  /**
+   * A card you sent, from Sent: its id and its public link's id (null while private). With it the sheet offers "Public
+   * link" (founder, 2026-11-29: Christmas cards can be public, private by default): on, anyone with the link reads the
+   * card's words and your first name on its page; off, the link stops working.
+   */
+  publicCard?: { mailId: string; publicId: string | null } | null;
   onClose: () => void;
 }) {
   const { card, note } = details;
@@ -97,10 +108,39 @@ export default function CardShareSheet({
   const from = firstNameOf(details.fromName);
   // A travelling card's link is its journey's page (travelling card Part 7).
   const journey = !card.sealed ? details.travel?.journey ?? null : null;
-  const link = journey ? `${APP_WEB_URL}/cards/journey/${journey}` : cardPageLink(slug, card.sealed, inviteCode);
+  const [publicId, setPublicId] = useState<string | null>(publicCard?.publicId ?? null);
+  const [publicBusy, setPublicBusy] = useState(false);
+  const queryClient = useQueryClient();
+  // A public card's link is its own page, with its words (never while sealed: the server shows it once its seal lifts).
+  const publicLink = publicId && slug && !card.sealed
+    ? `${APP_WEB_URL}/cards/${encodeURIComponent(slug)}?card=${publicId}${inviteCode ? `&ref=${encodeURIComponent(inviteCode)}` : ''}`
+    : null;
+  const link = publicLink ?? (journey ? `${APP_WEB_URL}/cards/journey/${journey}` : cardPageLink(slug, card.sealed, inviteCode));
+  const setPublic = async (on: boolean) => {
+    if (!publicCard || publicBusy) return;
+    setPublicBusy(true);
+    try {
+      const answer = await api.mailbox.setHolidayCardPublic(publicCard.mailId, on);
+      setPublicId(answer.public_id);
+      // Sent's read of this card too: the sheet opens again from it, and showed the switch as it was before.
+      queryClient.setQueryData<SentPieceDetail>(mailboxKeys.sentCard(publicCard.mailId), (was) =>
+        was?.card ? { ...was, card: { ...was.card, public_id: answer.public_id } } : was,
+      );
+      // A card still on its way (Christmas morning, tomorrow's mail): the link shows its words once it has arrived.
+      setSaid(!on ? 'Your card is private again. Its link stopped working.'
+        : answer.shows_now === false ? 'Anyone with the link can read your card once it has arrived.'
+          : 'Anyone with the link can read your card now.');
+    } catch {
+      setSaid('Couldn’t change who can see your card. Try again.');
+    } finally {
+      setPublicBusy(false);
+    }
+  };
+  // A thank-you card (Wave 5) is called one; a Christmas card's words are as they were.
+  const kind = cardKindName(card);
   const words = mine
-    ? { subject: 'A Christmas card I sent', body: `I sent this Christmas card on Pantopus. You can send one too: ${link}` }
-    : { subject: 'Look what came in the mail', body: `I got this Christmas card on Pantopus. You can send one too: ${link}` };
+    ? { subject: `A ${kind} I sent`, body: `I sent this ${kind} on Pantopus. You can send one too: ${link}` }
+    : { subject: 'Look what came in the mail', body: `I got this ${kind} on Pantopus. You can send one too: ${link}` };
 
   // Shared links credit the person who shared them; without a code the link still works.
   useEffect(() => {
@@ -138,15 +178,17 @@ export default function CardShareSheet({
     return () => { made.forEach((item) => URL.revokeObjectURL(item.url)); };
   }, []);
 
-  // Whether this picture has a video (the server says so only while card_share_video is on). A sealed card never does.
+  // Whether this picture has a video (the server says so only while card_share_video is on). A sealed card never does,
+  // nor a thank-you card (Wave 5).
+  const thanks = isThankYouCard(card);
   useEffect(() => {
-    if (card.sealed) return undefined;
+    if (card.sealed || thanks) return undefined;
     let live = true;
     api.mailbox.getHolidayCardShareVideo(card.design)
       .then((answer) => { if (live && answer.url) setFilm({ src: answer.url, file: null, url: null, failed: false }); })
       .catch(() => {});
     return () => { live = false; };
-  }, [card.design, card.sealed]);
+  }, [card.design, card.sealed, thanks]);
 
   // The file is fetched once Video is chosen, so a button can hand it to the phone's share sheet straight from the press.
   const filmSrc = film?.src;
@@ -395,6 +437,19 @@ export default function CardShareSheet({
               </small>
             </label>
             <input id="cardShareNote" className={styles.switch} type="checkbox" role="switch" checked={withNote} onChange={(event) => setWithNote(event.target.checked)} />
+          </div>
+        ) : null}
+        {publicCard && hasNote && slug && !card.sealed ? (
+          <div className={styles.noteRow} data-testid="cardSharePublic">
+            <label htmlFor="cardSharePublic">
+              <b>Public link</b>
+              <small>
+                {publicId
+                  ? 'Anyone with the link can read your words and first name. Your address never shows.'
+                  : 'Only the person you sent it to can read your words. The link shows the picture.'}
+              </small>
+            </label>
+            <input id="cardSharePublic" className={styles.switch} type="checkbox" role="switch" checked={Boolean(publicId)} disabled={publicBusy} onChange={(event) => void setPublic(event.target.checked)} />
           </div>
         ) : null}
         <div className={styles.acts}>

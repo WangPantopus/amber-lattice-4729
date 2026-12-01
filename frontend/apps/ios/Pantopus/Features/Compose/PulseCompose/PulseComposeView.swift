@@ -105,6 +105,7 @@ public struct PulseComposeView: View {
             stickyBottom: viewModel.offersPostAs ? { AnyView(postAsBottomBar) } : nil
         )
         .modifier(PulseComposePenNameSurfaces(viewModel: viewModel))
+        .modifier(ReinventedPostLayersSurfaces(viewModel: viewModel))
         .formShakeOnChange(of: viewModel.shakeTrigger)
         .accessibilityIdentifier("composePulseShell")
         .background(PulseSystemPickersAnchor(pickers: systemPickers))
@@ -266,14 +267,6 @@ public struct PulseComposeView: View {
         Task { await viewModel.suggestPost() }
     }
 
-    private func closeCompose() {
-        if managesDismiss {
-            dismiss()
-        } else {
-            onCancel()
-        }
-    }
-
     @ViewBuilder
     private var shellContent: some View {
         switch viewModel.prefillState {
@@ -286,7 +279,7 @@ public struct PulseComposeView: View {
         case .ready:
             PulseComposeContent(
                 state: viewModel.contentState,
-                actions: actions,
+                actions: actions.withPostLayers(of: viewModel),
                 returnsToField: viewModel.returnsToField
             )
             // Words the AI suggested are checked before they go out under the person's name.
@@ -357,6 +350,16 @@ public struct PulseComposeView: View {
 }
 
 extension PulseComposeView {
+    /// X: what the Stamp, Play and Illuminate bar placed ("Pulse, reinvented") goes with the draft.
+    private func closeCompose() {
+        viewModel.postLayers?.drop()
+        if managesDismiss {
+            dismiss()
+        } else {
+            onCancel()
+        }
+    }
+
     /// The place's note (a refusal, or the few-homes warning) over "Post as …".
     private var postAsBottomBar: some View {
         VStack(spacing: Spacing.s0) {
@@ -434,7 +437,8 @@ public extension PulseComposeViewModel {
             postAs: offersPostAs
                 ? PulseComposePostAs(voice: voice, me: PenNameStore.shared.me, chosen: penNameChosen)
                 // Editing a made-up-name post: "Posting as …" and words only, with no choice.
-                : editedPenName.map { PulseComposePostAs(voice: .penName, me: nil, chosen: $0, showsChoice: false) }
+                : editedPenName.map { PulseComposePostAs(voice: .penName, me: nil, chosen: $0, showsChoice: false) },
+            layersBar: postLayersBar
         )
     }
 }

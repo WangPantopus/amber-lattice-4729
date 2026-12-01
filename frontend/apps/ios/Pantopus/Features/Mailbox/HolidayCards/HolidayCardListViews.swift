@@ -130,7 +130,12 @@ struct HolidayCardListLookStep: View {
                 HolidayCardLookNote(text: HolidayCardWords.sealNote(list: entries))
             }
             if look.needed > 0 {
-                StampPostageLine(store: viewModel.stamps, design: design.id, count: look.needed)
+                StampPostageLine(
+                    store: viewModel.stamps,
+                    design: design.id,
+                    count: look.needed,
+                    mediaCards: viewModel.mediaBoughtCards(look.needed)
+                )
             } else {
                 Text("None of these cards can go now.")
                     .font(.system(size: 14))
@@ -343,7 +348,8 @@ struct HolidayCardListSentView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(MailPaper.cardText)
                     .lineLimit(1)
-                Text(back ? "You took this card back, and its stamp is back with you." : HolidayCardWords.arrivalLine(card))
+                let sentLine = HolidayCardWords.arrivalLine(card, improved: viewModel.improved)
+                Text(back ? "You took this card back, and its stamp is back with you." : sentLine)
                     .font(.system(size: 13))
                     .foregroundStyle(MailPaper.cardTextSoft)
                     .fixedSize(horizontal: false, vertical: true)

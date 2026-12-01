@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +21,8 @@ import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.mailbox.HolidayCardsRepository
 import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardTimes
+import app.pantopus.android.ui.screens.mailbox.cards.LocalCardStrip
+import app.pantopus.android.ui.screens.mailbox.cards.WelcomeOnTable
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardOnTable
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardPassOnViewModel
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardReplySent
@@ -48,6 +51,7 @@ import kotlinx.coroutines.delay
  * A Christmas card's page with the table on (launch key `card_table`): the card opens full screen over the app, and its
  * ⋯ holds what the letter page's buttons do. Closing it goes back to the Mailbox.
  */
+@Suppress("LongMethod") // The table page wires every card action; its own pieces live in the helpers below.
 @Composable
 internal fun HolidayCardTablePage(
     letter: MailLetter,
@@ -80,7 +84,14 @@ internal fun HolidayCardTablePage(
     val sendCard = actions.onSendCard
     LaunchedEffect(person, sendCard != null) { if (person != null && sendCard != null) senderActions.checkSendBack(person) }
     val canSendBack by senderActions.canSendBack.collectAsStateWithLifecycle()
-    val sendBack = sendBackAction(person, letter.fromName, sendCard.takeIf { canSendBack && !card.sealed })
+    // From December 26, "Send a thank-you card" to its sender where the server offers it (cards-next Wave 5).
+    val sendBack =
+        thankYouAction(card, actions.onSendThankYou ?: sendCard) ?: sendBackAction(
+            person, letter.fromName,
+            sendCard.takeIf {
+                canSendBack && !card.sealed
+            },
+        )
     val menu =
         buildList {
             sendBack?.let { add(CardTableMenuItem(it.title, "cardTableMenuSendBack", it.onClick)) }
@@ -97,6 +108,7 @@ internal fun HolidayCardTablePage(
     // Writing back (plan Part 3): the joined card says whether this reader may, or that they already did.
     LaunchedEffect(letter.envelope.id, card.sealed) { if (!card.sealed) replies.load(letter.envelope.id) }
     val replyState by replies.state.collectAsStateWithLifecycle()
+    WelcomeOnTable(card.joinedFor, letter.envelope.id, replyState.exchange?.canReply == true, replies::open)
     var showsJoined by rememberSaveable { mutableStateOf(false) }
     val onTable = card.onTable(letter)
     // Once the reader blocks the sender here, the card no longer offers to write back to them.
@@ -121,15 +133,19 @@ internal fun HolidayCardTablePage(
         sendBack = sendBack,
         next = next,
         reply = reply,
-        overlay = {
-            ReplyOverlay(
-                card = onTable,
-                myName = letter.toName.orEmpty(),
-                state = replyState,
-                replies = replies,
-                showsJoined = showsJoined,
-                onCloseJoined = { showsJoined = false },
-            )
+        overlay = { photoUncovered ->
+            // The reply sheet's card back prints a thank-you card's strip too (cards-next Wave 5).
+            CompositionLocalProvider(LocalCardStrip provides card.strip) {
+                ReplyOverlay(
+                    card = onTable,
+                    myName = letter.toName.orEmpty(),
+                    state = replyState,
+                    replies = replies,
+                    showsJoined = showsJoined,
+                    photoUncovered = photoUncovered,
+                    onCloseJoined = { showsJoined = false },
+                )
+            }
             if (passOnButton != null) PassOnOverlay(card = onTable, myName = letter.toName.orEmpty(), model = passOn)
         },
         passOn = passOnButton,
@@ -193,6 +209,7 @@ private fun ReplyOverlay(
     state: CardReplyState,
     replies: CardReplyViewModel,
     showsJoined: Boolean,
+    photoUncovered: Boolean,
     onCloseJoined: () -> Unit,
 ) {
     val zone = HolidayCardTimes.zone(null)
@@ -224,7 +241,7 @@ private fun ReplyOverlay(
         return
     }
     if (!showsJoined) return
-    val joined = state.exchange?.joined(viewerWrote = true) ?: return
+    val joined = state.exchange?.joined(viewerWrote = true, photoUncovered = photoUncovered) ?: return
     JoinedCardView(joined, onClose = onCloseJoined, closeLabel = "Close")
 }
 
@@ -312,6 +329,17 @@ private fun sendBackAction(
     return CardTableSendBack("Send ${name.substringBefore(' ')} a card", short = "Send a card") { sendCard(person, name) }
 }
 
+/** "Send a thank-you card" (`send_thank_you`): the send flow with the card's sender chosen; null where it isn't offered. */
+private fun thankYouAction(
+    card: MailLetterCard,
+    sendCard: ((userId: String, name: String) -> Unit)?,
+): CardTableSendBack? {
+    val offer = card.sendThankYou ?: return null
+    val to = offer.to ?: return null
+    if (sendCard == null) return null
+    return CardTableSendBack(offer.label, short = "Thank-you card") { sendCard(to.userId, to.name) }
+}
+
 /** The card as the table draws it, with the names on its envelope. */
 internal fun MailLetterCard.onTable(letter: MailLetter): CardOnTable =
     tableCard(id = letter.envelope.id, from = letter.fromName.trim().ifEmpty { "Someone" }, to = letter.toName)
@@ -340,8 +368,14 @@ internal fun MailLetterCard.tableCard(
         daysUntilOpen = daysUntilOpen,
         verse = verse,
         signature = signature,
-        photo = photo,
+        // A photo card's own photo is its front (cards-next 4.2), uncovered there: never again inside the envelope.
+        photo = photo.takeIf { front == null },
         voice = voice,
         travel = travel,
         mood = mood,
+        front = front,
+        frontPhoto = photo.takeIf { front != null },
+        name = name,
+        strip = strip,
+        cream = cream,
     )

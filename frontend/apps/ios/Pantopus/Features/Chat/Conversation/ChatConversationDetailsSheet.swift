@@ -101,7 +101,7 @@ struct ChatConversationDetailsSheet: View {
                     .frame(width: 30, height: 30)
                     .background(MailPaper.cardNote)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                Text("Send a Christmas card")
+                Text(HolidayCardDoors.shared.entryTitle)
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(Theme.Color.appText)
                 Spacer(minLength: Spacing.s0)

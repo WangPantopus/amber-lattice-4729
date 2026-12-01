@@ -426,7 +426,9 @@ internal fun LetterCardPrint(
     forFirst: String,
     modifier: Modifier = Modifier,
 ) {
-    if (card.photo == null && card.voice == null) return
+    // A photo card's photo is its front (cards-next 4.2): it isn't shown a second time as a print, as the web.
+    val print = card.photo.takeIf { card.front == null }
+    if (print == null && card.voice == null) return
     val mood = CardMood.of(card.number, card.design, card.mood)
     // Their own photo opens over the whole screen, in a window of its own: there's no table under it here.
     var opened by remember(card.photo?.url) { mutableStateOf<CardPhotoOpened?>(null) }
@@ -438,7 +440,7 @@ internal fun LetterCardPrint(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        card.photo?.let { photo ->
+        print?.let { photo ->
             CardPrint(
                 photo = photo,
                 datedOn = card.mailedOn.takeIf { mood == CardMood.Nostalgia },

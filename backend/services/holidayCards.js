@@ -14,6 +14,7 @@
 const crypto = require('crypto');
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../config/supabaseAdmin');
+const { cardImprovementsOn, cardEverydayOn } = require('../utils/featureFlags');
 
 const CARD_TAG = 'holiday_card';
 const MESSAGE_LIMIT = 300;
@@ -45,7 +46,21 @@ const designIdOf = (number) => `christmas-2026-${String(number).padStart(2, '0')
 // "One from each collection" (one of its own cards; since the founder's choices of November 22 it may be one of the
 // first three, SPEC E1); and, for Christmas with Jesus Christ, its `parts` in story order, each a name and a range of
 // numbers.
+// On 2026-11-28 the founder added the museum paintings as three collections of their own and put them ahead of every
+// collection there was ("Put all of the new museum cards ahead of all existing cards"): Christmas in the Great
+// Paintings, Christmas in the Snow, Christmas Long Ago, then the nine above exactly as they were. Additions only.
+// On 2026-11-30 the founder took out two of them and every card in them, Christmas at Grandma’s House (44–49) and
+// Christmas with Friends (18–22, 26, 31): their pictures are RETIRED below, and ten collections are left.
 const COLLECTIONS = [
+  { id: 'great-paintings', name: 'Christmas in the Great Paintings', short: 'Great Paintings', slug: 'great-paintings',
+    line: 'The Christmas story, as the masters painted it.',
+    // The Giorgione (110) first, then the rest in their order: the founder's choice of November 29.
+    numbers: [110, 106, 107, 108, 109, 111, 112, 113, 114, 115, 116], pick: 110 },
+  { id: 'in-the-snow', name: 'Christmas in the Snow', short: 'The Snow', slug: 'the-snow',
+    line: 'Winter, as the painters saw it.',
+    numbers: [117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129], pick: 117 },
+  { id: 'long-ago', name: 'Christmas Long Ago', short: 'Long Ago', slug: 'long-ago',
+    line: 'Firesides and evenings at home.', numbers: [130, 131, 132, 133, 134, 135], pick: 130 },
   { id: 'first-christmas', name: 'Christmas with Jesus Christ', short: 'Jesus Christ', slug: 'jesus-christ',
     line: 'For the faithful, and anyone who loves the Christmas story.',
     numbers: [59, 60, 61, 62, 63, 64, 65, 66, 67,
@@ -60,12 +75,8 @@ const COLLECTIONS = [
   { id: 'as-a-kid', name: 'Christmas as a Kid', short: 'As a Kid', slug: 'as-a-kid',
     line: 'For families with kids, and anyone who misses being one.',
     numbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 105], pick: 1 },
-  { id: 'grandmas-house', name: 'Christmas at Grandma’s House', short: 'Grandma’s House', slug: 'grandmas-house',
-    line: 'For grandparents, and the grandkids who still come home.', numbers: [44, 45, 46, 47, 48, 49], pick: 47 },
   { id: 'memories', name: 'Christmas Memories', short: 'Memories', slug: 'memories',
     line: 'For anyone who misses the little things.', numbers: [38, 39, 40, 41, 42, 43, 101, 102, 103, 104], pick: 101 },
-  { id: 'with-friends', name: 'Christmas with Friends', short: 'Friends', slug: 'friends',
-    line: 'For the friends who feel like family.', numbers: [18, 19, 20, 21, 22, 26, 31], pick: 22 },
   { id: 'love-stories', name: 'Christmas Love Stories', short: 'Love Stories', slug: 'love-stories',
     line: 'For the one you love, near or far.', numbers: [23, 24, 25, 27, 28, 29, 30], pick: 27 },
   { id: 'in-your-twenties', name: 'Christmas in Your Twenties', short: 'Your Twenties', slug: 'your-twenties',
@@ -82,13 +93,24 @@ const COLLECTIONS = [
 // The order "One from each collection" draws the collections' picks in (founder, November 22, SPEC E2): only that row;
 // the shelves and every names row keep the collections' order above. Sent as `opening` in both card lists, so it can
 // change again without an app build.
-const OPENING = ['first-christmas', 'memories', 'in-the-city', 'with-santa', 'as-a-kid', 'grandmas-house', 'with-friends',
-  'love-stories', 'in-your-twenties'];
+// The three collections of museum paintings come first here too (founder, 2026-11-28), then the order there was.
+const OPENING = ['great-paintings', 'in-the-snow', 'long-ago',
+  'first-christmas', 'memories', 'in-the-city', 'with-santa', 'as-a-kid', 'love-stories', 'in-your-twenties'];
 if (OPENING.length !== COLLECTIONS.length || !COLLECTIONS.every((c) => OPENING.includes(c.id))) {
   throw new Error('OPENING must name every collection once');
 }
 const COLLECTION_OF_DESIGN = new Map(COLLECTIONS.flatMap((c) => c.designs.map((design) => [design, c.id])));
-const MOOD_OF_COLLECTION = { 'first-christmas': 'reverence', 'with-santa': 'santa' }; // every other: nostalgia
+// The pictures taken out of Pantopus (founder, 2026-11-30: "delete and take down" Christmas at Grandma’s House and
+// Christmas with Friends, and both categories). Nobody can find, pick, browse or search them: they are in no collection
+// and not in DESIGNS, so not in either card list, the public pages, the sitemap, the AI's cards or the share films.
+// Cards already sent with them still draw, open, get a reply and travel as before, so each keeps its record (by id and
+// number, designById) and its pictures on the website, and its number is never given to another picture.
+// RETIRED_COLLECTION_SLUGS: the public names the two collections had (/cards/collection/<slug>), which the website
+// sends to /cards, as it does the retired pictures' own pages (GET /cards/designs `retired`).
+const RETIRED_NUMBERS = new Set([18, 19, 20, 21, 22, 26, 31, 44, 45, 46, 47, 48, 49]);
+const RETIRED_COLLECTION_SLUGS = ['grandmas-house', 'friends'];
+// Every other collection: nostalgia.
+const MOOD_OF_COLLECTION = { 'great-paintings': 'reverence', 'first-christmas': 'reverence', 'with-santa': 'santa' };
 
 // The pictures by number, with the caption printed under each, the colour of its paper, its height in px at 960 px wide
 // (an app keeps a picture's shape while it loads it), its name on the public card pages (/cards/<slug>) and the colour of
@@ -100,6 +122,7 @@ const MOOD_OF_COLLECTION = { 'first-christmas': 'reverence', 'with-santa': 'sant
 // two or three verses has an en dash in its reference ("Matthew 4:10–11 (KJV)"). 90–105 are 16 more of the founder's
 // paintings (2026-11-21), borderless like 50–58: six more of Santa, five of Christmas in the City (no shop, hotel, rink or
 // city is named anywhere: not in a caption, a slug or a file name), four Memories and one As a Kid.
+// 106 and up are the museum paintings, in MUSEUM_DESIGNS below, each row with its own number.
 // A number is never reused: every app picks the card's stamp from it. Each picture's `mood` is the table it opens on
 // (SPEC A4, 2026-11-21): candlelit for Christmas with Jesus Christ, Santa's for Christmas with Santa, snowy for every
 // other; it comes from the collection, so a picture that moves takes its table with it. Apps that don't read it decide
@@ -144,7 +167,47 @@ const VERSES = new Map([
   ['john-21-17', 'He saith unto him the third time, Simon, son of Jonas, lovest thou me? Peter was grieved because he said unto him the third time, Lovest thou me? And he said unto him, Lord, thou knowest all things; thou knowest that I love thee. Jesus saith unto him, Feed my sheep.'],
   ['matthew-28-18-20', '18\u00a0And Jesus came and spake unto them, saying, All power is given unto me in heaven and in earth. 19\u00a0Go ye therefore, and teach all nations, baptizing them in the name of the Father, and of the Son, and of the Holy Ghost: 20\u00a0Teaching them to observe all things whatsoever I have commanded you: and, lo, I am with you alway, even unto the end of the world. Amen.'],
 ]);
-const DESIGNS = [
+// The museum paintings (founder, 2026-11-28): 106–116 Christmas in the Great Paintings, 117–129 Christmas in the Snow
+// (127–129, three Monets, came a day after the rest), 130–135 Christmas Long Ago. Each is a work its museum releases
+// openly (the website's pictures come with the record: docs/product/card-art-sources.md), cropped or matted and never
+// drawn over, so nothing is printed on it: its caption is the line under it, and `credit` (the artist, the date, the
+// museum, in one line) is what the apps may show beside the caption; it is never printed on the card, in an email or
+// in a notice. One cream paper like 50–58, 960 × 1024. Each row gives its own number, so a number can be kept for a
+// picture that is not in yet without renumbering any other.
+const MUSEUM_DESIGNS = [
+  [106, 'Hail, thou that art highly favoured.', 'hail-thou-that-art-highly-favoured', '#704b51', 'Sandro Botticelli · c. 1490 · The Metropolitan Museum of Art'],
+  [107, 'Unto us a child is born.', 'unto-us-a-child-is-born', '#6e4b30', 'Gerard David · early 1480s · The Metropolitan Museum of Art'],
+  [108, 'And laid him in a manger.', 'and-laid-him-in-a-manger', '#704b51', 'Gerard David · c. 1485–90 · Cleveland Museum of Art'],
+  [109, 'No room for them in the inn.', 'no-room-for-them-in-the-inn', '#3b4c6e', 'Albrecht Dürer · 1504 · Cleveland Museum of Art'],
+  [110, 'Let us now go even unto Bethlehem.', 'let-us-now-go-even-unto-bethlehem', '#2c4071', 'Giorgione · 1505/1510 · National Gallery of Art'],
+  [111, 'The light shineth in darkness.', 'the-light-shineth-in-darkness', '#2c4071', 'El Greco · c. 1605–10 · The Metropolitan Museum of Art'],
+  [112, 'We have seen his star in the east.', 'we-have-seen-his-star-in-the-east', '#6e4b30', 'Sandro Botticelli · c. 1478/1482 · National Gallery of Art'],
+  [113, 'They fell down, and worshipped him.', 'they-fell-down-and-worshipped-him', '#704b51', 'Fra Angelico and Fra Filippo Lippi · c. 1440/1460 · National Gallery of Art'],
+  [114, 'Gold, and frankincense, and myrrh.', 'gold-and-frankincense-and-myrrh', '#6e4b30', 'Giovanni Battista Tiepolo · late 1750s · The Metropolitan Museum of Art'],
+  [115, 'Arise, and take the young child.', 'arise-and-take-the-young-child', '#2c4071', 'Gerard David · c. 1510 · National Gallery of Art'],
+  [116, 'And departed into Egypt.', 'and-departed-into-egypt', '#704b51', 'Giovanni Battista Tiepolo · c. 1767–70 · The Metropolitan Museum of Art'],
+  [117, 'I saw you through the window.', 'i-saw-you-through-the-window', '#704b51', 'Claude Monet · c. 1868–73 · Cleveland Museum of Art'],
+  [118, 'The whole town’s on the ice.', 'the-whole-towns-on-the-ice', '#3b4c6e', 'Hendrick Avercamp · c. 1608 · Rijksmuseum'],
+  [119, 'Skates on. Let’s go.', 'skates-on-lets-go', '#3b4c6e', 'Adam van Breen · 1611 · National Gallery of Art'],
+  [120, 'Good morning from the city.', 'good-morning-from-the-city', '#3b4c6e', 'Camille Pissarro · 1897 · The Metropolitan Museum of Art'],
+  [121, 'Snow’s falling downtown.', 'snows-falling-downtown', '#6e4b30', 'Robert Henri · 1902 · National Gallery of Art'],
+  [122, 'I swept the steps for you.', 'i-swept-the-steps-for-you', '#704b51', 'Childe Hassam · 1890s · Cleveland Museum of Art'],
+  [123, 'It’s so quiet here in the snow.', 'its-so-quiet-here-in-the-snow', '#3b4c6e', 'John Henry Twachtman · c. 1890/1900 · National Gallery of Art'],
+  [124, 'First snow. Thought of you.', 'first-snow-thought-of-you', '#3b4c6e', 'Alfred Sisley · 1878 · National Gallery of Art'],
+  [125, 'Home across the snow.', 'home-across-the-snow', '#2c4071', 'George Henry Durrie · c. 1858 · National Gallery of Art'],
+  [126, 'Quiet snow, warm wishes.', 'quiet-snow-warm-wishes', '#2c4071', 'Utagawa Hiroshige · c. 1833–34 · The Metropolitan Museum of Art'],
+  [127, 'The last light on the snow.', 'the-last-light-on-the-snow', '#704b51', 'Claude Monet · 1890–91 · Art Institute of Chicago'],
+  [128, 'A quiet winter afternoon.', 'a-quiet-winter-afternoon', '#2c4071', 'Claude Monet · 1890–91 · Art Institute of Chicago'],
+  [129, 'Snowed in, and thinking of you.', 'snowed-in-and-thinking-of-you', '#3b4c6e', 'Claude Monet · 1895 · Art Institute of Chicago'],
+  [130, 'Once more around the tree.', 'once-more-around-the-tree', '#2c4071', 'Viggo Johansen · 1891 · The Hirschsprung Collection, Copenhagen'],
+  [131, 'The house is finally quiet.', 'the-house-is-finally-quiet', '#6e4b30', 'Carl Larsson · 1895 · Nationalmuseum, Stockholm'],
+  [132, 'Saved you the cosy corner.', 'saved-you-the-cosy-corner', '#6e4b30', 'Carl Larsson · 1895 · Nationalmuseum, Stockholm'],
+  [133, 'Those slow days after Christmas.', 'those-slow-days-after-christmas', '#704b51', 'Carl Larsson · Nationalmuseum, Stockholm'],
+  [134, 'A cold morning, a warm house.', 'a-cold-morning-a-warm-house', '#3b4c6e', 'Currier & Ives · c. 1863 · Library of Congress'],
+  [135, 'Everyone’s out on the pond.', 'everyones-out-on-the-pond', '#3b4c6e', 'Currier & Ives · 1862 · Library of Congress'],
+].map(([number, caption, slug, table, credit]) => [number, caption, '#f7f0e2', 1024, slug, table, credit]);
+// Every picture there has been, retired ones too, by number: DESIGNS below is the ones anyone can pick.
+const ALL_DESIGNS = [
   ['Home for Christmas.', '#f7eee0', 1054, 'home-for-christmas', '#2c4071'],
   ['One more run?', '#f7efe1', 1054, 'one-more-run', '#3b4c6e'],
   ['Don’t open until Christmas.', '#f4eee0', 1034, 'dont-open-until-christmas', '#6e4b30'],
@@ -250,16 +313,121 @@ const DESIGNS = [
   ['Follow our footprints home.', '#f7f0e2', 1022, 'follow-our-footprints-home', '#3b4c6e'],
   ['I had help with the wrapping.', '#f7f0e2', 1022, 'i-had-help-with-the-wrapping', '#6e4b30'],
   ['Come to the window. It’s starting.', '#f7f0e2', 1022, 'come-to-the-window-its-starting', '#3b4c6e'],
-].map(([caption, paper, height, slug, table], index) => {
-  const id = designIdOf(index + 1);
+].map((row, index) => [index + 1, ...row]).concat(MUSEUM_DESIGNS).map(([number, caption, paper, height, slug, table, credit]) => {
+  const id = designIdOf(number);
   return {
-    id, number: index + 1, caption, paper, collection: COLLECTION_OF_DESIGN.get(id) || null, height, slug, table,
+    id, number, caption, paper, collection: COLLECTION_OF_DESIGN.get(id) || null, height, slug, table,
     mood: MOOD_OF_COLLECTION[COLLECTION_OF_DESIGN.get(id)] || 'nostalgia',
     // Only the verse pictures carry it; apps read it when present (older apps ignore it).
     ...(VERSES.has(slug) ? { verse: VERSES.get(slug) } : {}),
+    // Only the museum paintings carry it (older apps ignore it).
+    ...(credit ? { credit } : {}),
   };
 });
-const DESIGN_BY_ID = new Map(DESIGNS.map((design) => [design.id, design]));
+// The pictures anyone can pick (Pick a card, the public pages, the AI), and the retired ones only sent cards use.
+const DESIGNS = ALL_DESIGNS.filter((design) => !RETIRED_NUMBERS.has(design.number));
+const RETIRED_DESIGNS = ALL_DESIGNS.filter((design) => RETIRED_NUMBERS.has(design.number));
+// Every picture a card can be drawn from, by id: a card already sent with a retired picture still finds it.
+const DESIGN_BY_ID = new Map(ALL_DESIGNS.map((design) => [design.id, design]));
+// The list is in number order with no number twice (a retired number stays taken), every picture anyone can pick is in
+// one collection, a retired one in none, and every collection's pictures are ones anyone can pick (so a number kept
+// for a later picture, or a retired one, can't be in a collection by mistake).
+if (DESIGN_BY_ID.size !== ALL_DESIGNS.length || ALL_DESIGNS.some((design, i) => i > 0 && design.number <= ALL_DESIGNS[i - 1].number)) {
+  throw new Error('DESIGNS must be in number order, each number once');
+}
+if (RETIRED_DESIGNS.length !== RETIRED_NUMBERS.size || RETIRED_DESIGNS.some((design) => design.collection)) {
+  throw new Error('Every retired picture is one there was, and in no collection');
+}
+if (DESIGNS.some((design) => !design.collection)
+  || [...COLLECTION_OF_DESIGN.keys()].some((id) => !DESIGN_BY_ID.has(id) || RETIRED_NUMBERS.has(DESIGN_BY_ID.get(id).number))) {
+  throw new Error('Every card is in one collection, and every collection names only cards there are');
+}
+
+// The photo card (the card round of November 28, Wave 4; docs/product/card-improvements-2026-11-28): the sender's own
+// photo is the card's front, in one of three frames, with a line of their own under it. It is a design of its own and
+// is NOT in DESIGNS: it is never on Pick a card's shelves, a public page, a share picture or a video, and it never
+// travels. The website serves one stock picture at its address, which lists, the mantel and apps from before it draw;
+// its caption is what they print under it. The photo is the card's own photo (services/holidayCardMedia) and the
+// frame and caption live in the card's private stored copy (frontOf), never in the Mail row.
+// `height` is the stock picture's at 960 px wide, as every design's is (christmas-2026-photo.jpg is 960 × 1056).
+const PHOTO_CARD = Object.freeze({
+  id: 'christmas-2026-photo', number: null, caption: 'Merry Christmas', paper: '#f7f0e2', collection: null, height: 1056,
+  slug: null, table: '#1c2233', mood: 'nostalgia',
+});
+const PHOTO_CARD_FRAMES = ['heirloom', 'midnight', 'arch'];
+// The decorated styles (founder, 2026-11-30), only ever on the photo card: each prints its own greeting or verse and
+// the year, and the sender's line becomes the family line; the apps draw them (styles.json, served art). A style
+// travels in `front.style` beside `front.frame`, which is always one of the three: the style's own fallback `frame`,
+// which apps that don't know the style draw instead. `mood` is the table it opens on (written on the Mail row at send
+// when it isn't nostalgia; cardView). An id is never reused or renamed: stored cards keep it. GET /cards lists them in
+// the studio's order (`styles`); Joy, Noel and Peace are the one Gilded Word's three words.
+const PHOTO_CARD_STYLES = [
+  ['moonlit', 'midnight', 'nostalgia'],
+  ['linen', 'midnight', 'nostalgia'],
+  ['joy', 'heirloom', 'nostalgia'],
+  ['noel', 'heirloom', 'nostalgia'],
+  ['peace', 'heirloom', 'nostalgia'],
+  ['wreath', 'heirloom', 'nostalgia'],
+  ['garland', 'arch', 'nostalgia'],
+  ['holly', 'heirloom', 'nostalgia'],
+  ['snowfall', 'midnight', 'nostalgia'],
+  ['lights', 'heirloom', 'nostalgia'],
+  ['plaid', 'heirloom', 'nostalgia'],
+  ['john316', 'heirloom', 'reverence'],
+  ['adore', 'midnight', 'reverence'],
+  ['luke211', 'heirloom', 'reverence'],
+  ['isaiah96', 'midnight', 'reverence'],
+  ['glory', 'heirloom', 'reverence'],
+  ['emmanuel', 'heirloom', 'reverence'],
+  ['joyworld', 'heirloom', 'reverence'],
+  ['silent', 'midnight', 'reverence'],
+].map(([id, frame, mood]) => Object.freeze({ id, frame, mood }));
+const PHOTO_CARD_STYLE_BY_ID = new Map(PHOTO_CARD_STYLES.map((style) => [style.id, style]));
+const TABLE_MOODS = ['reverence', 'santa', 'nostalgia'];
+if (PHOTO_CARD_STYLE_BY_ID.size !== PHOTO_CARD_STYLES.length || PHOTO_CARD_STYLES.some((style) => PHOTO_CARD_FRAMES.includes(style.id)
+  || !PHOTO_CARD_FRAMES.includes(style.frame) || !TABLE_MOODS.includes(style.mood) || !/^[a-z0-9-]{1,40}$/.test(style.id))) {
+  throw new Error('PHOTO_CARD_STYLES: each id once, none a frame, each with one of the frames and one of the moods');
+}
+const PHOTO_CARD_CAPTION_LIMIT = 42;
+// The shapes a photo card's photo is cropped to on the device (width to height); the server checks the stored
+// photo is one of them, within PHOTO_CARD_SHAPE_SLACK.
+const PHOTO_CARD_SHAPES = [{ id: 'portrait', w: 4, h: 5 }, { id: 'square', w: 1, h: 1 }, { id: 'landscape', w: 4, h: 3 }];
+const PHOTO_CARD_SHAPE_SLACK = 0.02;
+const isPhotoCardDesign = (id) => String(id || '') === PHOTO_CARD.id;
+/** What GET /cards tells the apps of the photo card (`photo_card`). */
+const photoCardControls = () => ({ design: PHOTO_CARD.id, frames: PHOTO_CARD_FRAMES, default_frame: PHOTO_CARD_FRAMES[0],
+  caption_limit: PHOTO_CARD_CAPTION_LIMIT, shapes: PHOTO_CARD_SHAPES,
+  // The decorated styles' ids, in the studio's order, after the three frames. Apps from before them never read it.
+  styles: PHOTO_CARD_STYLES.map((style) => style.id) });
+/** Whether a photo this wide and high is one of the photo card's shapes. */
+function photoCardShape(width, height) {
+  const ratio = Number(width) / Number(height);
+  if (!Number.isFinite(ratio) || ratio <= 0) return null;
+  return PHOTO_CARD_SHAPES.find((shape) => Math.abs(ratio / (shape.w / shape.h) - 1) <= PHOTO_CARD_SHAPE_SLACK) || null;
+}
+/**
+ * A photo card's front as a send gives it ({ frame, style, caption }): with a `style`, one of PHOTO_CARD_STYLES and the
+ * frame the style's own, whatever frame was sent (none is needed); without one, the frame one of the three. The caption
+ * optional, on one line, spaces folded and trimmed, at most PHOTO_CARD_CAPTION_LIMIT letters. { front: { frame, caption } }
+ * or { front: { frame, style, caption } } (caption '' for none), or { refusal: 'CARD_FRONT_STYLE_UNKNOWN' |
+ * 'CARD_FRONT_FRAME_UNKNOWN' | 'CARD_FRONT_CAPTION_TOO_LONG' }.
+ */
+function cleanFront(raw) {
+  const asked = typeof raw?.style === 'string' && raw.style ? raw.style : null;
+  const style = asked ? PHOTO_CARD_STYLE_BY_ID.get(asked) : null;
+  if (asked && !style) return { refusal: 'CARD_FRONT_STYLE_UNKNOWN' };
+  const frame = style ? style.frame : (typeof raw?.frame === 'string' ? raw.frame : '');
+  if (!PHOTO_CARD_FRAMES.includes(frame)) return { refusal: 'CARD_FRONT_FRAME_UNKNOWN' };
+  // eslint-disable-next-line no-control-regex
+  const caption = typeof raw.caption === 'string' ? raw.caption.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim() : '';
+  if ([...caption].length > PHOTO_CARD_CAPTION_LIMIT) return { refusal: 'CARD_FRONT_CAPTION_TOO_LONG' };
+  return { front: { frame, ...(style ? { style: style.id } : {}), caption } };
+}
+/** The table a photo card's front opens on when it isn't the photo card's own (nostalgia): a style's; else null. */
+function photoCardMood(front) {
+  const mood = PHOTO_CARD_STYLE_BY_ID.get(String(front?.style || ''))?.mood;
+  return mood && mood !== PHOTO_CARD.mood ? mood : null;
+}
 
 // "Pick a card" prints a verse card's whole verse under the card, and the Android app makes every card of a collection
 // small enough to leave room for the longest verse in it. So the list "Pick a card" reads (GET /api/mailbox/cards)
@@ -277,12 +445,186 @@ function pickACardDesign(design) {
 // A card to someone not on Pantopus comes when they open the email (`now`), sealed until Christmas or not.
 const PERSON_ARRIVALS = ['next_morning', 'sealed_christmas', 'christmas_morning'];
 const EMAIL_ARRIVALS = ['now', 'sealed_christmas'];
+// A person's choices while the card round of November 28, 2026 is on (GET /cards arrivals.person_all): Right away
+// too, second, after the morning mail. Apps from before it read PERSON_ARRIVALS and never see it.
+const PERSON_ARRIVALS_ALL = ['next_morning', 'now', 'sealed_christmas', 'christmas_morning'];
 // Every choice a card by email has for apps that word them all (founder, November 15): the three a person has, its email
 // going at the sender's 7 a.m. (the person's time zone isn't known), and Right away. Older apps get EMAIL_ARRIVALS.
 const EMAIL_ARRIVALS_ALL = ['next_morning', 'sealed_christmas', 'christmas_morning', 'now'];
 
+// ---- Thank-you cards (the card round, Wave 5; docs/product/card-improvements-2026-11-28/CONTRACT-wave5.md) ----
+// Twelve of the founder's pictures in two collections of their own, after every Christmas collection: the Christmas
+// thank-you cards (December 26 to January 15 where the sender lives) and the year-round ones (from January 1, no end,
+// behind CARD_EVERYDAY). A thank-you card is a card like any other on the wire (the same tag, routes, stamps, photo,
+// voice, list, email, link, replies); it is told apart by its design and by the new fields kindFields adds to a read.
+// They are NOT in DESIGNS or COLLECTIONS: every field an app from before this reads stays Christmas alone and says
+// what it says today, so for those apps cards still end on December 31. A thank-you card never travels, has no share
+// video and stands on no mantel. The founder's twelve pictures are square (960 high at 960 px wide). On 2026-11-28
+// the founder added fifteen museum paintings (13–27), first in each collection, ahead of the eight and the four.
+const THANK_YOU = Object.freeze({ kind: 'thank_you', name: 'thank-you card', plural: 'thank-you cards', envelope: 'cream',
+  entry: 'Send a thank-you card', subject: 'A thank-you card', replySubject: 'A reply to a thank-you card', tag: 'thank_you' });
+const CHRISTMAS_WORDS = Object.freeze({ name: 'Christmas card', plural: 'Christmas cards' });
+const thankYouIdOf = (number) => `thank-you-${String(number).padStart(2, '0')}`;
+const THANK_YOU_COLLECTIONS = [
+  { id: 'thank-you-christmas', name: 'Thank You', short: 'Thank You', slug: 'thank-you-christmas',
+    line: 'For the gift, the dinner, the welcome.', numbers: [13, 14, 15, 16, 17, 18, 19, 1, 2, 3, 4, 5, 6, 7, 8], pick: 1,
+    opens_on: '2026-12-26', closes_on: '2027-01-15', everyday: false },
+  { id: 'thank-you', name: 'Thank You', short: 'Thank You', slug: 'thank-you',
+    line: 'For any kindness, any time of year.', numbers: [20, 21, 22, 23, 24, 25, 26, 27, 9, 10, 11, 12], pick: 12,
+    opens_on: '2027-01-01', closes_on: null, everyday: true },
+].map(({ numbers, pick, ...collection }) => {
+  if (!numbers.includes(pick)) throw new Error(`Collection ${collection.id}: its pick ${pick} must be one of its own cards`);
+  return { ...collection, designs: numbers.map(thankYouIdOf), pick: thankYouIdOf(pick) };
+});
+const THANK_YOU_DESIGNS = [
+  ['It was just what I wanted.', 'it-was-just-what-i-wanted', '#704b51'],
+  ['Thank you for having us.', 'thank-you-for-having-us', '#6e4b30'],
+  ['Thank you for the warmest welcome.', 'thank-you-for-the-warmest-welcome', '#2c4071'],
+  ['Here’s to you. Thank you.', 'heres-to-you-thank-you', '#704b51'],
+  ['Thinking of your kindness.', 'thinking-of-your-kindness', '#3b4c6e'],
+  ['Thank you for a beautiful dinner.', 'thank-you-for-a-beautiful-dinner', '#6e4b30'],
+  ['A little note to say thank you.', 'a-little-note-to-say-thank-you', '#6e4b30'],
+  ['Thank you. It’s already a favorite.', 'thank-you-its-already-a-favorite', '#704b51'],
+  ['Thank you for a lovely afternoon.', 'thank-you-for-a-lovely-afternoon', '#3b4c6e'],
+  ['Thanks for the company.', 'thanks-for-the-company', '#6e4b30'],
+  ['Thank you. It didn’t last the day.', 'thank-you-it-didnt-last-the-day', '#6e4b30'],
+  ['Thank you for being next door.', 'thank-you-for-being-next-door', '#2c4071'],
+  // 13–27: the museum paintings (founder, 2026-11-28), 960 × 1024 like the Christmas ones, each with its `credit`.
+  ['Thank you for the tea, and the talk.', 'thank-you-for-the-tea-and-the-talk', '#3b4c6e', 'Mary Cassatt · 1890–91 · National Gallery of Art'],
+  ['Thank you. We ate every bit.', 'thank-you-we-ate-every-bit', '#6e4b30', 'Luis Meléndez · c. 1770 · National Gallery of Art'],
+  ['A small thank-you on a cold day.', 'a-small-thank-you-on-a-cold-day', '#3b4c6e', 'Ohara Koson · 1900–1930 · Rijksmuseum'],
+  ['Thank you for thinking of me.', 'thank-you-for-thinking-of-me', '#704b51', 'Anna Ancher · 1909 · SMK, National Gallery of Denmark'],
+  ['Thank you for a beautiful table.', 'thank-you-for-a-beautiful-table', '#6e4b30', 'Henri Fantin-Latour · 1866 · The Metropolitan Museum of Art'],
+  ['Thank you. You shouldn’t have.', 'thank-you-you-shouldnt-have', '#704b51', 'Ambrosius Bosschaert · 1606 · Cleveland Museum of Art'],
+  ['Thank you for letting me help.', 'thank-you-for-letting-me-help', '#6e4b30', 'Carl Larsson · Nationalmuseum, Stockholm'],
+  ['Thank you, with all my heart.', 'thank-you-with-all-my-heart', '#6e4b30', 'Vincent van Gogh · 1890 · The Metropolitan Museum of Art'],
+  ['Thank you. You made my week.', 'thank-you-you-made-my-week', '#2c4071', 'Vincent van Gogh · 1890 · The Metropolitan Museum of Art'],
+  ['Thank you. These are for you.', 'thank-you-these-are-for-you', '#704b51', 'Ambrosius Bosschaert the Elder · 1621 · National Gallery of Art'],
+  ['Thank you for the quiet hour.', 'thank-you-for-the-quiet-hour', '#3b4c6e', 'Claude Monet · 1899 · National Gallery of Art'],
+  ['Thank you for the day in your garden.', 'thank-you-for-the-day-in-your-garden', '#6e4b30', 'Claude Monet · 1873 · National Gallery of Art'],
+  ['Thank you. They’re still blooming.', 'thank-you-theyre-still-blooming', '#2c4071', 'Claude Monet · 1880 · National Gallery of Art'],
+  ['Thank you for the flowers.', 'thank-you-for-the-flowers', '#704b51', 'Claude Monet · 1864 · Cleveland Museum of Art'],
+  ['Thank you for breakfast, and everything.', 'thank-you-for-breakfast-and-everything', '#6e4b30', 'Carl Larsson · 1895 · Nationalmuseum, Stockholm'],
+].map(([caption, slug, table, credit], index) => {
+  const id = thankYouIdOf(index + 1);
+  return { id, number: null, caption, paper: '#f7f0e2',
+    collection: THANK_YOU_COLLECTIONS.find((collection) => collection.designs.includes(id)).id,
+    height: credit ? 1024 : 960, slug, table, mood: 'nostalgia', ...(credit ? { credit } : {}) };
+});
+const THANK_YOU_BY_ID = new Map(THANK_YOU_DESIGNS.map((design) => [design.id, design]));
+const isThankYouDesign = (id) => THANK_YOU_BY_ID.has(String(id || ''));
+/** Whether this piece (or its card) is a thank-you card. */
+const isThankYou = (mail) => isThankYouDesign((mail?.mail_extracted?.card || mail)?.design);
+/** A collection as the apps read it (the shape of COLLECTIONS, with the days it is open). */
+const thankYouCollectionView = ({ everyday: _everyday, ...collection }) => collection;
+/** The thank-you collections there are now: none while the round is off, the year-round one only with CARD_EVERYDAY. */
+function thankYouCollections() {
+  if (!cardImprovementsOn()) return [];
+  return THANK_YOU_COLLECTIONS.filter((collection) => !collection.everyday || cardEverydayOn());
+}
+// A collection's days in this time zone: 'open', or 'before' / 'after' them.
+function collectionWindow(collection, timeZone, now = new Date()) {
+  const here = DateTime.fromJSDate(now, { zone: timeZone });
+  if (here < DateTime.fromISO(collection.opens_on, { zone: timeZone }).startOf('day')) return 'before';
+  if (collection.closes_on && here >= DateTime.fromISO(collection.closes_on, { zone: timeZone }).plus({ days: 1 }).startOf('day')) return 'after';
+  return 'open';
+}
+/** The thank-you collections a person in this time zone can send from now. */
+function thankYouOpen(timeZone, now = new Date()) {
+  return thankYouCollections().filter((collection) => collectionWindow(collection, timeZone, now) === 'open');
+}
+/**
+ * Whether a thank-you design can be sent from this time zone now: 'open'; 'closed' once its collection's days are
+ * over; 'unknown' before they begin, while its collection doesn't exist (CARD_EVERYDAY, the round's switch), and for
+ * anything that isn't a thank-you design: nothing about it is in any answer yet, so it is no design at all.
+ */
+function thankYouSendable(id, timeZone, now = new Date()) {
+  const design = THANK_YOU_BY_ID.get(String(id || ''));
+  const collection = design && thankYouCollections().find((c) => c.id === design.collection);
+  if (!collection) return 'unknown';
+  const window = collectionWindow(collection, timeZone, now);
+  if (window === 'open') return 'open';
+  return window === 'after' ? 'closed' : 'unknown';
+}
+/** Whether any card can be sent from this time zone now: a Christmas card, or a thank-you card. */
+function sendingOpen(timeZone, now = new Date()) {
+  return seasonOpen(timeZone, now) || thankYouOpen(timeZone, now).length > 0;
+}
+/** What a thank-you card sent in this year prints under its picture. */
+const thankYouStrip = (year) => `THANK YOU, ${year}`;
+/**
+ * GET /cards `thank_you`: what the apps need to offer a thank-you card now, or null while none can be sent. `only`:
+ * Christmas cards are closed, so the entry reads `entry` and Pick a card shows these collections alone.
+ */
+function thankYouControls(timeZone, now = new Date()) {
+  const open = thankYouOpen(timeZone, now);
+  if (!open.length) return null;
+  const ids = new Set(open.flatMap((collection) => collection.designs));
+  return {
+    only: !seasonOpen(timeZone, now), entry: THANK_YOU.entry, name: THANK_YOU.name, plural: THANK_YOU.plural,
+    strip: thankYouStrip(DateTime.fromJSDate(now, { zone: timeZone }).year), envelope: THANK_YOU.envelope,
+    // The last day one can be sent here; null while a collection with no end is open.
+    closes_on: open.some((collection) => !collection.closes_on) ? null
+      : open.map((collection) => collection.closes_on).sort().pop(),
+    collections: open.map(thankYouCollectionView),
+    designs: THANK_YOU_DESIGNS.filter((design) => ids.has(design.id)),
+    // Nothing sealed: thank-you cards open after Christmas morning. A link goes when its sender shares it.
+    arrivals: { person: ['next_morning', 'now'], email: ['next_morning', 'now'], link: ['now'] },
+  };
+}
+/** The public list's `thank_you` (GET /cards/designs): every collection there is, with whether it is open by `timeZone`. */
+function thankYouPublic(timeZone, now = new Date()) {
+  const collections = thankYouCollections();
+  if (!collections.length) return null;
+  const ids = new Set(collections.flatMap((collection) => collection.designs));
+  return {
+    collections: collections.map((collection) => ({ ...thankYouCollectionView(collection),
+      open: collectionWindow(collection, timeZone, now) === 'open' })),
+    designs: THANK_YOU_DESIGNS.filter((design) => ids.has(design.id)),
+  };
+}
+/**
+ * What a read of a thank-you card adds to tell it from a Christmas card (which has none of these): what it is, what
+ * to call it, what to print under its picture (with the year it was sent) and the envelope it lies on. `short`: only
+ * what it is and its name, for the rows that list cards.
+ */
+function kindFields(card, { short = false } = {}) {
+  if (!isThankYouDesign(card?.design)) return {};
+  return { kind: THANK_YOU.kind, name: THANK_YOU.name,
+    ...(short ? {} : { strip: thankYouStrip(card.year || SEASON.year), envelope: THANK_YOU.envelope }) };
+}
+/** What to call this card, one and several: "Christmas card(s)" or "thank-you card(s)" (a design id works too). */
+const cardWords = (cardOrDesign) => (isThankYouDesign(cardOrDesign?.design || cardOrDesign) ? THANK_YOU : CHRISTMAS_WORDS);
+/** A card's subject as its piece carries it, and the subject of a reply to it. */
+const subjectOf = (cardOrDesign) => (isThankYouDesign(cardOrDesign?.design || cardOrDesign) ? THANK_YOU.subject : SUBJECT);
+const replySubjectOf = (cardOrDesign) => (isThankYouDesign(cardOrDesign?.design || cardOrDesign) ? THANK_YOU.replySubject : REPLY_SUBJECT);
+/** The collection a design is from, among the Christmas ones and the thank-you ones (for "Help me write it"). */
+const collectionOf = (design) => COLLECTIONS.find((c) => c.id === design?.collection)
+  || THANK_YOU_COLLECTIONS.find((c) => c.id === design?.collection) || null;
+
+/** Any picture a Christmas card can be drawn from, a retired one too (cards already sent with it), by its id. */
 function designById(id) {
   return DESIGN_BY_ID.get(String(id || '')) || null;
+}
+/** A picture anyone can pick now (a new card, the AI's cards, a link into Pick a card): never a retired one. */
+function pickableDesign(id) {
+  const design = designById(id);
+  return design && !RETIRED_NUMBERS.has(design.number) ? design : null;
+}
+/**
+ * The design a stored card is drawn from: one of the season's pictures, or the photo card. Reading a card uses this
+ * one, whatever the round's switch says, so a photo card already sent stays readable; designById stays the catalog
+ * alone, for everything a photo card never has (a public page, a share picture, a video, an email picture, a journey).
+ */
+function designOf(id) {
+  return isPhotoCardDesign(id) ? PHOTO_CARD : (THANK_YOU_BY_ID.get(String(id || '')) || designById(id));
+}
+/**
+ * A design whose own picture may show before a card is opened (its email's picture, its link's page): a catalog card
+ * or a thank-you card. Never the photo card, whose front is the sender's own photo.
+ */
+function pictureDesign(id) {
+  return THANK_YOU_BY_ID.get(String(id || '')) || designById(id);
 }
 
 function isCard(mail) {
@@ -372,9 +714,10 @@ function emailTrouble(mail, now = new Date()) {
  * know gets the sealed envelope too. Answers { path, alt, caption }.
  */
 function emailPicture({ design, sealed }) {
-  const picked = sealed ? null : designById(design);
+  const picked = sealed ? null : pictureDesign(design);
   if (!picked) return { path: '/holiday-cards/share/sealed-link.jpg', alt: 'A sealed red envelope with a gold wax seal', caption: null };
-  return { path: `/holiday-cards/share/${picked.id}-link.jpg`, alt: `A Christmas card: ${picked.caption}`, caption: picked.caption };
+  const called = isThankYouDesign(picked.id) ? 'A thank-you card' : 'A Christmas card';
+  return { path: `/holiday-cards/share/${picked.id}-link.jpg`, alt: `${called}: ${picked.caption}`, caption: picked.caption };
 }
 
 /** Whether a card's email went out (or it never kept a record, before this was kept). */
@@ -389,11 +732,13 @@ function isByLink(mail) {
 }
 
 /** What a send asked for, as one digest: the same request ID with other content asks for another card. */
-function requestDigest({ design, message, arrival, toUserId, toEmail, signature = null, media = null, travel = false }) {
-  // A signed card's strokes count too, and a card's own photo and voice (their ids and the photo's description), and
-  // whether it travels (card_travel); a card without them has the digest it always had.
+function requestDigest({ design, message, arrival, toUserId, toEmail, signature = null, media = null, travel = false, toName = null, front = null }) {
+  // A signed card's strokes count too, and a card's own photo and voice (their ids and the photo's description),
+  // whether it travels (card_travel), and the name on a link's envelope; a card without them has the digest it always had.
   const parts = [design, message, arrival, toUserId || null, toEmail || null, ...(signature ? [signature] : []),
-    ...(media ? [{ media }] : []), ...(travel ? [{ travel: true }] : [])];
+    ...(media ? [{ media }] : []), ...(travel ? [{ travel: true }] : []), ...(toName ? [{ to_name: toName }] : []),
+    // A photo card's frame and line; a card without them has the digest it always had.
+    ...(front ? [{ front }] : [])];
   return crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 }
 
@@ -446,7 +791,66 @@ function signatureOf(payload) {
  */
 function mediaOf(payload) {
   const media = payload?.body?.payload?.media;
-  return media && (media.photo || media.voice) ? media : null;
+  if (!media || !(media.photo || media.voice)) return null;
+  // A photo card's frame and caption ride with its photo to mediaView, which every reader of a card's photo calls.
+  const front = frontOf(payload);
+  return front ? { ...media, front } : media;
+}
+
+// How long after joining an account counts as new for the cards that brought it (GET /cards/waiting, `welcome`).
+const JOINED_FOR_MS = 14 * 24 * 60 * 60 * 1000;
+/**
+ * Whether this reader joined for this card (piece.card.joined_for; the card round, Wave 4.1): they are who it went to,
+ * it reached them from an email or a link, and their account is under 14 days old. While such a card is on screen the
+ * apps hold the notices that explain the rest of Pantopus. False when it can't be read: the notices then show as ever.
+ */
+async function joinedFor(mail, readerId, now = new Date()) {
+  if (!cardImprovementsOn() || !isCard(mail) || mail.escrow_status !== 'claimed') return false;
+  if (!readerId || String(mail.recipient_user_id) !== String(readerId)) return false;
+  const { data, error } = await supabaseAdmin.from('User').select('created_at').eq('id', readerId).maybeSingle();
+  if (error) return false;
+  const joined = Date.parse(data?.created_at);
+  return Number.isFinite(joined) && now.getTime() - joined < JOINED_FOR_MS;
+}
+
+/**
+ * "Send a thank-you card" on a Christmas card someone received (piece.card.send_thank_you; the card round, Wave 5):
+ * { label, to: { user_id, name } }, the card's sender to choose in the send flow, or null. Only for the person the
+ * card went to, once it has arrived and its seal has lifted, while its sender is a person still on Pantopus and the
+ * reader can send a thank-you card now by their own clock (from December 26). Never on a thank-you card itself.
+ * Null when it can't be read: the action is then just not offered.
+ */
+async function sendThankYou(mail, readerId, now = new Date()) {
+  if (!cardImprovementsOn() || !isCard(mail) || isThankYou(mail) || !mail.sender_user_id || mail.sender_entity_id) return null;
+  if (!readerId || String(mail.recipient_user_id) !== String(readerId)) return null;
+  if (!(Date.parse(mail.delivered_at) <= now.getTime()) || isSealed(mail, now)) return null;
+  try {
+    // Required here: both read the database through services this module doesn't otherwise need.
+    // eslint-disable-next-line global-require
+    const mailDelivery = require('./mailDelivery');
+    const zone = (await mailDelivery.personTimeZone(readerId)) || mailDelivery.FALLBACK_TIME_ZONE;
+    if (!thankYouOpen(zone, now).length) return null;
+    const { data: sender, error } = await supabaseAdmin.from('User').select('id, account_type').eq('id', mail.sender_user_id).maybeSingle();
+    if (error || !sender || sender.account_type === 'business') return null;
+    // eslint-disable-next-line global-require
+    const people = await require('./chatPeople').loadChatPeople([mail.sender_user_id]);
+    return { label: THANK_YOU.entry,
+      to: { user_id: mail.sender_user_id, name: people.get(String(mail.sender_user_id))?.displayName || mail.sender_display || null } };
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * A photo card's front as its private stored copy keeps it ({ frame, caption }, and `style` when it has one while the
+ * card round is on: off, every read is as before the styles, the style's fallback frame alone), beside the note; else
+ * null.
+ */
+function frontOf(payload) {
+  const front = payload?.body?.payload?.front;
+  if (!front || !PHOTO_CARD_FRAMES.includes(front.frame)) return null;
+  const style = cardImprovementsOn() && PHOTO_CARD_STYLE_BY_ID.has(String(front.style || '')) ? front.style : null;
+  return { frame: front.frame, ...(style ? { style } : {}), caption: typeof front.caption === 'string' ? front.caption : '' };
 }
 
 /** A sealed card as the letter readers return it: the short note instead of its own, and no stored copy. */
@@ -485,7 +889,10 @@ function arrivalsFor({ byEmail, all = false, timeZone, now = new Date(), nextRou
   const christmas = christmasMorning(timeZone).getTime();
   if (byEmail && all) return now.getTime() < christmas ? EMAIL_ARRIVALS_ALL : ['next_morning', 'now'];
   if (byEmail) return now.getTime() < christmas ? EMAIL_ARRIVALS : ['now'];
-  return nextRound(timeZone, now).getTime() < christmas ? PERSON_ARRIVALS : ['next_morning'];
+  const beforeChristmas = nextRound(timeZone, now).getTime() < christmas;
+  // `all` for a person (the card round): Right away as well, for as long as cards are sent.
+  if (all) return beforeChristmas ? PERSON_ARRIVALS_ALL : ['next_morning', 'now'];
+  return beforeChristmas ? PERSON_ARRIVALS : ['next_morning'];
 }
 
 /**
@@ -493,6 +900,8 @@ function arrivalsFor({ byEmail, all = false, timeZone, now = new Date(), nextRou
  * the next 7 a.m. in their time zone). Answers ISO strings; `opens_at` is null unless it's sealed.
  */
 function personDelivery({ arrival, timeZone, now = new Date(), nextRound }) {
+  // Right away (the card round): it is in their mailbox now, so there is no pickup to take it back before.
+  if (arrival === 'now') return { delivered_at: now.toISOString(), sealed_until: null, take_back_until: null };
   const pickup = nextRound(timeZone, now);
   const christmas = christmasMorning(timeZone);
   if (arrival === 'christmas_morning') {
@@ -518,6 +927,15 @@ function emailDelivery({ arrival, timeZone, now = new Date(), nextRound }) {
     sealed_until: arrival === 'sealed_christmas' ? christmasMorning(timeZone).toISOString() : null };
 }
 
+// The name a sender writes on a link's envelope ("Mom", "The Patel family"; the card round): spaces folded and
+// trimmed, at most TO_NAME_LIMIT letters. { name } ('' for none) or { refusal: 'CARD_TO_NAME_TOO_LONG' }.
+const TO_NAME_LIMIT = 40;
+function cleanToName(raw) {
+  // eslint-disable-next-line no-control-regex
+  const name = typeof raw === 'string' ? raw.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim() : '';
+  return [...name].length > TO_NAME_LIMIT ? { refusal: 'CARD_TO_NAME_TOO_LONG' } : { name };
+}
+
 /** When a card by email's email is set to go, while it waits for that time (services/cardEmail), else null. */
 function emailSendAt(mail) {
   const email = mail?.mail_extracted?.card?.email;
@@ -528,22 +946,29 @@ function emailSendAt(mail) {
 function cardView(mail, now = new Date()) {
   if (!isCard(mail)) return null;
   const card = mail.mail_extracted.card;
-  const design = designById(card.design);
+  const design = designOf(card.design);
   const sealed = isSealed(mail, now);
   return {
     design: card.design,
     number: design?.number ?? null,
     caption: card.caption || design?.caption || null,
+    // A museum painting's artist, date and museum, for beside the caption; no other card has it.
+    ...(design?.credit ? { credit: design.credit } : {}),
     paper: design?.paper || '#f7f0e2',
     // The picture's height at 960 px wide, so an app keeps its shape while it loads it.
     height: design?.height ?? null,
     // The card's public page (/cards/<slug>) and the colour of the cloth it lies on (launch key card_table).
     slug: design?.slug || null,
     table: design?.table || null,
-    // The table it opens on: reverence, santa or nostalgia (apps without it decide by number).
-    mood: design?.mood || null,
+    // The table it opens on: reverence, santa or nostalgia (apps without it decide by number). A photo card in a style
+    // that opens on another table keeps that table's name on its row (photoCardMood), sealed or not, read while the card
+    // round is on.
+    mood: (cardImprovementsOn() && isPhotoCardDesign(card.design) && TABLE_MOODS.includes(card.mood) && card.mood)
+      || design?.mood || null,
     holiday: card.holiday || SEASON.holiday,
     year: card.year || SEASON.year,
+    // A thank-you card: what it is, its name, the line under its picture and its envelope. A Christmas card has none.
+    ...kindFields(card),
     arrival: card.arrival || null,
     sealed_until: card.sealed_until || null,
     sealed,
@@ -552,7 +977,17 @@ function cardView(mail, now = new Date()) {
     // The sender's signature (8.2), when the reader read the card's stored copy: v2's object_payload, or the
     // card_signature GET /api/mailbox/:id sets. Like the note, not before a seal lifts; null: set the typed name.
     signature: (!sealed && (mail.card_signature || signatureOf(mail.object_payload))) || null,
+    // A photo card (PHOTO_CARD): its frame and the sender's line, where the stored copy was read and its seal has
+    // lifted (mediaView); null otherwise, and the apps draw the stock picture. A catalog card has no `front`.
+    ...(isPhotoCardDesign(card.design) ? { front: null } : {}),
     ...mediaView(mail, sealed),
+    // A photo card's front for a list and the mantel (holidayCardMedia.frontThumbs; the drawer list sets
+    // card_front_thumb while the card round is on). Absent otherwise.
+    ...(mail.card_front_thumb ? { front_thumb: mail.card_front_thumb } : {}),
+    // The reader joined for this card (joinedFor; the routes that read one piece set card_joined_for). Absent otherwise.
+    ...(mail.card_joined_for ? { joined_for: true } : {}),
+    // "Send a thank-you card" for this Christmas card (sendThankYou, set the same way). Absent otherwise.
+    ...(mail.card_send_thank_you ? { send_thank_you: mail.card_send_thank_you } : {}),
     // A card that travels (card_travel), as its reader may see it: the route reads it (services/cardTravel readerView).
     ...(mail.card_travel ? { travel: mail.card_travel } : {}),
   };
@@ -567,18 +1002,21 @@ function cardView(mail, now = new Date()) {
 function replyView(mail) {
   if (!isReply(mail)) return null;
   const reply = mail.mail_extracted.card_reply;
-  const design = designById(reply.design);
+  const design = designOf(reply.design);
   return {
     card_id: reply.card_id,
     design: reply.design || null,
     number: design?.number ?? null,
     caption: design?.caption || null,
+    ...(design?.credit ? { credit: design.credit } : {}),
     paper: design?.paper || '#f7f0e2',
     height: design?.height ?? null,
     slug: design?.slug || null,
     table: design?.table || null,
     mood: design?.mood || null,
     year: reply.year || SEASON.year,
+    // A reply to a thank-you card says so (a reply to a Christmas card has neither).
+    ...kindFields({ design: reply.design }, { short: true }),
     signature: mail.card_signature || signatureOf(mail.object_payload) || null,
     photo: null,
     voice: null,
@@ -601,6 +1039,10 @@ function mediaView(mail, sealed) {
       covered: mail.card_photo_covered !== false,
       live: live ? { file_id: live.file_id, mime_type: live.mime_type || null, duration_ms: live.duration_ms ?? null } : null } : null,
     voice: voice ? { file_id: voice.file_id, duration_ms: voice.duration_ms ?? null } : null,
+    // A photo card's front: the photo above is drawn in this frame (or this style, with the frame as its stand-in),
+    // with this line under it.
+    ...(photo && media.front ? { front: { frame: media.front.frame, ...(media.front.style ? { style: media.front.style } : {}),
+      caption: media.front.caption || null } } : {}),
   };
 }
 
@@ -629,6 +1071,8 @@ function sentSummary(mail, now = new Date()) {
   return {
     id: mail.id,
     design: card.design || null,
+    // A thank-you card: what it is and what to call it (a Christmas card has neither).
+    ...kindFields(card, { short: true }),
     to_name: card.to_name || null,
     by_email: byEmail,
     // By link it also counts as by email (older apps read it that way); newer apps say it in link words.
@@ -706,21 +1150,23 @@ function instant(at) {
  * claimed, then the name neighbors see the person by. `senderName`: the name on the envelope (the sender's Local Profile,
  * as the recipient sees it). `zone`: the clock their days are told by (theirs; the sender's own for a card by email
  * nobody has claimed). `toHousehold`: a letter to a Home itself, whose `toName` ("their household") is said whole, never
- * as a first name. Never the recipient's ids, address or time zone, nor anything they did with it.
+ * as a first name. Never the recipient's ids, address or time zone, nor anything they did with it. `frontThumb`: a photo
+ * card's own front for its Sent row (holidayCardMedia.frontThumbs, while the card round is on), else null.
  */
-function sentPiece(mail, { toName, toHousehold = false, senderName, zone, travel = null, now = new Date() }) {
+function sentPiece(mail, { toName, toHousehold = false, senderName, zone, travel = null, frontThumb = null, now = new Date() }) {
   const notDelivered = notDeliveredOf(mail);
   if (notDelivered) {
     // Couldn't be delivered: its picture and the name it went to, nothing of when or why.
     const view = cardView({ mail_extracted: { card: { design: notDelivered.design } } }, now) || {};
     return {
-      id: mail.id, kind: 'card', subject: SUBJECT, sent_at: instant(mail.created_at), to_name: notDelivered.to_name || toName || null,
+      id: mail.id, kind: 'card', subject: subjectOf(notDelivered.design), sent_at: instant(mail.created_at), to_name: notDelivered.to_name || toName || null,
       to_household: false, by_email: false, arrival: null, status: 'not_delivered', arrives_at: null, arrives_on: null,
       opens_on: null, sealed: false, can_take_back: false, take_back_until: null,
       envelope: { from: senderName, postmarked_on: null },
-      card: { design: view.design || null, number: view.number ?? null, caption: view.caption || null, paper: view.paper || null,
+      card: { design: view.design || null, number: view.number ?? null, caption: view.caption || null,
+        ...(view.credit ? { credit: view.credit } : {}), paper: view.paper || null,
         year: view.year || null, height: view.height ?? null, slug: view.slug || null, table: view.table || null,
-        mood: view.mood || null, verse: null },
+        mood: view.mood || null, verse: null, ...kindFields({ design: notDelivered.design }, { short: true }) },
     };
   }
   const isHolidayCard = isCard(mail);
@@ -734,7 +1180,7 @@ function sentPiece(mail, { toName, toHousehold = false, senderName, zone, travel
   return {
     id: mail.id,
     kind: isHolidayCard ? 'card' : 'letter',
-    subject: isHolidayCard ? SUBJECT : (mail.subject || mail.display_title || 'A letter'),
+    subject: isHolidayCard ? subjectOf(card) : (mail.subject || mail.display_title || 'A letter'),
     sent_at: instant(mail.created_at),
     to_name: toName || null,
     to_household: Boolean(toHousehold),
@@ -754,11 +1200,18 @@ function sentPiece(mail, { toName, toHousehold = false, senderName, zone, travel
     take_back_until: byEmail || !isHolidayCard ? null : instant(pickupAt(mail)),
     // The envelope as it reaches them: postmarked once the carrier has it (by email, the day it was sent).
     envelope: { from: senderName, postmarked_on: status === 'waiting' ? null : dayIn(mail.created_at, zone) },
-    card: { design: view.design || null, number: view.number ?? null, caption: view.caption || null, paper: view.paper || null,
+    card: { design: view.design || null, number: view.number ?? null, caption: view.caption || null,
+      ...(view.credit ? { credit: view.credit } : {}), paper: view.paper || null,
       year: view.year || null, height: view.height ?? null, slug: view.slug || null, table: view.table || null,
       mood: view.mood || null,
       // The whole verse on a Christmas with Jesus Christ picture ("Read the verse"), not while it's sealed (cardView).
-      verse: view.verse || null },
+      verse: view.verse || null,
+      // A thank-you card: what it is, its name, the line under its picture and its envelope (kindFields).
+      ...kindFields(card),
+      // A photo card: the sender's own photo in its frame, with their line (frontThumb). Absent otherwise.
+      ...(frontThumb ? { front_thumb: frontThumb } : {}),
+      // Its public link's id while the sender has made it public (PUT /api/mailbox/cards/:id/public); null: private.
+      public_id: card.public?.id || null },
     // A reply they wrote (card_replies): the card it answers, and its own take-back, which goes through
     // POST /cards/:card_id/reply/take-back (the piece stays a letter, with can_take_back false, for builds that don't know
     // replies).
@@ -831,12 +1284,39 @@ async function sentLine(userId, now = new Date()) {
   };
 }
 
+/**
+ * Writes only these keys of a card's stored fields (Mail.mail_extracted.card), against the row as it is when the write
+ * runs (mail_card_set_keys, migration 20261201063000): `unset` keys go, then `set` is merged in. A writer that read the
+ * row and wrote the whole value back undid whatever changed in between (the card's email marked sent, a journey's
+ * postmark), and an email marked 'sending' again was sent again. On a database that doesn't have the function yet the
+ * value is read and written back, as before. Answers whether a card was written. Throws when it can't be.
+ */
+async function setCardKeys(mailId, { set = {}, unset = [] } = {}) {
+  const { data, error } = await supabaseAdmin.rpc('mail_card_set_keys', { p_mail_id: mailId, p_set: set, p_unset: unset });
+  if (!error) return data === true;
+  if (!['PGRST202', '42883'].includes(error.code)) throw new Error(error.message);
+  const { data: row, error: readError } = await supabaseAdmin.from('Mail').select('mail_extracted').eq('id', mailId).maybeSingle();
+  if (readError) throw new Error(readError.message);
+  const card = row?.mail_extracted?.card;
+  if (!card) return false;
+  const next = { ...card };
+  for (const key of unset) delete next[key];
+  const { error: writeError } = await supabaseAdmin.from('Mail')
+    .update({ mail_extracted: { ...row.mail_extracted, card: { ...next, ...set } } }).eq('id', mailId);
+  if (writeError) throw new Error(writeError.message);
+  return true;
+}
+
 module.exports = {
+  setCardKeys,
   REPLY_TAG, REPLY_SUBJECT, isReply, replyRowId, replyDigest, replyView, uuidOf,
   CARD_TAG, MESSAGE_LIMIT, SUBJECT, SEALED_NOTE, SEASON, COLLECTIONS, OPENING, DESIGNS, pickACardDesign, PERSON_ARRIVALS, EMAIL_ARRIVALS,
-  EMAIL_ARRIVALS_ALL,
+  EMAIL_ARRIVALS_ALL, PERSON_ARRIVALS_ALL, TO_NAME_LIMIT, cleanToName,
+  PHOTO_CARD, isPhotoCardDesign, photoCardControls, photoCardShape, cleanFront, photoCardMood, frontOf, designOf, joinedFor,
+  THANK_YOU, isThankYouDesign, isThankYou, thankYouOpen, thankYouSendable, sendingOpen, thankYouControls, thankYouPublic,
+  kindFields, cardWords, subjectOf, replySubjectOf, collectionOf, pictureDesign, sendThankYou,
   SIGNATURE_BOX, SIGNATURE_MAX_BYTES, cleanSignature, signatureOf, mediaOf, mediaView,
-  designById, isCard, isByLink, cardLinkToken, cardEmailToken, EMAIL_TRIES, emailTrouble, emailPicture, emailWent, emailSendAt, requestRowId, requestDigest, isSealed, sealedView, christmasMorning, seasonOpen, dayStart,
+  designById, pickableDesign, RETIRED_DESIGNS, RETIRED_COLLECTION_SLUGS, isCard, isByLink, cardLinkToken, cardEmailToken, EMAIL_TRIES, emailTrouble, emailPicture, emailWent, emailSendAt, requestRowId, requestDigest, isSealed, sealedView, christmasMorning, seasonOpen, dayStart,
   daysBetween, arrivalsFor,
   personDelivery, emailDelivery, cardView, pickupAt, sentSummary, sentCards, notDeliveredOf, sentStatus, sentPiece, sentTrail, sentLine,
 };

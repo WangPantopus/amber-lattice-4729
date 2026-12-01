@@ -5,7 +5,7 @@
 
 import apiClient, { get, post, put, del, patch } from '../client';
 import type { Mail, AdCampaign, ApiResponse } from '@pantopus/types';
-import type { CardTravel, CardTravelPostmark, MailCard, MailCardReply, MailItemV2 } from './mailboxV2';
+import type { CardFrontThumb, CardTravel, CardTravelPostmark, MailCard, MailCardReply, MailItemV2 } from './mailboxV2';
 import type { CardLinkFront } from './mailCompose';
 
 export interface MailboxSummary {
@@ -632,6 +632,11 @@ export interface HolidayCardDesign {
   mood?: HolidayCardMood | null;
   /** The whole verse printed on a Christmas with Jesus Christ picture ("Read the verse"); only those nine have it. */
   verse?: string | null;
+  /**
+   * A museum painting's artist, date and museum in one line ("Claude Monet · c. 1868–73 · Cleveland Museum of Art"),
+   * shown quietly beside the card, never printed on it. Only the museum paintings have it.
+   */
+  credit?: string | null;
 }
 
 /** The table a card opens on: candlelit (Christmas with Jesus Christ), Santa's, or the snowy everyday one. */
@@ -665,6 +670,9 @@ export type HolidayCardArrival = 'next_morning' | 'sealed_christmas' | 'christma
 export interface SentHolidayCard {
   id: string;
   design: string;
+  /** A thank-you card (Wave 5): `kind` and what to call it. */
+  kind?: 'thank_you';
+  name?: string;
   /** Their name as they show it, or the masked email address. By link: "them" until someone opens it. */
   to_name: string | null;
   by_email: boolean;
@@ -747,9 +755,16 @@ export async function uploadHolidayCardMedia(kind: 'photo' | 'voice', file: File
  * `own` the uploader's upload, `sent` the sender's own card, `piece` the card they received.
  */
 export async function getHolidayCardMediaBlob(
-  where: { own: string } | { sent: string; fileId: string } | { piece: string; fileId: string },
+  where: { own: string } | { sent: string; fileId: string } | { piece: string; fileId: string } | { claim: string; token: string; fileId: string },
   signal?: AbortSignal,
 ): Promise<Blob> {
+  if ('claim' in where) {
+    const response = await apiClient.get<Blob>(
+      `/api/mailbox/claim/${encodeURIComponent(where.claim)}/card-media/${encodeURIComponent(where.fileId)}`,
+      { responseType: 'blob', signal, headers: { 'X-Card-Claim-Token': where.token } },
+    );
+    return response.data;
+  }
   const url = 'own' in where
     ? `/api/mailbox/cards/media/${encodeURIComponent(where.own)}`
     : 'sent' in where
@@ -759,11 +774,63 @@ export async function getHolidayCardMediaBlob(
   return response.data;
 }
 
+/**
+ * A photo card's small photo for its row, the mantel or Sent (`CardFrontThumb.url`): the address the read gave, on this
+ * API's card-media routes only, read signed in.
+ */
+export async function getHolidayCardThumbBlob(path: string, signal?: AbortSignal): Promise<Blob> {
+  if (!/^\/api\/mailbox\/[^?#]*\/card-media\/[^/?#]+(\?size=small)?$/.test(path)) throw new Error('Not a card photo address');
+  const response = await apiClient.get<Blob>(path, { responseType: 'blob', signal });
+  return response.data;
+}
+
 export interface HolidayCards {
+  /**
+   * The card improvements of November 28 are on (server env CARD_IMPROVEMENTS): draw the new experience. Absent: the
+   * card experience from before them. Never kept beyond this read.
+   */
+  improved?: boolean;
+  /**
+   * Wave 4.1, only while `improved`: a new account's first opened card, for the welcome strip under the mantel. Absent:
+   * no strip. `stamps` is null when the balance couldn't be read.
+   */
+  welcome?: { card_id: string; from_first_name: string; can_write_back: boolean; stamps: number | null };
+  /**
+   * Wave 5, only while `improved` and a thank-you card can be sent now: its collections and designs (after every
+   * Christmas one, or alone once `only`), what to call one, what it prints under its picture, its envelope and its
+   * arrivals. Absent: nothing new. The Christmas fields beside it are unchanged.
+   */
+  thank_you?: {
+    only: boolean;
+    entry: string;
+    name: string;
+    plural: string;
+    strip: string;
+    envelope: 'cream';
+    closes_on: string | null;
+    collections: (HolidayCardCollection & { opens_on: string; closes_on: string | null })[];
+    designs: HolidayCardDesign[];
+    arrivals: { person: HolidayCardArrival[]; email: HolidayCardArrival[]; link: HolidayCardArrival[] };
+  };
+  /**
+   * Wave 4.2, only while `improved` and a photo can be added: "Make a photo card". Its design is never in `designs`.
+   * Shapes are width:height.
+   */
+  photo_card?: {
+    design: string;
+    frames: CardFrame[];
+    default_frame: CardFrame;
+    caption_limit: number;
+    shapes: { id: CardShape; w: number; h: number }[];
+    /** The decorated styles (photo-styles contract), in the studio's order; absent: the frames only. */
+    styles?: string[];
+  };
   /** Which of a card's own photo and voice can be added now (launch key holiday_card_memories), and their limits. */
   media?: {
     photo: { usable: boolean; max_bytes: number; long_side: number };
     voice: { usable: boolean; max_seconds: number; max_bytes: number };
+    /** Per-person free photo/voice card allowance (e.g. first 2 free cards with photo/voice); absent when disabled. */
+    free_allowance?: { limit: number; remaining: number };
     /**
      * They go only on a card sent with a bought stamp (founder 2026-11-11), while photos are usable: 'ready' (one is left;
      * the card spends it), 'buy' (none: say so, and the buttons open the stamp books) or 'unavailable' (none, and none can
@@ -799,7 +866,9 @@ export interface HolidayCards {
    * server has it) all four, its email going at your next 7 a.m. (`next_round_at`) or on Christmas morning. A link keeps
    * `email`.
    */
-  arrivals: { person: HolidayCardArrival[]; email: HolidayCardArrival[]; email_all?: HolidayCardArrival[] };
+  arrivals: { person: HolidayCardArrival[]; email: HolidayCardArrival[]; email_all?: HolidayCardArrival[];
+    /** While `improved`: every choice to a person, Right away (`now`) included; `person` stays as older apps read it. */
+    person_all?: HolidayCardArrival[] };
   /** Your next 7 a.m. round and Christmas morning, where you are. */
   next_round_at: string;
   christmas_morning_at: string;
@@ -815,8 +884,15 @@ export interface HolidayCards {
    * sender's town ("Boise, ID"), or null: ask "Where does it start?" once. `places`: how many people one person may pass
    * a card to.
    */
-  travel?: { on: boolean; town: string | null; places: number };
+  travel?: { on: boolean; town: string | null; places: number;
+    /** While `improved`: where the switch starts (false: off); absent, it starts on as before. */
+    default_on?: boolean };
 }
+
+/** A photo card's frame (Wave 4.2): Heirloom Cream, Midnight Velvet, Winter Arch. */
+export type CardFrame = 'heirloom' | 'midnight' | 'arch';
+/** A photo card's shape, cropped on the device: 4:5, 1:1 or 4:3. */
+export type CardShape = 'portrait' | 'square' | 'landscape';
 
 /** GET /api/mailbox/cards */
 export async function getHolidayCards(): Promise<HolidayCards> {
@@ -878,6 +954,8 @@ export async function suggestHolidayCardNote(data: {
 export interface HolidayCardArrivalsFor {
   /** The arrivals open to them now. */
   arrivals: HolidayCardArrival[];
+  /** While the card improvements are on: every choice open to them now, Right away (`now`) included. */
+  arrivals_all?: HolidayCardArrival[];
   /** The day of their next 7 a.m. mail where they live ("2026-10-31"). */
   next_round_on: string;
 }
@@ -892,7 +970,16 @@ export async function sendHolidayCard(data: {
   design: string;
   message: string;
   arrival: HolidayCardArrival;
-  to: { user_id: string } | { email: string } | { link: true };
+  /**
+   * `link.name` (only while GET /cards says `improved`): the name written on the link's envelope, at most 40
+   * characters; left out for none.
+   */
+  to: { user_id: string } | { email: string } | { link: true; name?: string };
+  /**
+   * A photo card (Wave 4.2, design `photo_card.design`): `photo` is its front, in this frame, with this caption. With a
+   * decorated `style`, `frame` is the style's fallback (a server without styles makes the card in that frame).
+   */
+  front?: { frame: CardFrame; style?: string; caption?: string };
   /**
    * One per card draft, sent again with every look and retry of it: a repeat of a send answers with the card it
    * stored (200), CARD_TAKEN_BACK once that card was taken back, or CARD_REQUEST_SENT (with `card`) when the draft
@@ -938,6 +1025,7 @@ export interface HolidayCardPreview {
     picture?: string } | null;
   /** By email: the page its link opens (the address masked, as on that page). */
   link_page: { sender_name: string; sender_verified: boolean; sealed: boolean; sent_to: string; sent_on: string; by_link?: boolean;
+    guest_open?: boolean;
     /** The card's front as the page shows it; null when it's sealed until Christmas. */
     front?: CardLinkFront | null } | null;
   /** By email, set to go at your 7 a.m. or on Christmas morning: when (null: as it's sealed). */
@@ -963,6 +1051,13 @@ export interface HolidayCardList {
   recipients: { to: { user_id: string } | { email: string }; request_id: string }[];
   /** One signature for the whole list, as one note. */
   signature?: CardSignature | null;
+  /** Optional photo, photo description, Live Photo clip, and voice greeting shared across the list's cards. */
+  photo?: string;
+  photo_alt?: string;
+  photo_live?: string;
+  voice?: string;
+  /** A photo card (Wave 4.2): as on one card. */
+  front?: { frame: CardFrame; style?: string; caption?: string };
   /** Each address keeps the list's choice (send it when the server offers `arrivals.email_all`). */
   emails_keep_arrival?: boolean;
   /** "Let it travel" (server key card_travel): each card starts a journey of its own. */
@@ -1050,15 +1145,32 @@ export interface SentPiece {
   /** The envelope as it reaches them: no postmark until the carrier has it. */
   envelope: { from: string; postmarked_on: string | null };
   card: { design: string | null; number: number | null; caption: string | null; paper: string | null; year: number | null;
+    /**
+     * A thank-you card (Wave 5, only while the card improvements are on): `kind` 'thank_you', what to call it
+     * ("thank-you card"), what prints under its picture ("THANK YOU, 2026", the year it was sent) and its envelope
+     * ('cream'). A Christmas card has none of them and is drawn exactly as before.
+     */
+    kind?: 'thank_you';
+    name?: string;
+    strip?: string;
+    envelope?: 'cream';
+    /** A photo card's front (Wave 4.2; the detail read only): its `photo` in this frame, or its decorated style. */
+    front?: { frame: CardFrame; style?: string; caption: string | null } | null;
+    /** A photo card's own photo, small, for its Sent row (the round on): the sender's own, never covered. */
+    front_thumb?: CardFrontThumb | null;
     /** The picture's height in px at 960 px wide. */
     height?: number | null;
     /** Its public page, and the colour of the cloth it lies on (launch key card_table). */
     slug?: string | null;
     table?: string | null;
+    /** Its public link's id while the sender made it public (PUT /cards/:id/public); null or absent: private. */
+    public_id?: string | null;
     /** The table it opens on (absent from servers before it: decide by number). */
     mood?: HolidayCardMood | null;
     /** The whole verse on a Christmas with Jesus Christ picture ("Read the verse"); not while it's sealed. */
     verse?: string | null;
+    /** A museum painting's artist, date and museum (HolidayCardDesign.credit); never printed on the card. */
+    credit?: string | null;
     /** Their own signature beside FROM (GET /sent/:id only; also while it's sealed for the other person). */
     signature?: CardSignature | null;
     /** Their own photo and voice (GET /sent/:id only; never covered). */
@@ -1190,6 +1302,16 @@ export async function takeBackCardReply(cardId: string): Promise<{ taken_back: t
   return post<{ taken_back: true; card_id: string }>(`/api/mailbox/cards/${encodeURIComponent(cardId)}/reply/take-back`);
 }
 
+/**
+ * PUT /api/mailbox/cards/:id/public: the sender lets anyone with the link read their card (its words and first name)
+ * or makes it private again. Private by default; `public_id` is the link's id, null while private. `shows_now` is
+ * false while the card hasn't arrived (or is sealed): until then the link shows the plain card page. An older server
+ * leaves it out.
+ */
+export async function setHolidayCardPublic(cardId: string, isPublic: boolean): Promise<{ public_id: string | null; shows_now?: boolean }> {
+  return put<{ public_id: string | null; shows_now?: boolean }>(`/api/mailbox/cards/${encodeURIComponent(cardId)}/public`, { public: isPublic });
+}
+
 /** POST /api/mailbox/cards/:id/take-back: before the 7 a.m. pickup (by email: before they open it). */
 export async function takeBackHolidayCard(cardId: string): Promise<{ taken_back: true }> {
   return post<{ taken_back: true }>(`/api/mailbox/cards/${encodeURIComponent(cardId)}/take-back`);
@@ -1197,7 +1319,7 @@ export async function takeBackHolidayCard(cardId: string): Promise<{ taken_back:
 
 // ============ THE TRAVELLING CARD (server key card_travel) ============
 
-export type { CardTravel, CardTravelPostmark } from './mailboxV2';
+export type { CardFrontThumb, CardTravel, CardTravelPostmark } from './mailboxV2';
 
 /** A town from the Census lists the server carries: `id` is what saveCardTown takes. */
 export interface CardTown {

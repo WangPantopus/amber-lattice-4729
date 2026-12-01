@@ -84,6 +84,12 @@ async function mutate({ homeId = null, claimId, actorId, action, reviewToken = n
       await require('./notificationService')[method]({ userId: result.claimantId, homeId: result.homeId,
         homeName: claim.address || 'your home', claimId, claimType: claim.claimType,
         reason: action === 'reject' ? reviewerNote || undefined : undefined, note: reviewerNote });
+      // Request info also goes by email, so a claimant who doesn't open the app hears it. Not awaited: the reviewer's
+      // answer doesn't wait for the mailer.
+      if (action === 'request_more_info') {
+        require('./homeClaimNotices').emailMoreInfo({ userId: result.claimantId, homeId: result.homeId, claimId,
+          claimType: claim.claimType, address: claim.address, note: reviewerNote }).catch(() => {});
+      }
     } catch (error) { logger.warn('Claim review notification failed after commit', { claimId, errorCode: error.code }); }
   }
   // A rejected residency document takes off the Verified mark a bill read gave (FASTVERIFY), and says so.
@@ -120,6 +126,23 @@ async function tellReviewersAboutReply(claimId) {
     return await require('./adminAlerts').notifyClaimInfoSent({ claim, home: claim.home });
   } catch (_) { return false; }
 }
+// An ownership claim tells the review team when its first document arrives: until then there is nothing to review,
+// and a claim filed by adding a Home as its owner starts with none. A residency claim told them when it was filed
+// (routes/homeOwnership.js), and a claim answering Request info tells them through tellReviewersAboutReply.
+// Best effort: the upload stands either way.
+async function tellReviewersAboutFirstDocument(claimId) {
+  try {
+    const { data: claim } = await db.from('HomeOwnershipClaim')
+      .select('id, claim_type, state, claim_phase_v2, terminal_reason, merged_into_claim_id, expires_at, method, created_at, claimant_user_id, home:home_id ( city, state )')
+      .eq('id', claimId).maybeSingle();
+    if (!claim || claim.claim_type === 'resident' || claim.state === 'needs_more_info'
+      || !require('./homeClaimRoutingService').isOpenForReview(claim)) return false;
+    const { data: documents, error } = await db.from('HomeVerificationEvidence').select('id')
+      .eq('claim_id', claimId).neq('evidence_type', 'idv');
+    if (error || documents?.length !== 1) return false;
+    return await require('./adminAlerts').notifyClaimToReview({ claim, home: claim.home, claimantUserId: claim.claimant_user_id });
+  } catch (_) { return false; }
+}
 function sendError(res, error) {
   const safe = error?.code && (Object.hasOwn(MESSAGES, error.code) || error.code === 'CLAIM_REVIEW_UNAVAILABLE') ? error : failure();
   return res.status(safe.statusCode).json({ error: safe.message, code: safe.code });
@@ -131,4 +154,4 @@ async function recordProvider({ homeId, claimId, actorId, result }) {
   if (typeof receipt.evidenceId !== 'string') throw failure();
   return receipt;
 }
-module.exports = { read, mutate, recordProvider, sendError, tellReviewersAboutReply };
+module.exports = { read, mutate, recordProvider, sendError, tellReviewersAboutReply, tellReviewersAboutFirstDocument };

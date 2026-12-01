@@ -617,6 +617,17 @@ const WEB_BUILD = process.env.NEXT_PUBLIC_BUILD_SHA ? `web-${process.env.NEXT_PU
 // Every request runs these before it is sent; a failure here is handled as a
 // failed request (handleRequestError), as is a retry's.
 
+// Pulse, reinvented: the proof that this reader opened a place relic where it was left (POST /api/reinvented/seals/:id/open
+// answers `open: { token, expires_at }`). Sent back as X-Relic-Open on requests to the new Pulse's and Moments' routes
+// until it runs out (about half an hour), it lets the reader use what the relic holds; the server stores nothing. One
+// at a time: the relic opened last. It is signed for one reader, so it proves nothing for another account.
+let _relicOpen: { token: string; expires: number } | null = null;
+
+export function setRelicOpen(proof: { token: string; expires_at: string } | null | undefined): void {
+  const expires = proof ? Date.parse(proof.expires_at) : NaN;
+  _relicOpen = proof && typeof proof.token === 'string' && Number.isFinite(expires) ? { token: proof.token, expires } : null;
+}
+
 async function prepareRequest(config: SessionBoundRequest): Promise<SessionBoundRequest> {
   await awaitStartupRecovery();
   if (requestSessionChanged(config)) throw sessionChangedError();
@@ -641,6 +652,11 @@ async function prepareRequest(config: SessionBoundRequest): Promise<SessionBound
     if (token) {
       setHeader(headers, 'Authorization', `Bearer ${token}`);
     }
+  }
+
+  if (_relicOpen) {
+    if (_relicOpen.expires <= Date.now()) _relicOpen = null;
+    else if (/^\/api\/(reinvented|moments)(\/|\?|$)/.test(config.url || '')) setHeader(headers, 'X-Relic-Open', _relicOpen.token);
   }
 
   if (isDev && !isPrivateHomeRequest(config.url)) {

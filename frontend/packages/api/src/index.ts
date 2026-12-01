@@ -138,7 +138,7 @@ export { getHomes, attachToHome, detachFromHome } from './endpoints/homes';
 export { getChatRooms, getBusinessChatRooms, sendMessage, markMessagesAsRead, markMessagesAsReadForIdentity, getConversationMessages, markConversationAsRead } from './endpoints/chat';
 export { uploadProfilePicture, uploadPortfolio, getPortfolio } from './endpoints/files';
 export { getMailbox, markMailAsRead, createAdCampaign } from './endpoints/mailbox';
-export type { DeletedMail, CardSignature, CardMediaRef, CardPhoto, CardVoice, CardExchange, CardExchangePage, CardReplySummary, CardReplyBody, HolidayCards, HolidayCardDesign, HolidayCardCollection, HolidayCardArrival, HolidayCardArrivalsFor, HolidayCardNoteIdea, HolidayCardPreview, HolidayCardList, HolidayCardListLine, HolidayCardListPreview, HolidayCardListResult, SentHolidayCard, SentPiece, SentPieceDetail, SentTrailStep, WaitingHolidayCard, CardTravel, CardTravelPostmark, CardTown, PassOnBody, PassOnPreview, CardJourney, CardJourneyStop, CardJourneyGoal } from './endpoints/mailbox';
+export type { DeletedMail, CardSignature, CardMediaRef, CardPhoto, CardVoice, CardExchange, CardExchangePage, CardReplySummary, CardReplyBody, HolidayCards, CardFrame, CardShape, HolidayCardDesign, HolidayCardCollection, HolidayCardArrival, HolidayCardArrivalsFor, HolidayCardNoteIdea, HolidayCardPreview, HolidayCardList, HolidayCardListLine, HolidayCardListPreview, HolidayCardListResult, SentHolidayCard, SentPiece, SentPieceDetail, SentTrailStep, WaitingHolidayCard, CardTravel, CardTravelPostmark, CardTown, PassOnBody, PassOnPreview, CardJourney, CardJourneyStop, CardJourneyGoal } from './endpoints/mailbox';
 export { getBalance, createPaymentIntent, requestPayout } from './endpoints/payments';
 export {
   uploadGigMedia,
@@ -274,7 +274,7 @@ export type { AuditEntry, GuestPass, ScopedGrant, MemberClaimReview } from './en
 export type { GuestPassView, SharedResourceView, PasscodeRequired } from './endpoints/homeGuest';
 
 // Types from mailboxV2
-export type { MailItemV2, MailKind, MailCard, MailCardReply, MailRemovedInfo, Drawer, Tab, PendingRouting, EarnOffer, EarnBalance, MailPackage, PackageEvent, SenderTrust, MailDaySummary as MailDaySummaryV2 } from './endpoints/mailboxV2';
+export type { MailItemV2, MailKind, MailCard, MailCardReply, CardFrontThumb, MailRemovedInfo, Drawer, Tab, PendingRouting, EarnOffer, EarnBalance, MailPackage, PackageEvent, SenderTrust, MailDaySummary as MailDaySummaryV2 } from './endpoints/mailboxV2';
 
 // Types from mailboxV2Phase2
 export type { BookletPage, BookletMail, CertifiedMail, AuditEvent, VaultFolder, VaultSearchResult } from './endpoints/mailboxV2Phase2';
@@ -311,10 +311,10 @@ export { getMagicDraft, getBasicDraft, magicPost, undoTask, getTemplateLibrary, 
 export { streamChat, draftListing, draftListingFromImages, draftPost, summarizeMail, getPlaceBrief, getConversations as getAIConversations, deleteConversation as deleteAIConversation } from './endpoints/ai';
 
 // Convenience exports from Mail Compose
-export { sendComposedMail, searchRecipients, getRecipientHomeContext, requestAISuggestion, uploadVoicePostscript, getEscrowedMailPublic, claimEscrowedMail, withdrawEscrowedMail } from './endpoints/mailCompose';
+export { sendComposedMail, searchRecipients, getRecipientHomeContext, requestAISuggestion, uploadVoicePostscript, getEscrowedMailPublic, openEscrowedCardGuest, claimEscrowedMail, withdrawEscrowedMail } from './endpoints/mailCompose';
 
 // Types from Mail Compose
-export type { SendMailResponse, RecipientSearchResult, HomeContext, EscrowedMailView, EscrowClaimErrorCode, ClaimEscrowedMailResponse, CardLinkFront } from './endpoints/mailCompose';
+export type { SendMailResponse, RecipientSearchResult, HomeContext, EscrowedMailView, GuestOpenCardResponse, EscrowClaimErrorCode, ClaimEscrowedMailResponse, CardLinkFront } from './endpoints/mailCompose';
 
 // Types from Magic Task
 export type { MagicDraftRequest, MagicDraftResponse, MagicTaskDraft, MagicPostRequest, MagicPostResponse, SmartTemplate, SavedTaskTemplate, MagicSettings, ClarifyingQuestion, TaskItem, ScheduleType, PayType, TaskSourceFlow, PrivacyLevel, LocationMode } from '@pantopus/types';
@@ -431,6 +431,7 @@ export type {
   ProfileLinkCard, ProfileCredit, ProfileAttachment, ProfilePieceOffer, ProfilePieceFields, ProfileMyPieces,
   ProfileAsk, ProfileSuggestedCredit, ProfileRoleLine, ProfileRoleFields,
   ProfileCircleRead, ProfileCircleGroup, ProfileShelfObject,
+  ProfileMet, ProfileHandshakeThem, ProfileDistance, ProfileAskBox, ProfileAskAnswer,
 } from './endpoints/profilePage';
 export type { RecordWatch, RecordWatchEvaluation } from './endpoints/recordWatch';
 

@@ -24,11 +24,14 @@ const dryRun = process.argv.includes('--dry-run');
 // The server's own list of pictures needs no database; it only checks these are set.
 process.env.SUPABASE_URL = process.env.SUPABASE_URL || 'http://127.0.0.1:9';
 process.env.SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || 'upload';
-const { DESIGNS } = require('../services/holidayCards');
+const { DESIGNS, RETIRED_DESIGNS } = require('../services/holidayCards');
 const { uploadToS3, getPublicUrl } = require('../services/s3Service');
 
 (async () => {
-  const unknown = only ? [...only].filter((id) => !DESIGNS.some((design) => design.id === id)) : [];
+  // A retired picture (founder, 2026-11-30) is offered nowhere, so its film is left out, never uploaded.
+  const retired = only ? RETIRED_DESIGNS.filter((design) => only.has(design.id)).map((design) => design.id) : [];
+  if (retired.length) console.log(`Leaving out the films of retired pictures: ${retired.join(', ')}`);
+  const unknown = only ? [...only].filter((id) => !DESIGNS.some((design) => design.id === id) && !retired.includes(id)) : [];
   if (unknown.length) throw new Error(`Not one of this server's pictures (does it run the release that adds them?): ${unknown.join(', ')}`);
   const wanted = DESIGNS.filter((design) => !only || only.has(design.id));
   const missing = wanted.filter((design) => !fs.existsSync(path.join(folder, `${design.id}.mp4`)));

@@ -12,36 +12,6 @@ import Photos
 import SwiftUI
 import UIKit
 
-/// What a card's share links say.
-enum CardTableShareLinks {
-    /// The card's public page, carrying the person's invite code so sign-ups credit them. A sealed card links to the
-    /// page of all cards, so its picture stays a surprise.
-    @MainActor
-    static func cardPage(_ content: CardTableContent, inviteCode: String?) -> String {
-        var path = "/cards"
-        if !content.sealed, let slug = content.slug, !slug.isEmpty {
-            path += "/\(slug)"
-        }
-        if let inviteCode, !inviteCode.isEmpty {
-            path += "?ref=\(inviteCode.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? inviteCode)"
-        }
-        return InviteLinks.publicPageURLString(path: path)
-    }
-
-    /// Facebook reads the Link preview from the card's page.
-    static func facebookSharer(_ page: String) -> URL? {
-        let encoded = page.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? page
-        return URL(string: "https://www.facebook.com/sharer/sharer.php?u=\(encoded)")
-    }
-
-    /// The free Meta app ID in this build, if there's one: it makes a Story one tap.
-    static var metaAppID: String? {
-        let id = Bundle.main.object(forInfoDictionaryKey: "PantopusMetaAppID") as? String
-        guard let id, !id.isEmpty, !id.hasPrefix("$(") else { return nil }
-        return id
-    }
-}
-
 // swiftlint:disable:next type_body_length
 struct CardTableShareSheet: View {
     let content: CardTableContent
@@ -49,6 +19,9 @@ struct CardTableShareSheet: View {
     let picture: UIImage?
     /// The person sent this card: the words talk about their own note.
     var isSender = false
+    /// "Public link" changed here: the new id (nil: private), kept where `content` came from, so the sheet opened again
+    /// starts from it (its own state goes with it).
+    var onPublicChange: (String?) -> Void = { _ in }
 
     @State private var format: CardShareFormat = .story
     @State private var showsNote = false
@@ -58,6 +31,9 @@ struct CardTableShareSheet: View {
     @State private var request: SystemSheetRequest?
     @State private var contentHeight: CGFloat = 0
     @State private var mode: CardShareMode = .picture
+    /// "Public link" as changed here; until then the card's own (`content.publicLink`).
+    @State private var changedPublicId: String?
+    @State private var publicChanged = false
     @State private var filmURL: URL?
     @ScaledMetric(relativeTo: .title2) private var titleSize: CGFloat = 21
     @ScaledMetric(relativeTo: .footnote) private var sizeLabel: CGFloat = 13.5
@@ -75,8 +51,19 @@ struct CardTableShareSheet: View {
         PersonalInviteLink.shared.code
     }
 
+    /// The card's public link id while it's public; nil while private.
+    private var publicId: String? {
+        publicChanged ? changedPublicId : content.publicLink?.publicId
+    }
+
     private var cardPage: String {
-        CardTableShareLinks.cardPage(content, inviteCode: inviteCode)
+        CardTableShareLinks.cardPage(content, inviteCode: inviteCode, publicId: publicId)
+    }
+
+    /// "Public link": your own card from Sent, with words, a page and no seal (founder, 2026-11-29).
+    private var offersPublicLink: Bool {
+        isSender && content.publicLink != nil && !content.sealed && !content.note.isEmpty
+            && !(content.slug ?? "").isEmpty
     }
 
     var body: some View {
@@ -90,6 +77,16 @@ struct CardTableShareSheet: View {
                     preview
                     sizes
                     if !content.sealed, format != .link { noteRow }
+                    if offersPublicLink, let link = content.publicLink {
+                        CardSharePublicRow(
+                            link: link, publicId: publicId, titleSize: noteTitle, lineSize: noteLine
+                        ) { changed, words in
+                            changedPublicId = changed
+                            publicChanged = true
+                            say = words
+                            onPublicChange(changed)
+                        }
+                    }
                     actions
                 }
                 if let say {
@@ -116,7 +113,8 @@ struct CardTableShareSheet: View {
         .preferredColorScheme(.dark)
         .sheet(item: $request) { $0.makeView() }
         .task(id: key) { draw() }
-        .task { filmURL = await CardShareVideoSection.find(content) }
+        // A thank-you card has no share video (Wave 5).
+        .task { filmURL = content.thankYou == nil ? await CardShareVideoSection.find(content) : nil }
         .accessibilityIdentifier("cardShareSheet")
     }
 
@@ -349,10 +347,12 @@ struct CardTableShareSheet: View {
 
     private func shareEmail() {
         count("email")
+        // A thank-you card says so (Wave 5).
+        let kind = content.thankYou?.name ?? "Christmas card"
         let body = isSender
-            ? "I sent this Christmas card on Pantopus. You can send one too: \(cardPage)"
-            : "I got this Christmas card on Pantopus. You can send one too: \(cardPage)"
-        let subject = isSender ? "A Christmas card I sent" : "Look what came in the mail"
+            ? "I sent this \(kind) on Pantopus. You can send one too: \(cardPage)"
+            : "I got this \(kind) on Pantopus. You can send one too: \(cardPage)"
+        let subject = isSender ? "\(HolidayCardWords.kindWithArticle(content.thankYou)) I sent" : "Look what came in the mail"
         guard MailDraft.canSendMail else {
             // No Mail account on this phone: the share sheet offers whichever mail app it has.
             var items: [Any] = []
@@ -370,7 +370,8 @@ struct CardTableShareSheet: View {
     private func copyLink() {
         count("link")
         // A travelling card copies its journey page's address (travelling card plan Part 7).
-        let journey = content.sealed ? nil : content.travel?.journey.flatMap(CardJourneyPage.init)
+        // A public card copies its own page, which shows its words.
+        let journey = content.sealed || publicId != nil ? nil : content.travel?.journey.flatMap(CardJourneyPage.init)
         UIPasteboard.general.string = journey?.url.absoluteString ?? cardPage
         say = "Link copied."
     }

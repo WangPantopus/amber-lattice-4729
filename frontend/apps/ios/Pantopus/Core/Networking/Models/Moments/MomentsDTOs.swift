@@ -11,6 +11,8 @@
 
 import Foundation
 
+// swiftlint:disable file_length
+
 /// What a Moment holds.
 public enum MomentKind: String, Codable, Sendable, Hashable {
     case photo, video, text
@@ -45,12 +47,15 @@ public struct MomentAuthorDTO: Codable, Sendable, Hashable {
     public let initialsValue: String?
     public let verified: Bool
     public let kind: Kind
+    /// Posted under a made-up name: `id` and `name` are the made-up name's, never the account's.
+    public var madeUpName = false
 
     private enum CodingKeys: String, CodingKey {
         case id, name, verified, kind
         case firstName = "first_name"
         case avatarURL = "avatar_url"
         case initialsValue = "initials"
+        case madeUpName = "made_up_name"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -62,6 +67,7 @@ public struct MomentAuthorDTO: Codable, Sendable, Hashable {
         initialsValue = try c.decodeIfPresent(String.self, forKey: .initialsValue)
         verified = try c.decodeIfPresent(Bool.self, forKey: .verified) ?? false
         kind = try (c.decodeIfPresent(String.self, forKey: .kind)).flatMap(Kind.init(rawValue:)) ?? .person
+        madeUpName = (try? c.decodeIfPresent(Bool.self, forKey: .madeUpName)) ?? false
     }
 
     public init(id: String, name: String, firstName: String?, avatarURL: String?, initials: String?, verified: Bool, kind: Kind) {
@@ -197,7 +203,9 @@ public struct MomentRingDTO: Codable, Sendable, Hashable, Identifiable {
         )
         moments = [brief]
         newestAt = moment.createdAt
-        self.mine = mine
+        // Or its views count came with it, which only its writer is sent. Under a made-up name the author is the name,
+        // never the account, so by the author's id alone its writer was shown a reader's viewer: no Delete, no Seen by.
+        self.mine = mine || moment.viewerCount != nil
         preview = nil
         altitudeFt = moment.altitudeFt
         flying = moment.flying
@@ -246,9 +254,30 @@ public struct MomentDTO: Decodable, Sendable, Hashable, Identifiable {
     public let sky: MomentSkyStateDTO
     /// Taken here, live until when, and the weather (v4.1, `MomentLiveDTOs.swift`).
     public let live: MomentLiveStateDTO
+    /// The stamps placed, with the values the server filled (CONTRACT 2c): switch on only (`MomentStampsOverlay`).
+    public let stamps: [MomentStampDTO]
+    /// The caller's signal (CONTRACT 4), beside `myReaction` (its nearest emoji): switch on only.
+    public let mySignal: String?
+    /// The 15-minute edit ("Pulse, reinvented", CONTRACT 3; `MomentEditDTOs.swift`), switch on only.
+    public let editableUntil: String?
+    public let stampChoices: [MomentStampKind: MomentStampValue]
+    /// Guess the spot (CONTRACT 5; `MomentGuessDTOs.swift`): nil on an ordinary Moment and with the switch off.
+    public let guess: MomentGuessStateDTO?
+    /// "Keep this?" (CONTRACT 6d): on one's own Moment with a reply, in its last two hours, until answered once.
+    public let keepOffer: Bool
+    /// "Want to come?" (CONTRACT 6g, `MomentPlan.swift`): the plan this Moment started, as this reader may see it.
+    public let plan: MomentPlanDTO?
+    /// Phase 2's layers on the picture (CONTRACT 7; `MomentPlayDTOs.swift`): empty with the switch off.
+    public let layers: MomentLayersDTO
+    /// Phase 3's parts (CONTRACT 8; `MomentTogetherDTOs.swift`): nothing there with the switch off.
+    public let together: MomentTogetherDTO
 
     private enum CodingKeys: String, CodingKey {
         case id, author, kind, state, caption, text, background, width, height, latitude, longitude, audience, hours, seen, flying
+        case stamps
+        case mySignal = "my_signal"
+        case editableUntil = "editable_until"
+        case stampChoices = "stamp_choices"
         case altitudeFt = "altitude_ft"
         case mediaURL = "media_url"
         case posterURL = "poster_url"
@@ -296,6 +325,15 @@ public struct MomentDTO: Decodable, Sendable, Hashable, Identifiable {
         flying = (try? c.decodeIfPresent(Bool.self, forKey: .flying)) ?? false
         sky = MomentSkyStateDTO(from: decoder)
         live = MomentLiveStateDTO(from: decoder)
+        stamps = MomentStampDTO.list(from: decoder)
+        mySignal = try? c.decodeIfPresent(String.self, forKey: .mySignal)
+        editableUntil = try? c.decodeIfPresent(String.self, forKey: .editableUntil)
+        stampChoices = (try? c.decodeIfPresent(MomentStampChoices.self, forKey: .stampChoices))?.values ?? [:]
+        guess = MomentGuessStateDTO(from: decoder)
+        keepOffer = MomentGuessStateDTO.keepOffer(from: decoder)
+        plan = MomentPlanDTO.read(from: decoder)
+        layers = MomentLayersDTO(from: decoder)
+        together = MomentTogetherDTO(from: decoder)
     }
 
     public var media: URL? {
@@ -335,6 +373,9 @@ public struct MomentsMapResponse: Decodable, Sendable {
     public let sun: MomentSunDTO?
     /// The Sky: your own Moments waiting to share later, for your row only; empty while the Sky is off for you.
     public let scheduled: [MomentDTO]
+    /// Guess the spot (CONTRACT 5d): the live guess-the-spot Moments the reader may see in the box, with no point; only
+    /// while the switch is on for the reader, empty otherwise.
+    public let guessSpots: [MomentGuessSpotDTO]
 
     private enum CodingKeys: String, CodingKey {
         case rings, unplaced, sun, scheduled
@@ -350,6 +391,7 @@ public struct MomentsMapResponse: Decodable, Sendable {
         floatOn = (try? c.decodeIfPresent(Bool.self, forKey: .floatOn)) ?? false
         sun = try? c.decodeIfPresent(MomentSunDTO.self, forKey: .sun)
         scheduled = ((try? c.decodeIfPresent([MomentDTO].self, forKey: .scheduled)) ?? []).filter { $0.state == .scheduled }
+        guessSpots = MomentGuessSpotDTO.list(from: decoder)
     }
 }
 
@@ -365,6 +407,25 @@ public struct MomentsMineResponse: Decodable, Sendable {
 
 public struct MomentEnvelope: Decodable, Sendable {
     public let moment: MomentDTO
+    /// `POST /api/moments` only (2026-11-30): someone with no Home posted again near where they posted before; the app
+    /// offers to set their Home once (`ReinventedHomePrompt`).
+    public let homePrompt: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case moment
+        case homePrompt = "home_prompt"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        moment = try c.decode(MomentDTO.self, forKey: .moment)
+        homePrompt = (try? c.decodeIfPresent(Bool.self, forKey: .homePrompt)) ?? false
+    }
+}
+
+/// `GET /api/reinvented/kept/:id`: `{ kept: { moment, … } }`. Only the Moment is read here.
+public struct KeptMomentEnvelope: Decodable, Sendable {
+    public let kept: MomentEnvelope
 }
 
 /// `POST /api/moments/place-preview`: what the camera chip and the Post sheet say.

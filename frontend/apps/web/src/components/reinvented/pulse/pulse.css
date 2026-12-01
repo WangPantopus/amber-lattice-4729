@@ -1,0 +1,3143 @@
+/* The one Pulse tab (Pulse, reinvented, phase 1, board B1). Only ReinventedPulse uses these. */
+.rp-board {
+  --rp-paper: rgb(var(--app-surface));
+  --rp-wash: rgb(var(--app-surface-muted));
+  --rp-ink: rgb(var(--app-text));
+  --rp-muted: rgb(var(--app-text-muted));
+  --rp-line: rgb(var(--app-border));
+  --rp-brand: #0b6b9a;
+  --rp-live: #d92d20;
+  --rp-shadow: 0 -2px 6px #0e29350f, 0 -10px 30px #0e29351a;
+  --rp-sheet-top: 36%;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--rp-ink);
+  background: var(--rp-wash);
+}
+.rp-board button {
+  cursor: pointer;
+  font: inherit;
+}
+.rp-board :is(button, [role='button']):focus-visible {
+  outline: 3px solid #32aeba;
+  outline-offset: 2px;
+}
+
+/* ── The map, always behind ── */
+.rp-map-layer,
+.rp-map,
+.rp-leaflet {
+  position: absolute;
+  inset: 0;
+}
+/* Behind everything on the board, whatever its place in the page (it comes last, for the keyboard's order). */
+.rp-map-layer {
+  z-index: 0;
+}
+.rp-leaflet {
+  z-index: 0;
+  background: #e6e9ec;
+}
+/* The globe (pulseMapEngine.ts): mapbox-gl.css makes its element `position: relative`, so it fills the board's by size. */
+.rp-globe {
+  width: 100%;
+  height: 100%;
+}
+.rp-map-note {
+  position: absolute;
+  z-index: 400;
+  left: 10px;
+  top: 10px;
+  max-width: calc(100% - 72px);
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #ffffffd9;
+  color: #3b4650;
+  font-size: 11px;
+  box-shadow: 0 1px 4px #0002;
+}
+/* In the new Pulse it takes the board's own colours, so it reads in dark too (the last walk: 1.84:1), and it sits under the
+   top line, left of the rail and the zoom buttons, clear of the list's window or panel at the left (the last look: at 375 it lay
+   wholly under the top line). */
+.rp-board .rp-map .rp-map-note {
+  top: 64px;
+  right: 104px;
+  left: auto;
+  max-width: calc(100% - 116px);
+  border: 1px solid var(--rp-glass-line);
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+}
+/* While a post's or a Moment's window is open over the map, the note steps aside rather than lying half under it (the last
+   look: at 1,024 a window covered its left 74 px); it is back when the window closes. */
+.rp-board[data-postwin] .rp-map .rp-map-note {
+  visibility: hidden;
+}
+/* A pin's picture is never dragged by the browser (it ate drags that began on a pin). */
+.rp-board .leaflet-marker-icon img {
+  -webkit-user-drag: none;
+  user-select: none;
+}
+.rp-leaflet-icon {
+  background: none;
+  border: 0;
+}
+.rp-ring {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  padding: 3px;
+  background: #2bb3a8;
+  box-shadow: 0 2px 6px #0004;
+}
+.rp-ring-live {
+  background: var(--rp-live);
+}
+.rp-ring-face {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #0e6f73;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+}
+.rp-ring-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* The pictures fill their circles, cropped: the flat map's own rule for images in its marker pane (`width: auto`, no
+   max-width) outranked `.rp-ring-face img` and drew them at their natural size (LEAD-8's look, 12:13). On the globe the
+   pins are plain elements, so the same rule sizes them there. */
+.rp-board .rp-ring .rp-ring-face {
+  position: relative;
+}
+/* Laid over the circle, not in its grid: a tall picture sized the grid's row (34 x 60 in a 34 x 34 circle) and showed its
+   top (LEAD-9's look, 12:5x); now it is cropped round its middle. */
+.rp-board .rp-ring .rp-ring-face img,
+.rp-board .rp-ring .rp-pin-face img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+/* A group (PHASE-6 L2): the count at the top right, over the kind's own mark. */
+.rp-pin-count {
+  position: absolute;
+  top: -4px;
+  right: -6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1.5px solid #fff;
+  border-radius: 9px;
+  background: #0f172a;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 15px;
+  text-align: center;
+  box-shadow: 0 1px 3px #0006;
+  pointer-events: none;
+}
+.rp-pin-group .rp-pin-kind {
+  display: none;
+}
+/* Someone's ended kept Moment opened from its pin (KeptCard): its list row in a card over the map. */
+.rp-kept-card {
+  position: relative;
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+  padding: 40px 12px 12px;
+  border-radius: 18px;
+  background: var(--rp-paper);
+  box-shadow: 0 10px 34px #0004;
+}
+.rp-kept-close {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--rp-ink);
+}
+.rp-kept-close::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+/* Picture first (PHASE-6 L): the author's face in a small circle at the pin's bottom left, with a thin ring so it reads on
+   any picture and on the dark map. */
+.rp-pin-face {
+  position: absolute;
+  left: -3px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  overflow: hidden;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  background: #0e6f73;
+  box-shadow: 0 1px 3px #0006;
+  color: #fff;
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+}
+.rp-pin-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* A post's picture pin keeps its kind's colour as the ring and a small mark at the top right (a Heads-up: red, "!"). */
+.rp-ring-post {
+  background: var(--rp-brand);
+}
+.rp-ring-post[data-kind='ask_local'] {
+  background: #1d6fd6;
+}
+.rp-ring-post[data-kind='event'] {
+  background: #b54708;
+}
+.rp-ring-post[data-kind='share'],
+.rp-ring-post[data-kind='recommendation'] {
+  background: #7a5af8;
+}
+.rp-ring-post[data-kind='lost_found'] {
+  background: #c4320a;
+}
+.rp-ring-post.rp-ring-heads-up {
+  background: var(--rp-live);
+  animation: rp-pulse 1.6s ease-out infinite;
+}
+.rp-pin-kind {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  background: inherit;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+}
+.rp-mark {
+  position: relative;
+  display: block;
+  width: 18px;
+  height: 18px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: var(--rp-brand);
+  box-shadow: 0 1px 4px #0005;
+}
+/* Every mark answers a 44 px area, as the rings do (LEAD-8's look, 12:13: 18 and 34 px before). */
+.rp-mark::before {
+  content: '';
+  position: absolute;
+  inset: calc((100% - 44px) / 2);
+  border-radius: 50%;
+}
+.rp-mark[data-kind='ask_local'] {
+  background: #1d6fd6;
+}
+.rp-mark[data-kind='event'] {
+  background: #b54708;
+}
+.rp-mark[data-kind='share'],
+.rp-mark[data-kind='recommendation'] {
+  background: #7a5af8;
+}
+.rp-mark[data-kind='lost_found'] {
+  background: #c4320a;
+}
+.rp-mark-heads-up {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  background: var(--rp-live);
+  color: #fff;
+  font-weight: 800;
+  font-size: 18px;
+  animation: rp-pulse 1.6s ease-out infinite;
+}
+@keyframes rp-pulse {
+  0% {
+    box-shadow: 0 0 0 0 #d92d2088, 0 1px 4px #0005;
+  }
+  100% {
+    box-shadow: 0 0 0 18px #d92d2000, 0 1px 4px #0005;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rp-mark-heads-up {
+    animation: none;
+    box-shadow: 0 0 0 6px #d92d2040, 0 1px 4px #0005;
+  }
+}
+
+/* ── PHASE-6 A, D and E: the map is the screen; one top line, the rail, the sheet (a panel at 700 px wide or more) ── */
+.rp-board {
+  --rp-glass: color-mix(in srgb, var(--rp-paper) 84%, transparent);
+  --rp-glass-line: color-mix(in srgb, var(--rp-ink) 10%, transparent);
+  --rp-float: 0 4px 16px #0e293524, 0 1px 3px #0e29351f;
+  font-size: 14px;
+}
+/* The top line: one row, 44 px high: the scope pill, Map | Atlas and the search lens. A pull down on it drops the Filters
+   sheet, so the browser keeps its own touch gestures off it. */
+.rp-top {
+  position: absolute;
+  z-index: 600;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 4px;
+  border: 1px solid var(--rp-glass-line);
+  border-radius: 22px;
+  background: var(--rp-glass);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  backdrop-filter: blur(14px) saturate(1.4);
+  box-shadow: var(--rp-float);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* The cards that open from the line keep their own text and touches. */
+.rp-top :is(.rp-dial, .rp-lens-card) {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.rp-top .rp-scope-wrap {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: auto;
+}
+.rp-top .rp-scope {
+  min-width: 0;
+}
+/* A place searched in the lens (2026-11-29): its pill sits beside the scope pill, and the scope pill gives way first. */
+.rp-top .rp-scope-wrap:has(+ .rp-place-pill) {
+  margin-right: 0;
+}
+.rp-place-pill {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 45%;
+  height: 28px;
+  margin: 0;
+  padding: 0 0 0 9px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--rp-brand) 14%, transparent);
+  color: var(--rp-brand);
+  font-size: 12px;
+  font-weight: 700;
+}
+.rp-top .rp-place-pill {
+  margin-right: auto;
+}
+.rp-top[data-phone] .rp-place-pill {
+  max-width: none;
+}
+.rp-place-pill svg {
+  flex: none;
+}
+.rp-place-pill span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rp-place-pill button {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+}
+/* 44 px to the finger, past the 28 px pill. */
+.rp-place-pill button::before {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+/* At the top of the list: the same pill, on the sheet. */
+.rp-place-row {
+  display: flex;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  margin: 4px 12px 8px;
+}
+.rp-top .rp-scope strong {
+  min-width: 0;
+}
+.rp-switch {
+  display: inline-grid;
+  flex: none;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--rp-ink) 7%, transparent);
+}
+.rp-switch button {
+  position: relative;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: var(--rp-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+/* Every touch target is at least 44 by 44 (the drawing is smaller). */
+.rp-switch button::before,
+.rp-lens::before,
+.rp-rail-button::before,
+.rp-create::before {
+  content: '';
+  position: absolute;
+  inset: -7px -2px;
+}
+.rp-lens::before,
+.rp-rail-button::before {
+  inset: -4px;
+  border-radius: 50%;
+}
+.rp-create::before {
+  inset: -2px;
+}
+.rp-switch button[data-lit] {
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  box-shadow: 0 1px 3px #0002;
+}
+.rp-lens {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--rp-ink);
+}
+.rp-lens[data-on] {
+  background: color-mix(in srgb, var(--rp-brand) 14%, transparent);
+  color: var(--rp-brand);
+}
+.rp-lens-card {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 6px);
+  right: 0;
+  width: min(420px, calc(100vw - 32px));
+  padding: 8px;
+  border: 1px solid var(--rp-glass-line);
+  border-radius: 18px;
+  background: var(--rp-paper);
+  box-shadow: 0 10px 34px #0003;
+  touch-action: auto;
+}
+.rp-lens-card .am-ask {
+  margin: 0;
+}
+/* At a phone's width the app's top bar steps aside on the new Pulse: this line holds the side menu, the bell and Messages too
+   (PHASE-6 J), so the switch draws a little tighter and the place pill gives way first. */
+.rp-top[data-phone] {
+  top: max(8px, env(safe-area-inset-top));
+  gap: 3px;
+  padding: 0 3px;
+}
+/* Map | Atlas as two small icons here, and the pill drawn tighter, so the town reads in full at 375 and its first letters at
+   320 (LEAD-7's look, 08:39); the reach lives in the dial alone at this width. */
+.rp-top[data-phone] .rp-switch {
+  padding: 2px;
+}
+.rp-top[data-phone] .rp-switch button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  padding: 0;
+}
+/* The round buttons draw at the web's 32 px here (section C), each still 44 px to the pointer, so the pill keeps its words:
+   a twelve-letter town in full at 375 and at least six letters at 320 (LEAD-8's look, 09:36). */
+.rp-top[data-phone] .rp-lens {
+  width: 32px;
+  height: 32px;
+}
+.rp-top[data-phone] .rp-lens::before {
+  inset: -6px;
+}
+.rp-top[data-phone] .rp-bell {
+  min-width: 32px;
+}
+.rp-top[data-phone] .rp-bell button {
+  padding: 6px;
+}
+/* The bell (today's NotificationBell, drawn here) gets the same 44 px hit box as the other round buttons (LEAD-8's look,
+   10:08: only its 32 px drawing answered). */
+.rp-top[data-phone] .rp-bell button::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+}
+.rp-top[data-phone] .rp-scope {
+  gap: 4px;
+  padding: 0 6px;
+}
+.rp-top[data-phone] .rp-scope strong {
+  font-size: 14px;
+}
+.rp-top[data-phone] .rp-scope-dot {
+  width: 8px;
+  height: 8px;
+}
+@media (max-width: 340px) {
+  .rp-top[data-phone] {
+    left: 6px;
+    right: 6px;
+    gap: 2px;
+    padding: 0 2px;
+  }
+  .rp-top[data-phone] .rp-scope {
+    padding: 0 4px;
+  }
+}
+.rp-bell {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 36px;
+}
+.rp-messages {
+  color: var(--rp-ink);
+}
+.rp-lens-more {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--rp-ink) 6%, transparent);
+  color: var(--rp-ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+.rp-lens-more > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* One small pill under the top line says which filters are on; nothing shows when none is. */
+.rp-filter-pill {
+  position: absolute;
+  z-index: 590;
+  top: 58px;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100% - 76px);
+  height: 28px;
+  margin: 0;
+  padding: 0 2px 0 12px;
+  border: 1px solid var(--rp-glass-line);
+  border-radius: 14px;
+  background: var(--rp-glass);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  backdrop-filter: blur(14px) saturate(1.4);
+  box-shadow: var(--rp-float);
+  font-size: 12px;
+  font-weight: 600;
+}
+.rp-filter-pill span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rp-filter-pill button {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  /* A 44 px box to the finger, reaching past the 28 px pill (LEAD-7's look, 04:50). */
+  width: 44px;
+  height: 44px;
+  margin: -8px -8px -8px -10px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--rp-muted);
+}
+
+/* The wider first look's note (2026-11-29): under the top line and its pill, clear of the rail at the right; it comes in, stays
+   and fades over its own time (--rp-look-ms), or simply shows and goes with reduced motion. */
+.rp-first-look {
+  position: absolute;
+  z-index: 585;
+  left: 50%;
+  max-width: min(420px, calc(100% - 120px));
+  margin: 0;
+  padding: 8px 14px;
+  border: 1px solid var(--rp-glass-line);
+  border-radius: 16px;
+  background: var(--rp-glass);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  backdrop-filter: blur(14px) saturate(1.4);
+  box-shadow: var(--rp-float);
+  color: var(--rp-ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+  animation: rp-look var(--rp-look-ms, 4000ms) ease forwards;
+}
+@keyframes rp-look {
+  0% {
+    opacity: 0;
+  }
+  8%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rp-first-look {
+    animation: none;
+  }
+}
+
+/* The flat map's zoom buttons (the map without a globe) sit left of the rail, under the top line. */
+.rp-board .leaflet-top.leaflet-right {
+  top: 56px;
+  right: 48px;
+}
+
+/* The rail: 36 px circles of frosted glass, 8 px apart, 12 px under the top line; it fades while the map moves. */
+.rp-rail {
+  position: absolute;
+  z-index: 580;
+  top: 64px;
+  right: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: opacity 0.2s ease;
+}
+.rp-board[data-moving] .rp-rail {
+  opacity: 0.4;
+}
+/* At full the sheet covers the map, so the rail steps away: it covered the list's right edge and a card's menu button
+   (PHASE-6 G). Filters stay a pull down on the top line away. */
+.rp-board[data-rest='full'] .rp-rail {
+  visibility: hidden;
+  opacity: 0;
+}
+.rp-rail-item {
+  position: relative;
+}
+.rp-rail-button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--rp-glass-line);
+  border-radius: 50%;
+  background: var(--rp-glass);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  backdrop-filter: blur(14px) saturate(1.4);
+  box-shadow: var(--rp-float);
+  color: var(--rp-ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+.rp-rail-button[data-on] {
+  border-color: color-mix(in srgb, var(--rp-brand) 45%, transparent);
+  color: var(--rp-brand);
+}
+.rp-rail-button[aria-busy] {
+  opacity: 0.6;
+}
+.rp-rail-dot {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--rp-brand);
+  color: #fff;
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+}
+.rp-rail-card {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  /* Clear of the map's zoom buttons, which sit 48 px in from the right beside the rail (the last walk: the When strip lay
+     over the zoom-out). */
+  right: calc(100% + 56px);
+  border: 1px solid var(--rp-glass-line);
+  border-radius: 18px;
+  background: var(--rp-paper);
+  box-shadow: 0 10px 34px #0003;
+}
+/* A short phone-shaped window (375 x 480, say): the rail lies along the top, right under the line, so the "+" riding on the
+   sheet never covers Listen or My place (round 3's note); its cards open under it, at its right edge. */
+@media (max-width: 699px) and (max-height: 620px) {
+  .rp-rail {
+    flex-direction: row;
+  }
+  .rp-rail-item {
+    position: static;
+  }
+  .rp-rail-card {
+    top: calc(100% + 8px);
+    right: 0;
+  }
+  /* The filters' pill stays left of the rail's row. */
+  .rp-filter-pill {
+    max-width: calc(100% - 200px);
+  }
+  /* The flat map's zoom buttons go to the left edge, under the filters' pill: under the rail's row Listen lay over the
+     zoom-in (LEAD-8's look, 10:3x), and at the right the "+" riding on the sheet covered the "−" under about 505 px high
+     (LEAD-8's look, 11:23). Nothing else sits at the left over the map. */
+  .rp-board .leaflet-top.leaflet-right {
+    top: 100px;
+    right: auto;
+    left: 4px;
+  }
+}
+.rp-rail-card-when {
+  width: min(400px, calc(100vw - 120px));
+  padding: 2px;
+}
+.rp-rail-card-when .rp-time {
+  margin: 0;
+  background: none;
+}
+.rp-rail-note {
+  width: min(230px, calc(100vw - 120px));
+  margin: 0;
+  padding: 8px 10px;
+  color: var(--rp-ink);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+/* The sheet (a phone's width): its top is under the top line (set by PulseSheet), its rest a transform set by PulseSheet
+   (peek, half, full), sprung on release and following the finger with no transition while its header is dragged. */
+.rp-sheet {
+  position: absolute;
+  z-index: 500;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-radius: 18px 18px 0 0;
+  background: var(--rp-paper);
+  box-shadow: var(--rp-shadow);
+  transform: translate3d(0, 100%, 0);
+  transition: transform 0.28s cubic-bezier(0.2, 0.9, 0.25, 1);
+  will-change: transform;
+}
+.rp-sheet[data-dragging] {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rp-sheet {
+    transition-duration: 0.01s;
+  }
+}
+/* The header is the handle: at least 44 px high (64 with its grabber); the browser leaves its touches to the sheet. */
+.rp-sheet-head {
+  position: relative;
+  flex: none;
+  min-height: 64px;
+  padding: 0 12px 4px 16px;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.rp-sheet[data-dragging] .rp-sheet-head {
+  cursor: grabbing;
+}
+.rp-grabber {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.rp-grabber span {
+  width: 36px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--rp-line);
+}
+.rp-sheet-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+}
+.rp-sheet-line p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rp-sheet-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.rp-sheet[data-rest='full'] .rp-sheet-head {
+  padding-right: 64px;
+}
+
+/* PHASE-6 H: the count dimmed while a read is out; "Couldn't refresh · Try again" in the header when one fails or is slow. */
+.rp-count {
+  transition: opacity 0.15s ease;
+}
+.rp-count[data-dim] {
+  opacity: 0.5;
+}
+/* "Couldn't refresh · Try again" in the sheet's header: a 44 px tall box to the finger, the 28 px pill drawn inside. */
+.rp-retry {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.rp-retry > span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 14px;
+}
+.rp-retry > span {
+  background: color-mix(in srgb, #b45309 14%, transparent);
+  color: #92400e;
+}
+/* Posts and Moments without a place (CONTRACT 11b; 2026-11-29): one row at the end of Around me, and in its empty state,
+   that opens them in place under "Without a place". */
+.rp-noplace-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: calc(100% - 24px);
+  min-height: 48px;
+  margin: 12px 12px 4px;
+  padding: 0 12px 0 14px;
+  border: 1px solid var(--rp-line);
+  border-radius: 14px;
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.rp-noplace-row > span {
+  flex: 1;
+  min-width: 0;
+}
+.rp-noplace-row > svg {
+  flex: none;
+  color: var(--rp-muted);
+}
+.rp-empty .rp-noplace-row {
+  width: 100%;
+  margin: 12px 0 0;
+}
+/* While the list follows the map (PHASE-6 B): the old area's rows stay, dimmed, until the new area's are there; the row
+   chosen from the map (or that flew the map) is lit with its pin. */
+.rp-items {
+  transition: opacity 0.15s ease;
+}
+.rp-items[data-stale] {
+  opacity: 0.6;
+}
+.rp-items > li[data-selected] {
+  border-radius: 18px;
+  box-shadow: 0 0 0 2px var(--rp-brand);
+}
+
+/* The one camera's +: 12 px above the sheet's top edge and 16 px from the right, riding up with it; in its header at full. */
+.rp-create {
+  position: absolute;
+  z-index: 2;
+  top: -68px;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border: 0;
+  border-radius: 28px;
+  background: #0369a1;
+  color: #fff;
+  box-shadow: 0 8px 24px rgba(3, 105, 161, 0.35), 0 2px 6px rgba(15, 23, 42, 0.25);
+  cursor: pointer;
+}
+.rp-create:hover {
+  background: #075985;
+}
+.rp-create:focus-visible {
+  outline: 3px solid #7dd3fc;
+  outline-offset: 2px;
+}
+.rp-sheet[data-rest='full'] .rp-create {
+  top: 22px;
+  right: 12px;
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+  box-shadow: none;
+}
+
+/* A wide board (700 px or more): the list is a floating panel at the left of the map, 380 px wide, 12 px from the edges,
+   frosted, with a tab on its right edge that folds it to a 28 px peek. The map fills the board behind it. */
+.rp-sheet[data-wide] {
+  top: 64px;
+  left: 12px;
+  right: auto;
+  bottom: 12px;
+  width: 380px;
+  max-width: calc(100% - 80px);
+  border: 1px solid var(--rp-glass-line);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--rp-paper) 92%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
+  box-shadow: 0 8px 30px #0e293529;
+  transform: none;
+}
+.rp-sheet[data-wide][data-folded] {
+  transform: translate3d(calc(-100% - 12px + 28px), 0, 0);
+}
+.rp-sheet[data-folded] > :not(.rp-fold) {
+  visibility: hidden;
+}
+.rp-sheet[data-wide] .rp-sheet-head {
+  min-height: 48px;
+  padding: 8px 12px 6px 16px;
+  border-bottom: 1px solid var(--rp-glass-line);
+  cursor: default;
+  touch-action: auto;
+}
+.rp-fold {
+  position: absolute;
+  top: 50%;
+  right: -14px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 56px;
+  padding: 0;
+  border: 1px solid var(--rp-glass-line);
+  border-radius: 14px;
+  background: var(--rp-paper);
+  box-shadow: var(--rp-float);
+  color: var(--rp-muted);
+  transform: translateY(-50%);
+}
+.rp-fold::before {
+  content: '';
+  position: absolute;
+  inset: 0 -8px;
+}
+/* Beside the panel, clear of the map's own zoom buttons and the rail at the right (LEAD-7's look, 08:39: its ✕ lay on the
+   map's "+", so a click meant to zoom cleared the filters). */
+.rp-board[data-wide] .rp-filter-pill {
+  top: 64px;
+  left: 404px;
+  right: auto;
+  max-width: calc(100% - 404px - 140px);
+}
+.rp-board[data-wide] > .rp-create {
+  z-index: 800;
+  top: auto;
+  right: 16px;
+  bottom: 20px;
+}
+
+/* ── The time row ── */
+.rp-time {
+  display: flex;
+  gap: 4px;
+  margin: 0 16px;
+  /* A mouse drags it sideways (TimeRow): no text selection on the way. */
+  user-select: none;
+  -webkit-user-select: none;
+  padding: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--rp-ink) 7%, var(--rp-paper));
+}
+.rp-time::-webkit-scrollbar {
+  display: none;
+}
+.rp-time button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--rp-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.rp-time button[aria-pressed='true'] {
+  background: var(--rp-ink);
+  color: var(--rp-paper);
+}
+
+/* ── The peek deck ── */
+.rp-deck {
+  display: flex;
+  gap: 10px;
+  padding: 2px 16px 4px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-padding: 0 16px;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.rp-deck::-webkit-scrollbar {
+  display: none;
+}
+.rp-card {
+  display: flex;
+  flex: none;
+  gap: 12px;
+  width: min(300px, 80vw);
+  height: 112px;
+  padding: 10px;
+  border: 1px solid var(--rp-line);
+  border-radius: 18px;
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  text-align: left;
+  scroll-snap-align: center;
+}
+.rp-card[aria-current='true'] {
+  border-color: var(--rp-brand);
+  box-shadow: 0 0 0 2px var(--rp-brand) inset;
+}
+.rp-card-thumb {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 90px;
+  height: 90px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--rp-wash);
+}
+.rp-card-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.rp-card-words {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.rp-card-wide {
+  width: 100%;
+}
+.rp-card-words strong {
+  overflow: hidden;
+  font-size: 15px;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rp-card-words .rp-card-clamp {
+  display: -webkit-box;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.rp-card-words .rp-status {
+  align-self: flex-start;
+  font-size: 12px;
+}
+.rp-card-line {
+  overflow: hidden;
+  color: var(--rp-muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rp-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+}
+.rp-card-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--rp-wash);
+  font-size: 12px;
+  font-weight: 600;
+}
+.rp-card-live {
+  background: var(--rp-live);
+  color: #fff;
+}
+.rp-deck-empty {
+  margin: 0 16px;
+  padding: 18px 12px;
+  border-radius: 16px;
+  background: var(--rp-paper);
+  color: var(--rp-muted);
+  font-size: 14px;
+  text-align: center;
+}
+
+/* ── Map pins: tickets, the Live tag, a seen ring, the chosen pin ── */
+.rp-leaflet-free {
+  width: 0 !important;
+  height: 0 !important;
+}
+.rp-ticket {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px 5px 6px;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  background: #fff;
+  color: #9a3412;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px #0003;
+}
+.rp-ticket svg {
+  padding: 3px;
+  box-sizing: content-box;
+  border-radius: 8px;
+  background: #b54708;
+  color: #fff;
+}
+.rp-ring {
+  position: relative;
+}
+.rp-ring-seen {
+  background: #b9c2ca;
+}
+.rp-ring-tag {
+  position: absolute;
+  left: 50%;
+  bottom: -12px;
+  transform: translateX(-50%);
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--rp-live);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+.rp-pin-selected {
+  outline: 3px solid #fff;
+  box-shadow: 0 0 0 6px var(--rp-brand), 0 4px 14px #0006;
+  scale: 1.18;
+}
+.rp-ticket.rp-pin-selected {
+  scale: 1.08;
+}
+.rp-scope-wrap {
+  position: relative;
+}
+.rp-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 18px;
+  background: none;
+  color: var(--rp-ink);
+}
+.rp-scope strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+}
+.rp-scope-reach {
+  flex: none;
+  color: var(--rp-muted);
+  font-size: 12px;
+}
+.rp-scope-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--rp-brand);
+}
+.rp-dial {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 8px);
+  left: 0;
+  display: grid;
+  gap: 12px;
+  width: min(380px, calc(100vw - 24px));
+  padding: 16px;
+  border: 1px solid var(--rp-line);
+  border-radius: 20px;
+  background: var(--rp-paper);
+  box-shadow: 0 10px 34px #0003;
+}
+/* On a phone the dial is a panel near the top of the window, over everything, with a scrim. */
+@media (max-width: 1023px) {
+  .rp-dial {
+    position: fixed;
+    z-index: 70;
+    top: 68px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-height: calc(100dvh - 150px);
+    overflow-y: auto;
+    box-shadow: 0 0 0 100vmax #0006, 0 10px 34px #0003;
+  }
+}
+.rp-dial-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+.rp-dial-choices {
+  display: grid;
+  gap: 8px;
+}
+.rp-dial-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--rp-line);
+  border-radius: 14px;
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  text-align: left;
+}
+.rp-dial-choice[aria-checked='true'] {
+  border: 2px solid var(--rp-brand);
+  background: color-mix(in srgb, var(--rp-brand) 8%, var(--rp-paper));
+}
+.rp-dial-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--rp-brand);
+}
+.rp-dial-choice[data-reach='close'] .rp-dial-dot {
+  background: #0f8a5f;
+}
+.rp-dial-words {
+  display: grid;
+  gap: 2px;
+}
+.rp-dial-words strong {
+  font-size: 14px;
+}
+.rp-dial-words span {
+  color: var(--rp-muted);
+  font-size: 13px;
+}
+.rp-dial-miles {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--rp-ink) 5%, var(--rp-paper));
+}
+.rp-dial-miles label {
+  font-size: 14px;
+  font-weight: 700;
+}
+.rp-dial-miles input {
+  width: 100%;
+  accent-color: var(--rp-brand);
+}
+.rp-dial-ends {
+  display: flex;
+  justify-content: space-between;
+  color: var(--rp-muted);
+  font-size: 12px;
+}
+.rp-dial-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  color: var(--rp-muted);
+  font-size: 13px;
+}
+.rp-dial-foot a {
+  color: var(--rp-brand);
+  font-weight: 700;
+}
+.rp-chips {
+  display: flex;
+  gap: 8px;
+  margin: 0 -16px;
+  padding: 0 16px 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.rp-chips::-webkit-scrollbar {
+  display: none;
+}
+.rp-chips button {
+  flex: none;
+  min-height: 36px;
+  padding: 0 16px;
+  border: 1px solid var(--rp-line);
+  border-radius: 999px;
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  font-size: 15px;
+  font-weight: 500;
+}
+.rp-chips button[aria-pressed='true'] {
+  border-color: var(--rp-ink);
+  background: var(--rp-ink);
+  color: var(--rp-paper);
+}
+.rp-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* A touch on the list scrolls the list, never the sheet (PHASE-6 D). The end keeps room for the part of the sheet below
+     the board's edge at half and peek (PulseSheet sets it), so the last rows can always be reached. */
+  touch-action: pan-y;
+  padding: 4px 12px calc(var(--rp-sheet-below, 0px) + 24px);
+}
+/* Two columns: a row has the list's width unless it is a tile (a fading Moment, two to a row). */
+.rp-items {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rp-items > li {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.rp-items > li.rp-tile {
+  grid-column: auto;
+}
+/* The odd tile's partner, not here yet: the tile's shape, waiting. */
+.rp-tile-wait {
+  aspect-ratio: 3 / 4;
+  align-self: start;
+  border-radius: 16px;
+  background: var(--rp-wash);
+  animation: rp-wait 1.2s ease-in-out infinite alternate;
+}
+/* The band's label where the distance band changes, at the list's left edge. */
+.rp-band {
+  margin: 4px 0 0;
+  color: var(--rp-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+.rp-end {
+  margin: 28px 0 8px;
+  color: var(--rp-muted);
+  text-align: center;
+  font-size: 12px;
+}
+.rp-end-more {
+  position: relative;
+  min-height: 32px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--rp-brand);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.rp-end-more::before {
+  content: '';
+  position: absolute;
+  inset: -6px -4px;
+}
+.rp-muted {
+  color: var(--rp-muted);
+  font-size: 13px;
+}
+.rp-center {
+  text-align: center;
+}
+.rp-sentinel {
+  height: 1px;
+}
+.rp-empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 32px 8px;
+  text-align: center;
+}
+.rp-empty p {
+  max-width: 34ch;
+  margin: 0;
+}
+.rp-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.rp-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+  min-height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--rp-brand);
+  color: #fff;
+  font-weight: 600;
+}
+.rp-button-quiet {
+  border: 1px solid var(--rp-line);
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+}
+.rp-skeleton {
+  display: grid;
+  gap: 16px;
+}
+.rp-skeleton span {
+  display: block;
+  height: 220px;
+  border-radius: 20px;
+  background: var(--rp-wash);
+  animation: rp-wait 1.2s ease-in-out infinite alternate;
+}
+/* The list's first page is out: tiles in the shapes the Moments will take. */
+.rp-skeleton-tiles {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 8px;
+}
+.rp-skeleton-tiles span {
+  height: auto;
+  aspect-ratio: 3 / 4;
+  border-radius: 16px;
+}
+@keyframes rp-wait {
+  to {
+    opacity: 0.55;
+  }
+}
+.rp-toast {
+  position: absolute;
+  z-index: 900;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: #1d2733;
+  color: #fff;
+  font-size: 13px;
+}
+
+/* ── A Moment that fades: a bare 3:4 picture with its time left, its words under it (a tile) or beside it (a row to
+   itself). No border: it fades. ── */
+.rp-moment {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--rp-ink);
+}
+.rp-moment[data-look='lead'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: start;
+}
+.rp-moment-window {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 3 / 4;
+  border-radius: 16px;
+  background: var(--rp-wash);
+  container-type: inline-size;
+  cursor: pointer;
+}
+/* A hairline, so a pale sky doesn't run into the sheet. */
+.rp-moment-window::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rp-ink) 9%, transparent);
+  pointer-events: none;
+}
+.rp-moment-picture {
+  position: relative;
+}
+.rp-moment-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.rp-moment-stamps {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.rp-moment-text {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 12%;
+  color: #fff;
+  font-size: clamp(14px, 8cqi, 34px);
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+/* The small marks on the picture: its time left at the top right; a video's mark and "Live" at the top left. */
+.rp-moment-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #0f1a2480;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.rp-moment-marks {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+.rp-moment-play {
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+}
+.rp-moment-left {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  pointer-events: none;
+}
+/* Its last hour reads in amber. */
+.rp-moment-left.rp-soon {
+  background: #b45309;
+}
+.rp-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--rp-live);
+}
+.rp-moment-mark .rp-live-dot {
+  width: 7px;
+  height: 7px;
+  background: #34d399;
+}
+/* Who, where and the words: on the sheet, never on the picture. */
+.rp-moment-words {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  align-content: start;
+}
+.rp-moment-words p {
+  margin: 0;
+}
+.rp-moment-by {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.25;
+}
+.rp-moment-by .mo-face {
+  --mo-paper: var(--rp-paper);
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 2px;
+  font-size: 9px;
+}
+.rp-moment-by .mo-face-inner {
+  border-width: 1.5px;
+}
+.rp-moment-by .mo-verified {
+  display: none;
+}
+.rp-moment-by strong {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+}
+.rp-moment-by span:not(.mo-face, .mo-face *) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--rp-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+/* The face and the name: a way to the author's profile, drawn as before. */
+.rp-moment-author {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: inherit;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rp-moment-author strong {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.rp-moment-author:hover strong {
+  text-decoration: underline;
+}
+.rp-moment-author:focus-visible {
+  outline: 2px solid var(--rp-brand);
+  outline-offset: 2px;
+}
+.rp-moment-author[aria-busy='true'] {
+  cursor: progress;
+}
+.rp-moment-caption {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.rp-moment[data-look='tile'] .rp-moment-caption {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A row to itself: room for the place in full, how far, the whole caption and what others marked. */
+.rp-moment[data-look='lead'] .rp-moment-words {
+  gap: 6px;
+  padding: 4px 0 0 4px;
+}
+.rp-moment[data-look='lead'] .rp-moment-by {
+  gap: 8px;
+  font-size: 15px;
+}
+.rp-moment[data-look='lead'] .rp-moment-by .mo-face {
+  width: 36px;
+  height: 36px;
+  font-size: 13px;
+}
+.rp-moment[data-look='lead'] .rp-moment-by strong {
+  flex: 0 1 auto;
+  white-space: normal;
+}
+.rp-moment-place {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.rp-moment-away {
+  color: var(--rp-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.rp-moment[data-look='lead'] .rp-moment-caption {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 400;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  line-clamp: 5;
+}
+.rp-moment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+.rp-signal-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+  padding: 4px 10px;
+  border: 1px solid var(--rp-line);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.rp-signal-mine {
+  border-color: var(--rp-brand);
+  color: var(--rp-brand);
+}
+.rp-place-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  position: relative;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--rp-brand);
+  font-size: 12px;
+  font-weight: 600;
+}
+/* Beside a picture the way to the map starts at the words' left edge. */
+.rp-moment-actions .rp-place-button {
+  margin-left: -8px;
+}
+
+/* Small controls inside the rows keep a 44 px touch target (PHASE-6 C): the drawing is smaller than the hit area. */
+.rp-button::before,
+.rp-place-button::before {
+  content: '';
+  position: absolute;
+  inset: -8px -2px;
+}
+
+/* ── A post that stays: today's card under its status line ── */
+.rp-post-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 4px 8px;
+}
+.rp-status {
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: #e0f2fe;
+  color: #075985;
+  font-size: 12px;
+  font-weight: 700;
+}
+.rp-status[data-tone='done'] {
+  background: #dcfce7;
+  color: #166534;
+}
+.rp-status[data-tone='spot'] {
+  background: #ede9fe;
+  color: #5b21b6;
+}
+.rp-status[data-tone='plan'] {
+  background: #ffedd5;
+  color: #9a3412;
+}
+.rp-status[data-tone='alert'],
+.rp-status[data-tone='lost'] {
+  background: #fee4e2;
+  color: #b42318;
+}
+.rp-status[data-tone='offer'] {
+  background: #ccfbf1;
+  color: #115e59;
+}
+.rp-post .rp-place-button {
+  color: var(--rp-brand);
+}
+/* PHASE-6 C: today's post card (PostCard, a file of today's) drawn one step smaller inside the new Pulse only, as Android draws
+   its rows at a font scale of 0.9; nothing in the card's own file changes. */
+.rp-post-card {
+  zoom: 0.92;
+}
+
+/* ── Desktop width: the list and the map side by side ── */
+/* ── Alive right now: tall previews over the list ── */
+.rp-alive {
+  margin: 0 -12px 16px;
+}
+.rp-alive-title {
+  margin: 4px 12px 8px;
+  color: var(--rp-muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.rp-alive-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 0 12px 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* A mouse drags it sideways (AliveStrip's useMouseDragScroll): no text selection on the way. */
+  user-select: none;
+  -webkit-user-select: none;
+}
+.rp-alive-row::-webkit-scrollbar {
+  display: none;
+}
+.rp-alive-card {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 112px;
+  height: 148px;
+  overflow: hidden;
+  padding: 10px;
+  border: 0;
+  border-radius: 18px;
+  text-align: left;
+}
+.rp-alive-live {
+  justify-content: space-between;
+  background: #0f1a24;
+  color: #fff;
+}
+.rp-alive-live img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.rp-alive-live::after {
+  content: '';
+  position: absolute;
+  inset: 45% 0 0;
+  background: linear-gradient(transparent, #000b);
+}
+.rp-alive-text {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 14px;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.rp-alive-pill {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #0f1a24b8;
+  font-size: 12px;
+  font-weight: 700;
+}
+.rp-alive-foot {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  line-height: 1.25;
+}
+.rp-alive-foot :is(strong, span) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rp-alive-foot strong {
+  font-size: 13px;
+}
+.rp-alive-foot span {
+  color: #ffffffd9;
+  font-size: 12px;
+}
+.rp-alive-plan {
+  gap: 8px;
+  border: 2px solid #f5d48a;
+  background: #fff8e6;
+  color: #3b2a06;
+}
+.rp-alive-plan-when {
+  align-self: flex-start;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: #b54708;
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.rp-alive-plan strong {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 15px;
+  line-height: 1.25;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.rp-alive-plan-line {
+  margin-top: auto;
+  color: #8a5a00;
+  font-size: 13px;
+  font-weight: 600;
+}
+.rp-alive-person {
+  display: grid;
+  flex: none;
+  justify-items: center;
+  gap: 6px;
+  width: 72px;
+  padding: 6px 0 0;
+  border: 0;
+  background: none;
+  color: var(--rp-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+.rp-alive-person .mo-face {
+  width: 62px;
+  height: 62px;
+}
+.rp-alive-person > span:last-child {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── My Atlas ── */
+.rp-atlas {
+  display: grid;
+  gap: 14px;
+}
+/* Moments | Posts, at the top of My Atlas (the Map | Atlas switch's own drawing, one step quieter). */
+.rp-atlas-top {
+  display: flex;
+  justify-content: flex-end;
+}
+.rp-atlas-posts {
+  display: grid;
+  gap: 10px;
+}
+.rp-atlas-shelves {
+  display: flex;
+  gap: 6px;
+}
+.rp-atlas-shelves button {
+  position: relative;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--rp-line);
+  border-radius: 999px;
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+/* 44 px tall to the finger; the drawn chip stays 30. */
+.rp-atlas-shelves button::before {
+  content: '';
+  position: absolute;
+  inset: -7px 0;
+}
+.rp-atlas-shelves button[aria-pressed='true'] {
+  border-color: var(--rp-ink);
+  background: var(--rp-ink);
+  color: var(--rp-paper);
+}
+.rp-atlas-post-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rp-atlas-post {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--rp-line);
+  border-radius: 12px;
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  text-align: left;
+}
+.rp-atlas-post-picture {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--rp-ink) 8%, transparent);
+  font-size: 11px;
+  font-weight: 700;
+}
+.rp-atlas-post-picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.rp-atlas-post-picture small {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #0009;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+}
+.rp-atlas-post-words {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.rp-atlas-post-words strong {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rp-atlas-post-words span {
+  overflow: hidden;
+  color: var(--rp-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rp-atlas-note {
+  margin: 0;
+  color: var(--rp-muted);
+  font-size: 13px;
+}
+.rp-atlas-day {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.rp-atlas-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 6px;
+}
+.rp-atlas-card {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: var(--rp-wash);
+}
+.rp-atlas-card img,
+.rp-atlas-item-picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.rp-atlas-card-text {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 10px;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.rp-atlas-card-time {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #0009;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+}
+.rp-ring-kept {
+  background: #6d28d9;
+}
+.rp-atlas-scrim {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: #000a;
+}
+.rp-atlas-item {
+  display: grid;
+  gap: 12px;
+  width: min(420px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  padding: 14px;
+  border-radius: 20px;
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  outline: none;
+}
+.rp-atlas-item-picture {
+  display: grid;
+  aspect-ratio: 3 / 4;
+  max-height: 52dvh;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--rp-wash);
+}
+.rp-atlas-item-picture .rp-atlas-card-text {
+  font-size: 18px;
+}
+.rp-atlas-item-words {
+  display: grid;
+  gap: 2px;
+}
+.rp-atlas-item-words p {
+  margin: 6px 0 0;
+}
+.rp-atlas-ask p {
+  margin: 0 0 10px;
+}
+.rp-atlas-error {
+  margin: 0;
+  color: #b42318;
+  font-size: 14px;
+}
+.rp-button-danger {
+  background: #b42318;
+}
+
+/* ── Explore (phase 1 piece 10, board B10): its own colour on the scope pill, the two headings, "Why am I seeing
+   this?" under each card, and the pause ── */
+.rp-scope-dot[data-reach='explore'] {
+  background: #7c3aed;
+}
+.rp-dial-choice[data-reach='explore'] .rp-dial-dot {
+  background: #7c3aed;
+}
+.rp-explore {
+  display: grid;
+  gap: 8px;
+}
+.rp-explore-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px 4px;
+}
+.rp-explore-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+}
+.rp-explore-head p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--rp-muted, #64748b);
+}
+.rp-explore-head a {
+  flex: none;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--rp-brand);
+}
+.rp-why {
+  margin: -4px 16px 10px;
+  font-size: 13px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: baseline;
+}
+.rp-why button {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--rp-brand);
+  font-weight: 700;
+  cursor: pointer;
+}
+.rp-why span {
+  color: var(--rp-muted, #64748b);
+}
+/* Under a tile the question starts at the tile's own edge. */
+.rp-tile .rp-why {
+  margin: 4px 0 0;
+}
+.rp-explore-pause {
+  display: flex;
+  justify-content: center;
+  padding: 8px 16px 24px;
+}
+
+/* A Moment its author kept ("Keep this?"): a post that stays, so it takes the bordered look and a status line. */
+.rp-kept {
+  padding: 12px;
+  border: 1px solid var(--rp-line);
+  border-radius: 12px;
+  background: var(--rp-paper);
+}
+.rp-status[data-tone='kept'] {
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+/* A post made in the Studio (StudioPostPicture.tsx): its whole picture, at most 4:5 tall, with its layers. */
+.rp-studio-pic {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #0b0f14;
+}
+.rp-studio-pic > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.rp-studio-layers {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+/* A post with several pictures: the small mark on its first tile says something is placed on that photo (top left, as
+   on the iPhone's grid). */
+.rp-cover-mark {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(12, 18, 24, 0.66);
+  color: #fff;
+  pointer-events: none;
+}
+
+/* A row in the list that is the first of a deck's steps. */
+.rp-moment-steps {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  max-width: calc(100% - 16px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(12, 18, 24, 0.66);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 750;
+  pointer-events: none;
+}
+
+/* Close circle's circles (ReachDial, CONTRACT 8d). */
+.rp-dial-circles {
+  display: grid;
+  gap: 8px;
+  padding: 0 4px;
+}
+.rp-dial-circles [role='radiogroup'] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.rp-dial-circles [role='radio'] {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid rgb(var(--app-border));
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.rp-dial-circles [role='radio'][aria-checked='true'] {
+  border-color: transparent;
+  background: #0f766e;
+  color: #fff;
+}
+.rp-dial-circles-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #0369a1;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.rp-dial-new {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #0369a1;
+  color: #fff;
+  font-size: 11px;
+}
+
+/* ── Filters (PHASE-5 B): one row (Filters, then quick kinds), the plain line, and the sheet from the bottom ── */
+.rp-filters {
+  display: grid;
+  gap: 6px;
+  max-height: 120px;
+  transition:
+    max-height 0.2s ease,
+    opacity 0.2s ease;
+}
+.rp-filters[data-hidden] {
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.rp-chips .rp-filter-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.rp-chips .rp-filter-button[data-on] {
+  border-color: var(--rp-brand);
+  color: var(--rp-brand);
+}
+.rp-filter-count {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--rp-brand);
+  color: #fff;
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+}
+.rp-filter-line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0;
+  color: var(--rp-muted);
+  font-size: 13px;
+}
+.rp-filter-line span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rp-filter-line button {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--rp-brand);
+  font-weight: 600;
+}
+.rp-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.rp-filter-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  background: rgba(15, 23, 42, 0.4);
+}
+.rp-filter-sheet {
+  position: fixed;
+  z-index: 1101;
+  left: 50%;
+  /* Above the app's own bottom tab bar at a phone's width (the shell's --fab-lift, 64 px there, 0 elsewhere): its footer's
+     buttons were under the bar (LEAD-7's look, 05:26). */
+  bottom: var(--fab-lift, 0px);
+  width: min(100%, 560px);
+  max-height: min(calc(86vh - var(--fab-lift, 0px)), 720px);
+  overflow-y: auto;
+  transform: translateX(-50%);
+  display: grid;
+  gap: 16px;
+  padding: 16px 16px max(16px, env(safe-area-inset-bottom));
+  border-radius: 20px 20px 0 0;
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.2);
+}
+.rp-filter-sheet:focus {
+  outline: none;
+}
+.rp-filter-sheet header,
+.rp-filter-sheet footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rp-filter-sheet h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.rp-filter-sheet h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--rp-muted);
+}
+.rp-filter-sheet small {
+  display: block;
+  margin-top: 6px;
+  color: var(--rp-muted);
+}
+.rp-filter-close {
+  display: grid;
+  place-items: center;
+  /* A 44 px box; the circle is drawn 32 px inside it (LEAD-7's look, 05:26). */
+  width: 44px;
+  height: 44px;
+  margin: -6px -6px -6px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--rp-paper) 15px, var(--rp-line) 15.5px, var(--rp-line) 16px, transparent 16.5px);
+  color: var(--rp-ink);
+}
+.rp-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+/* Each chip is a 44 px tall box to the finger; the 28 px pill with its 13 px words is drawn inside it (PHASE-6 C; LEAD-7's
+   look of 05:26 measured the drawn chips at 40 to 42). */
+.rp-filter-chips button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--rp-ink);
+  font-size: 13px;
+}
+.rp-filter-chips button > span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--rp-line);
+  border-radius: 999px;
+  background: var(--rp-paper);
+}
+.rp-filter-chips button[aria-pressed='true'] > span {
+  border-color: var(--rp-ink);
+  background: var(--rp-ink);
+  color: var(--rp-paper);
+}
+.rp-filter-chips button:disabled {
+  opacity: 0.45;
+}
+/* Moments (they fade) and Posts (they stay): the quiet second word in the chip. */
+.rp-filter-chips button > span > small {
+  margin-left: 5px;
+  /* The chip's own colour (ink, or paper on a chip that is on), a step quieter. */
+  color: inherit;
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+/* PHASE-6 M (the web from 1,024 px): the list is a window on the map. PulseSheet sets its place and height inline; its header
+   is the handle (only the header: the list inside scrolls freely), a handle at its bottom makes it shorter, and put away it is
+   a 28 px tab with the count at the nearer edge. */
+.rp-sheet[data-wide][data-float] {
+  right: auto;
+  bottom: auto;
+  max-height: calc(100% - 24px);
+  border-radius: 16px;
+  box-shadow: 0 10px 34px #0e29353d;
+  transition: box-shadow 0.15s ease;
+}
+.rp-sheet[data-wide][data-float][data-dragging] {
+  box-shadow: 0 18px 48px #0e293552;
+}
+.rp-sheet[data-float] .rp-sheet-head {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.rp-sheet[data-float][data-dragging] .rp-sheet-head {
+  cursor: grabbing;
+}
+.rp-win-size {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 72px;
+  height: 18px;
+  transform: translateX(-50%);
+  cursor: ns-resize;
+  touch-action: none;
+}
+.rp-win-size::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 7px;
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--rp-glass-line);
+  transform: translateX(-50%);
+}
+/* 44 px to the pointer. */
+.rp-win-size::after {
+  content: '';
+  position: absolute;
+  inset: -14px -4px -12px;
+}
+.rp-win-size:focus-visible::before {
+  background: var(--rp-ink);
+}
+.rp-sheet[data-float][data-side='right'] > .rp-fold {
+  right: auto;
+  left: -14px;
+}
+.rp-sheet[data-wide][data-float][data-folded] {
+  top: 50% !important;
+  width: 28px;
+  height: auto !important;
+  min-height: 56px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  transform: translateY(-50%);
+}
+.rp-sheet[data-wide][data-float][data-folded][data-side='left'] {
+  left: 0 !important;
+}
+.rp-sheet[data-wide][data-float][data-folded][data-side='right'] {
+  left: auto !important;
+  right: 0;
+}
+.rp-sheet[data-float][data-folded] > .rp-fold {
+  position: static;
+  display: grid;
+  gap: 2px;
+  width: 28px;
+  height: auto;
+  min-height: 56px;
+  padding: 6px 0;
+  transform: none;
+}
+.rp-sheet[data-float][data-folded][data-side='left'] > .rp-fold {
+  border-left: 0;
+  border-radius: 0 14px 14px 0;
+}
+.rp-sheet[data-float][data-folded][data-side='right'] > .rp-fold {
+  border-right: 0;
+  border-radius: 14px 0 0 14px;
+}
+.rp-fold-count {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--rp-ink);
+}
+.rp-sheet[data-float][data-folded] > :not(.rp-fold) {
+  display: none;
+}
+
+/* PHASE-6 N (the web from 1,024 px): the Filters come in as a card floating at the map's right, under the top line and
+   beside the rail, with its own scroll; a click outside it, its ✕, Escape, the rail's button or F put it away. */
+.rp-filter-scrim[data-float] {
+  position: absolute;
+  z-index: 900;
+  background: transparent;
+}
+.rp-filter-sheet[data-float] {
+  position: absolute;
+  z-index: 901;
+  top: 64px;
+  /* Clear of the rail and the map's zoom buttons beside it (the last walk: the card lay over the zoom-in). */
+  right: 104px;
+  bottom: auto;
+  left: auto;
+  width: 360px;
+  max-width: calc(100% - 128px);
+  max-height: calc(100% - 76px);
+  padding: 16px;
+  border: 1px solid var(--rp-glass-line);
+  border-radius: 16px;
+  box-shadow: 0 10px 34px #0e29353d;
+  transform: none;
+  animation: rp-filter-in 0.18s ease-out;
+}
+@keyframes rp-filter-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rp-filter-sheet[data-float] {
+    animation: none;
+  }
+}
+
+/* PHASE-6 O (the web from 1,024 px): a Moment opens in a window floating on the map (PostWindow): today's viewer in its own
+   docked form inside it, a slim top bar that moves it, the map a little dimmed behind and still in view. */
+.rp-board .mo-board.rp-postwin {
+  position: absolute;
+  z-index: 950;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  border-radius: 20px;
+  overflow: hidden;
+  background: #0c2024;
+  box-shadow: 0 18px 50px #0e29355c;
+}
+.rp-board .mo-board.rp-postwin[data-dragging] {
+  box-shadow: 0 24px 60px #0e293570;
+}
+.rp-postwin-bar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  height: 28px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.rp-postwin[data-dragging] .rp-postwin-bar {
+  cursor: grabbing;
+}
+.rp-postwin-bar > span {
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: #ffffff59;
+}
+.rp-board .mo-board.rp-postwin > .mo-viewer-dock.rp-postwin-dock {
+  position: relative;
+  inset: auto;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-height: none;
+  margin: 0;
+  border-radius: 0 0 20px 20px;
+  box-shadow: none;
+}
+/* The picture: 9:16 as tall as fits; the column (MomentColumn) beside it (360 px) or under it, the window scrolling. */
+.rp-postwin-pic {
+  position: relative;
+  display: flex;
+  flex: none;
+  width: var(--rp-pic-w, 100%);
+  height: var(--rp-pic-h, 100%);
+}
+.rp-postwin-pic > .mo-view {
+  flex: 1;
+}
+.rp-postwin[data-column='side'] .rp-postwin-dock {
+  flex-direction: row;
+}
+.rp-postwin[data-column='side'] .rp-postwin-col {
+  flex: none;
+  width: 360px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-left: 1px solid #ffffff1f;
+}
+.rp-postwin[data-column='under'] .rp-postwin-dock {
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.rp-postwin[data-column='under'] .rp-postwin-col {
+  flex: none;
+  border-top: 1px solid #ffffff1f;
+}
+.rp-mcol {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 14px 14px 16px;
+  color: #fff;
+  font-size: 14px;
+}
+.rp-mcol-by {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.rp-mcol-by .mo-face {
+  flex: none;
+  width: 36px;
+  height: 36px;
+}
+.rp-mcol-by strong {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 15px;
+  font-weight: 650;
+}
+.rp-mcol-by small {
+  display: block;
+  color: #ffffffb3;
+  font-size: 12px;
+}
+/* The face and the name as one way to the author's profile, drawn as before. */
+.rp-mcol-author {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin: -4px;
+  padding: 4px 10px 4px 4px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rp-mcol-author > div {
+  min-width: 0;
+}
+.rp-mcol-author:hover {
+  background: #ffffff1f;
+}
+.rp-mcol-author:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 1px;
+}
+.rp-mcol-author[aria-busy='true'] {
+  cursor: progress;
+}
+.rp-mcol-words {
+  margin: 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.rp-mcol-words a {
+  text-decoration: underline;
+}
+.rp-mcol-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rp-mcol-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid #ffffff4d;
+  border-radius: 16px;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.rp-mcol-actions button:hover {
+  background: #ffffff14;
+}
+.rp-mcol-signals .sv-signals button {
+  height: 32px;
+  padding: 0 12px 0 10px;
+  font-size: 13px;
+}
+.rp-mcol-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: #ffffffcc;
+  font-size: 13px;
+}
+.rp-mcol-note a {
+  text-decoration: underline;
+}
+.rp-mcol-replies .rl-panel {
+  position: static;
+  max-height: none;
+  border-radius: 12px;
+  background: #ffffff0d;
+  box-shadow: none;
+}
+.rp-mcol-reply {
+  display: flex;
+  gap: 8px;
+}
+.rp-mcol-reply input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid #ffffff4d;
+  border-radius: 18px;
+  background: #ffffff0d;
+  color: inherit;
+  font-size: 14px;
+}
+.rp-mcol-reply input::placeholder {
+  color: #ffffff99;
+}
+.rp-mcol-reply button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 18px;
+  background: #0369a1;
+  color: #fff;
+}
+.rp-mcol-reply button:disabled {
+  opacity: 0.45;
+}
+.rp-mcol :focus-visible {
+  outline: 3px solid #7dd3fc;
+  outline-offset: 2px;
+}
+/* Where the column is shown, its reply and its signals are the window's only ones: the viewer's own reply field and react
+   button under the picture step aside (its sound and "Seen by" stay). Round 20: two of each. */
+.rp-postwin:is([data-column='side'], [data-column='under']) .mo-watch-bottom > form {
+  display: none;
+}
+/* A board or a kept card in the post's frame: its own box drawn plain inside the window. */
+.rp-postwin-body > .pb-box,
+.rp-postwin-body > .rp-kept-card {
+  width: auto;
+  max-height: none;
+  overflow: visible;
+  border-radius: 0;
+  box-shadow: none;
+}
+.rp-postwin-body > .pb-box {
+  padding-top: 4px;
+}
+.rp-board[data-postwin] .rp-map-layer {
+  filter: brightness(0.9);
+}
+/* PHASE-6 O, a post: today's card and today's comment thread in a 520 px window, as tall as its content, its own scroll. */
+.rp-board .rp-postwin[data-kind='post'] {
+  position: absolute;
+  z-index: 950;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--rp-glass-line);
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  box-shadow: 0 18px 50px #0e29355c;
+}
+.rp-postwin[data-kind='post'] .rp-postwin-bar > span {
+  background: var(--rp-glass-line);
+}
+.rp-postwin-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.rp-postwin-body:focus {
+  outline: none;
+}
+.rp-postpane {
+  display: grid;
+  gap: 8px;
+  padding: 0 12px 16px;
+}
+.rp-postpane-note {
+  margin: 0;
+  padding: 24px 16px;
+  color: var(--rp-muted);
+  font-size: 14px;
+}
+
+/* PHASE-6 section 8 O, a picture or video post (PostPicture): its picture at 9:16, whole on a soft backdrop of itself, and its
+   column (today's card without its media, today's thread) beside it, or under it at 1,024 with the window scrolling. */
+.rp-board .rp-postwin[data-kind='picture'] {
+  position: absolute;
+  z-index: 950;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--rp-glass-line);
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  box-shadow: 0 18px 50px #0e29355c;
+}
+.rp-postwin[data-kind='picture'] > .rp-postwin-pane {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.rp-postwin-pane:focus {
+  outline: none;
+}
+.rp-postwin[data-kind='picture'] .rp-postwin-bar > span {
+  background: var(--rp-glass-line);
+}
+.rp-postwin[data-kind='picture'] .rp-postwin-pic {
+  overflow: hidden;
+  background: #0c2024;
+}
+.rp-postwin[data-kind='picture'][data-column='side'] .rp-postwin-col {
+  border-left: 1px solid var(--rp-line);
+}
+.rp-postwin[data-kind='picture'][data-column='under'] .rp-postwin-col {
+  border-top: 1px solid var(--rp-line);
+}
+.rp-postwin[data-kind='picture'] .rp-postpane {
+  padding-top: 8px;
+}
+.rp-postpic {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.rp-postpic-back {
+  position: absolute;
+  inset: -24px;
+  width: calc(100% + 48px);
+  height: calc(100% + 48px);
+  object-fit: cover;
+  filter: blur(24px) brightness(0.7);
+}
+.rp-postpic-media {
+  position: relative;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.rp-postpic-live {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+.rp-postpic-studio {
+  position: relative;
+  width: 100%;
+}
+.rp-postpic-pager {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 20px;
+  background: #00151bb3;
+  color: #fff;
+  font-size: 12px;
+  transform: translateX(-50%);
+}
+.rp-postpic-pager button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 16px;
+  color: inherit;
+}
+.rp-postpic-pager button:disabled {
+  opacity: 0.4;
+}
+.rp-postpic-pager button:focus-visible {
+  outline: 3px solid #7dd3fc;
+  outline-offset: 1px;
+}
+
+/* "See what's near me" (2026-11-30): one quiet chip at the list's top, for a person with no home and no place shared. */
+.rp-near-me {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 12px 8px;
+}

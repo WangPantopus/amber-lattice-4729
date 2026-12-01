@@ -133,6 +133,7 @@ import app.pantopus.android.data.api.services.SavedPlacesApi
 import app.pantopus.android.data.api.services.SchedulingApi
 import app.pantopus.android.data.api.services.SchedulingPublicApi
 import app.pantopus.android.data.api.services.SportsApi
+import app.pantopus.android.data.api.services.StudioApi
 import app.pantopus.android.data.api.services.SupportTrainActionsApi
 import app.pantopus.android.data.api.services.SupportTrainsApi
 import app.pantopus.android.data.api.services.TenantApi
@@ -255,6 +256,9 @@ object NetworkModule {
                 ),
             )
             .add(Instant::class.java, Rfc3339DateJsonAdapter().nullSafe())
+            // "Pulse, reinvented": the new Pulse tab's lists are read item by item (`@Lossy`), so one odd item never
+            // costs the screen. Only those lists carry the mark; nothing of today's reads through it.
+            .add(app.pantopus.android.data.api.models.reinvented.LossyListAdapterFactory)
             .addLast(KotlinJsonAdapterFactory())
             .build()
 
@@ -855,6 +859,11 @@ object NetworkModule {
     @Singleton
     fun provideMomentsApi(retrofit: Retrofit): MomentsApi = retrofit.create(MomentsApi::class.java)
 
+    /** "Pulse, reinvented"'s own requests (the Studio's tray, and later its signals and edit). */
+    @Provides
+    @Singleton
+    fun provideStudioApi(retrofit: Retrofit): StudioApi = retrofit.create(StudioApi::class.java)
+
     /** The profile with sources: `/api/profile-page` (the page, the share parts, the avatar marks). */
     @Provides
     @Singleton
@@ -882,4 +891,22 @@ object NetworkModule {
     // Legacy aggregate — retained for existing AuthRepository / FeedScreen.
     @Provides @Singleton
     fun provideApiService(retrofit: Retrofit): ApiService = retrofit.create(ApiService::class.java)
+
+    /** "Pulse, reinvented" phase 1: the new Pulse tab's reads (`/api/reinvented/…`), only while its switch is on. */
+    @Provides
+    @Singleton
+    fun provideReinventedApi(retrofit: Retrofit): app.pantopus.android.data.api.services.ReinventedApi =
+        retrofit.create(app.pantopus.android.data.api.services.ReinventedApi::class.java)
+
+    /** "Pulse, reinvented" phase 1, one camera: a Pulse post made in the Studio (`POST /api/posts` with `studio`). */
+    @Provides
+    @Singleton
+    fun provideStudioPostApi(retrofit: Retrofit): app.pantopus.android.data.api.services.StudioPostApi =
+        retrofit.create(app.pantopus.android.data.api.services.StudioPostApi::class.java)
+
+    /** "Pulse, reinvented" phase 3, together: replies people can see on a Moment (`/api/reinvented/moments/:id/replies`). */
+    @Provides
+    @Singleton
+    fun provideTogetherApi(retrofit: Retrofit): app.pantopus.android.data.api.services.TogetherApi =
+        retrofit.create(app.pantopus.android.data.api.services.TogetherApi::class.java)
 }

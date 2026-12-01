@@ -117,6 +117,8 @@ data class MailCard(
     val mood: String? = null,
     /** The whole verse printed on a Christmas with Jesus Christ picture, once it isn't sealed ("Read the verse"). */
     val verse: String? = null,
+    /** A museum painting's artist, date and museum, for "The picture" in the card's info; absent on every other card. */
+    val credit: String? = null,
     /** Signed beside FROM (plan 8.2): null while it's sealed and for a card with the name typed. */
     val signature: CardSignature? = null,
     /** The card's own photo (memories plan): only on the card's own reads, null while it's sealed and for a card without. */
@@ -125,6 +127,65 @@ data class MailCard(
     val voice: CardVoice? = null,
     /** A travelling card (the server's switch `card_travel`); absent on every other card and while the switch is off. */
     val travel: MailCardTravel? = null,
+    /**
+     * The reader joined for this card (claimed from an email or a link, account under 14 days; cards-next Wave 4.1):
+     * while it is on screen no briefings notice or guidance card shows over it.
+     */
+    @Json(name = "joined_for") val joinedFor: Boolean = false,
+    /**
+     * A photo card's front (cards-next Wave 4.2): [photo] drawn in this frame as the card's front, with this caption.
+     * Null while it's sealed and on every other card.
+     */
+    val front: MailCardFront? = null,
+    @Json(name = "front_thumb") val frontThumb: MailCardFrontThumb? = null,
+    /** A thank-you card (cards-next Wave 5): `thank_you`, what to call it, its strip and its envelope (`cream`). */
+    val kind: String? = null,
+    val name: String? = null,
+    val strip: String? = null,
+    val envelope: String? = null,
+    /** "Send a thank-you card" on an opened Christmas card the reader got (Wave 5); absent otherwise. */
+    @Json(name = "send_thank_you") val sendThankYou: MailCardSendThankYou? = null,
+) {
+    val isThankYou: Boolean get() = kind == "thank_you"
+}
+
+/** `send_thank_you`: its label and the card's sender, who the thank-you card goes to. */
+@JsonClass(generateAdapter = true)
+data class MailCardSendThankYou(
+    val label: String = "Send a thank-you card",
+    val to: MailCardSendThankYouTo? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class MailCardSendThankYouTo(
+    @Json(name = "user_id") val userId: String,
+    val name: String = "",
+)
+
+/** The private small front in a Mailbox or Sent row. A covered front has only its frame, style and caption. */
+@JsonClass(generateAdapter = true)
+data class MailCardFrontThumb(
+    val frame: String = "heirloom",
+    val caption: String? = null,
+    /** Its decorated style (photo-styles round); null for a plain frame. An unknown one draws [frame]. */
+    val style: String? = null,
+    val covered: Boolean = true,
+    val url: String? = null,
+    val width: Int? = null,
+    val height: Int? = null,
+) {
+    val rowCaption: String get() = caption?.trim().orEmpty().ifBlank { "A Christmas card" }
+}
+
+/**
+ * `card.front`: `heirloom`, `midnight` or `arch`, the sender's line under the photo (null: none; a style prints it as the
+ * family line), and its decorated style (photo-styles round; null for a plain frame, and an unknown one draws [frame]).
+ */
+@JsonClass(generateAdapter = true)
+data class MailCardFront(
+    val frame: String = "heirloom",
+    val caption: String? = null,
+    val style: String? = null,
 )
 
 /**

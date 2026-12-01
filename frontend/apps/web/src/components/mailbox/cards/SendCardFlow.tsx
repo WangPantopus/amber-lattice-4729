@@ -12,12 +12,12 @@
 // ============================================================
 
 import { PostageLine, StampChip, StampSheet, useStamps, type Stamps } from './StampBooks';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { mailbox } from '@pantopus/api';
-import type { CardMediaRef, CardSignature, HolidayCardArrival, HolidayCardCollection, HolidayCardDesign, HolidayCardList, HolidayCardListLine, HolidayCardListPreview, HolidayCardListResult, HolidayCardPreview, HolidayCards, SentHolidayCard } from '@pantopus/api';
-import { ChevronLeft, Check, Link2, Loader2, Mail, Search, Send, X } from 'lucide-react';
+import type { CardFrame, CardMediaRef, CardSignature, HolidayCardArrival, HolidayCardCollection, HolidayCardDesign, HolidayCardList, HolidayCardListLine, HolidayCardListPreview, HolidayCardListResult, HolidayCardPreview, HolidayCards, SentHolidayCard } from '@pantopus/api';
+import { ChevronLeft, Check, Image as ImageIcon, Link2, Loader2, Mail, Search, Send, X } from 'lucide-react';
 import type { MailItemV2 } from '@/types/mailbox';
 import type { MailboxApiError } from '@/lib/mailbox-api';
 import { useCardArrivals, useCardRecipients, useForgetCardSignature, useHolidayCards, usePreviewHolidayCard, usePreviewHolidayCardList, useSaveCardSignature, useSendHolidayCard, useSendHolidayCardList, useTakeBackHolidayCard } from '@/lib/mailbox-queries';
@@ -30,7 +30,10 @@ import CardFront from './CardFront';
 import CardBack, { writingStyle } from './CardBack';
 import { useNoteFit, useNoteLeaves } from './CardPaper';
 import { SignaturePad, sameSignature } from './cardSignature';
-import CardPrint from './CardPrint';
+import CardPrint, { useCardMediaUrl } from './CardPrint';
+import PhotoCardStudio, { type PhotoCardMade } from './PhotoCardStudio';
+import { PhotoFrontContext, type PhotoFront } from './PhotoCardFront';
+import { CardStripContext, CardStripOfContext } from './cardKind';
 import { canRecordGreeting, GreetingObject, greetingLength, recordingClock, useGreetingPlayer, useGreetingRecorder } from './CardGreeting';
 import { ON_CLOTH_BUTTON, ON_CLOTH_MUTED, Slip, StepsAtTable } from './AtTheTable';
 import CardFlip from './CardFlip';
@@ -46,16 +49,23 @@ import { chosenPersonFor } from './sendOneBack';
 import { clearCardDraft, readCardDraft, saveCardDraft } from './cardDraft';
 import TownSheet from './TownSheet';
 import travelStyles from './CardTravel.module.css';
+import wideStyles from './SendFlowWide.module.css';
+import { useWindowMatches, WIDE_FLOW } from './wideFlow';
+import { usePhotoStyles } from './photoStyles';
+import { useHideFloatingChat } from '@/components/chat/floatingChatHidden';
 import { cardMood, cardPicture, clockTime, emailGoesAt, firstNameOf, SERIF, shortDay, tableTint, WAX, WAX_BUTTON } from './cardArt';
 
 type Step = 'to' | 'pick' | 'write' | 'seal' | 'look' | 'sent';
 /** Someone on a list (digital stamps on): a person found by name, or an address. */
 type ListEntry = { kind: 'person'; userId: string; name: string } | { kind: 'email'; email: string };
-export type Recipient = ListEntry | { kind: 'link' }
+/** By link, `name` (only while `improved`, Wave 3.2): the name written on its envelope, if any. */
+export type Recipient = ListEntry | { kind: 'link'; name?: string }
   /** Two or more people or addresses: a card each (POST /cards/batch). */
   | { kind: 'list'; entries: ListEntry[] };
 
 const STEPS: Step[] = ['to', 'pick', 'write', 'seal', 'look'];
+/** Pick a card first (Wave 3.1, only while GET /cards says `improved`). */
+const STEPS_PICK_FIRST: Step[] = ['pick', 'to', 'write', 'seal', 'look'];
 const TITLES: Record<Step, string> = {
   to: 'Who it’s for',
   pick: 'Pick a card',
@@ -87,6 +97,14 @@ const fadeOf = (rgb: string, shade = 1) => {
 const PAGE_FADE = fadeOf('rgb(245, 240, 232)');
 const PAGE_TINT = tintOf('rgb(245, 240, 232)');
 
+/**
+ * Quick seal (Wave 3.5): set on this device once a card was sealed on the table here; until then the table shows only
+ * the full sealing. Storage blocked reads as never sealed.
+ */
+const SEALED_ONCE = 'pantopus:card-sealed-once';
+const sealedOnceHere = () => { try { return window.localStorage.getItem(SEALED_ONCE) === '1'; } catch { return false; } };
+const markSealedOnce = () => { try { window.localStorage.setItem(SEALED_ONCE, '1'); } catch { /* storage blocked */ } };
+
 /** Step 4 when the server can't show the look; "Seal and send" is then on step 4. */
 const LOOK_UNAVAILABLE = 'Pantopus can’t show how your card will look yet. You can still seal and send it.';
 
@@ -94,18 +112,39 @@ const LOOK_UNAVAILABLE = 'Pantopus can’t show how your card will look yet. You
  * The server can't show the look: it has no Look it over yet (a 404 without the server's code, as a server from before
  * it answers). Sending still works there.
  */
-/** A card's own photo and voice go only with a bought stamp (founder 2026-11-11): 'ready', 'buy' or 'unavailable'. */
+/** A card's own photo and voice go with a bought stamp once the free allowance (default 2) is used. */
 type MediaStamp = 'ready' | 'buy' | 'unavailable';
 const MEDIA_NEEDS_STAMP = 'Free stamps send your card and note. A photo or voice greeting needs a bought stamp.';
+function mediaNeedsStampText(freeAllowance?: { limit: number; remaining: number } | null): string {
+  if (freeAllowance && freeAllowance.limit > 0 && freeAllowance.remaining === 0) {
+    return `You’ve used your ${freeAllowance.limit} free photo or voice cards. Adding more uses a bought stamp.`;
+  }
+  return MEDIA_NEEDS_STAMP;
+}
+function freeMediaHintText(
+  freeAllowance: { limit: number; remaining: number } | null | undefined,
+  paidRemaining: number,
+  listCount: number,
+): string | null {
+  if (!freeAllowance || freeAllowance.limit <= 0 || freeAllowance.remaining <= 0 || paidRemaining > 0) return null;
+  if (listCount > freeAllowance.remaining) {
+    const paid = listCount - freeAllowance.remaining;
+    return `You have ${freeAllowance.remaining} free photo or voice ${freeAllowance.remaining === 1 ? 'card' : 'cards'} left. This list of ${listCount} will need ${paid} bought ${paid === 1 ? 'stamp' : 'stamps'}.`;
+  }
+  if (freeAllowance.remaining === freeAllowance.limit) {
+    return `Your first ${freeAllowance.limit} cards with a photo or voice greeting are free.`;
+  }
+  return `${freeAllowance.remaining} free photo or voice ${freeAllowance.remaining === 1 ? 'card' : 'cards'} left — after that, they use a bought stamp.`;
+}
 
 /**
  * Where a card's own photo and voice stand: the server's word when the cards loaded, followed by the live stamp balance
  * (refreshed when the page comes back from checkout), so buying a book makes them work without leaving the step. Null:
  * an older server that doesn't ask for a bought stamp.
  */
-function mediaStampOf(server: { state: MediaStamp } | null | undefined,
-  live: { paid_remaining: number; sales_open?: boolean } | null | undefined): MediaStamp | null {
-  if (!server) return null;
+function mediaStampOf(server: { required?: boolean; state: MediaStamp } | null | undefined,
+  live: { paid_remaining: number; sales_open?: boolean } | null | undefined, improved = false): MediaStamp | null {
+  if (!server || (improved && server.required === false)) return null;
   if (!live) return server.state;
   if (live.paid_remaining >= 1) return 'ready';
   return live.sales_open === false ? 'unavailable' : 'buy';
@@ -219,27 +258,42 @@ function toName(to: Recipient | null): string {
 /** The name on the envelope: a card by link has none until someone opens it; a list's first card shows. */
 function envelopeName(to: Recipient): string {
   if (to.kind === 'list') return entryName(to.entries[0]);
-  return to.kind === 'link' ? 'Their name' : toName(to);
+  return to.kind === 'link' ? to.name || 'Their name' : toName(to);
 }
 
-/** How a sent card arrives, in a sentence. */
-export function arrivalLine(card: SentHolidayCard): string {
+/**
+ * How a sent card arrives, in a sentence. `improved`: GET /cards says the card improvements of November 28 are on
+ * (a link or an email opens before signing up); without it, the words from before them.
+ */
+export function arrivalLine(card: SentHolidayCard, improved = false): string {
   const who = card.to_name || 'They';
   if (card.status === 'withdrawn') return 'You took this card back.';
   if (card.by_link) {
     if (card.status === 'claimed') return `${who} opened your link and has your card.`;
     if (card.status === 'expired') return 'Nobody opened your link in 90 days.';
+    if (!improved) {
+      return card.arrival === 'sealed_christmas'
+        ? 'It waits for someone to open your link and join. Then it’s in their mailbox and opens on Christmas morning.'
+        : 'It waits for someone to open your link and join.';
+    }
     return card.arrival === 'sealed_christmas'
-      ? 'It waits for someone to open your link and join. Then it’s in their mailbox and opens on Christmas morning.'
-      : 'It waits for someone to open your link and join.';
+      ? 'Ready to share. It stays sealed until Christmas morning, and anyone with your link can save it to their mailbox.'
+      : 'Ready to share. Anyone with your link can open and read it right away, and save it to keep it.';
   }
-  if (card.by_email) {
+  if (card.by_email && !improved) {
     if (card.status === 'claimed') return `${who} joined Pantopus and has your card.`;
-    // Set for your 7 a.m. or Christmas morning: nothing is emailed before then.
     if (card.email_send_at) return `We’ll email them ${emailGoesAt(card.email_send_at)}, your time. Once they join with that address, it waits in their mailbox.`;
     return card.arrival === 'sealed_christmas'
       ? 'We emailed them. Once they join with that address, it waits in their mailbox and opens on Christmas morning.'
       : 'We emailed them. It waits for them to join with that address and open it.';
+  }
+  if (card.by_email) {
+    if (card.status === 'claimed') return `${who} saved your card to their Pantopus mailbox.`;
+    // Set for your 7 a.m. or Christmas morning: nothing is emailed before then.
+    if (card.email_send_at) return `We’ll email them ${emailGoesAt(card.email_send_at)}, your time. They can open and read it right in their browser.`;
+    return card.arrival === 'sealed_christmas'
+      ? 'We emailed them. It stays sealed until Christmas morning, when we’ll send a reminder to open it.'
+      : 'We emailed them. They can open and read it right in their browser, and join free to keep it or write back.';
   }
   // Their mail comes at 7 a.m. where they live, whatever the clock says here: the day by their clock.
   const day = shortDay(card.arrives_on ?? card.arrives_at);
@@ -252,7 +306,9 @@ export function arrivalLine(card: SentHolidayCard): string {
 }
 
 /** Before it's sent we don't know their clock; the sent card says the time on this one. */
-function takeBackBefore(to: Recipient): string {
+function takeBackBefore(to: Recipient, arrival: HolidayCardArrival | null = null): string {
+  // Right away to a person (Wave 3.3, offered only while `improved`): it's in their mailbox the moment it's sealed.
+  if (to.kind === 'person' && arrival === 'now') return 'This card delivers right away, so it can’t be taken back after you seal it.';
   if (to.kind === 'list') {
     const people = to.entries.some((entry) => entry.kind === 'person');
     const emails = to.entries.some((entry) => entry.kind === 'email');
@@ -282,8 +338,8 @@ export function takeBackLine(card: SentHolidayCard): string | null {
 // After sending a card that travels (travelling card Part 2).
 const TRAVEL_SENT_LINE = 'It can travel. You’ll hear when it reaches a town.';
 
-function StepHeader({ step, title, onBack, headingRef, trailing = null }: { step: Step; title?: string; onBack: () => void; headingRef: RefObject<HTMLHeadingElement | null>; trailing?: ReactNode }) {
-  const index = STEPS.indexOf(step);
+function StepHeader({ step, title, onBack, headingRef, trailing = null, steps = STEPS }: { step: Step; title?: string; onBack: () => void; headingRef: RefObject<HTMLHeadingElement | null>; trailing?: ReactNode; steps?: Step[] }) {
+  const index = steps.indexOf(step);
   return (
     <header className="flex items-center gap-1 px-1 pt-2">
       <button
@@ -297,8 +353,8 @@ function StepHeader({ step, title, onBack, headingRef, trailing = null }: { step
       <h1 ref={headingRef} tabIndex={-1} className="flex-1 text-[18px] font-semibold leading-6 focus:outline-none">{title ?? TITLES[step]}</h1>
       {trailing}
       {index >= 0 ? (
-        <div role="img" aria-label={`Step ${index + 1} of ${STEPS.length}`} className="flex gap-[5px] pr-3.5">
-          {STEPS.map((s, i) => (
+        <div role="img" aria-label={`Step ${index + 1} of ${steps.length}`} className="flex gap-[5px] pr-3.5">
+          {steps.map((s, i) => (
             <span
               key={s}
               className="h-[7px] rounded-full"
@@ -313,6 +369,61 @@ function StepHeader({ step, title, onBack, headingRef, trailing = null }: { step
 
 // ── Step 1: who it's for ─────────────────────────────────────
 
+/** A name for a link's envelope (Wave 3.2): runs of whitespace folded, trimmed, at most 40 characters. */
+const LINK_NAME_MAX = 40;
+const linkEnvelopeName = (typed: string) => [...typed.replace(/\s+/g, ' ').trim()].slice(0, LINK_NAME_MAX).join('').trim();
+
+/** Pick a card first (Wave 3.1): on Who it's for, the card just chosen, small, with its caption and "Change". */
+function ChosenCardLine({ design, onChange, picture = null, caption = null }: {
+  design: HolidayCardDesign; onChange: () => void;
+  /** A photo card (Wave 4.2): its photo and front caption in place of the stock picture's. */
+  picture?: string | null; caption?: string | null;
+}) {
+  return (
+    <div data-testid="sendCardChosenCard" className="mx-4 mt-2 flex min-h-[52px] items-center gap-3 rounded-xl border border-[#e3d8c3] bg-[#fffdf8] py-1.5 pl-3 pr-1.5">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={picture ?? cardPicture(design.id, 'thumb')} alt="" className="h-10 w-8 flex-shrink-0 -rotate-2 rounded-[2px] object-cover shadow-[0_3px_8px_rgba(60,40,10,0.25)]" />
+      <p className="min-w-0 flex-1 truncate text-[14px] font-medium leading-[18px] text-[#374151]">{caption ?? design.caption}</p>
+      <button
+        type="button"
+        data-testid="sendCardChangeCard"
+        onClick={onChange}
+        aria-label={`Change the card (${caption ?? design.caption})`}
+        className="flex min-h-[44px] flex-shrink-0 items-center rounded-lg px-2.5 text-[14px] font-semibold text-[#8b1d1d] underline underline-offset-4 hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8b1d1d]"
+      >
+        Change
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Who it's for on a wide window (big-screens build): the chosen card drawn large, as Write on the back will show it, where
+ * the card lies on every later step, and "Change" under it. A photo card draws its own photo (PhotoFrontContext).
+ */
+function WhoCard({ design, year, caption = null, onChange }: {
+  design: HolidayCardDesign; year: number; onChange: () => void;
+  /** A photo card (Wave 4.2): its front caption, for "Change"'s spoken name. */
+  caption?: string | null;
+}) {
+  return (
+    <div className={wideStyles.whoCard} data-testid="sendCardChosenCard">
+      <CardFront design={design.id} caption={design.caption} paper={design.paper} year={year} className="rounded-[3px] shadow-[0_12px_26px_rgba(60,40,10,0.24)]" />
+      <div className={wideStyles.whoChange}>
+        <button
+          type="button"
+          data-testid="sendCardChangeCard"
+          onClick={onChange}
+          aria-label={`Change the card (${caption ?? design.caption})`}
+          className="flex min-h-[44px] items-center rounded-lg px-2.5 text-[14px] font-semibold text-[#8b1d1d] underline underline-offset-4 hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8b1d1d] [@media(prefers-color-scheme:dark)]:text-[#e8b996]"
+        >
+          Change
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function ToStep({
   onChoose,
   max = 1,
@@ -321,7 +432,16 @@ export function ToStep({
   onAdd,
   onContinue,
   onPaper = false,
+  linkName = false,
+  cardName = 'Christmas card',
+  wide = false,
 }: {
+  /** What the card is called in its words (a thank-you card's `name`, Wave 5). */
+  cardName?: string;
+  /** Beside the chosen card on a wide window (big-screens build): every line left-aligned, at the search box's width. */
+  wide?: boolean;
+  /** By link, ask first for an optional name for its envelope (Wave 3.2, only while `improved`). */
+  linkName?: boolean;
   onChoose: (to: Recipient) => void;
   /** On the cream paper of a sheet (Pass it on): the same picker, its lines always in the paper's ink. */
   onPaper?: boolean;
@@ -336,6 +456,8 @@ export function ToStep({
   const [debounced, setDebounced] = useState('');
   const [byEmail, setByEmail] = useState(false);
   const [email, setEmail] = useState('');
+  const [byLink, setByLink] = useState(false);
+  const [envelope, setEnvelope] = useState('');
   useEffect(() => {
     const t = window.setTimeout(() => setDebounced(query), 250);
     return () => window.clearTimeout(t);
@@ -347,6 +469,15 @@ export function ToStep({
   const chosen = new Set(listed.map(entryKey));
   const full = listed.length >= max;
   const m = onPaper ? 'text-[#4e5563]' : muted;
+  // The card improvements of November 28 (GET /cards `improved`): the words for opening before signing up.
+  const season = useHolidayCards().data;
+  const improved = Boolean(season?.improved);
+  // Someone who joins from a card sent by email or link gives its sender one more free card (services/mailStamps
+  // rewardJoin: digital stamps on, while cards can be sent). Said where the address is typed or the link made, while
+  // the round is on; not on Pass it on's sheet.
+  const joinReward = improved && Boolean(season?.postage_enabled && season?.open) && !onPaper ? (
+    <p data-testid="sendCardJoinReward" className={`mt-2 text-[13px] leading-[18px] ${m}`}>If they join from your card, you get one more free card.</p>
+  ) : null;
 
   // A list: the people and addresses on it, each taken off with its ×, and the button on to the next step.
   const list = many ? (
@@ -380,6 +511,45 @@ export function ToStep({
       </button>
     </div>
   ) : null;
+
+  // By link (Wave 3.2): an optional name in ink on the envelope, laid out as the email form is.
+  if (byLink) {
+    return (
+      <form
+        className="mt-4 px-4"
+        data-testid="sendCardLinkForm"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const name = linkEnvelopeName(envelope);
+          onChoose(name ? { kind: 'link', name } : { kind: 'link' });
+        }}
+      >
+        <label htmlFor="card-link-name" className="text-[14px] font-semibold">Name on the envelope (optional)</label>
+        <input
+          id="card-link-name"
+          type="text"
+          autoComplete="off"
+          autoFocus
+          maxLength={LINK_NAME_MAX}
+          value={envelope}
+          onChange={(event) => setEnvelope(event.target.value)}
+          placeholder="e.g. Mom, Aunt Lin, The Patel family"
+          data-testid="sendCardLinkName"
+          className="mt-2 h-12 w-full rounded-xl border border-[#d6cbb6] bg-[#fffdf8] px-4 text-[16px] text-[#111827] focus:border-[#8b1d1d] focus:outline-none focus:ring-2 focus:ring-[#8b1d1d]/30"
+        />
+        <p className={`mt-2 text-[14px] leading-5 ${m}`}>
+          Written in ink on the front of the envelope. Leave blank if you&rsquo;d rather keep it unnamed.
+        </p>
+        <p className={`mt-3 text-[14px] leading-5 ${m}`}>
+          Anyone with the link can open and read your card right away — no account needed. The first person to save it
+          to a mailbox keeps it.
+        </p>
+        {joinReward}
+        <button type="submit" data-testid="sendCardLinkDone" className={`${primary} mt-5`} style={{ backgroundColor: WAX }}>Continue</button>
+        <button type="button" onClick={() => setByLink(false)} className={`${secondary} mt-2.5`}>Search Pantopus instead</button>
+      </form>
+    );
+  }
 
   if (byEmail) {
     return (
@@ -423,9 +593,17 @@ export function ToStep({
           className="mt-2 h-12 w-full rounded-xl border border-[#d6cbb6] bg-[#fffdf8] px-4 text-[16px] text-[#111827] focus:border-[#8b1d1d] focus:outline-none focus:ring-2 focus:ring-[#8b1d1d]/30"
         />
         <p className={`mt-2 text-[14px] leading-5 ${m}`}>
-          They get an email saying you sent them a Christmas card. They join Pantopus with this address to open it. The
-          email never shows your note.
+          {improved ? (
+            <>
+              {`They get an email saying you sent them a ${cardName}. They can open and read it right away — no account needed — and join free anytime to keep it or write back. The email never shows your note.`}
+            </>
+          ) : (
+            <>
+              {`They get an email saying you sent them a ${cardName}. They join Pantopus with this address to open it. The email never shows your note.`}
+            </>
+          )}
         </p>
+        {joinReward}
         <button type="submit" data-testid="sendCardEmailDone" disabled={!emailOk || (many && full)} className={`${primary} mt-5`} style={{ backgroundColor: WAX }}>
           {many ? 'Add to the list' : 'Continue'}
         </button>
@@ -501,14 +679,16 @@ export function ToStep({
       </div>
       {/* Sending to someone not on Pantopus already invites them (design plan 11.6): said once, above both ways. */}
       {launchFeatures.cardTable ? (
-        <p data-testid="sendCardInviteLine" className={`mt-5 text-center text-[14px] leading-5 ${m}`}>They don&rsquo;t need Pantopus yet. They join to open it.</p>
+        <p data-testid="sendCardInviteLine" className={`mt-5 ${wide ? 'px-3.5 text-left' : 'text-center'} text-[14px] leading-5 ${m}`}>
+          {improved ? <>They don&rsquo;t need Pantopus. They can open and read it right away.</> : <>They don&rsquo;t need Pantopus yet. They join to open it.</>}
+        </p>
       ) : null}
       <button
         type="button"
         data-testid="sendCardByEmail"
         onClick={() => setByEmail(true)}
         disabled={many && full}
-        className={`${launchFeatures.cardTable ? 'mt-1.5' : 'mt-5'} flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl text-[15px] font-semibold text-[#8b1d1d] hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8b1d1d] disabled:opacity-50`}
+        className={`${launchFeatures.cardTable ? 'mt-1.5' : 'mt-5'} flex min-h-[44px] w-full items-center ${wide ? 'justify-start px-3.5' : 'justify-center'} gap-2 rounded-xl text-[15px] font-semibold text-[#8b1d1d] hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8b1d1d] disabled:opacity-50`}
       >
         <Mail className="h-[18px] w-[18px]" aria-hidden />
         {many
@@ -516,17 +696,17 @@ export function ToStep({
           : (launchFeatures.cardTable ? 'Not on Pantopus yet? Send it to their email' : 'Not on Pantopus? Send it to their email')}
       </button>
       {launchFeatures.cardTable && !listed.length ? (
-        <div className="mt-2.5 text-center">
+        <div className={wide ? 'mt-2.5' : 'mt-2.5 text-center'}>
           <button
             type="button"
             data-testid="sendCardByLink"
-            onClick={() => onChoose({ kind: 'link' })}
-            className={`flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl text-[15px] font-semibold text-[#8b1d1d] hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8b1d1d]${onPaper ? '' : ' [@media(prefers-color-scheme:dark)]:text-[#e8b996]'}`}
+            onClick={() => (linkName ? setByLink(true) : onChoose({ kind: 'link' }))}
+            className={`flex min-h-[44px] w-full items-center ${wide ? 'justify-start px-3.5' : 'justify-center'} gap-2 rounded-xl text-[15px] font-semibold text-[#8b1d1d] hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8b1d1d]${onPaper ? '' : ' [@media(prefers-color-scheme:dark)]:text-[#e8b996]'}`}
           >
             <Link2 className="h-[18px] w-[18px]" aria-hidden />
             Send it by link
           </button>
-          <p className={`mx-auto mt-0.5 max-w-[340px] text-[13px] leading-[18px] ${m}`}>Text it, or paste it anywhere. The first person to open it keeps the card.</p>
+          <p className={`${wide ? 'mt-0.5 pl-10 pr-3.5' : 'mx-auto mt-0.5 max-w-[340px]'} text-[13px] leading-[18px] ${m}`}>{improved ? 'Text it, or paste it anywhere. They can open it right away, and save it to keep it.' : 'Text it, or paste it anywhere. The first person to open it keeps the card.'}</p>
         </div>
       ) : null}
     </div>
@@ -547,7 +727,10 @@ function PickStep({
   onChoose,
   onNext,
   shelving = null,
+  nextLabel = 'Write on this card',
 }: {
+  /** The button on to the next step (Pick a card first, `improved`: "Choose who it’s for" while no one is chosen). */
+  nextLabel?: string;
   designs: HolidayCardDesign[];
   /** The server's collections, in order; none (a server from before collections): one grid of every design. */
   collections: HolidayCardCollection[];
@@ -558,8 +741,8 @@ function PickStep({
   /** The shelves (server key card_shelves; null: today's screen) and the collection whose page is open. */
   shelving?: ShelvesState | null;
 }) {
-  if (shelving) return <ShelvesPick designs={designs} year={year} chosen={chosen} onChoose={onChoose} onNext={onNext} shelving={shelving} />;
-  return <TodaysPick designs={designs} collections={collections} year={year} chosen={chosen} onChoose={onChoose} onNext={onNext} />;
+  if (shelving) return <ShelvesPick designs={designs} year={year} chosen={chosen} onChoose={onChoose} onNext={onNext} shelving={shelving} nextLabel={nextLabel} />;
+  return <TodaysPick designs={designs} collections={collections} year={year} chosen={chosen} onChoose={onChoose} onNext={onNext} nextLabel={nextLabel} />;
 }
 
 /** Step 2 as shelves (card shelves SPEC Part C): what the flow keeps while it's open. */
@@ -578,7 +761,8 @@ type ShelvesState = {
  * "Pick a card" as shelves: the shelves or a collection's page, the card rack among the collection's cards (with
  * card_table on; off, a tap chooses the card as today's grid does), and the bar, which shows only once a card is chosen.
  */
-function ShelvesPick({ designs: list, year, chosen, onChoose, onNext, shelving }: {
+function ShelvesPick({ designs: list, year, chosen, onChoose, onNext, shelving, nextLabel }: {
+  nextLabel: string;
   designs: HolidayCardDesign[];
   year: number;
   chosen: string | null;
@@ -630,7 +814,7 @@ function ShelvesPick({ designs: list, year, chosen, onChoose, onNext, shelving }
               See it larger
             </button>
           </div>
-          <button type="button" data-testid="sendCardWriteOn" onClick={onNext} className={`${primary} mt-2`} style={{ backgroundColor: WAX }}>Write on this card</button>
+          <button type="button" data-testid="sendCardWriteOn" onClick={onNext} className={`${primary} mt-2`} style={{ backgroundColor: WAX }}>{nextLabel}</button>
           </div>
         </div>
       ) : null}
@@ -642,6 +826,7 @@ function ShelvesPick({ designs: list, year, chosen, onChoose, onNext, shelving }
           year={year}
           onClose={(lastSeen) => { onChoose(lastSeen); setRack(null); }}
           onWrite={(id) => { onChoose(id); setRack(null); onNext(); }}
+          writeLabel={nextLabel}
         />
       ) : null}
       {large ? <LargeCard design={large} year={year} onClose={() => setLarge(null)} onChoose={(id) => { onChoose(id); setLarge(null); }} /> : null}
@@ -650,11 +835,17 @@ function ShelvesPick({ designs: list, year, chosen, onChoose, onNext, shelving }
 }
 
 /** "See it larger" without the card rack (card_table off): the card's front, with Close and Choose this card. */
+/** A card shown larger prints its own strip (CardStripOfContext), not the chosen card's. */
+function StripOf({ design, children }: { design: string; children: ReactNode }) {
+  const stripOf = useContext(CardStripOfContext);
+  return stripOf ? <CardStripContext.Provider value={stripOf(design)}>{children}</CardStripContext.Provider> : <>{children}</>;
+}
+
 function LargeCard({ design, year, onClose, onChoose }: { design: HolidayCardDesign; year: number; onClose: () => void; onChoose: (id: string) => void }) {
   return (
     <div role="dialog" aria-modal="true" aria-label={design.caption} data-testid="sendCardLarge" className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-4" onClick={onClose}>
       <div style={{ width: 'min(720px, calc((100vh - 120px) * 0.72), 100%)' }} onClick={(event) => event.stopPropagation()}>
-        <CardFront design={design.id} caption={design.caption} paper={design.paper} year={year} size="card" className="rounded-[3px] shadow-2xl" />
+        <StripOf design={design.id}><CardFront design={design.id} caption={design.caption} paper={design.paper} year={year} size="card" className="rounded-[3px] shadow-2xl" /></StripOf>
         <div className="mt-3 flex gap-2.5">
           <button type="button" data-testid="sendCardLargeClose" onClick={onClose} className={secondary}><X className="h-4 w-4" aria-hidden /> Close</button>
           <button type="button" data-testid="sendCardChooseThis" onClick={() => onChoose(design.id)} className={primary} style={{ backgroundColor: WAX }}>Choose this card</button>
@@ -666,8 +857,9 @@ function LargeCard({ design, year, onClose, onChoose }: { design: HolidayCardDes
 
 /** Today's "Pick a card": a row of the collections' names and one collection's grid at a time. */
 function TodaysPick({
-  designs, collections, year, chosen, onChoose, onNext,
+  designs, collections, year, chosen, onChoose, onNext, nextLabel,
 }: {
+  nextLabel: string;
   designs: HolidayCardDesign[];
   collections: HolidayCardCollection[];
   year: number;
@@ -838,7 +1030,7 @@ function TodaysPick({
               <p className={`flex-1 text-center text-[14px] ${muted}`}>Tap a picture to choose it.</p>
             )}
           </div>
-          <button type="button" data-testid="sendCardWriteOn" disabled={!picked} onClick={onNext} className={`${primary} mt-2`} style={{ backgroundColor: WAX }}>Write on this card</button>
+          <button type="button" data-testid="sendCardWriteOn" disabled={!picked} onClick={onNext} className={`${primary} mt-2`} style={{ backgroundColor: WAX }}>{nextLabel}</button>
         </div>
       ) : (
         <div className="mt-6 space-y-2.5 pb-4">
@@ -847,7 +1039,7 @@ function TodaysPick({
           ) : (
             <p className={`text-center text-[14px] ${muted}`}>Tap a picture to choose it.</p>
           )}
-          <button type="button" data-testid="sendCardWriteOn" disabled={!picked} onClick={onNext} className={primary} style={{ backgroundColor: WAX }}>Write on this card</button>
+          <button type="button" data-testid="sendCardWriteOn" disabled={!picked} onClick={onNext} className={primary} style={{ backgroundColor: WAX }}>{nextLabel}</button>
         </div>
       )}
 
@@ -859,12 +1051,13 @@ function TodaysPick({
           year={year}
           onClose={(lastSeen) => { onChoose(lastSeen); setRack(null); }}
           onWrite={(id) => { onChoose(id); setRack(null); onNext(); }}
+          writeLabel={nextLabel}
         />
       ) : null}
       {large ? (
         <div role="dialog" aria-modal="true" aria-label={large.caption} data-testid="sendCardLarge" className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-4" onClick={() => setLarge(null)}>
           <div style={{ width: 'min(720px, calc((100vh - 120px) * 0.72), 100%)' }} onClick={(event) => event.stopPropagation()}>
-            <CardFront design={large.id} caption={large.caption} paper={large.paper} year={year} size="card" className="rounded-[3px] shadow-2xl" />
+            <StripOf design={large.id}><CardFront design={large.id} caption={large.caption} paper={large.paper} year={year} size="card" className="rounded-[3px] shadow-2xl" /></StripOf>
             <div className="mt-3 flex gap-2.5">
               <button type="button" data-testid="sendCardLargeClose" onClick={() => setLarge(null)} className={secondary}><X className="h-4 w-4" aria-hidden /> Close</button>
               <button
@@ -934,11 +1127,20 @@ function WriteStep({
   onRemoveVoice,
   onRetryVoice,
   mediaStamp = null,
+  mediaNeedsStampLine = MEDIA_NEEDS_STAMP,
+  freeMediaHint = null,
+  photoIsFront = false,
   onGetStamps,
   noteHelp = null,
   onCloth = false,
+  wide = false,
   onNext,
 }: {
+  /**
+   * A wide window (big-screens build): the front and the back side by side with nothing to turn, the letters count
+   * under the back, and the optional extras and "Seal it" under them (beside them from 1360 px).
+   */
+  wide?: boolean;
   design: HolidayCardDesign;
   year: number;
   fromName: string;
@@ -978,6 +1180,10 @@ function WriteStep({
   onRetryVoice?: () => void;
   /** 'buy': no bought stamp left, so the photo and voice buttons open the stamp books (founder 2026-11-11). */
   mediaStamp?: MediaStamp | null;
+  mediaNeedsStampLine?: string;
+  freeMediaHint?: string | null;
+  /** A photo card (Wave 4.2): its photo is the front, so it isn't offered again here; Seal it still waits for it. */
+  photoIsFront?: boolean;
   onGetStamps?: () => void;
   /**
    * "Help me write it" (GET /cards `note_help`, launch key card_note_help): the first names the card is to and how
@@ -1025,7 +1231,11 @@ function WriteStep({
       ? (voice.status === 'failed' ? 'The greeting didn’t upload. Try again, or remove it.' : 'Waiting for the greeting to finish uploading.')
       : null;
   const mediaWait = photoWait || voiceWait;
-  const showPhoto = canAddPhoto || Boolean(photo);
+  const showPhoto = !photoIsFront && (canAddPhoto || Boolean(photo));
+  // A photo card's photo is its front, made in the studio: here it shows only while it is uploading or didn't upload,
+  // with Try again alone. Shown whole, Replace sent a photo of another shape and Remove left the card with none (Seal
+  // refuses both); and where no greeting can be recorded this part wasn't drawn, so a failed upload had no Try again.
+  const shownPhoto = photoIsFront && photo?.status === 'ready' ? null : photo;
   const showVoice = (canAddVoice && canRecord) || Boolean(voice) || recorder.recording;
   // No bought stamp left: adding or recording opens the stamp books instead, and says why.
   const needsStamp = mediaStamp === 'buy';
@@ -1033,10 +1243,12 @@ function WriteStep({
   const choosePhoto = () => { if (needsStamp) { onGetStamps?.(); return; } photoInput.current?.click(); };
   // Christmas with Jesus Christ: a gift tag, as the reader will see it (wave 4 drawing 4).
   const gift = cardMood(design.number, design.id, design.mood) === 'reverence';
-  return (
-    <div className="mt-3 px-4">
+  // The card. On a wide window (big-screens build) both sides lie open side by side, with nothing to turn.
+  const lifted = onCloth ? 'drop-shadow-[0_18px_28px_rgba(6,3,4,0.5)]' : '';
+  const flip = (
       <CardFlip
-        className={`mx-auto max-w-[420px] ${onCloth ? 'drop-shadow-[0_18px_28px_rgba(6,3,4,0.5)]' : ''}`}
+        className={wide ? `${wideStyles.writeFlip} ${lifted}` : `mx-auto max-w-[420px] ${lifted}`}
+        spread={wide}
         showBack={showBack}
         front={<CardFront design={design.id} caption={design.caption} paper={design.paper} year={year} className="rounded-[3px] shadow-[0_12px_26px_rgba(60,40,10,0.24)]" />}
         back={(
@@ -1049,11 +1261,17 @@ function WriteStep({
               placeholder={toList ? 'Dear friends,' : `Dear ${toFirstName || 'friend'},`}
               className="h-full w-full resize-none border-0 bg-transparent p-0 placeholder:text-[#2c4a8a]/45 focus:outline-none focus:ring-0"
               style={noteStyle}
-              tabIndex={showBack ? 0 : -1}
+              tabIndex={showBack || wide ? 0 : -1}
             />
           </CardBack>
         )}
       />
+  );
+  const countWords = `text-[13px] ${count >= limit ? `font-semibold ${onCloth ? 'text-[#ffb4a8]' : 'text-[#8b1d1d]'}` : quiet}`;
+  // The letters count: beside "Turn it over", or (wide) right under the back you write on.
+  const countLine = wide ? (
+    <p aria-live="polite" data-testid="sendCardLetters" className={`${wideStyles.writeCount} ${countWords}`}>{count} of {limit} letters</p>
+  ) : (
       <div className="mx-auto mt-3 flex max-w-[420px] items-center justify-between">
         <button
           type="button"
@@ -1063,17 +1281,22 @@ function WriteStep({
         >
           {showBack ? 'Turn it over' : 'Back to writing'}
         </button>
-        <span aria-live="polite" className={`text-[13px] ${count >= limit ? `font-semibold ${onCloth ? 'text-[#ffb4a8]' : 'text-[#8b1d1d]'}` : quiet}`}>{count} of {limit} letters</span>
+        <span aria-live="polite" className={countWords}>{count} of {limit} letters</span>
       </div>
-      <p aria-live="polite" data-testid="sendCardSecondLeaf" className={`mx-auto max-w-[420px] text-right text-[13px] leading-5 ${quiet} ${runsOnto ? 'mt-1' : ''}`}>
+  );
+  const leafLine = (
+      <p aria-live="polite" data-testid="sendCardSecondLeaf" className={`${wide ? wideStyles.writeLeaf : 'mx-auto max-w-[420px]'} text-right text-[13px] leading-5 ${quiet} ${runsOnto ? 'mt-1' : ''}`}>
         {runsOnto ? 'This note runs onto a second leaf.' : ''}
       </p>
-      {noteHelp ? (
+  );
+  const helpParts = noteHelp ? (
         <>
           <CardNoteHelpRow help={help} ghost={ghost} quiet={quiet} />
           <CardNoteHelpPanel help={help} limit={limit} onCloth={onCloth} />
         </>
-      ) : null}
+  ) : null;
+  const signParts = (
+    <>
       {canSign ? (
         <div className="mx-auto mt-2 flex max-w-[420px] items-center gap-2">
           <button
@@ -1109,7 +1332,9 @@ function WriteStep({
           keeping={signatureKeeping ? { saved: signatureKeeping.saved, onForget: signatureKeeping.onForget } : undefined}
         />
       ) : null}
-      {showPhoto || showVoice ? (
+    </>
+  );
+  const mediaPart = showPhoto || showVoice || shownPhoto ? (
         // The card's own photo and voice greeting (wave 4 drawings 1 and 2): under the note, each uploaded as soon as
         // it's added, with its own progress; the note stays first and required.
         <div className="mx-auto mt-4 max-w-[420px]" data-testid="sendCardMedia">
@@ -1123,7 +1348,7 @@ function WriteStep({
             data-testid="sendCardPhotoInput"
             onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) onAddPhoto?.(file); }}
           />
-          {!photo && !voice && !recorder.recording ? (
+          {!shownPhoto && !voice && !recorder.recording ? (
             <div className="flex flex-wrap gap-2">
               {showPhoto ? <button type="button" data-testid="sendCardAddPhoto" onClick={choosePhoto} className={ghost}>Add a photo</button> : null}
               {showVoice ? <button type="button" data-testid="sendCardRecord" onClick={record} className={ghost}>Record a greeting</button> : null}
@@ -1131,28 +1356,28 @@ function WriteStep({
           ) : (
             <div className="grid grid-cols-2 items-start gap-4">
               <div className="min-w-0" data-testid="sendCardPhoto">
-                {photo ? (
+                {shownPhoto ? (
                   <>
                     <div className="w-[92%] [container-type:inline-size]">
                       <CardPrint
-                        source={photo.ref ? { own: photo.ref.file_id } : null}
-                        localUrl={photo.localUrl}
-                        width={photo.ref?.width}
-                        height={photo.ref?.height}
+                        source={shownPhoto.ref ? { own: shownPhoto.ref.file_id } : null}
+                        localUrl={shownPhoto.localUrl}
+                        width={shownPhoto.ref?.width}
+                        height={shownPhoto.ref?.height}
                         alt={photoAlt}
-                        uploading={photo.status === 'uploading'}
+                        uploading={shownPhoto.status === 'uploading'}
                         className="w-full"
                       />
                     </div>
                     <p aria-live="polite" className={`mt-2 text-[13px] ${quiet}`}>
-                      {photo.status === 'uploading' ? 'Uploading…' : photo.status === 'ready' ? 'Added.' : ''}
+                      {shownPhoto.status === 'uploading' ? 'Uploading…' : shownPhoto.status === 'ready' ? 'Added.' : ''}
                     </p>
-                    {photo.status === 'failed' ? <p role="alert" className={`mt-1 text-[13px] font-semibold ${onCloth ? 'text-[#ffb4a8]' : 'text-[#8b1d1d]'}`}>{photo.error}</p> : null}
+                    {shownPhoto.status === 'failed' ? <p role="alert" className={`mt-1 text-[13px] font-semibold ${onCloth ? 'text-[#ffb4a8]' : 'text-[#8b1d1d]'}`}>{shownPhoto.error}</p> : null}
                     <div className="mt-2 flex flex-wrap gap-2">
-                      {photo.status === 'failed'
+                      {shownPhoto.status === 'failed'
                         ? <button type="button" data-testid="sendCardPhotoRetry" onClick={onRetryPhoto} className={ghost}>Try again</button>
-                        : <button type="button" data-testid="sendCardPhotoReplace" onClick={choosePhoto} className={ghost}>Replace</button>}
-                      <button type="button" data-testid="sendCardPhotoRemove" onClick={onRemovePhoto} className={ghost}>Remove</button>
+                        : photoIsFront ? null : <button type="button" data-testid="sendCardPhotoReplace" onClick={choosePhoto} className={ghost}>Replace</button>}
+                      {photoIsFront ? null : <button type="button" data-testid="sendCardPhotoRemove" onClick={onRemovePhoto} className={ghost}>Remove</button>}
                     </div>
                   </>
                 ) : showPhoto ? (
@@ -1196,9 +1421,10 @@ function WriteStep({
               </div>
             </div>
           )}
-          {needsStamp ? <p className={`mt-3 text-[13px] ${quiet}`} data-testid="sendCardMediaNeedsStamp">{MEDIA_NEEDS_STAMP}</p> : null}
+          {needsStamp ? <p className={`mt-3 text-[13px] ${quiet}`} data-testid="sendCardMediaNeedsStamp">{mediaNeedsStampLine}</p> : null}
+          {!needsStamp && freeMediaHint ? <p className={`mt-3 text-[13px] ${quiet}`} data-testid="sendCardMediaFreeHint">{freeMediaHint}</p> : null}
           {recorder.refused ? <p role="alert" className={`mt-3 text-[13px] ${quiet}`} data-testid="sendCardMicRefused">{recorder.refused}</p> : null}
-          {photo ? (
+          {photo && !photoIsFront ? (
             <label className={`mt-3 block text-[13px] ${quiet}`}>
               Describe the photo (optional, for screen readers)
               <input
@@ -1212,11 +1438,41 @@ function WriteStep({
             </label>
           ) : null}
         </div>
-      ) : null}
-      <div className="mx-auto mt-5 max-w-[420px] pb-4">
+  ) : null;
+  const sealPart = (
+      <div className={wide ? `${wideStyles.writeSeal} mx-auto max-w-[420px]` : 'mx-auto mt-5 max-w-[420px] pb-4'}>
         <button type="button" disabled={!message.trim() || Boolean(mediaWait)} onClick={onNext} className={primary} style={{ backgroundColor: WAX }}>Seal it</button>
         {!message.trim() ? <p className={`mt-2 text-center text-[13px] ${quiet}`}>Write a few words on the back first.</p>
           : mediaWait ? <p className={`mt-2 text-center text-[13px] ${quiet}`}>{mediaWait}</p> : null}
+      </div>
+  );
+  if (!wide) {
+    return (
+      <div className="mt-3 px-4">
+        {flip}
+        {countLine}
+        {leafLine}
+        {helpParts}
+        {signParts}
+        {mediaPart}
+        {sealPart}
+      </div>
+    );
+  }
+  // A wide window: the extras that are optional under a small label, clear of "Seal it" (founder's review, fix 6).
+  return (
+    <div className={wideStyles.write} data-testid="sendCardWriteWide">
+      {flip}
+      {countLine}
+      {leafLine}
+      <div className={wideStyles.writeSide}>
+        {helpParts}
+        {canSign || showPhoto || showVoice ? (
+          <p className={`${wideStyles.label} ${helpParts ? 'mt-5' : ''} ${onCloth ? 'text-[#f6ecd9]/80' : 'text-[#6b5a3e]'}`}>Personalize (optional)</p>
+        ) : null}
+        {signParts}
+        {mediaPart}
+        {sealPart}
       </div>
     </div>
   );
@@ -1233,12 +1489,15 @@ function arrivalChoice(
   theirDay: string | null,
 ): { title: string; detail: string } {
   if (to.kind === 'list') return listArrivalChoice(arrival, cards, to.entries);
+  // The card improvements of November 28 (a link or an email opens before signing up); without them, the words before.
+  const improved = Boolean(cards.improved);
+  const opensWhen = improved ? 'They can open and read it right in their browser.' : 'They can open it once they join with that address.';
   // By email, its email goes at your next 7 a.m. or on Christmas morning (the other person's clock isn't known).
   if (to.kind === 'email' && arrival === 'next_morning') {
-    return { title: 'With the morning mail', detail: `We email them ${emailGoesAt(cards.next_round_at)}, your time. They can open it once they join with that address.` };
+    return { title: 'With the morning mail', detail: `We email them ${emailGoesAt(cards.next_round_at)}, your time. ${opensWhen}` };
   }
   if (to.kind === 'email' && arrival === 'christmas_morning') {
-    return { title: 'On Christmas morning', detail: `We email them ${emailGoesAt(cards.christmas_morning_at)}, your time. They can open it once they join with that address.` };
+    return { title: 'On Christmas morning', detail: `We email them ${emailGoesAt(cards.christmas_morning_at)}, your time. ${opensWhen}` };
   }
   const day = shortDay(theirDay ?? cards.next_round_at);
   const name = to.kind === 'person' ? firstName(to.name) : 'they';
@@ -1249,16 +1508,24 @@ function arrivalChoice(
       return {
         title: 'Sealed until Christmas',
         detail: to.kind === 'link'
-          ? 'Whoever opens your link and joins gets it now, with a “Do not open until Christmas” seal. It opens on December 25.'
+          ? improved
+            ? 'It waits with a “Do not open until Christmas” seal and opens on December 25. They can save it to their mailbox anytime.'
+            : 'Whoever opens your link and joins gets it now, with a “Do not open until Christmas” seal. It opens on December 25.'
           : to.kind === 'email'
-          ? 'They get an email now. Once they join with that address, it waits in their mailbox with a “Do not open until Christmas” seal. It opens on December 25.'
+          ? improved
+            ? 'They get an email now with a “Do not open until Christmas” seal, and a reminder on Christmas morning when it opens.'
+            : 'They get an email now. Once they join with that address, it waits in their mailbox with a “Do not open until Christmas” seal. It opens on December 25.'
           : `It comes with the ${day} morning mail and waits in their mailbox with a “Do not open until Christmas” seal. It opens on December 25.`,
       };
     case 'christmas_morning':
       return { title: 'On Christmas morning', detail: `${shortDay(cards.christmas_morning_at)}, with the 7 a.m. mail.` };
     default:
-      if (to.kind === 'link') return { title: 'Right away', detail: 'Whoever opens your link can open the card as soon as they join.' };
-      return { title: 'Right away, by email', detail: 'They get an email now and can open it once they join with that address.' };
+      // Right away to someone on Pantopus (Wave 3.3): offered only while `improved` (arrivals.person_all).
+      if (to.kind === 'person') return { title: 'Right away', detail: 'Drops into their mailbox now, with a gentle notice.' };
+      if (to.kind === 'link') {
+        return { title: 'Right away', detail: improved ? 'Whoever opens your link can open and read the card right away — no account needed.' : 'Whoever opens your link can open the card as soon as they join.' };
+      }
+      return { title: 'Right away, by email', detail: improved ? 'They get an email now and can open and read it right in their browser — no account needed.' : 'They get an email now and can open it once they join with that address.' };
   }
 }
 
@@ -1318,12 +1585,19 @@ function SealStep({
   onLook,
   onSeal,
   stamps = null,
+  mediaCardsFor,
   onGetStamps,
   onCloth = false,
+  wide = false,
   fade = PAGE_FADE,
   solid = PAGE_TINT,
   travel = null,
 }: {
+  /**
+   * A wide window (big-screens build): the envelope where the card was, the take-back and postage lines under it, so
+   * they're read before "Seal and send"; the arrival choices and the buttons at the right (founder's review, fix 4).
+   */
+  wide?: boolean;
   cards: HolidayCards;
   to: Recipient;
   options: HolidayCardArrival[];
@@ -1344,6 +1618,8 @@ function SealStep({
   onSeal: () => void;
   /** Digital stamps (postage on): the postage line, and with none left the main button opens the stamp books. */
   stamps?: Stamps | null;
+  /** With `improved` (Wave 2): of n cards, those whose photo or greeting spends a bought stamp (past the free places). */
+  mediaCardsFor?: ((n: number) => number) | null;
   onGetStamps?: () => void;
   /** On the card's cloth (design plan Part 9): the choices on a cream slip. */
   onCloth?: boolean;
@@ -1358,24 +1634,26 @@ function SealStep({
   const count = to.kind === 'list' ? to.entries.length : 1;
   const needsStamps = Boolean(stamps?.balance) && (stamps?.balance?.available ?? 0) < count;
   const busy = looking || sending;
+  const thanks = cards.improved && cards.thank_you?.designs.some((d) => d.id === design.id) ? cards.thank_you : null;
   const preview = {
     id: `preview-${design.id}`,
     sender_display: fromName,
     sender_trust: 'pantopus_user',
     postmark: null,
     card: { design: design.id, number: design.number, caption: design.caption, paper: design.paper, holiday: cards.holiday,
-      year: cards.year, arrival, sealed_until: null, sealed: arrival === 'sealed_christmas' },
+      year: cards.year, arrival, sealed_until: null, sealed: arrival === 'sealed_christmas',
+      // A thank-you card (Wave 5): its cream envelope and name on the preview, from the read.
+      ...(thanks ? { kind: 'thank_you', name: thanks.name, strip: thanks.strip, envelope: thanks.envelope } : {}) },
   } as unknown as MailItemV2;
-  return (
-    <div data-testid="sendCardSeal">
-    <div className="mt-3 px-4">
-      <div className="mx-auto max-w-[380px] rotate-1">
+  const envelope = (
+      <div className={wide ? `mx-auto max-w-[380px] rotate-1 ${wideStyles.sealPiece}` : 'mx-auto max-w-[380px] rotate-1'}>
         <MailPiece item={preview} recipientName={envelopeName(to)} opened={false} />
       </div>
-      {to.kind === 'list' ? (
+  );
+  const listLine = to.kind === 'list' ? (
         <p className={`mx-auto mt-3 max-w-[420px] text-center text-[14px] leading-5 ${onCloth ? ON_CLOTH_MUTED : muted}`}>One envelope for each of the {to.entries.length} people.</p>
-      ) : null}
-      {(() => {
+  ) : null;
+  const choicesBlock = (() => {
         const choices = (
         <fieldset className={onCloth ? '' : 'mx-auto mt-6 max-w-[420px]'}>
           <legend className="text-[16px] font-semibold">When should it arrive?</legend>
@@ -1405,8 +1683,17 @@ function SealStep({
           <div className={onCloth ? 'mt-2.5' : 'mx-auto mt-2.5 max-w-[420px]'}>
             <div className={travelStyles.travelRow} onClick={travel.onToggle} data-testid="sendCardTravelRow">
               <span className={travelStyles.words}>
-                <b id="card-travel-label">Let it travel</b>
-                <span>{travel.who} can pass this card on. Its towns show on a map, never names.</span>
+                {cards.improved ? (
+                  <>
+                    <b id="card-travel-label">Let this card travel</b>
+                    <span>Let them pass this card on free to two people. Only your city appears on the postmark — never your note, photo, or street address.</span>
+                  </>
+                ) : (
+                  <>
+                    <b id="card-travel-label">Let it travel</b>
+                    <span>{travel.who} can pass this card on. Its towns show on a map, never names.</span>
+                  </>
+                )}
               </span>
               <button
                 type="button"
@@ -1422,18 +1709,22 @@ function SealStep({
         ) : null;
         // On the cloth, the same three choices lie on a cream slip (design plan Part 9).
         return onCloth ? <div className="mt-6"><Slip>{choices}{travelRow}</Slip></div> : <>{choices}{travelRow}</>;
-      })()}
+  })();
+  const notes = (
+    <>
       <p className="mx-auto mt-3.5 max-w-[420px] rounded-xl border border-[#e7dcc6] bg-[#fbf6ec] px-3.5 py-3 text-[13px] leading-[18px] text-[#374151]">
         {/* Before it's sent we don't know their clock; the sent card says the time on this one. */}
-        {takeBackBefore(to)}
+        {takeBackBefore(to, arrival)}
       </p>
       {/* The postage line too (5.1), so a sender who goes straight to the table has read both. */}
-      {stamps ? <div className="mx-auto mt-3 max-w-[420px]"><PostageLine stamps={stamps} design={design.id} count={to.kind === 'list' ? count : undefined} /></div> : null}
-    </div>
-      {/* "Seal and send" above "Look it over" (founder, November 17), both pinned at the bottom so they're on screen the
+      {stamps ? <div className="mx-auto mt-3 max-w-[420px]"><PostageLine stamps={stamps} design={design.id} count={to.kind === 'list' ? count : undefined} mediaCards={mediaCardsFor?.(to.kind === 'list' ? count : 1)} /></div> : null}
+    </>
+  );
+  const pinned = (
+      /* "Seal and send" above "Look it over" (founder, November 17), both pinned at the bottom so they're on screen the
           moment the step opens (design check of November 17, Fix 2): on the same soft fade as Look it over's button, no
-          panel. The take-back and postage lines scroll above them; a refusal is one line just above the buttons. */}
-      <PinnedSend fade={fade} error={error} solidUnder={sendsHere ? undefined : solid}>
+          panel. The take-back and postage lines scroll above them; a refusal is one line just above the buttons. */
+      <PinnedSend fade={fade} error={error} solidUnder={sendsHere ? undefined : solid} wide={wide}>
         <button
           type="button"
           data-testid="sendCardSend"
@@ -1451,6 +1742,26 @@ function SealStep({
           </button>
         )}
       </PinnedSend>
+  );
+  if (wide) {
+    // Read in this order too: the envelope, what it costs and until when it can be taken back, the choices, the button.
+    return (
+      <div data-testid="sendCardSeal" className={wideStyles.seal}>
+        <div className={wideStyles.sealEnvelope}>{envelope}{listLine}</div>
+        <div className={wideStyles.sealNotes}>{notes}</div>
+        <div className={wideStyles.sealSide}>{choicesBlock}{pinned}</div>
+      </div>
+    );
+  }
+  return (
+    <div data-testid="sendCardSeal">
+    <div className="mt-3 px-4">
+      {envelope}
+      {listLine}
+      {choicesBlock}
+      {notes}
+    </div>
+      {pinned}
     </div>
   );
 }
@@ -1464,12 +1775,22 @@ function LookStep({
   error,
   onSend,
   stamps = null,
+  mediaCardsFor,
   design = '',
   onGetStamps,
   onSealOnTable,
   onCloth = false,
+  wide = false,
   fade = PAGE_FADE,
+  improved = false,
+  arrival = null,
 }: {
+  /** A wide window (big-screens build): the card at the left, what they will see and the button at the right. */
+  wide?: boolean;
+  /** GET /cards `improved`: the card improvements of November 28 are on. */
+  improved?: boolean;
+  /** The arrival chosen on Seal it for the day (Right away can't be taken back). */
+  arrival?: HolidayCardArrival | null;
   preview: HolidayCardPreview;
   to: Recipient;
   sending: boolean;
@@ -1477,6 +1798,8 @@ function LookStep({
   onSend: () => void;
   /** Digital stamps (postage on): the postage line, and with none left the button opens the stamp books. */
   stamps?: Stamps | null;
+  /** With `improved` (Wave 2): of n cards, those whose photo or greeting spends a bought stamp (past the free places). */
+  mediaCardsFor?: ((n: number) => number) | null;
   design?: string;
   onGetStamps?: () => void;
   /** Seal it by hand on the table (design plan Part 2, launch key card_table) instead of sending it from here. */
@@ -1487,22 +1810,39 @@ function LookStep({
   fade?: string;
 }) {
   const needsStamps = stamps?.balance?.available === 0;
-  return (
-    <div data-testid="sendCardLook">
-      <LookItOver onCloth={onCloth} preview={preview} toName={envelopeName(to)} toFirstName={to.kind === 'person' ? firstName(to.name) : ''} byEmail={to.kind !== 'person'} byLink={to.kind === 'link'} />
-      {/* The take-back and postage lines end the page and scroll with it (5.2); they were on Seal it for the day too. */}
-      <div className="mx-auto mt-7 max-w-[420px] px-4">
+  const look = <LookItOver onCloth={onCloth} preview={preview} toName={envelopeName(to)} toFirstName={to.kind === 'person' ? firstName(to.name) : ''} byEmail={to.kind !== 'person'} byLink={to.kind === 'link'} improved={improved} wide={wide} />;
+  const notes = (
+    <>
         <p className="rounded-xl border border-[#e7dcc6] bg-[#fbf6ec] px-3.5 py-3 text-[13px] leading-[18px] text-[#374151]">
-          {takeBackBefore(to)}
+          {takeBackBefore(to, arrival)}
         </p>
-        {stamps ? <div className="mt-3"><PostageLine stamps={stamps} design={design} /></div> : null}
-      </div>
-      <PinnedSend fade={fade} error={error}>
+        {stamps ? <div className="mt-3"><PostageLine stamps={stamps} design={design} mediaCards={mediaCardsFor?.(1)} /></div> : null}
+    </>
+  );
+  const pinned = (
+      <PinnedSend fade={fade} error={error} wide={wide}>
         <button type="button" data-testid="sendCardLookSend" disabled={sending} onClick={needsStamps ? onGetStamps : onSealOnTable ?? onSend} className={primary} style={{ backgroundColor: WAX }}>
           {sending ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : null}
           {needsStamps ? 'Get stamps to send' : sendWords(to)}
         </button>
       </PinnedSend>
+  );
+  if (wide) {
+    return (
+      <div data-testid="sendCardLook" data-kind={to.kind === 'person' ? 'person' : 'email'} className={wideStyles.look}>
+        {look}
+        <div className={wideStyles.lookBottom}>{notes}{pinned}</div>
+      </div>
+    );
+  }
+  return (
+    <div data-testid="sendCardLook">
+      {look}
+      {/* The take-back and postage lines end the page and scroll with it (5.2); they were on Seal it for the day too. */}
+      <div className="mx-auto mt-7 max-w-[420px] px-4">
+        {notes}
+      </div>
+      {pinned}
     </div>
   );
 }
@@ -1513,7 +1853,24 @@ function LookStep({
  * own cream slip in dark red (as on the iPhone and Android): the fade's top edge is clear, and red words there ran over
  * whatever lay behind them (the arrival slip, the take-back line) and couldn't be read.
  */
-function PinnedSend({ fade, error, solidUnder, children }: { fade: string; error: string | null; solidUnder?: string; children: ReactNode }) {
+function PinnedSend({ fade, error, solidUnder, children, wide = false }: {
+  fade: string; error: string | null; solidUnder?: string; children: ReactNode;
+  /**
+   * In the controls column of a wide window (big-screens build): its backing shows only while something lies under it
+   * (it is stuck to the window's bottom), so it isn't a box on the cloth when everything fits.
+   */
+  wide?: boolean;
+}) {
+  const end = useRef<HTMLSpanElement | null>(null);
+  const [free, setFree] = useState(false);
+  useEffect(() => {
+    const mark = end.current;
+    if (!wide || !mark || typeof IntersectionObserver === 'undefined') { setFree(false); return undefined; }
+    // Just after the buttons, in their own column: in sight, they lie where they are, with nothing under them.
+    const observer = new IntersectionObserver(([entry]) => setFree(entry.isIntersecting));
+    observer.observe(mark);
+    return () => observer.disconnect();
+  }, [wide]);
   // With a quiet button under the main one (Seal it for the day), the colour is solid behind it, so no word of the page
   // reads through (design re-check of November 17): clear at the top edge, the full colour by the main button's middle,
   // and full from there to the bottom of the screen. Look it over's own page, one button and nothing under it, keeps
@@ -1539,14 +1896,16 @@ function PinnedSend({ fade, error, solidUnder, children }: { fade: string; error
   const background = solidUnder
     ? `linear-gradient(to bottom, rgba(${solidUnder}, 0) 0, rgba(${solidUnder}, 1) ${stop}, rgba(${solidUnder}, 1) 100%)`
     : fade;
-  return (
-    <div ref={ref} className="sticky bottom-0 z-10 mt-4 px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 md:-bottom-6" style={{ backgroundImage: background }} data-testid="sendCardPinned">
+  const bar = (
+    <div ref={ref} className="sticky bottom-0 z-10 mt-4 px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 md:-bottom-6" style={{ backgroundImage: wide && free ? 'none' : background }} data-testid="sendCardPinned">
       <div className="mx-auto max-w-[420px]">
         {error ? <p role="alert" className="mb-2 rounded-xl border border-[#e7dcc6] bg-[#fbf6ec] px-3.5 py-2.5 text-[14px] font-medium leading-5 text-[#a81a1a] shadow-[0_2px_8px_rgba(0,0,0,0.12)]" data-testid="sendCardRefusal">{error}</p> : null}
         {children}
       </div>
     </div>
   );
+  if (!wide) return bar;
+  return <>{bar}<span ref={end} aria-hidden className="block h-px" /></>;
 }
 
 // ── A list: look it over, and on its way ─────────────────────
@@ -1579,12 +1938,19 @@ function ListLookStep({
   error,
   onSend,
   stamps,
+  mediaCardsFor,
   design,
   onGetStamps,
   onSealOnTable,
   onCloth = false,
+  wide = false,
   fade = PAGE_FADE,
+  improved = false,
 }: {
+  /** A wide window (big-screens build): the card at the left; who it's going to and the button at the right. */
+  wide?: boolean;
+  /** GET /cards `improved`: the card improvements of November 28 are on. */
+  improved?: boolean;
   look: HolidayCardListPreview;
   entries: ListEntry[];
   idOf: (entry: ListEntry) => string;
@@ -1592,6 +1958,8 @@ function ListLookStep({
   error: string | null;
   onSend: () => void;
   stamps: Stamps | null;
+  /** With `improved` (Wave 2): of n cards, those whose photo or greeting spends a bought stamp (past the free places). */
+  mediaCardsFor?: ((n: number) => number) | null;
   design: string;
   onGetStamps: () => void;
   /** Seal them by hand on the table (design plan Part 2): the moment plays once for the whole list. */
@@ -1606,12 +1974,11 @@ function ListLookStep({
   const first = ready.length ? byId.get(ready[0].request_id) ?? null : null;
   const needsStamps = Boolean(stamps?.balance) && (stamps?.balance?.available ?? 0) < look.needed;
   const cards = look.needed === 1 ? '1 card' : `${look.needed} cards`;
-  return (
-    <div data-testid="sendCardLook">
-      {look.piece && first ? (
-        <LookItOver onCloth={onCloth} preview={look as HolidayCardPreview} toName={entryName(first)} toFirstName={first.kind === 'person' ? firstName(first.name) : ''} byEmail={first.kind !== 'person'} />
-      ) : null}
-      <div className="mx-auto mt-7 max-w-[420px] px-4">
+  const lookIt = look.piece && first ? (
+        <LookItOver onCloth={onCloth} preview={look as HolidayCardPreview} toName={entryName(first)} toFirstName={first.kind === 'person' ? firstName(first.name) : ''} byEmail={first.kind !== 'person'} improved={improved} wide={wide} />
+  ) : null;
+  const notes = (
+    <>
         <section aria-label="Who it’s going to" data-testid="sendCardListLook">
           <h2 className={`text-[16px] font-semibold ${onCloth ? 'text-[#f6ecd9]' : ''}`}>Going to {ready.length} {ready.length === 1 ? 'person' : 'people'}</h2>
           <ul className="mt-2 divide-y divide-[#e7dcc6] overflow-hidden rounded-xl border border-[#e3d8c3] bg-[#fffdf8] text-[#111827]">
@@ -1633,15 +2000,33 @@ function ListLookStep({
         <p className="mt-3 rounded-xl border border-[#e7dcc6] bg-[#fbf6ec] px-3.5 py-3 text-[13px] leading-[18px] text-[#374151]">
           {takeBackBefore({ kind: 'list', entries })}
         </p>
-        {stamps && look.needed ? <div className="mt-3"><PostageLine stamps={stamps} design={design} count={look.needed} /></div> : null}
+        {stamps && look.needed ? <div className="mt-3"><PostageLine stamps={stamps} design={design} count={look.needed} mediaCards={mediaCardsFor?.(look.needed)} /></div> : null}
         {!look.needed ? <p className={`mt-3 text-center text-[14px] ${onCloth ? ON_CLOTH_MUTED : muted}`}>None of these cards can go now.</p> : null}
-      </div>
-      <PinnedSend fade={fade} error={error}>
+    </>
+  );
+  const pinned = (
+      <PinnedSend fade={fade} error={error} wide={wide}>
         <button type="button" data-testid="sendCardLookSend" disabled={sending || !look.needed} onClick={needsStamps ? onGetStamps : onSealOnTable ?? onSend} className={primary} style={{ backgroundColor: WAX }}>
           {sending ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : null}
           {needsStamps ? 'Get stamps to send' : sending ? `Sending ${cards}…` : `Seal and send ${cards}`}
         </button>
       </PinnedSend>
+  );
+  if (wide) {
+    return (
+      <div data-testid="sendCardLook" data-kind={first && first.kind !== 'person' ? 'email' : 'person'} className={wideStyles.look}>
+        {lookIt}
+        <div className={wideStyles.lookBottom}>{notes}{pinned}</div>
+      </div>
+    );
+  }
+  return (
+    <div data-testid="sendCardLook">
+      {lookIt}
+      <div className="mx-auto mt-7 max-w-[420px] px-4">
+        {notes}
+      </div>
+      {pinned}
     </div>
   );
 }
@@ -1661,7 +2046,11 @@ function SentList({
   onSendRest,
   sendingRest,
   restError,
+  improved = false,
 }: {
+  /** GET /cards `improved`: the card improvements of November 28 are on. */
+  improved?: boolean;
+
   results: HolidayCardListResult[];
   entries: ListEntry[];
   idOf: (entry: ListEntry) => string;
@@ -1696,7 +2085,7 @@ function SentList({
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[15px] font-semibold">To {card.to_name || 'them'}</p>
                 <p className="mt-0.5 text-[13px] leading-[18px] text-[#374151]">
-                  {back ? 'You took this card back, and its stamp is back with you.' : arrivalLine(card)}
+                  {back ? 'You took this card back, and its stamp is back with you.' : arrivalLine(card, improved)}
                 </p>
                 {takeBackError?.id === card.id ? <p role="alert" className="mt-1 text-[13px] font-medium text-[#a81a1a]">{takeBackError.message}</p> : null}
                 {card.can_take_back && !back ? (
@@ -1768,7 +2157,10 @@ function SentCard({
   onTakeBack,
   takingBack,
   takeBackError,
+  improved = false,
 }: {
+  /** GET /cards `improved`: the card improvements of November 28 are on. */
+  improved?: boolean;
   card: SentHolidayCard;
   designs: HolidayCardDesign[];
   title: string;
@@ -1795,7 +2187,7 @@ function SentCard({
         <div className="min-w-0">
           <p className="text-[13px] font-semibold uppercase tracking-[0.06em] text-[#4e5563]">{title}</p>
           <p className="mt-0.5 truncate text-[17px] font-semibold">{card.by_link && card.status !== 'claimed' ? 'To whoever opens your link' : `To ${card.to_name || 'them'}`}</p>
-          <p className="mt-1 text-[14px] leading-5 text-[#374151]">{arrivalLine(card)}</p>
+          <p className="mt-1 text-[14px] leading-5 text-[#374151]">{arrivalLine(card, improved)}</p>
           {card.travel ? <p className="mt-1 text-[14px] leading-5 text-[#374151]" data-testid="sendCardTravelSent">{TRAVEL_SENT_LINE}</p> : null}
         </div>
       </div>
@@ -1832,7 +2224,9 @@ function SentCard({
 
 // ── The flow ─────────────────────────────────────────────────
 
-export default function SendCardFlow({ chosenDesign = null, chosenPerson = null, sendAgain = false }: {
+export default function SendCardFlow({ chosenDesign = null, chosenPerson = null, sendAgain = false, thanks = false }: {
+  /** "Send a thank-you card" on an opened Christmas card (Wave 5): open at the thank-you shelf, the person chosen. */
+  thanks?: boolean;
   /** The picture a public card page, or a button under one of the assistant's replies, sent them here with (?design=). */
   chosenDesign?: string | null;
   /** "Send this card to someone else" from Sent (mail-cards-experience Part 6): its picture stays chosen and Pick a card
@@ -1852,7 +2246,12 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
   const saveSignature = useSaveCardSignature();
   const forgetSignature = useForgetCardSignature();
 
-  const [step, setStep] = useState<Step>('to');
+  // The step they're on; null: the flow's first step (`first`, below), which depends on the GET /cards read.
+  const [stepState, setStep] = useState<Step | null>(null);
+  // The step a new card starts on, once one was started here (null: `start`, below).
+  const [firstState, setFirstState] = useState<Step | null>(null);
+  // Pick a card first (Wave 3.1): where Write on the back was entered from, for its Back.
+  const [writeFrom, setWriteFrom] = useState<'pick' | 'to'>('to');
   // What they will get, from the server's look (step 5).
   const [look, setLook] = useState<HolidayCardPreview | null>(null);
   // A choice that closed while they looked it over, or why a card sent from step 4 didn't go: step 4 says so.
@@ -1863,6 +2262,11 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
   // A person's arrivals and day go by their clock, read once they're chosen and again on the last step.
   const theirs = useCardArrivals(to?.kind === 'person' ? to.userId : null);
   const [designId, setDesignId] = useState<string | null>(chosenDesign);
+  // A photo card (Wave 4.2): the studio, and the front it made (frame, caption, the photo's shape).
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [front, setFront] = useState<{ frame: CardFrame; style?: string | null; caption: string; aspect: number } | null>(null);
+  // A decorated style's table mood (styles.json): the sealing table knows it before any read does.
+  const { kit: styleKit } = usePhotoStyles(Boolean(front?.style));
   // Send this card to someone else (Part 6): the picture is already chosen, so Who it's for goes on to Write on the back.
   const [keepPicture, setKeepPicture] = useState(Boolean(sendAgain && chosenDesign && launchFeatures.cardTable));
   const [message, setMessage] = useState('');
@@ -1904,7 +2308,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
   const [stampReason, setStampReason] = useState<string | null>(null);
   // Sealing it by hand (design plan Part 2, launch key card_table): after Look it over, the card lies on the table and
   // goes the moment the seal is pressed home. What the table shows is kept here, so it stays through the send.
-  const [sealing, setSealing] = useState<{ card: TableCard; note: string; fromName: string; toName: string; who: string; count: number } | null>(null);
+  const [sealing, setSealing] = useState<{ card: TableCard; note: string; fromName: string; toName: string; who: string; count: number; quick: boolean } | null>(null);
   const [sealShare, setSealShare] = useState(false);
   const [linkSaid, setLinkSaid] = useState<string | null>(null);
   // "Let it travel" (server key card_travel): on to begin with (D5). Someone with no town is asked once, "Where does it
@@ -1915,7 +2319,53 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
   sealingOpen.current = Boolean(sealing);
 
   const data = cards.data;
-  const travelOffer = data?.travel ?? null;
+  // The card improvements of November 28 (contract section 1): only while this read says so; never kept beyond it.
+  const improved = Boolean(data?.improved);
+  // A wide window (big-screens build, founder's review of November 29): the steps after Pick a card share one shape,
+  // the card at the left and the step's controls at the right (SendFlowWide.module.css). Only while `improved`.
+  const wideWindow = useWindowMatches(WIDE_FLOW);
+  // The floating Messages button stays off the flow while `improved` (it lay over "Seal and send" and the postage line).
+  useHideFloatingChat(improved);
+  // Pick a card first (Wave 3.1, `improved`): Pick a card → Who it's for → Write. Arriving with a card chosen (a card's
+  // page, Send this card again) starts at Who it's for; arriving with a person chosen, at Pick a card, then Write.
+  // Without `improved`: Who it's for → Pick a card → Write, as before.
+  const steps = improved ? STEPS_PICK_FIRST : STEPS;
+  // Thank-you cards (Wave 5, `thank_you` on the read while `improved`): their collections after every Christmas one on
+  // Pick a card, or alone once `only`; their designs are never in `designs`. Words and dates come from the read.
+  const thankYou = improved ? data?.thank_you ?? null : null;
+  // A picture that can go now, as the read says: a Christmas one while Christmas cards are open, a thank-you one while
+  // its collection is (Wave 5). Without `improved` there are no thank-you cards and this is `designs` while open.
+  const canSendDesign = (id: string | null | undefined) => Boolean(id && data
+    && ((data.open && data.designs.some((d) => d.id === id)) || thankYou?.designs.some((d) => d.id === id)));
+  const designArrival = Boolean(chosenDesign && canSendDesign(chosenDesign));
+  const start: Step = improved && !designArrival ? 'pick' : 'to';
+  const first = firstState ?? start;
+  const step: Step = stepState ?? first;
+  /** A new card's first step: everything the first step carries (today's card, the taken-back note, Back) is there. */
+  const restart = (at: Step) => { setFirstState(at); setStep(at); };
+  /** On to Write on the back, remembering where from (its Back goes there). */
+  const toWrite = (from: 'pick' | 'to') => { setWriteFrom(from); setStep('write'); };
+  // A photo card (Wave 4.2, `photo_card` on the read while `improved`): its design is never in `designs`. It is a
+  // Christmas card, so it is offered only while the read says Christmas cards are open.
+  const photoCard = improved && data?.open ? data.photo_card ?? null : null;
+  const isPhotoCard = Boolean(photoCard && designId === photoCard.design);
+  const isThankYou = Boolean(thankYou && designId && thankYou.designs.some((d) => d.id === designId));
+  // What each design prints, for the views that show a card other than the chosen one (the rack, the larger view).
+  const stripOf = useCallback((id: string) => (thankYou && thankYou.designs.some((d) => d.id === id) ? thankYou.strip : null), [thankYou]);
+  const catalogDesigns = useMemo(() => (!data ? [] : thankYou?.only ? thankYou.designs : [...data.designs, ...(thankYou?.designs ?? [])]), [data, thankYou]);
+  const catalogCollections = useMemo(() => (!data ? [] : thankYou?.only ? thankYou.collections : [...(data.collections ?? []), ...(thankYou?.collections ?? [])]), [data, thankYou]);
+  // Every design a sent card can name (Sent's lines): the Christmas ones and the thank-you ones.
+  const allDesigns = useMemo(() => (!data ? [] : [...data.designs, ...(thankYou?.designs ?? [])]), [data, thankYou]);
+  // A photo card or a thank-you card never travels (no travel switch).
+  const travelOffer = isPhotoCard || isThankYou ? null : data?.travel ?? null;
+  // Let this card travel (Wave 3.4): while `improved` the switch starts from `travel.default_on` (absent: on, as before).
+  const travelStartsOn = improved ? travelOffer?.default_on ?? true : true;
+  const travelStarted = useRef(false);
+  useEffect(() => {
+    if (travelStarted.current || !data) return;
+    travelStarted.current = true;
+    setTravel(travelStartsOn);
+  }, [data, travelStartsOn]);
   const travelling = Boolean(travelOffer) && travel;
   // Runs `then` now, or once they've given their town (asked only while it travels and they have none).
   const withTown = (then: () => void) => {
@@ -1926,12 +2376,37 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
   const savedSignature = launchFeatures.cardTable ? data?.signature?.saved ?? null : null;
   const max = data?.max_recipients ?? 1;
   const stamps = useStamps(Boolean(data?.postage_enabled), `${sent?.id ?? ''}:${listSent?.length ?? 0}:${listTakenBack.size}:${tookBack}:${step}`);
-  const mediaStamp = mediaStampOf(data?.media?.bought_stamp, data?.postage_enabled ? stamps.balance : null);
-  const design = useMemo(() => data?.designs.find((d) => d.id === designId) ?? null, [data, designId]);
+  // Wave 2 (only while `improved`): the first photo or voice cards are free (`media.free_allowance`; the server leaves
+  // `bought_stamp` out while some are left). The "free" line shows only to a sender with at least one stamp of any kind
+  // (contract fix 4); with no stamps at all, the photo and voice buttons open the stamp books with the line from before.
+  const freeMediaAllowance = improved ? data?.media?.free_allowance ?? null : null;
+  const stampsLeft = data?.postage_enabled ? stamps.balance?.available ?? data?.stamps?.available ?? null : null;
+  const noStampsAtAll = Boolean(freeMediaAllowance) && stampsLeft === 0 && !data?.media?.bought_stamp;
+  const mediaStamp: MediaStamp | null = noStampsAtAll
+    ? stamps.balance?.sales_open === false ? 'unavailable' : 'buy'
+    : mediaStampOf(data?.media?.bought_stamp, data?.postage_enabled ? stamps.balance : null, improved);
+  const mediaNeedsStampLine = noStampsAtAll ? MEDIA_NEEDS_STAMP : mediaNeedsStampText(freeMediaAllowance);
+  const paidRemaining = stamps.balance?.paid_remaining ?? data?.stamps?.paid_remaining ?? 0;
+  const freeMediaHint = noStampsAtAll ? null : freeMediaHintText(freeMediaAllowance, paidRemaining, to?.kind === 'list' ? to.entries.length : 1);
+  // After a send or a take-back the free allowance may have moved: read GET /cards again (only while `improved`).
+  const refreshCards = () => { if (improved) void cards.refetch(); };
+  // Why the stamp books opened for a photo or voice: the server's words while `improved`, else the line from before.
+  const mediaStampReason = (error: { message?: string }) => (improved ? error.message || mediaNeedsStampLine : MEDIA_NEEDS_STAMP);
+  // The postage line (only while `improved`): of n cards, those whose own photo or greeting spends a bought stamp, the
+  // ones past the free photo places left, as the server counts them. Without `improved` the line is as it was.
+  const carriesMedia = photo?.status === 'ready' || voice?.status === 'ready';
+  const mediaCardsFor = improved
+    ? (n: number) => (carriesMedia ? Math.max(0, n - (freeMediaAllowance?.remaining ?? 0)) : 0)
+    : null;
+  const design = useMemo<HolidayCardDesign | null>(() => catalogDesigns.find((d) => d.id === designId)
+    // The photo card's stock fields, as list reads and older builds print them ("Merry Christmas" on its stock picture).
+    ?? (photoCard && designId === photoCard.design
+      ? { id: photoCard.design, number: 0, caption: 'Merry Christmas', paper: '#f7f0e2', table: null, mood: null }
+      : null), [catalogDesigns, designId, photoCard]);
   // "Pick a card" as shelves (server key card_shelves, card shelves SPEC Part C): null for today's screen. A collection's
   // page opens inside step 2 with its own entry in the browser's history (?collection=<slug>), so the browser's Back
   // returns to the shelves, where they were scrolled.
-  const shelves = useMemo(() => (data ? shelvesOf(data) : null), [data]);
+  const shelves = useMemo(() => (data ? shelvesOf({ ...data, designs: catalogDesigns, collections: catalogCollections }) : null), [data, catalogDesigns, catalogCollections]);
   const [pickCollection, setPickCollection] = useState<string | null>(null);
   const [shelvesTop, setShelvesTop] = useState<number | null>(null);
   const collectionPushed = useRef(false);
@@ -1973,12 +2448,26 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
     && (data?.postage_enabled ? (stamps.balance?.available ?? 0) > 0 : !today);
   const options = useMemo<HolidayCardArrival[]>(() => {
     if (!data || !to) return [];
+    // A thank-you card (Wave 5): its own choices, nothing sealed; a chosen person's by their clock. A list with a person
+    // on it has no Right away: the server brings a person's card on a list with the next morning mail (listArrival), as
+    // on iPhone and Android. A list of addresses only keeps both.
+    if (isThankYou && thankYou) {
+      const ty = thankYou.arrivals;
+      if (to.kind === 'list') return to.entries.some((entry) => entry.kind === 'person') ? ty.person.filter((a) => a !== 'now') : ty.email;
+      if (to.kind === 'person') return (theirs.data?.arrivals_all ?? ty.person).filter((a) => ty.person.includes(a));
+      return to.kind === 'email' ? ty.email : ty.link;
+    }
     // By email every choice the server offers (arrivals.email_all); a link keeps its two.
     const byEmail = data.arrivals.email_all ?? data.arrivals.email;
     if (to.kind === 'list') return to.entries.some((entry) => entry.kind === 'person') ? data.arrivals.person : byEmail;
-    if (to.kind === 'person') return theirs.data?.arrivals ?? data.arrivals.person;
+    // Right away for a person (Wave 3.3): every choice, `now` included, only while `improved`.
+    if (to.kind === 'person') {
+      return improved
+        ? theirs.data?.arrivals_all ?? data.arrivals.person_all ?? theirs.data?.arrivals ?? data.arrivals.person
+        : theirs.data?.arrivals ?? data.arrivals.person;
+    }
     return to.kind === 'email' ? byEmail : data.arrivals.email;
-  }, [data, to, theirs.data]);
+  }, [data, to, theirs.data, improved, isThankYou, thankYou]);
 
   const listId = (entry: ListEntry) => {
     const key = entryKey(entry);
@@ -1986,15 +2475,34 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
     return listIds.current.get(key) as string;
   };
   const sameEntry = (a: ListEntry) => (b: ListEntry) => entryKey(a) === entryKey(b);
-  const toggleListed = (entry: ListEntry) => setListed((now) => (now.some(sameEntry(entry))
-    ? now.filter((e) => !sameEntry(entry)(e)) : now.length >= max ? now : [...now, entry]));
-  const addListed = (entry: ListEntry) => setListed((now) => (now.some(sameEntry(entry)) || now.length >= max ? now : [...now, entry]));
+  // Once the card's people were taken from the list (Continue), they follow it: Who it's for can also be left by
+  // "Change" and Back, and the card then still went to the people as they were before someone was taken off or added.
+  // A card by link isn't from the list and stays.
+  const relist = (next: ListEntry[]) => {
+    setListed(next);
+    if (to && to.kind !== 'link') setTo(!next.length ? null : next.length === 1 ? next[0] : { kind: 'list', entries: next });
+  };
+  const toggleListed = (entry: ListEntry) => relist(listed.some(sameEntry(entry))
+    ? listed.filter((e) => !sameEntry(entry)(e)) : listed.length >= max ? listed : [...listed, entry]);
+  const addListed = (entry: ListEntry) => relist(listed.some(sameEntry(entry)) || listed.length >= max ? listed : [...listed, entry]);
   // One on the list goes as today's single card; two or more as a list.
   const continueWithList = () => {
     if (!listed.length) return;
     setTo(listed.length === 1 ? listed[0] : { kind: 'list', entries: listed });
+    if (improved) { if (designId) toWrite('to'); else setStep('pick'); return; }
     setStep(keepPicture && designId ? 'write' : 'pick');
   };
+
+  // "Send a thank-you card" (Wave 5): the thank-you shelf's page opens once, on Pick a card, with the person chosen.
+  const thanksOpened = useRef(false);
+  useEffect(() => {
+    if (!thanks || thanksOpened.current || step !== 'pick' || !shelves || !thankYou) return;
+    const shelf = shelves.find((s) => thankYou.collections.some((c) => c.id === s.id));
+    if (!shelf) return;
+    thanksOpened.current = true;
+    openCollection(shelf);
+    // Once, as the flow opens at its shelf.
+  }, [thanks, step, shelves, thankYou]);
 
   // Send one back: that person is already chosen and the flow opens at Pick a card, unless today's card has gone and
   // there are no stamps to send another (then this page shows today's card, as it always does). Once, as it opens.
@@ -2003,10 +2511,11 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
     if (choseOnce.current || !launchFeatures.cardTable || !data) return;
     choseOnce.current = true;
     const person = chosenPersonFor(chosenPerson);
-    if (!person || !data.open) return;
+    // While a card can go: a Christmas one, or a thank-you one ("Send a thank-you card", Wave 5, also after Christmas).
+    if (!person || (!data.open && !thankYou)) return;
     setTo({ kind: 'person', userId: person.userId, name: person.name });
     if (!(today && !data.postage_enabled)) setStep('pick');
-  }, [data, chosenPerson, today]);
+  }, [data, chosenPerson, today, thankYou]);
 
   // The card being written comes back after a reload of this tab (memories plan step 4, "Drafts"): who it's for, the
   // picture, the note and signature, the uploaded photo and greeting, the arrival and the request ID, so a retry after
@@ -2027,14 +2536,27 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
     // A new card starts with their saved signature beside FROM (founder, 2026-11-16); a draft brought back keeps its own.
     const saved = launchFeatures.cardTable ? data.signature?.saved ?? null : null;
     if (saved) setSignature(saved);
+    // "Send this card again" from a photo card (?again=christmas-2026-photo): its photo went with it; the studio opens empty.
+    if (chosenDesign && data.improved && data.open && data.photo_card && chosenDesign === data.photo_card.design) {
+      setDesignId(null);
+      setStudioOpen(true);
+      return;
+    }
     if (chosenPerson || chosenDesign) return;
     const draft = readCardDraft(me.id);
-    if (!draft || !data.open) return;
+    // While a card can go (Christmas cards, or a thank-you card's collection: Wave 5).
+    if (!draft || (!data.open && !thankYou)) return;
     if (draft.to) {
-      setTo(draft.to);
+      // A link's envelope name is kept only while `improved` (Wave 3.2).
+      setTo(!improved && draft.to.kind === 'link' ? { kind: 'link' } : draft.to);
       setListed(draft.to.kind === 'list' ? draft.to.entries : draft.to.kind === 'link' ? [] : [draft.to]);
     }
-    const designHere = Boolean(draft.designId && data.designs.some((d) => d.id === draft.designId));
+    // A photo card (Wave 4.2) comes back with its photo and front, while the read still offers photo cards.
+    const photoCardHere = Boolean(data.improved && data.open && data.photo_card && draft.designId === data.photo_card.design && draft.photo && draft.front);
+    // Its picture comes back while it can still go: a Christmas one while they're open, a thank-you one while its
+    // collection is open (Wave 5). Otherwise the draft comes back at Pick a card with its person and note.
+    const designHere = Boolean(draft.designId && (canSendDesign(draft.designId) || photoCardHere));
+    if (photoCardHere) setFront(draft.front ?? null);
     if (designHere) setDesignId(draft.designId);
     setMessage(draft.message.slice(0, data.message_limit));
     // A card from the assistant is a new card: it starts with their saved signature too.
@@ -2047,7 +2569,10 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
     setArrival(draft.arrival);
     requestId.current = draft.requestId;
     listIds.current = new Map(draft.listIds);
-    const at = !draft.to ? 'to' : !designHere ? 'pick' : draft.step;
+    // Pick a card first (`improved`): no picture yet, Pick a card; a picture and no one yet, Who it's for.
+    const at = improved
+      ? (!designHere ? 'pick' : !draft.to ? 'to' : draft.step)
+      : (!draft.to ? 'to' : !designHere ? 'pick' : draft.step);
     setStep(at);
     // A card from the assistant opens on Look it over, where the person sees all of it (below).
     lookOnOpen.current = Boolean(draft.fromAssistant) && at === 'seal';
@@ -2075,8 +2600,9 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
       arrival,
       requestId: requestId.current,
       listIds: [...listIds.current],
+      front,
     });
-  }, [me?.id, step, sent, listSent, to, designId, message, signature, photo, photoAlt, voice, arrival, sending]);
+  }, [me?.id, step, sent, listSent, to, designId, message, signature, photo, photoAlt, voice, arrival, sending, front]);
 
   // Each step starts at its heading, for keyboards and screen readers.
   useEffect(() => { headingRef.current?.focus(); }, [step]);
@@ -2091,8 +2617,14 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
   const back = () => {
     if (openShelf) { closeCollection(); return; }
     if (step === 'pick') leavePick();
-    if (step === 'to' || step === 'sent') { router.push('/app/mailbox/personal'); return; }
-    setStep(STEPS[STEPS.indexOf(step) - 1]);
+    if (step === first || step === 'sent') { router.push('/app/mailbox/personal'); return; }
+    if (improved) {
+      // Pick a card first: Write goes back where it came from; Who it's for to Pick a card, and Pick a card (opened
+      // from Who it's for, a card having been chosen on arriving) back to Who it's for.
+      setStep(step === 'write' ? writeFrom : step === 'to' ? 'pick' : step === 'pick' ? 'to' : STEPS[STEPS.indexOf(step) - 1]);
+    } else {
+      setStep(STEPS[STEPS.indexOf(step) - 1]);
+    }
     setLook(null);
     setListLook(null);
     setSealError(null);
@@ -2116,6 +2648,10 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
         request_id: listId(entry),
       })),
       ...(signature ? { signature } : {}),
+      // A list's photo and voice go only while `improved` (Wave 2); before it a list went without.
+      ...(improved && photoReady ? { photo: photoReady.file_id, ...(photoAlt.trim() ? { photo_alt: photoAlt.trim() } : {}) } : {}),
+      ...(improved && voiceReady ? { voice: voiceReady.file_id } : {}),
+      ...frontToSend,
       // Each address keeps the list's choice where the server offers every email choice.
       ...(data?.arrivals.email_all ? { emails_keep_arrival: true } : {}),
       ...(travelling ? { travel: true } : {}),
@@ -2139,6 +2675,15 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
     setPhotoAlt('');
   };
   const photoReady = photo?.status === 'ready' && photo.ref ? photo.ref : null;
+  // The photo card's front wherever this flow draws the card (PaperFront reads it): the photo as chosen here, or after
+  // a reload its upload, read back from the sender's own route.
+  const { url: ownFrontUrl } = useCardMediaUrl(isPhotoCard && front && !photo?.localUrl && photo?.ref ? { own: photo.ref.file_id } : null);
+  const flowFront: PhotoFront | null = isPhotoCard && front && photoCard
+    ? { design: photoCard.design, frame: front.frame, style: front.style ?? null, caption: front.caption || null, aspect: front.aspect, src: photo?.localUrl ?? ownFrontUrl }
+    : null;
+  // A decorated style goes with its fallback frame: a server without styles makes the card in that frame (contract 4).
+  const frontToSend = isPhotoCard && front
+    ? { front: { frame: front.frame, ...(front.style ? { style: front.style } : {}), ...(front.caption ? { caption: front.caption } : {}) } } : {};
 
   const uploadVoice = (blob: Blob) => {
     setVoice((before) => {
@@ -2161,12 +2706,15 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
       design: design.id,
       message: message.trim(),
       arrival,
-      to: to.kind === 'person' ? { user_id: to.userId } : to.kind === 'email' ? { email: to.email } : { link: true as const },
+      // A link's envelope name (Wave 3.2) goes only while `improved`; without one the card is as before.
+      to: to.kind === 'person' ? { user_id: to.userId } : to.kind === 'email' ? { email: to.email }
+        : improved && to.name ? { link: true as const, name: to.name } : { link: true as const },
       request_id: requestId.current,
       ...(data?.postage_enabled ? { use_stamp: true } : {}),
       ...(signature ? { signature } : {}),
       ...(photoReady ? { photo: photoReady.file_id, ...(photoAlt.trim() ? { photo_alt: photoAlt.trim() } : {}) } : {}),
       ...(voiceReady ? { voice: voiceReady.file_id } : {}),
+      ...frontToSend,
       ...(travelling ? { travel: true } : {}),
     };
   };
@@ -2182,7 +2730,27 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
     setTo(null); setDesignId(null); setMessage(''); setSignature(savedSignature); removePhoto(); removeVoice(); setArrival(null); setLook(null); setLookUnavailable(false);
     setListed([]); setListLook(null); setListSent(null); setListError(null); setListTakenBack(new Set()); setListTakeBackError(null);
     setKeepPicture(false);
-    setStep('to');
+    setFront(null); setStudioOpen(false);
+    // A new card's travel switch starts where the server says (Wave 3.4, `improved`); before, it kept the last one's.
+    if (improved) setTravel(travelStartsOn);
+    restart(improved ? 'pick' : 'to');
+  };
+
+  // "Make a photo card" (Wave 4.2): the studio, or with no stamp to carry a photo, the stamp books and why.
+  const openStudio = () => {
+    if (mediaStamp === 'buy') { setStampShort(null); setStampReason(mediaNeedsStampLine); void stamps.refresh(); setStampSheet(true); return; }
+    setStudioOpen(true);
+  };
+  // "Use this photo card": its design, its front, and its cropped photo through the card's own upload; then on.
+  const takePhotoCard = (made: PhotoCardMade) => {
+    if (!photoCard) return;
+    leavePick();
+    setDesignId(photoCard.design);
+    setFront({ frame: made.frame, style: made.style, caption: made.caption, aspect: made.aspect });
+    setPhotoAlt('');
+    uploadPhoto(made.file);
+    setStudioOpen(false);
+    if (to) toWrite('pick'); else setStep('to');
   };
 
   // "Send this card to someone else" (mail-cards-experience Part 6): the same picture and the saved signature; the note
@@ -2190,7 +2758,9 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
   const sendThisAgain = () => {
     const picture = designId;
     startOver();
-    if (picture) { setDesignId(picture); setKeepPicture(true); }
+    // A photo card's photo went with that card: the studio opens empty (Wave 4.2).
+    if (photoCard && picture === photoCard.design) { setStudioOpen(true); return; }
+    if (picture) { setDesignId(picture); setKeepPicture(true); if (improved) restart('to'); }
   };
 
   // This card already went with an earlier try whose answer was lost: show the card it sent, or, once it was taken
@@ -2218,8 +2788,20 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
       setSealError(null);
       previewList.mutate(list, {
         onSuccess: (res) => { setListLook(res); setListError(null); setStep('look'); },
-        // A refusal of the whole list (the season closed, say) shows under the choices.
-        onError: (error) => setSealError(sendMessage(error)),
+        // A refusal of the whole list (the season closed, or bought stamps needed for media) shows under the choices.
+        onError: (error) => {
+          if (improved && error.serverCode === 'CARD_MEDIA_NEEDS_STAMP') {
+            const reason = mediaStampReason(error);
+            setSealError(reason);
+            void stamps.refresh();
+            refreshCards();
+            setStampShort(null);
+            setStampReason(reason);
+            setStampSheet(true);
+            return;
+          }
+          setSealError(sendMessage(error));
+        },
       });
       return;
     }
@@ -2236,9 +2818,17 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
       onError: (error) => {
         if (wentEarlier(error)) return;
         if (error.serverCode === 'CARD_TRAVEL_NEEDS_TOWN') { preview.reset(); setTownFor({ then: doLook }); return; }
+        // Right away twice to one person in a day (Wave 3.3): their morning mail is offered, the server's words above it.
+        if (error.serverCode === 'CARD_SAME_DAY') setArrival('next_morning');
         if (lookIsUnavailable(error)) setLookUnavailable(true);
         // Its photo or voice needs a bought stamp: the stamp books open; step 4 says why, and the card stays as it is.
-        if (error.serverCode === 'CARD_MEDIA_NEEDS_STAMP') { void stamps.refresh(); setStampShort(null); setStampReason(MEDIA_NEEDS_STAMP); setStampSheet(true); }
+        if (error.serverCode === 'CARD_MEDIA_NEEDS_STAMP') {
+          void stamps.refresh();
+          refreshCards();
+          setStampShort(null);
+          setStampReason(mediaStampReason(error));
+          setStampSheet(true);
+        }
       },
     });
   };
@@ -2280,7 +2870,19 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
           if (everyOneGoes && enoughStamps && launchFeatures.cardTable) openSealing(res.piece ?? null);
           else setStep('look');
         },
-        onError: (error) => setSealError(sendMessage(error)),
+        onError: (error) => {
+          if (improved && error.serverCode === 'CARD_MEDIA_NEEDS_STAMP') {
+            const reason = mediaStampReason(error);
+            setSealError(reason);
+            void stamps.refresh();
+            refreshCards();
+            setStampShort(null);
+            setStampReason(reason);
+            setStampSheet(true);
+            return;
+          }
+          setSealError(sendMessage(error));
+        },
       });
       return;
     }
@@ -2298,13 +2900,20 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
       onError: (error) => {
         if (wentEarlier(error)) return;
         if (error.serverCode === 'CARD_TRAVEL_NEEDS_TOWN') { preview.reset(); setTownFor({ then: doSealFromSeal }); return; }
+        if (error.serverCode === 'CARD_SAME_DAY') setArrival('next_morning');
         if (lookIsUnavailable(error)) {
           setLookUnavailable(true);
           preview.reset();
           if (launchFeatures.cardTable) openSealing(null);
           return;
         }
-        if (error.serverCode === 'CARD_MEDIA_NEEDS_STAMP') { void stamps.refresh(); setStampShort(null); setStampReason(MEDIA_NEEDS_STAMP); setStampSheet(true); }
+        if (error.serverCode === 'CARD_MEDIA_NEEDS_STAMP') {
+          void stamps.refresh();
+          refreshCards();
+          setStampShort(null);
+          setStampReason(mediaStampReason(error));
+          setStampSheet(true);
+        }
       },
     });
   };
@@ -2316,7 +2925,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
     const fromSeal = step === 'seal';
     setSealError(null);
     send.mutate(card, {
-      onSuccess: (res) => { requestId.current = null; setSent(res.card); setSentLink(res.link ?? null); setLook(null); setStep('sent'); },
+      onSuccess: (res) => { requestId.current = null; setSent(res.card); setSentLink(res.link ?? null); setLook(null); setStep('sent'); refreshCards(); },
       onError: (error) => {
         if (wentEarlier(error)) return;
         // The stamps ran out meanwhile (another tab or phone sent a card): the stamp books open; the card stays as it is.
@@ -2328,18 +2937,21 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
         }
         // Its photo or voice needs a bought stamp and none is left: the same, and step 4 says why.
         if (error.serverCode === 'CARD_MEDIA_NEEDS_STAMP') {
-          setSealError(error.message || MEDIA_NEEDS_STAMP);
+          setSealError(error.message || mediaNeedsStampLine);
           send.reset();
           void stamps.refresh();
+          refreshCards();
           setStampShort(null);
-          setStampReason(MEDIA_NEEDS_STAMP);
+          setStampReason(mediaStampReason(error));
           setStampSheet(true);
           return;
         }
-        if (error.serverCode !== 'CARD_ARRIVAL_CLOSED') {
+        if (error.serverCode !== 'CARD_ARRIVAL_CLOSED' && error.serverCode !== 'CARD_SAME_DAY') {
           if (fromSeal) { setSealError(sendMessage(error, to?.kind === 'email')); send.reset(); }
           return;
         }
+        // Right away twice to one person in a day (Wave 3.3): back on step 4 with their morning mail chosen.
+        if (error.serverCode === 'CARD_SAME_DAY') setArrival('next_morning');
         // Their 7 a.m. came while they looked it over: choose again on step 4, with what's open now.
         setSealError(sendMessage(error));
         send.reset();
@@ -2359,13 +2971,23 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
     if (!list) return;
     setListError(null);
     sendList.mutate(list, {
-      onSuccess: (res) => { setListSent(res.results); setListLook(null); setStep('sent'); },
+      onSuccess: (res) => { setListSent(res.results); setListLook(null); setStep('sent'); refreshCards(); },
       onError: (error) => {
         if (error.serverCode === 'STAMPS_REQUIRED') {
           const needed = Number(error.data?.needed) || list.recipients.length;
           const have = Number(error.data?.available) || 0;
           setStampShort({ cards: needed, missing: Math.max(1, needed - have) });
           void stamps.refresh();
+          setStampSheet(true);
+          return;
+        }
+        if (improved && error.serverCode === 'CARD_MEDIA_NEEDS_STAMP') {
+          const reason = mediaStampReason(error);
+          setListError(reason);
+          void stamps.refresh();
+          refreshCards();
+          setStampShort(null);
+          setStampReason(reason);
           setStampSheet(true);
           return;
         }
@@ -2381,7 +3003,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
     setListTakeBackError(null);
     setListTakingBack(card.id);
     takeBack.mutate(card.id, {
-      onSuccess: () => setListTakenBack((now) => new Set(now).add(card.id)),
+      onSuccess: () => { setListTakenBack((now) => new Set(now).add(card.id)); refreshCards(); },
       onError: (error) => setListTakeBackError({ id: card.id, message: sendMessage(error) }),
       onSettled: () => setListTakingBack(null),
     });
@@ -2395,7 +3017,9 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
     const piece = checked !== undefined ? checked : to.kind === 'list' ? listLook?.piece : look?.piece;
     const card: TableCard | null = piece?.card ?? (design ? {
       design: design.id, number: design.number, caption: design.caption, paper: design.paper, table: design.table ?? null,
-      mood: design.mood ?? null, year: data.year, sealed: false, signature,
+      mood: (isPhotoCard && styleKit?.styleOf(front?.style)?.mood) || (design.mood ?? null), year: data.year, sealed: false, signature,
+      // A thank-you card (Wave 5): its name, strip and cream envelope, as the server's look gives them.
+      ...(isThankYou && thankYou ? { kind: 'thank_you' as const, name: thankYou.name, strip: thankYou.strip, envelope: thankYou.envelope } : {}),
     } : null);
     if (!card) return;
     setLinkSaid(null);
@@ -2406,6 +3030,8 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
       toName: (to.kind !== 'list' && piece?.recipient_name) || envelopeName(to),
       who: to.kind === 'person' ? firstName(to.name) : toName(to),
       count: to.kind === 'list' ? to.entries.length : 1,
+      // Quick seal (Wave 3.5, `improved`): only after a card was sealed on the table on this device.
+      quick: improved && sealedOnceHere(),
     });
   };
 
@@ -2420,6 +3046,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
       sendList.mutate(list, {
         onSuccess: (res) => {
           setListSent(res.results);
+          refreshCards();
           resolve({ ok: true });
           if (!sealingOpen.current) { setListLook(null); setStep('sent'); }
         },
@@ -2431,6 +3058,16 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
             void stamps.refresh();
             setStampSheet(true);
             refused();
+            return;
+          }
+          if (improved && error.serverCode === 'CARD_MEDIA_NEEDS_STAMP') {
+            const reason = mediaStampReason(error);
+            void stamps.refresh();
+            refreshCards();
+            setStampShort(null);
+            setStampReason(reason);
+            setStampSheet(true);
+            refused(reason);
             return;
           }
           refused(sendMessage(error));
@@ -2445,6 +3082,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
         requestId.current = null;
         setSent(res.card);
         setSentLink(res.link ?? null);
+        refreshCards();
         resolve({ ok: true });
         if (!sealingOpen.current) { setLook(null); setStep('sent'); }
       },
@@ -2470,14 +3108,17 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
         if (error.serverCode === 'CARD_MEDIA_NEEDS_STAMP') {
           send.reset();
           void stamps.refresh();
+          refreshCards();
           setStampShort(null);
-          setStampReason(MEDIA_NEEDS_STAMP);
+          setStampReason(mediaStampReason(error));
           setStampSheet(true);
-          refused(error.message || MEDIA_NEEDS_STAMP);
+          refused(error.message || mediaNeedsStampLine);
           return;
         }
-        if (error.serverCode === 'CARD_ARRIVAL_CLOSED') {
-          // Their 7 a.m. came while they looked it over: choose again on step 4, as before.
+        if (error.serverCode === 'CARD_ARRIVAL_CLOSED' || error.serverCode === 'CARD_SAME_DAY') {
+          // Their 7 a.m. came while they looked it over: choose again on step 4, as before. Right away twice to one
+          // person in a day (Wave 3.3): the same, with their morning mail chosen.
+          if (error.serverCode === 'CARD_SAME_DAY') setArrival('next_morning');
           refused();
           setSealing(null);
           setSealError(sendMessage(error));
@@ -2515,7 +3156,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
   const shareSealedLink = async () => {
     if (!sentLink) return;
     try {
-      await navigator.share({ text: `A Christmas card for you from ${firstNameOf(fromName)}: ${sentLink}` });
+      await navigator.share({ text: `A ${isThankYou && thankYou ? thankYou.name : 'Christmas card'} for you from ${firstNameOf(fromName)}: ${sentLink}` });
     } catch (error) {
       if ((error as { name?: string } | null)?.name !== 'AbortError') setLinkSaid('Couldn’t open the share sheet. Copy the link and send it yourself.');
     }
@@ -2531,6 +3172,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
       onSuccess: () => {
         setTookBack(true);
         setTakenBackNote(null);
+        refreshCards();
         startOver();
       },
       onError: (error) => setTakeBackError(sendMessage(error)),
@@ -2554,18 +3196,19 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
 
   // Today's card, once it's sent. A card sent from elsewhere while this one is being written doesn't take over: its
   // step says why this one can't go (one card a day).
-  if (today && step === 'to') {
+  if (today && step === first) {
     return (
       <div className={page}>
         <div className="mx-auto w-full max-w-[560px]">
           <StepHeader step="sent" title="Today's card" onBack={() => router.push('/app/mailbox/personal')} headingRef={headingRef} />
-          <SentCard card={today} designs={data.designs} title="Today's card" fromName={fromName} onTakeBack={() => { void doTakeBack(); }} takingBack={takeBack.isPending} takeBackError={takeBackError} />
+          <SentCard card={today} designs={allDesigns} title="Today's card" fromName={fromName} onTakeBack={() => { void doTakeBack(); }} takingBack={takeBack.isPending} takeBackError={takeBackError} improved={improved} />
         </div>
       </div>
     );
   }
 
-  if (!data.open) {
+  // Nothing can be sent: Christmas cards closed and no thank-you card open (Wave 5).
+  if (!data.open && !thankYou) {
     return (
       <div className={page}>
         <StepHeader step="sent" title="Christmas cards" onBack={() => router.push('/app/mailbox/personal')} headingRef={headingRef} />
@@ -2584,21 +3227,48 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
   // "Pick a card" as shelves is a wide page: its title, its headings and each row's first card start on one line, and
   // the rows end with the page. The other steps keep the narrow column.
   const widePage = step === 'pick' && Boolean(shelves);
+  // On a wide window while `improved` (big-screens build): Who it's for with the chosen card large at the left, and the
+  // steps at the table across the width (wideFlow.ts). Narrower windows and the switch off keep the narrow column.
+  const wideWho = improved && wideWindow && step === 'to' && Boolean(design);
+  const wideTable = improved && wideWindow && atTable;
+
+  const toStep = step === 'to' ? (
+    <ToStep
+      onChoose={(next) => {
+        setTo(next);
+        if (improved) { if (design) toWrite('to'); else setStep('pick'); return; }
+        setStep(keepPicture && designId ? 'write' : 'pick');
+      }}
+      linkName={improved}
+      cardName={isThankYou && thankYou ? thankYou.name : undefined}
+      max={max}
+      listed={listed}
+      onToggle={toggleListed}
+      onAdd={addListed}
+      onContinue={continueWithList}
+      wide={wideWho}
+    />
+  ) : null;
 
   return (
+    <PhotoFrontContext.Provider value={flowFront}>
+    {/* A thank-you card (Wave 5): "THANK YOU, {year}" from the read under its picture and on its back. */}
+    <CardStripContext.Provider value={isThankYou && thankYou ? thankYou.strip : null}>
+    <CardStripOfContext.Provider value={stripOf}>
     <div className={`${page} pb-6`}>
-      <div className={`mx-auto w-full ${widePage ? 'max-w-[1240px]' : 'max-w-[560px]'}`}>
+      <div className={`mx-auto w-full ${widePage ? 'max-w-[1240px]' : wideWho || wideTable ? wideStyles.column : 'max-w-[560px]'}`}>
       <StepHeader
         step={step}
         title={step === 'sent' && sent?.by_link ? 'Your card is ready.' : openShelf ? 'All collections' : undefined}
         onBack={back}
         headingRef={headingRef}
+        steps={steps}
         trailing={data.postage_enabled ? <StampChip stamps={stamps} onOpen={() => { setStampShort(null); setStampReason(null); setStampSheet(true); }} /> : null}
       />
       {data.postage_enabled ? (
-        <StampSheet open={stampSheet} onClose={() => { setStampSheet(false); setStampShort(null); setStampReason(null); }} stamps={stamps} short={stampShort} reason={stampReason} overTable={Boolean(sealing)} />
+        <StampSheet open={stampSheet} onClose={() => { setStampSheet(false); setStampShort(null); setStampReason(null); }} stamps={stamps} short={stampShort} reason={stampReason} overTable={Boolean(sealing)} thankYou={thankYou} />
       ) : null}
-      {(tookBack || takenBackNote) && step === 'to' ? (
+      {(tookBack || takenBackNote) && step === first ? (
         <p role="status" className="mx-4 mt-2 rounded-xl border border-[#e7dcc6] bg-[#fbf6ec] px-3.5 py-2.5 text-[14px] text-[#374151]">
           {takenBackNote ?? (data.postage_enabled ? 'You took your card back, and its stamp is back with you.' : 'You took your card back. You can send a card again today.')}
         </p>
@@ -2606,26 +3276,59 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
       {step !== 'to' && step !== 'sent' && to ? (
         <p className={`mt-1 px-4 text-[14px] leading-5 ${muted}`}>To {toName(to)}</p>
       ) : null}
-
-      {step === 'to' ? (
-        <ToStep
-          onChoose={(next) => { setTo(next); setStep(keepPicture && designId ? 'write' : 'pick'); }}
-          max={max}
-          listed={listed}
-          onToggle={toggleListed}
-          onAdd={addListed}
-          onContinue={continueWithList}
-        />
+      {/* A photo card (Wave 4.2): one quiet pill under the heading; the catalog and its order are untouched. */}
+      {step === 'pick' && photoCard && mediaStamp !== 'unavailable' ? (
+        <div className="mt-2 flex flex-wrap items-center gap-2.5 px-4" data-testid="sendCardPhotoCardRow">
+          <button
+            type="button"
+            data-testid="sendCardMakePhotoCard"
+            onClick={openStudio}
+            className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[#e3d8c3] bg-[#fbf6ec] px-4 text-[14px] font-semibold text-[#374151] transition hover:bg-[#f5efe3] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8b1d1d] [@media(prefers-color-scheme:dark)]:brightness-[0.94]"
+          >
+            <ImageIcon className="h-4 w-4" aria-hidden />
+            Make a photo card
+          </button>
+          {isPhotoCard && front ? (
+            <button type="button" data-testid="sendCardPhotoCardNext" onClick={() => { leavePick(); if (to) toWrite('pick'); else setStep('to'); }}
+              className="inline-flex min-h-11 items-center rounded-full px-4 text-[14px] font-semibold text-[#fff7ed] transition hover:brightness-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8b1d1d] focus-visible:ring-offset-2"
+              style={{ backgroundColor: WAX }}>
+              {to ? 'Write on your photo card' : 'Choose who it’s for'}
+            </button>
+          ) : null}
+        </div>
       ) : null}
+      {studioOpen && photoCard ? (
+        <PhotoCardStudio config={photoCard} year={data.year} onClose={() => setStudioOpen(false)} onUse={takePhotoCard} />
+      ) : null}
+
+      {wideWho && design ? (
+        // A wide window (big-screens build): the chosen card large where the card lies on the next steps, the search
+        // and the ways to send it at the right, all of it left-aligned.
+        <div className={wideStyles.who}>
+          <WhoCard design={design} year={data.year} caption={isPhotoCard ? front?.caption || 'Your photo card' : null} onChange={() => setStep('pick')} />
+          <div className={wideStyles.whoSide}>{toStep}</div>
+        </div>
+      ) : (
+        <>
+          {step === 'to' && improved && design ? (
+            <ChosenCardLine design={design} onChange={() => setStep('pick')}
+              picture={isPhotoCard ? flowFront?.src ?? null : null} caption={isPhotoCard ? front?.caption || 'Your photo card' : null} />
+          ) : null}
+          {toStep}
+        </>
+      )}
       {step === 'pick' ? (
         <PickStep
-          designs={data.designs}
-          collections={data.collections ?? []}
+          designs={catalogDesigns}
+          collections={catalogCollections}
           year={data.year}
           chosen={designId}
-          onChoose={setDesignId}
-          onNext={() => { leavePick(); setStep('write'); }}
-          shelving={shelves ? { shelves, open: openShelf, onOpenCollection: openCollection, opening: data.opening ?? null, restoreTop: shelvesTop } : null}
+          // Leaving a photo card for a card from the catalog: its photo was its front, so it goes too (Wave 4.2).
+          onChoose={(id) => { if (isPhotoCard) { removePhoto(); setFront(null); } setDesignId(id); }}
+          // Pick a card first (`improved`): on to Who it's for while no one is chosen yet, else straight to Write.
+          onNext={() => { leavePick(); if (improved && !to) setStep('to'); else toWrite('pick'); }}
+          nextLabel={improved && !to ? 'Choose who it’s for' : 'Write on this card'}
+          shelving={shelves ? { shelves, open: openShelf, onOpenCollection: openCollection, opening: thankYou?.only ? thankYou.collections.map((c) => c.id) : data.opening ?? null, restoreTop: shelvesTop } : null}
         />
       ) : null}
       {/* From Write on the back onward, you are at the table (design plan Part 9): the chosen card's cloth. */}
@@ -2648,18 +3351,21 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
             onKeep: async (signed) => { await saveSignature.mutateAsync(signed); },
             onForget: async () => { await forgetSignature.mutateAsync(); },
           } : null}
-          // A card's own photo (memories plan step 4): one card to one person; a list goes without.
-          canAddPhoto={launchFeatures.holidayCardMemories && Boolean(data.media?.photo.usable) && to?.kind !== 'list' && mediaStamp !== 'unavailable'}
+          // A card's own photo (memories plan step 4): one card to one person, and while `improved` a list too (Wave 2).
+          canAddPhoto={launchFeatures.holidayCardMemories && Boolean(data.media?.photo.usable) && (improved || to?.kind !== 'list') && mediaStamp !== 'unavailable'}
           photo={photo}
           photoAlt={photoAlt}
           onPhotoAlt={setPhotoAlt}
           onAddPhoto={uploadPhoto}
           onRemovePhoto={removePhoto}
           onRetryPhoto={() => { if (photo?.file) uploadPhoto(photo.file); }}
-          // Its own voice greeting (memories plan step 7), the same way: one card to one person.
-          canAddVoice={launchFeatures.holidayCardMemories && Boolean(data.media?.voice.usable) && to?.kind !== 'list' && mediaStamp !== 'unavailable'}
+          // Its own voice greeting (memories plan step 7), the same way.
+          canAddVoice={launchFeatures.holidayCardMemories && Boolean(data.media?.voice.usable) && (improved || to?.kind !== 'list') && mediaStamp !== 'unavailable'}
           mediaStamp={mediaStamp}
-          onGetStamps={() => { setStampShort(null); setStampReason(MEDIA_NEEDS_STAMP); void stamps.refresh(); setStampSheet(true); }}
+          mediaNeedsStampLine={mediaNeedsStampLine}
+          freeMediaHint={freeMediaHint}
+          photoIsFront={isPhotoCard}
+          onGetStamps={() => { setStampShort(null); setStampReason(mediaNeedsStampLine); void stamps.refresh(); setStampSheet(true); }}
           voice={voice}
           greetingFor={to?.kind === 'person' ? firstName(to.name) : 'you'}
           onRecorded={uploadVoice}
@@ -2667,6 +3373,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
           onRetryVoice={() => { if (voice?.blob) uploadVoice(voice.blob); }}
           noteHelp={data.note_help && to ? noteHelpFor(to) : null}
           onCloth={atTable}
+          wide={wideTable}
           onNext={() => { setStep('seal'); setLookUnavailable(false); if (to?.kind === 'person') void theirs.refetch(); }}
         />
       ) : null}
@@ -2696,6 +3403,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
             },
           } : null}
           stamps={data.postage_enabled ? stamps : null}
+          mediaCardsFor={mediaCardsFor}
           onGetStamps={() => {
             // A list short of stamps: the stamp books say how many more its cards need, as Look it over's do.
             if (to.kind === 'list') {
@@ -2705,6 +3413,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
             setStampSheet(true);
           }}
           onCloth={atTable}
+          wide={wideTable}
           fade={atTable ? fadeOf(tableTint(design?.table), 0.72) : PAGE_FADE}
           solid={atTable ? tintOf(tableTint(design?.table), 0.72) : PAGE_TINT}
         />
@@ -2713,15 +3422,19 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
         <LookStep
           preview={look}
           to={to}
+          arrival={arrival}
           sending={send.isPending}
           error={send.isError ? sendMessage(send.error, to.kind === 'email') : null}
           onSend={doSend}
           stamps={data.postage_enabled ? stamps : null}
+          mediaCardsFor={mediaCardsFor}
           design={design?.id ?? ''}
           onGetStamps={() => setStampSheet(true)}
           onSealOnTable={launchFeatures.cardTable ? () => openSealing() : undefined}
           onCloth={atTable}
+          wide={wideTable}
           fade={atTable ? fadeOf(tableTint(design?.table), 0.72) : PAGE_FADE}
+          improved={improved}
         />
       ) : null}
       {step === 'look' && listLook && to?.kind === 'list' ? (
@@ -2733,6 +3446,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
           error={listError}
           onSend={doSendList}
           stamps={data.postage_enabled ? stamps : null}
+          mediaCardsFor={mediaCardsFor}
           design={design?.id ?? ''}
           onGetStamps={() => {
             const have = stamps.balance?.available ?? 0;
@@ -2741,7 +3455,9 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
           }}
           onSealOnTable={launchFeatures.cardTable ? () => openSealing() : undefined}
           onCloth={atTable}
+          wide={wideTable}
           fade={atTable ? fadeOf(tableTint(design?.table), 0.72) : PAGE_FADE}
+          improved={improved}
         />
       ) : null}
       </StepsAtTable>
@@ -2750,7 +3466,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
           results={listSent}
           entries={to.entries}
           idOf={listId}
-          designs={data.designs}
+          designs={allDesigns}
           takenBack={listTakenBack}
           takingBack={listTakingBack}
           takeBackError={listTakeBackError}
@@ -2758,10 +3474,11 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
           onSendRest={doSendList}
           sendingRest={sendList.isPending}
           restError={listError}
+          improved={improved}
         />
       ) : null}
       {step === 'sent' && sent ? (
-        <SentCard postageEnabled={data.postage_enabled} card={sent} designs={data.designs} title={sent.by_link ? 'Your card' : 'On its way'} seeInSent link={sentLink} fromName={fromName} onTakeBack={() => { void doTakeBack(); }} takingBack={takeBack.isPending} takeBackError={takeBackError} />
+        <SentCard postageEnabled={data.postage_enabled} card={sent} designs={allDesigns} title={sent.by_link ? 'Your card' : 'On its way'} seeInSent link={sentLink} fromName={fromName} onTakeBack={() => { void doTakeBack(); }} takingBack={takeBack.isPending} takeBackError={takeBackError} improved={improved} />
       ) : null}
       {data.postage_enabled && step === 'sent' ? (
         <div className="mx-auto max-w-[420px] space-y-2.5 px-4 pb-4">
@@ -2792,13 +3509,15 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
           sendMoment={{
             firstName: sealing.who,
             count: sealing.count,
-            onSeal: sealAndSend,
+            // Once a sealing here ends with the card sent, this device offers Quick seal next time (Wave 3.5, `improved`).
+            onSeal: () => sealAndSend().then((answer) => { if (answer.ok && improved) markSealedOnce(); return answer; }),
+            quickSeal: sealing.quick,
             goneWords: listSent
               ? (listWent === 1 ? 'One card on its way.' : `${listWent} cards on their way.`)
               : sent?.by_link ? 'Your card is ready.' : `On its way to ${sealing.who}.`,
             gone: listSent ? (
               <>
-                <p>{listMissed ? `${listMissed === 1 ? 'One card' : `${listMissed} cards`} didn’t go. See which, and send them again.` : to ? takeBackBefore(to) : ''}</p>
+                <p>{listMissed ? `${listMissed === 1 ? 'One card' : `${listMissed} cards`} didn’t go. See which, and send them again.` : to ? takeBackBefore(to, arrival) : ''}</p>
                 {listSent.some((result) => result.status !== 'not_sent' && result.card.travel) ? <p data-testid="sealTravelLine">{TRAVEL_SENT_LINE}</p> : null}
                 <div data-row>
                   <button type="button" data-strong data-testid="sealDone" onClick={sealingDone}>{listMissed ? 'See which' : 'Done'}</button>
@@ -2810,7 +3529,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
               </>
             ) : sent ? (
               <>
-                <p>{arrivalLine(sent)}</p>
+                <p>{arrivalLine(sent, improved)}</p>
                 {sent.travel ? <p data-testid="sealTravelLine">{TRAVEL_SENT_LINE}</p> : null}
                 {sent.by_link && sentLink ? <p data-testid="sealLink" style={{ userSelect: 'text', WebkitUserSelect: 'text' }}>{sentLink}</p> : null}
                 {takeBackLine(sent) ? <p>{takeBackLine(sent)}</p> : null}
@@ -2823,7 +3542,8 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
                   {sent.can_take_back ? (
                     <button type="button" data-testid="sealTakeBack" disabled={takeBack.isPending} onClick={() => { void doTakeBack(); }}>Take it back</button>
                   ) : null}
-                  {sent.by_link ? null : <button type="button" data-testid="sealShare" onClick={() => setSealShare(true)}>Share this card</button>}
+                  {/* A photo card (Wave 4.2) has no share picture or video. */}
+                  {sent.by_link || isPhotoCard ? null : <button type="button" data-testid="sealShare" onClick={() => setSealShare(true)}>Share this card</button>}
                   {canSendAgain ? (
                     <button type="button" data-testid="sealSendAgain" onClick={() => { setSealing(null); setSealShare(false); sendThisAgain(); }}>Send this card to someone else</button>
                   ) : null}
@@ -2835,7 +3555,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
           overlay={sealShare && sent ? (
             <CardShareSheet
               details={{ card: { ...sealing.card, sealed: sent.arrival === 'sealed_christmas' }, note: sealing.note, fromName: sealing.fromName, mailedOn: sent.sent_at, signature: sealing.card.signature ?? null }}
-              slug={data.designs.find((d) => d.id === sealing.card.design)?.slug}
+              slug={allDesigns.find((d) => d.id === sealing.card.design)?.slug}
               mine
               onClose={() => setSealShare(false)}
             />
@@ -2843,5 +3563,8 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
         />
       ) : null}
     </div>
+    </CardStripOfContext.Provider>
+    </CardStripContext.Provider>
+    </PhotoFrontContext.Provider>
   );
 }

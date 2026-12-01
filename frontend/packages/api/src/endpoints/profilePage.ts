@@ -24,7 +24,9 @@ export type ProfileInk = 'seen' | 'signed' | 'said';
 export type ProfileLane = 'home' | 'work' | 'others';
 export type ProfileView = 'owner' | 'household' | 'connection' | 'member' | 'link';
 /** Preview as (the owner only): exactly what that viewer gets. `link` is a signed-out visitor. */
-export type ProfilePreviewView = 'link' | 'member' | 'connection';
+/** Phase 5 adds the distances (P5.1): a signed-in person at that distance who isn't connected; `member` is `world`. */
+export type ProfileDistance = 'nearby' | 'town' | 'city' | 'region' | 'country' | 'world';
+export type ProfilePreviewView = 'link' | 'member' | 'connection' | ProfileDistance;
 
 /** What tapping something opens (contract 3.3). An unknown kind: draw it without a tap. */
 export type ProfileLink =
@@ -460,6 +462,8 @@ export interface ProfilePageAction {
   phone?: string | null;
   email?: string | null;
   note?: string | null;
+  /** Phase 4 and 5 (`handshake`, `ask`): the words to draw. */
+  text?: string | null;
 }
 
 export interface ProfilePage {
@@ -515,7 +519,7 @@ export interface ProfileMonthRead {
 // ── Sharing ─────────────────────────────────────────────────
 
 /** Who a part reaches: anyone with the link, people signed in, or connections (and household). */
-export type ProfilePartSetting = 'anyone' | 'members' | 'connections';
+export type ProfilePartSetting = 'anyone' | 'members' | 'connections' | ProfileDistance;
 
 /** The switches on board 21, in its order. Portrait, name, headline and rings are always shown. */
 export type ProfileSharePartKey =
@@ -527,6 +531,8 @@ export interface ProfileSharePart {
   setting: ProfilePartSetting | string;
   /** Whether the part has anything to show today (a part with nothing may leave out its switch). */
   has_content: boolean;
+  /** Phase 5, to an app that names `distances`: the settings it may take, closest first (board 15). */
+  choices?: Array<ProfilePartSetting | string> | null;
 }
 
 export interface ProfileShare {
@@ -555,6 +561,10 @@ export interface ProfileShare {
   known_for_enabled?: boolean;
   /** "Let people leave me a card" (P3.3). */
   cards_enabled?: boolean;
+  /** "Let people shake hands with me" (P4.5). */
+  handshakes_enabled?: boolean;
+  /** "Let people ask about my record" (P5.3). */
+  ask_enabled?: boolean;
 }
 
 /** A link for one purpose: its own parts, an optional last day, and how often it was opened (never by whom). */
@@ -643,7 +653,7 @@ export async function getShare(): Promise<ProfileShare> {
 }
 
 /** Save parts and the search setting; parts not sent keep theirs. The answer is the share as saved. */
-export async function saveShare(body: { parts?: Partial<Record<ProfileSharePartKey, ProfilePartSetting>>; search_engines?: boolean; links_enabled?: boolean; ties_enabled?: boolean; known_for_enabled?: boolean; cards_enabled?: boolean }): Promise<ProfileShare> {
+export async function saveShare(body: { parts?: Partial<Record<ProfileSharePartKey, ProfilePartSetting>>; search_engines?: boolean; links_enabled?: boolean; ties_enabled?: boolean; known_for_enabled?: boolean; cards_enabled?: boolean; handshakes_enabled?: boolean; ask_enabled?: boolean }): Promise<ProfileShare> {
   return put<ProfileShare>('/api/profile-page/me/share', body);
 }
 
@@ -952,4 +962,75 @@ export async function writeBackCard(id: string): Promise<{ id: string; written_b
 
 export async function removeCard(id: string): Promise<{ id: string; removed: boolean }> {
   return del<{ id: string; removed: boolean }>(`/api/profile-page/me/cards/${encodeURIComponent(id)}`);
+}
+
+// ── Phase 4: the handshake, "Met in person", and the card (CONTRACT P4) ──
+// The web shows handshakes and undoes or removes them; it doesn't make them (the phones do, camera to screen).
+
+/** The other person in a handshake: the name others see and their strongest line as their page shows it to you. */
+export interface ProfileHandshakeThem {
+  user_id: string;
+  username: string | null;
+  name: string;
+  portrait_url: string | null;
+  seen_as: string | null;
+}
+
+/** A handshake that was made (board 19): the day, and the city only when both homes are in the same one. */
+export interface ProfileMet {
+  id: string;
+  them: ProfileHandshakeThem;
+  /** YYYY-MM-DD, the Pacific day it was made. */
+  day: string;
+  text: string;
+  detail: string;
+  city: string | null;
+  /** For 24 hours after it was made: DELETE is then an undo (no trace); after, a remove (it leaves both pages). */
+  can_undo: boolean;
+}
+
+/** The caller's own handshakes, by name, newest first; `open` is an unfinished one (the phones' sheet). */
+export async function getMyHandshakes(): Promise<{ handshakes: ProfileMet[]; count: number; open: unknown | null }> {
+  return get<{ handshakes: ProfileMet[]; count: number; open: unknown | null }>('/api/profile-page/me/handshakes');
+}
+
+/** Undo (within 24 hours) or remove (after) a handshake: it leaves both pages. */
+export async function removeHandshake(id: string): Promise<{ id: string; removed: boolean }> {
+  return del<{ id: string; removed: boolean }>(`/api/profile-page/me/handshakes/${encodeURIComponent(id)}`);
+}
+
+// ── Phase 5: Ask the record (CONTRACT P5.3, board 16) ──
+// Pantopus AI answers only from the Seen and Signed lines this viewer may see (Said only when asked for), shows each
+// line it used, and gives no opinion of the person. Signed in only; never on a page opened by a link.
+
+/** The ask box: the intro, the placeholder, three suggested questions and today's questions left. */
+export interface ProfileAskBox {
+  v: number;
+  intro: string;
+  placeholder: string;
+  suggestions: string[];
+  left_today: number;
+  of: number;
+  max_chars: number;
+}
+
+/** One answer: a section per thing asked about, each with the lines it used (exactly as the page shows them). */
+export interface ProfileAskAnswer {
+  v: number;
+  question: string;
+  sections: Array<{ text: string; lines: ProfileLine[] }>;
+  nothing: boolean;
+  /** "Said lines were left out. Ask for them …" when some were; else null. */
+  note: string | null;
+  answered_on: string | null;
+  left_today: number;
+  of: number;
+}
+
+export async function getAsk(identifier: string): Promise<ProfileAskBox> {
+  return get<ProfileAskBox>(`${base(identifier)}/ask`);
+}
+
+export async function ask(identifier: string, body: { question: string; include_said: boolean }): Promise<ProfileAskAnswer> {
+  return post<ProfileAskAnswer>(`${base(identifier)}/ask`, body);
 }

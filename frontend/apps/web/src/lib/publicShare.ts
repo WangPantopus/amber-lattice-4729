@@ -2,7 +2,7 @@ import type { plans } from '@pantopus/api';
 import { cache } from 'react';
 import type { Metadata } from 'next';
 import type { CardJourneyGoal } from '@pantopus/api';
-import { ANDROID_PLAY_STORE_URL, API_BASE_URL, APP_NAME, APP_WEB_URL, IOS_APP_STORE_APP_ID, IOS_APP_STORE_URL, chosenUsername } from '@pantopus/utils';
+import { ANDROID_PLAY_STORE_URL, API_BASE_URL, APP_NAME, IOS_APP_STORE_APP_ID, IOS_APP_STORE_URL, chosenUsername } from '@pantopus/utils';
 
 const API_BASE = API_BASE_URL.replace(/\/+$/, '');
 
@@ -57,14 +57,47 @@ export type PublicCardDesigns = {
   collections?: { id: string; name: string; short?: string; slug?: string; line?: string; designs: string[]; pick?: string;
     parts?: { name: string; designs: string[] }[] }[];
   designs: { id: string; number: number; slug: string; caption: string; paper: string; collection?: string | null; table: string;
-    mood?: 'reverence' | 'santa' | 'nostalgia' | null; verse?: string | null }[];
+    mood?: 'reverence' | 'santa' | 'nostalgia' | null; verse?: string | null;
+    /** A museum painting's artist, date and museum, shown beside the card, never on it. */
+    credit?: string | null;
+    /** Set here on a thank-you design taken from `thank_you` (openThankYou); the server never sends it in `designs`. */
+    kind?: 'thank_you' }[];
   /** With digital stamps on: the free cards an account starts with. Absent: sending is free, one card a day. */
   free_cards?: number;
+  /** True while the card round of November 28 is on (CARD_IMPROVEMENTS); absent while it's off. */
+  improved?: boolean;
+  /** While the round is on with digital stamps: how many cards with a photo or voice greeting are free. Absent: none. */
+  media_free_limit?: number;
   /** The shelves and a page per collection (server key card_shelves). Absent: today's pages. */
   shelves?: boolean;
   /** The order "One from each collection" draws the collections in (SPEC E2); absent: the collections' order. */
   opening?: string[];
+  /**
+   * Thank-you cards (Wave 5, only while the card improvements are on): every thank-you collection there is, `open` by
+   * Pacific time, and their designs (square pictures, `number` null). The web builds a collection's pages while open.
+   */
+  thank_you?: {
+    collections: { id: string; name: string; short?: string; slug?: string; line?: string; designs: string[]; pick?: string;
+      opens_on: string; closes_on: string | null; open: boolean }[];
+    designs: { id: string; number: number | null; slug: string; caption: string; paper: string; collection?: string | null; table: string;
+      mood?: 'reverence' | 'santa' | 'nostalgia' | null }[];
+  };
+  /**
+   * The pictures and collections taken out of Pantopus (founder, 2026-11-30), never among the fields above: their old
+   * pages go to /cards, except a card already sent with one whose sender made it public (`?card=`), which still shows.
+   */
+  retired?: {
+    /** The collections' old public names (/cards/collection/<slug>). */
+    collections: string[];
+    designs: { id: string; number: number; slug: string; caption: string; paper: string; table: string;
+      mood?: 'reverence' | 'santa' | 'nostalgia' | null }[];
+  };
 };
+
+/** A picture taken out of Pantopus (the public list's `retired`), by its old page's name; null for any other. */
+export function retiredDesign(data: Pick<PublicCardDesigns, 'retired'> | null, slug: string) {
+  return data?.retired?.designs.find((design) => design.slug === slug) ?? null;
+}
 
 /** The shelves are on (server key card_shelves, card shelves SPEC Part D) and the collections carry their facts. */
 export function publicShelvesOn(data: Pick<PublicCardDesigns, 'shelves' | 'collections'>): boolean {
@@ -72,10 +105,33 @@ export function publicShelvesOn(data: Pick<PublicCardDesigns, 'shelves' | 'colle
   return data.shelves === true && collections.length > 0 && collections.every((c) => typeof c.slug === 'string' && Boolean(c.slug));
 }
 
+/**
+ * The thank-you collections open now and their designs (Wave 5), shaped as the Christmas ones and marked `kind`; none
+ * while the read has no `thank_you` or nothing is open. Their pages exist only while this lists them.
+ */
+export function openThankYou(data: Pick<PublicCardDesigns, 'thank_you'> | null) {
+  const collections = (data?.thank_you?.collections ?? []).filter((c) => c.open && c.slug);
+  const ids = new Set(collections.flatMap((c) => c.designs));
+  const designs = (data?.thank_you?.designs ?? []).filter((d) => ids.has(d.id) && d.slug)
+    .map((d) => ({ ...d, number: d.number ?? 0, kind: 'thank_you' as const }));
+  return { collections, designs };
+}
+
 /** Every Christmas card, for the public card pages (on with Christmas cards; 404 while they're off). */
 export const fetchPublicCardDesigns = cache(async (): Promise<PublicFetchResult<PublicCardDesigns>> => (
   fetchPublicJson<PublicCardDesigns>('/api/mailbox/cards/designs')
 ));
+
+/**
+ * Whether the shared goal (map and "All cards this Christmas: N of 50 states.") is worth drawing. While the card round is
+ * on (the public card read's `improved`) only from 10 states: a new season's "1 of 50 states" says nothing yet. Off, as
+ * before: once a card travels (`travelling`, on /cards) or whenever the server sends it (a journey's page).
+ */
+export const GOAL_FROM_STATES = 10;
+export function goalWorthShowing(goal: Pick<CardJourneyGoal, 'states'> | null | undefined, improved: boolean, before: boolean): boolean {
+  if (!goal) return false;
+  return improved ? goal.states >= GOAL_FROM_STATES : before;
+}
 
 /** All cards this Christmas (D3), for /cards (404 while the travelling card is off). */
 export const fetchCardJourneyGoal = cache(async (): Promise<PublicFetchResult<CardJourneyGoal>> => {
@@ -97,6 +153,17 @@ export const fetchPublicGig = cache(async (id: string): Promise<PublicFetchResul
 export const fetchPublicListing = cache(async (id: string): Promise<PublicFetchResult<any>> => {
   const result = await fetchPublicJson<{ listing: any }>(`/api/listings/${encodeURIComponent(id)}`);
   return { data: result.data?.listing ?? null, status: result.status };
+});
+
+/** A card its sender made public (`?card=` on its page): its words and the sender's first name; null otherwise. */
+export type PublicSharedCard = { design: string; slug: string | null; caption: string | null; note: string; from: string | null };
+export const fetchPublicSharedCard = cache(async (publicId: string): Promise<PublicSharedCard | null> => {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(publicId)) return null;
+  const result = await fetchPublicJson<{ card: PublicSharedCard }>(
+    `/api/mailbox/cards/public/${encodeURIComponent(publicId)}`,
+    { noStore: true },
+  );
+  return result.data?.card ?? null;
 });
 
 export const fetchPublicPost = cache(async (id: string): Promise<PublicFetchResult<any>> => {
@@ -449,6 +516,8 @@ export function summarizeText(value: unknown, max = 160, fallback = ''): string 
   return `${text.slice(0, Math.max(0, max - 1)).trimEnd()}…`;
 }
 
+const CANONICAL_SITE_URL = 'https://pantopus.com';
+
 export function buildShareMetadata(opts: {
   title: string;
   description: string;
@@ -464,7 +533,7 @@ export function buildShareMetadata(opts: {
    */
   smartBanner?: boolean;
 }): Metadata {
-  const url = `${APP_WEB_URL}${opts.path}`;
+  const url = `${CANONICAL_SITE_URL}${opts.path}`;
   const imageList =
     opts.images && opts.images.length > 0 ? opts.images : opts.image ? [opts.image] : [];
   const primaryImage = imageList[0];
@@ -478,6 +547,7 @@ export function buildShareMetadata(opts: {
     : null;
 
   return {
+    metadataBase: new URL(CANONICAL_SITE_URL),
     title: `${opts.title} | ${APP_NAME}`,
     description: opts.description,
     alternates: {

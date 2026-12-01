@@ -5,7 +5,6 @@ package app.pantopus.android.ui.screens.moments.compose.marks
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -61,16 +60,29 @@ object MomentMarksPainter {
         shape: Float = width / height,
     ) {
         val ink = CardSignatureInk.paint(multiply = false)
-        for (stroke in marks.strokes) {
-            val pixels = ArrayList<Float>(stroke.points.size)
-            stroke.points.forEachIndexed { at, value -> pixels += value * if (at % 2 == 0) width else height }
-            ink.color = stroke.ink.color.toArgb()
-            // Never thinner than a pixel, even on a small picture.
-            ink.strokeWidth = (stroke.width * width).coerceAtLeast(1f)
-            canvas.drawPath(CardSignatureInk.path(listOf(pixels)), ink)
+        // "Pulse, reinvented"'s Studio: words behind the photo's subject first, with the subject's shape taken out of them.
+        val subject = marks.subject?.takeIf { marks.labels.any { it.behind } }
+        subject?.behind(canvas, width, height) {
+            draw(canvas, MomentMarks(labels = marks.labels.filter { it.behind }), width, height, skip, shape)
         }
+        if (marks.strokes.any { it.pen != MomentPen.Marker }) {
+            // "Pulse, reinvented"'s Studio: lines with a highlighter, an arrow or the eraser among them.
+            MomentPensPainter.draw(canvas, marks.strokes, width, height)
+        } else {
+            for (stroke in marks.strokes) {
+                val pixels = ArrayList<Float>(stroke.points.size)
+                stroke.points.forEachIndexed { at, value -> pixels += value * if (at % 2 == 0) width else height }
+                ink.color = stroke.tint ?: stroke.ink.color.toArgb()
+                // Never thinner than a pixel, even on a small picture.
+                ink.strokeWidth = (stroke.width * width).coerceAtLeast(1f)
+                canvas.drawPath(CardSignatureInk.path(listOf(pixels)), ink)
+            }
+        }
+        // "Pulse, reinvented"'s Studio: cutouts over the lines, under the words in front.
+        marks.cutouts.drawAll(canvas, width, height)
         val box = Paint(Paint.ANTI_ALIAS_FLAG)
-        for (label in marks.labels) {
+        // Labels behind the subject were drawn first.
+        for (label in marks.labels.filterNot { subject != null && it.behind }) {
             if (label.id == skip || label.text.isBlank()) continue
             val laid = layout(label, width, height, shape)
             val restore = canvas.save()
@@ -163,7 +175,7 @@ object MomentMarksPainter {
     ): TextPaint =
         TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = letters
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = label.font.typeface
             color = letterColor(label).toArgb()
             isLinearText = true
             isSubpixelText = true
@@ -230,6 +242,8 @@ object MomentMarksPainter {
     fun edgeColor(label: MomentLabel): Color? =
         when {
             label.style != MomentLabelStyle.Plain -> null
+            // The Studio's colour from the photo: a light edge only under dark letters.
+            label.tint != null -> onTint(label.tint, PantopusColors.momentMarksEdgeDark, PantopusColors.momentMarksEdgeLight)
             label.ink == MomentInk.Black -> PantopusColors.momentMarksEdgeLight
             else -> PantopusColors.momentMarksEdgeDark
         }
@@ -237,10 +251,20 @@ object MomentMarksPainter {
     /** The label's letters: the ink, or on a sign dark letters (white ones on a black or red sign, which read better). */
     fun letterColor(label: MomentLabel): Color =
         when {
+            // The Studio's colour from the photo: the letters in it, or on a sign of it dark or light letters.
+            label.tint != null && label.style != MomentLabelStyle.Sign -> Color(label.tint)
+            label.tint != null -> onTint(label.tint, PantopusColors.momentInkBlack, PantopusColors.momentInkWhite)
             label.style != MomentLabelStyle.Sign -> label.ink.color
             label.ink == MomentInk.Black || label.ink == MomentInk.Red -> PantopusColors.momentInkWhite
             else -> PantopusColors.momentInkBlack
         }
+
+    /** On a colour from the photo: [onLight] over a light one, [onDark] over a dark one. */
+    private fun onTint(
+        tint: Int,
+        onLight: Color,
+        onDark: Color,
+    ): Color = if (MomentPhotoColors.isLight(tint)) onLight else onDark
 
     /** The plate behind the letters: none for plain words; dark for a label (light under black ink); the ink for a sign. */
     fun boxColor(label: MomentLabel): Color? =
@@ -248,7 +272,7 @@ object MomentMarksPainter {
             MomentLabelStyle.Plain -> null
             MomentLabelStyle.Label ->
                 if (label.ink == MomentInk.Black) PantopusColors.momentMarksLabelPlate else PantopusColors.momentMarksLabelBox
-            MomentLabelStyle.Sign -> label.ink.color
+            MomentLabelStyle.Sign -> label.tint?.let { Color(it) } ?: label.ink.color
         }
 
     /**
@@ -282,6 +306,28 @@ object MomentMarksPainter {
             x = kept(sized.x, box.width() / width / 2, allowed.left, allowed.right),
             y = kept(sized.y, box.height() / height / 2, allowed.top, allowed.bottom),
         )
+    }
+
+    /**
+     * "Pulse, reinvented"'s Studio on its canvas (PHASE-6 I): [label] anywhere on a picture [width] × [height] px, never
+     * pushed back toward the middle, with at least [keepX] × [keepY] px of its box (the upright box around it when it's
+     * turned) still on the picture, and its letters between the smallest the picture check reads and the largest. Today's
+     * editor keeps [keptIn].
+     */
+    fun keptAnywhere(
+        label: MomentLabel,
+        width: Int,
+        height: Int,
+        keepX: Float,
+        keepY: Float,
+    ): MomentLabel {
+        val sized = label.copy(size = label.size.coerceIn(MomentMarkRules.smallestLetters(width, height), MomentMarkRules.LARGEST_LETTERS))
+        val box = turnedBounds(layout(sized, width.toFloat(), height.toFloat()).box, sized.turn)
+        val halfX = box.width() / width / 2
+        val halfY = box.height() / height / 2
+        val onX = minOf(keepX / width, 2 * halfX)
+        val onY = minOf(keepY / height, 2 * halfY)
+        return sized.copy(x = sized.x.coerceIn(onX - halfX, 1f - onX + halfX), y = sized.y.coerceIn(onY - halfY, 1f - onY + halfY))
     }
 
     /**

@@ -103,6 +103,17 @@ fun EnvelopeSheet(
             if (pageLabel != null) {
                 GhostButton(title = pageLabel, onClick = onOpenPage, modifier = Modifier.fillMaxWidth().testTag("mailEnvelopeSheetPage"))
             }
+            // A museum painting's artist, date and museum, quietly; not while the card is sealed (as the web and iPhone).
+            letter.card?.credit?.let { credit ->
+                SectionTitle("The picture")
+                Text(
+                    credit,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = PantopusColors.appTextSecondary,
+                    modifier = Modifier.testTag("mailEnvelopeSheetCredit"),
+                )
+            }
             SectionTitle("Its trail")
             Column(modifier = Modifier.fillMaxWidth().testTag("mailEnvelopeSheetTrail")) {
                 letter.trail.forEachIndexed { index, step -> TrailRow(step, isLast = index == letter.trail.lastIndex) }

@@ -45,6 +45,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.pantopus.android.data.api.models.mailbox.HolidayCardStamps
 import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
 import app.pantopus.android.data.api.models.mailbox.SentHolidayCard
+import app.pantopus.android.data.api.models.mailbox.thankYouNow
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -86,7 +87,8 @@ fun HolidayCardRow(
     val zone = HolidayCardTimes.zone(cards.timeZone)
     val title =
         when {
-            today == null -> "Send a Christmas card"
+            // Once only thank-you cards are open, the server's words (cards-next Wave 5).
+            today == null -> cards.thankYouNow?.takeIf { it.only }?.entry ?: "Send a Christmas card"
             today.byLink && today.status != "claimed" -> "Today’s card · by link"
             else -> "Today’s card · to ${today.toName ?: "them"}"
         }
@@ -117,7 +119,7 @@ fun HolidayCardRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
-        Fan(today?.design?.let(::listOf) ?: HolidayCardArt.fan, cards)
+        Fan(today?.design?.let(::listOf) ?: entryFan(cards), cards)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 title,
@@ -160,7 +162,8 @@ private fun HolidayStampPromotion(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s3)) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
                 Text(
-                    "CHRISTMAS CARDS",
+                    // Once only thank-you cards are open, "THANK-YOU CARDS" (cards-next Wave 5), as the iPhone.
+                    cards.thankYouNow?.takeIf { it.only }?.plural?.uppercase() ?: "CHRISTMAS CARDS",
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                     fontWeight = FontWeight.Bold,
@@ -176,7 +179,7 @@ private fun HolidayStampPromotion(
                     color = PantopusColors.cardTextStrong,
                 )
             }
-            Fan(HolidayCardArt.fan, cards)
+            Fan(entryFan(cards), cards)
         }
         Text(
             "Pick a festive design, add your words, and send a digital card they can keep.",
@@ -201,22 +204,17 @@ private fun HolidayStampPromotion(
             lineHeight = 18.sp,
             color = PantopusColors.cardTextQuiet,
         )
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-            CardButton(
-                if (stamps.balance?.salesOpen == false) "View stamp books" else "Buy stamp books",
-                onClick = {
-                    stamps.refresh()
-                    showsBooks = true
-                },
-                modifier = Modifier.testTag("mailBuyStampBooks"),
-            )
-            CardButton(
-                "Create a Christmas card",
-                onClick = onOpen,
-                kind = CardButtonKind.Paper,
-                modifier = Modifier.testTag("mailHolidayCardRow"),
-            )
-        }
+        PromotionButtons(
+            leadsWithCreate = leadsWithCreate(cards, stamps.balance?.available),
+            // Once only thank-you cards are open, the entry says so (cards-next Wave 5).
+            createTitle = cards.thankYouNow?.takeIf { it.only }?.entry ?: "Create a Christmas card",
+            booksTitle = if (stamps.balance?.salesOpen == false) "View stamp books" else "Buy stamp books",
+            onCreate = onOpen,
+            onBooks = {
+                stamps.refresh()
+                showsBooks = true
+            },
+        )
         val price = stamps.products.firstOrNull()?.oneTimePurchaseOfferDetails?.formattedPrice
         val caption =
             if (stamps.balance?.salesOpen == false) {
@@ -234,6 +232,35 @@ private fun HolidayStampPromotion(
         )
     }
     if (showsBooks) StampBooksSheet(stamps, onDismiss = { showsBooks = false })
+}
+
+/**
+ * The round is on, a card can be sent now (Christmas cards, or thank-you cards once only they are open), and there is a
+ * free card or a stamp to send it with: making a card leads (polish P3, founder November 29), as the iPhone.
+ */
+private fun leadsWithCreate(
+    cards: HolidayCardsResponse,
+    available: Int?,
+): Boolean = cards.improved && (cards.open || cards.thankYouNow != null) && (available ?: cards.stamps?.available ?: 0) > 0
+
+/** Making a card and the stamp books: making a card first while it [leadsWithCreate], else the stamp books, as before. */
+@Composable
+private fun PromotionButtons(
+    leadsWithCreate: Boolean,
+    createTitle: String,
+    booksTitle: String,
+    onCreate: () -> Unit,
+    onBooks: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        if (leadsWithCreate) {
+            CardButton(createTitle, onClick = onCreate, modifier = Modifier.testTag("mailHolidayCardRow"))
+            CardButton(booksTitle, onClick = onBooks, kind = CardButtonKind.Paper, modifier = Modifier.testTag("mailBuyStampBooks"))
+        } else {
+            CardButton(booksTitle, onClick = onBooks, modifier = Modifier.testTag("mailBuyStampBooks"))
+            CardButton(createTitle, onClick = onCreate, kind = CardButtonKind.Paper, modifier = Modifier.testTag("mailHolidayCardRow"))
+        }
+    }
 }
 
 /** Where today's card is, in a line. */
@@ -257,6 +284,15 @@ private fun todayLine(
         }
     }
 
+/**
+ * The entry's fan: three Christmas pictures, or once only thank-you cards are open (cards-next Wave 5) the thank-you
+ * collections' own (their picks first), as the web.
+ */
+private fun entryFan(cards: HolidayCardsResponse): List<String> {
+    val thanks = cards.thankYouNow?.takeIf { it.only } ?: return HolidayCardArt.fan
+    return (thanks.collections.mapNotNull { it.pick } + thanks.designs.map { it.id }).distinct().take(3)
+}
+
 /** Three pictures fanned out, or today's card on its own, tilted; each its paper at its shape while it loads. */
 @Composable
 private fun Fan(
@@ -267,7 +303,7 @@ private fun Fan(
         designs.forEachIndexed { index, design ->
             val single = designs.size == 1
             val shape = RoundedCornerShape(2.dp)
-            val known = cards.designOf(design)
+            val known = cards.designOf(design) ?: cards.thankYouNow?.designs?.firstOrNull { it.id == design }
             AsyncImage(
                 model = HolidayCardArt.picture(design, thumb = true),
                 contentDescription = null,

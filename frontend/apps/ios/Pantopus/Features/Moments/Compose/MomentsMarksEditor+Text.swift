@@ -134,14 +134,18 @@ struct MomentsMarksTextLayer: View {
         .simultaneousGesture(
             MagnifyGesture()
                 .onChanged { marking.pinch($0.magnification) }
-                .onEnded { _ in marking.endPinch() }
+                .onEnded { _ in marking.endPinch() },
+            including: studioFingers ? .subviews : .all
         )
         // The same two fingers twist the picked label.
         .simultaneousGesture(
             RotateGesture()
                 .onChanged { marking.twist($0.rotation.degrees) }
-                .onEnded { _ in marking.endTwist() }
+                .onEnded { _ in marking.endTwist() },
+            including: studioFingers ? .subviews : .all
         )
+        // In the Studio both as one gesture (PHASE-6 G; `MomentsMarksEditor+StudioFingers.swift`).
+        .simultaneousGesture(studioTwoFingers, including: studioFingers ? .all : .subviews)
         .onAppear {
             // Text opened: a label in the middle of what shows above the keyboard, typed in at once.
             guard marking.addsLabel else { return }
@@ -284,7 +288,8 @@ struct MomentsMarksTextLayer: View {
             prompt: Text("Type here").foregroundColor(Color(uiColor: look.ink).opacity(0.6)),
             axis: .vertical
         )
-        .font(.system(size: em, weight: .bold))
+        // Today's bold letters, or the Studio's lettering (`MomentMarks+Studio`).
+        .font(label.font.font(em))
         .multilineTextAlignment(.center)
         .foregroundStyle(Color(uiColor: look.ink))
         .tint(Color(uiColor: look.ink))

@@ -42,6 +42,9 @@ public struct PulseComposeContentState: Equatable {
     public var isVisitorPost: Bool
     public var fields: [PulseComposeField: FormFieldState]
     public var photos: [PulseComposePhoto]
+    /// "Pulse, reinvented": the Stamp, Play and Illuminate bar under the attachments (`ReinventedPostLayers`). Nil
+    /// hides it: every composer but the one the new Pulse's + opened, and that one too while the switch is off.
+    public var layersBar: PulseComposeLayersBar?
     /// Explicitly tagged place — renders the filled location row.
     public var selectedPlaceTag: PostPlaceTag?
     /// True when the intent picker should render as a non-interactive
@@ -103,7 +106,8 @@ public struct PulseComposeContentState: Equatable {
         assistCanUndo: Bool = false,
         canTakePhoto: Bool = false,
         quoted: PulseQuotedPost? = nil,
-        postAs: PulseComposePostAs? = nil
+        postAs: PulseComposePostAs? = nil,
+        layersBar: PulseComposeLayersBar? = nil
     ) {
         self.activeIntent = activeIntent
         self.identity = identity
@@ -138,6 +142,7 @@ public struct PulseComposeContentState: Equatable {
         self.canTakePhoto = canTakePhoto
         self.quoted = quoted
         self.postAs = postAs
+        self.layersBar = layersBar
     }
 }
 
@@ -197,6 +202,9 @@ public struct PulseComposeContentActions {
     public var onChangeTarget: (() -> Void)?
     /// A choice in "Post as".
     public var onSelectVoice: (PenNameVoice) -> Void = { _ in }
+    /// The Stamp, Play and Illuminate bar ("Pulse, reinvented"): a button pressed, and "Remove all".
+    public var onOpenLayers: (PulseComposeLayerTool) -> Void = { _ in }
+    public var onRemoveLayers: () -> Void = {}
 
     public init(
         onSelectIntent: @escaping (PulseComposeIntent) -> Void = { _ in },
@@ -1209,6 +1217,11 @@ public struct PulseComposeContent: View {
                 Text("Up to \(pulseComposeMaxPhotos) photos, Live Photos, videos, or PDFs. Tap an attachment to remove it.")
                     .pantopusTextStyle(.caption)
                     .foregroundStyle(Theme.Color.appTextSecondary)
+                // "Pulse, reinvented": Stamp, Play and Illuminate on the first photo. Only in the composer the new
+                // Pulse's + opened, while the switch is on.
+                if let bar = state.layersBar {
+                    ReinventedPostLayersBarView(bar: bar, onOpen: actions.onOpenLayers, onRemoveAll: actions.onRemoveLayers)
+                }
             }
         }
     }

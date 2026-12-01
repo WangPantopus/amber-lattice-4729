@@ -28,6 +28,8 @@ public struct PulsePostDetailLoadedContent: View {
     private let onBack: @MainActor () -> Void
     /// Beside the feed on a wide screen, the feed is the way back.
     @Environment(\.pulsePostShowsBack) private var showsBack
+    /// In the new Pulse's window over the map the media shows beside the post, so the post leaves it out.
+    @Environment(\.pulsePostShowsMedia) private var showsMedia
     private let onOpenProfile: @MainActor (String) -> Void
     /// An Event's Going.
     private let onReactionTap: @MainActor () -> Void
@@ -239,7 +241,7 @@ public struct PulsePostDetailLoadedContent: View {
             body: {
                 BodyReactionsBody(
                     body: story?.summary ?? detail.post.content,
-                    media: detail.media,
+                    media: showsMedia ? detail.media : [],
                     intent: detail.intent,
                     reactions: detail.reactions,
                     onReactionTap: onReactionTap,

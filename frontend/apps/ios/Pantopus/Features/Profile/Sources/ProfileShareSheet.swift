@@ -72,23 +72,23 @@ final class ProfileShareModel {
     }
 
     func setLinksEnabled(_ on: Bool) async {
-        saving.insert("links_enabled")
-        defer { saving.remove("links_enabled") }
-        do {
-            let share: ProfileShareDTO = try await client.request(ProfilePageEndpoints.setLinksEnabled(on))
-            state = .loaded(share)
-        } catch {
-            toast = "Couldn't save that. Try again."
-        }
+        await saveSwitch("links_enabled", ProfilePageEndpoints.setLinksEnabled(on))
     }
 
     /// "Let people name me on their work" (P2.5).
     func setTiesEnabled(_ on: Bool) async {
-        saving.insert("ties_enabled")
-        defer { saving.remove("ties_enabled") }
+        await saveSwitch("ties_enabled", ProfilePageEndpoints.setTiesEnabled(on))
+    }
+
+    /// One of the person's own switches; the page under the sheet reads again.
+    func saveSwitch(_ key: String, _ endpoint: Endpoint) async {
+        guard !saving.contains(key) else { return }
+        saving.insert(key)
+        defer { saving.remove(key) }
         do {
-            let share: ProfileShareDTO = try await client.request(ProfilePageEndpoints.setTiesEnabled(on))
+            let share: ProfileShareDTO = try await client.request(endpoint)
             state = .loaded(share)
+            ProfilePageChange.post()
         } catch {
             toast = "Couldn't save that. Try again."
         }
@@ -188,6 +188,7 @@ struct ProfileShareSheet: View {
                         )
                     case let .loaded(share):
                         linkCard(share)
+                        ProfileShareCardRow(share: share)
                         Text(Self.partsNote)
                             .scaledFont(14)
                             .foregroundStyle(Theme.Color.appText)
@@ -297,17 +298,6 @@ struct ProfileShareSheet: View {
                 }
             }
         }
-    }
-
-    /// The main link on this build's own web origin (the app's link builder), so a staging build shares staging.
-    static func appURL(_ share: ProfileShareDTO) -> URL? {
-        guard let url = share.url else { return nil }
-        return URL(string: InviteLinks.publicPageURLString(path: url.path))
-    }
-
-    /// "pantopus.com/mariakovacs".
-    static func shown(_ url: URL) -> String {
-        (url.host ?? "") + (url.port.map { ":\($0)" } ?? "") + url.path
     }
 
     // MARK: - Parts

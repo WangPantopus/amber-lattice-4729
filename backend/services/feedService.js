@@ -19,11 +19,11 @@ const {
   snapToNeighborhoodCells,
 } = require('../utils/locationPrivacy');
 const s3 = require('./s3Service');
-const { readablePosts, postScopeAccess } = require('./pulse/readAccess');
+const { readablePosts, postScopeAccess, isPubliclyShareable } = require('./pulse/readAccess');
 const { unpublishedBusinessIds } = require('../utils/visibilityPolicy');
 const { localDisplayNames } = require('../utils/identityProfiles');
 const penName = require('./penName');
-const { reactionSummary, shownReaction } = require('../utils/postReaction');
+const { reactionSummary, shownReaction, signalSummary, shownSignal } = require('../utils/postReaction');
 const { taggedPlaceKind } = require('../utils/postPlaceTag');
 const {
   SAFE_CREATOR_SELECT,
@@ -209,7 +209,8 @@ function normalizeFeedPostRow(row, likedPostIds = new Set(), savedPostIds = new 
     post_format: row.post_format || 'standard',
     visibility: row.visibility || 'neighborhood',
     read_scope: row.read_scope ?? null,
-    allow_external_share: row.allow_external_share ?? null,
+    // Whether its link opens for anyone (services/pulse/readAccess.js), which is what the apps' Share buttons read.
+    allow_external_share: isPubliclyShareable(row),
     moderation_state: row.moderation_state ?? null,
     visibility_scope: row.visibility_scope || 'neighborhood',
     location_precision: row.location_precision || 'approx_area',
@@ -674,7 +675,7 @@ async function loadReactionSummaries(posts) {
   const summaries = new Map();
   const ids = posts.filter((post) => Number(post.like_count) > 0).map((post) => post.id);
   if (!ids.length) return summaries;
-  const { data, error } = await supabaseAdmin.rpc('post_reaction_counts', { p_post_ids: ids });
+  const { data, error } = await require('./pulse/reactionRows').reactionRows(ids);
   if (error) {
     logger.warn('Post reaction counts unavailable', { error: error.message, posts: ids.length });
     return summaries;
@@ -688,6 +689,33 @@ async function loadReactionSummaries(posts) {
   return summaries;
 }
 
+// Pulse, reinvented: each post's reactions as [{ signal, count }] (utils/postReaction.js signalSummary), read only
+// for a viewer with `pulse_reinvented` on. A failed read leaves them out, as loadReactionSummaries does.
+async function loadSignalSummaries(posts) {
+  const summaries = new Map();
+  const ids = posts.filter((post) => Number(post.like_count) > 0).map((post) => post.id);
+  if (!ids.length) return summaries;
+  const { data, error } = await require('./pulse/reactionRows').reactionRows(ids);
+  if (error) {
+    logger.warn('Post signal counts unavailable', { error: error.message, posts: ids.length });
+    return summaries;
+  }
+  const rowsByPost = new Map();
+  for (const row of Array.isArray(data) ? data : []) {
+    if (!rowsByPost.has(row.post_id)) rowsByPost.set(row.post_id, []);
+    rowsByPost.get(row.post_id).push(row);
+  }
+  for (const [postId, rows] of rowsByPost) summaries.set(postId, signalSummary(rows));
+  return summaries;
+}
+
+/** Whether `pulse_reinvented` is on for this viewer (read where the Moments read it; signed out: off). */
+function reinventedFor(userId) {
+  if (!userId) return Promise.resolve(false);
+  // Read here, not at load: the Moments store reads this module.
+  return require('./moments/momentStore').reinventedOn(userId);
+}
+
 // NOTE: This function applies location privacy via applyPostLocationPrivacy.
 // Callers should NOT also call applyPostLocationPrivacy.
 async function enrichWithUserStatus(posts, userId, embedsRead = null) {
@@ -695,14 +723,17 @@ async function enrichWithUserStatus(posts, userId, embedsRead = null) {
   await refreshSkyEverywhere();
   // The matched businesses' state, the reaction counts and the viewer's likes, saves and reposts don't depend on each
   // other. The creators and homes of posts read without them (loadPostEmbeds) arrive before the privacy pass below.
-  const [[{ data: likes }, { data: saves }, { data: reposts }, { data: pinned }], reactionSummaries] = await Promise.all([
+  const [[{ data: likes }, { data: saves }, { data: reposts }, { data: pinned }], reactionSummaries, , , signalSummaries] = await Promise.all([
     loadUserStatusRows(posts, userId),
     loadReactionSummaries(posts),
     dropUnpublishedMatches(posts),
     embedsRead,
+    // The five signals, only for a viewer with the switch on (null otherwise: nothing is added below).
+    reinventedFor(userId).then((on) => (on ? loadSignalSummaries(posts) : null)),
   ]);
   // The viewer's own reaction on each post they reacted to (a mark from before emoji reactions shows as 👍).
   const viewerReactions = new Map((likes || []).map(r => [r.post_id, shownReaction(r.reaction)]));
+  const viewerSignals = signalSummaries ? new Map((likes || []).map(r => [r.post_id, shownSignal(r.reaction)])) : null;
   const savedSet = new Set((saves || []).map(r => r.post_id));
   const repostSet = new Set((reposts || []).map(r => r.post_id));
   // Left off when the read failed, so a menu never offers Pin for a pinned post.
@@ -717,6 +748,7 @@ async function enrichWithUserStatus(posts, userId, embedsRead = null) {
       userHasSaved: savedSet.has(p.id),
       userHasReposted: repostSet.has(p.id),
       ...(userId && p.user_id === userId && pinnedSet ? { profile_pinned: pinnedSet.has(p.id) } : {}),
+      ...(signalSummaries ? { userSignal: viewerSignals.get(p.id) || null, signals: signalSummaries.get(p.id) || [] } : {}),
     };
   });
 }
@@ -1110,17 +1142,70 @@ async function connectionsGraph(userId, filtersRead) {
 // An id no account has: the reposts embed filtered by it holds nothing.
 const NO_ACCOUNT_ID = '00000000-0000-0000-0000-000000000000';
 
+// The most ids of a person's connections that one request carries. The ids go in the request line, which the
+// database's web front cuts off at about 8 KB: with every connection's id in it (twice, on Connections), the lists
+// stopped loading for a person with some seventy connections (Connections) or twice that (Place). Up to this many,
+// every read is sent as it always was.
+const MAX_LINE_IDS = 60;
+
+function idGroups(ids, size = MAX_LINE_IDS) {
+  const out = [];
+  for (let at = 0; at < ids.length; at += size) out.push(ids.slice(at, at + size));
+  return out;
+}
+
 // The reposts embed holds only reposts by these people: the viewer and their connections, or a profile's owner (none
-// when the list is empty, which would otherwise leave the embed unfiltered).
-function withConnectionReposts(query, reposterIds) {
-  return query
-    .eq('connection_reposts.share_type', 'repost')
-    .in('connection_reposts.user_id', reposterIds.length ? reposterIds : [NO_ACCOUNT_ID]);
+// when the list is empty, which would otherwise leave the embed unfiltered). `byId: false`, for more people than a
+// request line holds: the embed comes with everyone's reposts, and keepRepostsBy leaves these people's before anything
+// reads them.
+function withConnectionReposts(query, reposterIds, { byId = true } = {}) {
+  const reposts = query.eq('connection_reposts.share_type', 'repost');
+  return byId ? reposts.in('connection_reposts.user_id', reposterIds.length ? reposterIds : [NO_ACCOUNT_ID]) : reposts;
+}
+
+// What the embed's own filter does, for rows read without it (`byId: false`): only these people's reposts stay on each
+// row, so its place in the list and its "reposted" line are the same as when the request named them.
+function keepRepostsBy(rows, reposterIdSet) {
+  for (const row of rows) {
+    if (Array.isArray(row.connection_reposts)) {
+      row.connection_reposts = row.connection_reposts.filter((share) => reposterIdSet.has(share.user_id));
+    }
+  }
+  return rows;
 }
 
 function connectionPostsQuery(query, { writerIds, reposterIds }) {
   return withConnectionReposts(query, reposterIds)
     .or(`and(user_id.in.(${writerIds.join(',')}),distribution_targets.ov.{connections},or(post_as.is.null,post_as.neq.business)),connection_reposts.not.is.null`);
+}
+
+// connectionPostsQuery for more people than one request line holds: `build()` is the read without them (its own
+// filters, newest first, at most `size` rows). What they wrote for Connections is read a group of writers at a time,
+// and what they reposted a group of reposters at a time, side by side; the newest `size` of all of it are the rows the
+// one read gives. A post reposted by people of several groups comes back once per group, each time with that group's
+// reposts, and is put together again here. Answers { data, error } as a read does.
+async function connectionPostsInGroups(build, graph, size) {
+  const reads = await Promise.all([
+    ...idGroups(graph.writerIds).map((writers) => withConnectionReposts(build(), graph.reposterIds, { byId: false })
+      .in('user_id', writers)
+      .overlaps('distribution_targets', ['connections'])
+      .or('post_as.is.null,post_as.neq.business')),
+    ...idGroups(graph.reposterIds).map((reposters) => withConnectionReposts(build(), reposters)
+      .or('connection_reposts.not.is.null')),
+  ]);
+  const byId = new Map();
+  for (const { data, error } of reads) {
+    if (error) return { data: null, error };
+    for (const row of data || []) {
+      const held = byId.get(row.id);
+      if (held) held.connection_reposts = [...(held.connection_reposts || []), ...(row.connection_reposts || [])];
+      else byId.set(row.id, row);
+    }
+  }
+  const rows = keepRepostsBy([...byId.values()], graph.writerIdSet)
+    .sort((a, b) => timestampMicros(b.created_at) - timestampMicros(a.created_at))
+    .slice(0, size);
+  return { data: rows, error: null };
 }
 
 // ---------------------------------------------------------------------------
@@ -1184,41 +1269,66 @@ const CURSOR_MAX_ID = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
 // reached the list, or null when it didn't. The written posts and the reposts are each read newest first, a batch at
 // a time. A post is listed only once it is newer than both batches' floors: above them neither read can still hold a
 // later time for it, so no post is cut off or listed twice. The next round starts at `floor` (null: nothing is left).
-async function reachedRows({ written, reposted, sharerIds, reachedOf, upper, batch }) {
-  let writtenQuery = written();
-  if (upper) {
-    writtenQuery = upper.id == null
-      ? writtenQuery.lte('created_at', upper.at)
-      : applyCursorCondition(writtenQuery, upper.at, upper.id);
-  }
-  let shares = supabaseAdmin.from('PostShare').select('post_id, created_at')
-    .eq('share_type', 'repost')
-    .in('user_id', sharerIds);
-  if (upper) shares = shares.lte('created_at', upper.at);
-  const [writtenRead, sharesRead] = await Promise.all([
-    writtenQuery.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(batch),
-    sharerIds.length
-      ? shares.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(batch)
-      : { data: [] },
+//
+// More people than one request line holds (MAX_LINE_IDS) are read a group at a time, side by side: the reposts a group
+// of `sharerIds` at a time, and the written posts a group of `writerIds` at a time when the list names its writers
+// (`written(ids)` is then given the group). Each read keeps its own batch and its own floor, and the round's floor is
+// the highest of them all, by the same rule. `reposterIdSet`: the people whose reposts count, when the embed came with
+// everyone's (keepRepostsBy). `lineIds`: how many other ids each read already carries. With no more people than a line
+// holds, the reads are the two (and the one for the reposted posts) they always were.
+async function reachedRows({
+  written, reposted, sharerIds, reachedOf, upper, batch, writerIds = null, reposterIdSet = null, lineIds = 0,
+}) {
+  const grouped = sharerIds.length > MAX_LINE_IDS || (writerIds ? writerIds.length : 0) > MAX_LINE_IDS;
+  const writerGroups = grouped && writerIds ? idGroups(writerIds) : [undefined];
+  const sharerGroups = !sharerIds.length ? [] : grouped ? idGroups(sharerIds) : [sharerIds];
+  const writtenRead = (writers) => {
+    let writtenQuery = written(writers);
+    if (upper) {
+      writtenQuery = upper.id == null
+        ? writtenQuery.lte('created_at', upper.at)
+        : applyCursorCondition(writtenQuery, upper.at, upper.id);
+    }
+    return writtenQuery.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(batch);
+  };
+  const sharesRead = (sharers) => {
+    let shares = supabaseAdmin.from('PostShare').select('post_id, created_at')
+      .eq('share_type', 'repost')
+      .in('user_id', sharers);
+    if (upper) shares = shares.lte('created_at', upper.at);
+    return shares.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(batch);
+  };
+  const [writtenReads, sharesReads] = await Promise.all([
+    Promise.all(writerGroups.map((writers) => writtenRead(writers))),
+    Promise.all(sharerGroups.map((sharers) => sharesRead(sharers))),
   ]);
-  if (writtenRead.error) throw new Error(`Feed query failed: ${writtenRead.error.message}`);
-  if (sharesRead.error) throw new Error(`Feed query failed: ${sharesRead.error.message}`);
-  const writtenRows = writtenRead.data || [];
-  const shareRows = sharesRead.data || [];
+  for (const read of [...writtenReads, ...sharesReads]) {
+    if (read.error) throw new Error(`Feed query failed: ${read.error.message}`);
+  }
+  const writtenRows = writtenReads.flatMap((read) => read.data || []);
+  const shareRows = sharesReads.flatMap((read) => read.data || []);
   const floor = [
-    batchFloor(writtenRows.map((row) => row.created_at), batch),
-    batchFloor(shareRows.map((share) => share.created_at), batch),
+    ...writtenReads.map((read) => batchFloor((read.data || []).map((row) => row.created_at), batch)),
+    ...sharesReads.map((read) => batchFloor((read.data || []).map((share) => share.created_at), batch)),
   ].filter(Boolean).reduce((higher, at) => (higher && timestampMicros(higher) >= timestampMicros(at) ? higher : at), null);
+  const floorMicros = floor && timestampMicros(floor);
 
   const listed = new Set(writtenRows.map((row) => row.id));
-  const repostedIds = [...new Set(shareRows.map((share) => share.post_id))].filter((id) => !listed.has(id));
+  // Read in groups, only the posts reposted above the floor are asked for: one reposted at or below it is not listed
+  // this round whatever its row says, and the groups together can hold many of those.
+  const wantedShares = grouped && floor
+    ? shareRows.filter((share) => timestampMicros(share.created_at) > floorMicros) : shareRows;
+  const repostedIds = [...new Set(wantedShares.map((share) => share.post_id))].filter((id) => !listed.has(id));
   let repostedRows = [];
   if (repostedIds.length) {
-    const { data, error } = await reposted(repostedIds);
-    if (error) throw new Error(`Feed query failed: ${error.message}`);
-    repostedRows = data || [];
+    const idReads = await Promise.all((grouped ? idGroups(repostedIds, Math.max(MAX_LINE_IDS - lineIds, 20)) : [repostedIds])
+      .map((ids) => reposted(ids)));
+    for (const read of idReads) {
+      if (read.error) throw new Error(`Feed query failed: ${read.error.message}`);
+    }
+    repostedRows = idReads.flatMap((read) => read.data || []);
   }
-  const floorMicros = floor && timestampMicros(floor);
+  if (reposterIdSet) keepRepostsBy([...writtenRows, ...repostedRows], reposterIdSet);
   const rows = [...writtenRows, ...repostedRows]
     .map((row) => ({ row, reached: reachedOf(row) }))
     .filter(({ row, reached }) => reached && belowUpper(row, reached, upper)
@@ -1229,13 +1339,18 @@ async function reachedRows({ written, reposted, sharerIds, reachedOf, upper, bat
 
 // One round of unpinned Connections rows below `upper`, newest first by when they reached the viewer.
 function connectionRows({ posts, graph, upper, batch }) {
+  // With more people than a request line holds, the embed comes with everyone's reposts and reachedRows keeps these
+  // people's (the reposters are the writers, connectionsGraph), and the writers are read a group at a time.
+  const byId = graph.reposterIds.length <= MAX_LINE_IDS;
   return reachedRows({
-    written: () => withConnectionReposts(posts(), graph.reposterIds)
-      .in('user_id', graph.writerIds)
+    written: (writers = graph.writerIds) => withConnectionReposts(posts(), graph.reposterIds, { byId })
+      .in('user_id', writers)
       .overlaps('distribution_targets', ['connections'])
       .or('post_as.is.null,post_as.neq.business'),
-    reposted: (ids) => withConnectionReposts(posts(), graph.reposterIds).in('id', ids),
+    reposted: (ids) => withConnectionReposts(posts(), graph.reposterIds, { byId }).in('id', ids),
     sharerIds: graph.reposterIds,
+    writerIds: graph.writerIds,
+    reposterIdSet: byId ? null : graph.writerIdSet,
     reachedOf: (row) => reachedConnectionsAt(row, graph.writerIdSet),
     upper,
     batch,
@@ -1245,11 +1360,16 @@ function connectionRows({ posts, graph, upper, batch }) {
 // One round of Place rows below `upper`: every post of the area (`posts()` holds the area's filters), each at the time
 // it was written or, later, the time the viewer or one of their connections reposted it. A repost lifts a post the
 // area already holds; it never brings in a post from somewhere else, so the list and the map hold the same posts.
-function placeRows({ posts, graph, upper, batch }) {
+// `lineIds`: how many ids `posts()` already carries (the authors left out); with the reposters past what a request line
+// holds, the embed comes with everyone's reposts and reachedRows keeps the viewer's and their connections'.
+function placeRows({ posts, graph, upper, batch, lineIds = 0 }) {
+  const byId = graph.reposterIds.length + lineIds <= MAX_LINE_IDS;
   return reachedRows({
-    written: () => withConnectionReposts(posts(), graph.reposterIds),
-    reposted: (ids) => withConnectionReposts(posts(), graph.reposterIds).in('id', ids),
+    written: () => withConnectionReposts(posts(), graph.reposterIds, { byId }),
+    reposted: (ids) => withConnectionReposts(posts(), graph.reposterIds, { byId }).in('id', ids),
     sharerIds: graph.reposterIds,
+    reposterIdSet: byId ? null : graph.writerIdSet,
+    lineIds,
     reachedOf: (row) => reachedAt(row, true),
     upper,
     batch,
@@ -1257,8 +1377,11 @@ function placeRows({ posts, graph, upper, batch }) {
 }
 
 // The pinned Connections posts below `upper`, newest first by when they reached the viewer: few, so read at once.
+// More people than one request line holds are read a group at a time (connectionPostsInGroups).
 async function pinnedConnectionRows({ posts, graph, upper }) {
-  const { data, error } = await connectionPostsQuery(posts(), graph).limit(100);
+  const { data, error } = await (graph.writerIds.length <= MAX_LINE_IDS
+    ? connectionPostsQuery(posts(), graph).limit(100)
+    : connectionPostsInGroups(() => posts().order('created_at', { ascending: false }).limit(100), graph, 100));
   if (error) throw new Error(`Feed query failed: ${error.message}`);
   return (data || [])
     .map((row) => ({ row, reached: reachedConnectionsAt(row, graph.writerIdSet) }))
@@ -1497,6 +1620,18 @@ async function getListFeed({
   includeEnded = false,
   // postScopeAccess(userId) when the caller started it earlier (GET /api/posts/feed, alongside the viewer's own place).
   scopeAccessRead = null,
+  // Pulse, reinvented's list (services/pulse/list.js) only; every other caller leaves them out and reads as before.
+  // `postTypes`: any of these types. `keep(post)`: a further test each shown post must pass, inside the rounds so a
+  // page still fills. `minRadiusMeters`: Place keeps only posts farther than this (one distance band). `globalPins:
+  // false` leaves the global pins off page 1. `withReachedAt`: the answer adds `reachedAt`, when each post reached the
+  // list (its write or the repost that lifted it), the time its cursor carries.
+  postTypes = null,
+  keep = null,
+  minRadiusMeters = null,
+  globalPins = true,
+  withReachedAt = false,
+  // Pulse, reinvented's list with the map's time row: only posts written at or after this ISO time are read.
+  createdAfter = null,
 }) {
   // 1. Validate surface
   if (!FEED_SURFACES.includes(surface)) {
@@ -1536,7 +1671,7 @@ async function getListFeed({
   const scopeAccess = await (scopeAccessRead || postScopeAccess(userId));
   // Connections lists only what connections wrote or reposted for the viewer and the viewer's own posts for them, so
   // the global pins (Pantopus-wide notices) lead the other surfaces only.
-  const globalPinsRead = isFirstPage && surface !== 'connections' ? settle(getGlobalPins(scopeAccess)) : null;
+  const globalPinsRead = isFirstPage && surface !== 'connections' && globalPins ? settle(getGlobalPins(scopeAccess)) : null;
   const initialCursorPinned = cursorPinRead ? await outcome(cursorPinRead) : null;
 
   // 2–4. Resolve author IDs and distribution target per surface
@@ -1621,6 +1756,8 @@ async function getListFeed({
       : onlyShownPosts(rows.is('archived_at', null)));
     // 6. postType and topic filters (topic=sports is its own lane, above)
     if (postType) query = query.eq('post_type', postType);
+    if (postTypes?.length) query = query.in('post_type', postTypes);
+    if (createdAfter) query = query.gte('created_at', createdAfter);
     if (topic) query = query.eq('topic', topic);
     // 7. tags filter
     if (tags?.length) query = query.overlaps('tags', tags);
@@ -1668,7 +1805,7 @@ async function getListFeed({
         const { rows, floor } = surface === 'connections'
           // Business posts reach a connection only through an explicit repost, not their writer (connectionRows).
           ? await connectionRows({ ...read, posts: () => surfacePosts().eq('is_pinned', false), batch: overFetchLimit })
-          : await placeRows({ ...read, posts: placePosts, batch });
+          : await placeRows({ ...read, posts: placePosts, batch, lineIds: excludedAuthorIds.length });
         ordered = rows;
         reachedUpper = floor && { at: floor };
         dbExhausted = !floor;
@@ -1731,7 +1868,7 @@ async function getListFeed({
         if (!point) return false;
         const dist = haversineMeters(centerLat, centerLng, point.latitude, point.longitude);
         p.distance_meters = Math.round(dist);
-        return dist <= radiusMeters;
+        return dist <= radiusMeters && (minRadiusMeters == null || dist > minRadiusMeters);
       });
     }
 
@@ -1755,6 +1892,7 @@ async function getListFeed({
     if (filterPolitics) {
       posts = posts.filter(p => !isPoliticsPost(p));
     }
+    if (keep) posts = posts.filter(keep);
 
     accumulated.push(...posts);
 
@@ -1775,8 +1913,13 @@ async function getListFeed({
   // Where the next page starts. A page cut at the limit continues after its last post. A page that came back short
   // with rows still unread continues after the last row the rounds read: every row they read after its last post was
   // filtered out, so the next page doesn't read those again, and a long run of them can't end the feed early.
-  // Place continues below the time its rounds read down to (every post at that time is still to list).
-  const scanned = surface === 'place'
+  // Place continues below the time its rounds read down to (every post at that time is still to list). So does
+  // Connections read with a further test or types (Pulse, reinvented's circles and chips): a circle of a few quiet people
+  // can pass none of the rows the rounds read, and with no post on the page it ended there. (After the pinned round the
+  // rounds start again from the top, `reachedUpper` null: the page then goes on after its last post.) Connections read
+  // without them (today's apps) keeps its cursor as it was.
+  const scansReached = surface === 'place' || (surface === 'connections' && Boolean(keep || postTypes?.length));
+  const scanned = scansReached
     ? reachedUpper && { createdAt: reachedUpper.at, id: CURSOR_MAX_ID }
     : surface === 'personas' && loopCursorId && { createdAt: loopCursorCreatedAt, id: loopCursorId };
   const scanCursor = hasMore && accumulated.length <= parsedLimit && scanned ? scanned : null;
@@ -1817,6 +1960,7 @@ async function getListFeed({
       hasMore,
     },
     ...(surface === 'connections' && !connectionGraph.connectionIds.length ? { emptyGraph: true } : {}),
+    ...(withReachedAt ? { reachedAt: reachedAtById } : {}),
   };
 }
 
@@ -2232,23 +2376,33 @@ async function loadMapPosts({
   // come back follows the points the viewer sees, never the stored ones.
   const box = { south, west, north, east };
   const queryBox = widenForDisplayedPoints(box);
-  let query = withoutOthersUnplacedPosts(scopeAccess.query(onlyShownPosts(supabaseAdmin
-    .from('Post')
-    .select(graph ? CONNECTION_POST_SELECT : FEED_POST_COLUMNS)
-    .is('archived_at', null)))
-    .or(
-      `and(effective_latitude.gte.${queryBox.south},effective_latitude.lte.${queryBox.north},effective_longitude.gte.${queryBox.west},effective_longitude.lte.${queryBox.east}),` +
-      `and(effective_latitude.is.null,latitude.gte.${queryBox.south},latitude.lte.${queryBox.north},longitude.gte.${queryBox.west},longitude.lte.${queryBox.east})`
-    ), userId)
-    .order('created_at', { ascending: false })
-    .limit(queryLimit + 40);
+  const boxPosts = () => {
+    const posts = withoutOthersUnplacedPosts(scopeAccess.query(onlyShownPosts(supabaseAdmin
+      .from('Post')
+      .select(graph ? CONNECTION_POST_SELECT : FEED_POST_COLUMNS)
+      .is('archived_at', null)))
+      .or(
+        `and(effective_latitude.gte.${queryBox.south},effective_latitude.lte.${queryBox.north},effective_longitude.gte.${queryBox.west},effective_longitude.lte.${queryBox.east}),` +
+        `and(effective_latitude.is.null,latitude.gte.${queryBox.south},latitude.lte.${queryBox.north},longitude.gte.${queryBox.west},longitude.lte.${queryBox.east})`
+      ), userId)
+      .order('created_at', { ascending: false })
+      .limit(queryLimit + 40);
+    return postType ? posts.eq('post_type', postType) : posts;
+  };
 
-  if (postType) query = query.eq('post_type', postType);
-  query = graph ? connectionPostsQuery(query, graph) : query.overlaps('distribution_targets', ['place']);
-  // Around you (2026-11-14): the curator account's posts stay off the Pulse map, as off its list.
-  if (!graph && aroundYouEnabled()) query = query.neq('origin', 'curator');
+  let read;
+  if (graph && graph.writerIds.length > MAX_LINE_IDS) {
+    // More people than one request line holds: read a group at a time (connectionPostsInGroups).
+    read = connectionPostsInGroups(boxPosts, graph, queryLimit + 40);
+  } else {
+    let query = boxPosts();
+    query = graph ? connectionPostsQuery(query, graph) : query.overlaps('distribution_targets', ['place']);
+    // Around you (2026-11-14): the curator account's posts stay off the Pulse map, as off its list.
+    if (!graph && aroundYouEnabled()) query = query.neq('origin', 'curator');
+    read = query;
+  }
 
-  const { data, error } = await query;
+  const { data, error } = await read;
   if (error) {
     throw new Error(`Failed to load map posts: ${error.message}`);
   }
@@ -2289,6 +2443,67 @@ async function getMapFeed(opts) {
   return enrichFeedPosts(shown.map(({ post }) => post), opts.userId);
 }
 
+/**
+ * Pulse, reinvented's Explore (coord CONTRACT 6f): of these post ids, the ones this viewer's Place map would show,
+ * wherever they are, by the map's own steps (1 to 6 of loadMapPosts with the ids in place of the box; a post without
+ * a displayed point has no pin), enriched as getMapFeed's. Called by nothing of today's.
+ *
+ * @returns {Promise<object[]>}
+ */
+async function getPlaceMapPostsByIds({ userId, ids }) {
+  const wanted = [...new Set((ids || []).filter(Boolean))].slice(0, 500);
+  if (!wanted.length) return [];
+  const filtersRead = settle(getMuteAndHideFilters(userId));
+  const scopeAccess = await postScopeAccess(userId);
+  // IDS_PER_READ ids at a time, side by side, read and enriched (the enrichment reads by the same ids), then joined.
+  return (await Promise.all(idBatches(wanted).map(async (batch) => {
+    let query = withoutOthersUnplacedPosts(scopeAccess.query(onlyShownPosts(supabaseAdmin
+      .from('Post')
+      .select(FEED_POST_COLUMNS)
+      .is('archived_at', null)))
+      .in('id', batch), userId)
+      .overlaps('distribution_targets', ['place']);
+    if (aroundYouEnabled()) query = query.neq('origin', 'curator');
+    const { data, error } = await query;
+    if (error) throw new Error(`Failed to load Explore's posts: ${error.message}`);
+    const posts = await shownMapRows(withEmbedsToLoad(data || []), { userId, surface: 'place', filtersRead });
+    return enrichFeedPosts(posts.filter((post) => displayedPoint(post, userId)), userId);
+  }))).flat();
+}
+
+/**
+ * Pulse, reinvented's lists that are not maps (Mentions of you, Atlas search): of these post ids, the ones this viewer
+ * may read, by the same walls as a post's own page (readablePosts), less what they muted or hid, enriched as
+ * getMapFeed's. Wherever a post was shared and whether or not it has a point to show: read through the Place map's
+ * steps (getPlaceMapPostsByIds), a post shared with connections only, or one with no pin, was dropped from both lists
+ * though its reader may open it. Called by nothing of today's.
+ *
+ * @returns {Promise<object[]>}
+ */
+async function getReadablePostsByIds({ userId, ids }) {
+  const wanted = [...new Set((ids || []).filter(Boolean))].slice(0, 500);
+  if (!wanted.length) return [];
+  const filtersRead = settle(getMuteAndHideFilters(userId));
+  // IDS_PER_READ ids at a time, side by side, as getPlaceMapPostsByIds.
+  return (await Promise.all(idBatches(wanted).map(async (batch) => {
+    let query = onlyShownPosts(supabaseAdmin.from('Post').select(FEED_POST_COLUMNS).is('archived_at', null)).in('id', batch);
+    if (aroundYouEnabled()) query = query.neq('origin', 'curator');
+    const { data, error } = await query;
+    if (error) throw new Error(`Failed to load posts: ${error.message}`);
+    const posts = await shownMapRows(withEmbedsToLoad(data || []), { userId, surface: 'connections', filtersRead });
+    return enrichFeedPosts(posts, userId);
+  }))).flat();
+}
+
+// Ids per read in the two reads by id above: they go in the request line, and hundreds made it too long for the
+// database's web front, so the read failed (Explore then listed Moments only).
+const IDS_PER_READ = 100;
+function idBatches(ids) {
+  const out = [];
+  for (let at = 0; at < ids.length; at += IDS_PER_READ) out.push(ids.slice(at, at + IDS_PER_READ));
+  return out;
+}
+
 // The most posts with no place the Connections map lists (the newest).
 const MAX_UNPLACED_POSTS = 50;
 
@@ -2304,16 +2519,27 @@ async function getUnplacedConnectionPosts({ userId, postType, limit = MAX_UNPLAC
   const filtersRead = settle(getMuteAndHideFilters(userId));
   const [scopeAccess, graph] = await Promise.all([postScopeAccess(userId), connectionsGraph(userId, filtersRead)]);
   const batch = limit + 40;
-  let query = connectionPostsQuery(scopeAccess.query(onlyShownPosts(supabaseAdmin
+  const unplacedPosts = () => scopeAccess.query(onlyShownPosts(supabaseAdmin
     .from('Post')
     .select(CONNECTION_POST_SELECT)
     .is('archived_at', null)))
     // The rows that can show no point: none stored, or one only its author sees (displayedPoint decides below).
-    .or(`latitude.is.null,longitude.is.null,and(location_precision.eq.none,user_id.neq.${userId})`), graph)
-    .order('created_at', { ascending: false })
-    .limit(batch);
-  if (postType) query = query.eq('post_type', postType);
-  const { data, error } = await query;
+    .or(`latitude.is.null,longitude.is.null,and(location_precision.eq.none,user_id.neq.${userId})`);
+  let read;
+  if (graph.writerIds.length > MAX_LINE_IDS) {
+    // More people than one request line holds: read a group at a time (connectionPostsInGroups).
+    read = connectionPostsInGroups(() => {
+      const posts = unplacedPosts().order('created_at', { ascending: false }).limit(batch);
+      return postType ? posts.eq('post_type', postType) : posts;
+    }, graph, batch);
+  } else {
+    let query = connectionPostsQuery(unplacedPosts(), graph)
+      .order('created_at', { ascending: false })
+      .limit(batch);
+    if (postType) query = query.eq('post_type', postType);
+    read = query;
+  }
+  const { data, error } = await read;
   if (error) throw new Error(`Failed to load map posts with no place: ${error.message}`);
   const rows = data || [];
   const reached = new Map(rows.map((row) => [row.id, reachedConnectionsAt(row, graph.writerIdSet)]));
@@ -2369,6 +2595,8 @@ async function findNearestMapPost({ userId, surface = 'place', postType, latitud
 module.exports = {
   getListFeed,
   getMapFeed,
+  getPlaceMapPostsByIds,
+  getReadablePostsByIds,
   getUnplacedConnectionPosts,
   findNearestMapPost,
   getSportsFeed,
@@ -2385,7 +2613,11 @@ module.exports = {
   enrichFeedPosts,
   attachQuotedPosts,
   loadReactionSummaries,
+  loadSignalSummaries,
+  reinventedFor,
   applyPostLocationPrivacy,
+  // Where everyone but its author is shown a post (Pulse, reinvented's search index, services/pulse/searchIndex.js).
+  displayedPoint,
   placeLabelForOthers,
   areaOf,
   refreshSkyEverywhere,

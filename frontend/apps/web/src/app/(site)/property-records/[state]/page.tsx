@@ -7,7 +7,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Breadcrumb, SiteFooter, SiteNav } from '../_components/Chrome';
-import { SITE_URL, countyPath, statePage, statePath } from '../_lib/guide';
+import { HelpfulGuides } from '../_components/CountyParts';
+import { SITE_URL, collectionItemListLd, countyPath, jsonLd, statePage, statePath } from '../_lib/guide';
 
 // Rebuilt within the hour of a release, so a newly released county is listed (the backend answer is cached too).
 export const revalidate = 3600;
@@ -27,18 +28,22 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const page = await statePage(state);
   if (!page) return {};
   const title = `${page.state.name} property records by ${page.state.unit}`;
+  const count = page.counties.length;
+  const unitWord = count === 1 ? page.state.unit : page.state.units;
   const description = page.state.town_records
-    ? `Where ${page.state.name}'s towns keep their property records, and what public records say about homes in each ${page.state.unit}, with every source named.`
-    : `Find each ${page.state.name} ${page.state.unit}'s own property offices and what public records say about homes there, with every source named.`;
+    ? `${page.state.name} property records across ${count} ${unitWord}: town property offices, FEMA hazard ratings, EPA radon zones and free address lookup.`
+    : `${page.state.name} property records across ${count} ${unitWord}: official ${page.state.unit} assessor and deed offices, hazard ratings and free address lookup.`;
   const path = statePath(page.state.slug);
+  const ogUrl = `/api/og/property-records?state=${encodeURIComponent(page.state.slug)}`;
+  const ogImage = { url: ogUrl, width: 1200, height: 630, alt: `${title} on Pantopus` };
   return {
     metadataBase: new URL(SITE_URL),
     title: `${title} | Pantopus`,
     description,
     alternates: { canonical: path },
     robots: { index: true, follow: true },
-    openGraph: { type: 'website', url: path, siteName: 'Pantopus', title, description },
-    twitter: { card: 'summary', title, description },
+    openGraph: { type: 'website', url: path, siteName: 'Pantopus', title, description, images: [ogImage] },
+    twitter: { card: 'summary_large_image', title, description, images: [ogUrl] },
   };
 }
 
@@ -47,6 +52,12 @@ export default async function StatePage({ params }: Params) {
   const page = await statePage(state);
   if (!page) notFound();
   const path = statePath(page.state.slug);
+  const listLd = collectionItemListLd({
+    name: `${page.state.name} property records by ${page.state.unit}`,
+    description: `${page.state.name} property records and official offices by ${page.state.unit}.`,
+    path,
+    items: page.counties.map((county) => ({ name: `${county.name}, ${page.state.abbr} property records`, path: countyPath(page.state.slug, county.slug) })),
+  });
   return (
     <div className="min-h-screen bg-app-surface">
       <SiteNav />
@@ -78,6 +89,8 @@ export default async function StatePage({ params }: Params) {
             </li>
           ))}
         </ul>
+        <HelpfulGuides hasTax hasFlood hasRadon />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(listLd) }} />
       </main>
       <SiteFooter />
     </div>

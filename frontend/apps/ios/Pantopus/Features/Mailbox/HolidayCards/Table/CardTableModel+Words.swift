@@ -9,13 +9,18 @@
 import Foundation
 
 extension CardTableModel {
+    /// "A Christmas card", or "A thank-you card" (Wave 5).
+    private var kindWithArticle: String {
+        HolidayCardWords.kindWithArticle(content.thankYou)
+    }
+
     /// The words at the top; nil when there are none.
     var words: String? {
         if let sending { return sendingWords(sending) }
         if content.isLetter { return step == .front ? "A letter from \(content.firstName)." : nil }
         return switch step {
         case .front:
-            content.sealed ? "\(content.firstName) sealed this card." : "A Christmas card from \(content.firstName)."
+            content.sealed ? "\(content.firstName) sealed this card." : "\(kindWithArticle) from \(content.firstName)."
         case .back:
             content.sealed ? "It opens Christmas morning, \(content.sealedInDays)." : nil
         case .flap, .pulling, .out:
@@ -86,10 +91,17 @@ extension CardTableModel {
 
     /// The bookmark the hint opens, when the hint is a link: "Read it in print" in place of "double-tap the card to
     /// enlarge it" on the note side, "Read the verse" on the picture side. The open Duo shows both sides; a verse card
-    /// keeps its verse link there.
+    /// keeps its verse link there. Laid open on an iPad, "Read it in print" leads and the verse's link is beside it
+    /// (`besideLink`).
     var hintLink: CardTableBookmark? {
-        if readsInPrint, !largerText, !(fold.isSpread && readsVerse) { return .print }
+        if readsInPrint, !largerText, !(fold.isSpread && !fold.isLaidOpen && readsVerse) { return .print }
         return readsVerse ? .verse : nil
+    }
+
+    /// Laid open on an iPad, a verse card's "Read the verse" beside "Read it in print" (cards on big screens, the
+    /// founder's bar: Pass it on, Write back, Read it in print, See its journey).
+    var besideLink: CardTableBookmark? {
+        fold.isLaidOpen && hintLink == .print && readsVerse ? .verse : nil
     }
 
     /// The quiet buttons that may show under the main one once the card has been turned over (on the open Duo both
@@ -98,9 +110,22 @@ extension CardTableModel {
     /// side; all of them are in the ⋯ menu too. "Share this card" (plan 11.1) is a quiet button only on the sender's
     /// own look at their card; on a reader's card it keeps its corner and its ⋯ line. Never on a sealed card.
     var secondaries: [CardTableMenuItem] {
-        if let sending { return sending == .gone ? goneButtons : [] }
-        guard step == .out, !content.sealed, turnedOnce || fold.isSpread else { return [] }
+        if let sending {
+            if sending == .ready, let quick = quickSealButton { return [quick] }
+            return sending == .gone ? goneButtons : []
+        }
         var items: [CardTableMenuItem] = []
+        // A covered photo card (cards-next 4.2): its photo shows on a tap, first of all.
+        if step == .out, !content.sealed, photoFrontVeiled {
+            items.append(CardTableMenuItem(
+                title: "Tap to view \(content.firstName)’s photo",
+                identifier: "cardTablePhotoFrontUncover",
+                short: "View the photo"
+            ) { [weak self] in
+                self?.uncoverPhotoFront()
+            })
+        }
+        guard step == .out, !content.sealed, turnedOnce || fold.isSpread else { return items }
         if let nextCard { items.append(nextCard) }
         // A travelling card: "See its journey", or "You passed it on to Ivy and Cass." (travelling card plan Part 4).
         items += travelButtons.quiet
@@ -199,6 +224,17 @@ extension CardTableModel {
         return things.isEmpty ? "" : " With it: \(things.joined(separator: " and "))."
     }
 
+    /// The card's front in words: a photo card's own line (cards-next 4.2), else the picture's caption.
+    private var spokenFront: String {
+        guard let front = content.photoFront else { return HolidayCardWords.captionSentence(content.caption) }
+        // A decorated style (photo styles): "A photo card, Red Linen: Merry Christmas, The Huber Family."
+        if let style = front.look {
+            return HolidayCardWords.captionSentence(CardPhotoStyleWords.spoken(style: style, caption: front.caption))
+        }
+        let line = MailPieceModel.firstText(front.caption)
+        return line.map { "A photo card: \(HolidayCardWords.captionSentence($0))" } ?? "A photo card."
+    }
+
     /// What VoiceOver reads for what's on the table.
     var spokenLabel: String {
         if let sending { return sendingSpoken(sending) }
@@ -207,9 +243,10 @@ extension CardTableModel {
         }
         return switch step {
         case .front, .back, .flap, .pulling:
-            "Christmas card from \(content.firstName)\(content.sealed ? ", sealed until Christmas morning" : "")" + spokenMarks
+            "\(HolidayCardWords.kindName(content.thankYou)) from \(content.firstName)"
+                + (content.sealed ? ", sealed until Christmas morning" : "") + spokenMarks
         case .out:
-            "Card from \(content.firstName): \(HolidayCardWords.captionSentence(content.caption)) On the back: \(content.note)"
+            "Card from \(content.firstName): \(spokenFront) On the back: \(content.note)"
                 + Self.withIt(content)
         }
     }

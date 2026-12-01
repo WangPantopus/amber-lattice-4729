@@ -216,7 +216,8 @@ enum MomentsMediaExport {
             exporter.videoComposition = marked
             exporter.outputURL = output
             exporter.outputFileType = .mp4
-            // No location, no camera details.
+            // No location, no camera details: the filter takes out what the video carries, the empty list adds none.
+            exporter.metadataItemFilter = .forSharing()
             exporter.metadata = []
             exporter.shouldOptimizeForNetworkUse = true
             exporter.timeRange = range

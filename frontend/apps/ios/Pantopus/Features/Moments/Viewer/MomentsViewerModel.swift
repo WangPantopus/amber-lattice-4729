@@ -9,6 +9,8 @@
 //  once, when it shows; the map turns it grey at once.
 //
 
+// swiftlint:disable file_length
+
 import AVFoundation
 import Foundation
 import Observation
@@ -19,7 +21,7 @@ import UIKit
 final class MomentsViewerModel {
     private(set) var rings: [MomentRingDTO]
     private(set) var ringIndex: Int
-    private(set) var momentIndex: Int
+    var momentIndex: Int // also set by a step deck's scrub ("Pulse, reinvented", `MomentDeckStrip`)
     private(set) var moment: MomentDTO?
     private(set) var load: Load = .loading
     private(set) var image: UIImage?
@@ -35,6 +37,9 @@ final class MomentsViewerModel {
     private(set) var isSaving = false
     /// The viewer is done: the view dismisses.
     private(set) var isClosed = false
+    /// "Pulse, reinvented": in the window over the map the run never closes by itself; past its last Moment it rests
+    /// there, the bar full, until the reader closes it. Today's screens never set it.
+    var restsAtEnd = false
     var muted = false {
         didSet { video.isMuted = muted }
     }
@@ -82,7 +87,7 @@ final class MomentsViewerModel {
         self.onWatched = onWatched
         momentIndex = startIndex(in: ringIndex)
         video.onProgress = { [weak self] fraction in self?.progress = fraction }
-        video.onEnd = { [weak self] in self?.next() }
+        video.onEnd = { [weak self] in self?.advance() }
     }
 
     // MARK: - Playing
@@ -91,6 +96,8 @@ final class MomentsViewerModel {
     func start() {
         guard !started else { return applyPause() }
         started = true
+        // Listen on the map goes off for the Moment: its loop played on under the Moment's own video or voice.
+        ReinventedTownSound.shared.stop()
         show()
     }
 
@@ -100,6 +107,13 @@ final class MomentsViewerModel {
         clock?.cancel()
         loading?.cancel()
         readingAhead?.cancel()
+        // A voice, a whisper or a voice pin stops with the viewer (I-H7); asked before the video lets go, so the phone's
+        // sound is given back once. A pin's card or a pin being dropped closes with it too: either holds every viewer
+        // still, and left set the next viewer opened paused.
+        MomentSoundPlayer.shared.quietOthers(than: nil)
+        MomentPinsStore.shared.closeCard()
+        MomentDotPrompt.shared.closeOthers(than: nil)
+        MomentTogetherSheets.viewerGone(self)
         video.stopAll()
     }
 
@@ -119,6 +133,20 @@ final class MomentsViewerModel {
         }
     }
 
+    /// The timer, a video's end, a Moment that could not play: the next one. In the new Pulse's window (`restsAtEnd`) the
+    /// run never closes by itself: past its last Moment it rests there, and only the reader moves on. A run of several
+    /// people (the town's film is one ring a Moment) plays on from each to the next: resting after each ring's last
+    /// Moment, it stopped after the first one.
+    private func advance() {
+        if restsAtEnd, let ring, nextIndex(in: ring, after: momentIndex) == nil, ringIndex + 1 >= rings.count {
+            clock?.cancel()
+            // A video that can't play says so, with "Try again": it rested on its first picture with no word.
+            if moment?.kind == .video, video.player.currentItem?.status == .failed { load = .failed("Couldn't load this Moment.") }
+            return
+        }
+        next()
+    }
+
     /// Tap left: the one before, else the start of this one.
     func previous() {
         if momentIndex > 0 {
@@ -132,7 +160,10 @@ final class MomentsViewerModel {
 
     /// Swipe left: the next ring nearby.
     func nextRing() {
-        guard ringIndex + 1 < rings.count else { return close() }
+        guard ringIndex + 1 < rings.count else {
+            if restsAtEnd { clock?.cancel() } else { close() }
+            return
+        }
         playRing(at: ringIndex + 1)
     }
 
@@ -150,6 +181,14 @@ final class MomentsViewerModel {
         show()
     }
 
+    /// "Pulse, reinvented": the ring showing, with a step deck's other steps put in it in the deck's order, so the
+    /// deck's bars can open them (`MomentDeckStrip`). The Moment showing stays as it is. Today's screens never call it.
+    func joinRing(_ moments: [MomentBriefDTO], showing index: Int) {
+        guard rings.indices.contains(ringIndex), moments.indices.contains(index) else { return }
+        rings[ringIndex].moments = moments
+        momentIndex = index
+    }
+
     /// Tries the one showing again after a failure.
     func retry() {
         show()
@@ -163,6 +202,10 @@ final class MomentsViewerModel {
         image = nil
         poster = nil
         reactionPop = nil
+        MomentSoundPlayer.shared.quietOthers(than: brief?.id)
+        // The last Moment's pin card (or the pin being dropped on it) closes, so it no longer holds this one still.
+        MomentPinsStore.shared.closeCard()
+        MomentDotPrompt.shared.closeOthers(than: brief?.id)
         guard let brief else { return close() }
         // A Moment never plays after its end time, whatever was read earlier.
         if let end = brief.expiresAtDate, end <= Date() {
@@ -237,13 +280,13 @@ final class MomentsViewerModel {
     }
 
     private func play(_ url: URL, of detail: MomentDTO) {
-        if !muted { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback) }
+        if !muted, detail.loopSpan == nil { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback) }
         video.isMuted = muted
         video.onReady = { [weak self] in
             guard let self, started, brief?.id == detail.id else { return }
             ready(detail.id)
         }
-        video.load(url, id: detail.id)
+        video.load(url, id: detail.id, loop: detail.loopSpan)
     }
 
     private func fail(_ id: String, _ failure: MomentsFailure?) {
@@ -271,7 +314,7 @@ final class MomentsViewerModel {
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(1.2))
             guard let self, started, brief?.id == id else { return }
-            next()
+            advance()
         }
     }
 
@@ -281,7 +324,7 @@ final class MomentsViewerModel {
         guard started, load == .ready, let moment else { return }
         if moment.kind == .video {
             if isPaused { video.pause() } else { video.play() }
-            return
+            guard moment.loopSpan != nil else { return } // A loop (CONTRACT 7j) is timed as a photo.
         }
         guard !isPaused else { return }
         let seconds = duration(of: moment)
@@ -291,7 +334,7 @@ final class MomentsViewerModel {
                 guard let self, !Task.isCancelled else { return }
                 progress = min(1, progress + 0.05 / seconds)
                 if progress >= 1 {
-                    next()
+                    advance()
                     return
                 }
             }

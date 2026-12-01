@@ -305,7 +305,12 @@ extension PlaceTodayDetailContent {
     @ViewBuilder
     var advisories: some View {
         if let alerts = vm.section(.alerts, in: intel), !activeAlerts.isEmpty {
-            TodayAdvisorySummary(alerts: TodayAlerts.ranked(activeAlerts), source: alerts.source, calendar: skyCalendar)
+            TodayAdvisorySummary(
+                alerts: TodayAlerts.ranked(activeAlerts),
+                source: alerts.source,
+                calendar: skyCalendar,
+                town: TodayAlerts.town(city: intel.place.city, state: intel.place.state)
+            )
         }
     }
 

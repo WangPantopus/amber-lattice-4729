@@ -8,13 +8,13 @@
 
 import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
-import { notFound } from 'next/navigation';
-import { APP_WEB_URL } from '@pantopus/utils';
+import { notFound, permanentRedirect } from 'next/navigation';
+import { SITE_URL } from '@/lib/site/jsonLd';
 import { tableEdge } from '@/components/mailbox/cards/cardArt';
 import { PublicCardPage, PublicCardsTrouble } from '@/components/mailbox/cards/PublicCards';
-import { cardsStoreLink, fetchPublicCardDesigns, getStoreDownloadCta, publicShelvesOn, shareRefFrom, storePlatform } from '@/lib/publicShare';
+import { cardsStoreLink, fetchPublicCardDesigns, fetchPublicSharedCard, getStoreDownloadCta, openThankYou, publicShelvesOn, retiredDesign, shareRefFrom, storePlatform } from '@/lib/publicShare';
 import type { PublicCardsStore } from '@/components/mailbox/cards/PublicCards';
-import { cardLd, cardsJsonLd, collectionOf } from '../_lib/structuredData';
+import { cardDescription, cardLd, cardTrailLd, cardsJsonLd, collectionOf, hasTwin } from '../_lib/structuredData';
 
 // Rendered on every request. A build or a first visit that met the server with
 // cards off (or down) would otherwise be saved as a fixed "not found" page, and
@@ -23,32 +23,58 @@ export const dynamic = 'force-dynamic';
 
 type CardPageProps = {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ ref?: string | string[] }>;
+  searchParams: Promise<{ ref?: string | string[]; card?: string | string[] }>;
 };
+
+/**
+ * A card its sender made public (founder, 2026-11-29: Christmas cards can be public, private by default): its link is
+ * this page with `?card=<its public id>`, and the page shows its words and the sender's first name beside the picture.
+ * Null for any other visit, a link its sender turned off, or one for a different picture.
+ */
+async function sharedCardFor(slug: string, searchParams: CardPageProps['searchParams']) {
+  const raw = (await searchParams).card;
+  const id = Array.isArray(raw) ? raw[0] : raw;
+  if (!id) return null;
+  const card = await fetchPublicSharedCard(id);
+  return card && card.slug === slug ? card : null;
+}
 
 async function designFor(slug: string) {
   const { data, status } = await fetchPublicCardDesigns();
-  const design = data?.designs.find((candidate) => candidate.slug === slug) ?? null;
-  const collection = data && design ? collectionOf(design, data.collections ?? []) : null;
-  return { design, collection, shelves: data ? publicShelvesOn(data) : false, year: data?.year ?? new Date().getFullYear(), status };
+  // A thank-you card's page (Wave 5) exists only while the server lists its collection as open.
+  const thanks = openThankYou(data);
+  const design = data?.designs.find((candidate) => candidate.slug === slug) ?? thanks.designs.find((candidate) => candidate.slug === slug) ?? null;
+  const thanked = design?.kind === 'thank_you';
+  const collection = data && design ? collectionOf(design, thanked ? thanks.collections : data.collections ?? []) : null;
+  const twin = data && design && !thanked ? hasTwin(design, data.designs) : false;
+  // A thank-you collection has its own page whenever it is open (no shelves switch).
+  const shelves = thanked ? true : data ? publicShelvesOn(data) : false;
+  // A picture taken out of Pantopus (founder, 2026-11-30): only a card someone sent with it still shows here.
+  const retired = design ? null : retiredDesign(data, slug);
+  return { design, retired, collection, twin, shelves, year: data?.year ?? new Date().getFullYear(), status };
 }
 
-export async function generateMetadata({ params }: CardPageProps): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: CardPageProps): Promise<Metadata> {
   const { slug } = await params;
-  const { design } = await designFor(slug);
-  if (!design) return { metadataBase: new URL(APP_WEB_URL), title: 'Christmas cards on Pantopus', robots: { index: false, follow: true } };
+  const { design: listed, retired, collection, twin } = await designFor(slug);
+  const shared = listed || retired ? await sharedCardFor(slug, searchParams) : null;
+  // A retired picture's page is only ever a card someone sent with it (the page sends any other visit to /cards).
+  const design = listed ?? (shared ? retired : null);
+  if (!design) return { metadataBase: new URL(SITE_URL), title: 'Christmas cards on Pantopus', robots: { index: false, follow: true } };
   // A caption ends with a full stop, or a question mark; the First Christmas ones end with their verse's reference.
   const sentence = /[.!?]$/.test(design.caption) ? design.caption : `${design.caption}.`;
-  const title = `${sentence} A Christmas card on Pantopus`;
-  const description = 'A Christmas card you can send on Pantopus. It arrives with their morning mail, and they open it like real mail.';
+  const kind = listed?.kind === 'thank_you' ? 'thank-you card' : 'Christmas card';
+  // A public card's link names its sender (first name only) and is never indexed: it is one person's card.
+  const title = shared?.from ? `A ${kind} from ${shared.from}` : `${sentence} A ${kind} on Pantopus${twin ? ` (card ${design.number})` : ''}`;
+  const description = listed ? cardDescription(listed, collection, twin) : `“${design.caption}” A Christmas card sent on Pantopus.`;
   const url = `/cards/${design.slug}`;
-  const image = { url: `/holiday-cards/share/${design.id}-link.jpg`, width: 1200, height: 630, alt: `A Christmas card: ${design.caption}` };
+  const image = { url: `/holiday-cards/share/${design.id}-link.jpg`, width: 1200, height: 630, alt: `A ${kind}: ${design.caption}` };
   return {
-    metadataBase: new URL(APP_WEB_URL),
+    metadataBase: new URL(SITE_URL),
     title,
     description,
     alternates: { canonical: url },
-    robots: { index: true, follow: true },
+    robots: shared ? { index: false, follow: true } : { index: true, follow: true },
     openGraph: { type: 'website', url, siteName: 'Pantopus', title, description, images: [image] },
     twitter: { card: 'summary_large_image', title, description, images: [image.url] },
   };
@@ -56,25 +82,47 @@ export async function generateMetadata({ params }: CardPageProps): Promise<Metad
 
 export async function generateViewport({ params }: CardPageProps): Promise<Viewport> {
   const { slug } = await params;
-  const { design } = await designFor(slug);
-  return { width: 'device-width', initialScale: 1, themeColor: tableEdge(design?.table) };
+  const { design, retired } = await designFor(slug);
+  return { width: 'device-width', initialScale: 1, themeColor: tableEdge((design ?? retired)?.table) };
 }
 
 export default async function OneCardPage({ params, searchParams }: CardPageProps) {
   const { slug } = await params;
-  const { design, collection, shelves, year, status } = await designFor(slug);
+  const { design: listed, retired, collection, twin, shelves, year, status } = await designFor(slug);
+  const inviteCode = shareRefFrom((await searchParams).ref);
+  const shared = listed || retired ? await sharedCardFor(slug, searchParams) : null;
+  if (retired && !shared) {
+    // A picture taken out of Pantopus (founder, 2026-11-30): its old page goes to all the cards, keeping the invite.
+    permanentRedirect(inviteCode ? `/cards?ref=${encodeURIComponent(inviteCode)}` : '/cards');
+  }
+  if (retired) {
+    // A card someone sent with a retired picture and made public: it shows as it is, with nothing offering its picture.
+    const store = await phoneStore('/app/mailbox/cards', inviteCode);
+    return <PublicCardPage design={retired} year={year} inviteCode={inviteCode} store={store} shared={shared} sendable={false} />;
+  }
+  const design = listed;
   if (!design) {
     // Not one of the cards, or the feature is off (the server says 404). Anything else: the server didn't answer.
     if (status === 200 || status === 404) notFound();
     return <PublicCardsTrouble />;
   }
-  const inviteCode = shareRefFrom((await searchParams).ref);
   const store = await phoneStore(`/app/mailbox/cards?design=${encodeURIComponent(design.id)}`, inviteCode);
   return (
     <>
-      <PublicCardPage design={design} year={year} inviteCode={inviteCode} store={store} />
+      <PublicCardPage design={design} year={year} inviteCode={inviteCode} store={store} shared={shared} />
       {/* For search engines, what this card is (data only; nothing drawn). */}
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(cardLd({ design, collection, shelves })) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(cardLd({ design, collection, shelves, twin })) }} />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: cardsJsonLd(
+            cardTrailLd([
+              ...(shelves && collection?.slug ? [{ name: collection.name, path: `/cards/collection/${collection.slug}` }] : []),
+              { name: design.caption, path: `/cards/${design.slug}` },
+            ], design.kind === 'thank_you' ? 'Cards' : undefined),
+          ),
+        }}
+      />
     </>
   );
 }

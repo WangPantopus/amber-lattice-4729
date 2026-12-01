@@ -32,6 +32,10 @@ import type { MomentChatDraft } from '@pantopus/types';
 import { takeMomentDraft } from '@/lib/aiDraftHandoff';
 import GuidanceScreen from '@/components/guidance/GuidanceScreen';
 import { useMomentsAccess } from './useMomentsAccess';
+import { usePulseReinvented } from '@/components/reinvented/usePulseReinvented';
+import { useServerBehind } from '@/components/reinvented/serverBehind';
+import { studioViewer } from '@/components/reinvented/viewer/studioViewer';
+import GuessSpots from '@/components/reinvented/guess/GuessSpots';
 import type { MapTarget } from './MomentsMap';
 import { MomentFace } from './MomentFace';
 import MomentDialog from './MomentDialog';
@@ -45,10 +49,12 @@ import {
   visibleRings,
   world,
 } from './momentState';
+import { useMomentLinksToPulse } from '@/components/reinvented/pulse/momentLinks';
 
 const MomentsMap = dynamic(() => import('./MomentsMap'), { ssr: false });
 const Viewer = dynamic(() => import('./MomentViewer'), { ssr: false });
-const Composer = dynamic(() => import('./MomentComposer'), { ssr: false });
+// Today's composer, or the Studio while `pulse_reinvented` is on for this person (components/reinvented).
+const Composer = dynamic(() => import('@/components/reinvented/MomentComposerEntry'), { ssr: false });
 const base = '/app/moments';
 const initial = { latitude: 18, longitude: 0, zoom: 2, serial: 0 };
 const noRings: Ring[] = [];
@@ -204,6 +210,12 @@ function Board({ account }: { account: string }) {
     [areaOpen, setAreaOpen] = useState(false);
   const [editor, setEditor] = useState(false),
     [note, setNote] = useState('');
+  // "Pulse, reinvented" (one server switch): read as Moments opens, so the composer knows it the moment + is tapped,
+  // and the viewer draws stamps and signals while it is on.
+  // Not while the server is older than this website (its new routes answer 404): today's Moments then, as every other
+  // screen falls back. Read by the switch alone, the viewer and the composer went on calling routes that aren't there.
+  const serverBehind = useServerBehind();
+  const reinvented = usePulseReinvented().data?.enabled === true && !serverBehind;
   // A Moment Pantopus AI wrote, on its way from the assistant's chat ("Open in Moments"): the composer opens with
   // it, once, as Moments opens. Where it is pinned, the 18+ confirmation and Post stay the composer's.
   const [aiDraft, setAiDraft] = useState<MomentChatDraft | null>(null);
@@ -534,6 +546,7 @@ function Board({ account }: { account: string }) {
         close();
         move(p, 16);
       }}
+      studio={reinvented ? studioViewer : undefined}
     />
   );
   return (
@@ -763,6 +776,7 @@ function Board({ account }: { account: string }) {
                   onPlay={play}
                 />
                 {!focus && <People title="Not on the map" rings={unplaced} center={center} onPlay={play} />}
+                {!focus && <GuessSpots result={map.data} center={center} onOpen={open} />}
                 {(focus ? !focused.length : empty) && (
                   <div className="mo-empty">
                     <span className="mo-empty-icon">
@@ -902,6 +916,8 @@ function Board({ account }: { account: string }) {
 export default function MomentsExperience() {
   const flag = useMomentsAccess(),
     me = useMe();
+  // Pulse, reinvented: while its switch is on, a Moment's link opens in the one Pulse tab (off: today's page, as is).
+  if (useMomentLinksToPulse()) return <div className="mo-gate" role="status">Opening Pulse…</div>;
   if (flag.isPending || me.isPending)
     return (
       <div className="mo-gate" role="status">

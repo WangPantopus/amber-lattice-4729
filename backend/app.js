@@ -70,12 +70,13 @@ const {
 const { apmMiddleware, getMetrics } = require('./middleware/apm');
 const dbTiming = require('./utils/dbTiming');
 const { getSnapshot: getAddressVerificationMetrics } = require('./services/addressValidation/addressVerificationMetrics');
+const { getSnapshot: getPeopleSearchMetrics } = require('./services/personSearch');
 
 // Import socket server
 const chatSocketio = require('./socket/chatSocketio');
 
 // Import background jobs
-const { startJobs } = require('./jobs');
+const { startJobs, stopJobs } = require('./jobs');
 const { initPgBoss, stopPgBoss } = require('./jobs/pgBossManager');
 const { registerPgBossJobs } = require('./jobs/pgBossJobs');
 
@@ -223,6 +224,10 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
+// Attach X-Request-Id before webhooks, request logging, and APM so every log line correlates.
+const requestIdMiddleware = require('./middleware/requestId');
+app.use(requestIdMiddleware);
+
 // Stripe webhooks must use raw body for signature verification.
 // Mount BEFORE JSON/urlencoded parsers and before 404/error handlers.
 app.use(
@@ -311,7 +316,7 @@ app.use((req, res, next) => {
   const path = req.path.replace(BEARER_CODE_PATH, '$1/:code').replace(PROFILE_LINK_KEY_PATH, '$1/:key');
   logger.info(`${req.method} ${path}`, NO_CALLER_ID_PATH.test(req.path)
     ? {}
-    : { ip: req.ip, userAgent: req.get('user-agent'), client: clientBuild(req) });
+    : { requestId: req.requestId, ip: req.ip, userAgent: req.get('user-agent'), client: clientBuild(req) });
   next();
 });
 
@@ -406,13 +411,10 @@ app.get('/api/health/metrics', (req, res) => {
     memory_mb: Math.round(process.memoryUsage().rss / 1024 / 1024),
     routes: getMetrics(),
     address_verification: getAddressVerificationMetrics(),
+    people_search: getPeopleSearchMetrics(),
     vendor_calls_today: require('./services/propertyRecords/counts').vendorsToday(),
   });
 });
-
-// ============ REQUEST ID ============
-const requestIdMiddleware = require('./middleware/requestId');
-app.use('/api', requestIdMiddleware);
 
 // ============ GLOBAL RATE LIMITING (write endpoints) ============
 // These run before authentication, so they cap per client IP; verifyToken applies the per-person
@@ -501,12 +503,15 @@ app.use('/api/pen-names', require('./routes/penNames'));  // Made-up names (docs
 app.use('/api/pulse', require('./routes/pulse'));  // Pulse (docs/product/pulse-build/02-contract.md)
 app.use('/api/plans', require('./routes/plans'));  // Nearby Plans (404 while the `plans` flag is off)
 app.use('/api/moments', require('./routes/moments'));  // Moments (404 MOMENTS_UNAVAILABLE while the `moments` flag is off)
+app.use('/api/reinvented', require('./routes/reinvented'));  // Pulse, reinvented (403 PULSE_REINVENTED_OFF while the switch is off for the caller)
 app.use('/api/profile-page', require('./routes/profilePage'));  // A profile with sources (on; 404 PROFILE_SOURCES_OFF only after the emergency off, PROFILE_SOURCES=0)
 app.use('/api/sports', require('./routes/sports'));  // Sports topic lane (active events)
 app.use('/api/files', fileRoutes);
 app.use('/api/chat', chatRoutes);
 app.use('/api/payments', payRoutes);
-app.use('/api/debug', debugRoutes);
+if (process.env.NODE_ENV !== 'production') {
+  app.use('/api/debug', debugRoutes);
+}
 app.use('/api/geo', geoRoutes);
 // Wedge Phase 1 — the density-gated Neighborhood door's meter.
 app.use('/api/neighborhood', require('./routes/neighborhood'));
@@ -621,9 +626,9 @@ app.use((err, req, res, next) => {
   else if (/^File type not allowed/.test(err.message || '')) status = 415;
 
   if (status >= 500) {
-    logger.error('Unhandled error', { error: err.message, stack: err.stack, path: req.path, method: req.method });
+    logger.error('Unhandled error', { requestId: req.requestId, error: err.message, stack: err.stack, path: req.path, method: req.method });
   } else {
-    logger.warn('Request rejected', { error: safeMessage, status, path: req.path, method: req.method });
+    logger.warn('Request rejected', { requestId: req.requestId, error: safeMessage, status, path: req.path, method: req.method });
   }
 
   if (res.headersSent) {
@@ -745,16 +750,24 @@ server.listen(PORT, HOST, async () => {
 // agent turn takes up to 45 s, a storage upload up to 60 s.
 const SHUTDOWN_GRACE_MS = 60_000;
 
+let shuttingDown = false;
 const gracefulShutdown = async (signal) => {
+  if (shuttingDown) {
+    logger.info(`${signal} received while shutdown already in progress`);
+    return;
+  }
+  shuttingDown = true;
   logger.info(`${signal} received, starting graceful shutdown`);
 
   // Force shutdown if requests are still running after the grace period
-  setTimeout(() => {
+  const forceTimer = setTimeout(() => {
     logger.error('Forced shutdown due to timeout');
     process.exit(1);
   }, SHUTDOWN_GRACE_MS);
+  forceTimer.unref?.();
 
-  // Stop pg-boss workers first (allows in-flight jobs to complete)
+  // Stop scheduled cron ticks and pg-boss workers first (allows in-flight jobs to complete)
+  stopJobs();
   await stopPgBoss().catch((err) => {
     logger.error('[pg-boss] Error during shutdown:', { error: err.message });
   });
@@ -768,7 +781,14 @@ const gracefulShutdown = async (signal) => {
   // accepting connections and lets running requests finish.
   io.close(() => {
     logger.info('Socket.io and HTTP server closed');
-    process.exit(0);
+    // The push senders and the direct-read pool serve requests, so they close only once the running ones are done:
+    // closed before, a request still running would open a new pool and a new connection to Apple.
+    require('./services/push/apnsClient').close();
+    require('./services/push/fcmClient').close();
+    require('./config/directDb').close().finally(() => {
+      clearTimeout(forceTimer);
+      process.exit(0);
+    });
   });
 };
 

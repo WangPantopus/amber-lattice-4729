@@ -545,6 +545,8 @@ public struct PostMediaGridView: View {
     /// The pictures that could not load, left out when `dropsFailed`.
     @State private var failed: Set<URL> = []
     @Environment(\.postPresentationHost) private var host
+    /// "Pulse, reinvented": the post these pictures belong to, set only while the switch is on (`PostMediaCover`).
+    @Environment(\.postMediaCover) private var cover
 
     public init(
         items: [PostMediaItem],
@@ -569,14 +571,35 @@ public struct PostMediaGridView: View {
         dropsFailed && !failed.isEmpty ? allItems.filter { !failed.contains($0.url) } : allItems
     }
 
+    /// The post's first picture, a photo, still shown first (an outlet's picture that failed is left out): what was
+    /// placed belongs to it (`postMediaCover`).
+    private var coverShown: PostMediaCover? {
+        guard let cover, let first = items.first, first.kind == .image, first.url == allItems.first?.url else { return nil }
+        return cover
+    }
+
+    /// Something is placed on that photo: its tile carries the mark, and the viewer draws it there.
+    private var marksCover: Bool {
+        guard let cover = coverShown else { return false }
+        return cover.placed || ReinventedPostLayersStore.shared.shim(for: cover.postId) != nil
+    }
+
     public var body: some View {
         if items.isEmpty {
             EmptyView()
         } else {
             grid
+                // The first tile is the grid's top left in every layout: the mark sits on it.
+                .overlay(alignment: .topLeading) { if marksCover { ReinventedPostCoverMark() } }
                 .accessibilityIdentifier(accessibilityID)
                 .fullScreenCover(item: $viewerSelection) { selection in
-                    MediaViewerView(items: items, startIndex: selection.index)
+                    MediaViewerView(items: items, startIndex: selection.index, cover: marksCover ? coverShown : nil)
+                }
+                // Whether anything is placed, asked once per post (the list already knows: it asks nothing).
+                .task(id: coverShown) {
+                    if let cover = coverShown, !cover.placed {
+                        await ReinventedPostLayersStore.shared.read(postId: cover.postId, authorId: cover.authorId, again: false)
+                    }
                 }
         }
     }
@@ -647,7 +670,7 @@ public struct PostMediaGridView: View {
             usesSharpPreview: usesSharpPreviews,
             onTap: {
                 if let host {
-                    host.viewer = PostMediaViewerPresentation(items: shown, index: index)
+                    host.viewer = PostMediaViewerPresentation(items: shown, index: index, cover: marksCover ? coverShown : nil)
                 } else {
                     viewerSelection = MediaViewerSelection(index: index)
                 }

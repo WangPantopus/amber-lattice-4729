@@ -107,6 +107,9 @@ struct CardTableFront: View, Equatable {
     /// The day it was mailed ("OCT 30"); none while it's being written.
     let mailedOn: String?
     var grainOpacity = 0.5
+    /// What it prints under the picture when the server names it (a thank-you card's "THANK YOU, 2026", Wave 5); nil
+    /// prints "CHRISTMAS, {year}".
+    var strip: String?
 
     var body: some View {
         Canvas(rendersAsynchronously: false) { context, size in
@@ -150,7 +153,10 @@ struct CardTableFront: View, Equatable {
         )
         let yearFont = CardTableSerif.font(size: 2.2 * u)
         context.drawText(
-            Text("CHRISTMAS, \(String(year))").font(Font(yearFont)).tracking(2.2 * u * 0.42).foregroundColor(MailPaper.cardYearInk),
+            Text(strip ?? "CHRISTMAS, \(String(year))")
+                .font(Font(yearFont))
+                .tracking(2.2 * u * 0.42)
+                .foregroundColor(MailPaper.cardYearInk),
             x: 4.2 * u,
             baseline: 114.2 * u + CardTableType.baseline(yearFont, lineHeight: 2.2 * u)
         )
@@ -165,16 +171,15 @@ struct CardTableFront: View, Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.picture === rhs.picture && lhs.paperGrain === rhs.paperGrain && lhs.paper == rhs.paper
             && lhs.caption == rhs.caption && lhs.year == rhs.year && lhs.mailedOn == rhs.mailedOn
-            && lhs.grainOpacity == rhs.grainOpacity
+            && lhs.grainOpacity == rhs.grainOpacity && lhs.strip == rhs.strip
     }
 }
 
 /// The small postmark on the card's face, in a 100 by 60 box: two rings with the day over the year, and three wavy
 /// lines to the right.
 enum CardTablePostmark {
-    static func draw(in context: GraphicsContext, width: CGFloat, day: String?, year: Int) {
+    static func draw(in context: GraphicsContext, width: CGFloat, day: String?, year: Int, ink: Color = MailPaper.cardPostmark) {
         let unit = width / 100
-        let ink = MailPaper.cardPostmark
         let line = ink.opacity(0.86)
         func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
             CGPoint(x: x * unit, y: y * unit)
@@ -228,6 +233,8 @@ struct CardTableBack: View, Equatable {
     var grainOpacity = 1.0
     /// On a table, a long note's first leaf or the card's own back under it (plan Part 9); the whole note elsewhere.
     var leaf: CardTableLeaf = .whole
+    /// A thank-you card's strip ("THANK YOU, 2026", Wave 5): its last line reads "PANTOPUS POST · THANK YOU 2026".
+    var strip: String?
 
     var body: some View {
         Canvas(rendersAsynchronously: false) { context, size in
@@ -324,8 +331,9 @@ struct CardTableBack: View, Equatable {
 
     private func drawFoot(in context: GraphicsContext, u: CGFloat, width: CGFloat) {
         let font = CardTableSerif.font(size: 1.9 * u)
+        let foot = Text(HolidayCardWords.backFoot(strip: strip, year: year))
         context.drawText(
-            Text("PANTOPUS POST · CHRISTMAS \(String(year))").font(Font(font)).tracking(1.9 * u * 0.3).foregroundColor(MailPaper.tableFoot),
+            foot.font(Font(font)).tracking(1.9 * u * 0.3).foregroundColor(MailPaper.tableFoot),
             centeredOn: width / 2,
             baseline: 114.9 * u + CardTableType.baseline(font, lineHeight: 1.9 * u)
         )
@@ -335,6 +343,6 @@ struct CardTableBack: View, Equatable {
         lhs.paperGrain === rhs.paperGrain && lhs.paper == rhs.paper && lhs.note == rhs.note && lhs.fromName == rhs.fromName
             && lhs.year == rhs.year && lhs.number == rhs.number && lhs.signature == rhs.signature
             && lhs.drawsNote == rhs.drawsNote
-            && lhs.grainOpacity == rhs.grainOpacity && lhs.leaf == rhs.leaf
+            && lhs.grainOpacity == rhs.grainOpacity && lhs.leaf == rhs.leaf && lhs.strip == rhs.strip
     }
 }

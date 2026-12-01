@@ -46,10 +46,15 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
  * A link for one purpose (pantopus.com/<username>/v/<key>): the page composed from that link's parts, the same for
  * anyone who opens it. A key that doesn't open (unknown, switched off, ended) is simply not found, with no reason.
  */
-export default async function ProfileLinkPage({ params }: { params: Params }) {
+export default async function ProfileLinkPage({ params, searchParams }: {
+  params: Params;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { username: raw, key } = await params;
   const username = normalizePublicProfileIdentifier(raw);
   const page = await linkPage(username, key);
   if (!page) notFound();
-  return <LinkPageClient page={page} username={username} linkKey={key} />;
+  // `?card=1`: this link's card (board 17), its code opening this same link.
+  const card = (await searchParams)?.card === '1';
+  return <LinkPageClient page={page} username={username} linkKey={key} card={card} />;
 }

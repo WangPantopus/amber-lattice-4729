@@ -131,20 +131,23 @@ public enum RootTab: Hashable, CaseIterable {
     /// The bar's tabs in order: Place and Today, Today first for a person
     /// with a Home (`todayFirst`; founder decision 2026-11-21); Mail third
     /// while the Mailbox is on (launch cut #10; founder decision 2026-11-13),
-    /// then Pulse, and Moments and Plans while their switches are on. Messages
+    /// then Pulse, and Moments and Plans while their switches are on. Pulse
+    /// goes first instead for a person with no Home while "Pulse, reinvented"
+    /// is on for them (`pulseFirst`; founder decision 2026-11-30). Messages
     /// isn't on the bar: the chat button opens it (founder, 2026-11-08).
-    static func barTabs(plans: Bool, moments: Bool = false, todayFirst: Bool = false) -> [RootTab] {
-        var tabs: [RootTab] = todayFirst ? [.today, .place] : [.place, .today]
+    static func barTabs(plans: Bool, moments: Bool = false, todayFirst: Bool = false, pulseFirst: Bool = false) -> [RootTab] {
+        var tabs: [RootTab] = pulseFirst ? [pulseHome] : []
+        tabs += todayFirst ? [.today, .place] : [.place, .today]
         if LaunchFeatures.mailbox { tabs.append(.mail) }
-        tabs.append(pulseHome)
+        if !pulseFirst { tabs.append(pulseHome) }
         if moments { tabs.append(.moments) }
         if plans { tabs.append(.plans) }
         return tabs
     }
 
     /// The tabs the container keeps: the bar's and Messages.
-    static func hostedTabs(plans: Bool, moments: Bool = false, todayFirst: Bool = false) -> [RootTab] {
-        barTabs(plans: plans, moments: moments, todayFirst: todayFirst) + [.messages]
+    static func hostedTabs(plans: Bool, moments: Bool = false, todayFirst: Bool = false, pulseFirst: Bool = false) -> [RootTab] {
+        barTabs(plans: plans, moments: moments, todayFirst: todayFirst, pulseFirst: pulseFirst) + [.messages]
     }
 }
 
@@ -165,10 +168,14 @@ public final class RootTabModel {
     /// had a Home when these tabs were made (`RootTabOrder`). Fixed for the
     /// life of the tabs, so the bar doesn't move while the app is in use.
     public let todayFirst: Bool
+    /// Pulse is the bar's first tab and the one the app opened on: the person
+    /// had no Home and "Pulse, reinvented" was on for them when these tabs
+    /// were made (`RootTabOrder`, 2026-11-30). Fixed for the life of the tabs.
+    public let pulseFirst: Bool
 
     /// The tab the app opens on: the bar's first.
     public var openingTab: RootTab {
-        todayFirst ? .today : .place
+        pulseFirst ? RootTab.pulseHome : todayFirst ? .today : .place
     }
 
     /// Currently selected tab. Starts at `openingTab`.
@@ -233,11 +240,12 @@ public final class RootTabModel {
     /// A screen from your own profile's "Your account" list, asked for where
     /// the profile was pushed in another tab: the profile cover opens on it.
     var profileCoverDestination: ProfileOwnerDestination?
-    public init(todayFirst: Bool = false) {
+    public init(todayFirst: Bool = false, pulseFirst: Bool = false) {
         self.todayFirst = todayFirst
-        if todayFirst {
-            selected = .today
-            messagesReturnTab = .today
+        self.pulseFirst = pulseFirst && !todayFirst
+        if self.pulseFirst || todayFirst {
+            selected = openingTab
+            messagesReturnTab = openingTab
         }
     }
 
@@ -265,13 +273,31 @@ public final class RootTabModel {
     var barSelection: RootTab {
         selected == .messages ? messagesReturnTab : selected
     }
+
+    /// The signed-in account's tabs, in the order its last reads on this phone decide (`RootTabOrder`).
+    static func forSignedInAccount() -> RootTabModel {
+        RootTabModel(
+            todayFirst: RootTabOrder.todayFirstForSignedInAccount(),
+            pulseFirst: RootTabOrder.pulseFirstForSignedInAccount()
+        )
+    }
+
+    /// The bar's tabs in this model's order.
+    func barTabs(plans: Bool, moments: Bool) -> [RootTab] {
+        RootTab.barTabs(plans: plans, moments: moments, todayFirst: todayFirst, pulseFirst: pulseFirst)
+    }
+
+    /// The tabs the container keeps, in this model's order.
+    func hostedTabs(plans: Bool, moments: Bool) -> [RootTab] {
+        RootTab.hostedTabs(plans: plans, moments: moments, todayFirst: todayFirst, pulseFirst: pulseFirst)
+    }
 }
 
 /// Root tab container for signed-in users. Each tab hosts its own
 /// NavigationStack so deep navigation within a tab survives tab switches.
 public struct RootTabView: View {
     /// Made once, for the signed-in account, in the order its last home list on this phone decides (`RootTabOrder`).
-    @State private var model = RootTabModel(todayFirst: RootTabOrder.todayFirstForSignedInAccount())
+    @State private var model = RootTabModel.forSignedInAccount()
     private let chatBadgeStore = ChatBadgeStore.shared
     @State private var router = DeepLinkRouter.shared
     @State private var pendingInviteToken: InviteSheetToken?
@@ -334,6 +360,8 @@ public struct RootTabView: View {
                 // Every invite shares the person's own link; read it before anyone taps one.
                 await PersonalInviteLink.shared.load(account: signedInUserID)
             }
+            // "Pulse, reinvented" (founder, 2026-11-26): its one server switch, read beside the others, never ahead of them.
+            .task(id: signedInUserID) { await PulseReinventedFlags.shared.refresh(account: signedInUserID) }
             // The guidance cards for new accounts (founder, 2026-11-16): this account's, read on each sign-in.
             .task(id: signedInUserID) { await GuidanceCenter.shared.start(account: signedInUserID) }
             .onChange(of: model.showsNavigationMenu) { _, open in GuidanceCenter.shared.sideMenuOpen = open }
@@ -348,6 +376,7 @@ public struct RootTabView: View {
                 if plansFlags.plans { PlansStoreReads.changed() }
                 Task { await plansFlags.refresh(account: signedInUserID) }
                 Task { await momentsFlags.refresh(account: signedInUserID) }
+                Task { await PulseReinventedFlags.shared.refresh(account: signedInUserID) }
                 Task { await cardDoors.refresh(account: signedInUserID) }
                 // Mail may have come while the app was away.
                 mailBadgeStore.refresh()
@@ -357,22 +386,29 @@ public struct RootTabView: View {
                 // (Nearby while the Pulse redesign is off).
                 if !isOn, model.selected == .plans { model.selected = RootTab.pulseHome }
             }
-            .onChange(of: momentsFlags.moments) { _, isOn in
-                // The Moments tab goes with its switch; a reader on it lands on Pulse.
+            .onChange(of: momentsOnBar) { _, isOn in
+                // The Moments tab goes with its switch (and while "Pulse, reinvented" is on, every Moment is in
+                // Pulse); a reader on it lands on Pulse.
                 if !isOn, model.selected == .moments { model.selected = RootTab.pulseHome }
             }
-            .modifier(MomentsDotUpdates(account: signedInUserID, isOn: momentsFlags.moments, onTab: model.selected == .moments))
+            .modifier(MomentsDotUpdates(account: signedInUserID, isOn: momentsOnBar, onTab: model.selected == .moments))
+            // "Mail it" from a Moment's options, whichever tab its viewer was opened on (I-M7): hung on the new Pulse
+            // alone, the form never opened from a profile's ring on another tab.
+            .modifier(MomentMailItHost())
             // A new account's first look: the Christmas card it joined for, once.
             .modifier(WaitingCardLanding(account: signedInUserID, tabs: model) {
                 linkIsOpening || PlanFirstOpen.shared.planId != nil
             })
+            .modifier(shareInLanding)
+            // "Set your Home once" (2026-11-30): offered once, after a post near where the person posted before.
+            .modifier(ReinventedHomePromptModifier(onSetHome: startAddingHome))
             // And the plan that brought the person, once (JOURNEYS section 2, change 3).
             .modifier(PlanFirstOpenLanding(account: signedInUserID, tabs: model) { linkIsOpening || model.selected != model.openingTab })
             .onChange(of: model.selected) { _, selected in
                 // A tab that isn't kept (Plans or Moments switched off, Mail
                 // without the Mailbox) lands on the nearest one that is.
                 // Messages is always kept, off the bar.
-                let hosted = RootTab.hostedTabs(plans: plansFlags.plans, moments: momentsFlags.moments, todayFirst: model.todayFirst)
+                let hosted = model.hostedTabs(plans: plansFlags.plans, moments: momentsOnBar)
                 if !hosted.contains(selected) { model.selected = Self.nearestTab(to: selected, on: hosted) }
             }
             .onChange(of: chatBadgeStore.unreadMessages) { _, unread in
@@ -589,12 +625,6 @@ public struct RootTabView: View {
         model.selected = destination == .pulse ? .place : .nearby
     }
 
-    /// "Set up a home" from Today, Pulse or Nearby: the Place tab starts adding one.
-    private func startAddingHome() {
-        model.selected = .place
-        addHomeRequest = UUID()
-    }
-
     /// The side menu over every tab (founder decision 2026-10-20). It is the
     /// personal context, as it was on Place: the pill's name opens the profile
     /// cover, and rows open their screens in the Place tab's stack.
@@ -644,10 +674,6 @@ public struct RootTabView: View {
         router.pending.map(WaitingCardLanding.opens) == true || pendingInviteToken != nil
     }
 
-    private var signedInUserName: String {
-        if case let .signedIn(user) = auth.state { user.displayName ?? "" } else { "" }
-    }
-
     /// Links that leave the profile cover in place: the monthly receipt
     /// opens inside it, and auth / unknown links navigate nowhere.
     private static func keepsProfileOpen(_ destination: DeepLinkRouter.Destination) -> Bool {
@@ -675,12 +701,15 @@ public struct RootTabView: View {
 
     /// The briefings notice waits until nothing else is asking: the Place tab
     /// on its own root (not under "Keep this address handy", nor a plan or post
-    /// opened by a link, nor the verify sheet a new Home opens with), or Today.
+    /// opened by a link, nor the verify sheet a new Home opens with, nor while
+    /// "Set up a home" is on its way there), or Today.
     private var briefingNoticeMayShow: Bool {
         // A new account's plan may still open over the first screen: the notice waits for the answer.
         guard !PlanFirstOpen.shared.deciding else { return false }
+        // Not while the Christmas card they joined for is on screen (cards-next 4.1): the next visit outside it.
+        guard !GuidanceCenter.shared.joinedForCardOnScreen else { return false }
         return switch model.selected {
-        case .place: model.placeAtRoot && !model.placeVerifySheetUp
+        case .place: model.placeAtRoot && !model.placeVerifySheetUp && addHomeRequest == nil
         case .today: true
         default: false
         }
@@ -690,6 +719,12 @@ public struct RootTabView: View {
 // MARK: - The tabs
 
 extension RootTabView {
+    /// "Set up a home" from Today, Pulse or Nearby (or "Set my Home" after a post): the Place tab starts adding one.
+    func startAddingHome() {
+        model.selected = .place
+        addHomeRequest = UUID()
+    }
+
     /// The tabs: the container and the drawn bar, with the Mailbox on or off.
     /// Messages lives in the container off the bar (founder, 2026-11-08), which
     /// SwiftUI's TabView can't do: it shows every tab it hosts.
@@ -701,8 +736,8 @@ extension RootTabView {
     /// container; the bar is drawn above it. Messages is kept but not drawn on
     /// the bar, which lights the tab it was opened from.
     private var drawnTabs: some View {
-        let onBar = RootTab.barTabs(plans: plansFlags.plans, moments: momentsFlags.moments, todayFirst: model.todayFirst)
-        let hosted = RootTab.hostedTabs(plans: plansFlags.plans, moments: momentsFlags.moments, todayFirst: model.todayFirst)
+        let onBar = model.barTabs(plans: plansFlags.plans, moments: momentsOnBar)
+        let hosted = model.hostedTabs(plans: plansFlags.plans, moments: momentsOnBar)
         let showsBar = model.barHiders.isEmpty
         return RootTabBarPlacementReader { verticalEdge in
             ZStack(alignment: verticalEdge.map { $0 == .leading ? .leading : .trailing } ?? .bottom) {
@@ -1136,8 +1171,9 @@ final class ChatBadgeStore {
     private func subscribeIfNeeded() {
         if badgeTask == nil {
             badgeTask = Task { [weak self] in
-                guard let self else { return }
-                for await update in socket.events(named: "badge:update", as: ChatBadgeUpdate.self) {
+                guard let stream = self?.socket.events(named: "badge:update", as: ChatBadgeUpdate.self) else { return }
+                for await update in stream {
+                    guard let self, !Task.isCancelled else { return }
                     countGeneration += 1
                     hasAuthoritativeCount = true
                     serverTotalUnread = update.totalUnread
@@ -1148,8 +1184,9 @@ final class ChatBadgeStore {
         }
         if reconnectTask == nil {
             reconnectTask = Task { [weak self] in
-                guard let self else { return }
-                for await state in socket.connectionStates() where state == .connected {
+                guard let stream = self?.socket.connectionStates() else { return }
+                for await state in stream where state == .connected {
+                    guard let self, !Task.isCancelled else { return }
                     // Just read (the launch's own read, a moment before the socket
                     // connects): the server also sends the count on connect.
                     if let countReadAt, Date().timeIntervalSince(countReadAt) < Self.justReadWindow { continue }
@@ -1163,4 +1200,38 @@ final class ChatBadgeStore {
 #Preview {
     RootTabView()
         .environment(AuthManager.previewSignedIn)
+}
+
+extension RootTabView {
+    /// The Moments tab is on the bar: its switch on, and "Pulse, reinvented" off (PHASE-1 §2.1: while that switch is
+    /// on, every Moment is in Pulse and the Moments tab isn't drawn).
+    var momentsOnBar: Bool {
+        momentsFlags.moments && !(PulseReinventedFlags.shared.isOn && !ReinventedServer.shared.behind)
+    }
+}
+
+extension RootTabView {
+    /// The name the side menu shows; empty until the person has one.
+    private var signedInUserName: String {
+        if case let .signedIn(user) = auth.state { user.displayName ?? "" } else { "" }
+    }
+
+    /// A photo, video, link or words shared to Pantopus from another app's share sheet opens here: this tells the
+    /// share extension who is signed in and where they can share, and holds the cover a share opens in.
+    private var shareInLanding: ShareInLanding {
+        ShareInLanding(
+            account: signedInUserID,
+            name: signedInUserName,
+            tabs: model,
+            places: ShareInPlaces(
+                moments: momentsFlags.moments,
+                plans: plansFlags.plans,
+                cards: LaunchFeatures.mailbox && LaunchFeatures.holidayCards && LaunchFeatures.holidayCardMemories
+                    && cardDoors.isOpen
+            )
+        ) {
+            showProfile = false
+            pendingInviteToken = nil
+        }
+    }
 }

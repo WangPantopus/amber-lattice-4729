@@ -43,7 +43,7 @@ extension HolidayCardFlowViewModel {
             // As Look it over lays it out: the name it will really carry, the postmark by their clock, the note.
             let envelope = MailPieceModel(
                 mail: preview.piece,
-                recipient: MailPieceRecipient(name: recipient.envelopeName, addressLine: nil),
+                recipient: MailPieceRecipient(name: envelopeName(recipient), addressLine: nil),
                 opened: false
             )
             let card = preview.piece.item.card
@@ -58,22 +58,26 @@ extension HolidayCardFlowViewModel {
                 mailedOn: envelope.postmarkDate,
                 note: MailPieceModel.firstText(preview.piece.item.content, message) ?? "",
                 fromName: envelope.from,
-                toName: recipient.envelopeName,
+                toName: envelopeName(recipient),
                 sealed: false,
                 sealedUntil: nil,
                 sealedInDays: "",
                 sealedDayCount: 0,
                 verse: design.verse,
                 signature: cards.signature == nil ? nil : signature,
-                mood: card?.mood ?? design.mood
+                // A decorated photo style's own table (photo styles): a faith style is sealed by candlelight.
+                mood: photoFrontSpec?.look?.mood ?? card?.mood ?? design.mood
             )
             // A card that travels: the look's one postmark, the sender's town, struck at the seal's thump (Part 2).
             if let stops = card?.travel?.postmarks, !stops.isEmpty {
                 content.travel = CardTravelEnvelope(sealing: CardTravelEnvelope.marks(stops, year: content.year))
             }
+            // A photo card (cards-next 4.2): sealed with its photo as the front.
+            content.photoFront = photoFrontSpec
+            content.thankYou = cardThankYou
             return content
         }
-        return CardTableContent(
+        var content = CardTableContent(
             design: design.id,
             number: design.number,
             caption: design.caption,
@@ -84,15 +88,18 @@ extension HolidayCardFlowViewModel {
             mailedOn: MailDates.postmarkDay(Date(), calendar: .current),
             note: message.trimmingCharacters(in: .whitespacesAndNewlines),
             fromName: fromName,
-            toName: recipient.envelopeName,
+            toName: envelopeName(recipient),
             sealed: false,
             sealedUntil: nil,
             sealedInDays: "",
             sealedDayCount: 0,
             verse: design.verse,
             signature: cards.signature == nil ? nil : signature,
-            mood: design.mood
+            mood: photoFrontSpec?.look?.mood ?? design.mood
         )
+        content.photoFront = photoFrontSpec
+        content.thankYou = cardThankYou
+        return content
     }
 }
 
@@ -129,6 +136,7 @@ struct CardTableSendCover: ViewModifier {
             toFirstName: viewModel.recipient?.isLink == true ? "" : first,
             count: max(1, entries?.count ?? 1),
             sealedForChristmas: viewModel.arrival == .sealedChristmas,
+            offersQuickSeal: viewModel.improved && CardTableQuickSeal.sealedOnce,
             seal: { [weak model, viewModel] in
                 guard let model else { return .refused(nil) }
                 return await Self.seal(viewModel, model: model)
@@ -188,16 +196,18 @@ struct CardTableSendCover: ViewModifier {
             }
             return .refused(viewModel.sendError ?? "Couldn’t send your card just now. Try again in a moment.")
         }
-        let share = CardTableMenuItem(title: "Share this card", identifier: "cardTableSendShare") { [weak model] in
+        let shareItem = CardTableMenuItem(title: "Share this card", identifier: "cardTableSendShare") { [weak model] in
             model?.isSharing = true
         }
+        // A photo card (cards-next 4.2) is never shared as a picture or a video.
+        let share = model.content.isPhotoCard ? [] : [shareItem]
         let again = await sendAgain(viewModel)
         if let results = viewModel.listResults {
             let sent = results.filter { $0.card != nil }.count
             let words = sent == 1 ? "1 card on its way." : "\(sent) cards on their way."
-            return .sent(words: travelWords(words, viewModel), primary: "Done", buttons: [share] + again)
+            return .sent(words: travelWords(words, viewModel), primary: "Done", buttons: share + again)
         }
-        guard let card = viewModel.sent else { return .sent(words: "On its way.", primary: "Done", buttons: [share] + again) }
+        guard let card = viewModel.sent else { return .sent(words: "On its way.", primary: "Done", buttons: share + again) }
         if card.byLink, let link = viewModel.sentLink {
             let from = HolidayCardWords.firstName(viewModel.fromName)
             let copy = CardTableMenuItem(title: "Copy link", identifier: "cardTableSendCopyLink") { [weak model] in
@@ -205,19 +215,20 @@ struct CardTableSendCover: ViewModifier {
                 model?.showToast("Link copied.")
             }
             let shareLink = CardTableMenuItem(title: "Share", identifier: "cardTableSendShareLink") { [weak model] in
-                model?.linkShareText = "A Christmas card for you from \(from): \(link)"
+                model?.linkShareText = "\(HolidayCardWords.kindWithArticle(viewModel.cardThankYou)) for you from \(from): \(link)"
             }
             return .sent(words: travelWords("Your card is ready.", viewModel), primary: "Done", buttons: [copy, shareLink] + again)
         }
         let first = MailPieceModel.firstText(card.toName).map(HolidayCardWords.firstName) ?? "them"
-        let lines = [HolidayCardWords.arrivalLine(card), HolidayCardWords.takeBackLine(card)].compactMap(\.self)
+        let arrives = HolidayCardWords.arrivalLine(card, improved: viewModel.improved)
+        let lines = [arrives, HolidayCardWords.takeBackLine(card)].compactMap(\.self)
         var buttons: [CardTableMenuItem] = []
         if card.canTakeBack {
             buttons.append(CardTableMenuItem(title: "Take it back", identifier: "cardTableSendTakeBack") { [weak model] in
                 model?.asksTakeBack = true
             })
         }
-        buttons.append(share)
+        buttons += share
         let travels = viewModel.sentTravels ? [HolidayCardTravelWords.sentLine] : []
         let words = (["On its way to \(first)."] + travels + lines).joined(separator: "\n")
         return .sent(words: words, primary: "Done", buttons: buttons + again)
@@ -262,9 +273,14 @@ struct CardTableSendPage: View {
             get: { viewModel.showsStampBooks && viewModel.sealsAtTable },
             set: { viewModel.showsStampBooks = $0 }
         )) {
-            StampBooksSheet(store: viewModel.stamps, short: viewModel.stampShort, forMedia: viewModel.stampsForMedia)
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
+            StampBooksSheet(
+                store: viewModel.stamps,
+                short: viewModel.stampShort,
+                forMedia: viewModel.stampsForMedia,
+                season: StampSeasonWords(viewModel.cards)
+            )
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
         }
         // Its own question: the Sent page under the table asks with the flow's.
         .sheet(isPresented: Binding(get: { model.linkShareText != nil }, set: { if !$0 { model.linkShareText = nil } })) {

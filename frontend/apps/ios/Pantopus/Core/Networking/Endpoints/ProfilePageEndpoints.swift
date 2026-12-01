@@ -211,6 +211,167 @@ public enum ProfilePageEndpoints {
         Endpoint(method: .put, path: "/api/profile-page/me/share", body: ProfileTiesEnabledBody(tiesEnabled: on))
     }
 
+    // MARK: - Known for (CONTRACT P3.2; route backend/routes/profilePage.js:101-107, :133, :173-179)
+
+    /// `GET …/known-for` (by id or username) — every shown line, the "on top" ones first, for anyone the part reaches.
+    public static func knownFor(identifier: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base(identifier))/known-for", cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
+    /// `GET /api/profile-page/:username/known-for/write` — why this viewer may write a line, and how many are left.
+    /// 404 `KNOWN_FOR_CANNOT_WRITE` "You can't write a line here." for anyone else. By username only.
+    public static func knownForSheet(username: String) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/profile-page/\(Endpoint.pathSegment(UserSocialEndpoints.normalizeHandle(username)))/known-for/write",
+            cachePolicy: .reloadIgnoringLocalCacheData
+        )
+    }
+
+    /// `POST /api/profile-page/:username/known-for` — writes (and signs) a line; 201 with it as the writer sees it.
+    public static func writeKnownFor(username: String, _ body: ProfileKnownForWriteBody) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/profile-page/\(Endpoint.pathSegment(UserSocialEndpoints.normalizeHandle(username)))/known-for",
+            body: body
+        )
+    }
+
+    /// `DELETE /api/profile-page/me/lines-written/:id` — the writer takes their line back; it leaves everywhere at once.
+    public static func takeBackLine(id: String) -> Endpoint {
+        Endpoint(method: .delete, path: "/api/profile-page/me/lines-written/\(Endpoint.pathSegment(id))")
+    }
+
+    /// `GET /api/profile-page/me/known-for` — every line the person has (waiting, shown, hidden) and which are on top.
+    public static func myKnownFor() -> Endpoint {
+        Endpoint(method: .get, path: "/api/profile-page/me/known-for", cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
+    /// `POST /api/profile-page/me/known-for/:id/show` or `/hide`.
+    public static func setLineShown(id: String, shown: Bool) -> Endpoint {
+        Endpoint(method: .post, path: "/api/profile-page/me/known-for/\(Endpoint.pathSegment(id))/\(shown ? "show" : "hide")")
+    }
+
+    /// `PUT /api/profile-page/me/known-for/on-top` — up to two shown lines on top of the first tab.
+    public static func setLinesOnTop(_ ids: [String]) -> Endpoint {
+        Endpoint(method: .put, path: "/api/profile-page/me/known-for/on-top", body: ProfileKnownForOnTopBody(ids: ids))
+    }
+
+    /// `PUT /api/profile-page/me/share` with `known_for_enabled` — "Let people write lines about me".
+    public static func setKnownForEnabled(_ on: Bool) -> Endpoint {
+        Endpoint(method: .put, path: "/api/profile-page/me/share", body: ProfileKnownForEnabledBody(knownForEnabled: on))
+    }
+
+    // MARK: - Doors and cards (CONTRACT P3.3; route backend/routes/profilePage.js:109-113, :180-185)
+
+    /// `GET /api/profile-page/me/doors` — the person's own doors, in order.
+    public static func myDoors() -> Endpoint {
+        Endpoint(method: .get, path: "/api/profile-page/me/doors", cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
+    /// `PUT /api/profile-page/me/doors` — the whole list, in order (at most five).
+    public static func saveDoors(_ doors: [ProfileDoorSettingDTO]) -> Endpoint {
+        Endpoint(method: .put, path: "/api/profile-page/me/doors", body: ProfileDoorsBody(doors: doors))
+    }
+
+    /// `GET /api/profile-page/:username/card` — the Leave your card sheet, read when it opens. By username only.
+    public static func cardSheet(username: String) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/profile-page/\(Endpoint.pathSegment(UserSocialEndpoints.normalizeHandle(username)))/card",
+            cachePolicy: .reloadIgnoringLocalCacheData
+        )
+    }
+
+    /// `POST /api/profile-page/:username/card` — leaves a card, with up to 120 characters or none.
+    public static func leaveCard(username: String, text: String?) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/profile-page/\(Endpoint.pathSegment(UserSocialEndpoints.normalizeHandle(username)))/card",
+            body: ProfileLeaveCardBody(text: text)
+        )
+    }
+
+    /// `GET /api/profile-page/me/cards` — "Cards left for you", each visitor as their page shows them to the person.
+    public static func myCards() -> Endpoint {
+        Endpoint(method: .get, path: "/api/profile-page/me/cards", cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
+    /// `POST /api/profile-page/me/cards/:id/write-back` — marks the card answered (once); its link opens the conversation.
+    public static func writeBack(cardId: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/profile-page/me/cards/\(Endpoint.pathSegment(cardId))/write-back")
+    }
+
+    /// `DELETE /api/profile-page/me/cards/:id`.
+    public static func removeCard(id: String) -> Endpoint {
+        Endpoint(method: .delete, path: "/api/profile-page/me/cards/\(Endpoint.pathSegment(id))")
+    }
+
+    /// `PUT /api/profile-page/me/share` with `cards_enabled` — "Let people leave me a card".
+    public static func setCardsEnabled(_ on: Bool) -> Endpoint {
+        Endpoint(method: .put, path: "/api/profile-page/me/share", body: ProfileCardsEnabledBody(cardsEnabled: on))
+    }
+
+    // MARK: - Handshakes (CONTRACT P4.2, P4.5; route backend/routes/profilePage.js, `/me/handshakes`)
+
+    /// `POST /api/profile-page/me/handshakes` — starts showing a code (from someone's page, only they can read it).
+    public static func startHandshake(withUserId: String?) -> Endpoint {
+        Endpoint(method: .post, path: "/api/profile-page/me/handshakes", body: ProfileHandshakeStartBody(withUserId: withUserId))
+    }
+
+    /// `GET /api/profile-page/me/handshakes/:id` — the offer from the caller's side; read every 2 seconds while open.
+    public static func handshake(id: String) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/profile-page/me/handshakes/\(Endpoint.pathSegment(id))",
+            cachePolicy: .reloadIgnoringLocalCacheData,
+            reportsServerErrors: false
+        )
+    }
+
+    /// `POST /api/profile-page/me/handshakes/read` — the code read off the other phone, exactly as scanned.
+    public static func readHandshake(code: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/profile-page/me/handshakes/read", body: ProfileHandshakeReadBody(code: code))
+    }
+
+    /// `POST /api/profile-page/me/handshakes/:id/yes` — the reader's "We met", then the shower's "Yes".
+    public static func sayYes(handshakeId: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/profile-page/me/handshakes/\(Endpoint.pathSegment(handshakeId))/yes")
+    }
+
+    /// `DELETE /api/profile-page/me/handshakes/:id` — stops one in progress, undoes one within 24 hours, else removes it.
+    /// `unfinished`: sent when the sheet is closed or cleaned up, where the phone's last read may be seconds old: the
+    /// server then leaves a handshake that was made meanwhile alone (the plain call would undo it).
+    public static func deleteHandshake(id: String, unfinished: Bool = false) -> Endpoint {
+        Endpoint(
+            method: .delete,
+            path: "/api/profile-page/me/handshakes/\(Endpoint.pathSegment(id))",
+            query: unfinished ? ["unfinished": "1"] : [:]
+        )
+    }
+
+    /// `GET /api/profile-page/me/handshakes` — the caller's own, by name, and an unfinished one to come back to.
+    public static func myHandshakes() -> Endpoint {
+        Endpoint(method: .get, path: "/api/profile-page/me/handshakes", cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
+    /// `PUT /api/profile-page/me/share` with `handshakes_enabled` — "Let people shake hands with me".
+    public static func setHandshakesEnabled(_ on: Bool) -> Endpoint {
+        Endpoint(method: .put, path: "/api/profile-page/me/share", body: ProfileHandshakesEnabledBody(handshakesEnabled: on))
+    }
+
+    // MARK: - The shelf (CONTRACT P3.1; route backend/routes/profilePage.js:68-69)
+
+    /// `GET /api/profile-page/me/shelf`.
+    public static func myShelf() -> Endpoint {
+        Endpoint(method: .get, path: "/api/profile-page/me/shelf", cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
+    /// `PUT /api/profile-page/me/shelf` — the whole shelf in order: a picture left out is taken off.
+    public static func saveShelf(_ objects: [ProfileShelfBody.Object]) -> Endpoint {
+        Endpoint(method: .put, path: "/api/profile-page/me/shelf", body: ProfileShelfBody(objects: objects))
+    }
+
     /// `GET /api/profile-page/marks?ids=a,b,c` — the ring on each avatar (board 6): since when each person has
     /// anything on record, and whether anything is seen. People the viewer may not see are left out.
     public static func marks(ids: [String]) -> Endpoint {
@@ -250,12 +411,12 @@ public struct ProfileLinksEnabledBody: Encodable, Sendable {
 }
 
 /// The parts this app draws, named on every `/api/profile-page/…` request (`APIClient` sets it; CONTRACT "The parts
-/// header"). `credits` and `roles`: "Asked of you" signs both kinds of ask. For anything waiting for the person in a
-/// part not named here (a line in "Lines for you", a card left), the server sends a `notice` row that opens it on
-/// pantopus.com.
+/// header"). `credits` and `roles`: "Asked of you" signs both kinds of ask; `known_for`: "Lines for you"; `doors`:
+/// "Cards left for you". For anything waiting for the person in a part not named here, the server sends a `notice`
+/// row that opens it on pantopus.com. `handshake`: the handshake sheet, "Met in person" and your own handshakes.
 public enum ProfilePageParts {
     public static let header = "X-Pantopus-Profile-Parts"
-    public static let drawn = "pieces, credits, roles, circle, shelf"
+    public static let drawn = "pieces, credits, roles, circle, shelf, known_for, doors, handshake"
 
     /// The header for a profile-page request, none for any other.
     public static func headers(for path: String) -> [String: String] {

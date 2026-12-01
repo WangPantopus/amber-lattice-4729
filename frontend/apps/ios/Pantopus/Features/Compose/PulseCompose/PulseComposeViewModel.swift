@@ -415,6 +415,14 @@ public final class PulseComposeViewModel {
     /// as the LAST step of the request build so it wins over the flow
     /// target's location fields.
     public private(set) var selectedPlaceTag: PostPlaceTag?
+    /// "Pulse, reinvented": what the Stamp, Play and Illuminate bar placed on the first photo (`ReinventedPostLayers`).
+    /// Set only on the composer the new Pulse's + opened; nil everywhere else, and then this composer is today's.
+    var postLayers: ReinventedPostLayers?
+    /// The post went out without them because the switch had gone off: the toast says so.
+    @ObservationIgnored private var postLayersLeftOff = false
+    /// The new post this composer made whose attachments still have to go up (their upload failed, and Post is tapped
+    /// again as an edit of it): the try that finishes it is announced as the new post it is.
+    @ObservationIgnored private var createdAwaitingMedia: PulsePostCreated?
 
     /// Toast surfaced by the view for errors + validation hints.
     public var toast: ToastMessage?
@@ -966,6 +974,26 @@ public final class PulseComposeViewModel {
         }
     }
 
+    /// The new post, with what the Stamp, Play and Illuminate bar placed on its first photo when there is any (`studio`,
+    /// beside today's body). Refused (the switch may have gone off while the composer was open, 403
+    /// `PULSE_REINVENTED_OFF`): the switch is read again and the post goes once more as today's, without them; every
+    /// photo and the words go as they are.
+    private func createPost(_ request: PostCreateRequest) async throws -> PostCreateResponse {
+        if let layers = postLayersNow, let studio = layers.fields() {
+            do {
+                return try await api.request(ReinventedPostLayersBody(base: request, studio: studio).endpoint)
+            } catch APIError.forbidden {
+                await PulseReinventedFlags.shared.recheck()
+                // Anything else that refuses the post refuses it again below, with its own words.
+                if !PulseReinventedFlags.shared.isOn {
+                    layers.drop()
+                    postLayersLeftOff = true
+                }
+            }
+        }
+        return try await api.request(PostsEndpoints.createPost(body: request))
+    }
+
     /// Send the create or update body. Returns true on success.
     @discardableResult
     public func submit() async -> Bool { // swiftlint:disable:this cyclomatic_complexity
@@ -1020,9 +1048,7 @@ public final class PulseComposeViewModel {
             } else {
                 var request = buildRequest()
                 request.clientRequestId = createCommandId
-                let response: PostCreateResponse = try await api.request(
-                    PostsEndpoints.createPost(body: request)
-                )
+                let response: PostCreateResponse = try await createPost(request)
                 postId = response.postId
                 createdVisibility = request.visibility
                 postedToConnections = request.visibility == "connections"
@@ -1052,6 +1078,9 @@ public final class PulseComposeViewModel {
                     // Creation succeeded: keep the draft and retry as an edit of the confirmed post.
                     // A new create would reject edits to the already-saved draft.
                     retainSavedPost(postId, visibility: createdVisibility)
+                    if createdVisibility != nil {
+                        createdAwaitingMedia = PulsePostCreated(postId: postId, toConnections: postedToConnections)
+                    }
                     toast = ToastMessage(
                         text: wasEditing
                             ? "Saved. Attachments could not be confirmed. Try again."
@@ -1064,13 +1093,29 @@ public final class PulseComposeViewModel {
                     return false
                 }
             }
+            postLayers?.drop()
             state = .success(postId: postId)
             toast = ToastMessage(
                 text: isEditing ? "Saved" : (postedToConnections ? "Posted to your connections" : "Posted"),
                 kind: .success
             )
+            if postLayersLeftOff {
+                toast = ToastMessage(
+                    text: "Posted. The stamp, poll and dots were left off: the new Pulse isn't on for you right now.",
+                    kind: .success
+                )
+            }
             shouldDismiss = true
-            PulsePostsRefresh.notifyPostsDidChange(postId: postId)
+            // A post whose attachments needed a second try is new all the same: told as an edit, one for connections
+            // stayed off the list on screen, as if it hadn't posted.
+            let created = createdVisibility != nil
+                ? PulsePostCreated(postId: postId, toConnections: postedToConnections) : createdAwaitingMedia
+            if let created {
+                // A new post: the new Pulse opens the list it is in and says where it went.
+                PulsePostsRefresh.notifyPostCreated(created)
+            } else {
+                PulsePostsRefresh.notifyPostsDidChange(postId: postId)
+            }
             Analytics.track(.formPulseComposeSubmit(intent: activeIntent.rawValue, result: .success))
             return true
         } catch {

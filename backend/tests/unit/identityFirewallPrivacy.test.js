@@ -772,7 +772,9 @@ describe('Identity Firewall two-user privacy contract', () => {
     }));
   });
 
-  test('direct post access denies local audience posts without a matching local visibility path', async () => {
+  // Founder, 2026-11-29: everything is public and shareable except what its author kept to themselves or their
+  // connections. A nearby post opens from its link for anyone; a connections-only one doesn't.
+  test('direct post access opens nearby posts to anyone and keeps connections-only posts closed', async () => {
     const app = createApp();
     seedIdentityFixture({ follow: false });
     getTable('Post').push({
@@ -785,13 +787,27 @@ describe('Identity Firewall two-user privacy contract', () => {
       audience: 'nearby',
       distribution_targets: [],
       created_at: '2026-05-05T00:00:00Z',
+    }, {
+      id: 'local-connections-post',
+      user_id: USER_A,
+      author_user_id: USER_A,
+      identity_context_type: 'local',
+      content: 'For my connections',
+      visibility: 'connections',
+      audience: 'connections',
+      distribution_targets: ['connections'],
+      created_at: '2026-05-05T00:00:00Z',
     });
 
-    const res = await request(app)
+    const nearby = await request(app)
       .get('/api/posts/local-no-geo-post')
       .set('x-test-user-id', USER_B);
+    expect(nearby.status).toBe(200);
 
-    expect(res.status).toBe(403);
+    const connectionsOnly = await request(app)
+      .get('/api/posts/local-connections-post')
+      .set('x-test-user-id', USER_B);
+    expect(connectionsOnly.status).toBe(403);
   });
 
   test('persona follow and local relationship graphs stay separate', async () => {

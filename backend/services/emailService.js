@@ -31,6 +31,8 @@ const missingSmtpVars = requiredSmtpVars.filter((key) => !process.env[key]);
 if (missingSmtpVars.length === 0) {
   try {
     transporter = nodemailer.createTransport({
+      pool: true,
+      maxConnections: 5,
       host: process.env.SMTP_HOST,
       port: parseInt(process.env.SMTP_PORT || '587'),
       secure: process.env.SMTP_SECURE === 'true',
@@ -322,31 +324,67 @@ If you don't know the sender, you can safely ignore this email.
  *   footnote: string, footer: string[] }}
  */
 function cardWaitingEmailContent({
-  senderName, expiresAt, sealed, stillSealed = true, design = null, reminder = false, timeZone = 'UTC',
+  senderName, expiresAt, sealed, stillSealed = true, design = null, reminder = false, unsealedReminder: unsealedAsked = false, timeZone = 'UTC',
 }) {
   const until = new Date(expiresAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone });
   const web = (process.env.PUBLIC_WEB_URL || APP_URL).trim().replace(/\/+$/, '');
+  const tableOn = areLaunchFeaturesEnabled(['mailbox', 'holiday_cards', 'card_table']);
+  // The card round (featureFlags cardImprovementsOn): opening before signing up (guestOpen is false while it is off),
+  // a sealed card's own front once its seal has lifted, and the Christmas-morning reminder's words. Off, every word
+  // and the picture are as before it.
+  const { cardImprovementsOn, cardGuestOpenEnabled } = require('../utils/featureFlags');
+  const improved = cardImprovementsOn();
+  const guestOpen = tableOn && cardGuestOpenEnabled();
+  const unsealedReminder = improved && unsealedAsked;
   // Required here, not at the top: holidayCards reads the database client, which this service never needs otherwise.
-  const shown = areLaunchFeaturesEnabled(['mailbox', 'holiday_cards', 'card_table'])
-    ? require('./holidayCards').emailPicture({ design, sealed }) : null;
+  const shown = tableOn
+    ? require('./holidayCards').emailPicture({ design, sealed: improved ? sealed && stillSealed : sealed }) : null;
   // The card's own front is in the picture: "this" card.
   const front = Boolean(shown?.caption);
-  const card = front ? 'this Christmas card' : 'a Christmas card';
-  const first = reminder
-    ? `${senderName}’s Christmas card is still waiting for you on Pantopus.`
-    : `${senderName} sent you ${card} on Pantopus.`;
+  // What to call it: a thank-you card says so (its design is one of the thank-you pictures; services/holidayCards).
+  const noun = /^thank-you-\d{2}$/.test(String(design || '')) ? 'thank-you card' : 'Christmas card';
+  const card = front ? `this ${noun}` : `a ${noun}`;
+  const first = unsealedReminder
+    ? `${senderName}’s ${noun} is ready to open!`
+    : reminder
+      ? `${senderName}’s ${noun} is still waiting for you on Pantopus.`
+      : `${senderName} sent you ${card} on Pantopus.`;
+  const subject = unsealedReminder
+    ? `${senderName}’s ${noun} is ready to open`
+    : reminder
+      ? `${senderName}’s ${noun} is still waiting for you`
+      : `${senderName} sent you a ${noun} on Pantopus`;
+  const heading = unsealedReminder
+    ? `Your ${noun} is ready to open`
+    : reminder
+      ? `Your ${noun} is still waiting`
+      : `You have a ${noun}`;
+  const lines = sealed && stillSealed
+    ? [`${first} It’s sealed until Christmas morning.`,
+      guestOpen
+        ? 'We’ll email you on Christmas morning when the seal lifts — or join Pantopus free now to keep it waiting in your mailbox.'
+        : 'Join Pantopus with this email address to open it and keep it in your own Pantopus mailbox. A Pantopus account is free.']
+    : guestOpen
+      ? [unsealedReminder
+          ? `${senderName}’s ${noun} is ready to open, with a note on the back just for you.`
+          : `${first.slice(0, -1)}, with a note on the back just for you.`,
+        `Open it right in your browser — no account or app needed. Join Pantopus free anytime to keep it in your mailbox or write back.`]
+      : sealed
+        ? [first, 'Join Pantopus with this email address to open it and keep it in your own Pantopus mailbox. A Pantopus account is free.']
+        : [`${first.slice(0, -1)}, with a note on the back just for you.`,
+          `Join Pantopus with this email address to ${front ? 'turn it over' : 'open it'}, read their note and keep the card in your own Pantopus mailbox. A Pantopus account is free.`];
+  const footnote = guestOpen
+    ? `The card waits for you until ${until}. Join with this email address anytime to save it to your mailbox.${
+      reminder ? ' This is the only reminder we’ll send.' : ''}`
+    : `The card waits for you until ${until}. Sign in or create your account with this email address.${
+      reminder ? ' This is the only reminder we’ll send.' : ''}`;
   return {
     ...(shown ? { picture: `${web}${shown.path}`, pictureAlt: shown.alt } : {}),
-    subject: reminder ? `${senderName}’s Christmas card is still waiting for you` : `${senderName} sent you a Christmas card on Pantopus`,
-    heading: reminder ? 'Your Christmas card is still waiting' : 'You have a Christmas card',
-    lines: sealed
-      ? [stillSealed ? `${first} It’s sealed until Christmas morning.` : first,
-        'Join Pantopus with this email address to open it and keep it in your own Pantopus mailbox. A Pantopus account is free.']
-      : [`${first.slice(0, -1)}, with a note on the back just for you.`,
-        `Join Pantopus with this email address to ${front ? 'turn it over' : 'open it'}, read their note and keep the card in your own Pantopus mailbox. A Pantopus account is free.`],
-    button: 'Open your card',
-    footnote: `The card waits for you until ${until}. Sign in or create your account with this email address.${
-      reminder ? ' This is the only reminder we’ll send.' : ''}`,
+    subject,
+    heading,
+    lines,
+    button: sealed && stillSealed && guestOpen ? 'Peek at your card' : 'Open your card',
+    footnote,
     footer: ['Pantopus — Your household, organized.', 'If you don’t know the sender, you can safely ignore this email.'],
   };
 }
@@ -364,12 +402,13 @@ function cardWaitingEmailContent({
  * @param {boolean} [opts.stillSealed] - false once Christmas morning has passed (cardWaitingEmailContent)
  * @param {string} [opts.design] - the picture the sender picked
  * @param {boolean} [opts.reminder] - the one reminder
+ * @param {boolean} [opts.unsealedReminder] - true for the Christmas-morning reminder when a sealed card's seal lifts
  * @param {string} [opts.timeZone] - the sender's clock (cardWaitingEmailContent)
  */
 async function sendCardWaitingEmail({
-  toEmail, senderName, claimLink, expiresAt, sealed, stillSealed, design, reminder, timeZone,
+  toEmail, senderName, claimLink, expiresAt, sealed, stillSealed, design, reminder, unsealedReminder, timeZone,
 }) {
-  const words = cardWaitingEmailContent({ senderName, expiresAt, sealed, stillSealed, design, reminder, timeZone });
+  const words = cardWaitingEmailContent({ senderName, expiresAt, sealed, stillSealed, design, reminder, unsealedReminder, timeZone });
   const safeLink = escapeHtml(claimLink);
   const nameFirst = `<strong>${escapeHtml(senderName)}</strong>${escapeHtml(words.lines[0].slice(senderName.length))}`;
 
@@ -1698,6 +1737,68 @@ async function sendPersonaPaymentFailedEmail({
 }
 
 // ============================================================
+//  HOME CLAIM NOTICE EMAIL
+// ============================================================
+
+/**
+ * A notice to a claimant about their own home claim: a reviewer asked for more, a document is still missing, or
+ * the claim closed. Until 2026-11-27 these went only to the app's bell and push, so someone who never opened the
+ * app didn't hear. Plain words and one button; the address is the one the claimant entered.
+ *
+ * @param {Object} opts
+ * @param {string} opts.toEmail       the claimant's email address
+ * @param {string} opts.heading       the subject and the headline
+ * @param {string[]} opts.paragraphs  body text, in order
+ * @param {string} [opts.quote]       a reviewer's note, shown as a quotation after the first paragraph
+ * @param {string} opts.buttonLabel   e.g. "Open your claim"
+ * @param {string} opts.path          the web path the button opens, e.g. /app/homes
+ */
+async function sendClaimNoticeEmail({ toEmail, heading, paragraphs, quote = null, buttonLabel, path }) {
+  const url = `${String(APP_URL).replace(/\/+$/, '')}${path}`;
+  const para = (text) => `<p style="font-size:15px; line-height:1.6; color:#374151; margin:0 0 16px;">${escapeHtml(text)}</p>`;
+  const quoted = quote
+    ? `<p style="font-size:15px; line-height:1.6; color:#111827; margin:0 0 16px; padding:12px 16px; background:#f6f7f9; border-radius:10px;">${escapeHtml(quote)}</p>`
+    : '';
+  const [first, ...rest] = paragraphs;
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${escapeHtml(heading)}</title>
+</head>
+<body style="margin:0; padding:0; background-color:#f6f7f9; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; color:#111827;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f6f7f9; padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px; background:#ffffff; border:1px solid #e5e7eb; border-radius:16px; overflow:hidden;">
+          <tr>
+            <td style="padding:28px 32px 8px;">
+              <div style="font-size:18px; font-weight:700; color:#0284c7; letter-spacing:0.2px;">Pantopus</div>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:8px 32px 28px;">
+              <h1 style="font-size:22px; font-weight:600; margin:0 0 16px; color:#111827;">${escapeHtml(heading)}</h1>
+              ${para(first)}
+              ${quoted}
+              ${rest.map(para).join('\n              ')}
+              <p style="margin:8px 0 0;">
+                <a href="${escapeHtml(url)}" style="display:inline-block; background:#0284c7; color:#ffffff; font-size:15px; font-weight:600; text-decoration:none; padding:12px 20px; border-radius:10px;">${escapeHtml(buttonLabel)}</a>
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+  const text = [heading, '', first, ...(quote ? ['', quote] : []), ...rest.flatMap((line) => ['', line]), '', `${buttonLabel}: ${url}`].join('\n');
+  return sendEmail({ to: toEmail, subject: heading, html, text });
+}
+
+// ============================================================
 //  HELPERS
 // ============================================================
 
@@ -1738,6 +1839,7 @@ module.exports = {
   sendGuestSignupReleasedEmail,
   sendGuestReservationAddressEmail,
   sendDisplayNameMigrationEmail,
+  sendClaimNoticeEmail,
   buildDisplayNameMigrationEmailContent,
   // P2.10 / audience-profile §6.3 — audience-zone subscription emails.
   sendPersonaSubscriptionWelcomeEmail,

@@ -48,8 +48,13 @@ final class APIClient: @unchecked Sendable {
 
     /// Header names pinned by docs/persistent-login/CONTRACT.md ("Headers").
     static let deviceIdHeader = "X-Device-Id"
+    static let clientPlatformHeader = "X-Client-Platform"
     static let dpopHeader = "DPoP"
     static let stepUpHeader = "X-Step-Up"
+
+    static var clientPlatformValue: String {
+        "ios-\(Bundle.main.appVersion)"
+    }
 
     private let session: URLSession
     private let decoder: JSONDecoder
@@ -514,11 +519,16 @@ final class APIClient: @unchecked Sendable {
 
     // MARK: - Building requests
 
-    private func buildRequest(for endpoint: Endpoint, extraHeaders: [String: String] = [:]) async throws -> URLRequest {
+    /// The endpoint's path on the API's address, before its query.
+    private func pathComponents(for endpoint: Endpoint) throws -> URLComponents {
         // `appendingPathComponent` encodes the path but keeps `.` and `..`
         // segments, which a proxy that normalizes paths resolves to another
         // route. No endpoint has one; only an id from a link or a payload can.
-        guard !endpoint.path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) else {
+        // A segment an endpoint encoded itself ("%2E%2E") is judged as what it stands for.
+        guard !endpoint.path.split(separator: "/").contains(where: { segment in
+            let plain = segment.removingPercentEncoding ?? String(segment)
+            return plain == "." || plain == ".."
+        }) else {
             throw APIError.invalidURL
         }
         guard var components = URLComponents(
@@ -527,6 +537,20 @@ final class APIClient: @unchecked Sendable {
         ) else {
             throw APIError.invalidURL
         }
+        // Many endpoints encode an id before putting it in their path, and `appendingPathComponent` then encodes the
+        // "%" of that again ("%20" went out as "%2520", I-H12): the server read an id with "%20" in it and answered
+        // not found. An escape the endpoint wrote is sent as written. Ids here are UUIDs and slugs, which hold no "%",
+        // so nothing that worked changes.
+        if endpoint.path.contains("%") {
+            components.percentEncodedPath = components.percentEncodedPath.replacingOccurrences(
+                of: "%25([0-9A-Fa-f]{2})", with: "%$1", options: .regularExpression
+            )
+        }
+        return components
+    }
+
+    private func buildRequest(for endpoint: Endpoint, extraHeaders: [String: String] = [:]) async throws -> URLRequest {
+        var components = try pathComponents(for: endpoint)
         if !endpoint.query.isEmpty {
             components.queryItems = endpoint.query
                 .sorted { $0.key < $1.key }
@@ -548,10 +572,13 @@ final class APIClient: @unchecked Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue(
-            "ios-\(Bundle.main.appVersion)",
-            forHTTPHeaderField: "X-Client-Platform"
+            Self.clientPlatformValue,
+            forHTTPHeaderField: Self.clientPlatformHeader
         )
-        for (key, value) in endpoint.headers.merging(ProfilePageParts.headers(for: endpoint.path), uniquingKeysWith: { own, _ in own }) {
+        // The endpoint's own headers, then what its path asks for: a profile page's parts, and the proof of a place
+        // relic this reader opened (`RelicOpenProof`).
+        let byPath = ProfilePageParts.headers(for: endpoint.path).merging(RelicOpenProof.headers(for: endpoint.path)) { own, _ in own }
+        for (key, value) in endpoint.headers.merging(byPath, uniquingKeysWith: { own, _ in own }) {
             request.setValue(value, forHTTPHeaderField: key)
         }
         for (key, value) in extraHeaders {

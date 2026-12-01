@@ -360,7 +360,7 @@ async function findCards(args, ctx) {
 
 async function draftChristmasCard(args, ctx) {
   if (!cardsOn()) return { error: "Christmas cards aren't available in the app yet." };
-  const design = holidayCards.designById(args.design_id);
+  const design = holidayCards.pickableDesign(args.design_id);
   if (!design) return { error: 'That is not a card. Use find_cards and take a design_id from it.' };
   const message = ownWords(args.message, 4000);
   if (!message) return { error: 'A card needs a note on the back. Write a short one in their voice, or ask what they want to say.' };

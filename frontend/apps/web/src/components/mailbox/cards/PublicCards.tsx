@@ -4,7 +4,8 @@
 // The public card pages (on with Christmas cards), where someone who came from a
 // shared picture or an ad sees a card and can send one: the table in the picture's
 // own colour, the card lying on it, and the way to send it. Never a person's name
-// or note. Signing up from here credits whoever shared the link. On a phone the
+// or note, except on a card its sender made public (`shared`, 2026-11-29): its words
+// and their first name. Signing up from here credits whoever shared the link. On a phone the
 // first way is the app, and getting it here carries the card through the install.
 // ============================================================
 
@@ -23,8 +24,12 @@ const art = (name: string) => `${TABLE_ART}${name}`;
 const SLATE = '#3b4c6e';
 // Every picture on a public page prints the same postmark: there's no person's day to print.
 const POSTMARK_DAY = '2026-12-25';
+/** A thank-you card's page (Wave 5): a fixed postmark day too, never this browser's clock. */
+const THANKS_POSTMARK_DAY = '2026-12-27';
 
-export type PublicDesign = { id: string; number: number; slug: string; caption: string; paper: string; collection?: string | null; table: string; verse?: string | null };
+export type PublicDesign = { id: string; number: number; slug: string; caption: string; paper: string; collection?: string | null; table: string; verse?: string | null; credit?: string | null;
+  /** A thank-you card's design (Wave 5): its words, the cream envelope and "THANK YOU" under its picture. */
+  kind?: 'thank_you' };
 export type PublicCollection = {
   id: string; name: string; designs: string[];
   /** The shelves' facts (card shelves SPEC A3): the short name, the public name in a link, the line, the opening card, the parts. */
@@ -74,57 +79,88 @@ function TablePage({ table, children }: { table?: string | null; children: React
   );
 }
 
+// Under it, the way on from a card to the rest of Pantopus: the guide to sending one, what it costs, the app and help.
 function Foot({ className = '' }: { className?: string }) {
-  return <p className={`${styles.foot} ${className}`}>Pantopus — your household, organized. <Link href="/start">What is Pantopus?</Link></p>;
+  return (
+    <div className={`${styles.foot} ${className}`}>
+      <p>Pantopus — your household, organized. <Link href="/start">What is Pantopus?</Link></p>
+      <nav className={styles.footLinks} aria-label="More of Pantopus">
+        <Link href="/guides/how-to-send-a-christmas-card-online">How to send a Christmas card online</Link>
+        <Link href="/mail">Mail</Link>
+        <Link href="/pricing">Pricing</Link>
+        <Link href="/download">Get the app</Link>
+        <Link href="/help">Help</Link>
+      </nav>
+    </div>
+  );
 }
 
 /** Signed in, straight to the sending flow with this picture chosen; otherwise through sign-up, which keeps whoever shared the link. */
-function SendThisCard({ designId, inviteCode, asLink = false }: { designId: string; inviteCode: string | null; asLink?: boolean }) {
-  const flow = `/app/mailbox/cards?design=${encodeURIComponent(designId)}`;
+function SendThisCard({ designId, inviteCode, asLink = false }: { designId: string | null; inviteCode: string | null; asLink?: boolean }) {
+  // No design: a picture no longer offered (`sendable` false below), so Pick a card opens with nothing chosen.
+  const flow = designId ? `/app/mailbox/cards?design=${encodeURIComponent(designId)}` : '/app/mailbox/cards';
   const [signedIn, setSignedIn] = useState(false);
   useEffect(() => { setSignedIn(api.hasActiveSession()); }, []);
   const href = signedIn ? flow : authPageHref('/register', flow, inviteCode ? { invite_code: inviteCode } : {});
   return asLink
-    ? <Link href={href} className={styles.link} data-testid="publicCardSend">Or send it on the web</Link>
-    : <Link href={href} className={styles.primary} data-testid="publicCardSend">Send this card to someone</Link>;
+    ? <Link href={href} className={styles.link} data-testid="publicCardSend">{designId ? 'Or send it on the web' : 'Or send one on the web'}</Link>
+    : <Link href={href} className={styles.primary} data-testid="publicCardSend">{designId ? 'Send this card to someone' : 'Send a Christmas card'}</Link>;
 }
 
-export function PublicCardPage({ design, year, inviteCode, store = null }: { design: PublicDesign; year: number; inviteCode: string | null; store?: PublicCardsStore | null }) {
+export function PublicCardPage({ design, year, inviteCode, store = null, shared = null, sendable = true }: {
+  design: PublicDesign; year: number; inviteCode: string | null; store?: PublicCardsStore | null;
+  /** A card its sender made public: its words and their first name, shown beside the picture. */
+  shared?: { note: string; from: string | null } | null;
+  /** False for a picture taken out of Pantopus (founder, 2026-11-30), shown only as a card someone sent: no "Send this card". */
+  sendable?: boolean;
+}) {
+  // A thank-you card (Wave 5): the cream linen envelope, "THANK YOU" under its picture (one page serves every year it
+  // is open, so no year), and its own words.
+  const thanks = design.kind === 'thank_you';
+  const env = (name: string) => art(thanks ? `cream-${name}` : name);
   return (
     <TablePage table={design.table}>
       <div className={styles.one}>
-        <div className={styles.lying} role="img" aria-label={`A Christmas card: ${design.caption}`}>
+        <div className={styles.lying} role="img" aria-label={`${thanks ? 'A thank-you card' : 'A Christmas card'}: ${design.caption}`}>
           <div className={styles.envelope}>
             {/* eslint-disable @next/next/no-img-element */}
-            <img src={art('env-flap-in.webp')} alt="" className={styles.flapIn} />
-            <img src={art('env-inside.webp')} alt="" />
-            <img src={art('env-pocket-shadow.webp')} alt="" />
-            <img src={art('env-pocket.webp')} alt="" />
+            <img src={env('env-flap-in.webp')} alt="" className={styles.flapIn} />
+            <img src={env('env-inside.webp')} alt="" />
+            <img src={env('env-pocket-shadow.webp')} alt="" />
+            <img src={env('env-pocket.webp')} alt="" />
             {/* eslint-enable @next/next/no-img-element */}
           </div>
           <div className={styles.card}>
-            <PaperFront design={design.id} caption={design.caption} paper={design.paper} year={year} mailedOn={POSTMARK_DAY} />
+            <PaperFront design={design.id} caption={design.caption} paper={design.paper} year={year} mailedOn={thanks ? THANKS_POSTMARK_DAY : POSTMARK_DAY} strip={thanks ? 'THANK YOU' : null} />
           </div>
         </div>
         {/* Beside the card on a wide screen, under it on a phone (`display: contents` there). */}
         <div className={styles.side}>
         <div className={styles.words}>
           <h1 className={`${styles.caption} ${isVerseReference(design.caption) ? styles.verse : cardHand.className}`}>{design.caption}</h1>
+          {/* A museum painting's artist, date and museum, quietly, under its caption; never on the card itself. */}
+          {design.credit ? <p className={styles.credit} data-testid="publicCardCredit">{design.credit}</p> : null}
           {/* The whole verse printed on the picture, in readable type (design plan 6.2): here beside the card on a wide
               screen; under the first button when the words are under the card, so that button stays on the first
               screen beside a card as wide as the phone (SPEC E3). */}
           {design.verse ? <blockquote className={`${styles.verseText} ${styles.verseBeside}`} data-testid="publicCardVerse">{design.verse}</blockquote> : null}
-          <p className={styles.line}>A Christmas card you can send on Pantopus</p>
+          {shared && (shared.note.trim() || shared.from) ? (
+            <div className={styles.shared} data-testid="publicCardShared">
+              {shared.note.trim() ? <p className={`${styles.sharedNote} ${cardHand.className}`}>{shared.note.trim()}</p> : null}
+              {shared.from ? <p className={`${styles.sharedFrom} ${cardHand.className}`}>— {shared.from}</p> : null}
+            </div>
+          ) : null}
+          <p className={styles.line}>{!sendable ? 'A Christmas card sent on Pantopus' : thanks ? 'A thank-you card you can send on Pantopus' : 'A Christmas card you can send on Pantopus'}</p>
         </div>
         <div className={styles.actions}>
           {store ? (
             <>
-              <GetTheApp store={store} label="Send this card with the Pantopus app" testId="publicCardGetApp" />
-              <SendThisCard designId={design.id} inviteCode={inviteCode} asLink />
+              <GetTheApp store={store} label={sendable ? 'Send this card with the Pantopus app' : 'Send a card with the Pantopus app'} testId="publicCardGetApp" />
+              <SendThisCard designId={sendable ? design.id : null} inviteCode={inviteCode} asLink />
             </>
           ) : (
             <>
-              <SendThisCard designId={design.id} inviteCode={inviteCode} />
+              <SendThisCard designId={sendable ? design.id : null} inviteCode={inviteCode} />
               <p className={styles.small}>It arrives with their morning mail, and they open it like real mail.</p>
             </>
           )}

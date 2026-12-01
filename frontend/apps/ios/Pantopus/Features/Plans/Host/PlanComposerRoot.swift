@@ -35,7 +35,7 @@ struct PlanComposerRoot: View {
         // "Host again" (A5) opens on the preview of the same plan next week.
         _path = State(initialValue: start?.again != nil ? [.preview] : [])
         self.onFinish = onFinish
-        startsAtDetails = start != nil
+        startsAtDetails = start != nil && start?.fromMoment == nil
         samePeopleFrom = start?.samePeopleFrom
     }
 
@@ -178,7 +178,7 @@ struct PlanTypePicker: View {
             PlanNavBar(title: "Host a plan", leading: .close, trailing: "1 of \(model?.stepCount ?? 3)", onLeading: onClose)
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s5) {
-                    if let model, !model.hostAsOptions.isEmpty { PlanHostAsSection(model: model) }
+                    if let model, !model.hostAsOptions.isEmpty, model.fromMoment == nil { PlanHostAsSection(model: model) }
                     VStack(alignment: .leading, spacing: 6) {
                         Text("What are you planning?")
                             .planFont(.h1)

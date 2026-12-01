@@ -219,10 +219,12 @@ struct MailPieceModel: Identifiable, Hashable {
     /// One sentence: "Bill from Alder Creek Water, verified utility, sealed,
     /// $42.10 due Fri, Nov 7."
     var accessibilityLabel: String {
-        if let replySlip { return "\(replySlip) to your Christmas card\(isOpened ? ", opened" : "")." }
+        if let replySlip {
+            return "\(replySlip) to your \(card?.thankYou?.name ?? "Christmas card")\(isOpened ? ", opened" : "")."
+        }
         if let card {
             let state = card.sealed ? ", sealed until Christmas morning" : isOpened ? ", opened" : ", in its envelope"
-            return "Christmas card from \(from)\(state)."
+            return "\(HolidayCardWords.kindName(card.thankYou)) from \(from)\(state)."
         }
         let what = isSpecialDelivery ? "Special delivery, \(kind.spokenName.lowercased())" : kind.spokenName
         var parts = ["\(what) from \(from)"]
@@ -355,7 +357,7 @@ extension MailPieceMeta {
         var parts = [MailDates.arrivalLabel(delivered, now: clock.now, calendar: calendar)]
         if let card = item.card {
             // "7:42 a.m. · Christmas card · Opens Christmas morning" (or "· Opened").
-            parts.append("Christmas card")
+            parts.append(HolidayCardWords.kindName(card.thankYou))
             if card.sealed {
                 parts.append("Opens Christmas morning")
             } else if opened {

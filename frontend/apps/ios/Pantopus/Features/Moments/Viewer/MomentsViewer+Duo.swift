@@ -55,7 +55,7 @@ extension MomentsViewer {
                 showsMenu = true
             })
         }
-        if model.moment?.kind == .video {
+        if model.moment?.kind == .video, model.moment?.loopSpan == nil {
             let label = model.muted ? "Sound off. Turn on" : "Sound on. Mute"
             items.append(MomentsStripButtons.Item(id: "moments.viewer.sound", icon: model.muted ? .volumeX : .volume2, label: label) {
                 model.muted.toggle()
@@ -67,6 +67,14 @@ extension MomentsViewer {
     /// The reaction button, at the strip's bottom: someone else's Moment, not while replying.
     private var stripReactButton: MomentsStripButtons.Item? {
         guard !isReplying, !model.isMine, model.ring?.author != nil else { return nil }
+        // "Pulse, reinvented": the signal given, in the emoji's place, while the switch is on for you.
+        if signalsOn {
+            let signal = model.mySignal.flatMap(MomentSignal.init(rawValue:))
+            let label = signal.map { "Your signal \($0.title). Change" } ?? "React"
+            return MomentsStripButtons.Item(id: "moments.viewer.react", icon: signal?.icon ?? .smile, label: label) {
+                session.showsReactions = true
+            }
+        }
         let label = model.myReaction.map { "Your reaction \($0). Change" } ?? "React"
         return MomentsStripButtons.Item(id: "moments.viewer.react", icon: .smile, label: label, emoji: model.myReaction) {
             session.showsReactions = true
@@ -138,7 +146,7 @@ extension MomentsViewer {
                 }
                 .overlay(alignment: .bottom) {
                     if let caption = model.moment?.caption, !caption.isEmpty, model.moment?.kind != .text, !isReplying {
-                        MomentsCaptionPill(caption: caption).padding(.bottom, captionBottom)
+                        MomentsMentionCaption(caption: caption, moment: model.moment, onPerson: openMention).padding(.bottom, captionBottom)
                     }
                 }
                 .overlay {
@@ -161,20 +169,19 @@ extension MomentsViewer {
                     isMine: model.isMine,
                     place: model.metaPlace,
                     times: model.metaTimes,
-                    isVideo: model.moment?.kind == .video,
+                    isVideo: model.moment?.kind == .video && model.moment?.loopSpan == nil,
                     muted: model.muted,
                     compact: isReplying,
                     showsButtons: headerButtons,
                     onBack: isCard ? onBack : nil,
+                    onPlace: model.restsAtEnd ? placeAction : nil,
                     onAuthor: authorAction,
                     onSound: { model.muted.toggle() },
                     onMore: { showsMenu = true },
                     onClose: { model.close() }
                 )
                 .padding(.top, 9)
-                if let meta = model.metaPills {
-                    MomentsMetaPills(meta: meta)
-                }
+                MomentsViewerPills(model: model)
                 // The Duo's layouts show the height as a tag under the name, without the phone's rail.
                 if let height = model.shownHeight {
                     MomentsViewerHeightLine(height: height)

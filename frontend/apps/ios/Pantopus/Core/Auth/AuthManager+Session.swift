@@ -87,7 +87,12 @@ extension AuthManager {
     func publishPushAccount(_ state: State) {
         switch state {
         case let .signedIn(user): PushAccountMarker.write(userId: user.id)
-        case .signedOut: PushAccountMarker.write(userId: nil)
+        case .signedOut:
+            PushAccountMarker.write(userId: nil)
+            // Nor does the share extension offer anyone's name, or keep what was shared.
+            ShareInbox.write(account: nil)
+            ShareInbox.clear()
+            ShareSuggestions.forget()
         case .unknown, .resumable: break
         }
     }
@@ -644,6 +649,33 @@ extension AuthManager {
         // A Moment still posting was this account's: it stops and its files go.
         MomentsUploader.shared.reset()
         MomentPinPictures.shared.reset()
+        // The new Pulse and Moments keep what they read in memory for as long as the app runs: one account's circles
+        // (their names are private), followed places, day, map pins' pictures, answers and reactions, and its Pantopus
+        // AI choice, were all still there for the next account on this phone. The postcard widget's letter and its
+        // private photo stayed on the Home Screen. All of it goes with the session.
+        PulseReinventedFlags.shared.signedOut()
+        PostcardWidgetStore.clear()
+        ReinventedCirclesModel.shared.signedOut()
+        ReinventedPlacesYouFollow.shared.signedOut()
+        YourDayModel.shared.signedOut()
+        MomentsStudioAI.shared.signedOut()
+        ReinventedPinPictures.shared.signedOut()
+        ReinventedTownFilmModel.shared.signedOut()
+        MomentCrowdStore.shared.signedOut()
+        MomentDepthSubjects.shared.signedOut()
+        PostSignalStore.shared.signedOut()
+        MomentSignalStore.shared.signedOut()
+        MomentPlayStore.shared.signedOut()
+        MomentPinsStore.shared.signedOut()
+        ReinventedMapAsk.shared.signedOut()
+        ReinventedPulseFilterStore.shared.signedOut()
+        // And the Moments this account had waiting to be shared later, the guess spots it was shown, a sound still
+        // playing, and a viewer left open.
+        MomentsScheduled.shared.moments = []
+        MomentsGuessSpots.shared.signedOut()
+        RelicOpenProof.clear()
+        MomentSoundPlayer.shared.stop()
+        closeWhatWasLeftOpen()
         // And the files opened from its chats, with the copies of photos it sent the assistant,
         // and its exported Home documents, emergency card and residency letters.
         ChatMediaURL.removeLocalFiles()
@@ -664,6 +696,20 @@ extension AuthManager {
         Observability.shared.identify(userId: nil)
         Analytics.identify(userId: nil)
         return true
+    }
+
+    /// What the last account left open or waiting in memory, which the next one on this phone would be shown: a
+    /// viewer or the Studio left open (their presenters outlive the tabs), a share's cover with the photos read for
+    /// it, a shared photo waiting for a card or for the Moments composer, the layers read for posts, and the replies
+    /// open over a Moment. A session the server ends can go while any of these is up.
+    private func closeWhatWasLeftOpen() {
+        ReinventedViewerPresenter.shared.close()
+        ReinventedStudioPresenter.shared.close()
+        ShareInCoordinator.shared.presented = nil
+        ShareInCardPhoto.shared.clear()
+        MomentsNavigator.shared.pendingShare = nil
+        ReinventedPostLayersStore.shared.signedOut()
+        MomentRepliesPrompt.shared.signedOut()
     }
 
     // MARK: - Helpers

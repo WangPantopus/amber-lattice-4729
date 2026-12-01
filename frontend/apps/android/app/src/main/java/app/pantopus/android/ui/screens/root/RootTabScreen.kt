@@ -73,6 +73,12 @@ import app.pantopus.android.data.ai.AIScreenContext
 import app.pantopus.android.data.api.models.businesses.BusinessPermission
 import app.pantopus.android.data.mailbox.HolidayCardsRepository
 import app.pantopus.android.data.mailbox.MailboxRepository
+import app.pantopus.android.sharein.ShareInCardPhoto
+import app.pantopus.android.sharein.ShareInDestination
+import app.pantopus.android.sharein.ShareInLanding
+import app.pantopus.android.sharein.ShareInPlaces
+import app.pantopus.android.sharein.ShareInPlansScreen
+import app.pantopus.android.sharein.ShareInRequest
 import app.pantopus.android.ui.components.ClosesKeyboardOnNavigation
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.InviteLinks
@@ -159,6 +165,10 @@ import app.pantopus.android.ui.screens.feed.FeedTopMenu
 import app.pantopus.android.ui.screens.feed.beacons.BeaconsFeedScreen
 import app.pantopus.android.ui.screens.feed.pulse.PulseAuthorLink
 import app.pantopus.android.ui.screens.feed.pulse.PulseIntent
+import app.pantopus.android.ui.screens.feed.reinvented.ReinventedPulseActions
+import app.pantopus.android.ui.screens.feed.reinvented.ReinventedPulseGateViewModel
+import app.pantopus.android.ui.screens.feed.reinvented.ReinventedPulseScreen
+import app.pantopus.android.ui.screens.feed.reinvented.window.ReinventedPostLinks
 import app.pantopus.android.ui.screens.feed.rememberTouchExplorationEnabled
 import app.pantopus.android.ui.screens.following.FollowingScreen
 import app.pantopus.android.ui.screens.gigs.GigSearchScreen
@@ -320,14 +330,17 @@ import app.pantopus.android.ui.screens.inbox.search.ChatSearchScreen
 import app.pantopus.android.ui.screens.listing_offers.ListingOffersScreen
 import app.pantopus.android.ui.screens.listing_offers.ListingOffersViewModel
 import app.pantopus.android.ui.screens.listings.MyListingsScreen
+import app.pantopus.android.ui.screens.mailbox.cards.CardJoinedForOnScreen
 import app.pantopus.android.ui.screens.mailbox.cards.ChristmasCardDoorsViewModel
 import app.pantopus.android.ui.screens.mailbox.cards.ChristmasMenuRow
 import app.pantopus.android.ui.screens.mailbox.cards.ChristmasToday
 import app.pantopus.android.ui.screens.mailbox.cards.SEND_CARD_SAME_PICTURE_KEY
 import app.pantopus.android.ui.screens.mailbox.cards.SendCardScreen
 import app.pantopus.android.ui.screens.mailbox.cards.SendCardViewModel
+import app.pantopus.android.ui.screens.mailbox.cards.THANK_YOU_SHELF
 import app.pantopus.android.ui.screens.mailbox.cards.WaitingCardLandingViewModel
 import app.pantopus.android.ui.screens.mailbox.cards.isChristmasMailSeason
+import app.pantopus.android.ui.screens.mailbox.cards.thankYouUntil
 import app.pantopus.android.ui.screens.mailbox.community.CommunityMailScreen
 import app.pantopus.android.ui.screens.mailbox.disambiguate.DISAMBIGUATE_MAIL_ID_KEY
 import app.pantopus.android.ui.screens.mailbox.disambiguate.DisambiguateMailFormScreen
@@ -442,6 +455,7 @@ import app.pantopus.android.ui.screens.posts.PulsePostDetailScreen
 import app.pantopus.android.ui.screens.profile.EditProfileScreen
 import app.pantopus.android.ui.screens.profile.NamePromptViewModel
 import app.pantopus.android.ui.screens.profile.OwnerNavigation
+import app.pantopus.android.ui.screens.profile.PUBLIC_PROFILE_TAB_KEY
 import app.pantopus.android.ui.screens.profile.PUBLIC_PROFILE_USER_ID_KEY
 import app.pantopus.android.ui.screens.profile.PublicProfileScreen
 import app.pantopus.android.ui.screens.profile.professional.ProfessionalProfileScreen
@@ -621,7 +635,8 @@ private object ChildRoutes {
         "mailbox/cards?${SendCardViewModel.SEND_CARD_DESIGN_KEY}={${SendCardViewModel.SEND_CARD_DESIGN_KEY}}" +
             "&${SendCardViewModel.SEND_CARD_TO_USER_KEY}={${SendCardViewModel.SEND_CARD_TO_USER_KEY}}" +
             "&${SendCardViewModel.SEND_CARD_TO_NAME_KEY}={${SendCardViewModel.SEND_CARD_TO_NAME_KEY}}" +
-            "&$SEND_CARD_SAME_PICTURE_KEY={$SEND_CARD_SAME_PICTURE_KEY}"
+            "&$SEND_CARD_SAME_PICTURE_KEY={$SEND_CARD_SAME_PICTURE_KEY}" +
+            "&${SendCardViewModel.SEND_CARD_SHELF_KEY}={${SendCardViewModel.SEND_CARD_SHELF_KEY}}"
 
     /** A card the person sent, opened from Sent in the Mailbox (launch key `mailbox`). */
     const val MAILBOX_SENT_CARD = "mailbox/sent/{$MAIL_SENT_CARD_ID_KEY}"
@@ -1061,7 +1076,7 @@ private object ChildRoutes {
 
     fun propertyCorrection(homeId: String): String = "homes/$homeId/property/correction"
 
-    const val PUBLIC_PROFILE = "users/{$PUBLIC_PROFILE_USER_ID_KEY}"
+    const val PUBLIC_PROFILE = "users/{$PUBLIC_PROFILE_USER_ID_KEY}?$PUBLIC_PROFILE_TAB_KEY={$PUBLIC_PROFILE_TAB_KEY}"
 
     /** P1.6 — Typed Business **public** profile screen (A10.6). `businessId`
      *  is the business User UUID. Lives at the singular `business/{id}` so the
@@ -1666,12 +1681,23 @@ private object ChildRoutes {
     fun mailboxCardsTo(
         userId: String,
         name: String,
+        /** Opens Pick a card on this shelf ("Send a thank-you card": the thank-you shelf, cards-next Wave 5). */
+        shelf: String? = null,
     ): String =
         "mailbox/cards?${SendCardViewModel.SEND_CARD_TO_USER_KEY}=${java.net.URLEncoder.encode(userId, "UTF-8")}" +
-            "&${SendCardViewModel.SEND_CARD_TO_NAME_KEY}=${java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")}"
+            "&${SendCardViewModel.SEND_CARD_TO_NAME_KEY}=${java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")}" +
+            shelf?.let { "&${SendCardViewModel.SEND_CARD_SHELF_KEY}=${Uri.encode(it)}" }.orEmpty()
 
-    /** Build the concrete path for a public profile. */
-    fun publicProfile(id: String): String = "users/$id"
+    /** Build the concrete path for a public profile, preserving an optional `?tab=` (e.g. `work`). */
+    fun publicProfile(
+        id: String,
+        tab: String? = null,
+    ): String =
+        if (tab.isNullOrBlank()) {
+            "users/$id"
+        } else {
+            "users/$id?$PUBLIC_PROFILE_TAB_KEY=${Uri.encode(tab)}"
+        }
 
     /** A Pulse card's author: a person's profile, or a business's page (`/business/:key`, as the post page opens it). */
     fun pulseAuthor(link: PulseAuthorLink): String =
@@ -1745,6 +1771,52 @@ private object ChildRoutes {
     /** Today's "Send in a chat": the New Message picker, with the picture's file name. */
     fun newMessageShare(file: String): String =
         "chat/new/share?$NEW_MESSAGE_SHARE_FILE_KEY=${java.net.URLEncoder.encode(file, "UTF-8").replace("+", "%20")}"
+
+    /** "Share with a plan": the person's plans, to send a shared photo, video or words to one's chat. */
+    const val SHARE_IN_PLANS = "sharein/plans?$NEW_MESSAGE_SHARE_FILE_KEY={$NEW_MESSAGE_SHARE_FILE_KEY}"
+
+    fun shareInPlans(file: String): String =
+        "sharein/plans?$NEW_MESSAGE_SHARE_FILE_KEY=${java.net.URLEncoder.encode(file, "UTF-8").replace("+", "%20")}"
+
+    /**
+     * Where a share from another app's share sheet opens ([ShareInRequest]): the Moments composer with its photos and
+     * videos (Pulse's card too while "Pulse, reinvented" is on, where Moments are made from Pulse), the Pulse composer
+     * with the first one attached and the words written, a chat (the one named, else the picker) or one of the
+     * person's plans' chats with the first one, or the words, waiting in its composer, or the Christmas card flow,
+     * where the first photo waits for "Write on the back" ([ShareInCardPhoto]). Null when that place is off now.
+     */
+    fun shareIn(
+        context: android.content.Context,
+        shared: ShareInRequest,
+        places: ShareInPlaces,
+    ): String? {
+        val toComposer =
+            shared.destination == ShareInDestination.Moments ||
+                (shared.destination == ShareInDestination.Pulse && places.pulseReinvented && shared.files.isNotEmpty())
+        return when {
+            toComposer -> MomentsRoutes.composeShared(shared.files).takeIf { places.moments && shared.files.isNotEmpty() }
+            shared.destination == ShareInDestination.Pulse ->
+                composePost(PulseIntent.All.key, prefillBody = shared.text, attachment = shared.files.firstOrNull().orEmpty())
+            shared.destination == ShareInDestination.Mail -> {
+                val photo = shared.files.firstOrNull()?.takeIf { places.cards } ?: return null
+                ShareInCardPhoto.leave(photo)
+                mailboxCards(design = null)
+            }
+            shared.destination == ShareInDestination.Plans -> shared.chatFile(context)?.takeIf { places.plans }?.let(::shareInPlans)
+            else -> {
+                val file = shared.chatFile(context) ?: return null
+                val chat = shared.chat ?: return newMessageShare(file)
+                val initials = chat.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }
+                val thread =
+                    if (chat.kind == "room") {
+                        chatConversationRoom(roomId = chat.id, displayName = chat.name, initials = initials, verified = false)
+                    } else {
+                        chatConversationFromPicker(chat.id, chat.name, initials, verified = false, locality = null)
+                    }
+                withShare(thread, file)
+            }
+        }
+    }
 
     /** A thread opened with Today's sky waiting in its composer ([CHAT_SHARE_KEY]). */
     fun withShare(
@@ -2604,16 +2676,27 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     val momentsGate: MomentsGateViewModel = hiltViewModel()
     val momentsOn by momentsGate.on.collectAsStateWithLifecycle()
     val momentsSettled by momentsGate.settled.collectAsStateWithLifecycle()
+    // "Pulse, reinvented" (PHASE-1 §2.1): while its switch is on for the person (and the server knows its routes), every
+    // Moment is in Pulse, so the Moments tab isn't drawn and Pulse is the new tab; off, the bar and Pulse are today's.
+    val reinventedGate: ReinventedPulseGateViewModel = hiltViewModel()
+    val pulseReinvented by reinventedGate.shows.collectAsStateWithLifecycle()
     // A person with a Home gets Today as the first tab and opens on it; until then Place is first (founder decision
     // 2026-11-21). Read once, when the tabs are made, from what the phone kept, so the bar never moves while the app
     // is in use: a home set up now shows Today first the next time the app opens. As on iPhone.
     val tabOrder: RootTabOrderViewModel = hiltViewModel()
     val todayFirst = rememberSaveable { tabOrder.todayFirst() }
-    val barTabs = remember(plansFlags.plans, momentsOn) { PantopusRoute.barTabs(plansFlags.plans, momentsOn, todayFirst) }
-    // Opening on Today: Place stays the start of the stack (its host holds the session's home, and links, the homes
-    // sheet and Add Home reach it there), and Today opens over it as a tap on its tab does. Until the person first
-    // goes to Place it draws nothing and reads nothing ([todayOpening]). A link that is already opening goes first.
-    var todayOpening by rememberSaveable { mutableStateOf(todayFirst) }
+    // A person with no Home while "Pulse, reinvented" is on for them gets Pulse first and opens on it (founder decision
+    // 2026-11-30), read once the same way. As on iPhone.
+    val pulseFirst = rememberSaveable { !todayFirst && tabOrder.pulseFirst() }
+    val barTabs =
+        remember(plansFlags.plans, momentsOn, pulseReinvented) {
+            PantopusRoute.barTabs(plansFlags.plans, momentsOn && !pulseReinvented, todayFirst, pulseFirst)
+        }
+    // Opening on Today (or Pulse): Place stays the start of the stack (its host holds the session's home, and links,
+    // the homes sheet and Add Home reach it there), and the first tab opens over it as a tap on its tab does. Until the
+    // person first goes to Place it draws nothing and reads nothing ([todayOpening]). A link that is already opening
+    // goes first.
+    var todayOpening by rememberSaveable { mutableStateOf(todayFirst || pulseFirst) }
     var todayReached by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (!todayOpening || todayReached) return@LaunchedEffect
@@ -2623,13 +2706,36 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
         }
         // Once the stack has its start (Place): the tabs' NavHost is laid out after this effect is first scheduled.
         navController.currentBackStackEntryFlow.first()
-        navController.navigateToRootTab(PantopusRoute.Today, restoreState = false)
+        navController.navigateToRootTab(if (pulseFirst) PantopusRoute.plansOffTab else PantopusRoute.Today, restoreState = false)
         todayReached = true
     }
     // Christmas cards (TABCARD): while they're open (the Mailbox's "Send a Christmas card" row shows), Mail wears the
     // red envelope from November 1 to Christmas Day, and the side menu, Today, profiles and chats offer a card.
     val christmasCards: ChristmasCardDoorsViewModel = hiltViewModel()
     val christmasCardsOpen by christmasCards.open.collectAsStateWithLifecycle()
+    val thankYouOnly by christmasCards.thankYouOnly.collectAsStateWithLifecycle()
+    // A photo, video, link or words shared to Pantopus from another app's share sheet opens its composer here.
+    val shareInPlaces =
+        ShareInPlaces(
+            moments = momentsOn,
+            pulseReinvented = pulseReinvented,
+            plans = plansFlags.plans,
+            // A card takes a photo of the person's own while cards are open and the memories key is on.
+            cards = christmasCardsOpen && LaunchFeatures.holidayCardMemories,
+        )
+    // "Set your Home once" (2026-11-30): offered once, after a post near where the person posted before.
+    app.pantopus.android.ui.screens.feed.reinvented.ReinventedHomePromptHost(
+        onSetHome = { navController.navigate(ChildRoutes.ADD_HOME) },
+    )
+    ShareInLanding(places = shareInPlaces, name = currentHandle, nav = navController) { shared ->
+        ChildRoutes.shareIn(appContext, shared, shareInPlaces)?.let { route ->
+            // A Moment is made over the Moments map, so the person lands on it once it has posted (as on iPhone).
+            if (shared.destination == ShareInDestination.Moments && !pulseReinvented) {
+                navController.navigateToRootTab(PantopusRoute.Moments)
+            }
+            navController.navigate(route)
+        }
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { christmasCards.refresh() }
     val openChristmasCards: () -> Unit = { navController.openTabRoot(PantopusRoute.Mail, ChildRoutes.mailboxCards(null)) }
     val sendCardTo: ((String, String) -> Unit)? =
@@ -2662,6 +2768,13 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             navController.navigateToRootTab(PantopusRoute.momentsOffTab)
         }
     }
+    // With every Moment in Pulse, someone standing on the Moments tab (a restored tab) lands on Pulse.
+    LaunchedEffect(pulseReinvented, currentRoute) {
+        if (pulseReinvented && currentRoute == PantopusRoute.Moments) navController.navigateToRootTab(PantopusRoute.momentsOffTab)
+    }
+    // A server without the new Pulse's routes is asked again a minute later, on the next tab or return to the app.
+    LaunchedEffect(currentRoute) { reinventedGate.retryIfDue() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { reinventedGate.retryIfDue() }
     // The Moments tab's dot (something new near you since the tab was last open): it goes the moment the tab opens.
     val momentsDot by momentsGate.dot.collectAsStateWithLifecycle()
     val onMomentsTab = momentsOn && currentRoute == PantopusRoute.Moments
@@ -2679,7 +2792,13 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     // stays lit on the bar meanwhile. That's the last bar tab shown, however Messages opened (the chat button, a chat
     // push or link, a "Message" button), as on iPhone.
     var messagesReturnPath by rememberSaveable {
-        mutableStateOf(if (todayFirst) PantopusRoute.Today.path else PantopusRoute.Place.path)
+        mutableStateOf(
+            when {
+                pulseFirst -> PantopusRoute.plansOffTab.path
+                todayFirst -> PantopusRoute.Today.path
+                else -> PantopusRoute.Place.path
+            },
+        )
     }
     LaunchedEffect(currentRoute, barTabs) { if (currentRoute in barTabs) messagesReturnPath = currentRoute.path }
     val messagesReturnTab = PantopusRoute.fromPath(messagesReturnPath)?.takeIf { it in barTabs } ?: PantopusRoute.Place
@@ -2753,8 +2872,12 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
         if (DeepLinkRouter.pending.value == null) navController.navigate(PlansRoutes.plan(id)) { launchSingleTop = true }
         firstPlan.opened()
     }
+    // A card the reader joined for on screen (cards-next Wave 4.1): the notices and guidance cards wait for a visit
+    // outside it.
+    val joinedForCard by CardJoinedForOnScreen.showing.collectAsStateWithLifecycle()
     val noticesMayShow =
-        topRoute in NOTICE_ROUTES &&
+        joinedForCard == 0 &&
+            topRoute in NOTICE_ROUTES &&
             !(topRoute == PantopusRoute.Place.path && placeArrivalOpen) &&
             !namePromptDeciding &&
             namePromptForm == null &&
@@ -2773,7 +2896,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     val briefingNoticeChecked by briefingNotice.checked.collectAsStateWithLifecycle()
     val guidance = LocalGuidance.current
     val guidanceNoticesBusy =
-        briefingNoticeShowing != null ||
+        joinedForCard > 0 ||
+            briefingNoticeShowing != null ||
             (topRoute in NOTICE_ROUTES && !briefingNoticeChecked) ||
             namePromptDeciding ||
             namePromptForm != null ||
@@ -2790,6 +2914,17 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     // Fetches nothing until a chat link needs its direct room's other person.
     val deepLinkChatResolver: DeepLinkChatResolverViewModel = hiltViewModel()
     val assistantLinks: AssistantLinkViewModel = hiltViewModel()
+    val reinventedLink =
+        if (pulseReinvented) {
+            app.pantopus.android.ui.screens.feed.reinvented.reinventedMomentLink(
+                reinventedGate,
+                onWatch = { navController.navigate(MomentsRoutes.WATCH) { launchSingleTop = true } },
+                onUnavailable = momentsGate::ended,
+                onOpenAuthor = { link -> navController.navigate(ChildRoutes.pulseAuthor(link)) },
+            )
+        } else {
+            null
+        }
     LaunchedEffect(pendingDeepLink) {
         // Launch cut (2026-09-27): a link into a feature hidden for the first
         // launch opens the existing not-yet-available placeholder instead.
@@ -3076,7 +3211,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.User -> {
-                navController.navigate(ChildRoutes.publicProfile(pending.id))
+                navController.navigate(ChildRoutes.publicProfile(pending.id, tab = pending.tab))
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BeaconProfile -> {
@@ -3286,12 +3421,22 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 openPlansLink(PlansRoutes.host())
                 DeepLinkRouter.consume()
             }
-            // Moments: a connection's new Moment (its push) plays over the Moments tab, so Back lands on the map; one that
-            // ended or can't be seen any more leaves the map saying so. While the `moments` flag is off it's dropped.
+            // Moments: bare `/moments` selects the Moments tab; `/moments/:id` (and `/moment/:id`) plays that Moment
+            // over the Moments tab, so Back lands on the map; one that ended or can't be seen any more leaves the map
+            // saying so. While the `moments` flag is off both are dropped.
+            DeepLinkRouter.Destination.Moments -> {
+                if (DeepLinkRouter.momentsAnswer()) {
+                    navController.navigateToRootTab(if (pulseReinvented) PantopusRoute.momentsOffTab else PantopusRoute.Moments)
+                }
+                DeepLinkRouter.consume()
+            }
             is DeepLinkRouter.Destination.Moment -> {
                 if (DeepLinkRouter.momentsAnswer()) {
-                    navController.navigateToRootTab(PantopusRoute.Moments)
-                    if (momentsGate.queue(pending.id)) {
+                    // "Pulse, reinvented": every Moment is in Pulse while its switch is on, so the link plays it over Pulse.
+                    navController.navigateToRootTab(if (pulseReinvented) PantopusRoute.momentsOffTab else PantopusRoute.Moments)
+                    if (reinventedLink != null) {
+                        reinventedLink(pending.id)
+                    } else if (momentsGate.queue(pending.id)) {
                         navController.navigate(MomentsRoutes.WATCH) { launchSingleTop = true }
                     } else {
                         momentsGate.ended()
@@ -3343,6 +3488,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                     navDrawerScope.launch { navDrawerState.close() }
                                     openChristmasCards()
                                 },
+                                // Once only thank-you cards are open, the row says so (cards-next Wave 5).
+                                entry = thankYouOnly?.entry ?: "Send a Christmas card",
+                                until = thankYouOnly?.let(::thankYouUntil) ?: "Until December 31",
                             )
                         }
                     } else {
@@ -3550,7 +3698,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     nav = navController,
                     external =
                         MomentsExternalRoutes(
-                            openMap = { navController.navigateToRootTab(PantopusRoute.Moments) },
+                            openMap = {
+                                navController.navigateToRootTab(if (pulseReinvented) PantopusRoute.momentsOffTab else PantopusRoute.Moments)
+                            },
                             openProfile = { userId, business ->
                                 val page = if (business) ChildRoutes.businessProfile(userId) else ChildRoutes.publicProfile(userId)
                                 navController.navigate(page)
@@ -3586,13 +3736,53 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         )
                     }
                 }
-                composable(PantopusRoute.Nearby.path) {
+                composable(
+                    PantopusRoute.Nearby.path,
+                    enterTransition = {
+                        if (todayOpening && initialState.destination.route == PantopusRoute.Place.path) EnterTransition.None else null
+                    },
+                ) {
+                    // Pulse is the first tab for a person with no Home (2026-11-30): Back on it leaves the app, as on Today.
+                    val pulseActivity = androidx.compose.ui.platform.LocalContext.current.findActivity()
+                    androidx.activity.compose.BackHandler(enabled = pulseFirst && topRoute == PantopusRoute.Nearby.path) {
+                        pulseActivity?.moveTaskToBack(true)
+                    }
                     // With the Pulse redesign on, Nearby is no longer a tab; its old route (saved state, a stale entry)
                     // opens Pulse. With it off this is the bar's Pulse tab (founder decision 2026-11-07): the October 13
                     // feed under the big List | Map switch and the side menu, with Plans its own tab beside it. The
                     // density window is "Verified homes nearby" on Place, and Connections is in the side menu.
                     if (LaunchFeatures.pulseRedesign) {
                         LaunchedEffect(Unit) { navController.navigateToRootTab(PantopusRoute.Pulse) }
+                    } else if (pulseReinvented) {
+                        // "Pulse, reinvented" (phase 1), only while its switch is on: the one Pulse tab, beside today's feed.
+                        ReinventedPulseScreen(
+                            actions =
+                                ReinventedPulseActions(
+                                    onOpenMenu = openMenu,
+                                    onOpenPost = { postId -> navController.navigate(ChildRoutes.pulsePost(postId)) },
+                                    onWatch = { navController.navigate(MomentsRoutes.WATCH) { launchSingleTop = true } },
+                                    onCompose = { navController.navigate(MomentsRoutes.compose()) },
+                                    onWritePost = { navController.navigate(ChildRoutes.composePost(PulseIntent.All.key)) },
+                                    onOpenPlan = { planId -> navController.navigate(PlansRoutes.plan(planId)) },
+                                    onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
+                                    onOpenAuthor = { link -> navController.navigate(ChildRoutes.pulseAuthor(link)) },
+                                    // PHASE-6 O: what leaves a post's or a Moment's floating window goes where today's pages send it.
+                                    postLinks =
+                                        ReinventedPostLinks(
+                                            onOpenProfile = { userId -> navController.navigate(ChildRoutes.publicProfile(userId)) },
+                                            onEdit = { postId -> navController.navigate(ChildRoutes.editPost(postId)) },
+                                            onOpenBusiness = { business -> navController.navigate(ChildRoutes.businessProfile(business)) },
+                                            onAsk = { context -> navController.navigate(ChildRoutes.askPantopus(context)) },
+                                            plansOn = plansFlags.plans,
+                                            onOpenSavedPosts = { navController.navigate(ChildRoutes.myPosts(MyPostsTab.SAVED)) },
+                                            onOpenMomentAuthor = { userId, business ->
+                                                val page = ChildRoutes.publicProfile(userId)
+                                                navController.navigate(if (business) ChildRoutes.businessProfile(userId) else page)
+                                            },
+                                        ),
+                                ),
+                            scrollToTop = nearbyReselects,
+                        )
                     } else {
                         FeedScreen(
                             onOpenMenu = openMenu,
@@ -3708,7 +3898,17 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         )
                     }
                 }
-                composable(PantopusRoute.Pulse.path) {
+                composable(
+                    PantopusRoute.Pulse.path,
+                    enterTransition = {
+                        if (todayOpening && initialState.destination.route == PantopusRoute.Place.path) EnterTransition.None else null
+                    },
+                ) {
+                    // Pulse is the first tab for a person with no Home (2026-11-30): Back on it leaves the app, as on Today.
+                    val pulseActivity = androidx.compose.ui.platform.LocalContext.current.findActivity()
+                    androidx.activity.compose.BackHandler(enabled = pulseFirst && topRoute == PantopusRoute.Pulse.path) {
+                        pulseActivity?.moveTaskToBack(true)
+                    }
                     // Nearby's other content lives here now: the neighborhood meter or "Set up a home" as one
                     // quiet-state card, and Connections (Beacons too, while that launch cut is off) in the top menu.
                     // With the Pulse redesign off the October 13 feed is the bar's Pulse tab on the `root/nearby` route
@@ -5642,6 +5842,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 type = NavType.BoolType
                                 defaultValue = false
                             },
+                            navArgument(SendCardViewModel.SEND_CARD_SHELF_KEY) {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
                         ),
                 ) {
                     // Launch cut #12 (Christmas cards), with #10 (Mailbox).
@@ -5751,11 +5956,26 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             } else {
                                 null
                             },
+                        // "Send a thank-you card" (cards-next Wave 5): the same, on the thank-you shelf.
+                        onSendThankYou =
+                            if (LaunchFeatures.holidayCards) {
+                                { userId, name -> navController.navigate(ChildRoutes.mailboxCardsTo(userId, name, THANK_YOU_SHELF)) }
+                            } else {
+                                null
+                            },
                     )
                 }
                 composable(
                     route = ChildRoutes.PUBLIC_PROFILE,
-                    arguments = listOf(navArgument(PUBLIC_PROFILE_USER_ID_KEY) { type = NavType.StringType }),
+                    arguments =
+                        listOf(
+                            navArgument(PUBLIC_PROFILE_USER_ID_KEY) { type = NavType.StringType },
+                            navArgument(PUBLIC_PROFILE_TAB_KEY) {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
+                        ),
                 ) { profileEntry ->
                     val youViewModel: YouViewModel = hiltViewModel()
                     PublicProfileScreen(
@@ -6282,6 +6502,27 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onInvite = { inviteShare.share(appContext, InviteLinks.INVITE_MESSAGE, "Invite to Pantopus") },
                         title = "Send in a chat",
                         withGroups = true,
+                    )
+                }
+                composable(
+                    route = ChildRoutes.SHARE_IN_PLANS,
+                    arguments =
+                        listOf(
+                            navArgument(ChildRoutes.NEW_MESSAGE_SHARE_FILE_KEY) {
+                                type = NavType.StringType
+                                defaultValue = ""
+                            },
+                        ),
+                ) { entry ->
+                    val file = entry.arguments?.getString(ChildRoutes.NEW_MESSAGE_SHARE_FILE_KEY).orEmpty()
+                    ShareInPlansScreen(
+                        onCancel = { navController.popBackStack() },
+                        onPick = { roomId, title ->
+                            // The plan's chat replaces the list, so Back from it returns to where the share landed.
+                            navController.popBackStack()
+                            val chat = ChildRoutes.chatConversationRoom(roomId, title, title.trim().take(1).uppercase(), verified = false)
+                            navController.navigate(ChildRoutes.withShare(chat, file))
+                        },
                     )
                 }
                 composable(ChildRoutes.PULSE_FEED) {

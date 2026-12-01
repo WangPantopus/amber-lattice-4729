@@ -15,7 +15,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { namesOf } = require('./sources');
 const { readShare } = require('./parts');
-const { knownForLineOf, monthOf, monthLabel, firstWord, KNOWN_FOR_YEAR, knownForWaiting } = require('./compose');
+const { knownForLineOf, monthOf, monthOfUtc, monthLabel, firstWord, KNOWN_FOR_YEAR, knownForWaiting } = require('./compose');
 
 const WORDS_MAX = 120;
 const A_DAY = 3;
@@ -76,6 +76,10 @@ function reasonsFrom(f, first) {
     const rel = r.person_role ? (r.relation === 'learned' ? 'taught' : 'with') : (r.relation === 'learned' ? 'learned' : 'with');
     out.push({ kind: 'role', id: r.id, relation: rel, at: r.at,
       text: `You can, because your business signed ${r.person_role ? `${first}'s role` : 'your role'} ${r.title}.` });
+  }
+  for (const h of f.handshakes || []) {
+    out.push({ kind: 'handshake', id: h.id, relation: 'met', at: h.at,
+      text: `You can, because you and ${first} met in person in ${monthWords(h.at)}.` });
   }
   return out;
 }
@@ -139,7 +143,9 @@ async function writeLine(writerId, personId, body) {
     throw new KnownForRefusal(409, 'KNOWN_FOR_YEAR_LIMIT', `You've written your ${KNOWN_FOR_YEAR} lines this year.`);
   }
   if (Number(f.lines_today) >= A_DAY) throw new KnownForRefusal(409, 'KNOWN_FOR_DAY_LIMIT', 'You can write three lines a day. Try again tomorrow.');
-  const month = monthOf(pick.at);
+  // A line tied to a plan is matched back to it in SQL by the UTC month (`date_trunc('month', ended_at)` in
+  // profile_page_rows), so it keeps that; every other line's month is only words, read in Pacific.
+  const month = pick.kind === 'plan' ? monthOfUtc(pick.at) : monthOf(pick.at);
   const { data, error } = await supabaseAdmin.from('ProfileTie').insert({
     kind: 'known_for', user_id: personId, party_user_id: writerId, note: text, relation: pick.relation,
     from_month: month ? `${month}-01` : null, piece_id: pick.piece_id || null, status: 'asked', asked_by: writerId,
@@ -203,11 +209,12 @@ async function setOnTop(personId, body) {
   const mine = await listMine(personId);
   const shown = new Set(mine.lines.filter((l) => l.status === 'shown').map((l) => String(l.id)));
   if (ids.some((id) => !shown.has(id))) throw new KnownForRefusal(400, 'KNOWN_FOR_INVALID', 'Only a shown line can go on top.');
-  const { data: user, error: readError } = await supabaseAdmin.from('User').select('profile_share').eq('id', personId).maybeSingle();
-  if (readError) throw readError;
-  const { error } = await supabaseAdmin.from('User')
-    .update({ profile_share: { ...(user?.profile_share || { v: 1 }), known_for_top: ids } }).eq('id', personId);
-  if (error) throw error;
+  // Only this key is written (index.setShareKeys): the whole value written back undid a switch saved at the same moment.
+  await require('./index').setShareKeys(personId, { v: 1, known_for_top: ids }, async () => {
+    const { data: user, error: readError } = await supabaseAdmin.from('User').select('profile_share').eq('id', personId).maybeSingle();
+    if (readError) throw readError;
+    return { ...(user?.profile_share || { v: 1 }), known_for_top: ids };
+  });
   return { on_top: ids };
 }
 

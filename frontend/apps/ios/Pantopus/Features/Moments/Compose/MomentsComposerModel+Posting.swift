@@ -21,7 +21,9 @@ struct MomentsPreparedPart {
 extension MomentsComposerModel {
     /// Posts. True when the composer can close.
     func post() async -> Bool {
-        guard canPost, let draft else { return false }
+        // A box drawn by hand that isn't blurred in yet is blurred in first, before the photo to send is taken: the
+        // sheet's closing starts that blur without waiting for it, and a quick tap on Post sent the photo as it was.
+        guard await blurWhatWaits(), canPost, let draft else { return false }
         isPosting = true
         defer { (isPosting, isSending) = (false, false) }
         error = nil
@@ -60,14 +62,22 @@ extension MomentsComposerModel {
             var body = createBody(
                 kind: kind,
                 location: pinAt,
-                // The outbox folder's id names this part of this Post tap: a retry returns the same Moment.
-                requestId: part.0.lowercased(),
+                // The outbox folder's id names this part of this Post tap: a retry returns the same Moment. A "Your
+                // day" photo has its own id for the evening, because each try of it is a new composer.
+                requestId: (index == 0 ? TogetherStudio.shared.dayRequestId(for: self) : nil) ?? part.0.lowercased(),
                 caption: index == 0 ? trimmedCaption : "",
                 marks: marks
             )
             body.series = seriesId.map { MomentSeriesDTO(id: $0, index: index + 1, count: ready.count) }
+            // The Studio's step deck (CONTRACT 7g): one step per Moment, never a video posted in parts; nil otherwise.
+            body.deck = seriesId == nil ? takeDeckStep() : nil
+            body.loop = seriesId == nil ? takeLoop() : nil
+            // The Studio's items, dots and stamps go with the first part only (`forPart`).
+            body = body.forPart(index)
             do {
-                try await made.append(MomentsAPI.send(MomentsEndpoints.create(body), as: MomentEnvelope.self).moment)
+                let sent = try await MomentsAPI.send(createEndpoint(body, part: index), as: MomentEnvelope.self)
+                made.append(sent.moment)
+                ReinventedHomePrompt.shared.offer(if: sent.homePrompt)
             } catch let failure as MomentsFailure {
                 refused(failure)
                 return false
@@ -81,6 +91,10 @@ extension MomentsComposerModel {
         MomentsUploader.shared.upload(parts: zip(made, ready).map { moment, part in
             MomentsUploadPart(moment: moment, media: part.1, folderId: part.0)
         })
+        // The Studio's sound (CONTRACT 7e) goes up once its Moment is made; nothing without one.
+        uploadStudioSounds(to: made.first)
+        // A Live Photo's motion (CONTRACT 10b) goes up once its photo is up; nothing without one.
+        uploadStudioMotion(to: made.first)
         made = []
         return true
     }
@@ -100,7 +114,9 @@ extension MomentsComposerModel {
     private func postText(location: MomentLocationBody) async -> Bool {
         let body = createBody(kind: .text, location: location, requestId: textRequestId.lowercased(), caption: "")
         do {
-            let created = try await MomentsAPI.send(MomentsEndpoints.create(body), as: MomentEnvelope.self).moment
+            let sent = try await MomentsAPI.send(createEndpoint(body, part: 0), as: MomentEnvelope.self)
+            let created = sent.moment
+            ReinventedHomePrompt.shared.offer(if: sent.homePrompt)
             saveChoices()
             MomentsUploader.shared.wentLive(created)
             return true
@@ -151,7 +167,8 @@ extension MomentsComposerModel {
             audience: noLocationOn ? .connections : audience,
             // Under the Sky a Moment at home says so too: should the server's switch go off meanwhile, it still shows
             // only its area.
-            showArea: floats && !noLocationOn,
+            // A made-up name's Moment that floats over its area says so as well (the Studio's bar reads "Area").
+            showArea: (floats || madeUpFloats) && !noLocationOn,
             caption: kind == .text || caption.isEmpty ? nil : caption,
             text: kind == .text ? text.trimmingCharacters(in: .whitespacesAndNewlines) : nil,
             background: kind == .text ? background : nil,
@@ -170,6 +187,41 @@ extension MomentsComposerModel {
         // The Live mark and the weather (v4.1, `+Live`): only for the camera's own shot, while it still holds.
         body.takenHere = marks.takenHere
         body.showWeather = marks.showWeather
+        // The Studio's made-up name; left out otherwise, so today's Post sheet sends what it always has.
+        body.postAs = postsUnderMadeUpName ? "pen_name" : nil
+        // The Studio's "Guess the spot" (CONTRACT 5a), only where it may be made; left out otherwise.
+        body.guess = offersGuess && studioGuess ? true : nil
+        // The Studio's "Also show in Explore" (CONTRACT 6f), only where it may be; left out otherwise.
+        body.explore = offersExplore && studioExplore ? true : nil
+        // The Studio's playable items (CONTRACT 7b, 7g); nil, so left out, when there are none.
+        body.play = studioPlay
+        // The Studio's mentions in the caption (CONTRACT 7h), never under a made-up name; left out when none.
+        body.mentions = studioMentions(in: caption)
+        // The Studio's dots on things in the photo (CONTRACT 7c); left out when none.
+        body.dots = studioDots
+        // The camera's heading for live beams (CONTRACT 9h), only with the Live mark and the switch on; left out otherwise.
+        body.heading = marks.takenHere == true ? studioHeading : nil
+        // See the picture first (CONTRACT 10c): a composed whole, its backdrop and a whole video's place; left out otherwise.
+        body.whole = studioWhole
+        body.placement = studioWhole == true ? studioWholePlacement : nil
+        body.backdrop = studioWhole == true ? studioBackdrop : nil
+        // The Studio's stamps, and the phone's height for an elevation stamp; left out otherwise.
+        // With "Don't show where" on, nothing that says where: a stamp placed before the switch (the place, the weather
+        // there, the sunset, the height, how far from home, the postmark's town) stays on the phone, and no height goes.
+        let sentStamps = noLocationOn ? studioStamps.filter { $0.kind == .time } : studioStamps
+        if !sentStamps.isEmpty {
+            body.stamps = sentStamps
+            if sentStamps.contains(where: { $0.kind == .elevation }), let reading = capture != nil ? captureHeight : fixHeight {
+                body.elevation = MomentAltitudeBody(meters: reading.meters, accuracyM: reading.accuracyMeters, speedMps: reading.speedMps)
+            }
+        }
+        // A video left whole as taken (`studioWholeSendMap`): what sits on it goes out in its canvas's coordinates, where
+        // readers draw it. Sent as placed on the video's own box, each showed somewhere else than its author put it.
+        if let map = studioWholeSendMap {
+            body.play = body.play?.map(map.item)
+            body.dots = body.dots?.map(map.dot)
+            body.stamps = body.stamps?.map(map.stamp)
+        }
         return body
     }
 
@@ -195,6 +247,7 @@ extension MomentsComposerModel {
         preparation?.cancel()
         discardPrepared()
         MomentsDraftFiles.drop(draft?.video)
+        dropStudioFiles()
     }
 }
 
@@ -211,5 +264,20 @@ extension MomentsComposerModel.Draft {
         case .video: .video
         case .text: .text
         }
+    }
+}
+
+extension MomentCreateBody {
+    /// The request for one part (`index`, 0 first) of a video posted in parts: the Studio's playable items, dots and
+    /// stamps, with the elevation stamp's height, go with the first part only, as the web sends them. Each part is a
+    /// Moment of its own, so a poll on every part split its answers, and the same dot and stamp sat on each.
+    func forPart(_ index: Int) -> MomentCreateBody {
+        guard index > 0 else { return self }
+        var part = self
+        part.play = nil
+        part.dots = nil
+        part.stamps = nil
+        part.elevation = nil
+        return part
     }
 }

@@ -112,12 +112,32 @@ public enum HolidayCardEndpoints {
         Endpoint(method: .get, path: "/api/mailbox/\(mailId)/card-media/\(fileId)")
     }
 
+    /// A photo card's small copy for a list, the mantel or a Sent row, at the address its read gave (`front_thumb.url`):
+    /// `GET /api/mailbox/:id/card-media/:fileId?size=small` (route `backend/routes/mailbox.js`, the reader's) or
+    /// `GET /api/mailbox/sent/:id/card-media/:fileId?size=small` (the sender's). Nil for any other address.
+    static func frontThumb(url: String) -> Endpoint? {
+        guard let parts = URLComponents(string: url), parts.host == nil, parts.path.hasPrefix("/api/mailbox/"),
+              parts.path.contains("/card-media/") else { return nil }
+        var query: [String: String] = [:]
+        for item in parts.queryItems ?? [] {
+            query[item.name] = item.value ?? ""
+        }
+        return Endpoint(method: .get, path: parts.path, query: query)
+    }
+
     static func media(_ source: CardMediaSource) -> Endpoint {
         switch source {
         case let .own(fileId): ownMedia(fileId: fileId)
         case let .sent(cardId, fileId): sentMedia(cardId: cardId, fileId: fileId)
         case let .piece(mailId, fileId): pieceMedia(mailId: mailId, fileId: fileId)
         }
+    }
+
+    /// `PUT /api/mailbox/cards/:id/public` — route `backend/routes/mailbox.js` (public cards, 2026-11-29). The sender
+    /// lets anyone with the link read the card's words and their first name on its page, or makes it private again
+    /// (private by default). Answers `{ public_id }`, nil while private.
+    public static func setPublic(cardId: String, isPublic: Bool) -> Endpoint {
+        Endpoint(method: .put, path: "/api/mailbox/cards/\(cardId)/public", body: CardPublicBody(isPublic: isPublic))
     }
 
     /// `POST /api/mailbox/cards/:id/take-back` — route

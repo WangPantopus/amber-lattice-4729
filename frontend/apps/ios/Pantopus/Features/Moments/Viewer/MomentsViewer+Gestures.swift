@@ -8,6 +8,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 // MARK: - Gestures and the … menu
 
@@ -169,6 +170,14 @@ extension MomentsViewer {
             } message: {
                 Text("It leaves the map for everyone.")
             }
+            .fullScreenCover(item: Binding(get: { active ? editing : nil }, set: { if active { editing = $0 } })) { moment in
+                MomentsStudioEdit(moment: moment, picture: model.image ?? model.poster) { updated in
+                    editing = nil
+                    model.edited(updated)
+                } onClose: {
+                    editing = nil
+                }
+            }
     }
 
     /// The post report reasons (`reportPostSchema`), as Pulse offers them.
@@ -184,6 +193,25 @@ extension MomentsViewer {
     /// Your own Moment: what Seen by also offers, where a person looks for it first.
     @ViewBuilder
     private var ownMenu: some View {
+        // "Pulse, reinvented": the 15-minute edit, only while the switch is on and the window holds.
+        if MomentsStudioEditModel.offers(model.moment, mine: model.isMine) {
+            Button("Edit") { editing = model.moment }
+                .accessibilityIdentifier("moments.menu.edit")
+        }
+        // "Want to come?" (CONTRACT 6g): a plan in Plans from one's own live Moment, only while the switch is on.
+        if MomentPlanStart.offers(model.moment, mine: model.isMine), let moment = model.moment {
+            Button("Want to come? Start a plan") { model.startPlan(from: moment) }
+                .accessibilityIdentifier("moments.menu.startPlan")
+        }
+        // Replies people can see (CONTRACT 8a, `MomentReplies.swift`): the author shows or hides them, switch on only.
+        if let choice = model.repliesShownChoice {
+            Button(choice) { model.flipRepliesShown() }.accessibilityIdentifier("moments.menu.replies")
+        }
+        // "Mail it" (CONTRACT 8j, `MomentMailIt.swift`): one's own picture as a letter, switch and Mailbox on only.
+        if MomentMailIt.offers(model.moment, mine: model.isMine), let moment = model.moment {
+            Button("Mail it") { MomentMailIt.open(moment, from: model) }.accessibilityIdentifier("moments.menu.mailIt")
+        }
+        copyLinkButton
         Button("Save to Photos") {
             let moment = model.moment
             let card = moment?.kind == .text ? MomentsCardPicture.render(text: moment?.text ?? "", background: moment?.background) : nil
@@ -200,8 +228,23 @@ extension MomentsViewer {
         if model.isMine { ownMenu } else { theirMenu }
     }
 
+    /// "Copy link", as on the web: a live Moment's link, `/app/moments/<id>`. Anyone can open one for everyone nearby,
+    /// signed in or not (founder, 2026-11-29); one for connections opens only for them.
+    @ViewBuilder
+    private var copyLinkButton: some View {
+        if let moment = model.moment, moment.state == .live,
+           let link = URL(string: "https://pantopus.com/app/moments/\(moment.id)") {
+            Button("Copy link") {
+                UIPasteboard.general.url = link
+                model.show(.init(text: "Moment link copied"))
+            }
+            .accessibilityIdentifier("moments.menu.copyLink")
+        }
+    }
+
     @ViewBuilder
     private var theirMenu: some View {
+        copyLinkButton
         Button("Report", role: .destructive) { showsReport = true }
             .accessibilityIdentifier("moments.menu.report")
         Button(muteLabel) {

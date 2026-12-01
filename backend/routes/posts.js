@@ -28,7 +28,7 @@ const {
 const { matchBusinessesForPost } = require('../jobs/organicMatch');
 const { checkHomePermission, getActiveOccupancy, mapLegacyRole } = require('../utils/homePermissions');
 const { computeUtilityScore } = require('../utils/feedRanking');
-const { reactionNotice, normalizePostReaction, shownReaction } = require('../utils/postReaction');
+const { reactionNotice, normalizePostReaction, shownReaction, normalizePostSignal, shownSignal } = require('../utils/postReaction');
 const s3 = require('../services/s3Service');
 const feedService = require('../services/feedService');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
@@ -129,6 +129,8 @@ const {
   applyMuteHideFilters,
   enrichFeedPosts,
   loadReactionSummaries,
+  loadSignalSummaries,
+  reinventedFor,
   attachIdentityAuthors,
   loadIdentityAuthorRows,
   applyPostLocationPrivacy,
@@ -355,6 +357,27 @@ const createPostSchema = Joi.object({
     /** Sports Pulse starter / composer template (matches mobile SPORTS_PULSE_STARTERS keys). */
     starter_key: Joi.string().valid('anyone_watching', 'best_place_watch', 'youth_signups', 'pickup_weekend').optional(),
   }).unknown(true).optional(),
+  // Pulse, reinvented (coord CONTRACT 6d): what the Studio adds to a post, only while the author's switch is on (403
+  // PULSE_REINVENTED_OFF otherwise). Today's apps never send it. Checked again by services/pulse/postStudio.
+  studio: Joi.object({
+    stamps: Joi.array().max(20),
+    elevation: Joi.object().allow(null),
+    explore: Joi.boolean(),
+    // A picture from the library: the photo's own time (CONTRACT 6d), checked by postStudio.parse.
+    taken_at: Joi.string().max(40).allow(null),
+    // The Live mark's checks for weather and sunset (CONTRACT 6d): the app's own camera, now, and the phone's fix.
+    taken_here: Joi.boolean(),
+    fix: Joi.object().allow(null),
+    // Playable items and dots (CONTRACT 7b, 7c), checked by services/pulse/play.
+    play: Joi.array().max(4).allow(null),
+    dots: Joi.array().max(8).allow(null),
+    // Mentions in the caption (CONTRACT 7h), checked by services/pulse/mentions.
+    mentions: Joi.array().allow(null),
+    // Passing on (CONTRACT 8f): this quote post passes the quoted post on from where its writer is.
+    passed_on: Joi.boolean(),
+    // Eyes on (CONTRACT 8f): an Ask that people there now answer with a Live photo.
+    eyes_on: Joi.boolean(),
+  }).optional(),
 }).custom((value, helpers) => {
   if (PULSE_ONLY_TYPES.includes(value.postType) && value.readScope === undefined) {
     return helpers.error('any.custom', { message: 'Share and Offer posts are created in Pulse.' });
@@ -376,7 +399,8 @@ const OUTSIDE_MEDIA_ERROR = 'Attach photos and videos by uploading them.';
 function hasOutsideMedia(body, attached = []) {
   const kept = new Set(attached.flat().filter(Boolean));
   return ['mediaUrls', 'mediaThumbnails', 'mediaLiveUrls'].some((field) => (body[field] || [])
-    .some((url) => url && !kept.has(url) && !s3.isPublicStorageUrl(url)));
+    // A public upload: never a file from a private folder of the same storage (a chat's, the assistant's, a card's).
+    .some((url) => url && !kept.has(url) && !s3.publicFileKey(url)));
 }
 
 const updatePostSchema = Joi.object({
@@ -813,8 +837,34 @@ function signedOutPostView(post) {
   return view;
 }
 
+// A Moment as the public post page reads a post (SIGNED_OUT_POST_FIELDS): its words, its picture (a video's poster),
+// the place it shows, its author's name and when it was posted. `post_metadata.moment` tells the page it is a Moment.
+function signedOutMomentView(moment) {
+  const picture = moment.kind === 'video' ? moment.poster_url : moment.media_url || moment.poster_url;
+  const author = moment.author || null;
+  return {
+    id: moment.id,
+    title: null,
+    content: moment.text || moment.caption || '',
+    post_type: 'moment',
+    state: null,
+    media_urls: picture ? [picture] : [],
+    media_live_urls: [],
+    ref_task_id: null,
+    ref_listing_id: null,
+    location_name: moment.place_label || null,
+    created_at: moment.created_at,
+    post_metadata: { moment: { kind: moment.kind, expires_at: moment.expires_at || null } },
+    creator: author ? { name: author.name || null, avatar_url: author.avatar_url || null } : null,
+  };
+}
+
 function readerPostView(post) {
-  return { ...Object.fromEntries(READER_POST_FIELDS.map((field) => [field, post[field] ?? null])), post_metadata: sourceMetadata(post) };
+  return {
+    ...Object.fromEntries(READER_POST_FIELDS.map((field) => [field, post[field] ?? null])), post_metadata: sourceMetadata(post),
+    // Pulse, reinvented: the five signals, on the post only for a reader with the switch on.
+    ...(post.signals !== undefined ? { userSignal: post.userSignal ?? null, signals: post.signals } : {}),
+  };
 }
 
 
@@ -1082,7 +1132,22 @@ function eventRangeError(start, end) {
   return null;
 }
 
-router.post('/', verifyToken, validate(createPostSchema), async (req, res) => {
+/**
+ * Passing on a Heads-up (CONTRACT 8f): the pass is the passer's own words over the original, which stays the Heads-up.
+ * The apps send the original's kind with the pass, and a Heads-up needs its own alert type, so every pass of one was
+ * refused before it was looked at. The pass is posted as a local update; the quoted Heads-up carries the alert.
+ */
+function passOfHeadsUp(req, _res, next) {
+  if (req.body && req.body.studio?.passed_on === true && req.body.postType === 'alert') {
+    req.body.postType = 'local_update';
+    for (const key of ['safetyAlertKind', 'safetyHappenedAt', 'safetyHappenedEnd', 'safetyBehaviorDescription', 'behaviorDescription']) {
+      delete req.body[key];
+    }
+  }
+  next();
+}
+
+router.post('/', verifyToken, passOfHeadsUp, validate(createPostSchema), async (req, res) => {
   try {
     const dateError = eventRangeError(req.body.eventDate, req.body.eventEndDate);
     if (dateError) return res.status(400).json({ error: dateError, code: 'INVALID_EVENT_DATES' });
@@ -1109,6 +1174,42 @@ router.post('/', verifyToken, validate(createPostSchema), async (req, res) => {
     // of who may post where runs on the real account. Only at the end is the row saved under the system account.
     const underPenName = bodyPostAs === 'pen_name';
     const rawPostAs = underPenName ? 'personal' : bodyPostAs;
+    // Pulse, reinvented (coord CONTRACT 6d): the Studio's stamps and Explore, read only while the author's switch is on.
+    // Sent while it is off: 403 PULSE_REINVENTED_OFF and nothing is posted, so the app goes back to today's screens.
+    let studioParsed = null;
+    if (req.body.studio !== undefined) {
+      if (!(await reinventedFor(req.user.id))) {
+        const { REINVENTED_OFF } = require('../services/moments/momentStore');
+        return res.status(REINVENTED_OFF.status).json({ error: REINVENTED_OFF.message, code: REINVENTED_OFF.code });
+      }
+      try {
+        const things = Array.isArray(req.body.studio?.dots) && req.body.studio.dots.some((dot) => dot?.kind === 'thing')
+          ? await require('../services/pulse/aiSetting').aiOn(req.user.id) : true;
+        studioParsed = require('../services/pulse/postStudio').parse(req.body.studio, { penName: underPenName, things });
+      } catch (studioError) {
+        return res.status(400).json({ error: studioError.message, code: 'POST_INVALID' });
+      }
+      // Eyes on (CONTRACT 8f): an Ask of a picked public place (a venue), or it isn't one (LEAD-3 07:03).
+      if (studioParsed.eyesOn) {
+        try {
+          require('../services/pulse/eyesOn').checkAsk({
+            postType: req.body.postType, placeId: req.body.geocodePlaceId, accuracy: req.body.geocodeAccuracy,
+            latitude: req.body.latitude, longitude: req.body.longitude,
+          });
+        } catch (eyesError) {
+          return res.status(eyesError.status).json({ error: eyesError.message, code: eyesError.code });
+        }
+      }
+      // Passing on (CONTRACT 8f): the quoted post must be one that may travel, passed once per person.
+      if (studioParsed.passedOn) {
+        try {
+          studioParsed.passedFrom = await require('../services/pulse/passOn').check(req.user.id, req.body.quotedPostId);
+        } catch (passError) {
+          if (!passError.status) throw passError;
+          return res.status(passError.status).json({ error: passError.message, code: passError.code });
+        }
+      }
+    }
     // P2.4 / unified-IA §4.1 — defense-in-depth. Persona-context posts
     // must go through the audience-zone composer (P2.5) and the
     // /api/personas/:id/posts (or broadcast) routes, not /api/posts.
@@ -1787,7 +1888,9 @@ router.post('/', verifyToken, validate(createPostSchema), async (req, res) => {
       const refusal = !placed
         ? { status: 400, code: 'PEN_NAME_NEEDS_PLACE', message: 'A post under a made-up name needs a place, so it reaches people nearby.' }
         : await penName.gate.crowdRefusal(postData.latitude, postData.longitude)
-          || await penName.gate.wordsRefusal([postData.title, postData.content]);
+          || await penName.gate.wordsRefusal([postData.title, postData.content,
+            ...(studioParsed ? require('../services/pulse/play').wordsOf(studioParsed.play) : []),
+            ...(studioParsed ? require('../services/pulse/play').wordsOfDots(studioParsed.dots) : [])]);
       if (refusal) return res.status(refusal.status).json({ error: refusal.message, code: refusal.code });
       Object.assign(postData, penName.write.postFields(pen));
     }
@@ -1805,6 +1908,13 @@ router.post('/', verifyToken, validate(createPostSchema), async (req, res) => {
     // GPS is refreshed at submit time; it is authorization evidence, not a new draft.
     const requestBody = { ...req.body };
     for (const key of ['clientRequestId', 'gpsTimestamp', 'gpsLatitude', 'gpsLongitude']) delete requestBody[key];
+    // The Studio's own evidence is the same: the phone's fix, "taken here just now" and the height reading change
+    // between a post and its retry (a newer fix, the minutes after a shot running out). Kept in the fingerprint, the
+    // retry that adds a photo whose upload failed was refused as a different post. The copy is changed, never the body.
+    if (requestBody.studio) {
+      const { fix: _fix, taken_here: _takenHere, elevation: _elevation, ...studioDraft } = requestBody.studio;
+      requestBody.studio = studioDraft;
+    }
     // Key the stored fingerprint with the client's secret command id: viewers read
     // post_metadata, so an unkeyed digest would confirm guesses of hidden place fields.
     const requestHash = commandId ? createHmac('sha256', `pantopus:post-create-request:v1:${commandId.toLowerCase()}`)
@@ -1830,6 +1940,10 @@ router.post('/', verifyToken, validate(createPostSchema), async (req, res) => {
       postData.id = postId;
       postData.post_metadata = { ...postData.post_metadata, _create_request_hash: requestHash };
     }
+    // The Studio's part, worked out from the row about to be written and kept beside it once the post exists (6d).
+    const studioRow = studioParsed
+      ? await require('../services/pulse/postStudio').studioFor({ userId, row: postData, parsed: studioParsed, underPenName })
+      : null;
     const insertPost = () => (postId
       ? supabaseAdmin.from('Post').upsert(postData, { onConflict: 'id', ignoreDuplicates: true })
       : supabaseAdmin.from('Post').insert(postData)).select(selection).maybeSingle();
@@ -1848,6 +1962,14 @@ router.post('/', verifyToken, validate(createPostSchema), async (req, res) => {
     if (error || !post) {
       logger.error('Error creating post', { error: error?.message || 'No receipt', userId });
       return res.status(500).json({ error: 'Failed to create post' });
+    }
+    // The Studio's part (6d), kept beside the post: a failure leaves the post without its stamps, never unposted.
+    if (studioRow) {
+      try {
+        await require('../services/pulse/postStudio').save(post.id, studioRow);
+      } catch (studioError) {
+        logger.warn('posts.studio_save_failed', { postId: post.id, error: studioError.message });
+      }
     }
     // Two posts that passed a Pulse limit at once: the later one is undone (contract §2.5).
     if (pulse && !pulseRetry) {
@@ -1896,10 +2018,20 @@ router.post('/', verifyToken, validate(createPostSchema), async (req, res) => {
     // "Repost with your words": the reply carries the card the lists will draw.
     const responsePost = quotedPost ? (await feedService.attachQuotedPosts([serializedPost], userId))[0] : serializedPost;
 
+    // "Set your Home once" (2026-11-30): a Studio post at its exact point, by someone with no home they live at, near
+    // where they posted before (services/pulse/homePrompt).
+    const exactHere = studioRow && studioRow.guard.placed && !studioRow.guard.at_home && !underPenName
+      && postData.location_precision === 'exact_place' && postData.latitude != null && postData.longitude != null;
+    const homePrompt = exactHere
+      ? await require('../services/pulse/homePrompt').offerHome(userId, {
+        postId: post.id, latitude: Number(postData.latitude), longitude: Number(postData.longitude),
+      })
+      : false;
     res.status(201).json({
       message: 'Post created successfully',
       post: responsePost,
       ...(pulse ? { pulse: await pulseCard(post.id, userId) } : {}),
+      ...(homePrompt ? { home_prompt: true } : {}),
     });
   } catch (err) {
     logger.error('Post creation error', { error: err.message, userId: req.user.id });
@@ -3200,6 +3332,14 @@ router.get('/:id', optionalAuth, async (req, res) => {
     }
     if (!post) return res.status(404).json({ error: 'Post not found' });
 
+    // A Moment for everyone nearby opens from its link too (founder, 2026-11-29), by the Moments rules
+    // (momentStore.openMomentSignedOut), in this page's signed-out shape. Signed in, it opens in Moments.
+    if (!userId && post.is_story === true) {
+      const moment = await require('../services/moments/momentStore').openMomentSignedOut(id);
+      if (!moment) return res.status(404).json({ error: 'Post not found' });
+      return res.json({ post: signedOutMomentView(moment) });
+    }
+
     const hasAccess = await canViewPost(post, userId, undefined, blocked);
     if (!hasAccess) return res.status(403).json({ error: 'You do not have access to this post' });
 
@@ -3220,7 +3360,7 @@ router.get('/:id', optionalAuth, async (req, res) => {
     // Now that the reader may see the post: the replies, their reaction, save and repost, each reaction emoji's count,
     // the matched businesses' state and the author's names don't depend on each other, so they're read together.
     const blockedIds = await blocked;
-    const [commentRows, viewerRows, authorRows, reactionSummaries] = await Promise.all([
+    const [commentRows, viewerRows, authorRows, reactionSummaries, , signalSummaries] = await Promise.all([
       readWholeThread(post, userId, blockedIds),
       Promise.all([
         supabaseAdmin.from('PostLike').select('id, reaction').eq('post_id', id).eq('user_id', userId).single(),
@@ -3230,6 +3370,8 @@ router.get('/:id', optionalAuth, async (req, res) => {
       loadIdentityAuthorRows([post]),
       loadReactionSummaries([post]),
       dropUnpublishedMatches([post]),
+      // The five signals (Pulse, reinvented), only for a reader with the switch on.
+      reinventedFor(userId).then((on) => (on ? loadSignalSummaries([post]) : null)),
     ]);
     const [{ data: userLike }, { data: userSave }, { data: userRepost }] = viewerRows;
 
@@ -3257,6 +3399,8 @@ router.get('/:id', optionalAuth, async (req, res) => {
     applyPostLocationPrivacy(post, userId);
     const responsePost = await serializePostForViewer({
       ...post,
+      // Whether its link opens for anyone (services/pulse/readAccess.js isPubliclyShareable), for the Share buttons.
+      allow_external_share: isPubliclyShareable(post),
       ...photoBasisFields(post),
       media_urls: normalizeMediaUrls(post.media_urls),
       media_thumbnails: normalizeAlignedMediaUrls(post.media_thumbnails),
@@ -3267,6 +3411,10 @@ router.get('/:id', optionalAuth, async (req, res) => {
       userHasSaved: !!userSave,
       userHasReposted: !!userRepost,
       comments: commentRows,
+      ...(signalSummaries ? {
+        userSignal: userLike ? shownSignal(userLike.reaction) : null,
+        signals: signalSummaries.get(post.id) || [],
+      } : {}),
     }, userId, authorRows);
 
     // "Repost with your words": the post this one is about, as its card.
@@ -3445,6 +3593,11 @@ router.patch('/:id', verifyToken, validate(updatePostSchema), async (req, res) =
       .select(`*, creator:user_id (${SAFE_CREATOR_SELECT}), home:home_id (id, address, city)`).single();
 
     if (error) { logger.error('Error updating post', { error: error.message, postId: id }); return res.status(500).json({ error: 'Failed to update post' }); }
+    // A Studio post's kept part follows the edit: its home rule when the post moved, its dots and cards when the
+    // picture they were on is gone. The edit stands if this fails.
+    // eslint-disable-next-line global-require
+    await require('../services/pulse/postStudio').afterEdit({ userId: existing.user_id, before: existing, post })
+      .catch((studioError) => logger.warn('posts.studio_after_edit_failed', { postId: id, error: studioError.message }));
     const responsePost = await serializePostForViewer({
       ...post,
       media_urls: normalizeMediaUrls(post.media_urls),
@@ -3793,11 +3946,20 @@ router.post('/:id/like', verifyToken, async (req, res) => {
     const { id } = req.params;
     const userId = req.user.id;
     // `reaction` sets the viewer's emoji (utils/postReaction.js) or, as null, takes it away. An emoji the apps don't
-    // offer is refused before anything is read.
-    const setsReaction = Boolean(req.body) && Object.prototype.hasOwnProperty.call(req.body, 'reaction');
-    const reaction = setsReaction && req.body.reaction !== null ? normalizePostReaction(req.body.reaction) : null;
-    if (setsReaction && req.body.reaction !== null && !reaction) {
-      return res.status(400).json({ error: 'Choose one of the reactions offered.', code: 'INVALID_REACTION' });
+    // offer is refused before anything is read. `signal` (Pulse, reinvented: one of the five signals, or null) does the
+    // same for a viewer with the switch on; with it off, the Studio-only answer (403 PULSE_REINVENTED_OFF), so the app
+    // goes back to today's screens. Today's apps never send it.
+    const sentSignal = Boolean(req.body) && Object.prototype.hasOwnProperty.call(req.body, 'signal');
+    const bySignal = sentSignal && await reinventedFor(userId);
+    if (sentSignal && !bySignal) {
+      const { REINVENTED_OFF } = require('../services/moments/momentStore');
+      return res.status(REINVENTED_OFF.status).json({ error: REINVENTED_OFF.message, code: REINVENTED_OFF.code });
+    }
+    const setsReaction = bySignal || (Boolean(req.body) && Object.prototype.hasOwnProperty.call(req.body, 'reaction'));
+    const sent = bySignal ? req.body.signal : req.body?.reaction;
+    const reaction = setsReaction && sent !== null ? (bySignal ? normalizePostSignal(sent) : normalizePostReaction(sent)) : null;
+    if (setsReaction && sent !== null && !reaction) {
+      return res.status(400).json({ error: bySignal ? 'Choose one of the signals offered.' : 'Choose one of the reactions offered.', code: 'INVALID_REACTION' });
     }
     const post = await requireVisiblePost({ postId: id, userId, res, select: `${POST_REFS_SELECT},post_type` });
     if (!post) return;
@@ -3841,6 +4003,22 @@ router.post('/:id/like', verifyToken, async (req, res) => {
     // Each emoji's count after this change, so the apps show it at once. A failed read leaves `reactions` out and the
     // apps keep what they showed; the next read of the post has it.
     const summaries = await loadReactionSummaries([{ id, like_count: data.likeCount }]);
+    // With the new Pulse on for this person the answer says the signal and the signals' counts too, whichever way the
+    // reaction was sent (as a Moment's reaction answers): sent as an emoji, it left them out, and the app's signal
+    // counts stayed as they were until the post was read again.
+    if (bySignal || await reinventedFor(userId)) {
+      // `reaction` and `reactions` stay emoji, as every other answer says them; `signal` and `signals` beside them.
+      const signalCounts = await loadSignalSummaries([{ id, like_count: data.likeCount }]);
+      return res.json({
+        message: reaction ? 'Reaction saved' : 'Reaction removed',
+        liked: Boolean(reaction),
+        likeCount: data.likeCount,
+        reaction: reaction && shownReaction(reaction),
+        ...(summaries.has(id) || data.likeCount === 0 ? { reactions: summaries.get(id) || [] } : {}),
+        signal: reaction && shownSignal(reaction),
+        ...(signalCounts.has(id) || data.likeCount === 0 ? { signals: signalCounts.get(id) || [] } : {}),
+      });
+    }
     res.json({
       message: reaction ? 'Reaction saved' : 'Reaction removed',
       liked: Boolean(reaction),
@@ -4183,11 +4361,12 @@ router.post('/:id/share', verifyToken, validate(sharePostSchema), async (req, re
     const post = await requireVisiblePost({ postId, userId, res, select: POST_REFS_SELECT });
     if (!post) return;
 
-    // Only a public post has a link that works outside the app. Reposting stays open to anyone who can
-    // see the post, but an external share never lets everyone else read it.
+    // Only a post anyone may read from its link (isPubliclyShareable: everything but what its author kept to
+    // themselves, their household or their connections) has a link that works outside the app. Reposting stays open
+    // to anyone who can see the post, but an external share never lets everyone else read it.
     if (shareType === 'external' && (!isPubliclyShareable(post) || !(await canViewPost(post, null)))) {
       return res.status(403).json({
-        error: "This post isn't public, so it can't be shared outside Pantopus.",
+        error: "Only the people its author chose can read this post, so it can't be shared outside Pantopus.",
         code: 'SHARE_NOT_ALLOWED',
       });
     }

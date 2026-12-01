@@ -101,6 +101,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -116,6 +117,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -130,12 +132,10 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 import app.pantopus.android.data.api.models.moments.MomentAuthorDto
 import app.pantopus.android.data.api.models.moments.MomentDto
 import app.pantopus.android.data.api.models.moments.MomentViewerDto
@@ -145,15 +145,39 @@ import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.screens.feed.pulseReportReasons
+import app.pantopus.android.ui.screens.feed.reinvented.after.MomentKeepThis
+import app.pantopus.android.ui.screens.feed.reinvented.after.MomentPinsOverlay
+import app.pantopus.android.ui.screens.feed.reinvented.after.MomentPlanMenuItem
+import app.pantopus.android.ui.screens.feed.reinvented.after.MomentPlanOffer
+import app.pantopus.android.ui.screens.feed.reinvented.after.MomentRepliesChip
+import app.pantopus.android.ui.screens.feed.reinvented.after.MomentRepliesState
+import app.pantopus.android.ui.screens.feed.reinvented.after.keepWaits
+import app.pantopus.android.ui.screens.feed.reinvented.window.nextByItself
+import app.pantopus.android.ui.screens.moments.components.MomentBeforeAfterLayer
 import app.pantopus.android.ui.screens.moments.components.MomentCardBackground
+import app.pantopus.android.ui.screens.moments.components.MomentCurtainGrab
+import app.pantopus.android.ui.screens.moments.components.MomentDotsLayer
 import app.pantopus.android.ui.screens.moments.components.MomentFace
 import app.pantopus.android.ui.screens.moments.components.MomentHaptics
 import app.pantopus.android.ui.screens.moments.components.MomentImages
+import app.pantopus.android.ui.screens.moments.components.MomentLayerHold
 import app.pantopus.android.ui.screens.moments.components.MomentMetaPills
+import app.pantopus.android.ui.screens.moments.components.MomentMotionLayer
+import app.pantopus.android.ui.screens.moments.components.MomentPlacedStage
+import app.pantopus.android.ui.screens.moments.components.MomentSignal
+import app.pantopus.android.ui.screens.moments.components.MomentSignalBadge
+import app.pantopus.android.ui.screens.moments.components.MomentStampsOverlay
 import app.pantopus.android.ui.screens.moments.components.MomentVerifiedCheck
+import app.pantopus.android.ui.screens.moments.components.MomentViewerSignals
+import app.pantopus.android.ui.screens.moments.components.MomentWholeFrame
 import app.pantopus.android.ui.screens.moments.components.StageKeyboardResize
+import app.pantopus.android.ui.screens.moments.components.StudioLoopPlayback
 import app.pantopus.android.ui.screens.moments.components.momentCardGradient
+import app.pantopus.android.ui.screens.moments.components.momentPlayerView
 import app.pantopus.android.ui.screens.moments.components.rememberMomentImage
+import app.pantopus.android.ui.screens.moments.deck.MomentDeckStrip
+import app.pantopus.android.ui.screens.moments.studio.MomentsStudioEdit
+import app.pantopus.android.ui.screens.moments.studio.editableNow
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -192,6 +216,8 @@ fun MomentsViewerScreen(
     onClose: () -> Unit,
     /** Opens a person's profile, or a business's page (`business`), over the viewer: Back returns to the Moment. */
     onOpenProfile: (userId: String, business: Boolean) -> Unit = { _, _ -> },
+    // "Pulse, reinvented" (its switch on for the person): the Moment's stamps over its picture.
+    studio: Boolean = false,
     viewModel: MomentsViewerViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -200,6 +226,7 @@ fun MomentsViewerScreen(
     StageSystemBars()
     StageKeyboardResize()
     val toast = remember { ToastController() }
+    val clipboard = LocalClipboardManager.current
     LaunchedEffect(Unit) { viewModel.messages.collect { toast.show(it) } }
     // After a mute, a note with Undo (MOMLEAD 22:10Z), gone after a few seconds.
     var mutedNote by remember { mutableStateOf<MutedAuthor?>(null) }
@@ -221,12 +248,28 @@ fun MomentsViewerScreen(
     // The gestures below are set up once (their pointerInput has a fixed key), so they read this through a state.
     val mineNow by rememberUpdatedState(mine)
     val curator = ring?.ring?.author?.kind == "pantopus"
+    // "Pulse, reinvented" (PHASE-6 O): inside the new Pulse's floating window, beside its column; null everywhere else.
+    val column = app.pantopus.android.ui.screens.feed.reinvented.window.LocalWindowColumn.current
 
     // What stops the clock: a finger held down, typing a reply, the reactions or a menu open, the app away.
     var holding by remember { mutableStateOf(false) }
+    // "Pulse, reinvented": your own Moment open in the Studio's 15-minute edit; never set while the switch is off.
+    var editing by remember { mutableStateOf<MomentDto?>(null) }
+    // "Pulse, reinvented": guess the spot's map open over the Moment.
+    var guessing by remember { mutableStateOf(false) }
+    // After a save, the Moment holds still while "Moment updated" shows.
+    var updatedNote by remember { mutableStateOf(false) }
+    LaunchedEffect(updatedNote) {
+        if (updatedNote) {
+            delay(UPDATED_NOTE_MS)
+            updatedNote = false
+        }
+    }
     var typing by remember { mutableStateOf(false) }
     var reacting by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    // The column's More opens this menu (the viewer's own, so nothing of it is drawn twice).
+    LaunchedEffect(column?.more?.intValue) { if ((column?.more?.intValue ?: 0) > 0) menuOpen = true }
     var reporting by remember { mutableStateOf(false) }
     var confirmingBlock by remember { mutableStateOf(false) }
     var seenByOpen by remember { mutableStateOf(false) }
@@ -241,7 +284,11 @@ fun MomentsViewerScreen(
     // The notification shade or a system dialog over the app takes the window's focus without pausing the app.
     val covered = !LocalWindowInfo.current.isWindowFocused
     val touched = handling || holding || typing || reacting
-    val paused = touched || menuOpen || reporting || confirmingBlock || seenByOpen || confirmingDelete || away || covered
+    val paused =
+        touched || menuOpen || reporting || confirmingBlock || seenByOpen || confirmingDelete || away || covered ||
+            editing != null || updatedNote || guessing || (studio && moment?.guessWaits(mine) == true) ||
+            (studio && moment?.keepWaits(mine) == true) ||
+            (studio && MomentRepliesState.open.value) || (studio && MomentLayerHold.holds(moment?.id))
     // Play picks up where it was; a Moment whose time ran out during the pause says so instead.
     LaunchedEffect(paused) { if (!paused) viewModel.endedOnScreen() }
     val view = LocalView.current
@@ -296,11 +343,14 @@ fun MomentsViewerScreen(
     val activeNow by rememberUpdatedState(active)
     val player = players[active]
     // The Moment whose video the standby player (the one not on screen) holds.
-    var standbyFor by remember { mutableStateOf<String?>(null) }
+    val loopSpan = StudioLoopPlayback.span(moment, studio)
+    var standbyFor by remember { mutableStateOf<StudioLoopPlayback.Prepared?>(null) }
     // One state for every video (the players' listeners hold it), back to false for each new Moment.
     var videoStarted by remember { mutableStateOf(false) }
     LaunchedEffect(momentKey) { videoStarted = false }
-    val onVideoEnded by rememberUpdatedState { viewModel.next() }
+    // "Pulse, reinvented" (PHASE-6 O, LEAD-11 22:55): in the new Pulse's floating window the clock rests on the person's last Moment.
+    val inWindow = app.pantopus.android.ui.screens.feed.reinvented.window.LocalMomentWindow.current
+    val onVideoEnded by rememberUpdatedState { viewModel.nextByItself(inWindow) }
     DisposableEffect(players) {
         val listeners =
             players.mapIndexed { index, each ->
@@ -325,17 +375,17 @@ fun MomentsViewerScreen(
             }
         onDispose { listeners.forEach { (each, listener) -> each.removeListener(listener) } }
     }
-    LaunchedEffect(moment?.id, moment?.mediaUrl) {
+    LaunchedEffect(moment?.id, moment?.mediaUrl, loopSpan) {
         val current = moment
         if (current?.kind == "video" && current.mediaUrl != null) {
-            if (standbyFor == current.id) {
+            if (standbyFor == StudioLoopPlayback.Prepared(current.id, loopSpan)) {
                 // Made ready ahead: the players trade places, and the one that was playing is free for the next.
                 standbyFor = null
                 player.stop()
                 player.clearMediaItems()
                 active = 1 - active
             } else {
-                player.setMediaItem(MediaItem.fromUri(current.mediaUrl))
+                player.setMediaItem(StudioLoopPlayback.item(current.mediaUrl, current, studio))
                 player.prepare()
             }
         } else {
@@ -344,32 +394,44 @@ fun MomentsViewerScreen(
         }
     }
     val upNext by viewModel.upNext.collectAsStateWithLifecycle()
-    LaunchedEffect(upNext?.id, moment?.id, active) {
+    val nextLoopSpan = StudioLoopPlayback.span(upNext, studio)
+    LaunchedEffect(upNext?.id, moment?.id, active, nextLoopSpan) {
         val next = upNext
         val link = next?.mediaUrl
-        if (next != null && next.kind == "video" && link != null && next.id != moment?.id && standbyFor != next.id) {
+        val prepared = next?.let { StudioLoopPlayback.Prepared(it.id, nextLoopSpan) }
+        if (next != null && next.kind == "video" && link != null && next.id != moment?.id && standbyFor != prepared) {
             // The standby player as it is now, read here: when one video follows another (a long video's parts) the
             // players have just traded places, and the one this composition saw as standby is the one on screen.
             val free = players[1 - active]
             free.playWhenReady = false
             free.volume = 0f
-            free.setMediaItem(MediaItem.fromUri(link))
+            free.setMediaItem(StudioLoopPlayback.item(link, next, studio))
             free.prepare()
-            standbyFor = next.id
+            standbyFor = prepared
         }
     }
     // The player on screen as it is now, read here: right after the players trade places this composition's `player` is
     // the standby one, which must stay quiet and paused (it would play the next part in the background and be over by
     // the time it is shown).
     LaunchedEffect(muted, active) { players[active].volume = if (muted) 0f else 1f }
+    // "Pulse, reinvented" (CONTRACT 7j): a loop plays muted, and the Moment after it has its sound again (also when the
+    // switch went off between them); with no loop, nothing here runs.
+    var loopMuted by remember { mutableStateOf(false) }
+    LaunchedEffect(moment?.id, active, muted, studio) {
+        val loops = StudioLoopPlayback.loops(moment, studio)
+        if (loops || loopMuted) players[active].volume = if (muted || loops) 0f else 1f
+        loopMuted = loops
+    }
+    LaunchedEffect(moment?.id, active, loopSpan) { players[active].repeatMode = StudioLoopPlayback.repeatMode(moment, studio) }
     LaunchedEffect(moment?.id, paused, active) { if (moment?.kind == "video") players[active].playWhenReady = !paused }
     LaunchedEffect(videoStarted) { if (videoStarted) moment?.let(viewModel::shown) }
+    LaunchedEffect(videoStarted, loopSpan) { if (videoStarted && loopSpan != null) ready = true }
 
     // The clock: a photo shows for about 6 seconds, a text card a little longer when it's long, a video for its length.
-    LaunchedEffect(momentKey, ready, paused, moment?.kind, active) {
+    LaunchedEffect(momentKey, ready, paused, moment?.kind, active, loopSpan) {
         val current = moment ?: return@LaunchedEffect
         // The bar moves every frame the screen draws (it stepped 20 times a second before), read only where it's drawn.
-        if (current.kind == "video") {
+        if (current.kind == "video" && loopSpan == null) {
             while (true) {
                 withFrameNanos { }
                 val duration = player.duration.takeIf { it > 0 } ?: current.durationMs ?: 0L
@@ -387,7 +449,7 @@ fun MomentsViewerScreen(
             elapsed = sofar.toLong()
             progress = (sofar / total).toFloat().coerceIn(0f, 1f)
         }
-        viewModel.next()
+        viewModel.nextByItself(inWindow)
     }
     // A Moment that ended or can't be seen any more: a short notice, then on.
     LaunchedEffect(momentKey, state.load) {
@@ -548,7 +610,15 @@ fun MomentsViewerScreen(
                             enabled = !typing && !reacting && !turning && !leaving,
                             place = picturePlace,
                             onHold = { holding = it },
-                            onTap = { x, width -> if (x < width / 3f) viewModel.previous() else viewModel.next() },
+                            onTap = { x, width ->
+                                if (studio && MomentRepliesState.open.value) {
+                                    Unit
+                                } else if (x < width / 3f) {
+                                    viewModel.previous()
+                                } else {
+                                    viewModel.next()
+                                }
+                            },
                             onPage = { x ->
                                 settling?.cancel()
                                 handling = true
@@ -614,18 +684,32 @@ fun MomentsViewerScreen(
                                     transformOrigin = zoomOrigin
                                 },
                         ) {
-                            MomentStage(
-                                moment = load.moment,
-                                player = player,
-                                videoStarted = videoStarted,
-                                // A card's words give way to the quick reactions and the reply, as the caption does.
-                                wordsHidden = typing || reacting,
-                                onReady = {
-                                    ready = true
-                                    if (load.moment.kind != "video") viewModel.shown(load.moment)
-                                },
-                                onFailed = viewModel::next,
-                            )
+                            // "Pulse, reinvented": a whole Moment fits on its backdrop, never cut (PHASE-5 A).
+                            MomentWholeFrame(load.moment, on = studio) {
+                                // A placed video at its author's place on the canvas (CONTRACT 10c).
+                                MomentPlacedStage(load.moment, on = studio) { placedVideo ->
+                                    MomentStage(
+                                        moment = load.moment,
+                                        placedVideo = placedVideo,
+                                        player = player,
+                                        videoStarted = videoStarted,
+                                        // A card's words give way to the quick reactions and the reply, as the caption does.
+                                        wordsHidden = typing || reacting,
+                                        onReady = {
+                                            ready = true
+                                            if (load.moment.kind != "video") viewModel.shown(load.moment)
+                                        },
+                                        onFailed = viewModel::next,
+                                    )
+                                }
+                                // Under what lies on the picture, so its dots and items keep their touches (PHASE-5 C).
+                                if (studio) MomentMotionLayer(load.moment)
+                                if (studio) MomentBeforeAfterLayer(load.moment)
+                                if (studio) MomentStampsOverlay(load.moment)
+                                if (studio) MomentDotsLayer(load.moment, mine)
+                                if (studio) MomentPinsOverlay(load.moment)
+                                if (studio) app.pantopus.android.ui.screens.moments.viewer.sound.MomentPlaceSound(load.moment)
+                            }
                         }
                     ViewerLoad.Loading -> Unit
                     ViewerLoad.Ended ->
@@ -665,22 +749,29 @@ fun MomentsViewerScreen(
                 )
                 // The caption gives way to the quick reactions while they are up.
                 moment?.caption?.takeIf { it.isNotBlank() && moment.kind != "text" && !typing && !reacting }?.let { caption ->
-                    Text(
-                        text = caption,
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
-                        lineHeight = 21.sp,
-                        textAlign = TextAlign.Center,
-                        modifier =
-                            Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(start = Spacing.s10, end = Spacing.s10, bottom = 63.dp)
-                                .clip(RoundedCornerShape(Radii.lg))
-                                .background(PantopusColors.momentCaptionPill)
-                                .padding(horizontal = 14.dp, vertical = Spacing.s2)
-                                .testTag("moments.viewer.caption"),
-                    )
+                    val pill =
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(start = Spacing.s10, end = Spacing.s10, bottom = 63.dp)
+                            .clip(RoundedCornerShape(Radii.lg))
+                            .background(PantopusColors.momentCaptionPill)
+                            .padding(horizontal = 14.dp, vertical = Spacing.s2)
+                            .testTag("moments.viewer.caption")
+                    // "Pulse, reinvented" (CONTRACT 7h): the mentioned names open their profiles; today's caption otherwise.
+                    val mentioned = if (studio) moment.mentions.orEmpty() else emptyList()
+                    if (mentioned.isNotEmpty()) {
+                        MomentMentionCaption(caption, mentioned, { person -> person.profileOpener(onOpenProfile)?.invoke() }, pill)
+                    } else {
+                        Text(
+                            text = caption,
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            lineHeight = 21.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = pill,
+                        )
+                    }
                 }
             }
 
@@ -697,7 +788,7 @@ fun MomentsViewerScreen(
                 ViewerHeader(
                     state = state,
                     mine = mine,
-                    showsSound = moment?.kind == "video",
+                    showsSound = moment?.kind == "video" && !StudioLoopPlayback.loops(moment, studio),
                     muted = muted,
                     // Your own Moment has it too (founder 11-15): Save to Photos and Delete, as in Seen by.
                     showsMore = ring != null,
@@ -715,6 +806,13 @@ fun MomentsViewerScreen(
                         deleteFromMenu = true
                         confirmingDelete = true
                     },
+                    onEdit =
+                        moment?.takeIf { studio && mine && it.editableNow() }?.let { own ->
+                            {
+                                menuOpen = false
+                                editing = own
+                            }
+                        },
                     onReport = {
                         menuOpen = false
                         reporting = true
@@ -730,11 +828,25 @@ fun MomentsViewerScreen(
                     onPlace = if (ring?.ring?.noLocation == false) viewModel::showPlace else null,
                     // The face and the name open the author's profile; your own Moment's header opens nothing.
                     onAuthor = ring?.ring?.author?.takeIf { !mine }?.profileOpener(onOpenProfile),
+                    onCopyLink =
+                        moment?.takeIf { it.state == "live" }?.let { live ->
+                            {
+                                menuOpen = false
+                                clipboard.setText(AnnotatedString("https://pantopus.com/app/moments/${live.id}"))
+                                toast.show("Moment link copied")
+                            }
+                        },
                 )
                 // Under the name: "Live from here", then "Taken here", and the weather for a Moment the app's camera took
                 // at its spot (API v4.1); "Taken Oct 3" for a photo taken more than a day before it was posted (v3.3).
                 moment?.takeIf { state.load is ViewerLoad.Ready }?.let { shown ->
                     MomentMetaPills(moment = shown, modifier = Modifier.padding(start = 58.dp, top = 2.dp, end = 12.dp))
+                    // "Pulse, reinvented": guess the spot.
+                    if (studio) MomentGuessPill(shown, mine, onOpen = { guessing = true }, Modifier.padding(start = 58.dp, top = 6.dp))
+                    if (studio) MomentKeepThis(shown, mine, Modifier.padding(start = 58.dp, top = 6.dp, end = 12.dp))
+                    if (studio) MomentPlanOffer(shown, mine, onClose = { close() }, Modifier.padding(start = 58.dp, top = 6.dp))
+                    if (studio) MomentRepliesChip(shown, mine, Modifier.padding(start = 58.dp, top = 6.dp), onClose = { close() })
+                    if (studio) MomentDeckStrip(shown, mine, viewModel, onMessage = { toast.show(it) }, Modifier.padding(top = 6.dp))
                 }
             }
             // How high it was made, down the right edge (`MomentsViewerHeights.kt`). It takes no touch, and gives way
@@ -764,18 +876,23 @@ fun MomentsViewerScreen(
                     .padding(bottom = keyboardPadding),
         ) {
             if (typing || reacting) {
-                QuickReactions(
-                    selected = moment?.myReaction,
-                    onPick = { emoji ->
-                        if (moment?.myReaction != emoji) {
-                            pops += 1
-                            popped = pops to emoji
-                            MomentHaptics.light(view)
-                        }
-                        viewModel.react(emoji)
-                        dismissInput()
-                    },
-                )
+                // "Pulse, reinvented": the five signals in the emoji's place.
+                if (studio && moment != null) {
+                    MomentViewerSignals(moment = moment, onPicked = { dismissInput() }, onMessage = { toast.show(it) })
+                } else {
+                    QuickReactions(
+                        selected = moment?.myReaction,
+                        onPick = { emoji ->
+                            if (moment?.myReaction != emoji) {
+                                pops += 1
+                                popped = pops to emoji
+                                MomentHaptics.light(view)
+                            }
+                            viewModel.react(emoji)
+                            dismissInput()
+                        },
+                    )
+                }
                 if (typing) {
                     // Within reach of the thumb (REVIEW L3): the reactions, 14 dp, the line, 12 dp, the box.
                     Spacer(Modifier.height(14.dp))
@@ -795,6 +912,8 @@ fun MomentsViewerScreen(
             Box(modifier = Modifier.fillMaxWidth().height(BOTTOM_BAR), contentAlignment = Alignment.TopCenter) {
                 when {
                     ring == null -> Unit
+                    // In the window the column has the reply and the signals: one of each (your own Moment keeps Seen by here).
+                    column != null && !mine -> Unit
                     !mine && !canAnswer -> Unit
                     mine ->
                         SeenByRow(
@@ -851,6 +970,32 @@ fun MomentsViewerScreen(
             controller = toast,
             modifier = Modifier.padding(bottom = BOTTOM_BAR - Spacing.s6 + keyboardPadding),
         )
+        // "Pulse, reinvented": guess the spot's map over the Moment.
+        if (guessing) {
+            moment?.let { shown ->
+                MomentGuessSheet(
+                    moment = shown,
+                    onGuessed = { full ->
+                        guessing = false
+                        viewModel.edited(full)
+                    },
+                    onClose = { guessing = false },
+                )
+            }
+        }
+        // "Pulse, reinvented": the 15-minute edit over your Moment.
+        editing?.let { own ->
+            MomentsStudioEdit(
+                moment = own,
+                onSaved = { updated ->
+                    editing = null
+                    viewModel.edited(updated)
+                    updatedNote = true
+                    toast.show("Moment updated")
+                },
+                onClose = { editing = null },
+            )
+        }
     }
 
     if (reporting) {
@@ -912,6 +1057,7 @@ fun MomentsViewerScreen(
         SeenBySheet(
             moment = moment,
             state = state,
+            studio = studio,
             saveNote = saveNote,
             onDismiss = { seenByOpen = false },
             onOpenViewer = { watcher ->
@@ -964,6 +1110,7 @@ fun MomentsViewerScreen(
 @Composable
 private fun MomentStage(
     moment: MomentDto,
+    placedVideo: Boolean,
     player: ExoPlayer,
     videoStarted: Boolean,
     wordsHidden: Boolean,
@@ -988,7 +1135,7 @@ private fun MomentStage(
                 }
                 AndroidView(
                     factory = { context ->
-                        PlayerView(context).apply {
+                        momentPlayerView(context, placedVideo).apply {
                             useController = false
                             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                             setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -1083,7 +1230,8 @@ private fun PeekPage(
                                 if (video) MomentImages.posterKey(moment.id) else MomentImages.mediaKey(moment.id),
                             ),
                         contentDescription = null,
-                        contentScale = ContentScale.Crop,
+                        // A photo whole, as it shows once the drag ends; a video's first picture as its video plays.
+                        contentScale = if (video) ContentScale.Crop else ContentScale.Fit,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -1226,10 +1374,14 @@ private fun ViewerHeader(
     onReport: () -> Unit,
     onMute: () -> Unit,
     onBlock: () -> Unit,
+    /** "Pulse, reinvented": Edit on your own Moment, while the switch is on and its 15 minutes hold; null hides it. */
+    onEdit: (() -> Unit)? = null,
     /** The place is a button that shows it on the map; none for a Moment with no location or a page coming in. */
     onPlace: (() -> Unit)? = null,
     /** The face and the name open the author's profile; none on your own Moment, the Pantopus account's or a page coming in. */
     onAuthor: (() -> Unit)? = null,
+    /** "Copy link", as on the web and iPhone: a live Moment's link; null hides it. */
+    onCopyLink: (() -> Unit)? = null,
 ) {
     val ring = state.ring?.ring
     val opensAuthor =
@@ -1383,8 +1535,9 @@ private fun ViewerHeader(
                     containerColor = PantopusColors.momentMenuSurface,
                     modifier = Modifier.semantics { testTagsAsResourceId = true },
                 ) {
+                    if (onCopyLink != null) CopyLinkMenuItem(onCopyLink)
                     if (mine) {
-                        OwnMenuItems(onSave = onSave, onDelete = onDelete)
+                        OwnMenuItems(onSave = onSave, onDelete = onDelete, onEdit = onEdit)
                         return@DropdownMenu
                     }
                     DropdownMenuItem(
@@ -1430,12 +1583,36 @@ private fun ViewerHeader(
     }
 }
 
+/**
+ * "Copy link" (as on the web and iPhone): the Moment's `/app/moments/<id>` link. Anyone can open one for everyone nearby,
+ * signed in or not (founder, 2026-11-29); one for connections opens only for them.
+ */
+@Composable
+private fun CopyLinkMenuItem(onCopyLink: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text("Copy link", color = Color.White) },
+        leadingIcon = { PantopusIconImage(icon = PantopusIcon.Link, contentDescription = null, size = 18.dp, tint = Color.White) },
+        onClick = onCopyLink,
+        modifier = Modifier.testTag("moments.menu.copyLink"),
+    )
+}
+
 /** Your own Moment's More menu (founder 11-15, as on iPhone): what Seen by also offers, where a person looks first. */
 @Composable
 private fun OwnMenuItems(
     onSave: () -> Unit,
     onDelete: () -> Unit,
+    onEdit: (() -> Unit)? = null,
 ) {
+    if (onEdit != null) {
+        DropdownMenuItem(
+            text = { Text("Edit", color = Color.White) },
+            leadingIcon = { PantopusIconImage(icon = PantopusIcon.Pencil, contentDescription = null, size = 18.dp, tint = Color.White) },
+            onClick = onEdit,
+            modifier = Modifier.testTag("moments.menu.edit"),
+        )
+    }
+    MomentPlanMenuItem()
     DropdownMenuItem(
         text = { Text("Save to Photos", color = Color.White) },
         leadingIcon = {
@@ -1646,6 +1823,8 @@ private fun SeenByRow(
 private fun SeenBySheet(
     moment: MomentDto,
     state: MomentsViewerUiState,
+    // "Pulse, reinvented": each watcher's signal in the emoji's place.
+    studio: Boolean = false,
     saveNote: String?,
     onDismiss: () -> Unit,
     onOpenViewer: (MomentAuthorDto) -> Unit,
@@ -1740,7 +1919,11 @@ private fun SeenBySheet(
                 else ->
                     LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
                         items(viewers?.viewers.orEmpty(), key = { it.user.id }) { viewer ->
-                            ViewerRow(viewer, onOpen = { onOpenViewer(viewer.user) })
+                            ViewerRow(
+                                viewer,
+                                onOpen = { onOpenViewer(viewer.user) },
+                                signal = MomentSignal.of(viewer.signal).takeIf { studio },
+                            )
                         }
                     }
             }
@@ -1773,14 +1956,15 @@ private fun SheetButton(
     }
 }
 
-/** The profile [onOpenProfile] opens for this face; none for the Pantopus account. */
+/** The profile [onOpenProfile] opens for this face; none for the Pantopus account, nor a made-up name (its id is the made-up name's). */
 private fun MomentAuthorDto.profileOpener(onOpenProfile: (String, Boolean) -> Unit): (() -> Unit)? =
-    if (kind == "pantopus" || id.isBlank()) null else ({ onOpenProfile(id, kind == "business") })
+    if (kind == "pantopus" || madeUpName || id.isBlank()) null else ({ onOpenProfile(id, kind == "business") })
 
 @Composable
 private fun ViewerRow(
     viewer: MomentViewerDto,
     onOpen: () -> Unit,
+    signal: MomentSignal? = null,
 ) {
     val reactionName = QUICK_REACTIONS.firstOrNull { it.first == viewer.reaction }?.second
     Row(
@@ -1807,7 +1991,9 @@ private fun ViewerRow(
             )
             agoLabel(viewer.viewedAt)?.let { Text(text = it, fontSize = 13.sp, color = PantopusColors.appTextSecondary) }
         }
-        if (viewer.reaction != null) {
+        if (signal != null) {
+            MomentSignalBadge(signal)
+        } else if (viewer.reaction != null) {
             Text(
                 text = viewer.reaction,
                 fontSize = 22.sp,
@@ -1910,6 +2096,15 @@ private fun Modifier.viewerGestures(
             val swipe = SWIPE_DP * density
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
+                // "Pulse, reinvented": before and after's curtain took this finger; the Moment only holds still.
+                if (MomentCurtainGrab.held) {
+                    onHold(true)
+                    do {
+                        val moved = awaitPointerEvent()
+                    } while (moved.changes.any { it.pressed })
+                    onHold(false)
+                    return@awaitEachGesture
+                }
                 val start = down.position
                 val startOnScreen = place.onScreen(start)
                 val startedAt = down.uptimeMillis
@@ -2051,6 +2246,9 @@ private const val MAX_ZOOM = 4f
 private const val ZOOM_BACK_DAMPING = 0.82f
 private const val ENDED_NOTICE_MS = 1_200L
 private const val MUTED_NOTE_MS = 4_000L
+
+/** How long the Moment holds still after its edit saved, while "Moment updated" shows. */
+private const val UPDATED_NOTE_MS = 2_500L
 private const val SAVE_NOTE_MS = 2_500L
 private const val POP_MS = 550
 

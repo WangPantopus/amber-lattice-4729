@@ -61,7 +61,7 @@ enum HolidayCardPicture {
         return URL(string: InviteLinks.publicPageURLString(path: "/holiday-cards/card/\(design).jpg"))
     }
 
-    /// "christmas-2026-18", or "christmas-2026-18-thumb" for the smaller copy.
+    /// "christmas-2026-23", or "christmas-2026-23-thumb" for the smaller copy.
     static func name(_ design: String, thumb: Bool) -> String {
         thumb ? "\(design)-thumb" : design
     }
@@ -146,11 +146,19 @@ struct HolidayCardFront: View {
     /// being written.
     var mailedOn: String?
     var thumb = false
+    /// A photo card's front (cards-next 4.2): the photo in its frame, drawn the table's way at every size.
+    var photoFront: CardPhotoFrontSpec?
+    /// The photo on this phone while it uploads, drawn until its stored copy is read.
+    var photoPreview: UIImage?
+    /// A thank-you card's line under its picture (Wave 5); nil: "CHRISTMAS, {year}".
+    var strip: String?
 
     var body: some View {
-        if LaunchFeatures.cardTable, !thumb {
+        if let photoFront {
+            CardPhotoFrontPage(spec: photoFront, year: year, mailedOn: mailedOn, preview: photoPreview)
+        } else if LaunchFeatures.cardTable, !thumb {
             // The card on the table's face and shape, so what you see while sending is what arrives.
-            CardTableFrontPage(design: design, caption: caption, paper: paper, year: year, mailedOn: mailedOn)
+            CardTableFrontPage(design: design, caption: caption, paper: paper, year: year, mailedOn: mailedOn, strip: strip)
         } else {
             printedFront
         }
@@ -159,7 +167,7 @@ struct HolidayCardFront: View {
     private var printedFront: some View {
         VStack(spacing: Spacing.s0) {
             HolidayCardPictureView(design: design, paper: paper, height: height, thumb: thumb)
-            HolidayCardStrip(caption: caption, year: year, mailedOn: mailedOn)
+            HolidayCardStrip(caption: caption, year: year, mailedOn: mailedOn, strip: strip)
                 .aspectRatio(1 / 0.15, contentMode: .fit)
         }
         .background(MailPaper.cardPaper(paper))
@@ -175,6 +183,7 @@ private struct HolidayCardStrip: View {
     let caption: String?
     let year: Int
     let mailedOn: String?
+    var strip: String?
 
     var body: some View {
         GeometryReader { geo in
@@ -193,7 +202,7 @@ private struct HolidayCardStrip: View {
                     .fixedSize()
                     .frame(width: width * 0.74, height: captionSize)
                     .offset(x: width * 0.04, y: width * 0.034)
-                Text("CHRISTMAS, \(String(year))")
+                Text(strip ?? "CHRISTMAS, \(String(year))")
                     .font(.system(size: width * 0.022, design: .serif))
                     .tracking(width * 0.022 * 0.42)
                     .foregroundStyle(MailPaper.cardYearInk)
@@ -309,6 +318,8 @@ struct HolidayCardBack<Note: View>: View {
     var noteText = ""
     /// A long note's first or second leaf on a card that turns over (plan Part 9); give `note` the same one.
     var leaf: CardTableLeaf = .whole
+    /// A thank-you card's strip (Wave 5), for the last line; nil for a Christmas card.
+    var strip: String?
     @ViewBuilder let note: (_ cardWidth: CGFloat) -> Note
 
     var body: some View {
@@ -326,7 +337,8 @@ struct HolidayCardBack<Note: View>: View {
                     drawsNote: false,
                     // Off the table the grain is lighter (multiply 25%), so the back reads bright cream (plan 1.9).
                     grainOpacity: 0.25,
-                    leaf: leaf
+                    leaf: leaf,
+                    strip: strip
                 )
                 .equatable()
                 .overlay(alignment: .topLeading) {
@@ -369,7 +381,7 @@ struct HolidayCardBack<Note: View>: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                     .padding(.leading, width * 0.08)
                     .padding(.bottom, width * 0.075)
-                Text("PANTOPUS POST · CHRISTMAS \(String(year))")
+                Text(HolidayCardWords.backFoot(strip: strip, year: year))
                     .font(.system(size: width * 0.019, design: .serif))
                     .tracking(width * 0.019 * 0.3)
                     .foregroundStyle(MailPaper.cardFooter)

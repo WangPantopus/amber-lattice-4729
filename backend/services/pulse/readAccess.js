@@ -10,6 +10,7 @@ const { haversineMeters } = require('../../utils/trustState');
 const { homeAreaContext } = require('./areas');
 const { scopeAccessForHomes } = require('./readScopes');
 const { checkHomePermission } = require('../../utils/homePermissions');
+const { isPenNameRow } = require('../penName/owner');
 
 // The Post columns canReadPost reads; a path that checks a post it selected itself selects these.
 const POST_READ_SELECT = [
@@ -96,14 +97,31 @@ async function isStaff(userId) {
   return !error && data?.role === 'admin';
 }
 
-// A link opens outside the app only for a post its author made public and left sharing on.
-// Nobody else's Share tap widens who can read a post.
+// Who may read a post from its link, signed out, and so whether it can be shared outside the app. The founder,
+// 2026-11-29: everything in the app is public and shareable, without signing in, except what its author kept to
+// themselves (private, their household) or to their connections. So a post for everyone nearby opens on its public
+// page like a public one. What stays inside the app: a post its author kept to verified homes (the paused Pulse
+// redesign's audience picker promises "Only verified homes in … will be able to read this"), a Moment (the Moments
+// routes read it), a plan's own post (its page, /plans/:id, has its own rules for the place and the guests), a post
+// under a made-up name (its page would name nobody) and a Beacon post for members. The stored `allow_external_share`
+// no longer decides: it was only ever "the post is public" written down at posting time; the server sends this answer
+// in its place (feedService, GET /api/posts/:id).
+const CLOSED_AUDIENCES = new Set(['private', 'household', 'connections', 'followers']);
+const OPEN_VISIBILITIES = new Set(['public', 'neighborhood', 'city', 'radius']);
+
 function isPubliclyShareable(post) {
+  if (!post || post.is_story === true) return false;
   if (post.audience === 'household') return false;
-  if (post.read_scope == null && post.visibility === 'private') return false;
-  const isPublic = post.read_scope != null ? post.read_scope === 'public'
-    : post.visibility === 'public' || post.audience === 'public';
-  return isPublic && post.allow_external_share !== false;
+  if (post.post_metadata?.plan === true) return false;
+  if (isPenNameRow(post)) return false;
+  if (post.read_scope != null) return post.read_scope === 'public';
+  if (CLOSED_AUDIENCES.has(post.visibility) || CLOSED_AUDIENCES.has(post.audience)) return false;
+  const targets = Array.isArray(post.distribution_targets) ? post.distribution_targets : [];
+  if (targets.length > 0) {
+    return targets.includes('place') || targets.includes('public')
+      || (targets.includes('country:US') && post.audience === 'national' && post.origin === 'curator');
+  }
+  return OPEN_VISIBILITIES.has(post.visibility) || post.audience === 'public';
 }
 
 // One set of server-derived grants for both direct reads and database queries.
@@ -199,10 +217,10 @@ async function canReadPost(post, userId, scopeAccess, blocked) {
   // above and the newer read_scope contract keep their own authoritative rules.
   if (post.read_scope == null && post.visibility === 'private') return false;
 
-  if (!userId) {
-    // Direct-link views from outside the app only work for posts that are already public.
-    return isPubliclyShareable(post);
-  }
+  // What anyone may read from its link, signed out, a signed-in reader may read too (their blocks were checked
+  // above): a shared link opens in the app for them, and must never say less than the public page.
+  if (isPubliclyShareable(post)) return true;
+  if (!userId) return false;
 
   if (post.read_scope != null) {
     if (post.read_scope === 'public') return true;

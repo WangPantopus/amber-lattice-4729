@@ -153,6 +153,7 @@ internal fun CardTableControls(
     menu: List<CardTableMenuItem>,
     touchExploring: Boolean,
     showsTurnTip: Boolean,
+    laidOpen: Boolean,
     onClose: () -> Unit,
     onShare: () -> Unit,
     sendBack: CardTableSendBack? = null,
@@ -169,7 +170,7 @@ internal fun CardTableControls(
 ) {
     val top = insets.calculateTopPadding()
     val bottom = insets.calculateBottomPadding()
-    val hidden = state.controlsHidden && !touchExploring
+    val hidden = state.controlsHidden && !touchExploring && !laidOpen
     // The sender's quiet buttons once their card is gone; the reader's one quiet row once the card has been turned over
     // (not on a sealed card): at most two, side by side, never stacked (the design check of November 17). "Share this
     // card" keeps its corner button and its line in ⋯.
@@ -177,8 +178,10 @@ internal fun CardTableControls(
     val goneButtons = if (moment?.step == SendStep.Gone) gone else emptyList()
     val row = if (moment == null && state.sendBackShows) quietRow(next, reply, sendBack, passOn?.passedLine, journey) else emptyList()
     Box(modifier = Modifier.fillMaxSize()) {
-        Words(state, top)
-        ActionBlock(state, hidden, bottom, goneButtons, row, passOn.takeIf { moment == null })
+        if (!laidOpen) {
+            Words(state, top)
+            ActionBlock(state, hidden, bottom, goneButtons, row, passOn.takeIf { moment == null })
+        }
         if (showsTurnTip) TurnTip()
         TopRow(state, top, hidden, canShare, menu.isNotEmpty(), onClose, onShare)
         if (state.menuOpen && menu.isNotEmpty()) MenuPanel(state, top, menu)
@@ -362,7 +365,7 @@ private fun ActionBlock(
 
 /** The table's main button: a glass pill, 44 dp tall; [filled] in cream (a travelling card's "Pass it on"). */
 @Composable
-private fun TablePill(
+internal fun TablePill(
     words: String,
     away: Boolean,
     tag: String,
@@ -403,7 +406,7 @@ internal class CardTablePassOn(
 
 /** "You passed it on to Ivy and Cass.": words in the quiet row, not a button; on one line, as the row's buttons are. */
 @Composable
-private fun PassedLine(
+internal fun PassedLine(
     words: String,
     away: Boolean,
     tag: String,
@@ -548,6 +551,14 @@ private fun HintSlot(
     printButton: Boolean,
 ) {
     val verse = state.card.verse != null
+    // "Quick seal" under the first button once this phone has sealed a card by hand (Wave 3.5).
+    val moment = state.sending
+    if (moment != null && moment.offersQuickSeal) {
+        Box(modifier = Modifier.heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
+            HintLink(QUICK_SEAL, "cardTableQuickSeal") { moment.primary(quick = true) }
+        }
+        return
+    }
     if (state.sending != null || !(verse || state.printable)) {
         Text(state.hint, style = tableHintStyle, modifier = Modifier.heightIn(min = 16.dp).testTag("cardTableHint"))
         return
@@ -556,6 +567,9 @@ private fun HintSlot(
         val lying = state.step == TableStep.Out && !state.enlarged
         when {
             away || !lying -> Text(state.hint, style = tableHintStyle, modifier = Modifier.testTag("cardTableHint"))
+            // A covered photo card's front (cards-next 4.2): its photo, on a tap.
+            state.uncoversFront ->
+                HintLink(PhotoFront.veilWords(state.card.fromFirst), "cardTableUncoverPhoto") { state.frontUncovered = true }
             state.readsInPrint -> if (!printButton) HintLink(READ_IT_IN_PRINT, "cardTableReadInPrint", state::openPrint)
             verse && !state.card.sealed ->
                 HintLink(READ_THE_VERSE, "cardTableReadVerse") {
@@ -569,7 +583,7 @@ private fun HintSlot(
 
 /** A link in the hint's place, 44 dp to touch. */
 @Composable
-private fun HintLink(
+internal fun HintLink(
     words: String,
     tag: String,
     onClick: () -> Unit,
@@ -589,6 +603,9 @@ private fun HintLink(
 }
 
 internal const val READ_THE_VERSE = "Read the verse"
+
+/** The sealing table's quiet link after the first card sealed by hand on this phone (Wave 3.5). */
+internal const val QUICK_SEAL = "Quick seal"
 
 /** The note in plain type on the bookmark (plan Part 2). */
 internal const val READ_IT_IN_PRINT = "Read it in print"

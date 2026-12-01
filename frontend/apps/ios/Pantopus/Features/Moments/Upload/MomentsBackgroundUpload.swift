@@ -48,6 +48,8 @@ final class MomentsBackgroundUpload: NSObject, @unchecked Sendable {
     private var bodies: [Int: Data] = [:]
     /// Uploads that ended with nobody waiting (started before the app was closed), by outbox folder.
     private var unheard: [String: MomentUploadOutcome] = [:]
+    /// Tasks whose end `wait` answered itself (it had ended before anyone was waiting): their end is not told again.
+    private var answered: Set<Int> = []
     private var systemHandler: SystemHandler?
     private let logger = Logger(label: "app.pantopus.ios.MomentsBackgroundUpload")
 
@@ -102,6 +104,15 @@ final class MomentsBackgroundUpload: NSObject, @unchecked Sendable {
                 // It may have ended between the look and here: the result is waiting then.
                 let early: MomentUploadOutcome? = lock.withLock {
                     if !resume, let outcome = unheard.removeValue(forKey: id) { return outcome }
+                    // Ended, or being stopped, with nothing kept for it (a stopped upload keeps nothing): its end has
+                    // already been told, or was a cancel, so waiting for it would never return (I-H5).
+                    if !resume, task.state == .completed || task.state == .canceling {
+                        answered.insert(task.taskIdentifier)
+                        let status = task.error == nil ? (task.response as? HTTPURLResponse)?.statusCode ?? 0 : 0
+                        let cancelled = task.state == .canceling || (task.error as? URLError)?.code == .cancelled
+                        let body = bodies.removeValue(forKey: task.taskIdentifier) ?? Data()
+                        return MomentUploadOutcome(status: status, body: body, cancelled: cancelled)
+                    }
                     waiting[task.taskIdentifier] = Waiting(id: id, task: task, continuation: continuation, progress: progress)
                     return nil
                 }
@@ -161,12 +172,13 @@ extension MomentsBackgroundUpload: URLSessionDataDelegate {
             // An error after the answer's status (the connection dropped while the body came) is still no answer.
             let outcome = MomentUploadOutcome(status: error == nil ? status : 0, body: body, cancelled: cancelled)
             let waiter = waiting.removeValue(forKey: task.taskIdentifier)
-            if waiter == nil, let id, !cancelled { unheard[id] = outcome }
-            return (waiter, outcome)
+            let told = answered.remove(task.taskIdentifier) != nil
+            if waiter == nil, !told, let id, !cancelled { unheard[id] = outcome }
+            return (waiter, told ? MomentUploadOutcome(status: 0, body: Data(), cancelled: true) : outcome)
         }
         if let waiter {
             waiter.continuation.resume(returning: outcome)
-        } else if let id, !cancelled {
+        } else if let id, !cancelled, !outcome.cancelled {
             // Nobody in this run started it: it went up with the app closed.
             logger.info("A Moment's upload ended with the app closed", metadata: ["status": .stringConvertible(outcome.status)])
             Task { @MainActor in MomentsUploader.shared.endedInBackground(id, succeeded: outcome.succeeded) }

@@ -164,10 +164,54 @@ function rolesFrom(rows, { owner = false } = {}) {
 function knownForFrom(rows, { owner = false, viewerId = null } = {}) {
   if (!rows || !profileKnownForEnabled() || !readShare(rows.share).known_for_enabled) return [];
   const mine = (t) => viewerId && String(t.party_user_id) === String(viewerId);
-  const list = [...(rows.known_for || []), ...(rows.owner_only_known_for || []).filter((t) => owner || mine(t))]
+  const all = [...(rows.known_for || []), ...(rows.owner_only_known_for || []).filter((t) => owner || mine(t))]
     .filter((t) => t.party_blocked !== true);
+  // A line tied to meeting in person shows only while that handshake counts: with the handshake undone or removed, or
+  // either person's "Let people shake hands with me" off, the line went on saying the two met in person.
+  const metWith = all.some((t) => t.relation === 'met') ? new Set(handshakesFrom(rows).map((h) => h.other_id)) : null;
+  const list = metWith ? all.filter((t) => t.relation !== 'met' || metWith.has(String(t.party_user_id))) : all;
   const names = namesOf(list.map((t) => t.party));
   return list.map(({ party, ...t }) => ({ ...t, party_shown: names.get(String(t.party_user_id)) || {} }));
+}
+
+/**
+ * Handshakes the person made (phase 4), either side: those that count, while both people let people shake hands with
+ * them and there is no block between the two (rows are kept, so a switch back on restores them). Each carries the other
+ * person's id, `other_shown` (their name as others see it), the city kept, and whether the signed-in viewer is
+ * connected to them (whom the viewer may read by name).
+ */
+function handshakesFrom(rows) {
+  if (!rows || !readShare(rows.share).handshakes_enabled) return [];
+  const list = (rows.handshakes || []).filter((h) => h.other_enabled !== false && h.blocked !== true);
+  const names = namesOf(list.map((h) => h.other));
+  return list.map(({ other, ...h }) => ({ ...h, other_id: String(h.other_id), other_shown: names.get(String(h.other_id)) || {} }));
+}
+
+const MILE_M = 1609.344;
+/**
+ * A signed-in viewer's distance from the person (phase 5, CONTRACT P5.1), from the rows read for that viewer: the
+ * nearest pair of their verified homes (homePermissions, as the page counts a home), bucketed nearby (1 mile), town
+ * (5), city (25), region (150), country (same country), world (anything else, or either without a verified home).
+ * Returns { distance, known }: `known` is false when either has no verified home. Never sent to an app.
+ */
+async function viewerDistance(rows, personHomes) {
+  const pairs = rows?.viewer_home_distances || [];
+  const v = rows?.viewer_handshake;
+  if (!pairs.length || !v || !(personHomes || []).length) return { distance: 'world', known: false };
+  const viewerHomes = await homesFrom({ occupancies: v.occupancies || [], owners: v.owners || [] });
+  const mine = new Set(viewerHomes.map((h) => String(h.home_id)));
+  const theirs = new Set(personHomes.map((h) => String(h.home_id)));
+  const ok = pairs.filter((p) => theirs.has(String(p.home_id)) && mine.has(String(p.viewer_home_id)) && Number.isFinite(Number(p.meters)));
+  if (!ok.length) return { distance: 'world', known: false };
+  const best = ok.reduce((a, b) => (Number(b.meters) < Number(a.meters) ? b : a));
+  const miles = Number(best.meters) / MILE_M;
+  let distance = 'world';
+  if (miles <= 1) distance = 'nearby';
+  else if (miles <= 5) distance = 'town';
+  else if (miles <= 25) distance = 'city';
+  else if (miles <= 150) distance = 'region';
+  else if (best.same_country === true) distance = 'country';
+  return { distance, known: true };
 }
 
 /**
@@ -197,6 +241,7 @@ async function sourcesFrom(userId, rows, { pinned = true, owner = false, viewerI
     roles: rolesFrom(rows, { owner }),
     knownForOn: profileKnownForEnabled(),
     knownFor: knownForFrom(rows, { owner, viewerId }),
+    handshakes: handshakesFrom(rows),
     // Whether this viewer may write a line (the composer adds the block and the person's switch).
     knownForWriter: profileKnownForEnabled() && viewerId && !owner
       ? { sharesRecord: rows.viewer_shares_record === true, linesThisYear: Number(rows.viewer_lines_this_year) || 0,
@@ -213,4 +258,4 @@ function relationshipStatus(row, viewerId, { forViewer = false } = {}) {
   return 'none';
 }
 
-module.exports = { readRows, sourcesFrom, creditsFrom, knownForFrom, namesOf, relationshipStatus, bounded, SOURCE_LIMIT_MS };
+module.exports = { readRows, sourcesFrom, creditsFrom, knownForFrom, handshakesFrom, homesFrom, viewerDistance, namesOf, relationshipStatus, bounded, SOURCE_LIMIT_MS };

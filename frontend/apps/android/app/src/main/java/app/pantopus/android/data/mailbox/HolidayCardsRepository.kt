@@ -4,9 +4,12 @@ import android.content.Context
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.mail_compose.MailRecipientDto
 import app.pantopus.android.data.api.models.mailbox.CardEmailedAgainResponse
+import app.pantopus.android.data.api.models.mailbox.CardFrontBody
 import app.pantopus.android.data.api.models.mailbox.CardPassOnBody
 import app.pantopus.android.data.api.models.mailbox.CardPassOnPreview
 import app.pantopus.android.data.api.models.mailbox.CardPassOnTakenBack
+import app.pantopus.android.data.api.models.mailbox.CardPublicRequest
+import app.pantopus.android.data.api.models.mailbox.CardPublicResponse
 import app.pantopus.android.data.api.models.mailbox.CardSignature
 import app.pantopus.android.data.api.models.mailbox.CardSignatureBody
 import app.pantopus.android.data.api.models.mailbox.CardTownBody
@@ -28,6 +31,7 @@ import app.pantopus.android.data.api.models.mailbox.SentCard
 import app.pantopus.android.data.api.models.mailbox.SentHolidayCard
 import app.pantopus.android.data.api.models.mailbox.SentMailResponse
 import app.pantopus.android.data.api.models.mailbox.TakeBackHolidayCardResponse
+import app.pantopus.android.data.api.models.mailbox.thankYouNow
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
@@ -51,6 +55,12 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/** The two fields the side menu and chat need when only thank-you cards are open. */
+data class ThankYouCardEntry(val entry: String, val closesOn: String?)
+
+private fun HolidayCardsResponse?.thankYouEntry(): ThankYouCardEntry? =
+    this?.thankYouNow?.takeIf { it.only }?.let { ThankYouCardEntry(it.entry, it.closesOn) }
 
 /**
  * Christmas cards (launch keys `holiday_cards` + `mailbox`): the season's pictures and today's card, sending one card a
@@ -81,18 +91,43 @@ class HolidayCardsRepository
          * answer once read, and until then the answer this phone last read for that account. Another account's answer
          * never counts.
          */
-        val open: Flow<Boolean> = combine(latestFlow, answeredForFlow) { cards, answeredFor -> openFor(cards, answeredFor) }
+        val open: Flow<Boolean> =
+            combine(latestFlow, answeredForFlow, auth.state) { cards, answeredFor, session ->
+                openFor(cards, answeredFor, (session as? AuthRepository.State.SignedIn)?.user?.id)
+            }
 
         /** [open] now, for a first frame. */
-        fun openNow(): Boolean = openFor(latestFlow.value, answeredForFlow.value)
+        fun openNow(): Boolean = openFor(latestFlow.value, answeredForFlow.value, signedInAccount())
 
         private fun openFor(
             cards: HolidayCardsResponse?,
             answeredFor: String?,
+            account: String?,
         ): Boolean {
-            if (!LaunchFeatures.holidayCards || !LaunchFeatures.mailbox) return false
-            val account = signedInAccount() ?: return false
+            if (!LaunchFeatures.holidayCards || !LaunchFeatures.mailbox || account == null) return false
             return if (answeredFor == account) cardsOpen(cards) else prefs.getBoolean(OPEN_KEY + account, false)
+        }
+
+        val thankYouEntry: Flow<ThankYouCardEntry?> =
+            combine(latestFlow, answeredForFlow, auth.state) { cards, answeredFor, session ->
+                val account = (session as? AuthRepository.State.SignedIn)?.user?.id
+                if (account != null && account == answeredFor) cards.thankYouEntry() else rememberedThankYouEntry(account)
+            }
+
+        /** A failed first read keeps the account's last seasonal words along with its open flag. */
+        fun rememberedThankYouEntry(account: String? = signedInAccount()): ThankYouCardEntry? {
+            if (account == null) return null
+            val entry = prefs.getString(THANK_YOU_ENTRY_KEY + account, null) ?: return null
+            return ThankYouCardEntry(entry, prefs.getString(THANK_YOU_CLOSE_KEY + account, null))
+        }
+
+        /** The welcome strip was shut (×) on this phone for the signed-in account (cards-next Wave 4.1). */
+        fun welcomeShut(): Boolean = signedInAccount()?.let { prefs.getBoolean(WELCOME_SHUT_KEY + it, false) } == true
+
+        /** × on the welcome strip: it stays shut on this phone for this account. */
+        fun shutWelcome() {
+            val account = signedInAccount() ?: return
+            prefs.edit().putBoolean(WELCOME_SHUT_KEY + account, true).apply()
         }
 
         /**
@@ -113,7 +148,12 @@ class HolidayCardsRepository
                 lastReadAt = System.currentTimeMillis()
                 // After [latestFlow], so [open] never shows a moment of "closed" between the two.
                 answeredForFlow.value = account
-                prefs.edit().putBoolean(OPEN_KEY + account, cardsOpen(latestFlow.value)).apply()
+                val entry = latestFlow.value.thankYouEntry()
+                prefs.edit()
+                    .putBoolean(OPEN_KEY + account, cardsOpen(latestFlow.value))
+                    .putString(THANK_YOU_ENTRY_KEY + account, entry?.entry)
+                    .putString(THANK_YOU_CLOSE_KEY + account, entry?.closesOn)
+                    .apply()
             }
             return result
         }
@@ -215,13 +255,16 @@ class HolidayCardsRepository
             photoAlt: String? = null,
             voice: String? = null,
             travel: Boolean = false,
+            linkName: String? = null,
+            front: CardFrontBody? = null,
+            photoLive: String? = null,
         ): CardLook {
             val body =
                 SendHolidayCardBody(
                     design,
                     message,
                     arrival,
-                    recipient(toUserId, toEmail, toLink),
+                    recipient(toUserId, toEmail, toLink, linkName),
                     requestId,
                     useStamp =
                         true.takeIf {
@@ -233,6 +276,8 @@ class HolidayCardsRepository
                     voice = voice,
                     // "Let it travel" (travelling card plan Part 2): left out for an ordinary card.
                     travel = true.takeIf { travel },
+                    front = front,
+                    photoLive = photoLive,
                 )
             val response =
                 when (val result = safeApiCall { api.preview(body) }) {
@@ -252,12 +297,13 @@ class HolidayCardsRepository
             }
         }
 
-        /** A person, an email address or a link: one of the three. */
+        /** A person, an email address or a link (with the name on its envelope, if any): one of the three. */
         private fun recipient(
             toUserId: String?,
             toEmail: String?,
             toLink: Boolean,
-        ) = HolidayCardRecipient(userId = toUserId, email = toEmail, link = true.takeIf { toLink })
+            linkName: String?,
+        ) = HolidayCardRecipient(userId = toUserId, email = toEmail, link = true.takeIf { toLink }, name = linkName?.takeIf { toLink })
 
         /** `GET /api/mailbox/cards/:id/link`: the link of a card by link that's still waiting for someone. */
         suspend fun cardLink(id: String): NetworkResult<String> =
@@ -295,13 +341,16 @@ class HolidayCardsRepository
             photoAlt: String? = null,
             voice: String? = null,
             travel: Boolean = false,
+            linkName: String? = null,
+            front: CardFrontBody? = null,
+            photoLive: String? = null,
         ): NetworkResult<SentHolidayCard> {
             val body =
                 SendHolidayCardBody(
                     design,
                     message,
                     arrival,
-                    recipient(toUserId, toEmail, toLink),
+                    recipient(toUserId, toEmail, toLink, linkName),
                     requestId,
                     useStamp =
                         true.takeIf {
@@ -313,6 +362,8 @@ class HolidayCardsRepository
                     voice = voice,
                     // "Let it travel" (travelling card plan Part 2): left out for an ordinary card.
                     travel = true.takeIf { travel },
+                    front = front,
+                    photoLive = photoLive,
                 )
             return when (val result = safeApiCall { api.send(body) }) {
                 is NetworkResult.Success -> {
@@ -375,6 +426,12 @@ class HolidayCardsRepository
             }
             return result
         }
+
+        /** `PUT /api/mailbox/cards/:id/public`: anyone with the link may read the card, or it is private again. */
+        suspend fun setPublic(
+            cardId: String,
+            isPublic: Boolean,
+        ): NetworkResult<CardPublicResponse> = safeApiCall { api.setPublic(cardId, CardPublicRequest(isPublic)) }
 
         /** `POST /api/mailbox/cards/:id/take-back`: the day's card is free again, and it leaves Sent. */
         suspend fun takeBack(cardId: String): NetworkResult<TakeBackHolidayCardResponse> {
@@ -452,7 +509,10 @@ class HolidayCardsRepository
 
             private const val PREFS = "pantopus.holiday_cards"
             private const val OPEN_KEY = "open."
+            private const val THANK_YOU_ENTRY_KEY = "thank_you_entry."
+            private const val THANK_YOU_CLOSE_KEY = "thank_you_closes."
             private const val WAITING_ASKED_KEY = "waiting_asked."
+            private const val WELCOME_SHUT_KEY = "welcome_shut."
 
             /**
              * Cards are open: exactly when the Mailbox shows its "Send a Christmas card" row at the top of Me (the keys
@@ -460,7 +520,7 @@ class HolidayCardsRepository
              * with it (TABCARD §2).
              */
             fun cardsOpen(cards: HolidayCardsResponse?): Boolean =
-                LaunchFeatures.holidayCards && LaunchFeatures.mailbox && cards?.open == true
+                LaunchFeatures.holidayCards && LaunchFeatures.mailbox && (cards?.open == true || cards?.thankYouNow != null)
 
             val latest: StateFlow<HolidayCardsResponse?> = latestFlow.asStateFlow()
 

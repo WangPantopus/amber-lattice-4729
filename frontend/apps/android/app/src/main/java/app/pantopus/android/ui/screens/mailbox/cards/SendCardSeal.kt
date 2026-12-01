@@ -15,6 +15,7 @@ import app.pantopus.android.ui.screens.mailbox.cards.table.CardOnTable
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardTableDialog
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardTableSendBack
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardTableSendingCalls
+import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoStyles
 import app.pantopus.android.ui.screens.mailbox.cards.table.SealAnswer
 import app.pantopus.android.ui.screens.mailbox.cards.table.copyLink
 import app.pantopus.android.ui.screens.mailbox.cards.table.shareLink
@@ -45,16 +46,20 @@ internal fun SealByHand(
     val context = LocalContext.current
     // Read once, from the look: sending clears it.
     var card by remember { mutableStateOf<CardOnTable?>(null) }
-    if (card == null) card = sealingCard(cards, form, fromName)
+    if (card == null) {
+        // A decorated style's mood is read from the app's own table (photo-styles round).
+        PhotoStyles.load(context)
+        card = sealingCard(cards, form, fromName)
+    }
     val onTable = card ?: return
-    val to = form.to
-    val several = (to as? CardRecipient.Several)?.entries?.size ?: 1
+    // "Quick seal" once this phone has sealed a card by hand, with the card improvements (Wave 3.5).
+    val quickSeal = remember { cards.improved && CardSealedOnce.read(context) }
     // Each refusal is told once: the seal lifts and the screen's own words say why.
     var asked by remember { mutableStateOf(false) }
     var refusals by remember { mutableIntStateOf(0) }
     val calls =
         remember(onTable.id) {
-            CardTableSendingCalls(toFirst = to?.let(::firstOf), several = several) {
+            sendingCalls(cards, form, quickSeal, onRitualEnded = { CardSealedOnce.mark(context) }) {
                 asked = true
                 onSeal()
             }
@@ -83,7 +88,7 @@ internal fun SealByHand(
         onSendAgain?.takeIf { form.step == SendCardStep.Sent }?.let { listOf(CardTableSendBack(SEND_THIS_CARD_AGAIN, onClick = it)) }
     val goneActions =
         goneActions(form, onTable.fromFirst, onTakeBack) { link, copy ->
-            if (copy) copyLink(context, link) else shareLink(context, link, onTable.fromFirst)
+            if (copy) copyLink(context, link) else shareLink(context, link, onTable.fromFirst, onTable.name)
         } + again.orEmpty()
     val isSent = form.step == SendCardStep.Sent
     CardTableDialog(
@@ -95,6 +100,28 @@ internal fun SealByHand(
         sending = calls,
         sealAnswer = answer,
         goneActions = goneActions,
+    )
+}
+
+/**
+ * Who the table's sending moment is for ("For Hazel.", or with the card improvements a link's name on its envelope, Wave
+ * 3.2), how many cards go, and what Quick seal and the seal do.
+ */
+private fun sendingCalls(
+    cards: HolidayCardsResponse,
+    form: SendCardForm,
+    quickSeal: Boolean,
+    onRitualEnded: () -> Unit,
+    onSeal: () -> Unit,
+): CardTableSendingCalls {
+    val to = form.to
+    val linkName = envelopeName(form.linkName).takeIf { cards.improved && to is CardRecipient.Link }
+    return CardTableSendingCalls(
+        toFirst = linkName ?: to?.let(::firstOf),
+        several = (to as? CardRecipient.Several)?.entries?.size ?: 1,
+        quickSeal = quickSeal,
+        onRitualEnded = onRitualEnded,
+        onSeal = onSeal,
     )
 }
 
@@ -128,7 +155,8 @@ private fun sealingCard(
         when (to) {
             is CardRecipient.Person -> to.name
             is CardRecipient.Email -> to.email
-            CardRecipient.Link -> null
+            // The name on its envelope, with the card improvements (Wave 3.2).
+            CardRecipient.Link -> envelopeName(form.linkName).takeIf { cards.improved }
             is CardRecipient.Several -> to.entries.firstOrNull()?.label
         }
     val from = preview.piece.senderDisplay.trim().ifEmpty { fromName }
@@ -163,19 +191,28 @@ private fun goneWords(
     val zone = HolidayCardTimes.zone(cards.timeZone)
     // Today's words under it: when it arrives, and until when it can be taken back; a travelling card says so too.
     val lines =
-        listOfNotNull(arrivalLine(sent, zone), takeBackLine(sent, zone), CAN_TRAVEL.takeIf { sent.travel != null }).joinToString("\n")
+        listOfNotNull(
+            arrivalLine(sent, zone, cards.improved),
+            takeBackLine(sent, zone),
+            CAN_TRAVEL.takeIf { sent.travel != null },
+        ).joinToString("\n")
+    // With the card improvements the line itself starts "We emailed them.": it isn't said twice.
+    val saysEmailed = cards.improved && lines.startsWith(EMAILED)
     return when (val to = form.to) {
         CardRecipient.Link -> SealAnswer.Took("Your card is ready.", lines)
         // Set for later, nothing is emailed yet: the line under it says when.
         is CardRecipient.Email ->
             SealAnswer.Took(
                 "On its way to ${to.email}.",
-                listOfNotNull("We emailed them.".takeIf { sent.emailSendAt == null }, lines).joinToString("\n"),
+                listOfNotNull(EMAILED.takeIf { sent.emailSendAt == null && !saysEmailed }, lines).joinToString("\n"),
             )
         is CardRecipient.Person -> SealAnswer.Took("On its way to ${to.firstName}.", lines)
         else -> SealAnswer.Took("On its way.", lines)
     }
 }
+
+/** Said once a card by email went; with the card improvements the line under it may say it already. */
+private const val EMAILED = "We emailed them."
 
 /** Under "On its way to Maya." for a card that travels (travelling card plan Part 2). */
 internal const val CAN_TRAVEL = "It can travel. You’ll hear when it reaches a town."

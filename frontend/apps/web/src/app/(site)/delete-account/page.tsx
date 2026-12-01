@@ -1,6 +1,8 @@
-import type { Metadata } from 'next';
 import Link from 'next/link';
 import { LayoutDashboard } from 'lucide-react';
+import { breadcrumbLd, jsonLd } from '@/lib/site/jsonLd';
+import { publicPageMetadata } from '@/lib/site/pageMetadata';
+import SiteFooter from '@/components/site/SiteFooter';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Pantopus — /delete-account
@@ -10,16 +12,22 @@ import { LayoutDashboard } from 'lucide-react';
 // frontend/apps/web/src/app/(site)/delete-account/page.tsx
 // ─────────────────────────────────────────────────────────────────────────────
 
-export const metadata: Metadata = {
+export const metadata = publicPageMetadata({
+  path: '/delete-account',
   title: 'Delete your Pantopus account',
-  description: 'How to delete your Pantopus account in the app or on the web, and what is deleted or kept.',
-};
+  description:
+    'How to delete your Pantopus account yourself in the iPhone or Android app or on the web, what needs to finish first, and what data is deleted or kept.',
+});
 
 const SUPPORT_EMAIL = 'support@pantopus.com';
 
 export default function DeleteAccountPage() {
   return (
     <div className="min-h-screen bg-app-surface">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: jsonLd(breadcrumbLd([{ name: 'Delete account', path: '/delete-account' }])) }}
+      />
       <SiteNav />
 
       <main>
@@ -136,20 +144,5 @@ function SiteNav() {
         </div>
       </div>
     </nav>
-  );
-}
-
-function SiteFooter() {
-  return (
-    <footer className="bg-gray-900 text-slate-400 py-12">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row gap-6 justify-between text-sm">
-        <p>&copy; 2026 Pantopus. All rights reserved.</p>
-        <ul className="flex flex-wrap gap-x-6 gap-y-2">
-          <li><Link href="/privacy" className="hover:text-white transition">Privacy</Link></li>
-          <li><Link href="/terms" className="hover:text-white transition">Terms</Link></li>
-          <li><Link href="/contact" className="hover:text-white transition">Contact</Link></li>
-        </ul>
-      </div>
-    </footer>
   );
 }

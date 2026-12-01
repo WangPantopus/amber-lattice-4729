@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,6 +67,7 @@ import androidx.compose.ui.zIndex
 import app.pantopus.android.data.api.models.mailbox.CardExchange
 import app.pantopus.android.data.api.models.mailbox.CardSignature
 import app.pantopus.android.ui.components.toastDurationMillis
+import app.pantopus.android.ui.screens.mailbox.cards.LocalCardStrip
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.rememberReduceMotion
@@ -89,10 +91,22 @@ internal data class JoinedCard(
 )
 
 /** The joined card from the server's read; [viewerWrote]: the words speak to the one who wrote back. Null without both. */
-internal fun CardExchange.joined(viewerWrote: Boolean): JoinedCard? {
+internal fun CardExchange.joined(
+    viewerWrote: Boolean,
+    photoUncovered: Boolean = false,
+): JoinedCard? {
     val sent = original ?: return null
     val back = reply ?: return null
     val face = sent.card ?: return null
+    val front = face.front.takeUnless { face.sealed }
+    val photo =
+        face.photo?.takeIf { front != null }?.let {
+            if (viewerWrote) {
+                CardPrintPhoto.received(sent.id, it).copy(covered = it.covered && !photoUncovered)
+            } else {
+                CardPrintPhoto.sent(sent.id, it)
+            }
+        }
     val card =
         CardOnTable(
             id = sent.id,
@@ -113,6 +127,12 @@ internal fun CardExchange.joined(viewerWrote: Boolean): JoinedCard? {
             verse = face.verse,
             signature = face.signature?.takeIf { it.drawable },
             mood = face.mood,
+            front = front,
+            frontPhoto = photo,
+            // A thank-you card (cards-next Wave 5): its name and the strip under its picture.
+            name = face.name.takeIf { face.isThankYou },
+            strip = face.strip.takeIf { face.isThankYou },
+            cream = face.isThankYou && face.envelope == "cream",
         )
     val writer = back.fromName.orEmpty().trim().substringBefore(' ').ifEmpty { "Someone" }
     val words = if (viewerWrote) "You wrote back to ${card.fromFirst}." else "$writer wrote back."
@@ -149,6 +169,21 @@ internal fun JoinedCardView(
     actions: List<CardTableSendBack> = emptyList(),
     closeLabel: String = BACK_TO_THE_MAILBOX,
     message: String? = null,
+) {
+    // A thank-you card (cards-next Wave 5): its strip under its picture and on the reply sheet's back, as the web.
+    CompositionLocalProvider(LocalCardStrip provides joined.card.strip) {
+        JoinedCardTable(joined, onClose, menu, actions, closeLabel, message)
+    }
+}
+
+@Composable
+private fun JoinedCardTable(
+    joined: JoinedCard,
+    onClose: () -> Unit,
+    menu: List<CardTableMenuItem>,
+    actions: List<CardTableSendBack>,
+    closeLabel: String,
+    message: String?,
 ) {
     BackHandler(onBack = onClose)
     var menuOpen by remember { mutableStateOf(false) }
@@ -304,26 +339,17 @@ private fun JoinedPair(
         val top = (maxHeight.value - cardWidth * tall) / 2f
         val card = joined.card
         val shape = RoundedCornerShape(3.dp)
-        Box(
+        JoinedCardFace(
+            card = card,
+            onBringForward = { sheetOnTop = false },
             modifier =
                 Modifier
                     .offset(left.dp, top.dp)
                     .size(cardWidth.dp, cardHeight.dp)
                     .zIndex(if (sheetOnTop) 0f else 1f)
                     .rotate(-1f)
-                    .shadow(12.dp, shape)
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { sheetOnTop = false }
-                    .clearAndSetSemantics {
-                        contentDescription = "Card from ${card.fromFirst}: ${card.caption.ifBlank { "A Christmas card" }}"
-                        role = Role.Button
-                        onClick {
-                            sheetOnTop = false
-                            true
-                        }
-                    }.testTag("cardReplyTableCard"),
-        ) {
-            CardTableFront(design = card.design, caption = card.caption, paper = card.paper, year = card.year, mailedOn = card.mailedOn)
-        }
+                    .shadow(12.dp, shape),
+        )
         Box(
             modifier =
                 Modifier
@@ -359,6 +385,40 @@ private fun JoinedPair(
             )
         }
     }
+}
+
+/** The original card, which the reader can bring forward to see its whole front and caption. */
+@Composable
+private fun JoinedCardFace(
+    card: CardOnTable,
+    onBringForward: () -> Unit,
+    modifier: Modifier,
+) {
+    // A decorated style is read by its name and words (photo-styles round), once its photo can be seen.
+    val caption =
+        PhotoStyles.spoken(card.front)?.takeIf { card.frontPhoto?.covered != true }
+            ?: card.front?.let { front -> listOfNotNull("a photo card", front.caption?.takeIf { it.isNotBlank() }).joinToString(", ") }
+            ?: card.caption.ifBlank { "A Christmas card" }
+    CardTableFront(
+        design = card.design,
+        caption = card.caption,
+        paper = card.paper,
+        year = card.year,
+        mailedOn = card.mailedOn,
+        front = card.front,
+        frontPhoto = card.frontPhoto,
+        modifier =
+            modifier
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onBringForward)
+                .clearAndSetSemantics {
+                    contentDescription = "Card from ${card.fromFirst}: $caption"
+                    role = Role.Button
+                    onClick {
+                        onBringForward()
+                        true
+                    }
+                }.testTag("cardReplyTableCard"),
+    )
 }
 
 /** The ⋯ menu over the joined card: Report and Block for the other person. */

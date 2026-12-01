@@ -30,6 +30,9 @@ struct MomentsViewer: View {
     @State var confirmsDelete = false
     @State var showsReport = false
     @State var showsBlock = false
+    /// "Pulse, reinvented": your own Moment open in the Studio's 15-minute edit (`MomentsStudioEdit`); never set while
+    /// the switch is off.
+    @State var editing: MomentDTO?
     /// Where the finger has moved the viewer, down or sideways (`MomentsViewerMotion.swift`): never read by this
     /// view's own body, so a finger moving doesn't build the viewer again.
     @State var motion = MomentsViewerMotion()
@@ -211,7 +214,8 @@ struct MomentsViewer: View {
     /// table, Seen by covers nothing: your Moment keeps playing next to the list (board O6).
     private var covered: Bool {
         showsMenu || showsReport || showsBlock || confirmsDelete || session.profile != nil
-            || (session.showsSeenBy && !seenByBeside) || (session.paused && duo.pose == .table)
+            || (session.showsSeenBy && !seenByBeside) || (session.paused && duo.pose == .table) || editing != nil
+            || model.guessCovers
     }
 }
 
@@ -236,7 +240,7 @@ extension MomentsViewer {
                 .overlay(alignment: .bottom) {
                     // The caption gives way to a reply being written, and to a photo being pinched bigger.
                     if let caption = model.moment?.caption, !caption.isEmpty, model.moment?.kind != .text, !isReplying, !zooming {
-                        MomentsCaptionPill(caption: caption).padding(.bottom, 63)
+                        MomentsMentionCaption(caption: caption, moment: model.moment, onPerson: openMention).padding(.bottom, 63)
                     }
                 }
                 .overlay {
@@ -261,7 +265,8 @@ extension MomentsViewer {
                     isMine: model.isMine,
                     place: model.metaPlace,
                     times: model.metaTimes,
-                    isVideo: model.moment?.kind == .video,
+                    // A loop plays without sound, so it has no sound button (CONTRACT 7j).
+                    isVideo: model.moment?.kind == .video && model.moment?.loopSpan == nil,
                     muted: model.muted,
                     compact: isReplying,
                     onPlace: placeAction,
@@ -271,9 +276,7 @@ extension MomentsViewer {
                     onClose: { model.close() }
                 )
                 .padding(.top, 9)
-                if let meta = model.metaPills {
-                    MomentsMetaPills(meta: meta)
-                }
+                MomentsViewerPills(model: model)
             }
             .opacity(model.holding || zooming ? 0 : 1)
             .animation(.easeOut(duration: 0.15), value: model.holding || zooming)
@@ -329,11 +332,10 @@ extension MomentsViewer {
             switch moment.kind {
             case .photo:
                 if let image = model.image {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .accessibilityLabel("\(moment.author.shortName)'s photo")
-                        .accessibilityIdentifier("moments.viewer.photo")
+                    // The photo with its stamps; "Pulse, reinvented"'s layers only while the switch is on for you.
+                    MomentPhotoSurface(moment: moment, image: image)
+                        .environment(\.momentMuted, model.muted)
+                        .environment(\.momentHolding, model.holding) // A Live Photo's motion replays while held (CONTRACT 10b).
                 }
             case .video:
                 ZStack {
@@ -346,12 +348,15 @@ extension MomentsViewer {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(moment.author.shortName)'s video")
                 .accessibilityIdentifier("moments.viewer.video")
+                .overlay { MomentLayersOverlay(moment: moment, picture: moment.pictureSize) }
+                .modifier(MomentWholeVideoFrame(moment: moment, player: model.video.player, poster: model.poster)) // CONTRACT 10c
             case .text:
                 // While a reply is being written the card keeps its color and gives up its words, so they
                 // don't read through the reactions and the reply box. On a table nothing covers the card.
                 MomentsTextCard(text: isReplying && duo.pose != .table ? "" : moment.text ?? "", background: moment.background)
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("moments.viewer.text")
+                    .overlay { MomentLayersOverlay(moment: moment, picture: nil) }
             }
         }
     }
@@ -369,9 +374,19 @@ extension MomentsViewer {
         VStack(spacing: 0) {
             if isReplying {
                 Spacer(minLength: 0)
-                MomentsQuickReactions(chosen: model.myReaction) { emoji in
-                    Task { await model.react(emoji) }
-                    closeReply()
+                Group {
+                    // "Pulse, reinvented": the five signals in the seven emoji's place, while the switch is on for you.
+                    if signalsOn {
+                        MomentsQuickSignals(chosen: model.mySignal) { signal in
+                            Task { await model.signal(signal) }
+                            closeReply()
+                        }
+                    } else {
+                        MomentsQuickReactions(chosen: model.myReaction) { emoji in
+                            Task { await model.react(emoji) }
+                            closeReply()
+                        }
+                    }
                 }
                 // A tap on a reaction while typing must reach it: the keyboard stays up until it has.
                 .keepsKeyboardOnTap()
@@ -424,9 +439,10 @@ extension MomentsViewer {
                 text: $session.replyText,
                 focus: $replyFocused,
                 isTyping: replyFocused,
-                reaction: model.myReaction,
+                reaction: signalsOn ? nil : model.myReaction,
                 canReply: author.kind != .pantopus,
                 showsReact: showsReact,
+                signal: signalsOn ? model.mySignal.flatMap(MomentSignal.init(rawValue:)) : nil,
                 floating: floating,
                 onReact: { session.showsReactions = true },
                 onSend: send

@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.mail_compose.MailRecipientDto
+import app.pantopus.android.data.api.models.mailbox.CardFrontBody
 import app.pantopus.android.data.api.models.mailbox.CardMediaFile
 import app.pantopus.android.data.api.models.mailbox.CardSignature
 import app.pantopus.android.data.api.models.mailbox.HolidayCardArrivalsFor
@@ -18,6 +19,8 @@ import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
 import app.pantopus.android.data.api.models.mailbox.SendHolidayCardListBody
 import app.pantopus.android.data.api.models.mailbox.SendHolidayCardResponse
 import app.pantopus.android.data.api.models.mailbox.SentHolidayCard
+import app.pantopus.android.data.api.models.mailbox.arrivalsFor
+import app.pantopus.android.data.api.models.mailbox.thankYouPersonArrivals
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
@@ -27,6 +30,7 @@ import app.pantopus.android.data.mailbox.CardMediaUploads
 import app.pantopus.android.data.mailbox.HolidayCardsRepository
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardSignatureJson
+import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoFront
 import app.pantopus.android.ui.screens.mailbox.components.mailMessage
 import com.squareup.moshi.Moshi
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -215,6 +219,14 @@ data class SendCardForm(
     val samePicture: Boolean = false,
     /** "Let it travel" turned off (travelling card plan Part 2): it's on to begin with wherever the server offers it (D5). */
     val travelOff: Boolean = false,
+    /** "Let this card travel" turned on, where it starts off (the card improvements, Wave 3.4: `travel.default_on`). */
+    val travelOn: Boolean = false,
+    /** Step 1 shows the link's form, with the name on its envelope (the card improvements, Wave 3.2). */
+    val byLink: Boolean = false,
+    /** The name on a link's envelope as typed ("Mom"); it goes trimmed and folded ([envelopeName]). */
+    val linkName: String = "",
+    /** A photo card's frame and caption (cards-next 4.2), with [design] the photo card's and [photo] its front. */
+    val photoFront: CardFrontBody? = null,
 ) {
     /** The person or address on the list whose card has this request ID. */
     fun listEntry(requestId: String): CardRecipient? {
@@ -229,7 +241,7 @@ data class SendCardForm(
     fun backNote(postage: Boolean): String? = takenBackNote ?: (if (postage) TOOK_BACK_STAMP else TOOK_BACK).takeIf { tookBack }
 
     /** The photo and the greeting, where there are any, are uploaded: "Seal it" can go on. */
-    val mediaReady: Boolean get() = photo?.ready != false && voice?.ready != false
+    val mediaReady: Boolean get() = photo?.ready != false && photo?.motion?.waiting != true && voice?.ready != false
 
     /** This form with its card's request ID, made now if it has none yet. */
     fun withRequestId(): SendCardForm = if (requestId != null) this else copy(requestId = UUID.randomUUID().toString())
@@ -239,7 +251,14 @@ data class SendCardForm(
 
     /** A new card with [sent]'s picture kept, for "Send this card to someone else"; null [sent]: this card as it is. */
     fun withPictureOf(sent: SendCardForm?): SendCardForm =
-        if (sent?.design == null) this else copy(design = sent.design, samePicture = true)
+        // A photo card's photo went with that card (cards-next 4.2): the next starts in the studio, empty.
+        if (sent?.design == null || sent.design == PhotoFront.DESIGN) this else copy(design = sent.design, samePicture = true)
+
+    /** Only the print under a note may carry motion. A photo-card front is always a still. */
+    val photoLive: String? get() = photo?.motion?.sentId?.takeIf { design != PhotoFront.DESIGN && photo?.fileId != null }
+
+    /** The photo card's front as it goes; null for any other card. */
+    val sentFront: CardFrontBody? get() = photoFront?.takeIf { design == PhotoFront.DESIGN }
 }
 
 /** The send flow's route flag: "Send this card to someone else" from Sent keeps the named picture (plan Part 6). */
@@ -259,6 +278,7 @@ data class CardPhotoDraft(
     val failed: String? = null,
     /** The description screen readers read, up to [PHOTO_ALT_LIMIT] letters. */
     val alt: String = "",
+    val motion: CardMotionDraft? = null,
 ) {
     val ready: Boolean get() = stored != null
     val uploading: Boolean get() = stored == null && failed == null
@@ -268,6 +288,17 @@ data class CardPhotoDraft(
 
     /** The description as it goes: trimmed, or null when there's none. */
     val sentAlt: String? get() = alt.trim().takeIf { it.isNotEmpty() && stored != null }
+}
+
+/** The optional moving part of the print. Only the uploaded ID and the sender's choice survive a relaunch. */
+data class CardMotionDraft(
+    val local: File? = null,
+    val fileId: String? = null,
+    val failed: Boolean = false,
+    val sendMotion: Boolean = true,
+) {
+    val waiting: Boolean get() = sendMotion && !failed && fileId == null
+    val sentId: String? get() = fileId?.takeIf { sendMotion }
 }
 
 /**
@@ -341,15 +372,22 @@ class SendCardViewModel
         val noteHelp = CardNoteHelper(repo, network, viewModelScope, message = { _form.value.message }, write = ::onMessageChange)
 
         /** The card's own photo and greeting while it's written (memories plan steps 4 and 7). */
-        val drafts = SendCardMedia(viewModelScope, media, _form) { error, doing -> sendMessage(error, doing) }
+        val drafts =
+            SendCardMedia(viewModelScope, media, _form, {
+                cards.value?.media?.photo?.live?.takeIf { it.usable }?.maxBytes
+            }) { error, doing -> sendMessage(error, doing) }
 
         /** "Let it travel" and "Where does it start?" (travelling card plan Part 2). */
         internal val town = SendCardTown(cards, _form)
 
+        /** The card improvements are on, as the last read of `GET /cards` says (never kept beyond it). */
+        private val improved: Boolean get() = cards.value?.improved == true
+
         /** "Send another card" (digital stamps on): a new card from the first step; [samePicture] keeps this one's (Part 6). */
         fun startAnotherCard(samePicture: Boolean = false) {
             _query.value = ""
-            _form.value = SendCardForm(signature = signatureKeeper.saved).withPictureOf(_form.value.takeIf { samePicture })
+            val fresh = SendCardForm(signature = signatureKeeper.saved).withPictureOf(_form.value.takeIf { samePicture })
+            _form.value = fresh.inOrder(improved)
         }
 
         private val _stampsNeeded = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
@@ -369,6 +407,9 @@ class SendCardViewModel
         fun clearStampShort() {
             _stampShort.value = null
         }
+
+        /** The shelf Pick a card opens on, once, from "Send a thank-you card" (cards-next Wave 5); null: as usual. */
+        val startShelf: String? = saved.get<String>(SEND_CARD_SHELF_KEY)
 
         /** How many one card can go to at once; more than one (digital stamps on): a list. */
         val maxRecipients: Int get() = cards.value?.maxRecipients ?: 1
@@ -419,6 +460,8 @@ class SendCardViewModel
             val lookAgain = saved.get<String>(KEY_STEP) == SendCardStep.Look.name
             // What's chosen so far, kept with the screen's saved state.
             viewModelScope.launch { _form.collect { save(it) } }
+            // The first step follows the switch each time the cards are read (Pick a card first while improved, Wave 3.1).
+            viewModelScope.launch { cards.collect { read -> _form.update { it.inOrder(read?.improved == true) } } }
             reload()
             readTheirs()
             if (lookAgain) look()
@@ -450,7 +493,34 @@ class SendCardViewModel
         }
 
         fun showEmail(show: Boolean) {
-            _form.update { it.copy(byEmail = show) }
+            _form.update { it.copy(byEmail = show, byLink = false) }
+        }
+
+        /** "Send it by link" with the improvements: the link's form, with the name on its envelope (Wave 3.2). */
+        fun showLink(show: Boolean) {
+            _form.update { it.copy(byLink = show, byEmail = false) }
+        }
+
+        fun onLinkNameChange(text: String) {
+            _form.update { it.copy(linkName = text.takeLetters(LINK_NAME_LIMIT)) }
+        }
+
+        /** Who it's for's "Change" under the card chosen (Wave 3.1): back to Pick a card, everything kept. */
+        fun changeCard() {
+            _form.update { it.copy(step = SendCardStep.Pick) }
+        }
+
+        /**
+         * A photo card without its photo, or one no longer offered: back to Pick a card, keeping who it's for and the note
+         * (cards-next 4.2). Its photo was its front, not a print, so it goes too.
+         */
+        fun dropPhotoCard() {
+            _form.update { it.copy(design = null, step = SendCardStep.Pick, photo = null, photoFront = null) }
+        }
+
+        /** A Christmas card's draft once only thank-you cards can go (cards-next Wave 5): Pick a card, the rest kept. */
+        fun dropDesign() {
+            _form.update { it.copy(design = null, step = SendCardStep.Pick) }
         }
 
         fun onEmailChange(text: String) {
@@ -461,7 +531,8 @@ class SendCardViewModel
         fun choose(to: CardRecipient) {
             _form.update {
                 val theirs = it.theirs.takeIf { _ -> it.to == to }
-                it.copy(to = to, step = it.stepAfterTo, tookBack = false, theirs = theirs, arrival = arrivalFor(to, it.arrival, theirs))
+                val step = it.stepAfterChoosing(improved)
+                it.copy(to = to, step = step, tookBack = false, theirs = theirs, arrival = arrivalFor(to, it.arrival, theirs))
             }
             readTheirs()
         }
@@ -516,7 +587,7 @@ class SendCardViewModel
         fun next() {
             _form.update { form ->
                 when {
-                    form.step == SendCardStep.Pick && form.design != null -> form.copy(step = SendCardStep.Write)
+                    form.step == SendCardStep.Pick && form.design != null -> form.copy(step = form.stepAfterPick(improved))
                     form.step == SendCardStep.Write && form.message.isNotBlank() && form.mediaReady ->
                         form.copy(step = SendCardStep.Seal, lookUnavailable = false)
                     else -> form
@@ -529,10 +600,10 @@ class SendCardViewModel
         /** The back arrow: the step before, with everything chosen kept; false when there's none (leave the flow). */
         fun back(): Boolean {
             val form = _form.value
-            val index = SendCardStep.steps.indexOf(form.step)
+            val steps = stepOrder(improved)
+            val index = steps.indexOf(form.step)
             if (index <= 0) return false
-            _form.value =
-                form.copy(step = SendCardStep.steps[index - 1], preview = null, listPreview = null, sendError = null, sealError = null)
+            _form.value = form.copy(step = steps[index - 1], preview = null, listPreview = null, sendError = null, sealError = null)
             return true
         }
 
@@ -584,6 +655,8 @@ class SendCardViewModel
                 }
             // Each address keeps the list's choice where the server offers every email choice.
             val keep = true.takeIf { cards.value?.arrivals?.emailAll != null }
+            // A photo and a greeting go on a list only while the card improvements are on (Wave 2).
+            val media = form.takeIf { cards.value?.improved == true }
             return form.copy(listIds = ids) to
                 SendHolidayCardListBody(
                     design,
@@ -591,6 +664,11 @@ class SendCardViewModel
                     arrival,
                     recipients,
                     signature = form.signature,
+                    front = form.sentFront,
+                    photo = (media ?: form.takeIf { it.sentFront != null })?.photo?.fileId,
+                    photoAlt = media?.photo?.sentAlt,
+                    photoLive = media?.photoLive,
+                    voice = media?.voice?.fileId,
                     emailsKeepArrival = keep,
                     travel = true.takeIf { town.travels(form) },
                 )
@@ -608,16 +686,20 @@ class SendCardViewModel
             viewModelScope.launch {
                 val result = repo.previewList(body)
                 if (result is NetworkResult.Failure && town.refused(result.error, TownThen.Look)) return@launch
+                // The list's photo or greeting needs more bought stamps than are left: the stamp books, saying why.
+                val forMedia = (result as? NetworkResult.Failure)?.error?.let { it.forMedia() && it.wantsStamps(cards.value) } == true
                 _form.update {
                     when {
                         it.step != SendCardStep.Seal || it.to != started.to -> it.copy(previewing = false)
                         result is NetworkResult.Success ->
                             it.copy(previewing = false, listPreview = result.data, step = SendCardStep.Look, sendError = null)
+                        forMedia -> it.copy(previewing = false)
                         result is NetworkResult.Failure ->
                             it.copy(previewing = false, sealError = sendMessage(result.error, doing = "show how your cards will look"))
                         else -> it
                     }
                 }
+                if (forMedia) _stampsNeeded.tryEmit(true)
             }
         }
 
@@ -634,6 +716,11 @@ class SendCardViewModel
             viewModelScope.launch {
                 val result = repo.sendList(body)
                 if (result is NetworkResult.Failure && town.refused(result.error, TownThen.SendList)) return@launch
+                if (result is NetworkResult.Failure && result.error.forMedia() && result.error.wantsStamps(cards.value)) {
+                    _form.update { it.copy(sending = false) }
+                    _stampsNeeded.tryEmit(true)
+                    return@launch
+                }
                 if (result is NetworkResult.Failure && result.error.serverCode() == STAMPS_REQUIRED) {
                     val (needed, available) = result.error.stampCounts()
                     val cards = needed ?: body.recipients.size
@@ -709,12 +796,15 @@ class SendCardViewModel
                         signature = form.signature,
                         photo = form.photo?.fileId,
                         photoAlt = form.photo?.sentAlt,
+                        photoLive = form.photoLive,
                         voice = form.voice?.fileId,
                         arrival = arrival,
                         toUserId = (to as? CardRecipient.Person)?.userId,
                         toEmail = (to as? CardRecipient.Email)?.email,
                         requestId = started.requestId,
                         toLink = to is CardRecipient.Link,
+                        linkName = envelopeName(form.linkName).takeIf { improved },
+                        front = form.sentFront,
                     )
                 if (!wentEarlier(look) && !town.refused((look as? CardLook.Failed)?.error, TownThen.Look)) showLook(look, form)
             }
@@ -768,12 +858,15 @@ class SendCardViewModel
                         signature = form.signature,
                         photo = form.photo?.fileId,
                         photoAlt = form.photo?.sentAlt,
+                        photoLive = form.photoLive,
                         voice = form.voice?.fileId,
                         arrival = arrival,
                         toUserId = (to as? CardRecipient.Person)?.userId,
                         toEmail = (to as? CardRecipient.Email)?.email,
                         requestId = started.requestId,
                         toLink = to is CardRecipient.Link,
+                        linkName = envelopeName(form.linkName).takeIf { improved },
+                        front = form.sentFront,
                     )
                 if (result is NetworkResult.Failure && answeredElsewhere(result.error)) return@launch
                 // The stamps ran out meanwhile (another device sent a card), or a photo or greeting has no bought stamp left:
@@ -838,7 +931,7 @@ class SendCardViewModel
                 }
                 TAKEN_BACK -> {
                     _query.value = ""
-                    _form.value = SendCardForm(signature = signatureKeeper.saved, takenBackNote = sendMessage(error))
+                    _form.value = SendCardForm(signature = signatureKeeper.saved, takenBackNote = sendMessage(error)).inOrder(improved)
                 }
                 else -> return false
             }
@@ -855,7 +948,7 @@ class SendCardViewModel
                 when (val result = repo.takeBack(card.id)) {
                     is NetworkResult.Success -> {
                         _query.value = ""
-                        _form.value = SendCardForm(signature = signatureKeeper.saved, tookBack = true)
+                        _form.value = SendCardForm(signature = signatureKeeper.saved, tookBack = true).inOrder(improved)
                     }
                     is NetworkResult.Failure ->
                         _form.update { it.copy(takingBack = false, takeBackError = takeBackMessage(result.error)) }
@@ -872,10 +965,13 @@ class SendCardViewModel
             current: String?,
             theirs: HolidayCardArrivalsFor?,
         ): String? {
-            val arrivals = cards.value?.arrivals ?: return current
+            val read = cards.value ?: return current
+            // A thank-you card's own choices (cards-next Wave 5), as step 4 shows them.
+            val design = _form.value.design
+            val arrivals = read.arrivalsFor(design)
             val options =
                 when {
-                    to is CardRecipient.Person -> theirs?.arrivals ?: arrivals.person
+                    to is CardRecipient.Person -> arrivalOptions(arrivals, to, theirs, improved, read.thankYouPersonArrivals(design))
                     // Every email choice where the server offers them, as step 4 shows them; else the two, as before.
                     arrivals.emailAll != null -> arrivalOptions(arrivals, to, theirs)
                     else -> arrivals.email
@@ -968,6 +1064,10 @@ class SendCardViewModel
                 arrival = saved.get<String>(KEY_ARRIVAL),
                 requestId = saved.get<String>(KEY_REQUEST_ID),
                 travelOff = saved.get<Boolean>(KEY_TRAVEL_OFF) == true,
+                travelOn = saved.get<Boolean>(KEY_TRAVEL_ON) == true,
+                byLink = saved.get<Boolean>(KEY_BY_LINK) == true,
+                linkName = saved.get<String>(KEY_LINK_NAME).orEmpty(),
+                photoFront = frontOf(saved.get<String>(KEY_FRONT)),
                 listed = list?.first.orEmpty(),
                 listIds = list?.second.orEmpty(),
             )
@@ -988,6 +1088,13 @@ class SendCardViewModel
                     stored = CardMediaFile(saved.getString("id"), "photo", width, height),
                     progress = 1f,
                     alt = alt,
+                    motion =
+                        if (saved.has("sendMotion")) {
+                            val id = saved.optString("motionId").takeIf { it.isNotBlank() }
+                            CardMotionDraft(fileId = id, failed = id == null, sendMotion = saved.getBoolean("sendMotion"))
+                        } else {
+                            null
+                        },
                 )
             }.getOrNull()
 
@@ -1041,7 +1148,12 @@ class SendCardViewModel
             // The photo's stored file and its words, never the picture itself (the plan: raw media isn't kept).
             saved[KEY_PHOTO] =
                 form.photo?.stored?.takeIf { form.step != SendCardStep.Sent }?.let {
-                    JSONObject().put("id", it.fileId).put("w", it.width ?: 0).put("h", it.height ?: 0).toString()
+                    JSONObject().put("id", it.fileId).put("w", it.width ?: 0).put("h", it.height ?: 0).apply {
+                        form.photo.motion?.let { motion ->
+                            put("motionId", motion.fileId)
+                            put("sendMotion", motion.sendMotion)
+                        }
+                    }.toString()
                 }
             saved[KEY_PHOTO_ALT] = form.photo?.alt?.takeIf { form.step != SendCardStep.Sent && form.photo.ready }
             saved[KEY_VOICE] =
@@ -1051,6 +1163,13 @@ class SendCardViewModel
             saved[KEY_ARRIVAL] = form.arrival.takeIf { form.step != SendCardStep.Sent }
             saved[KEY_REQUEST_ID] = form.requestId.takeIf { form.step != SendCardStep.Sent }
             saved[KEY_TRAVEL_OFF] = form.travelOff.takeIf { form.step != SendCardStep.Sent && it }
+            saved[KEY_TRAVEL_ON] = form.travelOn.takeIf { form.step != SendCardStep.Sent && it }
+            saved[KEY_BY_LINK] = form.byLink
+            saved[KEY_LINK_NAME] = form.linkName.takeIf { form.step != SendCardStep.Sent && it.isNotEmpty() }
+            saved[KEY_FRONT] =
+                form.photoFront?.takeIf { form.step != SendCardStep.Sent }?.let {
+                    listOfNotNull(it.frame, it.caption.orEmpty(), it.style).joinToString("\n")
+                }
         }
 
         private fun takeBackMessage(error: NetworkError): String =
@@ -1066,6 +1185,9 @@ class SendCardViewModel
             /** The nav arguments naming the person it's for ("Send Hazel a card"): their user id and their name. */
             const val SEND_CARD_TO_USER_KEY = "toUser"
             const val SEND_CARD_TO_NAME_KEY = "toName"
+
+            /** The nav argument opening Pick a card on a shelf ([THANK_YOU_SHELF]: the thank-you shelf, Wave 5). */
+            const val SEND_CARD_SHELF_KEY = "shelf"
 
             /** An address that can take an email: the web's check, so the server's own check doesn't refuse it. */
             val EMAIL = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$")
@@ -1087,6 +1209,10 @@ class SendCardViewModel
 
             private const val KEY_STEP = "sendCard.step"
             private const val KEY_TRAVEL_OFF = "sendCard.travelOff"
+            private const val KEY_TRAVEL_ON = "sendCard.travelOn"
+            private const val KEY_BY_LINK = "sendCard.byLink"
+            private const val KEY_LINK_NAME = "sendCard.linkName"
+            private const val KEY_FRONT = "sendCard.front"
             private const val KEY_BY_EMAIL = "sendCard.byEmail"
             private const val KEY_EMAIL = "sendCard.email"
             private const val KEY_TO_USER = "sendCard.toUser"
@@ -1105,6 +1231,10 @@ class SendCardViewModel
             private const val KEY_LIST = "sendCard.list"
         }
     }
+
+/** A photo card's front as saved with the screen ("frame\ncaption", then "\nstyle" for a decorated style). */
+private fun frontOf(saved: String?): CardFrontBody? =
+    saved?.split('\n', limit = 3)?.let { CardFrontBody(it[0], it.getOrNull(1), it.getOrNull(2)?.takeIf(String::isNotEmpty)) }
 
 /** The card a `CARD_REQUEST_SENT` refusal carries: the one an earlier try of this draft sent. */
 private fun NetworkError.storedCard(): SentHolidayCard? {

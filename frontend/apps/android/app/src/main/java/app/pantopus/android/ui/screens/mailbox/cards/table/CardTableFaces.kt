@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -26,18 +27,56 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.LineHeightStyle
+import app.pantopus.android.BuildConfig
 import app.pantopus.android.R
 import app.pantopus.android.data.api.models.mailbox.CardSignature
+import app.pantopus.android.data.api.models.mailbox.v2.MailCardFront
+import app.pantopus.android.data.api.models.mailbox.v2.MailCardFrontThumb
 import app.pantopus.android.ui.screens.mailbox.cards.CardLeaves
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardArt
+import app.pantopus.android.ui.screens.mailbox.cards.LocalCardStrip
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.rememberReduceMotion
+import java.time.Year
+
+private val smallCardMediaPath = Regex("""/api/mailbox/(?:sent/)?[a-fA-F0-9-]+/card-media/[a-fA-F0-9-]+\?size=small""")
+
+/** The same photo front as the table, loaded from the small, authenticated card-media route in this row. */
+@Composable
+internal fun CardFrontThumbnail(
+    thumb: MailCardFrontThumb?,
+    paper: String?,
+    year: Int?,
+    mailedOn: String?,
+    modifier: Modifier = Modifier,
+    stock: @Composable () -> Unit,
+) {
+    val path = thumb?.url?.takeIf(smallCardMediaPath::matches)
+    if (thumb == null || thumb.covered || path == null) {
+        stock()
+        return
+    }
+    key(path) {
+        CardTableFront(
+            design = PhotoFront.DESIGN,
+            caption = thumb.caption,
+            paper = paper,
+            year = year ?: Year.now().value,
+            mailedOn = mailedOn,
+            modifier = modifier,
+            front = MailCardFront(thumb.frame, thumb.caption, thumb.style),
+            frontPhoto = CardPrintPhoto(BuildConfig.PANTOPUS_API_BASE_URL.trimEnd('/') + path, thumb.width, thumb.height, alt = null),
+            small = true,
+        )
+    }
+}
 
 /** The note's pen as a font: La Belle Aurore (SIL Open Font License, `assets/licenses`). */
 internal val cardPen = FontFamily(Font(R.font.la_belle_aurore))
@@ -54,21 +93,41 @@ internal fun CardTableFront(
     year: Int,
     mailedOn: String?,
     modifier: Modifier = Modifier,
+    /** A photo card's frame and caption (cards-next 4.2), drawn with [frontPhoto] as the front; veiled while covered. */
+    front: MailCardFront? = null,
+    frontPhoto: CardPrintPhoto? = null,
+    /** First name for "Tap to view Maya's photo" on an interactive front. A read-only front keeps the frame empty. */
+    from: String? = null,
+    /** A small front (rows, the mantel): a decorated style's small layers. */
+    small: Boolean = false,
+    /** A decorated style's effects at this moment: the card table's sideways spread only (photo-styles PR 2). */
+    motion: (() -> StyleClock)? = null,
 ) {
     val art = rememberCardFaceArt()
+    val context = LocalContext.current
+    val style = remember(front?.style) { PhotoStyles.find(context, front?.style) }
+    val layers = rememberStyleLayers(style, style?.shapeFor(frontPhoto?.ratio), small)
     val density = LocalDensity.current.density
     val painter = remember(art, density) { art?.let { CardFacePainter(it, density) } }
-    val picture = rememberCardPicture(design)
+    val shown = frontPhoto?.takeIf { front != null && !it.covered }
+    val picture = rememberCardPicture(design, wanted = front == null || shown != null, photo = shown)
+    val strip = LocalCardStrip.current
     val words =
-        remember(design, caption, paper, year, mailedOn) {
+        remember(design, caption, paper, year, mailedOn, front, frontPhoto, strip, from) {
             CardFaceWords(
                 number = cardNumber(null, design),
-                caption = caption.orEmpty(),
+                // With a front, its own caption or none: "Merry Christmas" is only the stock picture's.
+                caption = if (front != null) front.caption?.takeIf { it.isNotBlank() }.orEmpty() else caption.orEmpty(),
                 paper = cardPaperColor(paper),
                 year = year,
                 postmarkDay = cardPostmarkDay(mailedOn),
                 note = "",
                 from = "",
+                frame = front?.frame,
+                veil = from?.let(PhotoFront::veilWords)?.takeIf { front != null && frontPhoto?.covered == true },
+                photoAspect = frontPhoto?.ratio,
+                strip = strip,
+                style = front?.style,
             )
         }
     val loaded = (picture as? CardPictureState.Loaded)?.picture
@@ -80,7 +139,8 @@ internal fun CardTableFront(
                 .background(HolidayCardArt.paper(paper))
                 .drawBehind {
                     val face = painter ?: return@drawBehind
-                    drawIntoCanvas { face.drawFront(it.nativeCanvas, size.width, words, loaded) }
+                    val clock = motion?.invoke() ?: StyleClock.Still
+                    drawIntoCanvas { face.drawFront(it.nativeCanvas, size.width, words, loaded, layers = layers, clock = clock) }
                 },
     )
 }
@@ -108,8 +168,9 @@ internal fun CardTableBack(
     val density = LocalDensity.current
     val painter = remember(art, density.density) { art?.let { CardFacePainter(it, density.density) } }
     val first = remember(fromName) { fromName.trim().substringBefore(' ').removeSuffix(",") }
+    val strip = LocalCardStrip.current
     val words =
-        remember(design, paper, first, year, message, writing == null, signature, leaves != null) {
+        remember(design, paper, first, year, message, writing == null, signature, leaves != null, strip) {
             CardFaceWords(
                 number = cardNumber(null, design.orEmpty()),
                 caption = "",
@@ -121,6 +182,7 @@ internal fun CardTableBack(
                 signature = signature,
                 writing = writing != null,
                 leaves = leaves != null && writing == null,
+                strip = strip,
             )
         }
     BoxWithConstraints(

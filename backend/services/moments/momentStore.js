@@ -39,10 +39,17 @@ const { loadChatPeople } = require('../chatPeople');
 const { verifiedResidentUserIds } = require('../../utils/identityProfiles');
 const { PANTOPUS_VERIFIED_STATUSES } = require('../../utils/businessConstants');
 const { applyLocationPrecision, MAX_DISPLAY_OFFSET_DEGREES, snapToNeighborhoodCells } = require('../../utils/locationPrivacy');
-const { shownReaction, reactionSummary } = require('../../utils/postReaction');
+const { shownReaction, reactionSummary, shownSignal, signalSummary } = require('../../utils/postReaction');
 const { areaMetadata } = require('../../utils/areaCells');
 const media = require('./momentMedia');
 const momentWeather = require('./momentWeather');
+const momentStamps = require('./momentStamps');
+const momentGuess = require('./momentGuess');
+const playItems = require('../pulse/play');
+const soundMedia = require('../pulse/sound');
+const motionMedia = require('../pulse/motion');
+const stepDeck = require('../pulse/deck');
+const shownReplies = require('../pulse/replies');
 const penName = require('../penName');
 
 const KINDS = ['photo', 'video', 'text'];
@@ -76,6 +83,11 @@ const SKY_FLAG = 'sky_places';
 const FLOATING_HEIGHT_STEP_FT = 100;
 // Part D "float by day": Moments with an elevation float on the map, shadows where the sun is. Needs HEIGHTS_FLAG.
 const FLOAT_FLAG = 'moment_float';
+// Pulse, reinvented (founder 2026-11-26): the one switch for the new direction (the Studio's stamps, and more later).
+// Off for a person, every answer here is today's.
+const REINVENTED_FLAG = 'pulse_reinvented';
+// How long after a Moment goes out its author may still change its caption, stamps and who sees it (PATCH /:id).
+const EDIT_WINDOW_MS = 15 * 60 * 1000;
 const FEET_PER_M = 3.28084;
 const HEIGHT_STEP_FT = 10;
 // Below the Dead Sea's shore or above where airliners fly, the reading is wrong: it isn't shown.
@@ -127,6 +139,21 @@ async function readInBatches(ids, read, what) {
   return pages.flat();
 }
 
+// The most rows one read answers (the database's cap), whatever its limit asks for.
+const ROWS_PER_READ = 1000;
+
+/** The rows of `build()` (a read in a stable order, ending with `id`) up to `max`, a page at a time. */
+async function readUpTo(build, max, what) {
+  const rows = [];
+  for (let from = 0; from < max; from += ROWS_PER_READ) {
+    const { data, error } = await build().range(from, Math.min(from + ROWS_PER_READ, max) - 1);
+    if (error) throw new Error(`Failed to load ${what}: ${error.message}`);
+    rows.push(...(data || []));
+    if ((data || []).length < ROWS_PER_READ) break;
+  }
+  return rows;
+}
+
 const meta = (row) => row?.post_metadata?.moment || {};
 
 /** Whether `hours` is a length a stored Moment may have: one of HOURS, or a whole number up to LONG_MAX_HOURS. */
@@ -174,6 +201,18 @@ function momentState(row, now = Date.now()) {
 function isScheduled(row, now = Date.now()) {
   const at = Date.parse(meta(row).share_at || '');
   return Number.isFinite(at) && at > now;
+}
+
+/**
+ * Whether anyone but its author may be shown the Moment's content, ended or not: its picture check finished and passed
+ * (never one still 'uploading' or 'checking'), its "Share later" time has come, and no review holds it. The lists of
+ * Moments that stay (kept as a post, retakes, pinboards, a day, relics, lit windows) ask this, since a row is marked
+ * to stay when it is written, before any of that.
+ */
+function isPublished(row, now = Date.now()) {
+  const { state } = meta(row);
+  return row.moderation_state === 'live' && !row.archived_at
+    && state !== 'uploading' && state !== 'checking' && !isScheduled(row, now);
 }
 
 /**
@@ -254,9 +293,11 @@ async function viewerContext(viewerId, authorIds = [], shared = null, rows = nul
   // `shared` (sharedViewerReads): the viewer's filters already being read for this request, used instead of reading
   // them again; a failed read throws here, as its own would have. `rows`: the Moments being decided, so the viewer's
   // own made-up-name ones are marked in the same step.
-  const [filters] = await Promise.all([
+  const [filters, , reinvented] = await Promise.all([
     shared ? used(shared.filters) : feedService.getMuteAndHideFilters(viewerId),
     rows ? markOwn(rows, viewerId) : null,
+    // Pulse, reinvented: only a reader with the switch on may open a live guess-the-spot Moment (canSee).
+    reinventedOn(viewerId),
   ]);
   const others = [...new Set(authorIds.filter((id) => id && id !== viewerId))];
   let connected;
@@ -282,12 +323,46 @@ async function viewerContext(viewerId, authorIds = [], shared = null, rows = nul
     // Made-up names this viewer muted or blocked, and the brake that hides every made-up-name Moment.
     hiddenPenNames: filters.hiddenPenNameIds || new Set(),
     penNamesHidden: filters.penNamesHidden === true,
+    reinvented,
   };
 }
+
+/**
+ * Whether the Moment may be listed for `viewerId` (a ring on the map or a profile, the tab's dot): never a live
+ * guess-the-spot Moment but to its author, since its pin and place are the answer. It is opened by id instead.
+ */
+function listedFor(row, viewerId) {
+  return !(momentGuess.isGuess(row) && !hasEnded(row) && !isOwn(row, viewerId))
+    // A sealed Moment (Pulse, reinvented; CONTRACT 8g) is listed nowhere until it opens, but to its author.
+    && !(sealedNow(row) && !isOwn(row, viewerId));
+}
+
+// Required when used: seal.js requires this file.
+// eslint-disable-next-line global-require
+const sealedNow = (row) => Boolean(row?.post_metadata?.moment?.seal) && require('../pulse/seal').isSealed(row);
+
+/**
+ * Sealed and not open yet, read by someone other than its author (CONTRACT 8g): they get the Moment without anything
+ * it holds (seal.withoutContent), so every other read of what it holds (its items and dots, a field card, the steps'
+ * words, its replies and pins) refuses them the same way until it opens.
+ */
+function sealedFor(row, viewerId) {
+  return sealedNow(row) && !isOwn(row, viewerId) && !openedHere(row);
+}
+
+// A place relic this request's reader opened where it was left, a short while ago (services/pulse/sealOpen.js): for
+// them it is open, here and in its serialized answer, for as long as their proof lasts.
+// eslint-disable-next-line global-require
+const openedHere = (row) => require('../pulse/sealOpen').isOpenHere(row);
 
 /** Whether the viewer may see this Moment at all (blocks, mutes, audience), whatever its state. */
 function canSee(row, ctx) {
   if (isOwn(row, ctx.viewerId)) return true;
+  // A live guess-the-spot Moment (Pulse, reinvented) is for readers with the switch on only, until it ends; a context
+  // built without that read (a profile's count) leaves it out too.
+  if (momentGuess.isGuess(row) && !hasEnded(row) && !ctx.reinvented) return false;
+  // A sealed Moment (CONTRACT 8g) is for readers with the switch on only, until it opens.
+  if (sealedNow(row) && !ctx.reinvented) return false;
   // Under a made-up name: hidden by that name (or the brake), never by a block or a mute of a person, which would
   // say who is behind it. It goes to people nearby, so there is no audience to check.
   if (penName.isPenNameRow(row)) return !ctx.penNamesHidden && !ctx.hiddenPenNames.has(String(row.identity_context_id));
@@ -370,9 +445,12 @@ async function loadMoment(id) {
   return data || null;
 }
 
-/** The viewer's views and reactions on these Moments: { seen: Set, reactions: Map(id → emoji) }. */
+/**
+ * The viewer's views and reactions on these Moments: { seen: Set, reactions: Map(id → emoji), signals: Map(id → signal) }
+ * (the same reaction as the new screens name it, Pulse, reinvented).
+ */
 async function viewerMarks(viewerId, ids) {
-  if (!ids.length) return { seen: new Set(), reactions: new Map() };
+  if (!ids.length || !viewerId) return { seen: new Set(), reactions: new Map(), signals: new Map() };
   const [views, likes] = await Promise.all([
     readInBatches(ids, (batch) => supabaseAdmin.from('PostView').select('post_id').eq('user_id', viewerId).in('post_id', batch), 'views'),
     readInBatches(ids, (batch) => supabaseAdmin.from('PostLike').select('post_id, reaction').eq('user_id', viewerId).in('post_id', batch), 'reactions'),
@@ -380,6 +458,7 @@ async function viewerMarks(viewerId, ids) {
   return {
     seen: new Set(views.map((v) => v.post_id)),
     reactions: new Map(likes.map((l) => [l.post_id, shownReaction(l.reaction)])),
+    signals: new Map(likes.map((l) => [l.post_id, shownSignal(l.reaction)])),
   };
 }
 
@@ -454,6 +533,21 @@ async function skyOn(viewer) {
   return flagOnFor(SKY_FLAG, viewer);
 }
 
+/**
+ * The answer to a request only the new screens make (Studio stamps, the edit, a signal) from a person whose switch is
+ * off (CONTRACT "the switch is off for you"): its own code, so an app still drawing the Studio re-reads the switch at
+ * once and goes back to today's screens with what the person made. Today's apps never make such a request.
+ */
+const REINVENTED_OFF = { status: 403, code: 'PULSE_REINVENTED_OFF', message: "This isn't on for you right now." };
+function reinventedOff() {
+  return fail(REINVENTED_OFF.status, REINVENTED_OFF.code, REINVENTED_OFF.message);
+}
+
+/** Whether the new direction (`pulse_reinvented`) is on for `viewer`. Off for everyone until the founder turns it on. */
+async function reinventedOn(viewer) {
+  return flagOnFor(REINVENTED_FLAG, viewer);
+}
+
 /** One flag for one person, read from the cached flag row; any failure reads as off. */
 async function flagOnFor(name, viewer) {
   try {
@@ -469,6 +563,19 @@ async function flagOnFor(name, viewer) {
   }
 }
 
+/**
+ * Until when the author may still change the Moment (PATCH /:id): EDIT_WINDOW_MS after it went out, that is after the
+ * later of when everyone reads it was posted and when it went live (a photo after its upload and check, one shared
+ * later at its time). Null once that has passed, and for a Moment that ended or is held for review.
+ */
+function editableUntil(row, now = Date.now()) {
+  const state = momentState(row, now);
+  if (state === 'ended' || state === 'held') return null;
+  const out = Math.max(Date.parse(shownAt(row)) || 0, wentLiveAt(row) || 0);
+  const until = out + EDIT_WINDOW_MS;
+  return Number.isFinite(until) && until > now ? new Date(until).toISOString() : null;
+}
+
 function briefOf(row, seen) {
   return { id: row.id, kind: meta(row).kind, created_at: shownAt(row), expires_at: answeredEnd(row), seen };
 }
@@ -478,20 +585,29 @@ function briefOf(row, seen) {
  * counts (`reactionCounts` from reactionCountsFor).
  */
 function serializeMoment(row, { author, viewerId, seen = false, myReaction = null, links = new Map(), reactionCounts = null,
-  heights = false }) {
+  heights = false, reinvented = false, mySignal = null, signalCounts = null, guess = null, keptEnded = false,
+  keptPosts = false, keptFaded = false, keepOffer = false, plan = null, play = null, decks = new Map(), replyCounts = new Map(), mentioned = null, retakes = null,
+  unsealed = false, pinboards = null }) {
   const m = meta(row);
   const high = heights ? shownHeight(row) : null;
   const own = isOwn(row, viewerId);
   const state = momentState(row);
   const point = displayedPoint(row);
-  const showMedia = state === 'live' || (own && state !== 'ended');
+  // `keptEnded` (My Atlas only): the author's own kept Moment shows its picture to them after it ended too.
+  const showMedia = state === 'live' || (own && state !== 'ended') || (keptEnded && own && keptFilesOf(row))
+    // `keptPosts` (the new routes only): a Moment its author kept as a post ("Keep this?", CONTRACT 6d) shows its
+    // picture to the people who may see it after it ended.
+    || (keptPosts && Boolean(m.kept_post_at) && keptFilesOf(row) && (own || isPublished(row)))
+    // `keptFaded` (one circle's magazine only): a faded Moment its author chose to keep for that circle shows its
+    // picture to the circle's reader, while its files are still there. The caller has checked the circle and the choice.
+    || (keptFaded && keptFilesOf(row) && (own || isPublished(row)));
   const stored = m.media || null;
-  return {
+  const answer = {
     id: row.id,
     author,
     kind: m.kind,
     state,
-    caption: m.kind === 'text' ? null : (row.content || null),
+    caption: m.kind === 'text' ? null : (row.content || (reinvented ? null : soundMedia.wordsCaption(m)) || null),
     text: m.kind === 'text' ? row.content : null,
     background: m.kind === 'text' ? (m.background || 'teal') : null,
     media_url: showMedia && stored?.key ? links.get(stored.key) || null : null,
@@ -531,13 +647,84 @@ function serializeMoment(row, { author, viewerId, seen = false, myReaction = nul
     my_reaction: own ? null : myReaction,
     viewer_count: own ? Number(row.view_count) || 0 : null,
     reaction_counts: own ? reactionCounts || [] : null,
+    // Pulse, reinvented (only for a reader with the switch on): the stamps its author placed, with the values the
+    // server kept when it was posted (momentStamps.js).
+    // `edited_at`: when its author last changed it (PATCH /:id); `editable_until`: the author's own, while they still may.
+    ...(reinvented ? {
+      stamps: momentStamps.shownStamps(m, { atHome: Boolean(m.at_home), penName: penName.isPenNameRow(row), placed: hasPlace(row) }),
+      edited_at: m.edited_at || null,
+      editable_until: own ? editableUntil(row) : null,
+      // Explore (CONTRACT 6f): on the author's own, whether it is shown there.
+      ...(own ? { explore: Boolean(m.explore) } : {}),
+      // "Keep this?" (CONTRACT 6d): on the author's own, whether to ask now; on any Moment, whether it was kept.
+      ...(own ? { keep_offer: Boolean(keepOffer) } : {}),
+      kept: Boolean(m.kept_post_at),
+      // The author's own, while they may still edit it: every kind's kept value, so an edit offers the whole tray.
+      stamp_choices: own && editableUntil(row)
+        ? momentStamps.choicesOf(m, { atHome: Boolean(m.at_home), penName: penName.isPenNameRow(row), placed: hasPlace(row) })
+        : null,
+      // The five signals: the viewer's own reaction as a signal, and the author's counts by signal.
+      my_signal: own ? null : mySignal,
+      signal_counts: own ? signalCounts || [] : null,
+      // Guess the spot: how many guessed and this reader's own guess; null on any other Moment.
+      guess: momentGuess.isGuess(row) ? (guess || { count: 0, mine: null }) : null,
+      // "Want to come?" (CONTRACT 6g): the plan this Moment started, as Plans shows it to this reader, or null.
+      plan,
+      // Playable items (CONTRACT 7b), with what this reader may see of the answers; [] when none.
+      play: play || [],
+      // Dots on the picture (CONTRACT 7c), a thing's with its kept field card and a whisper's sound (7e); [] when none.
+      dots: playItems.dotsFor(m.dots, m.cards, { whispers: m.whispers, links, show: Boolean(showMedia) }),
+      // Voice Spark or place sound (CONTRACT 7e), its link given exactly when the picture's is.
+      sound: soundMedia.soundOf(m, links, Boolean(showMedia)),
+      // The step deck it belongs to (CONTRACT 7g), with the steps this reader may see; null for any other Moment.
+      deck: stepDeck.deckOf(m, decks, row.user_id),
+      // Replies people can see (CONTRACT 8a): shown or not, how many this reader may see, and whether they may reply.
+      replies: shownReplies.repliesOf(row, replyCounts),
+      // Retake (CONTRACT 8e): the Retake this Moment starts or joined, as this reader may see it; null for any other.
+      retake: retakes?.get(row.id) || null,
+      // Pinboards (CONTRACT 8i): the pinboard this Moment starts or is a piece of; null for any other.
+      pinboard: pinboards?.get(row.id) || null,
+      // Mentions in its caption (CONTRACT 7h), as authors, without people hidden from this reader; [] when none.
+      mentions: mentioned?.get(row.id) || [],
+      // A sealed Moment (CONTRACT 8g): how and when it opens, and whether it has; null for any other.
+      seal: m.seal ? require('../pulse/seal').sealAnswer(row) : null,
+      // A Convergence it joined (CONTRACT 8h): which one and whether it is open; null for any other.
+      convergence: m.convergence ? require('../pulse/convergence').answerOf(m) : null,
+      // A loop (CONTRACT 7j): the span the new viewers repeat, fitted to the stored video; null for any other.
+      loop: m.loop ? require('../pulse/loop').answerOf(m) : null,
+      // A Live Photo's motion (CONTRACT 10b), its link given exactly when the photo's is, to others only once the
+      // clip's own picture check has passed; null for any other.
+      motion: motionMedia.motionOf(m, links, Boolean(showMedia), own),
+      // Shown as its author composed it (CONTRACT 10c): fit on its backdrop, and a video's place on the canvas.
+      ...require('../pulse/composed').answerOf(m),
+    } : {}),
   };
+  // Until this reader has guessed, a live guess-the-spot Moment answers without its spot (never its author's own).
+  const hideSpot = reinvented && momentGuess.isGuess(row) && !own && !guess?.mine && state !== 'ended';
+  const spotted = hideSpot ? { ...momentGuess.withoutSpot(answer), plan: null } : answer;
+  // Sealed and not open yet (CONTRACT 8g): nothing of what it holds, but to its author, or to a reader standing there.
+  return m.seal && !own && !unsealed && !openedHere(row) && sealedNow(row) ? require('../pulse/seal').withoutContent(spotted) : spotted;
+}
+
+/** The author's counts by signal (Pulse, reinvented), by Moment id: [{ signal, count }]. */
+async function signalCountsFor(ids) {
+  const counts = new Map(ids.map((id) => [id, []]));
+  if (!ids.length) return counts;
+  const { data, error } = await require('../pulse/reactionRows').reactionRows(ids);
+  if (error) throw new Error(`Failed to count reactions: ${error.message}`);
+  const byPost = new Map();
+  for (const row of data || []) {
+    if (!byPost.has(row.post_id)) byPost.set(row.post_id, []);
+    byPost.get(row.post_id).push(row);
+  }
+  for (const [id, rows] of byPost) counts.set(id, signalSummary(rows));
+  return counts;
 }
 
 async function reactionCountsFor(ids) {
   const counts = new Map(ids.map((id) => [id, []]));
   if (!ids.length) return counts;
-  const { data, error } = await supabaseAdmin.rpc('post_reaction_counts', { p_post_ids: ids });
+  const { data, error } = await require('../pulse/reactionRows').reactionRows(ids);
   if (error) throw new Error(`Failed to count reactions: ${error.message}`);
   const byPost = new Map();
   for (const row of data || []) {
@@ -551,23 +738,73 @@ async function reactionCountsFor(ids) {
 function linkKeys(rows) {
   return rows.flatMap((row) => {
     const stored = meta(row).media;
-    return stored ? [stored.key, stored.poster_key].filter(Boolean) : [];
+    // A Moment's sound and whispers (Pulse, reinvented, CONTRACT 7e) are signed in the same call; only answers to a
+    // reader with the switch on hand them out.
+    return [...(stored ? [stored.key, stored.poster_key].filter(Boolean) : []), ...soundMedia.soundKeys(meta(row)),
+      ...motionMedia.motionKeys(meta(row))];
   });
 }
 
-/** Full Moments for `viewerId` (each row already checked visible), in the given order. */
-async function serializeMoments(rows, viewerId) {
+/** Whether a kept Moment (posted with the switch on, CONTRACT 6e) still has its files: not purged or deleted for good. */
+function keptFilesOf(row) {
+  const m = meta(row);
+  // Or kept as a post that stays ("Keep this?", CONTRACT 6d), which a Moment posted before its author's switch was on
+  // can be too: it has no `kept`, and without this it showed no picture once it ended.
+  return (m.kept === true || Boolean(m.kept_post_at)) && !m.purged_at && Boolean(m.media);
+}
+
+/**
+ * Full Moments for `viewerId` (each row already checked visible), in the given order. `keptEnded` (My Atlas only, the
+ * author's own list): their kept Moments that ended keep their pictures for them.
+ */
+async function serializeMoments(rows, viewerId, { keptEnded = false, keptPosts = false, keptFaded = false, unsealed = false } = {}) {
   if (!rows.length) return [];
   const ids = rows.map((r) => r.id);
-  await markOwn(rows, viewerId);
+  // "Want to come?" (CONTRACT 6g): the plans these Moments started, read from the start beside everything else, and
+  // only for a reader with the switch on.
+  const wantToCome = require('../pulse/wantToCome');
+  const planRead = wantToCome.anyStarted(rows)
+    ? (viewerId ? reinventedOn(viewerId) : Promise.resolve(false)).then((on) => (on ? wantToCome.plansFor(rows, viewerId) : new Map()))
+    : Promise.resolve(new Map());
+  // The switch is read beside markOwn (a cached flag), so the switch-on reads below run beside today's, not after them
+  // (the opening time, LEAD-3 09:22). With the switch off for the reader, today's reads are exactly as before.
+  // Signed out (openMomentSignedOut): today's shape, with none of the switch-on reads, which all read as someone.
+  const [, reinvented] = await Promise.all([markOwn(rows, viewerId), viewerId ? reinventedOn(viewerId) : false]);
   const ownIds = rows.filter((r) => isOwn(r, viewerId)).map((r) => r.id);
-  const [authors, marks, links, counts, heights] = await Promise.all([
+  const linked = rows.filter((r) => momentState(r) !== 'ended' || (keptEnded && isOwn(r, viewerId) && keptFilesOf(r))
+    || (keptPosts && Boolean(meta(r).kept_post_at) && keptFilesOf(r) && (isOwn(r, viewerId) || isPublished(r)))
+    || (keptFaded && keptFilesOf(r) && (isOwn(r, viewerId) || isPublished(r))));
+  const todayRead = Promise.all([
     authorsFor(rows),
     viewerMarks(viewerId, ids),
-    media.signedLinks(undefined, linkKeys(rows.filter((r) => momentState(r) !== 'ended'))),
+    media.signedLinks(undefined, linkKeys(linked)),
     reactionCountsFor(ownIds),
     heightsOn(viewerId),
   ]);
+  todayRead.catch(() => {});
+  const newRead = reinvented
+    ? Promise.all([
+      signalCountsFor(ownIds), momentGuess.guessesFor(rows, viewerId),
+      keepOffers(rows.filter((r) => isOwn(r, viewerId))), planRead,
+      // Playable items (CONTRACT 7b): one read of the answers for the Moments that carry any.
+      playItems.playFor(rows.filter((r) => meta(r).play?.length).map((r) => ({
+        id: r.id, items: meta(r).play, own: isOwn(r, viewerId), open: momentState(r) === 'live',
+      })), viewerId),
+      // Step decks (CONTRACT 7g): one read of their steps, only when a row is part of one.
+      rows.some((r) => meta(r).deck) ? stepDeck.decksFor(rows, viewerId) : new Map(),
+      // Replies people can see (CONTRACT 8a): one count for the page, only of the Moments that show them.
+      shownReplies.countsFor(rows, viewerId).catch(() => new Map()),
+      // Mentions (CONTRACT 7h): one read of the people, only when a row mentions anyone.
+      require('../pulse/mentions').shownFor(rows, viewerId, (r) => meta(r).mentions).catch(() => new Map()),
+      // Retake (CONTRACT 8e): one read of the starts and frames, only when a row is part of one.
+      rows.some((r) => meta(r).retake) ? require('../pulse/retake').summariesFor(rows, viewerId).catch(() => new Map()) : new Map(),
+      // Pinboards (CONTRACT 8i): one read of the starts and pieces, only when a row is part of one.
+      rows.some((r) => meta(r).pinboard) ? require('../pulse/pinboard').summariesFor(rows, viewerId).catch(() => new Map()) : new Map(),
+    ])
+    : Promise.resolve([new Map(), new Map(), new Set(), new Map(), new Map(), new Map(), new Map(), new Map(), new Map(), new Map()]);
+  newRead.catch(() => {});
+  const [authors, marks, links, counts, heights] = await todayRead;
+  const [signals, guesses, offers, plans, plays, decks, replyCounts, mentioned, retakes, pinboards] = await newRead;
   return rows.map((row) => serializeMoment(row, {
     author: authors.get(String(authorKey(row))),
     viewerId,
@@ -576,7 +813,110 @@ async function serializeMoments(rows, viewerId) {
     links,
     reactionCounts: counts.get(row.id) || null,
     heights,
+    reinvented,
+    mySignal: marks.signals.get(row.id) || null,
+    signalCounts: signals.get(row.id) || null,
+    guess: guesses.get(row.id) || null,
+    keptEnded,
+    keptPosts,
+    keptFaded,
+    keepOffer: offers.has(row.id),
+    plan: plans.get(row.id) || null,
+    play: plays.get(row.id) || null,
+    decks,
+    replyCounts,
+    mentioned,
+    retakes,
+    unsealed,
+    pinboards,
   }));
+}
+
+// "Keep this?" (CONTRACT 6d): asked once, in a Moment's last two hours.
+const KEEP_OFFER_MS = 2 * HOUR_MS;
+
+/** Whether "Keep this?" may be asked about the author's own Moment now, before looking for replies. */
+function keepOfferable(row, now = Date.now()) {
+  const m = meta(row);
+  return momentState(row, now) === 'live' && !penName.isPenNameRow(row) && !m.kept_post_at && !m.keep_answered_at
+    && Date.parse(row.story_expires_at) - now <= KEEP_OFFER_MS;
+}
+
+/** The ids among the author's own `rows` that "Keep this?" asks about now: offerable, with at least one reply. */
+async function keepOffers(rows) {
+  const candidates = rows.filter((row) => keepOfferable(row));
+  if (!candidates.length) return new Set();
+  const replied = await repliedMoments(candidates);
+  return new Set(candidates.filter((row) => replied.has(row.id)).map((row) => row.id));
+}
+
+/**
+ * Which of these Moments someone other than their author replied to (a reply is a chat message naming it, in the
+ * replier's direct chat with the author: momentChat.replyToMoment). Read narrowly: only the authors' own chats
+ * (ChatParticipant by user), and only messages written since the earliest of these Moments went out, so the chat
+ * table's (room_id, created_at) index serves it however many messages it holds.
+ */
+async function repliedMoments(rows) {
+  if (!rows.length) return new Set();
+  const authors = new Map(rows.map((row) => [row.id, String(row.user_id)]));
+  const since = new Date(Math.min(...rows.map((row) => Date.parse(row.created_at)))).toISOString();
+  const rooms = (await readInBatches([...new Set(authors.values())], (batch) => supabaseAdmin.from('ChatParticipant')
+    .select('room_id').in('user_id', batch).limit(5000), 'chats')).map((row) => row.room_id);
+  if (!rooms.length) return new Set();
+  const ids = rows.map((row) => row.id);
+  const found = new Set();
+  // Five reads at a time: one after another, a person in many chats waited for up to fifty reads in a row.
+  const batches = chunks([...new Set(rooms)]);
+  for (let at = 0; at < batches.length; at += 5) {
+    // eslint-disable-next-line no-await-in-loop
+    const reads = await Promise.all(batches.slice(at, at + 5).map((batch) => supabaseAdmin.from('ChatMessage')
+      .select('user_id, moment_id:metadata->moment->>id')
+      .in('room_id', batch).gte('created_at', since).eq('deleted', false)
+      .in('metadata->moment->>id', ids).limit(1000)));
+    for (const { data, error } of reads) {
+      if (error) throw new Error(`Failed to load replies: ${error.message}`);
+      for (const message of data || []) {
+        if (String(message.user_id) !== authors.get(message.moment_id)) found.add(message.moment_id);
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * Moments their authors kept as posts ("Keep this?") that `viewerId` may see, live or ended, as [{ row, point }]: in
+ * a box (their shown point inside it) or by these people. The same rules as the map and the rings decide.
+ */
+async function shownKept(viewerId, { box = null, people = null } = {}) {
+  if (people && !people.length) return [];
+  const kept = (batch) => {
+    let query = supabaseAdmin.from('Post').select(MOMENT_SELECT)
+      .eq('is_story', true)
+      .is('archived_at', null)
+      .eq('moderation_state', 'live')
+      .not('post_metadata->moment->>kept_post_at', 'is', null);
+    if (box) {
+      query = query.gte('latitude', box.south - MAX_DISPLAY_OFFSET_DEGREES).lte('latitude', box.north + MAX_DISPLAY_OFFSET_DEGREES)
+        .gte('longitude', box.west - MAX_DISPLAY_OFFSET_DEGREES).lte('longitude', box.east + MAX_DISPLAY_OFFSET_DEGREES);
+    }
+    if (batch) query = query.in('user_id', batch);
+    return query.order('created_at', { ascending: false }).order('id', { ascending: false });
+  };
+  // The newest MAX_MAP_ROWS, a page at a time (one read stopped at the database's cap of 1,000, and kept Moments past it
+  // dropped out of the lists). By people, IDS_PER_READ of them a read, side by side (their ids go in the request line);
+  // more than one read is put back newest first and cut again.
+  const newestFirst = (a, b) => (Date.parse(b.created_at) - Date.parse(a.created_at)) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+  const reads = await Promise.all((people ? chunks(people.slice(0, 1000)) : [null])
+    .map((batch) => readUpTo(() => kept(batch), MAX_MAP_ROWS, 'kept Moments')));
+  const rows = reads.length > 1 ? reads.flat().sort(newestFirst).slice(0, MAX_MAP_ROWS) : reads[0];
+  if (!rows.length) return [];
+  const [ctx, reported] = await Promise.all([
+    viewerContext(viewerId, rows.map((r) => r.user_id), null, rows), reportedIds(viewerId)]);
+  return rows.filter((row) => canSee(row, ctx) && !reported.has(row.id) && listedFor(row, viewerId)
+    && (isOwn(row, viewerId) || isPublished(row)))
+    .map((row) => ({ row, point: displayedPoint(row) }))
+    .filter(({ point }) => !box || (point.latitude != null && point.latitude >= box.south && point.latitude <= box.north
+      && point.longitude >= box.west && point.longitude <= box.east));
 }
 
 /**
@@ -596,6 +936,26 @@ async function openMoment(id, viewerId, { liveOnly = true } = {}) {
   if (state === 'ended') throw fail(410, 'MOMENT_ENDED', 'This Moment has ended.');
   if (!own && liveOnly && state !== 'live') throw fail(404, 'MOMENT_NOT_FOUND', 'This Moment could not be found.');
   return row;
+}
+
+// Someone who isn't signed in: no blocks, mutes or connections, no made-up names and no switch (canSee).
+const SIGNED_OUT = Object.freeze({
+  viewerId: null, blocked: new Set(), muted: new Set(), connected: new Set(), hiddenPenNames: new Set(),
+  penNamesHidden: true, reinvented: false,
+});
+
+/**
+ * A Moment anyone may open from its link, signed out, serialized for no reader, or null. The founder, 2026-11-29:
+ * everything is public and shareable without signing in, except what its author kept to themselves or their
+ * connections. So: a live, published Moment for everyone nearby, while Moments are on for everyone. Never one for
+ * connections, under a made-up name, or a live guess-the-spot or sealed one (canSee with no reader), and never one
+ * that ended, is still uploading or being checked, waits for its "Share later" time, or is held.
+ */
+async function openMomentSignedOut(id) {
+  if (!(await flagOnFor('moments', null))) return null;
+  const row = await loadMoment(id);
+  if (!row || !canSee(row, SIGNED_OUT) || momentState(row) !== 'live' || !isPublished(row)) return null;
+  return (await serializeMoments([row], null))[0] || null;
 }
 
 /**
@@ -684,7 +1044,7 @@ async function shownInBox(viewerId, { south, west, north, east }, shared = null)
   ]);
   const shown = [];
   for (const row of rows) {
-    if (!canSee(row, ctx) || reported.has(row.id)) continue;
+    if (!canSee(row, ctx) || reported.has(row.id) || !listedFor(row, viewerId)) continue;
     const point = displayedPoint(row);
     if (point.latitude < south || point.latitude > north || point.longitude < west || point.longitude > east) continue;
     shown.push({ row, point });
@@ -722,14 +1082,18 @@ async function shownUnplaced(viewerId, shared = null) {
     viewerContext(viewerId, rows.map((r) => r.user_id), shared && { ...shared, connections }),
     shared ? shared.reported : reportedIds(viewerId),
   ]);
-  return rows.filter((row) => canSee(row, ctx) && !reported.has(row.id))
+  return rows.filter((row) => canSee(row, ctx) && !reported.has(row.id) && listedFor(row, viewerId))
     .sort((a, b) => Date.parse(shownAt(b)) - Date.parse(shownAt(a)))
     .map((row) => ({ row, point: { latitude: null, longitude: null } }));
 }
 
-/** Live Moments in view as rings (CONTRACT GET /api/moments/map), newest first. */
-async function mapRings(viewerId, box) {
-  return ringsOf(viewerId, await shownInBox(viewerId, box));
+/**
+ * Live Moments in view as rings (CONTRACT GET /api/moments/map), newest first. `keep(row)`: only those Moments (the new
+ * Pulse's `shared` filter), before they are grouped, so a ring holds and counts only what the filter keeps.
+ */
+async function mapRings(viewerId, box, { keep = null } = {}) {
+  const shown = await shownInBox(viewerId, box);
+  return ringsOf(viewerId, keep ? shown.filter((entry) => keep(entry.row)) : shown);
 }
 
 /**
@@ -861,9 +1225,33 @@ async function peopleRings(viewerId, userIds) {
   if (!rows.length) return [];
   const [ctx, reported] = await Promise.all([
     viewerContext(viewerId, rows.map((r) => r.user_id), null, rows), reportedIds(viewerId)]);
-  const shown = rows.filter((row) => canSee(row, ctx) && !reported.has(row.id))
+  const shown = rows.filter((row) => canSee(row, ctx) && !reported.has(row.id) && listedFor(row, viewerId))
     .map((row) => ({ row, point: displayedPoint(row) }));
   return ringsOf(viewerId, shown, { keyOf: (row) => `u_${authorKey(row)}_all`, previews: false });
+}
+
+/**
+ * The live Moments of these people (their own accounts, never under a made-up name) that `viewerId` may see, with a
+ * place or without, as [{ row, point }]: the same rules as the map and the rings (blocks, mutes, audience, reports,
+ * guess-the-spot hiding). Pulse, reinvented's Close circle (services/pulse/list.js).
+ */
+async function shownOfPeople(viewerId, userIds) {
+  const people = [...new Set((userIds || []).filter(Boolean).map(String))];
+  if (!people.length) return [];
+  const nowIso = new Date().toISOString();
+  const rows = (await readInBatches(people, (batch) => supabaseAdmin.from('Post').select(MOMENT_SELECT)
+    .eq('is_story', true)
+    .in('user_id', batch)
+    .gt('story_expires_at', nowIso)
+    .is('archived_at', null)
+    .eq('moderation_state', 'live')
+    .eq('post_metadata->moment->>state', 'live')
+    .limit(MAX_MAP_ROWS), "people's Moments")).filter((row) => momentState(row) === 'live');
+  if (!rows.length) return [];
+  const [ctx, reported] = await Promise.all([
+    viewerContext(viewerId, rows.map((r) => r.user_id), null, rows), reportedIds(viewerId)]);
+  return rows.filter((row) => canSee(row, ctx) && !reported.has(row.id) && listedFor(row, viewerId))
+    .map((row) => ({ row, point: displayedPoint(row) }));
 }
 
 /** When a Moment went live: its end time less its hours (a photo's or video's time starts when its upload finishes). */
@@ -935,18 +1323,24 @@ async function ownMoment(id, viewerId) {
   return isOwn(row, viewerId) ? row : null;
 }
 
-/** Who watched the author's Moment, newest first (CONTRACT GET /:id/viewers). Blocked people aren't listed. */
-async function viewersOf(row, writerId = row.user_id) {
+/**
+ * Who watched the author's Moment, newest first (CONTRACT GET /:id/viewers). Blocked people aren't listed. `signals`
+ * (Pulse, reinvented, for an author with the switch on) adds each one's reaction as a signal.
+ */
+async function viewersOf(row, writerId = row.user_id, { signals = false } = {}) {
   // `writerId`: the account that wrote it, when that isn't the account it is stored under (a made-up-name Moment).
-  const [views, likes, blocked] = await Promise.all([
+  const [views, blocked] = await Promise.all([
     supabaseAdmin.from('PostView').select('user_id, created_at').eq('post_id', row.id)
       .order('created_at', { ascending: false }).limit(1000),
-    supabaseAdmin.from('PostLike').select('user_id, reaction').eq('post_id', row.id),
     require('../blockService').blockedUserIds(writerId),
   ]);
-  if (views.error || likes.error) throw new Error(`Failed to load viewers: ${(views.error || likes.error).message}`);
+  if (views.error) throw new Error(`Failed to load viewers: ${views.error.message}`);
   const rows = (views.data || []).filter((v) => v.user_id !== writerId && !blocked.has(v.user_id));
   const viewerIds = rows.map((v) => v.user_id);
+  // The reactions of the viewers listed, asked by their ids: read whole with no limit, the database gave back at most
+  // 1,000 of a Moment's reactions in no order, and a listed viewer's reaction could be among those left out.
+  const likes = { data: await readInBatches(viewerIds, (batch) => supabaseAdmin.from('PostLike').select('user_id, reaction')
+    .eq('post_id', row.id).in('user_id', batch), 'reactions') };
   const replied = new Set();
   for (let at = 0; at < viewerIds.length; at += 100) {
     const { data, error } = await supabaseAdmin.from('ChatMessage').select('user_id')
@@ -958,6 +1352,7 @@ async function viewersOf(row, writerId = row.user_id) {
     for (const message of data || []) replied.add(message.user_id);
   }
   const reactions = new Map((likes.data || []).map((l) => [l.user_id, shownReaction(l.reaction)]));
+  const signalOf = new Map((likes.data || []).map((l) => [l.user_id, shownSignal(l.reaction)]));
   const authors = await loadAuthors(viewerIds);
   return {
     count: rows.length,
@@ -966,6 +1361,7 @@ async function viewersOf(row, writerId = row.user_id) {
       viewed_at: v.created_at,
       reaction: reactions.get(v.user_id) || null,
       replied: replied.has(v.user_id),
+      ...(signals ? { signal: signalOf.get(v.user_id) || null } : {}),
     })).filter((v) => v.user),
   };
 }
@@ -1154,9 +1550,79 @@ async function insertMoment(row, id = null, penWriter = null) {
 }
 
 /** Writes `changes` (post_metadata.moment fields under `moment`) when the row still matches `expect`. */
-async function updateMoment(row, { moment, ...columns }, expect = {}) {
+// Writes sent at the same moment keep each other (coord, LEAD-3 2026-11-27): a write that changes the kept values
+// (post_metadata.moment) of a Moment posted with the switch on runs as one statement that merges only its own keys into
+// the row as it is then (moment_metadata_update, migration 20261127140000), instead of writing back the whole value it
+// read; only while the switch is on for anyone (mergedWriteOn). Only these columns and filters go through it; any other
+// write, and every write while the switch is off for everyone, is the plain update below, as before.
+const MERGED_COLUMNS = ['content', 'audience', 'story_expires_at'];
+const MOMENT_KEY_FILTER = /^post_metadata->moment->>([a-z_]+)$/;
+const MERGE_RETRY_MS = 60 * 1000;
+let mergeMissingSince = 0;
+
+function mergeFilters(expect) {
+  const filters = {};
+  for (const [column, value] of Object.entries(expect)) {
+    const key = MOMENT_KEY_FILTER.exec(column)?.[1];
+    if (key && value === null) (filters.moment_null = filters.moment_null || []).push(key);
+    else if (column === 'archived_at' && value === null) filters.unarchived = true;
+    else if (column === 'moderation_state' && typeof value === 'string') filters.moderation_state = value;
+    else return null;
+  }
+  return filters;
+}
+
+/**
+ * Whether a write to this Moment may take the merged path (LEAD-3, 06:10): only a Moment posted with the switch on (the
+ * Studio branch marks it `kept`), and only while `pulse_reinvented` is on for anyone at all (the cached flag row). Every
+ * other Moment, and every Moment while the switch is off for everyone, is written exactly as today.
+ */
+async function mergedWriteOn(row) {
+  if (!meta(row).kept) return false;
+  try {
+    const flag = await getFlag(REINVENTED_FLAG);
+    return Boolean(flag && (flag.enabled_globally || flag.enabled_for_internal_team || (flag.beta_user_ids || []).length));
+  } catch (error) {
+    logger.warn('moments.flag_failed', { flag: REINVENTED_FLAG, error: error.message });
+    return false;
+  }
+}
+
+function missingFunction(error) {
+  return error?.code === 'PGRST202' || error?.code === '42883' || /could not find the function/i.test(error?.message || '');
+}
+
+/**
+ * Updates a Moment's columns and kept values (`moment`: the keys to set), only while `expect`'s filters hold. Answers
+ * the updated row, or null when it isn't there or a filter doesn't hold. `same` (key -> the value the write was worked
+ * out from): only if those keys still hold it (changeMoment).
+ */
+async function updateMoment(row, { moment, ...columns }, expect = {}, { same } = {}) {
+  const filters = moment ? mergeFilters(expect) : null;
+  // A write that must find its keys unchanged (`same`) always takes the merged path, whatever the Moment: the plain
+  // write below can't check them, so on a Moment without `kept` the check was quietly dropped and the whole of its
+  // kept values was written back from what this call had read.
+  if (filters && Object.keys(columns).every((column) => MERGED_COLUMNS.includes(column))
+    && Date.now() - mergeMissingSince > MERGE_RETRY_MS && (same || await mergedWriteOn(row))) {
+    const { data, error } = await supabaseAdmin.rpc('moment_metadata_update', {
+      p_id: row.id, p_moment: moment, p_columns: columns, p_expect: same ? { ...filters, moment_same: same } : filters,
+    }).select(MOMENT_SELECT).maybeSingle();
+    if (!error) return data || null;
+    if (!missingFunction(error)) throw new Error(`Failed to update the Moment: ${error.message}`);
+    // A database without the function yet: today's write, and the function is tried again in a minute.
+    mergeMissingSince = Date.now();
+    logger.warn('moments.merge_update_missing', { error: error.message });
+  }
+  let base = row;
+  if (same) {
+    // No merged write on this database yet: the keys are read again just before the write, and a change since then
+    // refuses it (the caller works its change out again). Not atomic, but never a write over a change already seen.
+    const fresh = await loadMoment(row.id);
+    if (!fresh || !Object.keys(same).every((key) => sameValue(meta(fresh)[key] ?? null, same[key]))) return null;
+    base = fresh;
+  }
   const next = { ...columns };
-  if (moment) next.post_metadata = { ...row.post_metadata, moment: { ...meta(row), ...moment } };
+  if (moment) next.post_metadata = { ...base.post_metadata, moment: { ...meta(base), ...moment } };
   let query = supabaseAdmin.from('Post').update(next).eq('id', row.id).eq('is_story', true);
   for (const [column, value] of Object.entries(expect)) {
     query = value === null ? query.is(column, null) : query.eq(column, value);
@@ -1164,6 +1630,37 @@ async function updateMoment(row, { moment, ...columns }, expect = {}) {
   const { data, error } = await query.select(MOMENT_SELECT).maybeSingle();
   if (error) throw new Error(`Failed to update the Moment: ${error.message}`);
   return data || null;
+}
+
+function sameValue(a, b) {
+  if (a === b) return true;
+  if (a == null || b == null) return a == null && b == null;
+  if (typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every((key) => sameValue(a[key], b[key]));
+}
+
+/**
+ * Sets the kept values that `change(moment)` works out from the Moment's current ones (a map of field cards, a list of
+ * dots), only if those keys still hold what it read; when another write changed them first, reads the Moment again and
+ * works the change out again (a few tries). Answers the updated row, or null when the Moment isn't there or `expect`
+ * doesn't hold.
+ */
+async function changeMoment(row, change, expect = {}) {
+  let current = row;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const set = change(meta(current));
+    if (!set || !Object.keys(set).length) return current;
+    const same = Object.fromEntries(Object.keys(set).map((key) => [key, meta(current)[key] ?? null]));
+    const updated = await updateMoment(current, { moment: set }, expect, { same });
+    if (updated) return updated;
+    const fresh = await loadMoment(current.id);
+    // Nothing it read has changed: the Moment itself refused (it ended, or a filter doesn't hold).
+    if (!fresh || Object.keys(same).every((key) => sameValue(meta(fresh)[key] ?? null, same[key]))) return null;
+    current = fresh;
+  }
+  throw fail(409, 'MOMENT_BUSY', 'This Moment is changing right now. Try again in a moment.');
 }
 
 /**
@@ -1234,13 +1731,32 @@ async function filesHeld(row) {
 }
 
 /**
+ * Deletes some of a Moment's files now (a sound, a whisper or the motion its author took off), unless a review holds
+ * the Moment's files (it is held, or a report on it is still open): then they stay in its folder, out of every answer,
+ * for the reviewer, and go when the folder does (purgeFiles, once the hold is over). Without this an author who was
+ * reported could delete the very sound or clip the report is about before anyone looked. A hold that can't be read
+ * keeps the files. Answers whether they were deleted.
+ */
+async function removeFilesUnlessHeld(row, bucket, keys) {
+  let held = true;
+  try { held = await filesHeld(row); } catch (error) { logger.warn('moments.hold_unreadable', { momentId: row.id, error: error.message }); }
+  if (held) {
+    logger.info('moments.files_kept_for_review', { momentId: row.id, files: keys.length });
+    return false;
+  }
+  return media.removeKeys(bucket, keys);
+}
+
+/**
  * Deletes the Moment's files unless a review holds them: the ones it recorded and anything else in its folder (an
  * upload that stopped before recording its bytes). Records purged_at. Returns true when they're gone. A text card
  * has none.
  */
 async function purgeFiles(row) {
   const m = meta(row);
-  if (m.purged_at || m.kind === 'text') return true;
+  // A text card has no files of its own; a kept one (posted with the switch on) may hold the files of pins dropped
+  // on it (a voice bubble, a cutout), which go with its folder like any other Moment's.
+  if (m.purged_at || (m.kind === 'text' && !m.kept)) return true;
   if (await filesHeld(row)) return false;
   const bucket = m.media?.bucket;
   const keys = [...new Set([...media.mediaKeys(m.media), ...await media.folderKeys(bucket, media.folderOwner(row), row.id)])];
@@ -1269,9 +1785,18 @@ async function deleteMoment(row) {
 
 module.exports = {
   KINDS, HOURS, MAX_HOURS, LONG_MAX_HOURS, validHours, storedHours, answeredEnd, BACKGROUNDS, AUDIENCES, DAILY_LIMIT, MAX_PARTS, HOUR_MS, MOMENT_SELECT,
-  fail, meta, hasEnded, momentState, isScheduled, shownAt, displayedPoint, viewerContext, canSee, loadAuthors, loadMoment,
-  serializeMoments, reportedIds, openMoment, openMoments, mapRings, unplacedRings, peopleRings, MAX_PEOPLE, connectionIds, unseenPeople, wentLiveAt, ownMoments, viewersOf,
-  newMomentRow, takenAtShown, shownAltitude, markKept, heightsOn, floatOn, skyOn, isFloating, HEIGHTS_FLAG, FLOAT_FLAG, SKY_FLAG, checkPostingRules, insertMoment, updateMoment, goLive, hold, holdIfReported, releaseIfReviewed,
-  filesHeld, purgeFiles, deleteMoment,
-  authorKey, isOwn, markOwn, authorsFor, ownMoment,
+  fail, meta, hasEnded, momentState, isScheduled, isPublished, sealedFor, shownAt, displayedPoint, viewerContext, canSee, loadAuthors, loadMoment,
+  serializeMoments, reportedIds, openMoment, openMomentSignedOut, openMoments, mapRings, unplacedRings, peopleRings, MAX_PEOPLE, connectionIds, unseenPeople, wentLiveAt, ownMoments, viewersOf,
+  EDIT_WINDOW_MS, editableUntil,
+  newMomentRow, takenAtShown, shownAltitude, markKept, heightsOn, floatOn, skyOn, reinventedOn, REINVENTED_OFF, reinventedOff, isFloating, HEIGHTS_FLAG, FLOAT_FLAG, SKY_FLAG, REINVENTED_FLAG, checkPostingRules, insertMoment, updateMoment, changeMoment, goLive, hold, holdIfReported, releaseIfReviewed,
+  filesHeld, removeFilesUnlessHeld, purgeFiles, deleteMoment,
+  authorKey, isOwn, markOwn, authorsFor, ownMoment, listedFor,
+  // Pulse, reinvented's list (services/pulse/list.js).
+  shownInBox, shownOfPeople, MAX_MAP_SPAN_DEGREES,
+  // "Keep this?" (services/pulse/keep.js, list.js).
+  shownKept, keepOfferable, repliedMoments,
+  // The cabinet's highest point (services/pulse/cabinet.js): only a height the Moment shows.
+  shownHeight,
+  // A read by many ids, IDS_PER_READ a read side by side (services/pulse: search, strands, atlas, map).
+  readInBatches,
 };

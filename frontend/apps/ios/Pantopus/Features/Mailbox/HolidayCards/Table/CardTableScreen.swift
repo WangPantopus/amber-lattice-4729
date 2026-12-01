@@ -25,6 +25,9 @@ struct CardTableScreen: View {
     /// design check's three (Nov 17) and Share keeps its corner and its ⋯ line.
     var sharesQuietly = true
     let onClose: () -> Void
+    /// "Public link" changed in Share: the new id (nil: private), for the screen this card came from (Sent's page), which
+    /// opens the table again, and its own Share, from its read of before.
+    var onPublicChange: (String?) -> Void = { _ in }
 
     @State private var wordsHeight: CGFloat = 0
     @State private var actHeight: CGFloat = 0
@@ -46,7 +49,25 @@ struct CardTableScreen: View {
                 width: geo.size.width + insets.leading + insets.trailing,
                 height: geo.size.height + insets.top + insets.bottom
             )
-            let fold = CardTableFoldReader.fold(geo, insets: insets)
+            let bottomControls = max(
+                actHeight,
+                model.largerText ? printActHeight : 0,
+                model.travelButtons.passOn == nil ? 0 : passActHeight
+            ) + insets.bottom + 8
+            // The round's switch (cards on big screens, founder 2026-11-29): on a wide screen in landscape the card
+            // lies open, front and back side by side; a tablet keeps the envelope's whole flap on the screen. Not
+            // while a card is being sealed, which is about its envelope.
+            let improved = HolidayCardDoors.shared.improved
+            let read = CardTableFoldReader.fold(geo, insets: insets)
+            let laidOpen = improved && model.sending == nil && read == .single
+                ? CardTableFold.laidOpen(
+                    screen: screen,
+                    safeTop: insets.top,
+                    sideInset: max(insets.leading, insets.trailing),
+                    bottomControls: bottomControls
+                )
+                : nil
+            let fold = laidOpen ?? read
             // Closed, the Duo's system strip takes the right side; open, the mail is centred on the hinge.
             let strip = fold.isSpread ? 0 : insets.trailing + insets.leading
             let safeArea = EdgeInsets(top: insets.top, leading: insets.leading, bottom: insets.bottom, trailing: insets.trailing)
@@ -54,13 +75,14 @@ struct CardTableScreen: View {
                 screen: screen,
                 trailingStrip: strip,
                 safeTop: insets.top,
-                bottomControls: max(actHeight, model.largerText ? printActHeight : 0, model.travelButtons.passOn == nil ? 0 : passActHeight)
-                    + insets.bottom + 8,
+                bottomControls: bottomControls,
                 // The card's own photo and greeting keep room under the turned-over card on a phone (memories plan
                 // step 4); nothing lies there while a card is being sealed.
                 keepsMediaRoom: model.sending == nil
                     && CardTableMediaLayer.liesUnderCard(model.content, screen: screen, strip: strip, fold: fold),
-                wordsBottom: insets.top + 54 + wordsHeight
+                wordsBottom: insets.top + 54 + wordsHeight,
+                // iPads only: the open Duo keeps plan 6.4's large card, its flap off the top as on a phone.
+                showsWholeFlap: improved && WideLayout.isPad && screen.width - strip >= 560
             )
             ZStack(alignment: .topLeading) {
                 MailPaper.tableNight
@@ -91,7 +113,7 @@ struct CardTableScreen: View {
                     closeLabel: closeLabel,
                     shareLabel: shareContent.sealed ? "Share the sealed card" : "Share this card",
                     onClose: onClose,
-                    onShare: canShare ? { model.isSharing = true } : nil
+                    onShare: canShare && !model.content.isPhotoCard ? { model.isSharing = true } : nil
                 )
                 .frame(width: screen.width, height: screen.height, alignment: .topLeading)
             }
@@ -114,16 +136,24 @@ struct CardTableScreen: View {
         .task { await model.prepare() }
         .sheet(isPresented: Binding(get: { model.isSharing }, set: { model.isSharing = $0 })) {
             if let art = model.art {
-                CardTableShareSheet(content: shareContent, art: art, picture: model.picture, isSender: isSender)
+                CardTableShareSheet(content: shareContent, art: art, picture: model.picture, isSender: isSender) { publicId in
+                    // "Public link" changed: the table's card keeps it, so Share opened again shows it.
+                    var content = model.content
+                    content.publicLink?.publicId = publicId
+                    model.update(content: content)
+                    onPublicChange(publicId)
+                }
             }
         }
         .onAppear {
-            model.offersShare = canShare && sharesQuietly
+            model.offersShare = canShare && sharesQuietly && !model.content.isPhotoCard
             model.reduceMotion = reduceMotion
             model.lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
             model.setShowing(true)
         }
         .onDisappear { model.setShowing(false) }
+        // An iPhone may turn sideways while a card lies here (option B, round on); sealing stays upright.
+        .cardTableTurns(HolidayCardDoors.shared.improved && model.sending == nil)
         .onChange(of: reduceMotion) { _, new in
             model.reduceMotion = new
             model.refreshRunning()

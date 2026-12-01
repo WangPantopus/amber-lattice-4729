@@ -120,5 +120,18 @@ final class MomentsViewerCache {
         details.removeValue(forKey: id)
         images.removeValue(forKey: id)
         images.removeValue(forKey: "poster.\(id)")
+        // Its places in the order go with its pictures (I-M13): left there, they counted toward the 14 kept and pushed
+        // out pictures still wanted.
+        order.removeAll { $0 == id || $0 == "poster.\(id)" }
+    }
+
+    /// The Moment as a change just answered it (its 15-minute edit): what is held is replaced, its pictures stay.
+    func keep(_ moment: MomentDTO) {
+        details[moment.id] = (moment, Date())
+    }
+
+    deinit {
+        // Each viewer has a session of its own: let go with it, not left open for the life of the app.
+        session.finishTasksAndInvalidate()
     }
 }

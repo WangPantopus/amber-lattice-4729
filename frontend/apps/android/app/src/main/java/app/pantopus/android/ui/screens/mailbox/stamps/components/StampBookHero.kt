@@ -48,7 +48,7 @@ fun StampBookHero(book: StampBook) {
         modifier =
             Modifier.semantics {
                 contentDescription =
-                    "${book.series}. ${book.remaining} of ${book.total} stamps left. ${book.validityLabel}."
+                    "${book.series}. ${book.remaining} of ${book.total} stamps left." + book.validityLabel?.let { " $it." }.orEmpty()
             },
     ) {
         Row(
@@ -140,28 +140,31 @@ private fun BalanceMeta(book: StampBook) {
             color = PantopusColors.appTextSecondary,
             modifier = Modifier.padding(top = 2.dp),
         )
-        Row(
-            modifier =
-                Modifier
-                    .padding(top = Spacing.s2)
-                    .clip(RoundedCornerShape(Spacing.s5))
-                    .background(PantopusColors.successBg)
-                    .padding(horizontal = Spacing.s2, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
-        ) {
-            PantopusIconImage(
-                icon = PantopusIcon.Infinity,
-                contentDescription = null,
-                size = 12.dp,
-                tint = PantopusColors.success,
-            )
-            Text(
-                text = book.validityLabel,
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = PantopusColors.success,
-            )
+        // No line when there is no last day (thank-you cards all year, cards-next Wave 5).
+        book.validityLabel?.let { validity ->
+            Row(
+                modifier =
+                    Modifier
+                        .padding(top = Spacing.s2)
+                        .clip(RoundedCornerShape(Spacing.s5))
+                        .background(PantopusColors.successBg)
+                        .padding(horizontal = Spacing.s2, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
+            ) {
+                PantopusIconImage(
+                    icon = PantopusIcon.Infinity,
+                    contentDescription = null,
+                    size = 12.dp,
+                    tint = PantopusColors.success,
+                )
+                Text(
+                    text = validity,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = PantopusColors.success,
+                )
+            }
         }
     }
 }

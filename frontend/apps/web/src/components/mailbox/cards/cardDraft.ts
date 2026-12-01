@@ -9,6 +9,8 @@
 import type { CardMediaRef, CardSignature, HolidayCardArrival } from '@pantopus/api';
 
 const KEY = 'pantopus:card-draft';
+/** A decorated style's id as styles.json writes them (kept here: sign-out reads this file on every page). */
+const isStyleId = (value: unknown): value is string => typeof value === 'string' && /^[a-z0-9]{2,24}$/.test(value);
 /** An upload is sendable for 72 hours (memories contract): a draft older than that would only be refused. */
 const TTL = 72 * 60 * 60_000;
 
@@ -36,6 +38,8 @@ export type CardDraft = {
    * once. Gone from the draft as soon as the flow keeps it again.
    */
   fromAssistant?: boolean;
+  /** A photo card's front (Wave 4.2): its frame, decorated style (its fallback in `frame`), caption, photo's shape. */
+  front?: { frame: 'heirloom' | 'midnight' | 'arch'; style?: string | null; caption: string; aspect: number } | null;
 };
 
 const isText = (x: unknown, max = 2000): x is string => typeof x === 'string' && x.length <= max;
@@ -68,6 +72,8 @@ export function readCardDraft(user: string): CardDraft | null {
       photo: isMedia(d.photo, 'photo') ? d.photo : null,
       voice: isMedia(d.voice, 'voice') ? d.voice : null,
       requestId: isText(d.requestId, 64) ? d.requestId : null,
+      front: d.front && ['heirloom', 'midnight', 'arch'].includes(d.front.frame) && isText(d.front.caption, 200) && Number.isFinite(d.front.aspect)
+        ? { frame: d.front.frame, style: isStyleId(d.front.style) ? d.front.style : null, caption: d.front.caption, aspect: d.front.aspect } : null,
       listIds: Array.isArray(d.listIds) ? d.listIds.filter((pair) => Array.isArray(pair) && isText(pair[0], 400) && isText(pair[1], 64)) : [],
     };
   } catch {

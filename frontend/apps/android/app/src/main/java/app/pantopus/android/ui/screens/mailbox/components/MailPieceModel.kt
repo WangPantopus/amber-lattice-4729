@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.mailbox.components
 
 import androidx.compose.ui.graphics.Color
+import app.pantopus.android.data.api.models.mailbox.v2.MailCardFrontThumb
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 
@@ -152,4 +153,8 @@ data class MailPieceCard(
     val openedAt: String? = null,
     /** A reply to this card (plan Part 3): who wrote back, on a cream slip across the opened card's row. */
     val replyFrom: String? = null,
+    /** A thank-you card's name (cards-next Wave 5): it says so in lists and stands on no mantel. */
+    val name: String? = null,
+    val frontThumb: MailCardFrontThumb? = null,
+    val mailedOn: String? = null,
 )

@@ -10,12 +10,12 @@
 
 import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
-import { notFound } from 'next/navigation';
-import { APP_WEB_URL } from '@pantopus/utils';
+import { notFound, permanentRedirect } from 'next/navigation';
+import { SITE_URL } from '@/lib/site/jsonLd';
 import { PublicCardsTrouble, PublicCollectionPage } from '@/components/mailbox/cards/PublicCards';
-import { cardsStoreLink, fetchPublicCardDesigns, getStoreDownloadCta, publicShelvesOn, shareRefFrom, storePlatform } from '@/lib/publicShare';
+import { cardsStoreLink, fetchPublicCardDesigns, getStoreDownloadCta, openThankYou, publicShelvesOn, shareRefFrom, storePlatform } from '@/lib/publicShare';
 import type { PublicCardsStore } from '@/components/mailbox/cards/PublicCards';
-import { cardListLd, cardsInPageOrder, cardsJsonLd } from '../../_lib/structuredData';
+import { cardListLd, cardTrailLd, cardsInPageOrder, cardsJsonLd, collectionDescription } from '../../_lib/structuredData';
 
 // Rendered on every request, as /cards is: the switch lives on the server.
 export const dynamic = 'force-dynamic';
@@ -27,21 +27,26 @@ type CollectionPageProps = {
 
 async function collectionFor(slug: string) {
   const { data, status } = await fetchPublicCardDesigns();
+  // A thank-you collection's page (Wave 5) exists only while the server lists it as open; its designs come with it.
+  const thanks = openThankYou(data);
+  const thankYou = thanks.collections.find((c) => c.slug === slug) ?? null;
+  if (thankYou) return { data, status, collection: thankYou, designs: thanks.designs, thanks: true };
   const collection = data && publicShelvesOn(data) ? (data.collections ?? []).find((c) => c.slug === slug) ?? null : null;
-  return { data, status, collection };
+  return { data, status, collection, designs: data?.designs ?? [], thanks: false };
 }
 
 export async function generateMetadata({ params }: CollectionPageProps): Promise<Metadata> {
   const { slug } = await params;
-  const { data, collection } = await collectionFor(slug);
-  if (!data || !collection) return { metadataBase: new URL(APP_WEB_URL), title: 'Christmas cards on Pantopus', robots: { index: false, follow: true } };
-  const title = `${collection.name}: Christmas cards on Pantopus`;
-  const description = collection.line || 'Christmas cards you can send on Pantopus.';
+  const { data, collection, designs, thanks } = await collectionFor(slug);
+  if (!data || !collection) return { metadataBase: new URL(SITE_URL), title: 'Christmas cards on Pantopus', robots: { index: false, follow: true } };
+  const kinds = thanks ? 'thank-you cards' : 'Christmas cards';
+  const title = `${collection.name}: ${kinds} on Pantopus`;
+  const description = collectionDescription(collection, thanks);
   const url = `/cards/collection/${collection.slug}`;
-  const pick = data.designs.find((d) => d.id === collection.pick) ?? data.designs.find((d) => d.id === collection.designs[0]);
-  const image = pick ? { url: `/holiday-cards/share/${pick.id}-link.jpg`, width: 1200, height: 630, alt: `A Christmas card: ${pick.caption}` } : null;
+  const pick = designs.find((d) => d.id === collection.pick) ?? designs.find((d) => d.id === collection.designs[0]);
+  const image = pick ? { url: `/holiday-cards/share/${pick.id}-link.jpg`, width: 1200, height: 630, alt: `A ${thanks ? 'thank-you card' : 'Christmas card'}: ${pick.caption}` } : null;
   return {
-    metadataBase: new URL(APP_WEB_URL),
+    metadataBase: new URL(SITE_URL),
     title,
     description,
     alternates: { canonical: url },
@@ -55,24 +60,30 @@ export const viewport: Viewport = { width: 'device-width', initialScale: 1, them
 
 export default async function CollectionPage({ params, searchParams }: CollectionPageProps) {
   const { slug } = await params;
-  const { data, status, collection } = await collectionFor(slug);
+  const { data, status, collection, designs: all, thanks } = await collectionFor(slug);
+  const inviteCode = shareRefFrom((await searchParams).ref);
   if (!collection) {
+    // A collection taken out of Pantopus (founder, 2026-11-30): its old page goes to all the cards, keeping the invite.
+    if (data?.retired?.collections.includes(slug)) permanentRedirect(inviteCode ? `/cards?ref=${encodeURIComponent(inviteCode)}` : '/cards');
     // Not a collection's name, or cards or the shelves are off. Anything else: the server didn't answer.
     if (status === 200 || status === 404) notFound();
     return <PublicCardsTrouble />;
   }
-  const inviteCode = shareRefFrom((await searchParams).ref);
   const store = await phoneStore('/app/mailbox/cards', inviteCode);
-  const designs = cardsInPageOrder(data?.designs ?? [], [collection], true);
+  const designs = cardsInPageOrder(all, [collection], true);
   return (
     <>
-      <PublicCollectionPage collection={collection} designs={data?.designs ?? []} inviteCode={inviteCode} store={store} />
+      <PublicCollectionPage collection={collection} designs={all} inviteCode={inviteCode} store={store} />
       {/* For search engines, the collection's cards in its order (data only; nothing drawn). */}
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: cardsJsonLd(cardListLd({ name: `${collection.name}: Christmas cards on Pantopus`, path: `/cards/collection/${collection.slug}`, designs })),
+          __html: cardsJsonLd(cardListLd({ name: `${collection.name}: ${thanks ? 'thank-you' : 'Christmas'} cards on Pantopus`, path: `/cards/collection/${collection.slug}`, designs })),
         }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: cardsJsonLd(cardTrailLd([{ name: collection.name, path: `/cards/collection/${collection.slug}` }], thanks ? 'Cards' : undefined)) }}
       />
     </>
   );

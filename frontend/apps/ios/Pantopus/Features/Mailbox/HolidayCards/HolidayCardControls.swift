@@ -131,7 +131,7 @@ struct HolidayCardRow: View {
             if phase == .active, cards.postageEnabled { Task { await stamps.refresh() } }
         }
         .sheet(isPresented: $showsStampBooks) {
-            StampBooksSheet(store: stamps)
+            StampBooksSheet(store: stamps, season: StampSeasonWords(cards))
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
                 .task { await stamps.recover()
@@ -144,7 +144,7 @@ struct HolidayCardRow: View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             HStack(alignment: .center, spacing: Spacing.s3) {
                 VStack(alignment: .leading, spacing: Spacing.s1) {
-                    Text("CHRISTMAS CARDS")
+                    Text(cards.onlyThankYou?.plural.uppercased() ?? "CHRISTMAS CARDS")
                         .font(.system(size: 11, weight: .bold))
                         .tracking(1.4)
                         .foregroundStyle(MailPaper.wax)
@@ -170,12 +170,19 @@ struct HolidayCardRow: View {
                 .font(.system(size: 12.5))
                 .foregroundStyle(MailPaper.cardTextMuted)
             VStack(spacing: Spacing.s2) {
-                HolidayCardWaxButton(title: stamps.balance?.salesOpen == false ? "View stamp books" : "Buy stamp books") {
-                    showsStampBooks = true
+                // With the round on and a card to send with, making a card leads; with nothing left to send with,
+                // the stamp books do, as before (polish P3, founder November 29).
+                if leadsWithCreate {
+                    HolidayCardWaxButton(title: createTitle, action: onOpen)
+                        .accessibilityIdentifier("mailHolidayCardRow")
+                    HolidayCardPaperButton(title: booksTitle, fullWidth: true) { showsStampBooks = true }
+                        .accessibilityIdentifier("mailBuyStampBooks")
+                } else {
+                    HolidayCardWaxButton(title: booksTitle) { showsStampBooks = true }
+                        .accessibilityIdentifier("mailBuyStampBooks")
+                    HolidayCardPaperButton(title: createTitle, fullWidth: true, action: onOpen)
+                        .accessibilityIdentifier("mailHolidayCardRow")
                 }
-                .accessibilityIdentifier("mailBuyStampBooks")
-                HolidayCardPaperButton(title: "Create a Christmas card", fullWidth: true, action: onOpen)
-                    .accessibilityIdentifier("mailHolidayCardRow")
             }
             Text(stamps.balance?.salesOpen == false ? "Use your stamps until December 31."
                 : stamps.products.first.map { "Stamp books from \($0.displayPrice) · One-time purchase" }
@@ -191,13 +198,28 @@ struct HolidayCardRow: View {
             .strokeBorder(MailPaper.cardRowLine, lineWidth: 1))
     }
 
+    /// The round is on, a card can be sent now (Christmas cards, or thank-you cards once only they are open), and
+    /// there is a free card or a stamp to send it with.
+    private var leadsWithCreate: Bool {
+        cards.improved && (cards.open || cards.thankYou != nil)
+            && (stamps.balance?.available ?? cards.stamps?.available ?? 0) > 0
+    }
+
+    private var createTitle: String {
+        cards.onlyThankYou?.entry ?? "Create a Christmas card"
+    }
+
+    private var booksTitle: String {
+        stamps.balance?.salesOpen == false ? "View stamp books" : "Buy stamp books"
+    }
+
     private var legacyRow: some View {
         let today = HolidayCardWords.today(cards)
         return Button(action: onOpen) {
             HStack(spacing: Spacing.s3) {
                 thumbs(today.flatMap(\.design).map { [$0] } ?? HolidayCardPicture.fan)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(today.map { "Today’s card · to \(MailPieceModel.firstText($0.toName) ?? "them")" } ?? "Send a Christmas card")
+                    Text(today.map { "Today’s card · to \(MailPieceModel.firstText($0.toName) ?? "them")" } ?? cards.entryTitle)
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(today == nil ? MailPaper.wax : MailPaper.cardText)
                         .lineLimit(1)
@@ -322,6 +344,48 @@ struct StampChip: View {
             .buttonStyle(.plain)
             .accessibilityLabel(stampBalanceLabel(free: balance.freeRemaining, paid: balance.paidRemaining)
                 + (balance.salesOpen == false ? ". View stamp books" : ". Buy stamp books"))
+            .accessibilityIdentifier("stampChip")
+        }
+    }
+}
+
+/// The stamps left as a small pill in the top bar beside the step dots, on an iPad's desk (cards on big screens,
+/// founder 2026-11-29, as the web's header): a stamp and the count, wax red at none; a tap opens the stamp books.
+struct StampPill: View {
+    let store: MailStampStore
+    let onOpen: () -> Void
+
+    var body: some View {
+        if let balance = store.balance {
+            let out = balance.available == 0
+            Button(action: onOpen) {
+                HStack(spacing: 6) {
+                    if let art = StampArt.image(0) {
+                        Image(uiImage: art)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 21, height: 26)
+                            .rotationEffect(.degrees(-6))
+                            .shadow(color: MailPaper.cardShadow.opacity(0.25), radius: 1, y: 1)
+                    }
+                    Text("\(balance.available)")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(out ? MailPaper.wax : MailPaper.cardText)
+                        .monospacedDigit()
+                }
+                .padding(.leading, 6)
+                .padding(.trailing, 12)
+                .frame(height: 36)
+                .background(MailPaper.cardNote, in: Capsule())
+                .overlay(Capsule().strokeBorder(MailPaper.cardRowLine, lineWidth: 1))
+                .shadow(color: MailPaper.cardShadow.opacity(0.08), radius: 1, y: 1)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(out
+                ? "No stamps left. Get a stamp book"
+                : "\(balance.available) \(balance.available == 1 ? "stamp" : "stamps") left. Stamp books")
             .accessibilityIdentifier("stampChip")
         }
     }

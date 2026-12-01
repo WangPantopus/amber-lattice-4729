@@ -23,10 +23,16 @@ export function linkKey(value: unknown): string | null {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{32,64}$/.test(value) ? value : null;
 }
 
+const ACCOUNT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export const fetchSignedOutProfilePage = cache(async (username: string): Promise<PublicFetchResult<ProfilePage>> => {
   const identifier = normalizePublicProfileIdentifier(username);
   if (!identifier) return { data: null, status: 404 };
-  return readSignedOut(`/api/profile-page/${encodeURIComponent(identifier)}`);
+  // `/u/<account id>` (links from notifications and older shares) is read by id, as the browser's own reads do: the
+  // username route doesn't know ids, and a visitor would get today's profile instead of the page.
+  return readSignedOut(ACCOUNT_ID.test(identifier)
+    ? `/api/profile-page/id/${encodeURIComponent(identifier)}`
+    : `/api/profile-page/${encodeURIComponent(identifier)}`);
 });
 
 /** A link for one purpose (GET /api/profile-page/:username/v/:key): never listed, never needs sign-in. */

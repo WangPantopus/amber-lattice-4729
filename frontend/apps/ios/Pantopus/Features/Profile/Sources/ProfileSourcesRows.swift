@@ -2,61 +2,13 @@
 //  ProfileSourcesRows.swift
 //  Pantopus
 //
-//  The row-shaped blocks of the profile with sources: doors, the shelf, plain
-//  link rows (Posts in Pulse, Moments) and "shows more to people closer", and
-//  the tile row they share (the boards' `.row` with its `.tile`).
+//  The row-shaped blocks of the profile with sources: the shelf, plain link
+//  rows (Posts in Pulse, Moments) and "shows more to people closer", and the
+//  tile row they share (the boards' `.row` with its `.tile`). Doors are in
+//  ProfileDoorsCards.swift.
 //
 
 import SwiftUI
-
-// MARK: - doors
-
-struct ProfileDoorsBlock: View {
-    let title: String?
-    let doors: [ProfileDoorDTO]
-    let leaveCard: ProfileLeaveCardDTO?
-    let signInNote: String?
-    let context: ProfileBlockContext
-
-    var body: some View {
-        ProfileBlockCard(padded: false) {
-            if let title {
-                ProfileBlockTitle(title: title)
-                    .padding(.horizontal, Spacing.s4)
-                    .padding(.top, 14)
-                    .padding(.bottom, 2)
-            }
-            ForEach(Array(doors.enumerated()), id: \.offset) { index, door in
-                if index > 0 { ProfileRowDivider() }
-                ProfileTileRow(
-                    tile: tile(door.key),
-                    title: door.text,
-                    detail: door.note,
-                    action: door.link.map { link in { context.openLink(link) } }
-                )
-            }
-            // Leave your card (board 20) is phase 3: its button arrives with the server read that sends it.
-            if let signInNote {
-                Text(signInNote)
-                    .scaledFont(12)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .padding(.horizontal, Spacing.s4)
-                    .padding(.bottom, Spacing.s3)
-            }
-        }
-    }
-
-    private func tile(_ key: String) -> ProfileTile {
-        switch key {
-        case "hire", "see_work": ProfileTile(icon: .hammer, tint: .work)
-        case "ask": ProfileTile(icon: .messageCircle, tint: .me)
-        case "borrow": ProfileTile(icon: .arrowRightLeft, tint: .home)
-        case "invite": ProfileTile(icon: .calendar, tint: .me)
-        case "send_card": ProfileTile(icon: .mail, tint: .plain)
-        default: ProfileTile(icon: .doorOpen, tint: .plain)
-        }
-    }
-}
 
 /// The square icon at the start of a row (the boards' `.tile`).
 struct ProfileTile {
@@ -149,16 +101,58 @@ struct ProfileRowDivider: View {
 
 // MARK: - shelf
 
+/// "On Maria's shelf" (board 1). The owner always gets it: empty, it offers "Add to your shelf"; else "Change"
+/// opens their shelf (P3.1).
 struct ProfileShelfBlock: View {
     let title: String?
     let objects: [ProfileShelfObjectDTO]
+    /// The owner's own page: open the shelf editor.
+    var onEdit: (() -> Void)?
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        if objects.isEmpty {
+            if let onEdit {
+                ProfileBlockCard {
+                    VStack(alignment: .leading, spacing: Spacing.s3) {
+                        if let title { ProfileBlockTitle(title: title) }
+                        Text("Put up to five things on your shelf, each a picture and a few words.")
+                            .scaledFont(15)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        GhostButton(title: "Add to your shelf") { onEdit() }
+                            .accessibilityIdentifier("profileShelfAddFirst")
+                    }
+                }
+            }
+        } else {
+            filled
+        }
+    }
+
+    private var filled: some View {
         ProfileBlockCard {
             VStack(alignment: .leading, spacing: 10) {
-                if let title { ProfileBlockTitle(title: title) }
+                if title != nil || onEdit != nil {
+                    HStack(alignment: .firstTextBaseline) {
+                        if let title { ProfileBlockTitle(title: title) }
+                        Spacer(minLength: Spacing.s2)
+                        if let onEdit {
+                            Button(action: onEdit) {
+                                Text("Change")
+                                    .scaledFont(13, weight: .semibold)
+                                    .foregroundStyle(Theme.Color.primaryInk)
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Change your shelf")
+                            .accessibilityIdentifier("profileShelfChange")
+                        }
+                    }
+                    .padding(.vertical, onEdit == nil ? 0 : -12)
+                }
                 if typeSize.isAccessibilitySize {
                     // Five captions side by side break mid-word at the largest sizes: one object a row instead.
                     ForEach(objects) { object in

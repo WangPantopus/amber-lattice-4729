@@ -17,6 +17,8 @@ struct CardTableLinkActions: View {
     /// Known just after sending: it's shown and copied as it is.
     let link: String?
     let fromName: String
+    /// A thank-you card's own fields (Wave 5): its share words name it.
+    var thankYou: CardThankYou?
 
     @State private var said: String?
     @State private var isLoading = false
@@ -96,7 +98,8 @@ struct CardTableLinkActions: View {
     private func share() async {
         said = nil
         guard let link = await theLink() else { return }
-        shareWords = ShareWords(text: "A Christmas card for you from \(HolidayCardWords.firstName(fromName)): \(link)")
+        let kind = HolidayCardWords.kindWithArticle(thankYou)
+        shareWords = ShareWords(text: "\(kind) for you from \(HolidayCardWords.firstName(fromName)): \(link)")
     }
 }
 
@@ -105,6 +108,9 @@ struct CardTableSentShareButton: View {
     let content: CardTableContent
     /// Still sealed for them: the surprise is theirs, so it shares as the sealed envelope.
     let sharesSealed: Bool
+    /// "Public link" changed in the sheet: the new id (nil: private), for Sent's page to keep. `content` comes from that
+    /// page with the last change on it, made here or on the table, so the sheet opened again starts from it.
+    var onPublicChange: (String?) -> Void = { _ in }
 
     @State private var ready: Ready?
     @State private var isLoading = false
@@ -119,7 +125,8 @@ struct CardTableSentShareButton: View {
         HolidayCardPaperButton(title: "Share", isLoading: isLoading, fullWidth: true) {
             Task {
                 isLoading = true
-                let art = await CardTableArt.load()
+                // A thank-you card's picture lies on its cream linen envelope (Wave 5), as on the table.
+                let art = await CardTableArt.load(letter: content.thankYou?.cream == true)
                 let picture = await CardTablePicture.load(content.design)
                 isLoading = false
                 ready = Ready(art: art, picture: picture)
@@ -127,7 +134,9 @@ struct CardTableSentShareButton: View {
         }
         .accessibilityIdentifier("mailSentShare")
         .sheet(item: $ready) { ready in
-            CardTableShareSheet(content: shared, art: ready.art, picture: ready.picture, isSender: true)
+            CardTableShareSheet(content: shared, art: ready.art, picture: ready.picture, isSender: true) { publicId in
+                onPublicChange(publicId)
+            }
         }
     }
 
@@ -142,8 +151,12 @@ struct CardTableSentShareButton: View {
 /// words, doing nothing. It never shows the picture or the note.
 struct CardTableLinkPagePicture: View {
     let page: HolidayCardPreview.LinkPage
+    /// A thank-you card's own fields (Wave 5): the page names it.
+    var thankYou: CardThankYou?
 
     @State private var art: CardTableArt?
+    /// The gold wax seal on every link page's envelope, the cream one included (the web's `CardLinkScene`).
+    @State private var wax: UIImage?
 
     var body: some View {
         VStack(spacing: 20) {
@@ -158,7 +171,11 @@ struct CardTableLinkPagePicture: View {
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("sendCardLookLinkPage")
-        .task { art = await CardTableArt.load() }
+        .task {
+            // A thank-you card's page lies on the cream linen envelope (Wave 5).
+            art = await CardTableArt.load(letter: thankYou?.cream == true)
+            wax = CardTableArt.file("wax-gold")
+        }
     }
 
     private var table: some View {
@@ -173,7 +190,7 @@ struct CardTableLinkPagePicture: View {
                 Image(uiImage: art.pocket).resizable().frame(width: width, height: height)
                 Image(uiImage: art.flapShadow).resizable().frame(width: width, height: height)
                 Image(uiImage: art.flapOut).resizable().frame(width: width, height: width * 512 / 1200)
-                Image(uiImage: art.wax)
+                Image(uiImage: wax ?? art.wax)
                     .resizable()
                     .frame(width: width * 0.296, height: width * 0.296 * 546 / 540)
                     .offset(x: width * 0.352, y: height * 0.263)
@@ -187,7 +204,7 @@ struct CardTableLinkPagePicture: View {
 
     private var words: some View {
         VStack(spacing: Spacing.s1) {
-            Text("A Christmas card for you")
+            Text("\(HolidayCardWords.kindWithArticle(thankYou)) for you")
                 .font(.system(size: 28, design: .serif))
                 .foregroundStyle(MailPaper.tableCream)
             Text(verbatim: "From \(page.senderName)")
@@ -213,7 +230,45 @@ struct CardTableLinkPagePicture: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    @ViewBuilder
     private var actions: some View {
+        if page.guestOpen {
+            guestActions
+        } else {
+            signInActions
+        }
+    }
+
+    /// The page with guest opening on (the card round): open and read it right there, or save it (the web's words).
+    private var guestActions: some View {
+        VStack(spacing: 10) {
+            Text(page.sealed ? "Peek at the envelope" : "Open your card")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(MailPaper.tableNight)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(MailPaper.tableCream, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            Text(guestLine)
+                .font(.system(size: 14))
+                .foregroundStyle(MailPaper.tableCreamSoft)
+            Text(page.sealed ? "Save for Christmas morning" : "Save to my mailbox")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(MailPaper.tableCream)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(MailPaper.tableGlass, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(MailPaper.tableGlassLine, lineWidth: 1))
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var guestLine: String {
+        guard page.sealed else { return "Open and read it right here — no account needed." }
+        return page.sentTo.isEmpty
+            ? "Save it to your mailbox so it’s waiting for you on Christmas morning."
+            : "We’ll email you on Christmas morning when the seal lifts — or save it to your mailbox now."
+    }
+
+    private var signInActions: some View {
         VStack(spacing: 10) {
             Text("Open your card")
                 .font(.system(size: 17, weight: .semibold))
@@ -255,6 +310,8 @@ struct CardTablePreviewCover: ViewModifier {
     var isSender = false
     /// A card you sent, still sealed for them, shares as the sealed envelope.
     var sharesSealed = false
+    /// "Public link" changed in the table's Share: the new id (nil: private), for the screen the card came from.
+    var onPublicChange: (String?) -> Void = { _ in }
 
     @Environment(\.cardTableCoverSlot) private var slot
     @State private var item: Item?
@@ -312,9 +369,9 @@ struct CardTablePreviewCover: ViewModifier {
             isSender: isSender,
             sharesSealed: sharesSealed,
             closeLabel: closeLabel,
-            canShare: isSender
-        ) {
-            present(nil)
-        }
+            canShare: isSender,
+            onClose: { present(nil) },
+            onPublicChange: onPublicChange
+        )
     }
 }

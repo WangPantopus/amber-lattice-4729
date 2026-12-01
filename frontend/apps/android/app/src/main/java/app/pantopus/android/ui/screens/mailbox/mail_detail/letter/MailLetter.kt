@@ -6,6 +6,8 @@ import app.pantopus.android.data.api.models.mailbox.CardReplyFace
 import app.pantopus.android.data.api.models.mailbox.CardSignature
 import app.pantopus.android.data.api.models.mailbox.MailDetail
 import app.pantopus.android.data.api.models.mailbox.v2.DrawerMail
+import app.pantopus.android.data.api.models.mailbox.v2.MailCardFront
+import app.pantopus.android.data.api.models.mailbox.v2.MailCardSendThankYou
 import app.pantopus.android.data.api.models.mailbox.v2.MailEnclosure
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardTimes
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardGreetingVoice
@@ -70,6 +72,8 @@ data class MailLetterCard(
     val daysUntilOpen: Int? = null,
     /** The whole verse printed on a Christmas with Jesus Christ picture: "Read the verse" on the table. */
     val verse: String? = null,
+    /** A museum painting's artist, date and museum: "The picture" in the card's info, once it isn't sealed. */
+    val credit: String? = null,
     /** Signed beside FROM (plan 8.2): the server keeps it until Christmas morning while it's sealed, like the note. */
     val signature: CardSignature? = null,
     /** The card's own photo (memories plan step 4): null while it's sealed and for a card without one. */
@@ -80,6 +84,16 @@ data class MailLetterCard(
     val travel: CardTravel? = null,
     /** The table it opens on, from the server (`reverence`, `santa`, `nostalgia`); null: decided by its number. */
     val mood: String? = null,
+    /** The reader joined for this card (`card.joined_for`, cards-next Wave 4.1): notices wait while it's open. */
+    val joinedFor: Boolean = false,
+    /** A photo card's front (cards-next 4.2): [photo] is drawn in this frame as the front. */
+    val front: MailCardFront? = null,
+    /** A thank-you card (cards-next Wave 5): what to call it, what's printed under its picture, its cream envelope. */
+    val name: String? = null,
+    val strip: String? = null,
+    val cream: Boolean = false,
+    /** "Send a thank-you card" to this Christmas card's sender (cards-next Wave 5, `send_thank_you`). */
+    val sendThankYou: MailCardSendThankYou? = null,
 )
 
 /**
@@ -204,12 +218,19 @@ data class MailLetter(
                 table = card.table,
                 daysUntilOpen = HolidayCardTimes.daysUntil(card.sealedUntil, zone, now).takeIf { card.sealed },
                 verse = card.verse?.takeIf { !card.sealed && it.isNotBlank() },
+                credit = card.credit?.trim()?.takeIf { !card.sealed && it.isNotEmpty() },
                 signature = card.signature?.takeIf { !card.sealed && it.drawable },
                 // Its own photo, read through this piece's route (memories plan); covered as the server says.
                 photo = card.photo?.takeIf { !card.sealed }?.let { CardPrintPhoto.received(detail.id, it) },
                 voice = card.voice?.takeIf { !card.sealed }?.let { CardGreetingVoice.received(detail.id, it) },
                 travel = card.travel?.let(CardTravel::of),
                 mood = card.mood,
+                joinedFor = card.joinedFor,
+                front = card.front?.takeIf { !card.sealed },
+                name = card.name.takeIf { card.isThankYou },
+                strip = card.strip.takeIf { card.isThankYou },
+                cream = card.isThankYou && card.envelope == "cream",
+                sendThankYou = card.sendThankYou?.takeIf { it.to != null },
             )
         }
 

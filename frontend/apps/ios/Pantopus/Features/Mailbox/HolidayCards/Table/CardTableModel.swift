@@ -121,6 +121,10 @@ final class CardTableModel {
     /// The art and the card's picture, kept here so a fold's new screen has them at once.
     private(set) var art: CardTableArt?
     private(set) var picture: UIImage?
+    /// A photo card's photo (cards-next 4.2), loaded once it isn't covered.
+    var photoFrontImage: UIImage?
+    /// The reader tapped "Tap to view {first name}’s photo".
+    var photoFrontUncovered = false
     /// Art and picture are ready and the mail has arrived.
     private(set) var isReady = false
     private(set) var fold: CardTableFold = .single
@@ -148,6 +152,8 @@ final class CardTableModel {
     // Sealing a card by hand (plan Part 2, CardTableSending.swift); nil while reading one.
     var sending: CardTableSending?
     var sendingSetup: CardTableSendingSetup?
+    /// "Quick seal" is running: one short seal-and-stamp beat instead of the ritual (cards-next 3.5).
+    @ObservationIgnored var quickSealing = false
     /// The wax seal shows: always on a card being read; on one being sent, once it's pressed home.
     var sealShown = true
     /// The stamp head pressing the seal, 0 to 1 over 0.6 s.
@@ -214,7 +220,7 @@ final class CardTableModel {
         self.content = content
         self.startsOnTable = startsOnTable && !content.sealed
         // Santa's envelope lands with a little more bounce (plan Part 7).
-        if CardTableMood(mood: content.mood, number: content.number) == .santa {
+        if CardTableMood(mood: content.tableMood, number: content.number) == .santa {
             springs.drop = CardTableSpring(1, k: 58, c: 9.6)
         }
         ticker.onTick = { [weak self] in self?.frame(at: $0) }
@@ -222,7 +228,7 @@ final class CardTableModel {
 
     /// The card's mood (plan Part 7), from its collection.
     var mood: CardTableMood {
-        content.isLetter ? .letter : CardTableMood(mood: content.mood, number: content.number)
+        content.isLetter ? .letter : CardTableMood(mood: content.tableMood, number: content.number)
     }
 
     /// The moods' snow, breathing candle and glint run: not with Reduce Motion or Low Power Mode.
@@ -242,9 +248,11 @@ final class CardTableModel {
     func prepare() async {
         guard !isReady else { return }
         // The cloth shows as soon as there's art; the picture has a little time to come first.
-        art = await CardTableArt.load(letter: content.isLetter)
+        // A letter's set is the cream envelope; a thank-you card lies on it too (Wave 5).
+        art = await CardTableArt.load(letter: content.isLetter || content.thankYou?.cream == true)
         sounds.preload()
         picture = content.isLetter ? nil : await CardTablePicture.load(content.design)
+        if let front = content.photoFront, !front.covered { photoFrontImage = await CardPhotoFrontImage.load(front.source) }
         begin()
     }
 

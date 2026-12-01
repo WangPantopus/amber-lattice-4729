@@ -26,11 +26,13 @@
  */
 
 const zlib = require('zlib');
+const { promisify } = require('util');
+const gunzipAsync = promisify(zlib.gunzip);
 const logger = require('../../utils/logger');
 const { encodeGeohash } = require('../../utils/geohash');
 const { FORMAT, PRECISION, SELECTORS, decodeElement } = require('./placesIndexFormat');
 
-const RELEASE_URL = 'https://github.com/WangPantopus/skinny-pantopus/releases/download/places-index';
+const RELEASE_URL = 'https://github.com/WangPantopus/amber-lattice-4729/releases/download/places-index';
 const MANIFEST_FRESH_MS = 60 * 60 * 1000;
 // After a failed manifest read, the last good one (or none) is used this long before asking again.
 const MANIFEST_RETRY_MS = 5 * 60 * 1000;
@@ -132,7 +134,7 @@ function createIndexReader({
     } else {
       const [offset, length] = current.regions[area];
       job = readRange(current.dataUrl, offset, length)
-        .then((bytes) => JSON.parse(zlib.gunzipSync(bytes).toString('utf8')).map(decodeElement));
+        .then(async (bytes) => JSON.parse((await gunzipAsync(bytes)).toString('utf8')).map(decodeElement));
       job.catch(() => areas.delete(key));
     }
     areas.set(key, job);

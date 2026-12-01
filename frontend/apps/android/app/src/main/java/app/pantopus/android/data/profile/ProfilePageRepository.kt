@@ -10,9 +10,13 @@ import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.ProfilePageApi
 import app.pantopus.android.data.store.ScreenStore
 import app.pantopus.android.data.store.StoreTopics
+import app.pantopus.android.ui.screens.profile.sources.ProfileCircle
 import app.pantopus.android.ui.screens.profile.sources.ProfileMonth
 import app.pantopus.android.ui.screens.profile.sources.ProfilePage
 import app.pantopus.android.ui.screens.profile.sources.ProfilePieceDetail
+import app.pantopus.android.ui.screens.profile.sources.WorkPiece
+import app.pantopus.android.ui.screens.profile.sources.mapCircle
+import app.pantopus.android.ui.screens.profile.sources.mapCirclePieces
 import app.pantopus.android.ui.screens.profile.sources.mapProfileMonth
 import app.pantopus.android.ui.screens.profile.sources.mapProfilePage
 import app.pantopus.android.ui.screens.profile.sources.mapProfilePiece
@@ -77,6 +81,27 @@ class ProfilePageRepository
             when (val result = safeApiCall { api.piece(userId, pieceId, audience) }) {
                 is NetworkResult.Success ->
                     mapProfilePiece(result.data)?.let { NetworkResult.Success(it) } ?: NetworkResult.Failure(NetworkError.NotFound)
+                is NetworkResult.Failure -> result
+            }
+
+        /** The whole work circle (board 9) of [userId] as this viewer (or [audience]) may see it; 404 where Work doesn't reach. */
+        suspend fun circle(
+            userId: String,
+            audience: String? = null,
+        ): NetworkResult<ProfileCircle> =
+            when (val result = safeApiCall { api.circle(userId, audience) }) {
+                is NetworkResult.Success -> NetworkResult.Success(mapCircle(result.data))
+                is NetworkResult.Failure -> result
+            }
+
+        /** The pieces [userId] and [otherId] share that this viewer may open (choosing someone in the circle). */
+        suspend fun circlePieces(
+            userId: String,
+            otherId: String,
+            audience: String? = null,
+        ): NetworkResult<List<WorkPiece>> =
+            when (val result = safeApiCall { api.circlePieces(userId, otherId, audience) }) {
+                is NetworkResult.Success -> NetworkResult.Success(mapCirclePieces(result.data))
                 is NetworkResult.Failure -> result
             }
 

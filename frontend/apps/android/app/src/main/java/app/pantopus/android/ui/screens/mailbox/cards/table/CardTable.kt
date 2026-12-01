@@ -59,10 +59,14 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.mailbox.HolidayCardsRepository
+import app.pantopus.android.data.mailbox.MailboxRepository
 import app.pantopus.android.ui.screens.feed.rememberTouchExplorationEnabled
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.rememberReduceMotion
@@ -106,7 +110,7 @@ internal fun CardTableDialog(
      */
     reply: CardTableSendBack? = null,
     /** Laid over the table in its own window: the reply's sheet, or the joined card. */
-    overlay: (@Composable () -> Unit)? = null,
+    overlay: (@Composable (photoUncovered: Boolean) -> Unit)? = null,
     /** A travelling card's "Pass it on" beside "Turn it back" (travelling card plan Part 4); null for every other card. */
     passOn: CardTablePassOn? = null,
     /** A travelling card's "See its journey" in the quiet row and ⋯ (travelling card plan Part 4); null otherwise. */
@@ -115,8 +119,10 @@ internal fun CardTableDialog(
     FullScreenWindow(onDismissRequest = onClose) {
         val sender =
             TableSending(sending, sealAnswer, goneActions, onLetterOut, next = next, reply = reply, passOn = passOn, journey = journey)
-        CardTable(card, firstOpen, onClose, onOpened, menu, message, mine, canShare, sendBack, sender)
-        overlay?.invoke()
+        // A photo card is never shared (cards-next 4.2).
+        val state = rememberTableState(card, firstOpen, sending)
+        CardTable(card, state, onClose, onOpened, menu, message, mine, canShare && card.front == null, sendBack, sender)
+        overlay?.invoke(state.frontUncovered)
     }
 }
 
@@ -169,7 +175,7 @@ private fun TableSending.hasQuietRow(sendBack: CardTableSendBack?): Boolean {
 @Composable
 private fun CardTable(
     card: CardOnTable,
-    firstOpen: Boolean,
+    state: CardTableState,
     onClose: () -> Unit,
     onOpened: () -> Unit,
     menu: List<CardTableMenuItem>,
@@ -181,7 +187,6 @@ private fun CardTable(
 ) {
     val reduceMotion = rememberReduceMotion()
     val calls = sending.calls
-    val state = rememberTableState(card, firstOpen, calls)
     SendingAnswers(state, sending.answer, onClose)
     val view = LocalView.current
     val context = LocalContext.current
@@ -206,9 +211,10 @@ private fun CardTable(
     val openedPhoto = remember(card.id) { mutableStateOf<CardPhotoOpened?>(null) }
     TableRests(state, sharing, openedPhoto)
 
-    val art = rememberCardTableArt(letter = card.letter)
+    // A thank-you card lies on the cream linen envelope the welcome letter has (cards-next Wave 5).
+    val art = rememberCardTableArt(letter = card.letter || card.cream)
     val faceArt = rememberCardFaceArt()
-    val picture = rememberCardPicture(card.design, wanted = card.hasPicture)
+    val picture = rememberTablePicture(state)
     // The envelope arrives with its art and the card's picture in hand, or after a moment without the picture.
     var pictureWaitOver by rememberSaveable(card.id) { mutableStateOf(card.sealed) }
     LaunchedEffect(card.id) {
@@ -247,55 +253,54 @@ private fun CardTable(
                 density,
                 quietRow = sending.hasQuietRow(sendBack),
                 sending = calls != null,
+                quickSeal = calls?.quickSeal == true,
                 passOnLabel = sending.passOn?.label.takeIf { calls == null },
                 passedLine = sending.passOn?.passedLine.takeIf { calls == null },
             )
         SideEffect { state.geometry = geometry }
         // A new window size (the phone turned, a fold opened) brings an enlarged card back to its size.
         LaunchedEffect(geometry) { state.resetZoom(immediate = true) }
-        val step = state.step
-        val primaryLabel = state.primaryLabel
-        val showsTurnTip =
-            LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE &&
-                LocalConfiguration.current.screenHeightDp < 480
-        if (art != null) {
+        val layout = tableLayout(state, maxWidth, maxHeight)
+        val laidOpen = layout == TableLayout.OpenPages
+        if (art != null && laidOpen) {
+            TableCloth(state, art, geometry)
+            CardTableLandscape(
+                state,
+                readingActions(sending, sendBack),
+                sending.passOn?.passedLine,
+                onOpenPhoto = { openedPhoto.value = it },
+            )
+        } else if (art != null) {
             CardTableScene(
                 state = state,
                 art = art,
                 faceArt = faceArt,
                 picture = picture,
                 geometry = geometry,
-                modifier =
-                    Modifier
-                        .graphicsLayer { alpha = fade.value }
-                        .tableGestures(state, geometry)
-                        .clearAndSetSemantics {
-                            contentDescription = state.sending?.sceneWords ?: sceneWords(card, step)
-                            if (step == TableStep.Out) {
-                                onClick(label = primaryLabel) {
-                                    state.primary()
-                                    true
-                                }
-                            }
-                        }.testTag("cardTableScene"),
+                modifier = Modifier.graphicsLayer { alpha = fade.value }.tableSceneGestures(state, geometry),
             )
         }
         PictureProblem(state, picture)
-        TableMedia(state, card, geometry, reduceMotion, onOpenPhoto = { openedPhoto.value = it })
+        if (!laidOpen) TableMedia(state, card, geometry, reduceMotion, onOpenPhoto = { openedPhoto.value = it })
         val insets =
             with(density) {
                 PaddingValues(top = safeTop.toDp(), bottom = safeBottom.toDp())
             }
         val allItems = rememberMenu(tableMenu(menu, sending, canShare) { sharing = true }, state)
         // Once the sent card is gone: Take it back, and Share this card.
-        val gone = remember(sending.goneActions) { sending.goneActions + CardTableSendBack("Share this card") { sharing = true } }
+        // A photo card is never shared (cards-next 4.2).
+        val gone =
+            remember(sending.goneActions) {
+                sending.goneActions + listOfNotNull(CardTableSendBack("Share this card") { sharing = true }.takeIf { card.front == null })
+            }
         CardTableControls(
             state = state,
             insets = insets,
             canShare = canShare,
             menu = allItems,
             touchExploring = rememberTouchExplorationEnabled(),
-            showsTurnTip = showsTurnTip,
+            showsTurnTip = layout == TableLayout.TurnTip,
+            laidOpen = laidOpen,
             onClose = onClose,
             onShare = { sharing = true },
             sendBack = sendBack,
@@ -308,6 +313,64 @@ private fun CardTable(
         OpenedPhoto(openedPhoto)
     }
     if (sharing) CardShareSheet(card, mine || calls != null, onClose = { sharing = false })
+}
+
+private enum class TableLayout { Standard, TurnTip, OpenPages }
+
+@Composable
+private fun tableLayout(
+    state: CardTableState,
+    width: Dp,
+    height: Dp,
+): TableLayout {
+    val season by HolidayCardsRepository.latest.collectAsStateWithLifecycle()
+    val config = LocalConfiguration.current
+    val sidewaysPhone = width > height && height < 600.dp && config.smallestScreenWidthDp < 600
+    return when {
+        sidewaysPhone && season?.improved == true && state.sending == null && !state.card.letter ->
+            if (state.step == TableStep.Out && !state.card.sealed) TableLayout.OpenPages else TableLayout.Standard
+        config.orientation == Configuration.ORIENTATION_LANDSCAPE && config.screenHeightDp < 480 -> TableLayout.TurnTip
+        else -> TableLayout.Standard
+    }
+}
+
+private fun Modifier.tableSceneGestures(
+    state: CardTableState,
+    geometry: TableGeometry,
+): Modifier =
+    tableGestures(state, geometry).clearAndSetSemantics {
+        contentDescription = state.sending?.sceneWords ?: sceneWords(state.card, state.step)
+        if (state.step == TableStep.Out) {
+            onClick(label = state.primaryLabel) {
+                state.primary()
+                true
+            }
+        }
+    }.testTag("cardTableScene")
+
+/** Reading actions for the column beside the pages, with the reply first when one is available. */
+private fun readingActions(
+    sending: TableSending,
+    sendBack: CardTableSendBack?,
+): List<CardTableMenuItem> =
+    buildList {
+        sending.reply?.let { add(CardTableMenuItem(it.title, "cardTableWriteBack", it.onClick)) }
+        sending.passOn?.let { pass -> pass.label?.let { add(CardTableMenuItem(it, "cardTablePassOn", pass.onClick)) } }
+        sending.journey?.let { add(CardTableMenuItem(it.title, "cardTableJourney", it.onClick)) }
+        sending.next?.let { add(CardTableMenuItem(openTheNextCard(it.waiting), "cardTableNextCard", it.onClick)) }
+        sendBack?.let { add(CardTableMenuItem(it.title, "cardTableSendBack", it.onClick)) }
+    }
+
+/** The full photo read records the uncovering. Refresh the drawer and mantel from the server's new row. */
+@Composable
+private fun rememberTablePicture(state: CardTableState): CardPictureState {
+    val picture = rememberCardPicture(state.card.design, wanted = state.pictureWanted, photo = state.frontPhotoNow)
+    LaunchedEffect(state, state.frontUncovered, picture) {
+        if (state.frontUncovered && picture is CardPictureState.Loaded && HolidayCardsRepository.latest.value?.improved == true) {
+            MailboxRepository.announceMailChanged(state.card.id)
+        }
+    }
+    return picture
 }
 
 /** The table rests under the share sheet and under its opened photo; Back closes the photo first. */
@@ -341,6 +404,8 @@ private fun rememberTableState(
 ): CardTableState {
     val reduceMotion = rememberReduceMotion()
     val scope = rememberCoroutineScope()
+    // A decorated style's mood comes from the app's own table (photo-styles round), read before the state.
+    PhotoStyles.load(LocalContext.current)
     // Nothing is sent before the seal, so nothing of the sender's moment needs keeping.
     if (calls != null) {
         return remember(card.id) { CardTableState(card, reduceMotion, scope, null, firstOpen = false, sendingCalls = calls) }
@@ -411,6 +476,8 @@ private fun rememberTableGeometry(
     quietRow: Boolean,
     /** The sender's moment: its words stay over the open envelope, so the table starts below them. */
     sending: Boolean = false,
+    /** "Quick seal" in the hint's place while sending (Wave 3.5): the slot keeps a link's 44 dp. */
+    quickSeal: Boolean = false,
     /** A travelling card's "Pass it on" beside "Turn it back" (Part 4): a second row of buttons when they don't fit. */
     passOnLabel: String? = null,
     /** "You passed it on to Ivy and Cass." in the quiet row, two lines at the largest text sizes. */
@@ -434,6 +501,7 @@ private fun rememberTableGeometry(
         card.sealed,
         quietRow,
         sending,
+        quickSeal,
         readsVerse,
         readsInPrint,
         media,
@@ -446,7 +514,7 @@ private fun rememberTableGeometry(
             val hintHeight =
                 HINTS.maxOf { hint -> measurer.measure(hint, tableHintStyle, constraints = hintWidth).size.height }.let { hints ->
                     // The hint slot also holds "Read the verse" (plan 6.2) or "Read it in print" (Part 2), 44 dp to touch.
-                    if (readsVerse || readsInPrint) {
+                    if (readsVerse || readsInPrint || quickSeal) {
                         val link =
                             listOf(READ_THE_VERSE, READ_IT_IN_PRINT).maxOf {
                                 measurer.measure(it, tableVerseLinkStyle, constraints = hintWidth).size.height
@@ -473,7 +541,8 @@ private fun rememberTableGeometry(
             val gap = 12.dp.toPx() + PAPER_SWAY.dp.toPx()
             val bottomRoom = safeBottom + 8.dp.toPx() + hintHeight + 2.dp.toPx() + quietHeight + pillHeight + printRow + gap
             val wordsWidth = Constraints(maxWidth = (width - 48.dp.roundToPx()).coerceAtLeast(1))
-            val longestWords = if (card.sealed) "It opens Christmas morning, in 56 days." else "A Christmas card from ${card.fromFirst}."
+            val longestWords =
+                if (card.sealed) "It opens Christmas morning, in 56 days." else "A ${card.name ?: "Christmas card"} from ${card.fromFirst}."
             val wordsHeight = measurer.measure(longestWords, tableWordsStyle, constraints = wordsWidth).size.height
             val cameHeight = cameLineHeight(card, measurer, wordsWidth)
             val wordsBottom = safeTop + 54.dp.toPx() + wordsHeight + cameHeight + 8.dp.toPx()
@@ -582,11 +651,14 @@ private fun sceneWords(
     if (card.letter) return if (step == TableStep.Out) "The letter from $name. Opening it." else "A letter from $name"
     // A travelling card's envelope says which towns it came through (travelling card plan Part 3).
     val postmarks = card.travel?.takeIf { card.travels }?.let { " ${it.spokenPostmarks}" }.orEmpty()
-    val sealedWords = "Christmas card from $name, sealed until Christmas morning"
+    val sealedWords = "${card.kind} from $name, sealed until Christmas morning"
     if (card.sealed) return if (postmarks.isEmpty()) sealedWords else "$sealedWords.$postmarks"
-    val envelopeWords = "Christmas card from $name"
+    val envelopeWords = "${card.kind} from $name"
     if (step != TableStep.Out && step != TableStep.Pulling) return if (postmarks.isEmpty()) envelopeWords else "$envelopeWords.$postmarks"
-    val caption = card.caption.ifBlank { "A Christmas picture" }
+    // A photo card is read by its own caption (cards-next 4.2); a decorated style by its name and words.
+    val caption =
+        PhotoStyles.spoken(card.front)?.takeIf { card.frontPhoto?.covered != true }
+            ?: (card.front?.let { it.caption.orEmpty() } ?: card.caption).ifBlank { "A Christmas picture" }
     val sentence = if (caption.last() in ".!?") caption else "$caption."
     return "Card from $name: $sentence On the back: ${card.note}"
 }

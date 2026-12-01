@@ -37,6 +37,54 @@ public final class PulseComposeSession {
         step = editing || quoting ? .draft(.connections, nil) : .targetPicker
     }
 
+    /// Opened from the new Pulse's + (Moment | Post, `ReinventedCreateSwitch`): what the Studio held when the person
+    /// chose Post (nothing, after a long press on +). The composer shows the switch back to the Studio.
+    private(set) var studioDraft: ReinventedPostDraft?
+
+    /// Starts on what the Studio handed over: a Moment for connections opens on a Connections draft; one for people
+    /// nearby picks where it is posted first, as any post does.
+    func start(with draft: ReinventedPostDraft) {
+        studioDraft = draft
+        if draft.toConnections { step = .draft(.connections, nil) }
+    }
+
+    /// What the composer holds now, for "Moment" to take to the Studio: the draft step's words and pictures, or what
+    /// the Studio handed over while no draft was made yet.
+    fileprivate var heldForStudio: ReinventedPostDraft? {
+        guard var held = studioDraft else { return nil }
+        if let model = draft?.model {
+            held.body = model.fields[.body]?.value ?? ""
+            held.photos = model.photos
+            held.toConnections = model.postingTarget?.isNetworkTarget == true
+        }
+        return held
+    }
+
+    /// The post is going out: "Moment" waits. Taken then, the composer closed over a send that went on behind it, and
+    /// the Studio offered the same picture and words again.
+    fileprivate var isSending: Bool {
+        draft?.model.isSubmitting == true
+    }
+
+    /// Whether "Moment" would leave something behind. The Studio takes the first picture and as many words as a Moment
+    /// carries: a title, more attachments, a picked place, what was placed on the first photo and longer words stay
+    /// here, and go with the composer.
+    fileprivate var momentLeavesBehind: Bool {
+        guard let held = heldForStudio else { return false }
+        let taken = held.forStudio
+        let words = held.body.trimmingCharacters(in: .whitespacesAndNewlines).count
+        let carried = taken == nil ? MomentsComposerModel.textLimit : MomentsComposerModel.captionLimit
+        guard held.photos.count <= (taken == nil ? 0 : 1), words <= carried else { return true }
+        guard let model = draft?.model else { return held.place != nil }
+        let title = model.fields[.title]?.value.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return !title.isEmpty || model.selectedPlaceTag != nil || model.postLayers?.bar(several: false).any == true
+    }
+
+    /// "Moment" was taken: what the bar placed on the first photo goes with the draft, as on ✕.
+    fileprivate func dropPostLayers() {
+        draft?.model.postLayers?.drop()
+    }
+
     /// The draft for this step: the one made earlier, or a new one (`make` gets the one it replaces).
     fileprivate func draftModel(
         for step: PulseComposeFlowStep,
@@ -106,6 +154,8 @@ public struct PulseComposeFlowView: View {
 
     private let onCancel: @MainActor () -> Void
     private let onPosted: @MainActor (String?) -> Void
+    /// "Moment" on the Moment | Post bar would leave part of the post behind: it asks first.
+    @State private var asksMomentSwitch = false
 
     public init(
         prefillFeedIntent: PulseIntent? = nil,
@@ -169,12 +219,41 @@ public struct PulseComposeFlowView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Moment | Post (the new Pulse's +): one switch over the composer, to the Studio with the words and the first
+        // picture. Only on a composer that + opened, while the new Pulse is on.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if current.studioDraft != nil, editingPostId == nil, quoting == nil, PulseReinventedFlags.shared.isOn {
+                ReinventedPostMomentBar {
+                    // Never while the post is going out; and over more than a Moment takes, the form's own question
+                    // first: the tap closed the composer as ✕ does, without the question ✕ asks.
+                    guard !current.isSending else { return }
+                    if current.momentLeavesBehind { asksMomentSwitch = true } else { switchToMoment() }
+                }
+            }
+        }
+        .confirmationDialog("Discard changes?", isPresented: $asksMomentSwitch, titleVisibility: .visible) {
+            Button("Discard", role: .destructive) { switchToMoment() }
+            Button("Keep editing", role: .cancel) {}
+        } message: {
+            Text("You'll lose any unsaved edits.")
+        }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("pulseComposeFlow")
     }
 
+    /// "Moment" on the bar: the composer closes and the Studio opens with the first picture and the words.
+    private func switchToMoment() {
+        let held = current.heldForStudio
+        current.dropPostLayers()
+        onCancel()
+        ReinventedCreateSwitch.shared.openMoment(held)
+    }
+
     @ViewBuilder
     private func draftView(target: PulsePostingTarget, purpose: PulseComposePurpose?) -> some View {
+        // The words the Studio handed over (Moment | Post), on the first draft made.
+        let studioWords = current.studioDraft?.body.trimmingCharacters(in: .whitespacesAndNewlines)
+        let studioBody = studioWords?.isEmpty == false ? studioWords : nil
         let resolvedPurpose = purpose ?? prefillPurpose(for: target)
         let initialIntent = resolvedPurpose?.legacyIntent
             ?? prefillFeedIntent.flatMap { PulseComposeIntent.from(feedIntent: $0) }
@@ -182,8 +261,9 @@ public struct PulseComposeFlowView: View {
 
         PulseComposeView(
             viewModel: current.draftModel(for: .draft(target, purpose)) { replaced in
-                // A quote moved to another audience or kind keeps the words and photos written so far.
-                let carried = quoting == nil ? nil : replaced
+                // A quote moved to another audience or kind keeps the words and photos written so far; so does a post
+                // that came from the Studio (Moment | Post).
+                let carried = quoting == nil && current.studioDraft == nil ? nil : replaced
                 let carriedBody = carried?.fields[.body]?.value.trimmingCharacters(in: .whitespacesAndNewlines)
                 let model = PulseComposeViewModel(
                     intent: initialIntent,
@@ -193,11 +273,24 @@ public struct PulseComposeFlowView: View {
                     postId: editingPostId,
                     taskShare: taskShare,
                     prefillTitle: prefillTitle,
-                    prefillBody: carriedBody?.isEmpty == false ? carriedBody : prefillBody,
+                    prefillBody: carriedBody?.isEmpty == false ? carriedBody : studioBody ?? prefillBody,
                     prefillDraft: prefillDraft,
                     quote: quoting
                 )
-                model.setPhotos(carried?.photos.isEmpty == false ? carried?.photos ?? [] : prefillPhotos)
+                // From the Studio (Moment | Post): its pictures, its picked place, and the made-up name it was under.
+                let studio = replaced == nil ? current.studioDraft : nil
+                let studioPhotos = studio?.photos ?? []
+                if let kept = carried?.photos, !kept.isEmpty {
+                    model.setPhotos(kept)
+                } else {
+                    model.setPhotos(studioPhotos.isEmpty ? prefillPhotos : studioPhotos)
+                }
+                if let place = studio?.place, target.isPlaceTarget { model.selectPlaceTag(place) }
+                if studio?.underMadeUpName == true, studioPhotos.isEmpty { model.selectVoice(.penName) }
+                // Stamp, Play and Illuminate on the first photo: only on a composer the new Pulse's + opened.
+                if current.studioDraft != nil, editingPostId == nil, quoting == nil {
+                    model.postLayers = replaced?.postLayers ?? ReinventedPostLayers()
+                }
                 return model
             },
             managesDismiss: false,

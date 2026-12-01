@@ -56,7 +56,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.pantopus.android.R
+import app.pantopus.android.data.api.models.mailbox.v2.MailCardFrontThumb
+import app.pantopus.android.ui.screens.mailbox.cards.table.CardFrontThumbnail
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardSeed
+import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoStyles
 import app.pantopus.android.ui.screens.mailbox.cards.table.cardNumber
 import app.pantopus.android.ui.screens.mailbox.components.MailPieceModel
 import app.pantopus.android.ui.theme.PantopusColors
@@ -74,6 +77,8 @@ data class MantelCard(
     val year: Int,
     val from: String,
     val openedAt: Instant?,
+    val frontThumb: MailCardFrontThumb? = null,
+    val mailedOn: String? = null,
 )
 
 /**
@@ -92,6 +97,8 @@ fun mantelCards(
             val card = piece.card ?: return@mapNotNull null
             // Opened and open, and one that came to this person: not one they sent, and not a reply (plan Part 3).
             if (!piece.opened || card.sealed) return@mapNotNull null
+            // A thank-you card stands on no mantel (cards-next Wave 5).
+            if (card.name != null) return@mapNotNull null
             if (card.sentTo != null || card.replyFrom != null) return@mapNotNull null
             if ((card.year ?: season) != season) return@mapNotNull null
             MantelCard(
@@ -103,6 +110,8 @@ fun mantelCards(
                 year = card.year ?: season,
                 from = piece.from,
                 openedAt = HolidayCardTimes.parse(card.openedAt),
+                frontThumb = card.frontThumb,
+                mailedOn = card.mailedOn,
             )
         }.distinctBy { it.id }
         .sortedByDescending { it.openedAt ?: Instant.EPOCH }
@@ -196,7 +205,8 @@ private fun MantelCardStanding(
     val shadow = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
     val paper = HolidayCardArt.paper(card.paper).toArgb()
     val first = card.from.trim().substringBefore(' ').ifEmpty { "Someone" }
-    val words = "Card from $first: ${card.caption.ifBlank { "A Christmas card" }}"
+    // A decorated style is read by its name and words once its photo shows (photo-styles round).
+    val words = "Card from $first: ${card.frontThumb?.let(PhotoStyles::spoken) ?: card.caption.ifBlank { "A Christmas card" }}"
     Box(
         modifier =
             Modifier
@@ -239,7 +249,7 @@ private fun MantelCardStanding(
                     }
                 }.testTag("mailMantelCard"),
     ) {
-        MantelFace(card)
+        CardFrontThumbnail(card.frontThumb, card.paper, card.year, card.mailedOn) { MantelFace(card) }
     }
 }
 

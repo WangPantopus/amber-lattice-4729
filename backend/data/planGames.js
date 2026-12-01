@@ -7,7 +7,7 @@
  * schedule (TBD/TBA games stay out). `ends_at` is an estimate for a watch party:
  * NFL 3 h 15 min, NBA 2 h 30 min, MLS 2 h, college football 3 h 30 min.
  *
- * Checked 2026-10-19 against:
+ * Checked 2026-11-30 against:
  *   Seahawks       https://www.seahawks.com/schedule/
  *                  (and https://www.nfl.com/schedules/2026/by-team/seattle-seahawks)
  *   Trail Blazers  https://www.nba.com/blazers/schedule
@@ -19,14 +19,13 @@
  *   Cougars        https://wsucougars.com/sports/football/schedule
  *   College times also match each opponent's official schedule page.
  * The list covers games through Dec 31; check again before Dec 17 so the 14-day window
- * stays full, and weekly until then to catch flexed NFL times and add college games as
- * their kickoffs are set (usually 6 or 12 days ahead). Not listed for lack of a set time
- * (TBD at the last check): Ducks vs Northwestern (Oct 31), Ducks at Ohio State (Nov 7),
- * Ducks vs Michigan (Nov 14), Ducks vs Huskies (Nov 28), Huskies vs Penn State (Nov 7),
- * Huskies at Michigan State (Nov 14), Huskies vs Indiana (Nov 21), Cougars vs Oregon
- * State (Nov 28) and the Pac-12 title game (Dec 4), the two Blazers games the NBA adds
- * after NBA Cup group play, Timbers playoff games (from Nov 18, if they qualify), and
- * conference title and bowl games.
+ * stays full, and weekly until then to catch flexed NFL times and changed NBA times. Not
+ * listed for lack of a set time (at the last check): the second of the two Blazers games
+ * the NBA adds after NBA Cup group play (it follows the Dec 5 quarterfinal), and bowl and
+ * College Football Playoff games (none on the three schools' pages yet). The Timbers'
+ * season ended in Round One of the playoffs on Nov 28. Still to add in the next full
+ * refresh: Seahawks at Panthers (Jan 3), Seahawks at Rams (week 18, time not set) and the
+ * Blazers' games from January.
  *
  * To add games: append rows with the official page as `source`, times in UTC (Pacific is
  * UTC-7 until Nov 1, 2026, then UTC-8 until Mar 14, 2027). GET /api/plans/games serves the
@@ -36,7 +35,7 @@
  * a TEAMS entry too.
  */
 
-const CHECKED_AT = '2026-10-19';
+const CHECKED_AT = '2026-11-30';
 
 // Each team's home venue (approximate coordinates), for the distance filter.
 const TEAMS = {
@@ -49,82 +48,12 @@ const TEAMS = {
 };
 
 const GAMES = [
-  { id: 'blazers-2026-10-21-phx', team: 'trail_blazers', label: 'Blazers', opponent: 'Suns', home: true,
-    starts_at: '2026-10-22T02:00:00Z', ends_at: '2026-10-22T04:30:00Z', source: 'https://www.nba.com/blazers/schedule' },
-  { id: 'blazers-2026-10-23-sac', team: 'trail_blazers', label: 'Blazers', opponent: 'Kings', home: false,
-    starts_at: '2026-10-24T02:00:00Z', ends_at: '2026-10-24T04:30:00Z', source: 'https://www.nba.com/blazers/schedule' },
-  { id: 'ducks-2026-10-24-ill', team: 'ducks', label: 'Ducks', opponent: 'Illinois', home: false,
-    starts_at: '2026-10-24T19:00:00Z', ends_at: '2026-10-24T22:30:00Z', source: 'https://goducks.com/sports/football/schedule' },
-  { id: 'cougars-2026-10-24-bsu', team: 'cougars', label: 'Cougars', opponent: 'Boise State', home: true,
-    starts_at: '2026-10-24T22:00:00Z', ends_at: '2026-10-25T01:30:00Z', source: 'https://wsucougars.com/sports/football/schedule' },
-  { id: 'timbers-2026-10-24-clt', team: 'timbers', label: 'Timbers', opponent: 'Charlotte FC', home: true,
-    starts_at: '2026-10-25T02:30:00Z', ends_at: '2026-10-25T04:30:00Z', source: 'https://www.timbers.com/schedule/' },
-  { id: 'seahawks-2026-10-25-kc', team: 'seahawks', label: 'Seahawks', opponent: 'Chiefs', home: true,
-    starts_at: '2026-10-26T00:20:00Z', ends_at: '2026-10-26T03:35:00Z', source: 'https://www.seahawks.com/schedule/' },
-  { id: 'blazers-2026-10-27-lal', team: 'trail_blazers', label: 'Blazers', opponent: 'Lakers', home: false,
-    starts_at: '2026-10-28T03:00:00Z', ends_at: '2026-10-28T05:30:00Z', source: 'https://www.nba.com/blazers/schedule' },
-  { id: 'timbers-2026-10-28-stl', team: 'timbers', label: 'Timbers', opponent: 'St. Louis City SC', home: false,
-    starts_at: '2026-10-29T00:30:00Z', ends_at: '2026-10-29T02:30:00Z', source: 'https://www.timbers.com/schedule/' },
-  { id: 'blazers-2026-10-29-mem', team: 'trail_blazers', label: 'Blazers', opponent: 'Grizzlies', home: true,
-    starts_at: '2026-10-30T02:00:00Z', ends_at: '2026-10-30T04:30:00Z', source: 'https://www.nba.com/blazers/schedule' },
-  { id: 'blazers-2026-10-31-uta', team: 'trail_blazers', label: 'Blazers', opponent: 'Jazz', home: false,
-    starts_at: '2026-10-31T19:00:00Z', ends_at: '2026-10-31T21:30:00Z', source: 'https://www.nba.com/blazers/schedule' },
-  { id: 'cougars-2026-10-31-sdsu', team: 'cougars', label: 'Cougars', opponent: 'San Diego State', home: false,
-    starts_at: '2026-10-31T23:00:00Z', ends_at: '2026-11-01T02:30:00Z', source: 'https://wsucougars.com/sports/football/schedule' },
-  { id: 'huskies-2026-10-31-neb', team: 'huskies', label: 'Huskies', opponent: 'Nebraska', home: false,
-    starts_at: '2026-11-01T00:00:00Z', ends_at: '2026-11-01T03:30:00Z', source: 'https://gohuskies.com/sports/football/schedule' },
-  { id: 'timbers-2026-11-01-hou', team: 'timbers', label: 'Timbers', opponent: 'Houston Dynamo', home: true,
-    starts_at: '2026-11-02T02:45:00Z', ends_at: '2026-11-02T04:45:00Z', source: 'https://www.timbers.com/schedule/' },
-  { id: 'seahawks-2026-11-02-chi', team: 'seahawks', label: 'Seahawks', opponent: 'Bears', home: true,
-    starts_at: '2026-11-03T01:15:00Z', ends_at: '2026-11-03T04:30:00Z', source: 'https://www.seahawks.com/schedule/' },
-  { id: 'blazers-2026-11-02-den', team: 'trail_blazers', label: 'Blazers', opponent: 'Nuggets', home: false,
-    starts_at: '2026-11-03T02:00:00Z', ends_at: '2026-11-03T04:30:00Z', source: 'https://www.nba.com/blazers/schedule' },
-  { id: 'blazers-2026-11-04-phx', team: 'trail_blazers', label: 'Blazers', opponent: 'Suns', home: false,
-    starts_at: '2026-11-05T02:00:00Z', ends_at: '2026-11-05T04:30:00Z', source: 'https://www.nba.com/blazers/schedule' },
-  { id: 'blazers-2026-11-06-lal', team: 'trail_blazers', label: 'Blazers', opponent: 'Lakers', home: false,
-    starts_at: '2026-11-07T03:00:00Z', ends_at: '2026-11-07T05:30:00Z', source: 'https://www.nba.com/blazers/schedule' },
-  { id: 'timbers-2026-11-07-atx', team: 'timbers', label: 'Timbers', opponent: 'Austin FC', home: false,
-    starts_at: '2026-11-08T00:00:00Z', ends_at: '2026-11-08T02:00:00Z', source: 'https://www.timbers.com/schedule/' },
-  { id: 'blazers-2026-11-07-sas', team: 'trail_blazers', label: 'Blazers', opponent: 'Spurs', home: true,
-    starts_at: '2026-11-08T03:00:00Z', ends_at: '2026-11-08T05:30:00Z', source: 'https://www.nba.com/blazers/schedule' },
-  { id: 'seahawks-2026-11-08-ari', team: 'seahawks', label: 'Seahawks', opponent: 'Cardinals', home: true,
-    starts_at: '2026-11-08T21:25:00Z', ends_at: '2026-11-09T00:40:00Z', source: 'https://www.seahawks.com/schedule/' },
-  { id: 'blazers-2026-11-10-okc', team: 'trail_blazers', label: 'Blazers', opponent: 'Thunder', home: true,
-    starts_at: '2026-11-11T04:00:00Z', ends_at: '2026-11-11T06:30:00Z', source: 'https://www.nba.com/blazers/schedule' },
-  { id: 'blazers-2026-11-11-okc', team: 'trail_blazers', label: 'Blazers', opponent: 'Thunder', home: true,
-    starts_at: '2026-11-12T03:00:00Z', ends_at: '2026-11-12T05:30:00Z', source: 'https://www.nba.com/blazers/schedule' },
-  { id: 'blazers-2026-11-13-sac', team: 'trail_blazers', label: 'Blazers', opponent: 'Kings', home: false,
-    starts_at: '2026-11-14T03:00:00Z', ends_at: '2026-11-14T05:30:00Z', source: 'https://www.nba.com/blazers/schedule' },
-  { id: 'cougars-2026-11-14-csu', team: 'cougars', label: 'Cougars', opponent: 'Colorado State', home: true,
-    starts_at: '2026-11-15T03:30:00Z', ends_at: '2026-11-15T07:00:00Z', source: 'https://wsucougars.com/sports/football/schedule' },
-  { id: 'seahawks-2026-11-15-lv', team: 'seahawks', label: 'Seahawks', opponent: 'Raiders', home: false,
-    starts_at: '2026-11-15T21:05:00Z', ends_at: '2026-11-16T00:20:00Z', source: 'https://www.seahawks.com/schedule/' },
-  { id: 'blazers-2026-11-16-min', team: 'trail_blazers', label: 'Blazers', opponent: 'Timberwolves', home: false,
-    starts_at: '2026-11-17T01:00:00Z', ends_at: '2026-11-17T03:30:00Z', source: 'https://www.nba.com/blazers/schedule' },
-  { id: 'blazers-2026-11-17-min', team: 'trail_blazers', label: 'Blazers', opponent: 'Timberwolves', home: false,
-    starts_at: '2026-11-18T01:00:00Z', ends_at: '2026-11-18T03:30:00Z', source: 'https://www.nba.com/blazers/schedule' },
-  { id: 'blazers-2026-11-19-mil', team: 'trail_blazers', label: 'Blazers', opponent: 'Bucks', home: false,
-    starts_at: '2026-11-20T01:00:00Z', ends_at: '2026-11-20T03:30:00Z', source: 'https://www.nba.com/blazers/schedule' },
-  { id: 'ducks-2026-11-20-msu', team: 'ducks', label: 'Ducks', opponent: 'Michigan State', home: false,
-    starts_at: '2026-11-21T01:00:00Z', ends_at: '2026-11-21T04:30:00Z', source: 'https://goducks.com/sports/football/schedule' },
-  { id: 'cougars-2026-11-21-txst', team: 'cougars', label: 'Cougars', opponent: 'Texas State', home: false,
-    starts_at: '2026-11-21T23:00:00Z', ends_at: '2026-11-22T02:30:00Z', source: 'https://wsucougars.com/sports/football/schedule' },
-  { id: 'blazers-2026-11-21-nyk', team: 'trail_blazers', label: 'Blazers', opponent: 'Knicks', home: false,
-    starts_at: '2026-11-22T00:30:00Z', ends_at: '2026-11-22T03:00:00Z', source: 'https://www.nba.com/blazers/schedule' },
-  { id: 'blazers-2026-11-23-phi', team: 'trail_blazers', label: 'Blazers', opponent: '76ers', home: false,
-    starts_at: '2026-11-24T00:00:00Z', ends_at: '2026-11-24T02:30:00Z', source: 'https://www.nba.com/blazers/schedule' },
-  { id: 'blazers-2026-11-25-sas', team: 'trail_blazers', label: 'Blazers', opponent: 'Spurs', home: true,
-    starts_at: '2026-11-26T03:00:00Z', ends_at: '2026-11-26T05:30:00Z', source: 'https://www.nba.com/blazers/schedule' },
-  { id: 'blazers-2026-11-27-gsw', team: 'trail_blazers', label: 'Blazers', opponent: 'Warriors', home: true,
-    starts_at: '2026-11-28T02:30:00Z', ends_at: '2026-11-28T05:00:00Z', source: 'https://www.nba.com/blazers/schedule' },
-  { id: 'seahawks-2026-11-29-sf', team: 'seahawks', label: 'Seahawks', opponent: '49ers', home: false,
-    starts_at: '2026-11-29T21:25:00Z', ends_at: '2026-11-30T00:40:00Z', source: 'https://www.seahawks.com/schedule/' },
-  { id: 'blazers-2026-11-29-nop', team: 'trail_blazers', label: 'Blazers', opponent: 'Pelicans', home: true,
-    starts_at: '2026-11-29T23:00:00Z', ends_at: '2026-11-30T01:30:00Z', source: 'https://www.nba.com/blazers/schedule' },
   { id: 'blazers-2026-12-01-min', team: 'trail_blazers', label: 'Blazers', opponent: 'Timberwolves', home: true,
-    starts_at: '2026-12-02T03:00:00Z', ends_at: '2026-12-02T05:30:00Z', source: 'https://www.nba.com/blazers/schedule' },
+    starts_at: '2026-12-02T04:00:00Z', ends_at: '2026-12-02T06:30:00Z', source: 'https://www.nba.com/blazers/schedule' },
   { id: 'blazers-2026-12-03-uta', team: 'trail_blazers', label: 'Blazers', opponent: 'Jazz', home: true,
     starts_at: '2026-12-04T03:00:00Z', ends_at: '2026-12-04T05:30:00Z', source: 'https://www.nba.com/blazers/schedule' },
+  { id: 'blazers-2026-12-05-mem', team: 'trail_blazers', label: 'Blazers', opponent: 'Grizzlies', home: true,
+    starts_at: '2026-12-06T03:00:00Z', ends_at: '2026-12-06T05:30:00Z', source: 'https://www.nba.com/blazers/schedule' },
   { id: 'seahawks-2026-12-07-dal', team: 'seahawks', label: 'Seahawks', opponent: 'Cowboys', home: true,
     starts_at: '2026-12-08T01:15:00Z', ends_at: '2026-12-08T04:30:00Z', source: 'https://www.seahawks.com/schedule/' },
   { id: 'blazers-2026-12-12-atl', team: 'trail_blazers', label: 'Blazers', opponent: 'Hawks', home: true,
