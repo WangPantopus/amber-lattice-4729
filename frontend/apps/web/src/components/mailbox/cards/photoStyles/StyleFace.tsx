@@ -6,14 +6,14 @@
 // table, row and preview lays it out as any card.
 
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { cardHand } from '../cardFont';
-import paper from '../CardPaper.module.css';
 import { STYLE_FONTS } from './fonts';
 import { STYLE_FILE } from './kit';
 import type { PhotoStyle, StyleEffect, StyleLine, StyleRun, StyleShape } from './types';
 import css from './StyleFace.module.css';
 
-const FONT: Record<StyleLine['font'], string> = { script: STYLE_FONTS.script, serif: STYLE_FONTS.serif, pen: cardHand.style.fontFamily };
+// Nothing here is shared with the routes' own chunks (the paper's rules are this chunk's own copies, the pen's family
+// comes as a prop), so loading the styles never re-splits the cards' CSS or JS.
+const fontFamily = (font: StyleLine['font'], pen: string) => (font === 'script' ? STYLE_FONTS.script : font === 'serif' ? STYLE_FONTS.serif : pen);
 
 /** The file for a layer at this face's size: the large one on the table and in views, the small one in lists. */
 const fileOf = (stem: string, small: boolean) => `${STYLE_FILE.files.base}${stem}-${small ? STYLE_FILE.files.sizes[1] : STYLE_FILE.files.sizes[0]}.webp`;
@@ -48,9 +48,9 @@ function shadowCss(line: StyleLine): CSSProperties {
   return { ...(text ? { textShadow: text } : {}), ...(drop ? { filter: `drop-shadow(${drop})` } : {}) };
 }
 
-function runCss(run: StyleRun): CSSProperties {
+function runCss(run: StyleRun, pen: string): CSSProperties {
   return {
-    ...(run.font ? { fontFamily: FONT[run.font] } : {}),
+    ...(run.font ? { fontFamily: fontFamily(run.font, pen) } : {}),
     ...(run.weight ? { fontWeight: run.weight } : {}),
     ...(run.italic !== undefined ? { fontStyle: run.italic ? 'italic' : 'normal' } : {}),
     ...(run.uppercase !== undefined ? { textTransform: run.uppercase ? 'uppercase' : 'none' } : {}),
@@ -117,6 +117,7 @@ export default function StyleFace({
   small = false,
   decorative = false,
   spoken,
+  pen,
   className = '',
   cssStyle,
   children,
@@ -133,6 +134,8 @@ export default function StyleFace({
   /** Said by what holds it (a row, the mantel's button): nothing of its own for a screen reader. */
   decorative?: boolean;
   spoken: string;
+  /** The cards' pen (cardFont's family), for the plaid tag's family line. */
+  pen: string;
   className?: string;
   cssStyle?: CSSProperties;
   /** What moves over the face on the table (sheen, shade). */
@@ -184,7 +187,7 @@ export default function StyleFace({
       return (
         <svg key={i} className={css.art} viewBox="0 0 100 120" preserveAspectRatio="none" aria-hidden="true">
           <defs><path id={`${uid}-ring`} d={`M${p.cx},${p.cy - p.r} a${p.r},${p.r} 0 1,1 0,${2 * p.r} a${p.r},${p.r} 0 1,1 0,${-2 * p.r}`} /></defs>
-          <text fontFamily={FONT[line.font]} fontWeight={line.weight} fontSize={line.size} letterSpacing={line.letterSpacingUnits} fill={'gradient' in line.fill ? `url(#${gid(line.fill.gradient)})` : undefined}>
+          <text fontFamily={fontFamily(line.font, pen)} fontWeight={line.weight} fontSize={line.size} letterSpacing={line.letterSpacingUnits} fill={'gradient' in line.fill ? `url(#${gid(line.fill.gradient)})` : undefined}>
             <textPath href={`#${uid}-ring`} textLength={p.textLength} lengthAdjust={p.lengthAdjust as 'spacing'}>{text}</textPath>
           </text>
         </svg>
@@ -205,7 +208,7 @@ export default function StyleFace({
       top: `${top}cqw`,
       fontSize: `${line.size * scale}cqw`,
       lineHeight: line.lineHeight,
-      fontFamily: FONT[line.font],
+      fontFamily: fontFamily(line.font, pen),
       fontWeight: line.weight,
       fontStyle: line.italic ? 'italic' : 'normal',
       textTransform: line.uppercase ? 'uppercase' : 'none',
@@ -224,7 +227,7 @@ export default function StyleFace({
       ? line.runs.map((run, k) => {
         const own = Object.keys(run).length > 1;
         const runText = line.role === 'family' && !family ? fillText(run.text, '', year) : fillText(run.text, family, year);
-        return own ? <span key={k} style={runCss(run)}>{runText}</span> : runText;
+        return own ? <span key={k} style={runCss(run, pen)}>{runText}</span> : runText;
       })
       : fillText(text, family, year);
     return (
@@ -238,14 +241,14 @@ export default function StyleFace({
   return (
     <div
       ref={root}
-      className={`${paper.face} ${className}`}
+      className={`${css.face} ${className}`}
       style={cssStyle}
       data-style={style.id}
       role={decorative ? undefined : 'img'}
       aria-label={decorative ? undefined : spoken}
       aria-hidden={decorative ? true : undefined}
     >
-      <div className={paper.inner} style={{ backgroundColor: style.stock }}>
+      <div className={css.inner} style={{ backgroundColor: style.stock }}>
         <svg width="0" height="0" className={css.defs} aria-hidden="true">
           <defs>
             {Object.entries(STYLE_FILE.gradients).map(([id, g]) => (g.kind === 'radial' ? (
@@ -270,8 +273,8 @@ export default function StyleFace({
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {layers.over ? <img src={fileOf(layers.over, small)} alt="" draggable={false} decoding="async" className={css.layer} /> : null}
         <div className={css.words} aria-hidden="true">{lines}</div>
-        {style.grain ? <div className={paper.grain} style={{ opacity: style.grain }} /> : null}
-        <div className={paper.edges} />
+        {style.grain ? <div className={css.grain} style={{ opacity: style.grain }} /> : null}
+        <div className={css.edges} />
         {children}
       </div>
     </div>
