@@ -205,13 +205,15 @@ internal fun BoxScope.ReinventedPanelLayout(
             }
             ReinventedWindowHeightHandle(place, room, Modifier.align(Alignment.BottomCenter))
         }
+        // "Guess the spot" stands on the map beside the list; an open post or Moment window is drawn over it, so the
+        // window's own controls along its bottom keep their touches.
+        parts.mapExtras(this, Modifier.align(Alignment.BottomStart).padding(start = beside + 16.dp, bottom = 16.dp))
         parts.postWindow(this, if (open) rest else aside.tab)
         if (!open) {
             val back = { onHeight(ReinventedHeight.Middle) }
             ReinventedAwayTab(aside.side, reinventedLineCount(line), lineDim, back, Modifier.align(aside.align).offset(y = aside.tab.top))
         }
         parts.header(Modifier.width(REINVENTED_PANEL + PANEL_GAP).onSizeChanged { headerPx = it.height })
-        parts.mapExtras(this, Modifier.align(Alignment.BottomStart).padding(start = beside + 16.dp, bottom = 16.dp))
         parts.add(Modifier.align(Alignment.BottomEnd).navigationBarsPadding())
         overMap(header, beside)
         // PHASE-6 N: the Filters card at the right, under the top line and left of the rail, while it is in.
