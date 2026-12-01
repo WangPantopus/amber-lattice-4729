@@ -169,6 +169,8 @@ export class CardTableEngine {
 
   private g: Geometry | null = null;
 
+  /** The light's place for foil lettering, as last written (--foil on the card). */
+  private foil = '';
   private raf = 0;
 
   private last = 0;
@@ -1141,6 +1143,9 @@ export class CardTableEngine {
     const sheen = `translate(${(tx * 0.9 + (v.deg.x / 180) * 0.6) * 26}%,${ty * 16}%)`;
     this.$('sheenFront').style.transform = sheen;
     this.$('sheenBack').style.transform = sheen;
+    // A decorated photo card's foil catches the same light (photo-styles: StyleFace reads --foil, 0 to 1).
+    const foil = Math.min(1, Math.max(0, (tx + 1.1) / 2.2)).toFixed(3);
+    if (foil !== this.foil) { this.foil = foil; this.$('card').style.setProperty('--foil', foil); }
     this.$('shadeFront').style.opacity = String(sinD * 0.34);
     this.$('shadeBack').style.opacity = String(sinD * 0.34);
     this.$('table').style.transform = `translate(${-tx * 7}px,${-ty * 7}px)`;
