@@ -18,7 +18,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { ConnectSheet, ProfileHeader, ProfileMenu, RelationshipActions, TabButton } from '@/components/profile/public';
 import { firstWord, joinedRecently } from '@/components/profile/public/ProfileHeader';
 import { AccountSection, MonthLine, OwnerTips } from '@/components/profile/public/OwnerSections';
-import PreviewAsSheet, { PREVIEW_AUDIENCES, type PreviewAudience } from '@/components/profile/public/PreviewAsSheet';
+import PreviewAsSheet, { ALL_PREVIEW_AUDIENCES, oldAudience, type PreviewAudience } from '@/components/profile/public/PreviewAsSheet';
 import { buttonRow, primaryButton, secondaryButton } from '@/components/profile/public/profileButtons';
 import { ReliabilityPanel } from '@/components/profile/public/cards';
 import { AboutTab, AroundTheNeighborhood, MissionsTab, PostsTab, WorkTab, hasContributions } from '@/components/profile/public/tabs';
@@ -87,7 +87,11 @@ const POSTS_PAGE = 20;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /** Preview as on the profile with sources: today's audiences as the page's views (contract 1). */
-const PREVIEW_VIEW: Record<PreviewAudience, ProfilePreviewView> = { anyone: 'link', neighbors: 'member', connections: 'connection' };
+const PREVIEW_VIEW: Record<PreviewAudience, ProfilePreviewView> = {
+  anyone: 'link', neighbors: 'member', connections: 'connection',
+  // Phase 5: a signed-in person at that distance from your home (board 15's "See your profile as").
+  world: 'world', country: 'country', region: 'region', city: 'city', town: 'town', nearby: 'nearby',
+};
 
 function normalizeProfileIdentifier(value: unknown): string {
   return String(value || '').trim().replace(/^@+/, '');
@@ -195,7 +199,7 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
   useEffect(() => {
     const value = new URLSearchParams(window.location.search).get('preview');
     const audience = value === 'public' ? 'anyone' : value;
-    if (audience === 'anyone' || audience === 'neighbors' || audience === 'connections') setPreviewAudience(audience);
+    if (audience && audience in PREVIEW_VIEW) setPreviewAudience(audience as PreviewAudience);
   }, []);
   const setPreviewParam = (audience: PreviewAudience | null) => {
     const params = new URLSearchParams(window.location.search);
@@ -648,8 +652,8 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
     setPreviewFailed(false);
     void (async () => {
       const [read, posts, page] = await Promise.allSettled([
-        api.users.getProfileById(ownerId, { as: audience }),
-        api.posts.getUserPosts(ownerId, { limit: POSTS_PAGE, as: audience, include_reposts: true }),
+        api.users.getProfileById(ownerId, { as: oldAudience(audience) }),
+        api.posts.getUserPosts(ownerId, { limit: POSTS_PAGE, as: oldAudience(audience), include_reposts: true }),
         // Your own page is the profile with sources: that audience's page, exactly as the server composes it.
         withSources ? api.profilePage.getPage(ownerId, { as: PREVIEW_VIEW[audience] }) : Promise.resolve(null),
       ]);
@@ -1441,7 +1445,7 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
     </div>
   );
 
-  const audienceInfo = previewing ? PREVIEW_AUDIENCES.find((a) => a.key === previewAudience) : null;
+  const audienceInfo = previewing ? ALL_PREVIEW_AUDIENCES.find((a) => a.key === previewAudience) : null;
   const previewBanner = audienceInfo ? (
     <div className="mb-3 -mx-1 rounded-2xl border border-sky-200 bg-sky-50 py-2 pl-3.5 pr-1 flex items-center gap-2.5" role="status">
       <Eye aria-hidden="true" className="w-5 h-5 shrink-0 text-app-link" strokeWidth={2} />
@@ -1474,7 +1478,7 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
           </span>
           <h2 className="mt-3 text-[1.0625rem] leading-[1.375rem] font-semibold text-app">They can&apos;t open your profile</h2>
           <p className="mt-1.5 mx-auto max-w-[22rem] text-[0.9375rem] leading-5 text-app-muted">
-            {audienceInfo?.label} see a page saying your profile is private, because of who can find you in your privacy settings.
+            {audienceInfo?.label} {audienceInfo?.label?.startsWith('Someone') ? 'sees' : 'see'} a page saying your profile is private, because of who can find you in your privacy settings.
           </p>
           <button type="button" onClick={() => router.push('/app/profile/settings/privacy')} className={`mt-4 ${secondaryButton}`}>
             Privacy settings
@@ -1821,7 +1825,7 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
                 // Signed in and allowed to see their posts; a preview reads as its audience (the "anyone" one has none).
                 enabled={Boolean(mounted && viewerReady && signedIn && profile.id && !anyoneView && !blocked
                   && (!previewing || previewReady))}
-                audience={previewing && previewAudience !== 'anyone' ? previewAudience : null}
+                audience={previewing && previewAudience !== 'anyone' ? oldAudience(previewAudience) : null}
                 editHref={showOwnerOnly ? '/app/profile/edit#pinned' : null}
                 inert={previewing}
               />
@@ -1848,7 +1852,12 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
         )}
       </div>
 
-      <PreviewAsSheet open={previewSheetOpen && showOwnerOnly} onClose={() => setPreviewSheetOpen(false)} onPick={startPreview} />
+      <PreviewAsSheet
+        open={previewSheetOpen && showOwnerOnly}
+        onClose={() => setPreviewSheetOpen(false)}
+        onPick={startPreview}
+        distances={Boolean(withSources && (shownSources?.actions || []).some((action) => action.kind === 'preview_as' && (action.views || []).includes('world')))}
+      />
 
       <ConnectSheet
         open={connectOpen && !previewing && connectionState === 'none'}
@@ -1874,6 +1883,7 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
           onSeeAsVisitor={() => { setShareSheetOpen(false); startPreview('anyone'); }}
           onSaveAsPdf={() => { setShareSheetOpen(false); setPrintWhenReady(true); startPreview('anyone'); }}
           cardHref={`/${encodeURIComponent(shownSources.header.username || profileIdentifier)}?card=1`}
+          onPreviewAs={(audience) => { setShareSheetOpen(false); if (audience in PREVIEW_VIEW) startPreview(audience as PreviewAudience); }}
         />
       ) : null}
 
