@@ -92,14 +92,16 @@ class ProfileTiesViewModel
         fun loadAsks() {
             viewModelScope.launch {
                 val result = pieces.asks()
-                if (result is NetworkResult.Success) _asks.value = result.data.filter { it.kind == "credit" }
+                if (result is NetworkResult.Success) _asks.value = result.data.filter { it.kind == "credit" || it.kind == "role" }
             }
         }
 
         fun sign(
             ask: ProfileAsk,
             choices: TieChoices,
-        ) = answer(ask, if (choices.showOnMyWork) "Signed. It's on your Work too." else "Signed.") { pieces.sign(ask.id, choices) }
+        ) = answer(ask, if (ask.kind == "credit" && choices.showOnMyWork) "Signed. It's on your Work too." else "Signed.") {
+            pieces.sign(ask.id, if (ask.kind == "credit") choices else choices.copy(showOnMyWork = false))
+        }
 
         fun decline(ask: ProfileAsk) = answer(ask, "Done. ${ask.fromName} sees you didn't confirm.") { pieces.decline(ask.id) }
 
@@ -111,6 +113,15 @@ class ProfileTiesViewModel
 
         /** Takes the signer's name off: it leaves the piece and their own Work at once. */
         fun takeNameOff(tieId: String) = act(tieId, "Your name is off it.") { pieces.removeTie(tieId) }
+
+        /** A business's owner, on a role it signed (p2.11): the business's name on pages opened by a link. */
+        fun setBusinessNameOnLinks(
+            role: ProfileRole,
+            on: Boolean,
+        ) = act(role.id, "Saved.") { pieces.setNameOnLinks(role.id, on) }
+
+        /** A business's owner takes its name off a role (p2.13): the role stays in the person's own words. */
+        fun takeBusinessNameOff(role: ProfileRole) = act(role.id, "The name is off it.") { pieces.removeTie(role.id) }
 
         fun dismissNotice() {
             _notice.value = null
@@ -378,10 +389,18 @@ internal fun AskedOfYou(
                     Text(
                         buildAnnotatedString {
                             withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(ask.fromName) }
-                            append(" named you on a piece")
-                            ask.role?.let { role ->
-                                append(" as ")
-                                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(role) }
+                            if (ask.kind == "role" && ask.businessName != null) {
+                                // A role at a business the person owns: they confirm it for the business (p2.6).
+                                append(" asked ")
+                                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(ask.businessName) }
+                                append(" to confirm a role: ")
+                                append(listOfNotNull(ask.role, ask.whenText).joinToString(", "))
+                            } else {
+                                append(if (ask.kind == "role") " named you on a role" else " named you on a piece")
+                                ask.role?.let { role ->
+                                    append(" as ")
+                                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(role) }
+                                }
                             }
                             append(".")
                         },
@@ -411,7 +430,7 @@ internal fun AskedOfYou(
     declining?.let { ask ->
         AlertDialog(
             onDismissRequest = { declining = null },
-            title = { Text("Not you on this piece?") },
+            title = { Text(if (ask.kind == "role") "Not one of yours?" else "Not you on this piece?") },
             text = { Text("${ask.fromName} will see that you didn't confirm. Nobody else does.") },
             confirmButton = {
                 TextButton(onClick = {
@@ -433,19 +452,42 @@ private fun SignDialog(
 ) {
     var onWork by remember { mutableStateOf(true) }
     var onLinks by remember { mutableStateOf(false) }
+    val business = ask.businessName.takeIf { ask.kind == "role" }
+    val askerFirst = ask.fromName.substringBefore(' ')
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Sign ${ask.pieceTitle ?: "this piece"}?") },
+        title = {
+            Text(
+                when {
+                    ask.kind == "credit" -> "Sign ${ask.pieceTitle ?: "this piece"}?"
+                    business != null -> "Confirm for $business?"
+                    else -> "Sign this role?"
+                },
+            )
+        },
         text = {
             // At the largest text a long piece title and the two choices may not fit: the words scroll.
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                ChoiceRow("Show this piece on my Work too", onWork) { onWork = it }
-                ChoiceRow("Show my name on pages opened by a link", onLinks, note = "Off: those pages say what you did, not who you are.") {
+                if (ask.kind == "credit") ChoiceRow("Show this piece on my Work too", onWork) { onWork = it }
+                ChoiceRow(
+                    if (business != null) "Show the name $business on pages opened by a link" else "Show my name on pages opened by a link",
+                    onLinks,
+                    note =
+                        if (business != null) {
+                            "Off: those pages say \u201ca business on Pantopus\u201d."
+                        } else {
+                            "Off: those pages say what you did, not who you are."
+                        },
+                ) {
                     onLinks = it
                 }
                 Spacer(Modifier.size(8.dp))
                 Text(
-                    "Signing says you were on this piece. You can take your name off at any time.",
+                    when {
+                        ask.kind == "credit" -> "Signing says you were on this piece. You can take your name off at any time."
+                        business != null -> "Signing says $askerFirst was there, for $business. You can take its name off at any time."
+                        else -> "Signing says you were there. You can take your name off at any time."
+                    },
                     style = SourcesType.secondary,
                 )
             }

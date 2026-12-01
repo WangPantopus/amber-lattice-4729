@@ -38,6 +38,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
 import app.pantopus.android.ui.screens.profile.sources.AskedOfYou
+import app.pantopus.android.ui.screens.profile.sources.CirclePerson
+import app.pantopus.android.ui.screens.profile.sources.OwnerRolesCard
 import app.pantopus.android.ui.screens.profile.sources.OwnerWorkStart
 import app.pantopus.android.ui.screens.profile.sources.PieceCreditActions
 import app.pantopus.android.ui.screens.profile.sources.PieceEditorRequest
@@ -45,6 +47,8 @@ import app.pantopus.android.ui.screens.profile.sources.PieceEditorRequestSaver
 import app.pantopus.android.ui.screens.profile.sources.PieceEditorResult
 import app.pantopus.android.ui.screens.profile.sources.PieceOffer
 import app.pantopus.android.ui.screens.profile.sources.ProfileBlock
+import app.pantopus.android.ui.screens.profile.sources.ProfileCircleScreen
+import app.pantopus.android.ui.screens.profile.sources.ProfileCircleState
 import app.pantopus.android.ui.screens.profile.sources.ProfileMonthSheet
 import app.pantopus.android.ui.screens.profile.sources.ProfileMonthState
 import app.pantopus.android.ui.screens.profile.sources.ProfileOwnerWorkViewModel
@@ -54,13 +58,20 @@ import app.pantopus.android.ui.screens.profile.sources.ProfilePageLink
 import app.pantopus.android.ui.screens.profile.sources.ProfilePieceEditor
 import app.pantopus.android.ui.screens.profile.sources.ProfilePieceScreen
 import app.pantopus.android.ui.screens.profile.sources.ProfilePieceState
+import app.pantopus.android.ui.screens.profile.sources.ProfileRoleEditor
 import app.pantopus.android.ui.screens.profile.sources.ProfileSourcesFrame
 import app.pantopus.android.ui.screens.profile.sources.ProfileTiesViewModel
 import app.pantopus.android.ui.screens.profile.sources.RecordMonth
+import app.pantopus.android.ui.screens.profile.sources.RoleEditorRequest
+import app.pantopus.android.ui.screens.profile.sources.RoleEditorRequestSaver
+import app.pantopus.android.ui.screens.profile.sources.RoleEditorResult
+import app.pantopus.android.ui.screens.profile.sources.RoleSignatureActions
 import app.pantopus.android.ui.screens.profile.sources.SourcesBlockActions
 import app.pantopus.android.ui.screens.profile.sources.SourcesFrameSlots
 import app.pantopus.android.ui.screens.profile.sources.SourcesType
 import app.pantopus.android.ui.screens.profile.sources.SourcesVisitorBar
+import app.pantopus.android.ui.screens.profile.sources.WORKED_LEARNED
+import app.pantopus.android.ui.screens.profile.sources.newRoleEditor
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import java.util.UUID
@@ -96,6 +107,10 @@ internal class SourcesHostCallbacks(
     val onRetryPiece: () -> Unit = {},
     /** A short line over the page ("Signed."), in the profile's toast. */
     val onToast: (String) -> Unit = {},
+    /** The work circle opened over the page (board 9), someone in it chosen, and closed again. */
+    val onOpenCircle: () -> Unit = {},
+    val onChooseInCircle: (CirclePerson) -> Unit = {},
+    val onCloseCircle: () -> Unit = {},
 )
 
 /**
@@ -116,6 +131,7 @@ internal fun ProfileSourcesPage(
     viewerId: String?,
     host: SourcesHostCallbacks,
     piece: ProfilePieceState? = null,
+    circle: ProfileCircleState? = null,
 ) {
     val owner = mode as? ProfileFrameMode.Owner
     val preview = mode as? ProfileFrameMode.Preview
@@ -147,6 +163,8 @@ internal fun ProfileSourcesPage(
         }
     }
     var editor by rememberSaveable(stateSaver = PieceEditorRequestSaver) { mutableStateOf<PieceEditorRequest?>(null) }
+    // Roles and schools (P2.6): the owner's role editor over the page.
+    var roleEditor by rememberSaveable(stateSaver = RoleEditorRequestSaver) { mutableStateOf<RoleEditorRequest?>(null) }
 
     fun openEditor(
         pieceId: String?,
@@ -175,6 +193,7 @@ internal fun ProfileSourcesPage(
             is ProfilePageLink.Posts -> host.onOpenPosts()
             is ProfilePageLink.Moments -> host.onOpenMoments(link.userId)
             is ProfilePageLink.Url -> host.onOpenUrl(link.url)
+            ProfilePageLink.Circle -> host.onOpenCircle()
         }
     }
     val blockActions =
@@ -184,7 +203,14 @@ internal fun ProfileSourcesPage(
             onConnect = callbacks.onConnect.takeIf { actions.connection == ProfileConnection.None && preview == null },
             viewerId = viewerId,
             interactive = preview == null,
+            onEditRole = if (owner != null && preview == null) { role -> roleEditor = newRoleEditor(role) } else null,
+            roleSignature =
+                ties?.takeIf { owner == null && preview == null }?.let { vm ->
+                    RoleSignatureActions(onNameOnLinks = vm::setBusinessNameOnLinks, onTakeOff = vm::takeBusinessNameOff)
+                },
         )
+    // With no roles yet, the owner's Work still ends with the way to add one.
+    val workHasRoles = page.tabs.firstOrNull { it.key == "work" }?.blocks?.any { it.id == WORKED_LEARNED } == true
     val slots =
         SourcesFrameSlots(
             topBar = {
@@ -248,6 +274,10 @@ internal fun ProfileSourcesPage(
                         }
                     }
                 },
+            workEnd =
+                owner?.takeIf { preview == null && !workHasRoles }?.let {
+                    { OwnerRolesCard(title = null, lines = emptyList(), onEdit = { role -> roleEditor = newRoleEditor(role) }) }
+                },
             pageEnd = {
                 if (owner != null) {
                     OwnerAccountSection(
@@ -278,7 +308,9 @@ internal fun ProfileSourcesPage(
         )
     // An opened piece covers the page, which stays where it was underneath (its scroll, its tab) for Back.
     Box(Modifier.fillMaxSize()) {
-        Box(if (piece != null || editor != null) Modifier.clearAndSetSemantics { } else Modifier) {
+        // Whatever is open over the page hides the page from TalkBack.
+        val covered = listOfNotNull(piece, editor, circle, roleEditor).isNotEmpty()
+        Box(if (covered) Modifier.clearAndSetSemantics { } else Modifier) {
             ProfileSourcesFrame(
                 page = page,
                 selectedTab = selectedTab,
@@ -287,6 +319,20 @@ internal fun ProfileSourcesPage(
                 actions = blockActions,
                 month = month?.takeIf { it !is ProfileMonthState.Empty }?.at,
             )
+        }
+        if (circle != null) {
+            Box(if (piece != null || editor != null) Modifier.clearAndSetSemantics { } else Modifier) {
+                ProfileCircleScreen(
+                    state = circle,
+                    header = header,
+                    onClose = host.onCloseCircle,
+                    onChoose = host.onChooseInCircle,
+                    onOpenPiece = { p ->
+                        val link = p.line.link as? ProfilePageLink.Piece
+                        host.onOpenPiece(link?.id ?: p.id, link?.userId)
+                    },
+                )
+            }
         }
         if (piece != null) {
             Box(if (editor != null) Modifier.clearAndSetSemantics { } else Modifier) {
@@ -326,6 +372,15 @@ internal fun ProfileSourcesPage(
                             else -> host.onRetryPiece()
                         }
                     }
+                },
+            )
+        }
+        roleEditor?.let { request ->
+            ProfileRoleEditor(
+                request = request,
+                onClose = { result ->
+                    roleEditor = null
+                    if (result != RoleEditorResult.Cancelled) host.onPiecesChanged()
                 },
             )
         }

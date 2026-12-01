@@ -142,6 +142,40 @@ interface ProfilePageApi {
         @Path("id") id: String,
     ): Map<String, Any?>
 
+    /** `POST /me/roles` (P2.6, p2.6): a role or school; a business on Pantopus is asked to confirm it. */
+    @POST("api/profile-page/me/roles")
+    suspend fun addRole(
+        @Body body: RequestBody,
+    ): Map<String, Any?>
+
+    /** `PATCH /me/roles/:id` (p2.6): title, relation, from, to; the place can't change. */
+    @PATCH("api/profile-page/me/roles/{id}")
+    suspend fun updateRole(
+        @Path("id") id: String,
+        @Body body: RequestBody,
+    ): Map<String, Any?>
+
+    /** `DELETE /me/roles/:id` (p2.6). */
+    @DELETE("api/profile-page/me/roles/{id}")
+    suspend fun removeRole(
+        @Path("id") id: String,
+    ): Map<String, Any?>
+
+    /** `GET /api/profile-page/id/:id/circle` (P2.6, p2.6): the whole work circle (board 9), for this viewer. */
+    @GET("api/profile-page/id/{id}/circle")
+    suspend fun circle(
+        @Path("id") id: String,
+        @Query("as") audience: String? = null,
+    ): Map<String, Any?>
+
+    /** `GET /api/profile-page/id/:id/circle/:userId` (p2.6): the pieces the two share that this viewer may open. */
+    @GET("api/profile-page/id/{id}/circle/{userId}")
+    suspend fun circlePieces(
+        @Path("id") id: String,
+        @Path("userId") userId: String,
+        @Query("as") audience: String? = null,
+    ): Map<String, Any?>
+
     /** `GET /api/profile-page/me/share`: the main link's parts, the link, and the page a visitor would see. */
     @GET("api/profile-page/me/share")
     suspend fun share(): ProfileShareDto

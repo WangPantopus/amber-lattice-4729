@@ -143,6 +143,7 @@ internal fun mapLink(map: Map<String, Any?>?): ProfilePageLink? {
     return when (map.str("kind")) {
         "tab" -> map.str("tab")?.let { ProfilePageLink.Tab(it) }
         "record" -> ProfilePageLink.Record
+        "circle" -> ProfilePageLink.Circle
         "month" -> map.str("month")?.let { ProfilePageLink.Month(it) }
         "piece" -> map.str("id")?.let { ProfilePageLink.Piece(it, map.str("user_id")) }
         "business" -> map.str("username")?.let { ProfilePageLink.Business(it) }
@@ -178,8 +179,56 @@ internal fun mapLine(map: Map<String, Any?>?): ProfileLine? {
                     .takeIf { it.name != null || it.did != null }
             },
         whenText = map.str("when"),
+        role = mapRole(map),
     )
 }
+
+/** A role or school line's own fields (P2.6), or null when the line isn't one. */
+private fun mapRole(map: Map<String, Any?>): ProfileRole? {
+    val relation = map.str("relation")?.takeIf { it == "worked" || it == "learned" } ?: return null
+    val id = map.str("id") ?: return null
+    val where = map.obj("where")
+    return ProfileRole(
+        id = id,
+        title = map.str("title") ?: return null,
+        relation = relation,
+        from = map.str("from"),
+        to = map.str("to"),
+        whereName = where?.str("name"),
+        whereTyped = where?.get("typed") as? Boolean ?: false,
+        status = map.str("status"),
+        mineShowNameOnLinks = map.obj("mine")?.get("show_name_on_links") as? Boolean,
+    )
+}
+
+/** The work circle's groups and "Hired by" (the `circle` block and `GET …/circle`, P2.6, p2.8). */
+internal fun mapCircle(map: Map<String, Any?>): ProfileCircle =
+    ProfileCircle(
+        groups =
+            map.objs("groups").mapNotNull { g ->
+                val key = g.str("key")?.takeIf { it in CIRCLE_GROUPS } ?: return@mapNotNull null
+                val people =
+                    g.objs("people").map { p ->
+                        CirclePerson(
+                            name = p.str("name"),
+                            userId = p.str("user_id"),
+                            username = p.str("username"),
+                            portraitUrl = p.str("portrait_url"),
+                            did = p.str("did"),
+                            signed = p.str("ink") == "signed",
+                            sharedPieces = p.int("shared_pieces") ?: 0,
+                            kind = p.str("kind")?.takeIf { it == "business" || it == "place" } ?: "person",
+                        )
+                    }
+                CircleGroup(key, g.str("title") ?: key, g.int("count") ?: people.size, people)
+            },
+        hiredBy = mapLine(map.obj("hired_by")),
+    )
+
+/** `GET …/circle/:userId`'s pieces (p2.6): the pieces the two share that this viewer may open. */
+internal fun mapCirclePieces(map: Map<String, Any?>): List<WorkPiece> = map.objs("pieces").mapNotNull(::mapPiece)
+
+private val CIRCLE_GROUPS = setOf("taught_or_led", "works_beside", "learned_from")
 
 private fun mapMore(map: Map<String, Any?>?): ProfileMore? {
     val text = map?.str("text") ?: return null
@@ -208,8 +257,8 @@ private fun mapBlock(
     inCommon: (Map<String, Any?>) -> ProfileInCommonResponse?,
 ): ProfileBlock? {
     val kind = map.str("kind") ?: return null
-    // The 2.1.6 apps stop at the profile with its pieces (SPEC §5, the stopping point): Known for, doors, the shelf and
-    // the work circle are not shown even where a server sends them, so nothing on the page mentions them.
+    // What this app doesn't draw yet (phase 3: Known for, doors, the shelf) is not shown even where a server sends it,
+    // so nothing on the page mentions it; the owner gets a `notice` row for anything waiting on them instead.
     if (kind in NOT_IN_THIS_RELEASE) return null
     val id = map.str("id") ?: kind
     val title = map.str("title")
@@ -316,6 +365,10 @@ private fun mapBlock(
                     )
                 }
         "work_rings" -> mapWorkRings(map, id, title)
+        "circle" ->
+            mapCircle(map).takeIf { c -> c.groups.any { it.people.isNotEmpty() } || c.hiredBy != null }?.let {
+                ProfileBlock.Circle(id, title, map.str("text"), it, opens = map.obj("link")?.str("kind") == "circle")
+            }
         "owns" ->
             map
                 .objs("lines")
@@ -482,6 +535,8 @@ fun mapAsks(map: Map<String, Any?>): List<ProfileAsk> =
             pieceCoverUrl = piece?.str("cover_url"),
             role = ask.str("role"),
             relation = ask.str("relation"),
+            businessName = ask.obj("business")?.str("name"),
+            whenText = ask.str("when"),
         )
     }
 
@@ -568,7 +623,7 @@ private fun mapWorkRings(
 }
 
 private const val YEAR_CHARS = 4
-private val NOT_IN_THIS_RELEASE = setOf("known_for", "doors", "shelf", "circle", "lines_for_you", "cards_for_you")
+private val NOT_IN_THIS_RELEASE = setOf("known_for", "doors", "shelf", "lines_for_you", "cards_for_you")
 private val PIECE_FILTERS = setOf("all", "did", "built", "owns")
 
 private fun mapRecordChart(

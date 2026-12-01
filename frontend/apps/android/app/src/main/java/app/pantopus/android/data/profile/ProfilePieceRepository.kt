@@ -12,6 +12,7 @@ import app.pantopus.android.ui.screens.profile.sources.PieceCredit
 import app.pantopus.android.ui.screens.profile.sources.PieceLinkCard
 import app.pantopus.android.ui.screens.profile.sources.PieceProof
 import app.pantopus.android.ui.screens.profile.sources.ProfileAsk
+import app.pantopus.android.ui.screens.profile.sources.RoleFields
 import app.pantopus.android.ui.screens.profile.sources.TieChoices
 import app.pantopus.android.ui.screens.profile.sources.WorkPiece
 import app.pantopus.android.ui.screens.profile.sources.mapAsks
@@ -76,6 +77,7 @@ data class UploadedAttachment(
  * `POST /api/files/portfolio` (whatever check it runs). Every write marks the owner's page to be read again.
  */
 @Singleton
+@Suppress("TooManyFunctions") // The owner's writes on Work: pieces, links, credits, asks, ties and roles.
 class ProfilePieceRepository
     @Inject
     constructor(
@@ -240,6 +242,39 @@ class ProfilePieceRepository
                 }
                 is NetworkResult.Failure -> result
             }
+
+        /**
+         * A role or school (P2.6): [fields] with, for a new one, where ([businessUserId], asked to confirm it, or a
+         * typed [placeName], Said). The place of a saved role can't change.
+         */
+        suspend fun saveRole(
+            id: String?,
+            fields: RoleFields,
+        ): NetworkResult<Unit> {
+            val body =
+                JSONObject().apply {
+                    put("title", fields.title)
+                    put("relation", fields.relation)
+                    put("from", fields.from)
+                    put("to", fields.to ?: JSONObject.NULL)
+                    if (id == null) {
+                        put(
+                            "where",
+                            fields.businessUserId?.let { JSONObject().put("business_user_id", it) }
+                                ?: JSONObject().put("name", fields.placeName.orEmpty()),
+                        )
+                    }
+                }.toBody()
+            return done { if (id == null) api.addRole(body) else api.updateRole(id, body) }
+        }
+
+        suspend fun removeRole(id: String): NetworkResult<Unit> = done { api.removeRole(id) }
+
+        /** A business's owner: the business's name on pages opened by a link, on a role it signed (p2.11). */
+        suspend fun setNameOnLinks(
+            tieId: String,
+            on: Boolean,
+        ): NetworkResult<Unit> = done { api.updateTie(tieId, JSONObject().put("show_name_on_links", on).toBody()) }
 
         private fun TieChoices.toBody(): RequestBody =
             JSONObject().put("show_on_my_work", showOnMyWork).put("show_name_on_links", showNameOnLinks).toBody()

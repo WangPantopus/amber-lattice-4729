@@ -64,6 +64,10 @@ internal class SourcesBlockActions(
     /** The signed-in viewer, for "You and …" words ("You're going to Maria's …"). */
     val viewerId: String? = null,
     val interactive: Boolean = true,
+    /** The owner's own page: change a role or school ("Worked and learned"), or add one (null); null elsewhere. */
+    val onEditRole: ((ProfileRole?) -> Unit)? = null,
+    /** A business's owner reading a role their business signed (p2.11); null where nobody signed in can act. */
+    val roleSignature: RoleSignatureActions? = null,
 )
 
 /** A notice (something waiting on pantopus.com): its words in a row that opens the page in the browser. */
@@ -118,7 +122,13 @@ internal fun SourcesBlock(
 ) {
     val open: (ProfilePageLink?) -> (() -> Unit)? = { link -> link?.takeIf { actions.interactive }?.let { { actions.onOpenLink(it) } } }
     when (block) {
-        is ProfileBlock.Lines -> LinesCard(block, open)
+        is ProfileBlock.Lines ->
+            if (block.id == WORKED_LEARNED && actions.onEditRole != null && actions.interactive) {
+                OwnerRolesCard(block.title, block.lines, actions.onEditRole)
+            } else {
+                LinesCard(block, open, page.header.firstName, actions.roleSignature?.takeIf { actions.interactive })
+            }
+        is ProfileBlock.Circle -> CircleCard(block, open(ProfilePageLink.Circle))
         is ProfileBlock.Says -> CardColumn { SaysContent(block) }
         is ProfileBlock.KnownFor -> CardColumn { KnownForContent(block, open) }
         is ProfileBlock.InCommon -> InCommonCard(block, page, actions)
@@ -216,15 +226,23 @@ private fun laneTitleColor(id: String): Color =
 private fun LinesCard(
     block: ProfileBlock.Lines,
     open: (ProfilePageLink?) -> (() -> Unit)?,
+    firstName: String,
+    signature: RoleSignatureActions?,
 ) {
     CardColumn {
         BlockTitle(title = block.title, color = laneTitleColor(block.id), more = block.more, onMore = open(block.more?.link))
         block.lines.forEach { line ->
             val who = line.who
             if (who != null) WrittenLine(line, who, open) else InkLineRow(line = line, onOpen = open(line.link))
+            // A role the viewer's business signed: its name on links, or its name off (p2.11, p2.13).
+            val role = line.role
+            if (role?.mineShowNameOnLinks != null && signature != null) BusinessSignature(role, firstName, signature)
         }
     }
 }
+
+/** The `lines` block of roles and schools on Work (p2.6). */
+internal const val WORKED_LEARNED = "worked_learned"
 
 /**
  * A line someone wrote about the person (a review, contract v1.2): the words, then the writer by name and portrait

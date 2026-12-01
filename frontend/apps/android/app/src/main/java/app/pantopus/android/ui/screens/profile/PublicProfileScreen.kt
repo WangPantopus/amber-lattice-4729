@@ -170,6 +170,7 @@ fun PublicProfileScreen(
     val sourcesState by viewModel.sources.state.collectAsStateWithLifecycle()
     val sourcesMonth by viewModel.sources.month.collectAsStateWithLifecycle()
     val sourcesPiece by viewModel.sources.piece.collectAsStateWithLifecycle()
+    val sourcesCircle by viewModel.sources.circle.collectAsStateWithLifecycle()
     val sourcesPreview by viewModel.sources.preview.collectAsStateWithLifecycle()
     var sourcesTab by rememberSaveable {
         mutableStateOf(viewModel.initialTab?.takeIf { it in KNOWN_SOURCES_TABS })
@@ -252,6 +253,7 @@ fun PublicProfileScreen(
     }
     BackHandler(enabled = showPersonPosts) { showPersonPosts = false }
     // Registered last, so an opened piece takes Back before the tab or the page does.
+    BackHandler(enabled = sourcesCircle != null && sourcesPiece == null) { viewModel.sources.closeCircle() }
     BackHandler(enabled = sourcesPiece != null) { viewModel.sources.closePiece() }
     // Your own link on a made-up username offers to pick one first, once (as the ⋯ menu's Share does).
     val shareOwnProfile: (PublicProfileContent) -> Unit = { loaded ->
@@ -402,6 +404,7 @@ fun PublicProfileScreen(
                                         selectedTab = sourcesTab,
                                         month = sourcesMonth,
                                         piece = sourcesPiece,
+                                        circle = sourcesCircle,
                                         viewerId = viewerId,
                                         host =
                                             SourcesHostCallbacks(
@@ -427,6 +430,9 @@ fun PublicProfileScreen(
                                                 onClosePiece = viewModel.sources::closePiece,
                                                 onRetryPiece = { viewModel.sources.retryPiece() },
                                                 onToast = viewModel::showToast,
+                                                onOpenCircle = viewModel.sources::openCircle,
+                                                onChooseInCircle = viewModel.sources::chooseInCircle,
+                                                onCloseCircle = viewModel.sources::closeCircle,
                                                 onOpenMoments = { userId ->
                                                     MomentRingsHolder.current?.let { entry -> entry.rings.value[userId]?.let(entry.play) }
                                                 },
