@@ -4,6 +4,7 @@ package app.pantopus.android.ui.screens.moments.studio.blur
 
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -175,6 +176,8 @@ class MomentsStudioBlurViewModel
             on: Boolean,
         ) = _ui.update { ui -> ui.copy(spots = ui.spots.map { if (it.id == id) it.copy(blur = on) else it }) }
 
+        fun clearChoices() = _ui.update { ui -> ui.copy(spots = ui.spots.map { it.copy(blur = false) }) }
+
         /** "Draw a box by hand": the sheet steps aside for the picture. */
         fun drawByHand() = _ui.update { it.copy(sheet = false, byHand = true) }
 
@@ -228,13 +231,16 @@ fun MomentsStudioBlurTool(
     if (ui.sheet) {
         StudioBlurSheet(
             ui = ui,
-            blurred = blurred,
+            applied = state.marks.blur,
             viewModel = viewModel,
             onApply = {
                 compose.setBlur(viewModel.chosen)
                 viewModel.close()
             },
-            onUndo = { compose.setBlur(emptyList()) },
+            onUndo = {
+                viewModel.clearChoices()
+                compose.setBlur(emptyList())
+            },
         )
     }
 }
@@ -295,14 +301,17 @@ internal fun blurSummary(spots: List<MomentBlurSpot>): String {
 @Composable
 private fun StudioBlurSheet(
     ui: StudioBlurUi,
-    blurred: Boolean,
+    applied: List<MomentBlurBox>,
     viewModel: MomentsStudioBlurViewModel,
     onApply: () -> Unit,
     onUndo: () -> Unit,
 ) {
     // One height, and only the handle moves it (PHASE-6 G): with two heights a scroll inside grew the sheet first.
     ModalBottomSheet(
-        onDismissRequest = viewModel::close,
+        onDismissRequest = {
+            // A box drawn by hand is the person's choice, even when they leave by Back or the handle.
+            if (ui.spots.any { it.kind == MomentBlurKind.Hand && it.blur && it.box !in applied }) onApply() else viewModel.close()
+        },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         contentWindowInsets = { WindowInsets.safeDrawing },
         containerColor = PantopusColors.studioBar,
@@ -334,7 +343,7 @@ private fun StudioBlurSheet(
             BlurSpots(ui, viewModel)
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 BlurChip("Draw a box by hand", PantopusIcon.Pencil, tag = "moments.studio.blur.hand", onClick = viewModel::drawByHand)
-                if (blurred) BlurChip("Undo the blur", PantopusIcon.X, tag = "moments.studio.blur.undo", onClick = onUndo)
+                if (applied.isNotEmpty()) BlurChip("Undo the blur", PantopusIcon.X, tag = "moments.studio.blur.undo", onClick = onUndo)
             }
             ApplyButton(enabled = ui.spots.any { it.blur }, onClick = onApply)
         }
@@ -442,6 +451,7 @@ internal fun MomentsStudioBlurLayer(
     val on by viewModel.switchOn.collectAsStateWithLifecycle()
     val shown = ui.byHand || (ui.sheet && state.marks.blur.isEmpty())
     if (!on || !state.offersBlur || !shown) return
+    BackHandler(enabled = ui.byHand, onBack = viewModel::handDone)
     val picture = rememberStudioPicture(state)
     BoxWithConstraints(modifier = Modifier.fillMaxSize().testTag("moments.studio.blur.layer")) {
         val screen = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
