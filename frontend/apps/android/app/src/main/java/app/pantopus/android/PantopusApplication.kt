@@ -53,6 +53,8 @@ class PantopusApplication :
         // Workstream 1.4 — persist pre-auth deep links across process death.
         PendingDeepLinkStore.init(this)
         app.pantopus.android.core.routing.PlacePendingStore.init(this)
+        // The photo card's decorated styles: read on first use from the app's own styles.json.
+        app.pantopus.android.ui.screens.mailbox.cards.table.PhotoStyles.attach(this)
 
         if (BuildConfig.DEBUG) {
             Timber.plant(Timber.DebugTree())

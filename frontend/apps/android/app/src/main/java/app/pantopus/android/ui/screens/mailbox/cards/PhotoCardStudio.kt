@@ -79,6 +79,7 @@ import app.pantopus.android.data.api.models.mailbox.CardFrontBody
 import app.pantopus.android.data.api.models.mailbox.PhotoCardRules
 import app.pantopus.android.data.api.models.mailbox.PhotoCardShape
 import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoFront
+import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoStyles
 import app.pantopus.android.ui.screens.mailbox.cards.table.cardPen
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -90,6 +91,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.max
+import kotlin.math.min
 
 /** "Make a photo card" (cards-next Wave 4.2): one quiet cream-paper pill under the "Pick a card" heading. */
 @Composable
@@ -116,14 +118,13 @@ internal fun PhotoCardPill(
     }
 }
 
-private val FRAME_NAMES =
-    mapOf(PhotoFront.HEIRLOOM to "Heirloom Cream", PhotoFront.MIDNIGHT to "Midnight Velvet", PhotoFront.ARCH to "Winter Arch")
-
 /**
  * The photo card's studio (cards-next Wave 4.2) on the dark cloth: the card front with the photo in its frame, pinch or
  * drag to crop within the shape (taken from the photo, one tap to change), "Change photo", the three styles, the front
  * caption, and "Use this photo card". The crop is made on the phone; the cropped photo goes through the card's own
- * photo upload.
+ * photo upload. With the decorated styles (photo-styles round, `photo_card.styles`) the STYLE row scrolls sideways
+ * through small previews; a style draws the card as the table does, may ask for its own crop shape, and prints the
+ * caption as the family line.
  */
 @Composable
 internal fun PhotoCardStudio(
@@ -138,6 +139,8 @@ internal fun PhotoCardStudio(
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var shapeId by rememberSaveable { mutableStateOf<String?>(null) }
     var frame by rememberSaveable { mutableStateOf(rules.defaultFrame) }
+    // A decorated style chosen over the frame (photo-styles round); null: Photo only's [frame].
+    var styleId by rememberSaveable { mutableStateOf<String?>(null) }
     var caption by rememberSaveable { mutableStateOf("") }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
@@ -159,8 +162,22 @@ internal fun PhotoCardStudio(
         scale = 1f
         offset = Offset.Zero
     }
-    val shape = rules.shapes.firstOrNull { it.id == shapeId } ?: rules.shapes.firstOrNull() ?: PhotoCardShape("portrait", 4, 5)
+    val styles = remember(rules.styles) { PhotoStyles.offered(context, rules.styles) }
+    val style = styles.firstOrNull { it.id == styleId }
+    // A style with its own shape re-fits the crop to it (portrait 4:5, square 1:1).
+    val forced = style?.shape?.takeIf { it != "any" }
+    val shape =
+        rules.shapes.firstOrNull { it.id == (forced ?: shapeId) } ?: rules.shapes.firstOrNull() ?: PhotoCardShape("portrait", 4, 5)
     val ratio = shape.w.toFloat() / shape.h
+    LaunchedEffect(shape.id) {
+        scale = 1f
+        offset = Offset.Zero
+    }
+    // A frame's box and a style's window differ in size: the crop keeps the same part of the photo between them.
+    val onBox: (IntSize) -> Unit = { box ->
+        if (boxSize.width > 0 && box.width > 0 && box.width != boxSize.width) offset *= box.width.toFloat() / boxSize.width
+        boxSize = box
+    }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             modifier =
@@ -202,79 +219,91 @@ internal fun PhotoCardStudio(
                 )
             }
             // The card front, drawn as the card is (a 100 × 120 card, the photo's box per frame as `PhotoFront.photoBox`):
-            // the frame's paper, the photo in its shape (pinch and drag to crop), the caption and year.
-            BoxWithConstraints(
-                modifier =
-                    Modifier
-                        .padding(horizontal = Spacing.s8, vertical = Spacing.s4)
-                        .fillMaxWidth()
-                        .aspectRatio(CARD_RATIO)
-                        .background(paperOf(frame)),
-            ) {
-                val density = LocalDensity.current
-                val u = with(density) { maxWidth.toPx() } / 100f
-                val photoRect = remember(frame, ratio, u) { RectF().also { PhotoFront.photoBox(frame, ratio, u, it) } }
-                val boxShape =
-                    remember(frame, photoRect, u) {
-                        if (frame == PhotoFront.ARCH) {
-                            GenericShape { size, _ ->
-                                addPath(PhotoFront.arch(RectF(0f, 0f, size.width, size.height), u).asComposePath())
+            // the frame's paper, the photo in its shape (pinch and drag to crop), the caption and year. A decorated
+            // style is the face painter's own drawing, with the crop's box over its window.
+            if (style != null) {
+                StudioStylePreview(style, bitmap, ratio, scale, offset, caption, year, onBox) { pan, zoom ->
+                    scale = (scale * zoom).coerceIn(1f, 4f)
+                    offset = clampOffset(offset + pan, scale, boxSize, bitmap)
+                }
+            } else {
+                BoxWithConstraints(
+                    modifier =
+                        Modifier
+                            .padding(horizontal = Spacing.s8, vertical = Spacing.s4)
+                            .fillMaxWidth()
+                            .aspectRatio(CARD_RATIO)
+                            .background(paperOf(frame)),
+                ) {
+                    val density = LocalDensity.current
+                    val u = with(density) { maxWidth.toPx() } / 100f
+                    val photoRect = remember(frame, ratio, u) { RectF().also { PhotoFront.photoBox(frame, ratio, u, it) } }
+                    val boxShape =
+                        remember(frame, photoRect, u) {
+                            if (frame == PhotoFront.ARCH) {
+                                GenericShape { size, _ ->
+                                    addPath(PhotoFront.arch(RectF(0f, 0f, size.width, size.height), u).asComposePath())
+                                }
+                            } else {
+                                RectangleShape
                             }
-                        } else {
-                            RectangleShape
                         }
-                    }
-                with(density) {
-                    if (frame == PhotoFront.MIDNIGHT) {
-                        // The gold hairline 1.6 out from the photo.
+                    with(density) {
+                        if (frame == PhotoFront.MIDNIGHT) {
+                            // The gold hairline 1.6 out from the photo.
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .offset { IntOffset((photoRect.left - u * 1.6f).toInt(), (photoRect.top - u * 1.6f).toInt()) }
+                                        .size((photoRect.width() + u * 3.2f).toDp(), (photoRect.height() + u * 3.2f).toDp())
+                                        .border((u * 0.28f).toDp(), PantopusColors.tableGold),
+                            )
+                        }
                         Box(
                             modifier =
                                 Modifier
-                                    .offset { IntOffset((photoRect.left - u * 1.6f).toInt(), (photoRect.top - u * 1.6f).toInt()) }
-                                    .size((photoRect.width() + u * 3.2f).toDp(), (photoRect.height() + u * 3.2f).toDp())
-                                    .border((u * 0.28f).toDp(), PantopusColors.tableGold),
-                        )
-                    }
-                    Box(
-                        modifier =
-                            Modifier
-                                .offset { IntOffset(photoRect.left.toInt(), photoRect.top.toInt()) }
-                                .size(photoRect.width().toDp(), photoRect.height().toDp())
-                                .clip(boxShape)
-                                .background(
-                                    if (frame == PhotoFront.MIDNIGHT) PantopusColors.cardFrontBoxMidnight else PantopusColors.cardFrontBox,
-                                )
-                                .onSizeChanged { boxSize = it }
-                                .pointerInput(bitmap) {
-                                    detectTransformGestures { _, pan, zoom, _ ->
-                                        scale = (scale * zoom).coerceIn(1f, 4f)
-                                        offset = clampOffset(offset + pan, scale, boxSize, bitmap)
-                                    }
-                                }.testTag("photoCardCrop"),
-                    ) {
-                        bitmap?.let { b ->
-                            val image = remember(b) { b.asImageBitmap() }
-                            // The photo at its covered size, moved and zoomed under the finger; the box crops it.
-                            Canvas(modifier = Modifier.fillMaxSize().semantics { contentDescription = "Your photo" }) {
-                                val cover = max(size.width / b.width, size.height / b.height) * scale
-                                val w = b.width * cover
-                                val h = b.height * cover
-                                drawImage(
-                                    image,
-                                    dstOffset =
-                                        IntOffset(
-                                            (size.width / 2f - w / 2f + offset.x).toInt(),
-                                            (size.height / 2f - h / 2f + offset.y).toInt(),
-                                        ),
-                                    dstSize = IntSize(w.toInt(), h.toInt()),
-                                )
+                                    .offset { IntOffset(photoRect.left.toInt(), photoRect.top.toInt()) }
+                                    .size(photoRect.width().toDp(), photoRect.height().toDp())
+                                    .clip(boxShape)
+                                    .background(
+                                        if (frame == PhotoFront.MIDNIGHT) {
+                                            PantopusColors.cardFrontBoxMidnight
+                                        } else {
+                                            PantopusColors.cardFrontBox
+                                        },
+                                    )
+                                    .onSizeChanged(onBox)
+                                    .pointerInput(bitmap) {
+                                        detectTransformGestures { _, pan, zoom, _ ->
+                                            scale = (scale * zoom).coerceIn(1f, 4f)
+                                            offset = clampOffset(offset + pan, scale, boxSize, bitmap)
+                                        }
+                                    }.testTag("photoCardCrop"),
+                        ) {
+                            bitmap?.let { b ->
+                                val image = remember(b) { b.asImageBitmap() }
+                                // The photo at its covered size, moved and zoomed under the finger; the box crops it.
+                                Canvas(modifier = Modifier.fillMaxSize().semantics { contentDescription = "Your photo" }) {
+                                    val cover = max(size.width / b.width, size.height / b.height) * scale
+                                    val w = b.width * cover
+                                    val h = b.height * cover
+                                    drawImage(
+                                        image,
+                                        dstOffset =
+                                            IntOffset(
+                                                (size.width / 2f - w / 2f + offset.x).toInt(),
+                                                (size.height / 2f - h / 2f + offset.y).toInt(),
+                                            ),
+                                        dstSize = IntSize(w.toInt(), h.toInt()),
+                                    )
+                                }
                             }
                         }
+                        StudioPrinting(frame, caption, year, u)
                     }
-                    StudioPrinting(frame, caption, year, u)
                 }
             }
-            if (rules.shapes.size > 1) {
+            if (rules.shapes.size > 1 && forced == null) {
                 Row(modifier = Modifier.padding(horizontal = Spacing.s4), horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                     rules.shapes.forEach { option ->
                         StudioChip(option.id.replaceFirstChar { it.uppercase() }, option.id == shape.id, "photoCardShape.${option.id}") {
@@ -285,18 +314,47 @@ internal fun PhotoCardStudio(
                     }
                 }
             }
-            StudioLabel("STYLE")
-            Row(modifier = Modifier.padding(horizontal = Spacing.s4), horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                rules.frames.forEach { option ->
-                    StudioChip(FRAME_NAMES[option] ?: option, option == frame, "photoCardFrame.$option") { frame = option }
+            style?.group?.let { group ->
+                val members = styles.filter { it.group == group }
+                StudioWordChoice(members, styleId.orEmpty(), onChoose = { styleId = it }) { words, chosen, tag, onClick ->
+                    StudioChip(words, chosen, tag, onClick)
                 }
             }
-            StudioLabel("FRONT CAPTION (OPTIONAL)", count = "${caption.letterCount()} / ${rules.captionLimit}")
+            StudioLabel("STYLE")
+            if (styles.isEmpty()) {
+                Row(modifier = Modifier.padding(horizontal = Spacing.s4), horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                    rules.frames.forEach { option ->
+                        StudioChip(FRAME_NAMES[option] ?: option, option == frame, "photoCardFrame.$option") { frame = option }
+                    }
+                }
+            } else {
+                val crop = remember(bitmap, ratio, scale, offset, boxSize) { bitmap?.let { cropRect(it, ratio, scale, offset, boxSize) } }
+                StudioStyleRow(
+                    options = remember(rules.frames, styles, styleId) { studioOptions(rules.frames, styles, styleId) },
+                    chosen = styleId ?: frame,
+                    photo = bitmap,
+                    crop = crop,
+                    caption = caption,
+                    year = year,
+                ) { chosen ->
+                    if (chosen in rules.frames) {
+                        frame = chosen
+                        styleId = null
+                    } else {
+                        styleId = chosen
+                    }
+                }
+            }
+            // A style prints the caption as the family line (photo-styles round).
+            StudioLabel(
+                if (style != null) "FAMILY LINE (OPTIONAL)" else "FRONT CAPTION (OPTIONAL)",
+                count = "${caption.letterCount()} / ${rules.captionLimit}",
+            )
             DeskField(
                 value = caption,
                 onValueChange = { caption = it.replace('\n', ' ').takeLetters(rules.captionLimit) },
-                placeholder = "Merry Christmas from the Riveras",
-                label = "Front caption",
+                placeholder = if (style != null) "The Huber Family" else "Merry Christmas from the Riveras",
+                label = if (style != null) "Family line" else "Front caption",
                 tag = "photoCardCaption",
                 autoFocus = false,
                 modifier = Modifier.padding(horizontal = Spacing.s4),
@@ -309,7 +367,9 @@ internal fun PhotoCardStudio(
                     scope.launch {
                         val cropped = withContext(Dispatchers.IO) { cropToFile(context, photo, ratio, scale, offset, boxSize) }
                         working = false
-                        val front = CardFrontBody(frame, caption.trim().replace(Regex("\\s+"), " ").takeIf { it.isNotEmpty() })
+                        val line = caption.trim().replace(Regex("\\s+"), " ").takeIf { it.isNotEmpty() }
+                        // A style goes with its own fallback frame, for builds that don't know it.
+                        val front = CardFrontBody(style?.fallback ?: frame, line, style?.id)
                         if (cropped != null) onUse(Uri.fromFile(cropped), front)
                     }
                 },
@@ -502,6 +562,27 @@ private fun clampOffset(
     return Offset(wanted.x.coerceIn(-maxX, maxX), wanted.y.coerceIn(-maxY, maxY))
 }
 
+/** The part of [photo] the crop box holds, in its pixels, at the chosen shape ([ratio]). */
+internal fun cropRect(
+    photo: Bitmap,
+    ratio: Float,
+    scale: Float,
+    offset: Offset,
+    box: IntSize,
+): android.graphics.Rect {
+    val boxW = box.width.toFloat().takeIf { it > 0 } ?: photo.width.toFloat()
+    val boxH = boxW / ratio
+    val cover = max(boxW / photo.width, boxH / photo.height) * scale
+    // Never past the photo's edge, rounding included: the preview draws from this on every frame of a pinch.
+    val cropW = min(boxW / cover, photo.width.toFloat())
+    val cropH = min(cropW / ratio, photo.height.toFloat())
+    val centerX = photo.width / 2f - offset.x / cover
+    val centerY = photo.height / 2f - offset.y / cover
+    val left = (centerX - cropW / 2f).coerceIn(0f, max(0f, photo.width - cropW))
+    val top = (centerY - cropH / 2f).coerceIn(0f, max(0f, photo.height - cropH))
+    return android.graphics.Rect(left.toInt(), top.toInt(), (left + cropW).toInt(), (top + cropH).toInt())
+}
+
 /** The part of [photo] inside the crop box, as a JPEG in the app's cache, exactly the chosen shape. */
 private fun cropToFile(
     context: Context,
@@ -512,16 +593,8 @@ private fun cropToFile(
     box: IntSize,
 ): File? =
     runCatching {
-        val boxW = box.width.toFloat().takeIf { it > 0 } ?: photo.width.toFloat()
-        val boxH = boxW / ratio
-        val cover = max(boxW / photo.width, boxH / photo.height) * scale
-        val cropW = boxW / cover
-        val cropH = cropW / ratio
-        val centerX = photo.width / 2f - offset.x / cover
-        val centerY = photo.height / 2f - offset.y / cover
-        val left = (centerX - cropW / 2f).coerceIn(0f, photo.width - cropW)
-        val top = (centerY - cropH / 2f).coerceIn(0f, photo.height - cropH)
-        val cropped = Bitmap.createBitmap(photo, left.toInt(), top.toInt(), cropW.toInt(), cropH.toInt())
+        val area = cropRect(photo, ratio, scale, offset, box)
+        val cropped = Bitmap.createBitmap(photo, area.left, area.top, area.width(), area.height())
         val longSide = max(cropped.width, cropped.height)
         val out =
             if (longSide > LONG_SIDE) {

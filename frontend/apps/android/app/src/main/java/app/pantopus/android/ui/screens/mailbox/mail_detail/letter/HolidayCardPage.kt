@@ -49,6 +49,7 @@ import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardFlip
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardFront
 import app.pantopus.android.ui.screens.mailbox.cards.LocalCardStrip
 import app.pantopus.android.ui.screens.mailbox.cards.rememberCardLeaves
+import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoStyles
 import app.pantopus.android.ui.screens.mailbox.components.MailPiece
 import app.pantopus.android.ui.screens.mailbox.components.MailPieceModel
 import app.pantopus.android.ui.theme.PantopusColors
@@ -165,8 +166,8 @@ internal fun HolidayCardOutOfEnvelope(
         onOut()
     }
     // The caption as a sentence for screen readers: most end in a full stop or a question mark already.
-    // A photo card is read by its own caption (cards-next 4.2).
-    val caption = (card.front?.let { it.caption.orEmpty() } ?: card.caption.orEmpty()).ifBlank { "A Christmas picture" }
+    // A photo card is read by its own caption (cards-next 4.2); a decorated style by its name and words.
+    val caption = card.spokenFront()
     val captionSentence = if (caption.last() in ".!?") caption else "$caption."
     Box(modifier = Modifier.fillMaxWidth()) {
         Box(
@@ -317,3 +318,8 @@ private fun CardEnvelope(
 
 /** "Christmas card", or a thank-you card's name as a title ("Thank-you card"; cards-next Wave 5). */
 private val MailLetterCard.kindTitle: String get() = name?.replaceFirstChar { it.uppercase() } ?: "Christmas card"
+
+/** A photo card's front read aloud: a decorated style by its name and words once its photo shows, else its caption. */
+private fun MailLetterCard.spokenFront(): String =
+    (PhotoStyles.spoken(front)?.takeIf { photo?.covered != true } ?: front?.let { it.caption.orEmpty() } ?: caption.orEmpty())
+        .ifBlank { "A Christmas picture" }

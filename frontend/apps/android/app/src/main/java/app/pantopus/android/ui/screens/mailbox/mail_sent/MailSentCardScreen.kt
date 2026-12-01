@@ -84,6 +84,7 @@ import app.pantopus.android.ui.screens.mailbox.cards.table.CardTableSendBack
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardTravel
 import app.pantopus.android.ui.screens.mailbox.cards.table.LetterCardPrint
 import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoFront
+import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoStyles
 import app.pantopus.android.ui.screens.mailbox.cards.table.SEE_ITS_JOURNEY
 import app.pantopus.android.ui.screens.mailbox.cards.table.joined
 import app.pantopus.android.ui.screens.mailbox.cards.table.openJourney
@@ -484,7 +485,9 @@ private fun ColumnScope.BothSides(
     val leaves = rememberCardLeaves()
     val shape = RoundedCornerShape(3.dp)
     // A photo card is read by its own caption (cards-next 4.2).
-    val caption = (card.front?.let { it.caption.orEmpty() } ?: card.caption.orEmpty()).ifBlank { "A Christmas picture" }
+    val caption =
+        (PhotoStyles.spoken(card.front) ?: card.front?.let { it.caption.orEmpty() } ?: card.caption.orEmpty())
+            .ifBlank { "A Christmas picture" }
     HolidayCardFlip(
         showBack = showBack,
         leaves = leaves,

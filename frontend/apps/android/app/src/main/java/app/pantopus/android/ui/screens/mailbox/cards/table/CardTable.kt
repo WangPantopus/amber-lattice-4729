@@ -404,6 +404,8 @@ private fun rememberTableState(
 ): CardTableState {
     val reduceMotion = rememberReduceMotion()
     val scope = rememberCoroutineScope()
+    // A decorated style's mood comes from the app's own table (photo-styles round), read before the state.
+    PhotoStyles.load(LocalContext.current)
     // Nothing is sent before the seal, so nothing of the sender's moment needs keeping.
     if (calls != null) {
         return remember(card.id) { CardTableState(card, reduceMotion, scope, null, firstOpen = false, sendingCalls = calls) }
@@ -653,8 +655,10 @@ private fun sceneWords(
     if (card.sealed) return if (postmarks.isEmpty()) sealedWords else "$sealedWords.$postmarks"
     val envelopeWords = "${card.kind} from $name"
     if (step != TableStep.Out && step != TableStep.Pulling) return if (postmarks.isEmpty()) envelopeWords else "$envelopeWords.$postmarks"
-    // A photo card is read by its own caption (cards-next 4.2).
-    val caption = (card.front?.let { it.caption.orEmpty() } ?: card.caption).ifBlank { "A Christmas picture" }
+    // A photo card is read by its own caption (cards-next 4.2); a decorated style by its name and words.
+    val caption =
+        PhotoStyles.spoken(card.front)?.takeIf { card.frontPhoto?.covered != true }
+            ?: (card.front?.let { it.caption.orEmpty() } ?: card.caption).ifBlank { "A Christmas picture" }
     val sentence = if (caption.last() in ".!?") caption else "$caption."
     return "Card from $name: $sentence On the back: ${card.note}"
 }

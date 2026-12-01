@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.zIndex
@@ -749,6 +750,10 @@ private fun TableCardLayer(
     val out = state.cardOutForOrder
     val density = LocalDensity.current.density
     val painter = remember(faceArt, density) { faceArt?.let { CardFacePainter(it, density) } }
+    // A photo card's decorated style (photo-styles round): its full-size layers.
+    val context = LocalContext.current
+    val style = remember(state.card.front?.style) { PhotoStyles.find(context, state.card.front?.style) }
+    val layers = rememberStyleLayers(style, style?.shapeFor(state.card.frontPhoto?.ratio), small = false)
     // A long note goes over two leaves where the card can be turned: not while it's being sealed (plan Part 9).
     val words =
         remember(state.card, state.frontUncovered) {
@@ -793,7 +798,7 @@ private fun TableCardLayer(
                     .graphicsLayer { alpha = if (state.cardBackShows) 0f else 1f }
                     .drawBehind {
                         val face = painter ?: return@drawBehind
-                        drawIntoCanvas { face.drawFront(it.nativeCanvas, size.width, words, loaded) }
+                        drawIntoCanvas { face.drawFront(it.nativeCanvas, size.width, words, loaded, layers = layers) }
                     },
             )
             Box(

@@ -162,11 +162,13 @@ data class MailCardSendThankYouTo(
     val name: String = "",
 )
 
-/** The private small front in a Mailbox or Sent row. A covered front has only its frame and caption. */
+/** The private small front in a Mailbox or Sent row. A covered front has only its frame, style and caption. */
 @JsonClass(generateAdapter = true)
 data class MailCardFrontThumb(
     val frame: String = "heirloom",
     val caption: String? = null,
+    /** Its decorated style (photo-styles round); null for a plain frame. An unknown one draws [frame]. */
+    val style: String? = null,
     val covered: Boolean = true,
     val url: String? = null,
     val width: Int? = null,
@@ -175,11 +177,15 @@ data class MailCardFrontThumb(
     val rowCaption: String get() = caption?.trim().orEmpty().ifBlank { "A Christmas card" }
 }
 
-/** `card.front`: `heirloom`, `midnight` or `arch`, and the sender's line under the photo (null: none). */
+/**
+ * `card.front`: `heirloom`, `midnight` or `arch`, the sender's line under the photo (null: none; a style prints it as the
+ * family line), and its decorated style (photo-styles round; null for a plain frame, and an unknown one draws [frame]).
+ */
 @JsonClass(generateAdapter = true)
 data class MailCardFront(
     val frame: String = "heirloom",
     val caption: String? = null,
+    val style: String? = null,
 )
 
 /**

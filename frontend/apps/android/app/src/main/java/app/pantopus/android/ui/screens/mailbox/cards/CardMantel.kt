@@ -59,6 +59,7 @@ import app.pantopus.android.R
 import app.pantopus.android.data.api.models.mailbox.v2.MailCardFrontThumb
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardFrontThumbnail
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardSeed
+import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoStyles
 import app.pantopus.android.ui.screens.mailbox.cards.table.cardNumber
 import app.pantopus.android.ui.screens.mailbox.components.MailPieceModel
 import app.pantopus.android.ui.theme.PantopusColors
@@ -204,7 +205,8 @@ private fun MantelCardStanding(
     val shadow = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
     val paper = HolidayCardArt.paper(card.paper).toArgb()
     val first = card.from.trim().substringBefore(' ').ifEmpty { "Someone" }
-    val words = "Card from $first: ${card.caption.ifBlank { "A Christmas card" }}"
+    // A decorated style is read by its name and words once its photo shows (photo-styles round).
+    val words = "Card from $first: ${card.frontThumb?.let(PhotoStyles::spoken) ?: card.caption.ifBlank { "A Christmas card" }}"
     Box(
         modifier =
             Modifier
