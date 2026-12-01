@@ -1271,14 +1271,28 @@ class MomentsComposeViewModel
             }
         }
 
+        /** A Kind uses the finished picture the person saw when leaving the editor, including a pending blur or placement. */
+        suspend fun readyForStudioKind(tapped: MomentsComposeUiState): MomentsComposeUiState? {
+            if (!pulse.on.value || _state.value.media != tapped.media) return null
+            if (tapped.media !is MomentMediaFile.Photo) return tapped
+            if (!marksKeeper.awaitStudioPicture()) return null
+            val drawn = _state.value
+            return tapped.copy(media = drawn.media).takeIf {
+                pulse.on.value && drawn.media is MomentMediaFile.Photo && drawn.marks == tapped.marks && drawn.placement == tapped.placement
+            }
+        }
+
         /** Post right after the editor's Done waits for the marks to be drawn in, so what uploads carries them. */
-        private fun waitsForMarks(retried: Boolean): Boolean {
+        private fun waitsForMarks(
+            retried: Boolean,
+            motion: StudioMotion.Selection?,
+        ): Boolean {
             if (!marksKeeper.busy) return false
             _state.update { it.copy(posting = true, notice = null) }
             viewModelScope.launch {
                 val drawn = marksKeeper.awaitDrawn()
                 _state.update { it.copy(posting = false) }
-                if (drawn) post(retried)
+                if (drawn) post(retried, motion)
             }
             return true
         }
@@ -1426,10 +1440,13 @@ class MomentsComposeViewModel
         }
 
         /** Post: makes the Moment now (so its location is checked while fresh); a photo or video then uploads. */
-        fun post(retried: Boolean = false) {
+        fun post(
+            retried: Boolean = false,
+            motion: StudioMotion.Selection? = null,
+        ) {
             val current = _state.value
-            if (current.posting || waitsForMarks(retried)) return
-            if (current.noLocationOn) return postWithoutLocation(current)
+            if (current.posting || waitsForMarks(retried, motion)) return
+            if (current.noLocationOn) return postWithoutLocation(current, motion)
             val pin = current.pin ?: return
             _state.update { it.copy(posting = true, notice = null) }
             viewModelScope.launch {
@@ -1493,7 +1510,7 @@ class MomentsComposeViewModel
                         backdrop = current.sentBackdrop,
                         loop = current.sentLoop,
                     )
-                if (publish(body, current, videos, usable.latitude to usable.longitude, retried)) {
+                if (publish(body, current, videos, usable.latitude to usable.longitude, retried, motion)) {
                     saveChoices(current)
                     postedOne()
                 }
@@ -1524,6 +1541,7 @@ class MomentsComposeViewModel
             videos: List<PreparedVideo>?,
             pinned: Pair<Double, Double>?,
             retried: Boolean,
+            motion: StudioMotion.Selection?,
         ): Boolean {
             val media = current.media
             if (videos != null && videos.size > 1 && media is MomentMediaFile.Video) {
@@ -1545,7 +1563,7 @@ class MomentsComposeViewModel
                             val latitude = pinned?.let { moment.latitude ?: it.first }
                             posting.start(moment, media, latitude, pinned?.let { moment.longitude ?: it.second })
                             // "Pulse, reinvented"'s Studio: a motion photo's kept clip follows its photo up (PHASE-5 C).
-                            StudioMotion.posted(moment.id)
+                            if (pulse.on.value) motion?.posted(moment.id, current)
                             // The photo that posts carries its marks: the one as it came isn't needed any more.
                             marksKeeper.drop()
                         }
@@ -1553,7 +1571,7 @@ class MomentsComposeViewModel
                     true
                 }
                 is NetworkResult.Failure -> {
-                    handlePostFailure(result.error, retried)
+                    handlePostFailure(result.error, retried, motion)
                     false
                 }
             }
@@ -1664,7 +1682,10 @@ class MomentsComposeViewModel
         ) = ComposePin(fix.latitude, fix.longitude, fix.at, capture = false, height = fixHeightFor(place))
 
         /** A Moment with no location: connections only, no pin, no place (contract v3.4). */
-        private fun postWithoutLocation(current: MomentsComposeUiState) {
+        private fun postWithoutLocation(
+            current: MomentsComposeUiState,
+            motion: StudioMotion.Selection?,
+        ) {
             _state.update { it.copy(posting = true, notice = null) }
             viewModelScope.launch {
                 val videos = (current.media as? MomentMediaFile.Video)?.let { awaitVideo(it) ?: return@launch }
@@ -1688,7 +1709,7 @@ class MomentsComposeViewModel
                         backdrop = current.sentBackdrop,
                         loop = current.sentLoop,
                     )
-                if (publish(body, current, videos, pinned = null, retried = true)) {
+                if (publish(body, current, videos, pinned = null, retried = true, motion = motion)) {
                     choices.edit().putInt("$accountId.hours", current.hours).apply()
                     postedOne()
                 }
@@ -1698,6 +1719,7 @@ class MomentsComposeViewModel
         private fun handlePostFailure(
             error: NetworkError,
             retried: Boolean,
+            motion: StudioMotion.Selection? = null,
         ) {
             _state.update { it.copy(posting = false) }
             when (error.serverCode) {
@@ -1709,7 +1731,7 @@ class MomentsComposeViewModel
                             locations.newFix()?.let { fix ->
                                 val pin = freshPin(fix, _state.value.place)
                                 _state.update { it.copy(pin = pin) }
-                                post(retried = true)
+                                post(retried = true, motion = motion)
                             } ?: _state.update { it.copy(notice = NO_FIX) }
                         }
                     } else {
