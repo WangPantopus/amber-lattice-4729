@@ -1,3 +1,6 @@
+/* While the styles' row is on its way (one small chunk): its place, so nothing below moves. */
+.rowWaiting { height: 132px; margin-top: 8px; border-radius: 12px; background: rgba(255, 255, 255, 0.05); }
+
 /* The photo-card studio on a wide window (big-screens build, approved by the founder on November 29, 2026): the photo
    card large at the left, never larger than 520 px wide nor taller than the window allows; its shape, style, caption and
    "Use this photo card" at the right, the button on screen. Phones and narrower or shorter windows keep the one column. */
