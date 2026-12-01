@@ -42,9 +42,12 @@ function errorWords(e: unknown): string {
 function Faces({ people }: { people: Circle['members'] }) {
   return (
     <span className="cc-faces" aria-hidden="true">
-      {people.slice(0, 5).map((m) => (
-        <MomentFace key={m.person.id} author={m.person} />
-      ))}
+      {people
+        .flatMap((m) => (m.person ? [m.person] : []))
+        .slice(0, 5)
+        .map((p) => (
+          <MomentFace key={p.id} author={p} />
+        ))}
     </span>
   );
 }
@@ -159,7 +162,7 @@ function Invite({ circle, onChanged }: { circle: Circle; onChanged(): void }) {
         <div className="cc-words">
           <strong>{circle.name}</strong>
           <span>
-            {circle.owner.name} asked you to join · {inNow.length} in
+            {circle.owner?.name ?? 'Someone'} asked you to join · {inNow.length} in
           </span>
         </div>
       </div>
@@ -211,7 +214,9 @@ function CircleDetail({ circle, onChanged, onClose }: { circle: Circle; onChange
       setBusy(false);
     }
   };
-  const listed = circle.members.map((m) => m.person.id);
+  // Only the people the server could show: one it couldn't read comes as null.
+  const people = circle.members.flatMap((m) => (m.person ? [{ person: m.person, state: m.state }] : []));
+  const listed = people.map((m) => m.person.id);
   const room = MAX_OTHERS + 1 - circle.members.length;
   return (
     <section className="cc-card" aria-label={circle.name}>
@@ -226,14 +231,14 @@ function CircleDetail({ circle, onChanged, onClose }: { circle: Circle; onChange
         {circle.magazine_ready ? 'This week’s magazine · new' : 'This week’s magazine'}
       </Link>
       <ul className="cc-members">
-        {circle.members.map((m) => (
+        {people.map((m) => (
           <li key={m.person.id} className="cc-row">
             <MomentFace author={m.person} />
             <span className="cc-words">
               <strong>{m.person.name}</strong>
-              <span>{m.person.id === circle.owner.id ? 'Made it' : m.state === 'in' ? 'In' : 'Invited'}</span>
+              <span>{m.person.id === circle.owner?.id ? 'Made it' : m.state === 'in' ? 'In' : 'Invited'}</span>
             </span>
-            {circle.mine && m.person.id !== circle.owner.id && (
+            {circle.mine && m.person.id !== circle.owner?.id && (
               <button type="button" className="cc-button" disabled={busy} onClick={() => void go(() => changeCircle(circle.id, { remove: [m.person.id] }))}>
                 Remove
               </button>

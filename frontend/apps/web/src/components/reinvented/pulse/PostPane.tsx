@@ -5,7 +5,7 @@
 // comment thread under it, read and written as the post's page does (today's usePostDetail and the same three calls). Today's
 // files are used unedited; the post's own page stays for a link opened directly, and its "open" goes there.
 
-import { useRef, useState, type ComponentProps } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type MutableRefObject } from 'react';
 import { useRouter } from 'next/navigation';
 import * as api from '@pantopus/api';
 import type { Post } from '@pantopus/api';
@@ -18,9 +18,16 @@ import type { Point } from './listApi';
 
 type CardProps = ComponentProps<typeof PostRow>['card'];
 
+/** The post a window read itself, and a way to patch that copy, as the page patches its lists' copies. */
+export interface PaneRead {
+  post: Post;
+  patch(change: (p: Post) => Partial<Post>): void;
+}
+
 export default function PostPane({
   id,
   listed,
+  shared,
   card,
   account,
   onPlace,
@@ -32,6 +39,8 @@ export default function PostPane({
   bare?: boolean;
   /** The post as the list holds it (its card's answers patch the list); the post's own read fills in the rest. */
   listed: Post | null;
+  /** Filled with the window's own read while the list doesn't hold the post, so the card's answers act on that copy. */
+  shared?: MutableRefObject<PaneRead | null>;
   card: CardProps;
   account: string | null;
   onPlace(p: Point): void;
@@ -42,6 +51,15 @@ export default function PostPane({
   const post = listed ?? read;
   const [posting, setPosting] = useState(false);
   const thread = useRef<HTMLDivElement>(null);
+  // Not listed (a map mark in Close circle, My Atlas's Posts, "Curious things near you"): the heart, reactions, Save and
+  // Repost found nothing to act on. The page gets this read and patches it (the post's kept copy, as its own page does).
+  useEffect(() => {
+    if (!shared || listed || !read) return undefined;
+    shared.current = { post: read, patch: (change) => setPost((p: Post | null) => (p ? { ...p, ...change(p) } : p)) };
+    return () => {
+      shared.current = null;
+    };
+  }, [shared, listed, read, setPost]);
 
   if (!post) return <p className="rp-postpane-note">{unavailable ? 'This post isn’t available.' : 'Opening the post…'}</p>;
 

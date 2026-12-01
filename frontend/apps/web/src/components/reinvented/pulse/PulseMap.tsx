@@ -91,6 +91,10 @@ function zoomToFit(box: Box, width: number, height: number): number {
 
 /** How far inside the map's open part (its edges, the top line, the rail, the sheet, the list window) a picked pin stays. */
 const CLEAR_PX = 44;
+/** How long after the map rests, or the list window stops moving, the box is reported: one read per stop, not one a frame. */
+const BOX_WAIT_MS = 250;
+/** The band the server puts Explore's items under after a thin Around me (2026-11-30). */
+export const ELSEWHERE_BAND = 'elsewhere';
 // How near, in pixels, the pointer must come to a place sound to hear it; it is louder nearer.
 const HEAR_PX = 80;
 
@@ -537,7 +541,7 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
         setRested((n) => n + 1);
         if (!fitted.current) return;
         window.clearTimeout(timer);
-        timer = window.setTimeout(() => latest.current.onBox(m.box(), m.openBox(reachingPins(coveredInsets(el)))), 250);
+        timer = window.setTimeout(() => latest.current.onBox(m.box(), m.openBox(reachingPins(coveredInsets(el)))), BOX_WAIT_MS);
       });
       resize.observe(el);
       // A fresh map fits the list again.
@@ -616,7 +620,9 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
   useEffect(() => {
     // Fitted once per list on this map: the flat map that takes over from a failed 3D one is fitted again.
     if (!map || restore || (fitted.current === fitKey && fittedOn.current === map)) return;
-    const points = listItems.map(itemPoint).filter((p): p is Point => !!p);
+    // Never the far-away items a thin Around me ends with: they fitted a world view, and the list that follows the map was
+    // read for it. With none of the reader's own, home is shown (or the view stays), and the map counts as fitted all the same.
+    const points = listItems.filter((it) => it.band !== ELSEWHERE_BAND).map(itemPoint).filter((p): p is Point => !!p);
     if (!points.length && !fallback && !listItems.length) return;
     fitted.current = fitKey;
     fittedOn.current = map;
@@ -877,10 +883,16 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
   useEffect(() => {
     const map = mapNow.current,
       el = ref.current;
-    if (!coverKey || !map || !el || !fitted.current) return;
+    if (!coverKey || !map || !el || !fitted.current) return undefined;
     insets.current = coveredInsets(el);
-    latest.current.onBox(map.box(), map.openBox(reachingPins(insets.current)));
+    // Asked once the window has stopped, as after the map's own rest: sizing the browser window moves the list window on
+    // every frame, and each was a new list, map and beams read.
+    const timer = window.setTimeout(() => {
+      const now = mapNow.current;
+      if (now && fitted.current) latest.current.onBox(now.box(), now.openBox(reachingPins(insets.current)));
+    }, BOX_WAIT_MS);
     keepView.current?.();
+    return () => window.clearTimeout(timer);
   }, [coverKey]);
 
   useEffect(() => {

@@ -27,7 +27,7 @@ import { MAP_TIME_WORDS, nearestDistance, readAtlasBox, readExplore, readList, r
 import MomentRow from './MomentRow';
 import { momentLooks } from './tileLooks';
 import PostRow from './PostRow';
-import { itemPoint, type FlyTarget, type MapView } from './PulseMap';
+import { ELSEWHERE_BAND, itemPoint, type FlyTarget, type MapView } from './PulseMap';
 import PulseSheet, { type Rest } from './PulseSheet';
 import PulseRail from './PulseRail';
 import { explorePins, keptPins, pinsOf, roundBox, type Pin } from './pins';
@@ -37,7 +37,7 @@ import AliveStrip from './AliveStrip';
 import KeptCard from './KeptCard';
 import CreateChooser, { type CreateKind } from './CreateChooser';
 import PostWindow from './PostWindow';
-import PostPane from './PostPane';
+import PostPane, { type PaneRead } from './PostPane';
 import MomentColumn from './MomentColumn';
 import { openSideMenu } from './sideMenu';
 import PostPicture, { postHasPicture } from './PostPicture';
@@ -77,8 +77,6 @@ const EyesOnNear = dynamic(() => import('../eyeson/EyesOnNear'), { ssr: false })
 const RelicsNear = dynamic(() => import('../seal/RelicsNear'), { ssr: false });
 
 /** The board's width from which the list is a floating panel at the left of the map (PHASE-6 E). */
-// The band the server puts Explore's items under after a thin Around me (2026-11-30).
-const ELSEWHERE_BAND = 'elsewhere';
 const WIDE_PX = 700;
 /** From this window width the list is a window that moves over the map (PHASE-6 M, the web from 1,024 px). */
 const FLOAT_PX = 1024;
@@ -572,10 +570,11 @@ export default function ReinventedPulse() {
     kinds.forEach((k) => el.addEventListener(k, mine, { passive: true }));
     return () => kinds.forEach((k) => el.removeEventListener(k, mine));
   }, []);
-  const sentinel = useRef<HTMLDivElement>(null);
+  // Held as state: the end marker is drawn again after a trip to My Atlas or Explore, and the watch moves to the new one.
+  const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null);
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = list;
   useEffect(() => {
-    const el = sentinel.current;
+    const el = sentinel;
     if (!el || !hasNextPage) return undefined;
     const watch = new IntersectionObserver(
       (entries) => {
@@ -585,7 +584,7 @@ export default function ReinventedPulse() {
     );
     watch.observe(el);
     return () => watch.disconnect();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage, items.length]);
+  }, [sentinel, hasNextPage, isFetchingNextPage, fetchNextPage, items.length]);
 
   // A new reach, other filters or (while the list follows the map) a new area start the list from its top.
   const areaKey = listBox ? `${listBox.south},${listBox.west},${listBox.north},${listBox.east}` : '';
@@ -597,6 +596,9 @@ export default function ReinventedPulse() {
   }, [reach, filterKey, areaKey, noPlace]);
 
   // ── Posts: today's card, its answers patched into this list's pages ──
+  // A post's window opened on a post these pages and Explore don't hold (a map mark in Close circle, My Atlas's Posts,
+  // "Curious things near you") shows its own read: PostPane shares it here, so the card's answers act on it too.
+  const paneRead = useRef<PaneRead | null>(null);
   const patchPost = useCallback(
     (id: string, patch: (p: Post) => Partial<Post>) => {
       client.setQueriesData<ListData>({ queryKey: ['reinvented', 'list'] }, (old) =>
@@ -623,6 +625,9 @@ export default function ReinventedPulse() {
           })),
         },
       );
+      // The window's own read, when that is the copy it shows.
+      const pane = paneRead.current;
+      if (pane?.post.id === id) pane.patch(patch);
     },
     [client],
   );
@@ -693,11 +698,19 @@ export default function ReinventedPulse() {
     },
     [client],
   );
-  const postOf = useCallback(
+  const listedOf = useCallback(
     (id: string) =>
       items.find((it): it is Extract<ListItem, { type: 'post' }> => it.type === 'post' && it.post.id === id)?.post ||
       exploreAll.find((it): it is Extract<ExploreItem, { type: 'post' }> => it.type === 'post' && it.post.id === id)?.post,
     [items, exploreAll],
+  );
+  // What a card's answer acts on: the listed post, else the one the post's window read itself.
+  const postOf = useCallback(
+    (id: string) => {
+      const pane = paneRead.current;
+      return listedOf(id) || (pane?.post.id === id ? pane.post : undefined);
+    },
+    [listedOf],
   );
   const busy = useCallback(async (id: string, work: () => Promise<void>) => {
     setBusyIds((s) => new Set(s).add(id));
@@ -1140,13 +1153,25 @@ export default function ReinventedPulse() {
       { maximumAge: 60_000, timeout: 15_000 },
     );
   };
+  // A place just shared ("See what's near me", or My place with none yet): the map glides there and stays, as for a place
+  // searched. Sharing it changes what the map fits, and a fit to the list read before it (a newcomer's far-away items) undid
+  // the fly. Given again as that change is seen, as pickPlace does; a second answer for the same place changes nothing.
+  const heldPlace = useRef<Point | null>(null);
+  const holdPlace = (p: Point) => {
+    const was = heldPlace.current;
+    if (was && was.latitude === p.latitude && was.longitude === p.longitude) return;
+    heldPlace.current = p;
+    const there: MapView = { center: p, zoom: 15, open: true, glide: true };
+    leaveExplore.current = there;
+    setRestoreView(there);
+  };
   // My place (the rail): back to where the person shared they are, else their home, else ask the browser where.
   const myPlace = () => {
     moved.current += 1;
     clearSearched();
     const at = point ?? (home ? { latitude: home.lat, longitude: home.lng } : null);
     if (at) setFly({ ...at, serial: Date.now() });
-    else locate((p) => setFly({ ...p, serial: Date.now() }));
+    else locate(holdPlace);
   };
 
   // A pull down on the top line drops the Filters sheet (the gesture the founder asked for). A tap on its buttons stays theirs.
@@ -1815,7 +1840,7 @@ export default function ReinventedPulse() {
                     onClick={() =>
                       locate((p) => {
                         moved.current += 1;
-                        setFly({ ...p, serial: Date.now() });
+                        holdPlace(p);
                       })
                     }
                   >
@@ -1947,7 +1972,7 @@ export default function ReinventedPulse() {
                   );
                 })}
               </ol>
-              <div ref={sentinel} className="rp-sentinel" />
+              <div ref={setSentinel} className="rp-sentinel" />
               {isFetchingNextPage && <p className="rp-muted rp-center">Loading more…</p>}
               {/* After the last placed item: the reader's people's posts and Moments without a place, opened in place. */}
               {items.length > 0 && !hasNextPage && noPlaceRow}
@@ -2150,12 +2175,13 @@ export default function ReinventedPulse() {
       {postWin &&
         floating &&
         (() => {
-          const listed = postOf(postWin) ?? null;
+          const listed = listedOf(postWin) ?? null;
           const pane = (bare: boolean) => (
             <PostPane
               key={postWin}
               id={postWin}
               listed={listed}
+              shared={paneRead}
               card={{ ...card, isLiking: busyIds.has(postWin), isReposting: repostingIds.has(postWin) }}
               account={account}
               onPlace={flyTo}

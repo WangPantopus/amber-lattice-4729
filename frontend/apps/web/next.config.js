@@ -173,9 +173,12 @@ const createNextConfig = (phase) => ({
           { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
         ],
       },
-      // Defense-in-depth noindex header for signed-in, token and utility routes
-      // (robots.txt blocks crawling, and X-Robots-Tag prevents external links from
-      // getting bare URLs indexed). Bare /verify-claim and /verify-residency stay indexable.
+      // Noindex header for signed-in, token and utility routes. A crawler sees it only
+      // on a page it may fetch: a path robots.txt blocks can still be listed as a bare
+      // address when linked publicly. /open/ (its header above), /cards/journey/,
+      // /plan-link/ and /plan-invitation/ rely on their noindex header, so they must
+      // stay crawlable (out of robots.ts's PRIVATE_PATHS). Bare /verify-claim and
+      // /verify-residency stay indexable.
       ...[
         '/app/:path*',
         '/auth/:path*',
