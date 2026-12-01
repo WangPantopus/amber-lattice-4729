@@ -1030,7 +1030,10 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
   // gift is recorded only when the payment company says the money moved (handlePaymentIntentSucceeded), so a hold left
   // alone stayed 'pending' until it lapsed. A failed capture throws, the event is sent again, and it comes back here
   // with the payment already authorized.
-  const isGiftFund = payment.metadata?.type === 'support_train_gift_fund';
+  // A session package is taken at once as well (services/scheduling/packageService.js marks it `kind: 'package'`):
+  // nothing captured its hold either, so the business was never paid and the pack stopped working when the hold
+  // lapsed after seven days.
+  const isGiftFund = payment.metadata?.type === 'support_train_gift_fund' || payment.metadata?.kind === 'package';
   if (isGiftFund && payment.payment_status === PAYMENT_STATES.AUTHORIZED) {
     await stripeService.capturePayment(payment.id);
     return;

@@ -11,12 +11,15 @@ const logger = require('../../utils/logger');
 const blockService = require('../blockService');
 const penName = require('../penName');
 const { haversineMeters } = require('../../utils/trustState');
+const { runLimited } = require('../../utils/runLimited');
 
 const NEAR_M = 200;
 const WANT_DAYS = 30;
 const LOOK_BACK_MS = 2 * 60 * 60 * 1000;
 const BATCH = 200;
 const PAGE = 20;
+// How many posts' read rules GET /strands checks at once.
+const READS_AT_ONCE = 8;
 const ZONE = 'America/Los_Angeles';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -206,13 +209,13 @@ async function findNew(now = Date.now()) {
   const candidates = fresh.filter((row) => on.has(String(row.user_id)) && choices.get(String(row.user_id)) !== false);
   if (!candidates.length) return 0;
   const earliest = new Date(Math.min(...candidates.map((row) => Date.parse(row.created_at))) - WANT_DAYS * DAY_MS).toISOString();
-  const { data: marks, error: markError } = await supabaseAdmin.from('PostLike').select('user_id, post_id, created_at')
-    .in('user_id', [...new Set(candidates.map((row) => String(row.user_id)))]).eq('reaction', 'want_to_go').gte('created_at', earliest).limit(5000);
-  if (markError) throw new Error(`Failed to load Want to go marks: ${markError.message}`);
-  const { data: sources, error: sourceError } = (marks || []).length ? await supabaseAdmin.from('Post').select(POST_SELECT())
-    .in('id', [...new Set(marks.map((mark) => mark.post_id))]) : { data: [] };
-  if (sourceError) throw new Error(`Failed to load marked posts: ${sourceError.message}`);
-  const byId = new Map((sources || []).map((row) => [row.id, row]));
+  // A hundred ids a read, side by side: hundreds in one made the request line too long.
+  const marks = await store.readInBatches([...new Set(candidates.map((row) => String(row.user_id)))], (batch) => supabaseAdmin
+    .from('PostLike').select('user_id, post_id, created_at').in('user_id', batch).eq('reaction', 'want_to_go')
+    .gte('created_at', earliest).limit(5000), 'Want to go marks');
+  const sources = await store.readInBatches([...new Set(marks.map((mark) => mark.post_id))], (batch) => supabaseAdmin
+    .from('Post').select(POST_SELECT()).in('id', batch), 'marked posts');
+  const byId = new Map(sources.map((row) => [row.id, row]));
   const made = [];
   for (const post of candidates) {
     const posted = Date.parse(post.created_at);
@@ -276,27 +279,37 @@ async function list(userId, { side, cursor } = {}) {
   // fixed step, which skipped the rest of a batch after one page of groups, or showed rows again when some were hidden.)
   const after = (index) => String(offset + index);
   const postIds = [...new Set(rows.flatMap((row) => [row.source_post_id, row.follower_post_id]))];
-  const [{ data: posts, error: postError }, blocked] = await Promise.all([
-    postIds.length ? supabaseAdmin.from('Post').select(POST_SELECT()).in('id', postIds) : { data: [] },
+  // A hundred ids a read, side by side: some four hundred in one made the request line too long.
+  const [posts, blocked] = await Promise.all([
+    store.readInBatches(postIds, (batch) => supabaseAdmin.from('Post').select(POST_SELECT()).in('id', batch), "strands' posts"),
     blockService.blockedUserIds(userId),
   ]);
-  if (postError) throw new Error(`Failed to load strands' posts: ${postError.message}`);
-  const byId = new Map((posts || []).map((row) => [row.id, row]));
+  const byId = new Map(posts.map((row) => [row.id, row]));
   const other = (row) => String(mine ? row.source_user_id : row.follower_user_id);
   const ons = new Map(await Promise.all([...new Set(rows.map(other))].map(async (id) => [id, await store.reinventedOn(id)])));
-  const visible = [];
-  for (const row of rows) {
+  const listed = rows.filter((row) => {
     const follower = byId.get(row.follower_post_id);
     const source = byId.get(row.source_post_id);
-    if (!follower || !source || blocked.has(other(row)) || !ons.get(other(row))) continue;
+    if (!follower || !source || blocked.has(other(row)) || !ons.get(other(row))) return false;
     // A post deleted since (a Moment is archived, not removed), or held for review or removed by moderation, takes its
     // strand off both lists (CONTRACT 8c: "a follower who deletes the post leaves the list").
     const standing = (post) => !post.archived_at && !post.is_archived && post.moderation_state === 'live';
-    if (!standing(follower) || !standing(source)) continue;
-    // The source's author sees a follower's post only as today's rules let them (it may have changed since).
-    if (!mine && !(await maySee(follower, userId))) continue;
-    visible.push(row);
+    return standing(follower) && standing(source);
+  });
+  // The source's author sees a follower's post only as today's rules let them (it may have changed since): maySee's
+  // rules, with one viewer context for every Moment's author and the block list read above. Checked one row after
+  // another, each Moment built its own context and the page could time out; a post's own read rule runs a few at a time.
+  let seen = listed.map(() => true);
+  if (!mine) {
+    const followers = listed.map((row) => byId.get(row.follower_post_id));
+    const moments = followers.filter((post) => post.is_story);
+    const ctx = moments.length ? await store.viewerContext(userId, moments.map((post) => post.user_id)) : null;
+    // eslint-disable-next-line global-require
+    const { canReadPost } = require('./readAccess');
+    seen = await runLimited(followers, READS_AT_ONCE, (post) => (post.is_story ? store.canSee(post, ctx)
+      : canReadPost(post, userId, undefined, blocked)));
   }
+  const visible = listed.filter((_, index) => seen[index]);
   const authors = await store.loadAuthors(visible.map((row) => (mine ? row.source_user_id : row.follower_user_id)));
   if (mine) {
     const shown = visible.slice(0, PAGE);

@@ -51,6 +51,26 @@ function choiceAtPosting(value, { penName }) {
   return { replies_shown: value };
 }
 
+// The most replies, and pins, counted for one page.
+const MAX_COUNTED = 5000;
+// The most rows one read answers (the database's cap), whatever it asks for.
+const ROWS_PER_READ = 1000;
+
+/**
+ * The rows of `build()` (a read in a stable order) up to `max`, a page at a time: asked for more in one read, it
+ * stopped at the cap and the counts came out low. Answers { data, error } as one read does.
+ */
+async function upTo(max, build) {
+  const rows = [];
+  for (let from = 0; from < max; from += ROWS_PER_READ) {
+    const { data, error } = await build().range(from, Math.min(from + ROWS_PER_READ, max) - 1);
+    if (error) return { data: null, error };
+    rows.push(...(data || []));
+    if ((data || []).length < ROWS_PER_READ) break;
+  }
+  return { data: rows, error: null };
+}
+
 /** Live replies on these Moments that this reader may see, counted by Moment id; one read for the page. */
 async function countsFor(rows, viewerId) {
   const showing = await Promise.all(rows.map((row) => shownNow(row)));
@@ -59,10 +79,11 @@ async function countsFor(rows, viewerId) {
   if (!shown.length) return counts;
   const ids = shown.map((row) => row.id);
   const [{ data, error }, pinRows, hidden] = await Promise.all([
-    supabaseAdmin.from('PostComment').select('id, post_id, user_id').in('post_id', ids)
-      .eq('is_deleted', false).eq('moderation_state', 'live').limit(5000),
+    upTo(MAX_COUNTED, () => supabaseAdmin.from('PostComment').select('id, post_id, user_id').in('post_id', ids)
+      .eq('is_deleted', false).eq('moderation_state', 'live').order('created_at', { ascending: true }).order('id', { ascending: true })),
     // Pins (CONTRACT 8b) are replies too: which of these replies are pins, read alongside.
-    supabaseAdmin.from('PostPin').select('reply_id').in('post_id', ids).limit(5000),
+    upTo(MAX_COUNTED, () => supabaseAdmin.from('PostPin').select('reply_id').in('post_id', ids)
+      .order('created_at', { ascending: true }).order('reply_id', { ascending: true })),
     play().hiddenPeople(viewerId),
   ]);
   if (error) throw new Error(`Failed to count the replies: ${error.message}`);

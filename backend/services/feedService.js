@@ -1822,8 +1822,13 @@ async function getListFeed({
   // Where the next page starts. A page cut at the limit continues after its last post. A page that came back short
   // with rows still unread continues after the last row the rounds read: every row they read after its last post was
   // filtered out, so the next page doesn't read those again, and a long run of them can't end the feed early.
-  // Place continues below the time its rounds read down to (every post at that time is still to list).
-  const scanned = surface === 'place'
+  // Place continues below the time its rounds read down to (every post at that time is still to list). So does
+  // Connections read with a further test or types (Pulse, reinvented's circles and chips): a circle of a few quiet people
+  // can pass none of the rows the rounds read, and with no post on the page it ended there. (After the pinned round the
+  // rounds start again from the top, `reachedUpper` null: the page then goes on after its last post.) Connections read
+  // without them (today's apps) keeps its cursor as it was.
+  const scansReached = surface === 'place' || (surface === 'connections' && Boolean(keep || postTypes?.length));
+  const scanned = scansReached
     ? reachedUpper && { createdAt: reachedUpper.at, id: CURSOR_MAX_ID }
     : surface === 'personas' && loopCursorId && { createdAt: loopCursorCreatedAt, id: loopCursorId };
   const scanCursor = hasMore && accumulated.length <= parsedLimit && scanned ? scanned : null;
@@ -2349,17 +2354,20 @@ async function getPlaceMapPostsByIds({ userId, ids }) {
   if (!wanted.length) return [];
   const filtersRead = settle(getMuteAndHideFilters(userId));
   const scopeAccess = await postScopeAccess(userId);
-  let query = withoutOthersUnplacedPosts(scopeAccess.query(onlyShownPosts(supabaseAdmin
-    .from('Post')
-    .select(FEED_POST_COLUMNS)
-    .is('archived_at', null)))
-    .in('id', wanted), userId)
-    .overlaps('distribution_targets', ['place']);
-  if (aroundYouEnabled()) query = query.neq('origin', 'curator');
-  const { data, error } = await query;
-  if (error) throw new Error(`Failed to load Explore's posts: ${error.message}`);
-  const posts = await shownMapRows(withEmbedsToLoad(data || []), { userId, surface: 'place', filtersRead });
-  return enrichFeedPosts(posts.filter((post) => displayedPoint(post, userId)), userId);
+  // IDS_PER_READ ids at a time, side by side, read and enriched (the enrichment reads by the same ids), then joined.
+  return (await Promise.all(idBatches(wanted).map(async (batch) => {
+    let query = withoutOthersUnplacedPosts(scopeAccess.query(onlyShownPosts(supabaseAdmin
+      .from('Post')
+      .select(FEED_POST_COLUMNS)
+      .is('archived_at', null)))
+      .in('id', batch), userId)
+      .overlaps('distribution_targets', ['place']);
+    if (aroundYouEnabled()) query = query.neq('origin', 'curator');
+    const { data, error } = await query;
+    if (error) throw new Error(`Failed to load Explore's posts: ${error.message}`);
+    const posts = await shownMapRows(withEmbedsToLoad(data || []), { userId, surface: 'place', filtersRead });
+    return enrichFeedPosts(posts.filter((post) => displayedPoint(post, userId)), userId);
+  }))).flat();
 }
 
 /**
@@ -2375,12 +2383,24 @@ async function getReadablePostsByIds({ userId, ids }) {
   const wanted = [...new Set((ids || []).filter(Boolean))].slice(0, 500);
   if (!wanted.length) return [];
   const filtersRead = settle(getMuteAndHideFilters(userId));
-  let query = onlyShownPosts(supabaseAdmin.from('Post').select(FEED_POST_COLUMNS).is('archived_at', null)).in('id', wanted);
-  if (aroundYouEnabled()) query = query.neq('origin', 'curator');
-  const { data, error } = await query;
-  if (error) throw new Error(`Failed to load posts: ${error.message}`);
-  const posts = await shownMapRows(withEmbedsToLoad(data || []), { userId, surface: 'connections', filtersRead });
-  return enrichFeedPosts(posts, userId);
+  // IDS_PER_READ ids at a time, side by side, as getPlaceMapPostsByIds.
+  return (await Promise.all(idBatches(wanted).map(async (batch) => {
+    let query = onlyShownPosts(supabaseAdmin.from('Post').select(FEED_POST_COLUMNS).is('archived_at', null)).in('id', batch);
+    if (aroundYouEnabled()) query = query.neq('origin', 'curator');
+    const { data, error } = await query;
+    if (error) throw new Error(`Failed to load posts: ${error.message}`);
+    const posts = await shownMapRows(withEmbedsToLoad(data || []), { userId, surface: 'connections', filtersRead });
+    return enrichFeedPosts(posts, userId);
+  }))).flat();
+}
+
+// Ids per read in the two reads by id above: they go in the request line, and hundreds made it too long for the
+// database's web front, so the read failed (Explore then listed Moments only).
+const IDS_PER_READ = 100;
+function idBatches(ids) {
+  const out = [];
+  for (let at = 0; at < ids.length; at += IDS_PER_READ) out.push(ids.slice(at, at + IDS_PER_READ));
+  return out;
 }
 
 // The most posts with no place the Connections map lists (the newest).

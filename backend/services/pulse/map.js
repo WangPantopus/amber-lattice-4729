@@ -67,13 +67,13 @@ function knownGoing(userId) {
   const read = store.connectionIds(userId).then(async (known) => {
     const people = new Set([String(userId), ...known]);
     if (people.size > MAX_NAMED) return { people, ids: null };
-    const { data, error } = await supabaseAdmin.from('PlanRequest')
+    // A hundred people a read, side by side: hundreds of ids in one made the request line too long.
+    const data = await store.readInBatches([...people], (batch) => supabaseAdmin.from('PlanRequest')
       .select('post_id, plan:Plan!inner(business_user_id, status)')
-      .in('user_id', [...people]).eq('status', 'accepted')
+      .in('user_id', batch).eq('status', 'accepted')
       .eq('plan.status', 'open').not('plan.business_user_id', 'is', null)
-      .limit(2000);
-    if (error) throw new Error(`Failed to load who is going: ${error.message}`);
-    return { people, ids: new Set((data || []).map((row) => row.post_id)) };
+      .limit(2000), 'who is going');
+    return { people, ids: new Set(data.map((row) => row.post_id)) };
   }).catch((error) => {
     // Without it no business's plan is shown; everyone else's plans are.
     logger.warn('reinvented.known_going_failed', { error: error.message });

@@ -12,7 +12,7 @@ const { readRows, sourcesFrom, relationshipStatus, bounded } = require('./source
 const { readShare, applyShareChange, PART_KEYS, CHOICES, oldSetting } = require('./parts');
 const links = require('./links');
 const { profileLinksEnabled, profileTiesEnabled, profileKnownForEnabled } = require('../../utils/featureFlags');
-const { buildRecord, composePage, composeMonth, composePiece, composeCircle, composeCirclePieces, partContent, firstWord, knownForLines } = require('./compose');
+const { buildRecord, composePage, composeMonth, composePiece, composeCircle, composeCirclePieces, partContent, firstWord, knownForLines, metNamesReach } = require('./compose');
 const { reaches } = require('./parts');
 
 const MONTH_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
@@ -140,6 +140,25 @@ function blockedEitherWay(rows, viewerId) {
 }
 
 /**
+ * The people the person met in person whom this viewer may not read by name (compose.metHow): a block either way with
+ * the viewer. The person's rows carry only the block between the person and each one they met, so their rows for this
+ * viewer are read once for all of them, as GET /me/handshakes reads them (handshakes.listMine). Only where names reach
+ * the view. Anyone the read doesn't bring back, or everyone when it fails, stays unnamed. Null when nobody is named.
+ */
+async function metUnnamedFor(ctx, sources) {
+  if (!ctx.viewerId || ctx.view === 'owner' || !metNamesReach(ctx, ctx.view)
+    || !reaches(ctx.parts, 'met', ctx.view, ctx.distance)) return null;
+  const others = [...new Set((sources.handshakes || []).map((h) => String(h.other_id)))]
+    .filter((id) => id !== String(ctx.viewerId));
+  if (!others.length) return null;
+  const byId = await readRows(others.slice(0, 100), ctx.viewerId, { rowLimit: 1 }).catch((err) => {
+    logger.warn('Profile page met-in-person blocks unavailable; names left out', { error: err.message });
+    return new Map();
+  });
+  return new Set(others.filter((id) => !byId.get(id) || blockedEitherWay(byId.get(id), ctx.viewerId)));
+}
+
+/**
  * A member's distance (CONTRACT P5.1): an owner's preview at a distance stands in for one; a real signed-in member's is
  * worked out from both verified homes (sources.viewerDistance). Everyone else: world, not known.
  */
@@ -258,6 +277,7 @@ async function loadPage(req, lookup, { view, keyed = null, inCommon: withInCommo
     logger.warn('Profile page handshake action unavailable; left out', { userId, error: err.message });
     return null;
   });
+  ctx.metUnnamed = await metUnnamedFor(ctx, sources);
   const record = buildRecord(ctx, sources, { now: new Date() });
   ctx.notices = !notices ? [] : await noticesFor(req, ctx, sources).catch((err) => {
     logger.warn('Profile page notices unavailable; left out', { userId, error: err.message });
