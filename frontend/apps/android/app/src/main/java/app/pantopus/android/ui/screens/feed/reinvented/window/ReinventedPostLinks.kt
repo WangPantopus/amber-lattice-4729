@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -24,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -36,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.core.os.bundleOf
 import androidx.hilt.navigation.HiltViewModelFactory
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.DEFAULT_ARGS_KEY
 import androidx.lifecycle.HasDefaultViewModelProviderFactory
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,7 +46,9 @@ import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.pantopus.android.data.ai.AIScreenContext
+import app.pantopus.android.data.api.models.moments.MomentRingDto
 import app.pantopus.android.ui.screens.feed.reinvented.ReinventedPulseActions
+import app.pantopus.android.ui.screens.feed.reinvented.ReinventedPulseViewModel
 import app.pantopus.android.ui.screens.posts.PULSE_POST_DETAIL_ID_KEY
 import app.pantopus.android.ui.screens.posts.PulsePostDetailScreen
 import app.pantopus.android.ui.screens.posts.PulsePostDetailUiState
@@ -60,6 +65,9 @@ import kotlin.math.roundToInt
  * leaves the Pulse (a profile, a business, the edit, Ask, the composer for "Repost with your words") goes where today's
  * post page sends it ([ReinventedPostLinks]).
  */
+
+/** Only the post playing in the wide Pulse window supplies a stage for its ringed faces. */
+internal val LocalWindowRingPlayer = staticCompositionLocalOf<((MomentRingDto) -> Unit)?> { null }
 
 /** Where a post's window sends what leaves the Pulse: today's post page's own destinations (given by the root's routes). */
 data class ReinventedPostLinks(
@@ -85,19 +93,15 @@ internal fun BoxScope.PostWindow(
     size: Pair<Dp, Dp>,
     besideLeft: Dp,
     actions: ReinventedPulseActions?,
+    postActions: @Composable (String) -> Unit,
 ) {
     val (width, full) = size
-    val density = LocalDensity.current
     val post = postViewModel(postId, seq)
     val state by post.state.collectAsStateWithLifecycle()
     val pictures = state.pictures()
     val laid = momentLayout(size).takeIf { pictures.isNotEmpty() }
     val windowWidth = laid?.width ?: min(POST_WIDE, width - WINDOW_EDGE * 2)
     val windowHeight = laid?.let { it.tallest + TOP_BAR } ?: (full - WINDOW_EDGE * 2)
-    val home = rememberHome(seq, size, besideLeft, windowWidth)
-    var place by remember(seq, home) { mutableStateOf(home) }
-    WindowDim(besideLeft, words = "Close the post")
-    BackHandler { ReinventedWindow.close() }
     val links = actions?.postLinks ?: ReinventedPostLinks()
     val pager = rememberPagerState { pictures.size }
     val scope = rememberCoroutineScope()
@@ -108,29 +112,17 @@ internal fun BoxScope.PostWindow(
         } else {
             null
         }
-    val shape = RoundedCornerShape(WINDOW_CORNER)
     val page: @Composable (Modifier) -> Unit = { frame ->
-        PostPage(frame, seq, post, PostPageLinks(links, actions), pictured = laid != null)
+        Column(modifier = frame) {
+            PostPage(Modifier.fillMaxWidth().weight(1f), seq, post, PostPageLinks(links, actions), pictured = laid != null)
+            val shown = (state as? PulsePostDetailUiState.Loaded)?.content?.post
+            if (shown != null && !shown.isRemovedByModerator) {
+                postActions(shown.id)
+            }
+        }
     }
     val badge = (state as? PulsePostDetailUiState.Loaded)?.content?.post?.locationName
-    Column(
-        modifier =
-            Modifier
-                .offset { IntOffset(place.x.roundToInt(), place.y.roundToInt()) }
-                .width(windowWidth)
-                .height(windowHeight)
-                .shadow(WINDOW_SHADOW, shape)
-                .clip(shape)
-                .background(if (laid != null) PantopusColors.momentStage else PantopusColors.appBg)
-                .windowKeys(rememberWindowFocus(seq), onNext = step?.let { go -> { go(1) } }, onPrevious = step?.let { go -> { go(-1) } })
-                .testTag("reinventedPulse.window.post"),
-    ) {
-        WindowTopBar(
-            onMove = { by -> place = keptOnScreen(place + by, size, windowWidth, density) },
-            place = { place },
-            words = "Move the post's window",
-            dark = laid != null,
-        )
+    WindowPageFrame(seq, size, besideLeft, windowWidth, windowHeight, pictured = laid != null, step = step) {
         when {
             laid == null -> page(Modifier.weight(1f))
             laid.beside ->
@@ -144,6 +136,48 @@ internal fun BoxScope.PostWindow(
                 page(Modifier.fillMaxWidth().height(laid.under).background(PantopusColors.appBg))
             }
         }
+    }
+}
+
+/** Shared placement, drag, keyboard and dismissal controls for a page shown over the wide map. */
+@Composable
+@Suppress("LongParameterList")
+internal fun BoxScope.WindowPageFrame(
+    seq: Int,
+    size: Pair<Dp, Dp>,
+    besideLeft: Dp,
+    windowWidth: Dp,
+    windowHeight: Dp,
+    pictured: Boolean = false,
+    step: ((Int) -> Unit)? = null,
+    board: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val density = LocalDensity.current
+    val shape = RoundedCornerShape(WINDOW_CORNER)
+    val home = rememberHome(seq, size, besideLeft, windowWidth)
+    var place by remember(seq, home) { mutableStateOf(home) }
+    WindowDim(besideLeft, words = if (board) "Close the pinboard" else "Close the post")
+    BackHandler { ReinventedWindow.close() }
+    Column(
+        modifier =
+            Modifier
+                .offset { IntOffset(place.x.roundToInt(), place.y.roundToInt()) }
+                .width(windowWidth)
+                .height(windowHeight)
+                .shadow(WINDOW_SHADOW, shape)
+                .clip(shape)
+                .background(if (pictured) PantopusColors.momentStage else PantopusColors.appBg)
+                .windowKeys(rememberWindowFocus(seq), onNext = step?.let { go -> { go(1) } }, onPrevious = step?.let { go -> { go(-1) } })
+                .testTag(if (board) "reinventedPulse.window.board" else "reinventedPulse.window.post"),
+    ) {
+        WindowTopBar(
+            onMove = { by -> place = keptOnScreen(place + by, size, windowWidth, density) },
+            place = { place },
+            words = if (board) "Move the pinboard's window" else "Move the post's window",
+            dark = pictured,
+        )
+        content()
     }
 }
 
@@ -164,7 +198,12 @@ private fun PostPage(
 ) {
     val links = to.links
     Box(modifier = frame.consumeWindowInsets(WindowInsets.safeDrawing)) {
-        CompositionLocalProvider(LocalPostPicture provides pictured) {
+        val pulse: ReinventedPulseViewModel = hiltViewModel()
+        val parent = ReinventedWindow.content.value as? ReinventedWindow.Content.Post
+        val play: (MomentRingDto) -> Unit = { ring ->
+            if (parent != null) ReinventedWindow.playInPage(parent) { pulse.watch(ring) }
+        }
+        CompositionLocalProvider(LocalPostPicture provides pictured, LocalWindowRingPlayer provides play) {
             key(seq) {
                 PulsePostDetailScreen(
                     onBack = ReinventedWindow::close,
