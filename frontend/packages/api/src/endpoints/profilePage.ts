@@ -563,6 +563,8 @@ export interface ProfileShare {
   cards_enabled?: boolean;
   /** "Let people shake hands with me" (P4.5). */
   handshakes_enabled?: boolean;
+  /** "Let people ask about my record" (P5.3). */
+  ask_enabled?: boolean;
 }
 
 /** A link for one purpose: its own parts, an optional last day, and how often it was opened (never by whom). */
@@ -651,7 +653,7 @@ export async function getShare(): Promise<ProfileShare> {
 }
 
 /** Save parts and the search setting; parts not sent keep theirs. The answer is the share as saved. */
-export async function saveShare(body: { parts?: Partial<Record<ProfileSharePartKey, ProfilePartSetting>>; search_engines?: boolean; links_enabled?: boolean; ties_enabled?: boolean; known_for_enabled?: boolean; cards_enabled?: boolean; handshakes_enabled?: boolean }): Promise<ProfileShare> {
+export async function saveShare(body: { parts?: Partial<Record<ProfileSharePartKey, ProfilePartSetting>>; search_engines?: boolean; links_enabled?: boolean; ties_enabled?: boolean; known_for_enabled?: boolean; cards_enabled?: boolean; handshakes_enabled?: boolean; ask_enabled?: boolean }): Promise<ProfileShare> {
   return put<ProfileShare>('/api/profile-page/me/share', body);
 }
 
@@ -995,4 +997,40 @@ export async function getMyHandshakes(): Promise<{ handshakes: ProfileMet[]; cou
 /** Undo (within 24 hours) or remove (after) a handshake: it leaves both pages. */
 export async function removeHandshake(id: string): Promise<{ id: string; removed: boolean }> {
   return del<{ id: string; removed: boolean }>(`/api/profile-page/me/handshakes/${encodeURIComponent(id)}`);
+}
+
+// ── Phase 5: Ask the record (CONTRACT P5.3, board 16) ──
+// Pantopus AI answers only from the Seen and Signed lines this viewer may see (Said only when asked for), shows each
+// line it used, and gives no opinion of the person. Signed in only; never on a page opened by a link.
+
+/** The ask box: the intro, the placeholder, three suggested questions and today's questions left. */
+export interface ProfileAskBox {
+  v: number;
+  intro: string;
+  placeholder: string;
+  suggestions: string[];
+  left_today: number;
+  of: number;
+  max_chars: number;
+}
+
+/** One answer: a section per thing asked about, each with the lines it used (exactly as the page shows them). */
+export interface ProfileAskAnswer {
+  v: number;
+  question: string;
+  sections: Array<{ text: string; lines: ProfileLine[] }>;
+  nothing: boolean;
+  /** "Said lines were left out. Ask for them …" when some were; else null. */
+  note: string | null;
+  answered_on: string | null;
+  left_today: number;
+  of: number;
+}
+
+export async function getAsk(identifier: string): Promise<ProfileAskBox> {
+  return get<ProfileAskBox>(`${base(identifier)}/ask`);
+}
+
+export async function ask(identifier: string, body: { question: string; include_said: boolean }): Promise<ProfileAskAnswer> {
+  return post<ProfileAskAnswer>(`${base(identifier)}/ask`, body);
 }

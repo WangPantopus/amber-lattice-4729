@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { Eye, Lock, Mail, Phone } from 'lucide-react';
+import { Eye, Lock, Mail, Phone, Sparkles } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type {
   ProfileDoor, ProfileLink, ProfileLinesBlock, ProfileMonthRead, ProfilePage, ProfilePageSummary, ProfilePageTab,
@@ -24,6 +24,7 @@ import KnownForScreen, { type KnownState } from './KnownFor';
 import { DoorsEditor, LeaveCardSheet } from './Doors';
 import { printOnly } from './print';
 import { HandshakesScreen, MetSheet, findMetWith, type Face } from './Handshakes';
+import AskRecord from './AskRecord';
 import { toast } from '@/components/ui/toast-store';
 
 export const SKIES: Record<string, string> = {
@@ -301,6 +302,8 @@ export default function SourcesProfile({
   const [handshakesOpen, setHandshakesOpen] = useState(false);
   const [youMet, setYouMet] = useState<ProfileMet | null>(null);
   const youMetRound = useRef(0);
+  // Ask the record (P5.3): a signed-in viewer other than the owner, on the page itself (never a link, never a preview).
+  const [askOpen, setAskOpen] = useState(false);
   // Each new read of the page (after a change) reads the owner's offers again.
   // The first page is read with round 0 already, so only a later read of the page counts.
   const [pageRound, setPageRound] = useState(0);
@@ -329,6 +332,7 @@ export default function SourcesProfile({
   const accountName = header.account_name?.trim() && header.account_name.trim() !== name ? header.account_name.trim() : null;
   const asOf = dayText(page.footer?.as_of);
   const contact = (page.actions || []).filter((action) => (action.kind === 'call' && action.phone) || (action.kind === 'email' && action.email));
+  const askAction = !inert && !viaLink && viewerId && page.view !== 'owner' ? (page.actions || []).find((action) => action.kind === 'ask') ?? null : null;
 
   const openTab = useCallback((key: string) => {
     setActiveKey(key);
@@ -690,9 +694,19 @@ export default function SourcesProfile({
           </p>
         ) : null}
       </div>
-      {actions || contact.length > 0 ? (
+      {actions || contact.length > 0 || askAction ? (
         <div className="px-4 pb-4 flex flex-col gap-2.5 print:hidden">
           {actions}
+          {askAction ? (
+            <button
+              type="button"
+              onClick={() => setAskOpen(true)}
+              className="min-h-[3rem] px-4 py-2 rounded-xl inline-flex items-center justify-center gap-2 border border-app-strong bg-surface text-[1.0625rem] font-semibold text-app hover-bg-app focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-link)]"
+            >
+              <Sparkles aria-hidden="true" className="w-[1.125rem] h-[1.125rem] text-violet-600 dark:text-violet-300" />
+              {askAction.text?.trim() || 'Ask the record'}
+            </button>
+          ) : null}
           {contact.length > 0 ? (
             <div className="flex flex-wrap gap-2.5 [&>*]:flex-1 [&>*]:basis-[8rem]">
               {contact.map((action) => (
@@ -895,6 +909,9 @@ export default function SourcesProfile({
           onChanged={() => onChanged?.()}
           onChangeWho={onShare ? () => { setHandshakesOpen(false); onShare(); } : null}
         />
+      ) : null}
+      {askAction ? (
+        <AskRecord open={askOpen} onClose={() => setAskOpen(false)} identifier={header.username || personId} firstName={firstName} />
       ) : null}
       <MetSheet
         met={youMet}
