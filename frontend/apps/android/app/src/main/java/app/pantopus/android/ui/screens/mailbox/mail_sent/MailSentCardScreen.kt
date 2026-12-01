@@ -52,6 +52,7 @@ import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.mailbox.SentCard
 import app.pantopus.android.data.api.models.mailbox.SentCardStep
 import app.pantopus.android.data.api.models.mailbox.SentCardTravel
+import app.pantopus.android.data.api.models.mailbox.forSending
 import app.pantopus.android.data.mailbox.HolidayCardsRepository
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.Shimmer
@@ -68,6 +69,7 @@ import app.pantopus.android.ui.screens.mailbox.cards.LocalCardStrip
 import app.pantopus.android.ui.screens.mailbox.cards.SEND_THIS_CARD_AGAIN
 import app.pantopus.android.ui.screens.mailbox.cards.TakeBackDialog
 import app.pantopus.android.ui.screens.mailbox.cards.canSendAnother
+import app.pantopus.android.ui.screens.mailbox.cards.designOf
 import app.pantopus.android.ui.screens.mailbox.cards.rememberCardLeaves
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardGreetingVoice
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardLinkBox
@@ -81,6 +83,7 @@ import app.pantopus.android.ui.screens.mailbox.cards.table.CardTableDialog
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardTableSendBack
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardTravel
 import app.pantopus.android.ui.screens.mailbox.cards.table.LetterCardPrint
+import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoFront
 import app.pantopus.android.ui.screens.mailbox.cards.table.SEE_ITS_JOURNEY
 import app.pantopus.android.ui.screens.mailbox.cards.table.joined
 import app.pantopus.android.ui.screens.mailbox.cards.table.openJourney
@@ -186,8 +189,13 @@ fun MailSentCardScreen(
                                     onEmailAgain = viewModel::emailAgain,
                                 ),
                         )
-                        // Only while another card can go now: a stamp left, or today's card not used.
-                        val design = shown.card.card?.design
+                        // Only while another card can go now (a stamp left, or today's card not used), with a picture
+                        // Pick a card has now: never one taken out of Pantopus (founder, 2026-11-30), whose Write step
+                        // would be empty. The photo card's opens the studio, as before.
+                        val design =
+                            shown.card.card?.design?.takeIf {
+                                it == PhotoFront.DESIGN || cards?.forSending()?.designOf(it) != null
+                            }
                         if (onSendAgain != null && design != null && cards.canSendAnother(null)) {
                             CardButton(
                                 SEND_THIS_CARD_AGAIN,
