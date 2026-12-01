@@ -75,13 +75,14 @@ object StudioMotion {
         private val photo: File,
         private val clip: MomentMotionClip,
     ) {
+        internal fun fileFor(state: MomentsComposeUiState): File? =
+            clip.file.takeIf { owner === studio && state.unchangedMotionPhoto == photo && studio.keptFor(photo) === clip }
+
         internal fun posted(
             momentId: String,
             state: MomentsComposeUiState,
         ) {
-            if (owner === studio && state.unchangedMotionPhoto == photo && studio.keptFor(photo) === clip) {
-                studio.posted(momentId, photo)
-            }
+            if (fileFor(state) != null) studio.posted(momentId, photo)
         }
     }
 }
