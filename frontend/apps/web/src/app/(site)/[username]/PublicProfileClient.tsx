@@ -1730,6 +1730,12 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
       onChanged={isOwnProfile && !previewing ? refreshSources : null}
       onReread={previewing ? null : refreshSources}
       ready={mounted}
+      onShare={showOwnerOnly ? () => void handleShare() : null}
+      viewerFace={currentUser && !previewing ? {
+        name: currentUser.name || [currentUser.firstName, currentUser.lastName].filter(Boolean).join(' ') || currentUser.username || 'You',
+        portraitUrl: currentUser.profile_picture_url || currentUser.avatar_url || null,
+        seed: String(currentUser.id),
+      } : null}
       onDoor={(door) => {
         // Doors (P3.3): a signed-out visitor signs in first, then comes back to this profile. A message door opens
         // today's conversation with its sentence in the composer, unsent; Send a card opens the card flow for them.

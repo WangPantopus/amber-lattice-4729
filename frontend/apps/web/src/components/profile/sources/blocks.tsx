@@ -54,6 +54,8 @@ export interface BlockContext {
   tiedTarget?: ((line: ProfileKnownForLine) => Target | null) | null;
   /** The owner: open their doors to choose and finish them (P3.3). */
   onEditDoors?: (() => void) | null;
+  /** "You and Maria have met" (P4.3 `you_met`): open the handshake (board 19), to undo or remove it. */
+  onYouMet?: (() => void) | null;
 }
 
 export const card = 'rounded-[1.25rem] border border-app bg-surface shadow-[0_1px_3px_rgba(0,0,0,0.04)]';
@@ -225,11 +227,13 @@ function LinesBlock({ block, ctx }: { block: ProfileLinesBlock | ProfileOwnsBloc
       </Section>
     );
   }
+  // "You and Maria have met" opens the handshake itself (board 19): the server sends it without a link.
+  const youMet = block.id === 'you_met' && ctx.onYouMet && !ctx.inert ? { onClick: ctx.onYouMet } : null;
   return (
     <Section title={block.title} titleClass={lane ? LANE_TITLE[lane] : ''} aside={'more' in block ? <MoreLink more={block.more} ctx={ctx} /> : null}>
       <div className="flex flex-col gap-3">
         {lines.map((line, i) => (
-          <InkLine key={i} line={line} target={ctx.target(line.link)} lead={<Badge badge={line.badge} />} after={<><Writer line={line} ctx={ctx} />{signatureFor(line, ctx)}</>} />
+          <InkLine key={i} line={line} target={youMet ?? ctx.target(line.link)} lead={<Badge badge={line.badge} />} after={<><Writer line={line} ctx={ctx} />{signatureFor(line, ctx)}</>} />
         ))}
       </div>
     </Section>

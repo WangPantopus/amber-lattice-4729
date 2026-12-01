@@ -6,7 +6,7 @@ import { Eye, Lock, Mail, Phone } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type {
   ProfileDoor, ProfileLink, ProfileLinesBlock, ProfileMonthRead, ProfilePage, ProfilePageSummary, ProfilePageTab,
-  ProfilePieceRead, ProfilePreviewView, ProfileCanDoBlock, ProfilePiecesBlock, ProfileRoleLine, ProfileCircleRead, ProfileShelfBlock, ProfileKnownForBlock, ProfileKnownForLine, ProfileKnownForWrite, ProfileKnownForWriteBlock, ProfileOpenDoorsBlock,
+  ProfilePieceRead, ProfilePreviewView, ProfileCanDoBlock, ProfileMet, ProfilePiecesBlock, ProfileRoleLine, ProfileCircleRead, ProfileShelfBlock, ProfileKnownForBlock, ProfileKnownForLine, ProfileKnownForWrite, ProfileKnownForWriteBlock, ProfileOpenDoorsBlock,
 } from '@pantopus/api';
 import { buildGigPath, buildPlanPath, buildSupportTrainPath, buildUserProfilePath } from '@pantopus/utils';
 import BottomSheet from '@/components/ui/BottomSheet';
@@ -23,6 +23,8 @@ import CircleView from './CircleView';
 import KnownForScreen, { type KnownState } from './KnownFor';
 import { DoorsEditor, LeaveCardSheet } from './Doors';
 import { printOnly } from './print';
+import { HandshakesScreen, MetSheet, findMetWith, type Face } from './Handshakes';
+import { toast } from '@/components/ui/toast-store';
 
 export const SKIES: Record<string, string> = {
   day: '/profile-sources/sky-day.svg',
@@ -241,6 +243,10 @@ export interface SourcesProfileProps {
   onReread?: (() => void) | null;
   /** False while this is a stand-in page (a signed-in visit draws the visitor's page first): it opens no piece. */
   ready?: boolean;
+  /** The owner's Share your profile (board 21), for a handshake's "Who sees it: Change". */
+  onShare?: (() => void) | null;
+  /** The signed-in viewer's own face, beside the other person's on a handshake (board 19). */
+  viewerFace?: Face | null;
 }
 
 /**
@@ -250,7 +256,7 @@ export interface SourcesProfileProps {
  */
 export default function SourcesProfile({
   page, viewerId, actions, afterHeader, afterPage, postsReadable, previewAs = null, viaLink = null, signedOut = false,
-  onDoor, onConnect, onReport, onJoin, onChanged = null, onReread = null, ready = true,
+  onDoor, onConnect, onReport, onJoin, onChanged = null, onReread = null, ready = true, onShare = null, viewerFace = null,
 }: SourcesProfileProps) {
   const router = useRouter();
   const tabsId = useId();
@@ -291,6 +297,10 @@ export default function SourcesProfile({
   // The owner's doors open to change, and a visitor's "Leave your card" sheet (P3.3).
   const [doorsEdit, setDoorsEdit] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
+  // Handshakes (P4): the owner's list (the Met in person line), and the viewer's own handshake with this person.
+  const [handshakesOpen, setHandshakesOpen] = useState(false);
+  const [youMet, setYouMet] = useState<ProfileMet | null>(null);
+  const youMetRound = useRef(0);
   // Each new read of the page (after a change) reads the owner's offers again.
   // The first page is read with round 0 already, so only a later read of the page counts.
   const [pageRound, setPageRound] = useState(0);
@@ -564,9 +574,24 @@ export default function SourcesProfile({
       case 'circle': return { onClick: () => openCircle() };
       case 'known_for': return { onClick: () => openKnown(false) };
       case 'known_for_write': return inert ? null : { onClick: () => openKnown(true) };
+      // The owner's handshakes (P4.3): who they met, to undo or remove one.
+      case 'handshakes': return owner ? { onClick: () => setHandshakesOpen(true) } : null;
       default: return null;
     }
-  }, [tabs, openTab, load, openPiece, openCircle, openKnown, inert, header.username, personId, router, viaLink]);
+  }, [tabs, openTab, load, openPiece, openCircle, openKnown, inert, owner, header.username, personId, router, viaLink]);
+
+  // "You and Maria have met" (P4.3): the viewer's own handshake with this person, read when they open it.
+  const openYouMet = useCallback(() => {
+    const round = ++youMetRound.current;
+    findMetWith(personId).then(
+      (met) => {
+        if (round !== youMetRound.current || !mountedRef.current) return;
+        if (met) setYouMet(met);
+        else (onReread ?? onChanged)?.(); // already taken back: the page reads itself again
+      },
+      () => { if (round === youMetRound.current) toast.error('Couldn’t open it. Check your connection and try again.'); },
+    );
+  }, [personId, onReread, onChanged]);
 
   const closeOpened = useCallback(() => { openRound.current += 1; setOpened(null); }, []);
   const personTarget = useCallback(
@@ -609,7 +634,9 @@ export default function SourcesProfile({
       onDoor?.(door);
     },
     onConnect: onConnect ?? (() => {}),
+    onYouMet: viewerId && !inert && !viaLink && page.view !== 'owner' ? openYouMet : null,
   };
+  const connectState = (page.actions || []).find((action) => action.kind === 'connect')?.state;
 
   const moveTab = (event: KeyboardEvent<HTMLButtonElement>) => {
     const index = tabs.findIndex((tab) => tab.key === shownKey);
@@ -860,6 +887,27 @@ export default function SourcesProfile({
           onSaved={() => { setDoorsEdit(false); onChanged?.(); }}
         />
       ) : null}
+      {owner ? (
+        <HandshakesScreen
+          open={handshakesOpen}
+          onClose={() => setHandshakesOpen(false)}
+          me={{ name, portraitUrl: header.portrait_url ?? null, seed: personId }}
+          onChanged={() => onChanged?.()}
+          onChangeWho={onShare ? () => { setHandshakesOpen(false); onShare(); } : null}
+        />
+      ) : null}
+      <MetSheet
+        met={youMet}
+        me={viewerFace}
+        onClose={() => setYouMet(null)}
+        onConnect={connectState === 'none' && onConnect ? () => { setYouMet(null); onConnect(); } : null}
+        onRemoved={() => {
+          setYouMet(null);
+          (onReread ?? onChanged)?.();
+          // The line that opened it goes: the focus lands on the page's open tab, never the top of the page.
+          window.setTimeout(() => document.querySelector<HTMLElement>('.profile-sources [role="tab"][aria-selected="true"]')?.focus(), 400);
+        }}
+      />
       {owner && shelfEdit ? (
         <ShelfEditor
           onClose={() => setShelfEdit(false)}

@@ -555,6 +555,8 @@ export interface ProfileShare {
   known_for_enabled?: boolean;
   /** "Let people leave me a card" (P3.3). */
   cards_enabled?: boolean;
+  /** "Let people shake hands with me" (P4.5). */
+  handshakes_enabled?: boolean;
 }
 
 /** A link for one purpose: its own parts, an optional last day, and how often it was opened (never by whom). */
@@ -643,7 +645,7 @@ export async function getShare(): Promise<ProfileShare> {
 }
 
 /** Save parts and the search setting; parts not sent keep theirs. The answer is the share as saved. */
-export async function saveShare(body: { parts?: Partial<Record<ProfileSharePartKey, ProfilePartSetting>>; search_engines?: boolean; links_enabled?: boolean; ties_enabled?: boolean; known_for_enabled?: boolean; cards_enabled?: boolean }): Promise<ProfileShare> {
+export async function saveShare(body: { parts?: Partial<Record<ProfileSharePartKey, ProfilePartSetting>>; search_engines?: boolean; links_enabled?: boolean; ties_enabled?: boolean; known_for_enabled?: boolean; cards_enabled?: boolean; handshakes_enabled?: boolean }): Promise<ProfileShare> {
   return put<ProfileShare>('/api/profile-page/me/share', body);
 }
 
@@ -952,4 +954,39 @@ export async function writeBackCard(id: string): Promise<{ id: string; written_b
 
 export async function removeCard(id: string): Promise<{ id: string; removed: boolean }> {
   return del<{ id: string; removed: boolean }>(`/api/profile-page/me/cards/${encodeURIComponent(id)}`);
+}
+
+// ── Phase 4: the handshake, "Met in person", and the card (CONTRACT P4) ──
+// The web shows handshakes and undoes or removes them; it doesn't make them (the phones do, camera to screen).
+
+/** The other person in a handshake: the name others see and their strongest line as their page shows it to you. */
+export interface ProfileHandshakeThem {
+  user_id: string;
+  username: string | null;
+  name: string;
+  portrait_url: string | null;
+  seen_as: string | null;
+}
+
+/** A handshake that was made (board 19): the day, and the city only when both homes are in the same one. */
+export interface ProfileMet {
+  id: string;
+  them: ProfileHandshakeThem;
+  /** YYYY-MM-DD, the Pacific day it was made. */
+  day: string;
+  text: string;
+  detail: string;
+  city: string | null;
+  /** For 24 hours after it was made: DELETE is then an undo (no trace); after, a remove (it leaves both pages). */
+  can_undo: boolean;
+}
+
+/** The caller's own handshakes, by name, newest first; `open` is an unfinished one (the phones' sheet). */
+export async function getMyHandshakes(): Promise<{ handshakes: ProfileMet[]; count: number; open: unknown | null }> {
+  return get<{ handshakes: ProfileMet[]; count: number; open: unknown | null }>('/api/profile-page/me/handshakes');
+}
+
+/** Undo (within 24 hours) or remove (after) a handshake: it leaves both pages. */
+export async function removeHandshake(id: string): Promise<{ id: string; removed: boolean }> {
+  return del<{ id: string; removed: boolean }>(`/api/profile-page/me/handshakes/${encodeURIComponent(id)}`);
 }
