@@ -42,35 +42,6 @@ struct ProfileSourcesContent: Equatable {
         }
     }
 
-    /// The owner's first tab with a shelf and doors to fill where the server sent none (it sends each only when it
-    /// holds something): where the server would put them, before Get to know, pinned posts, With others and the rows.
-    private static func withOwnShelfAndDoors(_ blocks: [ProfilePageBlockDTO], firstName: String) -> [ProfilePageBlockDTO] {
-        var out = blocks
-        func place(_ block: ProfilePageBlockDTO, before ids: Set<String>) {
-            let at = out.firstIndex { block in
-                ids.contains(block.id) || block.kindKey.map(ids.contains) == true
-            } ?? out.endIndex
-            out.insert(block, at: at)
-        }
-        if !out.contains(where: { if case .shelf = $0.content { true } else { false } }) {
-            place(
-                ProfilePageBlockDTO(id: "shelf", title: "On \(firstName)'s shelf", content: .shelf([])),
-                before: ["prompts", "pinned_posts", "with_others", "rows"]
-            )
-        }
-        if !out.contains(where: { if case .doors = $0.content { true } else { false } }) {
-            place(
-                ProfilePageBlockDTO(
-                    id: "doors",
-                    title: "Doors \(firstName) keeps open",
-                    content: .doors([], leaveCard: nil, signInNote: nil)
-                ),
-                before: ["more_closer", "shelf", "prompts", "pinned_posts", "with_others", "rows"]
-            )
-        }
-        return out
-    }
-
     /// The tab a link names, when it was sent.
     func tab(_ key: ProfileSourcesTab.Key) -> ProfileSourcesTab? {
         tabs.first { $0.key == key }
@@ -157,6 +128,9 @@ final class ProfilePageModel {
     private(set) var knownForWriteFirst = false
     /// "Leave your card" (board 20), open over someone else's page.
     private(set) var leaveCard: ProfileLeaveCardModel?
+    /// The handshake (board 18), open over a page; your own handshakes, from "Met in person".
+    private(set) var handshake: ProfileHandshakeModel?
+    var handshakesOpen = false
     @ObservationIgnored private var piecesObserver: ProfileObserverToken?
     @ObservationIgnored private var pageObserver: ProfileObserverToken?
 
@@ -407,6 +381,24 @@ final class ProfilePageModel {
         leaveCard = nil
     }
 
+    // MARK: - Handshakes (P4)
+
+    /// "Shake hands": from someone else's page only that person can read the code.
+    func openHandshake() {
+        guard let content, previewAs == nil else { return }
+        handshake = ProfileHandshakeModel(withUserId: content.isOwner ? nil : content.header.userId)
+    }
+
+    func closeHandshake() {
+        handshake = nil
+    }
+
+    /// Your own handshakes (`GET /me/handshakes`), from "Met in person" on your page.
+    func openHandshakes() {
+        guard content?.isOwner == true, previewAs == nil else { return }
+        handshakesOpen = true
+    }
+
     /// A line, a card, the doors or the shelf changed: the page reads again (anyone's page, the owner's too).
     private func watchPage() {
         guard pageObserver == nil else { return }
@@ -480,19 +472,5 @@ enum ProfileOpenTab {
         guard let pending, candidates.compactMap({ $0?.lowercased() }).contains(pending.who) else { return nil }
         self.pending = nil
         return pending.tab
-    }
-}
-
-extension ProfilePageBlockDTO {
-    /// The block's kind, for the few the owner's own shelf and doors are placed before.
-    var kindKey: String? {
-        switch content {
-        case .prompts: "prompts"
-        case .pinnedPosts: "pinned_posts"
-        case .rows: "rows"
-        case .moreCloser: "more_closer"
-        case .shelf: "shelf"
-        default: nil
-        }
     }
 }

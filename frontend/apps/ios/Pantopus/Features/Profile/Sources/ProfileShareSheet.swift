@@ -188,6 +188,7 @@ struct ProfileShareSheet: View {
                         )
                     case let .loaded(share):
                         linkCard(share)
+                        ProfileShareCardRow(share: share)
                         Text(Self.partsNote)
                             .scaledFont(14)
                             .foregroundStyle(Theme.Color.appText)
@@ -297,17 +298,6 @@ struct ProfileShareSheet: View {
                 }
             }
         }
-    }
-
-    /// The main link on this build's own web origin (the app's link builder), so a staging build shares staging.
-    static func appURL(_ share: ProfileShareDTO) -> URL? {
-        guard let url = share.url else { return nil }
-        return URL(string: InviteLinks.publicPageURLString(path: url.path))
-    }
-
-    /// "pantopus.com/mariakovacs".
-    static func shown(_ url: URL) -> String {
-        (url.host ?? "") + (url.port.map { ":\($0)" } ?? "") + url.path
     }
 
     // MARK: - Parts

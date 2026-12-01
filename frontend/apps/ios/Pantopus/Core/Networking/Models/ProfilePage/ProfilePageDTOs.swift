@@ -199,9 +199,11 @@ public enum ProfilePageActionDTO: Decodable, Sendable, Hashable {
     case call(phone: String)
     case email(email: String)
     case leaveCard(note: String?)
+    /// "Shake hands" (P4.1): on your own page while you may, on another's when both of you may.
+    case handshake(text: String)
 
     enum CodingKeys: String, CodingKey {
-        case kind, views, url, state, phone, email, note
+        case kind, views, url, state, phone, email, note, text
     }
 
     public init(from decoder: any Decoder) throws {
@@ -215,6 +217,7 @@ public enum ProfilePageActionDTO: Decodable, Sendable, Hashable {
         case "call": self = try .call(phone: c.decode(String.self, forKey: .phone))
         case "email": self = try .email(email: c.decode(String.self, forKey: .email))
         case "leave_card": self = .leaveCard(note: try? c.decodeIfPresent(String.self, forKey: .note))
+        case "handshake": self = .handshake(text: (try? c.decode(String.self, forKey: .text)) ?? "Shake hands")
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: c, debugDescription: "Unknown action")
         }
     }
@@ -291,6 +294,8 @@ public enum ProfilePageLinkDTO: Decodable, Sendable, Hashable {
     case message(userId: String, text: String?)
     /// "Send a card": today's card flow addressed to the person (P3.3).
     case sendCard(userId: String, name: String?)
+    /// Your own handshakes (`GET /me/handshakes`), from "Met in person" (P4.3).
+    case handshakes
 
     enum CodingKeys: String, CodingKey {
         case kind, tab, month, id, username, url, site, text, name
@@ -307,6 +312,7 @@ public enum ProfilePageLinkDTO: Decodable, Sendable, Hashable {
         case "circle": self = .circle
         case "known_for": self = .knownFor
         case "known_for_write": self = .knownForWrite
+        case "handshakes": self = .handshakes
         case "message":
             self = try .message(userId: c.decode(String.self, forKey: .userId), text: try? c.decodeIfPresent(String.self, forKey: .text))
         case "send_card":
