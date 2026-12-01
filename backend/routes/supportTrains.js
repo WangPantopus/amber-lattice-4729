@@ -2655,7 +2655,8 @@ router.post(
     // Leave contribution in 'pending' until Stripe confirms payment via the
     // payment_intent.succeeded webhook (record_support_train_contribution_succeeded),
     // which atomically marks it succeeded, increments fund.total_amount, files the
-    // receipt letter, and notifies organizers/recipient.
+    // receipt letter, and notifies organizers/recipient. The payment is a hold: the webhook that says
+    // the hold is placed captures it at once (stripeWebhooks handleAmountCapturableUpdated).
     res.status(201).json({
       client_secret: paymentResult.clientSecret,
       payment_intent_id: paymentResult.paymentIntentId,

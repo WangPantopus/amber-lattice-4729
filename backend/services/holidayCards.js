@@ -1284,7 +1284,31 @@ async function sentLine(userId, now = new Date()) {
   };
 }
 
+/**
+ * Writes only these keys of a card's stored fields (Mail.mail_extracted.card), against the row as it is when the write
+ * runs (mail_card_set_keys, migration 20261201063000): `unset` keys go, then `set` is merged in. A writer that read the
+ * row and wrote the whole value back undid whatever changed in between (the card's email marked sent, a journey's
+ * postmark), and an email marked 'sending' again was sent again. On a database that doesn't have the function yet the
+ * value is read and written back, as before. Answers whether a card was written. Throws when it can't be.
+ */
+async function setCardKeys(mailId, { set = {}, unset = [] } = {}) {
+  const { data, error } = await supabaseAdmin.rpc('mail_card_set_keys', { p_mail_id: mailId, p_set: set, p_unset: unset });
+  if (!error) return data === true;
+  if (!['PGRST202', '42883'].includes(error.code)) throw new Error(error.message);
+  const { data: row, error: readError } = await supabaseAdmin.from('Mail').select('mail_extracted').eq('id', mailId).maybeSingle();
+  if (readError) throw new Error(readError.message);
+  const card = row?.mail_extracted?.card;
+  if (!card) return false;
+  const next = { ...card };
+  for (const key of unset) delete next[key];
+  const { error: writeError } = await supabaseAdmin.from('Mail')
+    .update({ mail_extracted: { ...row.mail_extracted, card: { ...next, ...set } } }).eq('id', mailId);
+  if (writeError) throw new Error(writeError.message);
+  return true;
+}
+
 module.exports = {
+  setCardKeys,
   REPLY_TAG, REPLY_SUBJECT, isReply, replyRowId, replyDigest, replyView, uuidOf,
   CARD_TAG, MESSAGE_LIMIT, SUBJECT, SEALED_NOTE, SEASON, COLLECTIONS, OPENING, DESIGNS, pickACardDesign, PERSON_ARRIVALS, EMAIL_ARRIVALS,
   EMAIL_ARRIVALS_ALL, PERSON_ARRIVALS_ALL, TO_NAME_LIMIT, cleanToName,

@@ -139,52 +139,70 @@ async function remindReviewers(options = {}) {
 }
 
 async function closeUndocumented(options = {}) {
-  const { dryRun = false, now = Date.now(), limit = 200 } = options;
+  const { dryRun = false, now = Date.now(), limit = 200, maxPages = 25 } = options;
   const cutoff = now - CLOSE_AFTER_DAYS * DAY;
-  const { data, error } = await supabaseAdmin
-    .from('HomeOwnershipClaim')
-    .select(`${CLAIM_FIELDS}, home:home_id ( address, address2 )`)
-    .in('state', [...UNANSWERED_STATES, 'needs_more_info'])
-    .not('method', 'in', '("invite","vouch")')
-    .lte('created_at', new Date(cutoff).toISOString())
-    .order('created_at', { ascending: true })
-    .limit(limit);
-  if (error) {
-    logger.error('[claimDocumentReminders] Failed to read claims', { error: error.message });
-    throw error;
-  }
 
-  // After Request info the 30 days count from the request. The database function tests all of this again.
-  const open = (data || []).filter(claim => claim.claimant_user_id && isOpenForReview(claim, now)
-    && !(claim.state === 'needs_more_info' && claim.reviewed_at && Date.parse(claim.reviewed_at) > cutoff));
-  const documents = await documentTimes(open.map(claim => claim.id));
-  const due = open.filter(claim => !documents.has(claim.id));
-
+  let scanned = 0;
+  let dueCount = 0;
   let closed = 0;
   let told = 0;
-  for (const claim of due) {
-    if (dryRun) { closed++; continue; }
-    const { data: result, error: closeError } = await supabaseAdmin.rpc('close_home_claim_without_document', {
-      p_claim_id: claim.id, p_min_age_days: CLOSE_AFTER_DAYS,
-    });
-    if (closeError || result?.ok !== true) {
-      // Nothing was closed. A missing function (the migration not applied yet) fails every call, so stop here.
-      logger.warn('[claimDocumentReminders] Could not close a claim', { claimId: claim.id, errorCode: closeError?.code || result?.code });
-      if (closeError) break;
-      continue;
+  let stopped = false;
+  // A page at a time, oldest first. Only the oldest `limit` were read, and old claims this never closes (a document
+  // waiting for a reviewer, a challenged claim) stay in that read for good: once there were `limit` of them, nothing
+  // newer was ever looked at. A claim that closes leaves the read, so the next page starts that many rows earlier.
+  let offset = 0;
+  for (let page = 0; page < maxPages && !stopped; page++) {
+    const { data, error } = await supabaseAdmin
+      .from('HomeOwnershipClaim')
+      .select(`${CLAIM_FIELDS}, home:home_id ( address, address2 )`)
+      .in('state', [...UNANSWERED_STATES, 'needs_more_info'])
+      .not('method', 'in', '("invite","vouch")')
+      .lte('created_at', new Date(cutoff).toISOString())
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(offset, offset + limit - 1);
+    if (error) {
+      logger.error('[claimDocumentReminders] Failed to read claims', { error: error.message });
+      throw error;
     }
-    if (result.closed !== true) continue;
-    if (!result.replayed) closed++;
-    // A repeated close still tells the claimant if the notice didn't go out the first time (its key keeps it to one).
-    try {
-      if (await require('../services/homeClaimNotices').tellClaimClosed({ claim, key: closedKey(claim.id) })) told++;
-    } catch (noticeError) {
-      logger.warn('[claimDocumentReminders] Close notice failed after commit', { claimId: claim.id, errorCode: noticeError?.code });
+    const rows = data || [];
+
+    // After Request info the 30 days count from the request. The database function tests all of this again.
+    const open = rows.filter(claim => claim.claimant_user_id && isOpenForReview(claim, now)
+      && !(claim.state === 'needs_more_info' && claim.reviewed_at && Date.parse(claim.reviewed_at) > cutoff));
+    const documents = await documentTimes(open.map(claim => claim.id));
+    const due = open.filter(claim => !documents.has(claim.id));
+    scanned += open.length;
+    dueCount += due.length;
+
+    let left = 0;
+    for (const claim of due) {
+      if (dryRun) { closed++; continue; }
+      const { data: result, error: closeError } = await supabaseAdmin.rpc('close_home_claim_without_document', {
+        p_claim_id: claim.id, p_min_age_days: CLOSE_AFTER_DAYS,
+      });
+      if (closeError || result?.ok !== true) {
+        // Nothing was closed. A missing function (the migration not applied yet) fails every call, so stop here.
+        logger.warn('[claimDocumentReminders] Could not close a claim', { claimId: claim.id, errorCode: closeError?.code || result?.code });
+        if (closeError) { stopped = true; break; }
+        continue;
+      }
+      if (result.closed !== true) continue;
+      left++;
+      if (!result.replayed) closed++;
+      // A repeated close still tells the claimant if the notice didn't go out the first time (its key keeps it to one).
+      try {
+        if (await require('../services/homeClaimNotices').tellClaimClosed({ claim, key: closedKey(claim.id) })) told++;
+      } catch (noticeError) {
+        logger.warn('[claimDocumentReminders] Close notice failed after commit', { claimId: claim.id, errorCode: noticeError?.code });
+      }
     }
+    if (rows.length < limit) break;
+    offset += rows.length - left;
   }
 
-  const summary = { scanned: open.length, due: due.length, closed, told, dry_run: dryRun };
-  if (due.length) logger.info('[claimDocumentReminders] Claims without a document closed', summary);
+  const summary = { scanned, due: dueCount, closed, told, dry_run: dryRun };
+  if (dueCount) logger.info('[claimDocumentReminders] Claims without a document closed', summary);
   return summary;
 }
 

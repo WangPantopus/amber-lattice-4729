@@ -24,6 +24,9 @@ const BATCH = 500;
 // Ids per `in` filter: more make a request line too long for the database's web front.
 const IDS = 100;
 const FIRST_FILL_DAYS = 30;
+// How often the rolling refresh runs. Every run (two minutes) it read 500 index rows and their posts again and rewrote
+// all 500, whether or not anything was posted.
+const REFRESH_EVERY_MS = 60 * 60 * 1000;
 const RECENT_MOMENT_HOURS = 48;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
@@ -197,8 +200,12 @@ async function readPosts(build) {
   return [...(moments.data || []).map((r) => ({ ...r, is_story: true })), ...(posts.data || [])];
 }
 
-/** Writes what changed (by `source_key`) and removes what shouldn't be listed. Answers { written, removed }. */
-async function write({ put, drop }) {
+/**
+ * Writes what changed (by `source_key`) and removes what shouldn't be listed. Answers { written, removed }. `touch`:
+ * the ids the rolling refresh asked for; only those are touched when unchanged (every unchanged row read was, so the
+ * last two days' Moments and every relic were rewritten on each run).
+ */
+async function write({ put, drop }, touch = new Set()) {
   let written = 0;
   let removed = 0;
   const ids = [...new Set([...put.map((e) => e.post_id), ...drop])];
@@ -209,7 +216,7 @@ async function write({ put, drop }) {
   })).map((r) => [r.post_id, r.source_key]));
   const changed = put.filter((e) => known.get(e.post_id) !== e.source_key);
   // An unchanged row is touched too, so the rolling refresh moves on past it.
-  const unchanged = put.filter((e) => known.get(e.post_id) === e.source_key).map((e) => e.post_id);
+  const unchanged = put.filter((e) => known.get(e.post_id) === e.source_key && touch.has(e.post_id)).map((e) => e.post_id);
   for (let i = 0; i < changed.length; i += 200) {
     const { data, error } = await supabaseAdmin.rpc('pulse_search_put', { p_rows: changed.slice(i, i + 200) });
     if (error) throw new Error(`Failed to write the search index: ${error.message}`);
@@ -251,6 +258,8 @@ async function fill(now = Date.now()) {
   const edited = new Date(now - 10 * 60 * 1000).toISOString();
   const nowIso = new Date(now).toISOString();
   const dayAgo = new Date(now - DAY_MS).toISOString();
+  // The rolling refresh, once an hour (its time is kept with the catch-up's place; unreadable, it runs as before).
+  const refreshDue = !(Date.parse(kept?.refreshed) > now - REFRESH_EVERY_MS);
   const sealedSelect = () => supabaseAdmin.from('Post').select(store.MOMENT_SELECT).eq('is_story', true);
   const [freshMoments, freshPosts, changing, sealed, opening, opened, edits, oldest] = await Promise.all([
     // From the row the last run ended on (read again, so rows made in the same instant aren't missed).
@@ -264,7 +273,8 @@ async function fill(now = Date.now()) {
     sealedSelect().gte('post_metadata->moment->seal->>at', dayAgo).lte('post_metadata->moment->seal->>at', nowIso).limit(BATCH),
     sealedSelect().gte('post_metadata->moment->seal->>opened_at', dayAgo).limit(BATCH),
     supabaseAdmin.from('Post').select(POST_SELECT).not('is_story', 'is', true).gte('updated_at', edited).limit(BATCH),
-    supabaseAdmin.from('PulseSearch').select('post_id').order('indexed_at', { ascending: true }).limit(BATCH),
+    refreshDue ? supabaseAdmin.from('PulseSearch').select('post_id').order('indexed_at', { ascending: true }).limit(BATCH)
+      : { data: [], error: null },
   ]);
   for (const read of [freshMoments, freshPosts, changing, sealed, opening, opened, edits, oldest]) {
     if (read.error) throw new Error(`Failed to load rows to index: ${read.error.message}`);
@@ -278,10 +288,13 @@ async function fill(now = Date.now()) {
     ...asMoments(opening), ...asMoments(opened), ...(edits.data || []), ...refreshed]) {
     rows.set(row.id, row);
   }
-  const done = await write(await entriesFor([...rows.values()], now));
+  const done = await write(await entriesFor([...rows.values()], now), new Set(oldIds));
   // Only after the write: a run that failed reads the same rows again.
   const lastOf = (read, was) => ((read.data || []).length ? read.data[read.data.length - 1].created_at : was);
-  await jobLock().writeState(JOB, { moments: lastOf(freshMoments, cursor.moments), posts: lastOf(freshPosts, cursor.posts) });
+  await jobLock().writeState(JOB, {
+    moments: lastOf(freshMoments, cursor.moments), posts: lastOf(freshPosts, cursor.posts),
+    refreshed: refreshDue ? new Date(now).toISOString() : kept?.refreshed,
+  });
   return { read: rows.size, ...done };
 }
 

@@ -1026,6 +1026,16 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
   }
 
 
+  // A gift to a Support Train's gift fund is taken as soon as its hold is placed: nothing else captures it, and the
+  // gift is recorded only when the payment company says the money moved (handlePaymentIntentSucceeded), so a hold left
+  // alone stayed 'pending' until it lapsed. A failed capture throws, the event is sent again, and it comes back here
+  // with the payment already authorized.
+  const isGiftFund = payment.metadata?.type === 'support_train_gift_fund';
+  if (isGiftFund && payment.payment_status === PAYMENT_STATES.AUTHORIZED) {
+    await stripeService.capturePayment(payment.id);
+    return;
+  }
+
   // Process if in authorize_pending or authorization_failed (retry after off-session SCA failure)
   const validSourceStates = [PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED];
   if (!validSourceStates.includes(payment.payment_status)) {
@@ -1061,6 +1071,8 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
       error: transErr.message,
     });
   }
+  // Outside the try above, so a capture that fails fails the event and is tried again.
+  if (isGiftFund) await stripeService.capturePayment(payment.id);
 }
 
 // ============================================================
