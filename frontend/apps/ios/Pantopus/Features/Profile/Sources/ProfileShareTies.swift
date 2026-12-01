@@ -44,9 +44,10 @@ struct ProfileShareCardRow: View {
 
     /// The main link with `?card=1`.
     static func card(_ url: URL) -> URL? {
-        var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        parts?.queryItems = (parts?.queryItems ?? []) + [URLQueryItem(name: "card", value: "1")]
-        return parts?.url
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        let items = parts.queryItems ?? []
+        parts.queryItems = items + [URLQueryItem(name: "card", value: "1")]
+        return parts.url
     }
 }
 
