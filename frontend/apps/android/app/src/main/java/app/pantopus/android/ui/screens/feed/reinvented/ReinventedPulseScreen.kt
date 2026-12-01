@@ -171,6 +171,7 @@ fun ReinventedPulseScreen(
                 FollowPane(followModel, viewModel, mapModel, watch, windowActions, filtersModel) { followModel.clearPlace(home = true) },
                 nowMs = nowMs,
                 listState = followListState,
+                mapVisible = following,
                 pinPicked = pinPicked,
                 modifier = modifier,
             )
@@ -205,16 +206,21 @@ fun ReinventedPulseScreen(
     ReinventedCardSheets(viewModel.cards, cards, windowActions.onQuotePost)
     FollowCardSheets(followModel, windowActions.onQuotePost)
     ReinventedAtlasItem(atlasState, atlasModel::close, atlasModel::askDelete, atlasModel::keep, atlasModel::deleteForGood)
-    // Phase 3 (CONTRACT 8e): the Retake opened from the list, and the Studio it asks for.
-    MomentRetakeListSheet()
-    MomentConvergenceListSheet()
-    MomentPinboardListSheet(onOpenPiece = watch::piece)
+    ReinventedListSheets(watch)
     watch.KeptCard()
     MomentMailItHost(viewModel.viewer)
     TogetherStudioOpener(windowActions.onCompose)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         ReinventedToast(viewModel.toast.collectAsStateWithLifecycle().value, onDismiss = viewModel::dismissToast)
     }
+}
+
+/** Phase 3 (CONTRACT 8e): the Retake opened from the list and the Studio it asks for, tonight's sky, and a pinboard. */
+@Composable
+private fun ReinventedListSheets(watch: ReinventedWatch) {
+    MomentRetakeListSheet()
+    MomentConvergenceListSheet()
+    MomentPinboardListSheet(onOpenPiece = watch::piece)
 }
 
 /** Without a place (CONTRACT 11b; 2026-11-29): the row at Around me's end opens them for the rest of the visit; null once open. */
@@ -459,7 +465,7 @@ private fun followTop(
 
 /**
  * The list while it follows the map: what is on the map now, Alive right now first, pulled down to read again. A first
- * tap on a row lights its pin and the map glides there; a second opens it, as a row of the whole list does. A pin tapped
+ * tap on a row lights its pin while the map is visible. At full height a searched row opens on the first tap. A pin tapped
  * on the map ([pinPicked]) brings the list back to its top once the new area's rows are there (that pin's row first).
  */
 @OptIn(ExperimentalMaterialApi::class)
@@ -468,6 +474,7 @@ private fun ReinventedFollowPane(
     pane: FollowPane,
     nowMs: Long,
     listState: LazyListState,
+    mapVisible: Boolean,
     pinPicked: MutableState<Boolean>,
     modifier: Modifier = Modifier,
 ) {
@@ -483,7 +490,7 @@ private fun ReinventedFollowPane(
     }
     val mapModel = pane.mapModel
     val select = { pin: ReinventedMapItem?, open: () -> Unit ->
-        if (pin == null || mapModel.state.value.focused == pin.id) open() else mapModel.focus(pin)
+        if (!mapVisible || pin == null || mapModel.state.value.focused == pin.id) open() else mapModel.focus(pin)
     }
     val listActions =
         ReinventedListActions(
