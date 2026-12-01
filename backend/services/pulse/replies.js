@@ -6,6 +6,7 @@
 // (postReportService) and remove (is_deleted). Today's reply routes never open a Moment (readAccess.canReadPost refuses
 // every Moment row), so nothing of today's shows them. Today's private reply to chat stays as it is.
 
+const { createHash } = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const postReportService = require('../postReportService');
@@ -143,22 +144,50 @@ async function list(id, viewerId, cursor) {
   };
 }
 
-/** POST /moments/:id/replies — { text }: a reply people can see, under the reader's own name. */
-async function create(id, user, text) {
+/**
+ * The id a reply (or a pin, which is one) keeps through the retries of one send: from `client_request_id`, a UUID the
+ * app makes for that tap, worked out as today's replies work theirs out (routes/posts.js), so the same send again finds
+ * the same row. Null when none was sent (every send is then a new reply, as before); 400 for one that isn't a UUID.
+ */
+function replyIdOf(momentId, userId, requestId, code = 'REPLY_INVALID') {
+  if (requestId == null || requestId === '') return null;
+  if (!UUID.test(String(requestId))) throw fail(400, code, 'client_request_id must be a UUID.');
+  return createHash('sha256')
+    .update(`pantopus:post-comment:v1:${String(momentId).toLowerCase()}:${String(userId).toLowerCase()}:${String(requestId).toLowerCase()}`)
+    .digest('hex').slice(0, 32);
+}
+
+/** POST /moments/:id/replies — { text, client_request_id? }: a reply people can see, under the reader's own name. */
+async function create(id, user, text, requestId = null) {
   const store = momentStore();
   const words = typeof text === 'string' ? text.trim() : '';
   if (!words || words.length > MAX_TEXT) throw fail(400, 'REPLY_INVALID', `Write a reply of up to ${MAX_TEXT} characters.`);
   const row = await openFor(id, user.id);
   if (!(await shownNow(row))) throw fail(403, 'REPLIES_CLOSED', "Replies aren't shown on this Moment. Send a private reply instead.");
   if (store.momentState(row) !== 'live') throw fail(410, 'MOMENT_ENDED', 'This Moment has ended.');
-  const { data, error } = await supabaseAdmin.from('PostComment')
-    .insert({ post_id: row.id, user_id: user.id, comment: words }).select('id, user_id, comment, created_at').single();
+  // A send whose answer was lost, sent again, was kept as a second reply. With the app's id for the tap the row's own
+  // id comes from it: the second send keeps nothing, and is answered with the reply the first one kept.
+  const replyId = replyIdOf(row.id, user.id, requestId);
+  const reply = { post_id: row.id, user_id: user.id, comment: words };
+  const { data: added, error } = await (replyId
+    ? supabaseAdmin.from('PostComment').upsert({ ...reply, id: replyId }, { onConflict: 'id', ignoreDuplicates: true })
+    : supabaseAdmin.from('PostComment').insert(reply)).select('id, user_id, comment, created_at').maybeSingle();
   if (error) {
     if (/POST_COMMENT_RATE_LIMIT/.test(error.message || '')) throw fail(429, 'REPLY_RATE_LIMIT', 'You are replying too quickly. Please wait a moment.');
     throw new Error(`Failed to keep the reply: ${error.message}`);
   }
+  let data = added;
+  if (!data && replyId) {
+    const { data: first, error: readError } = await supabaseAdmin.from('PostComment').select('id, user_id, comment, created_at')
+      .eq('id', replyId).eq('post_id', row.id).eq('user_id', user.id).eq('is_deleted', false).maybeSingle();
+    if (readError) throw new Error(`Failed to load the reply: ${readError.message}`);
+    // The same id with other words, or for a reply since removed, is not that send again.
+    if (!first || first.comment !== words) throw fail(409, 'REPLY_INVALID', 'This reply was already sent.');
+    data = first;
+  }
+  if (!data) throw new Error('Failed to keep the reply: no row came back.');
   const authors = await store.loadAuthors([user.id]);
-  logger.info('moments.reply_shown_added', { momentId: row.id });
+  if (added) logger.info('moments.reply_shown_added', { momentId: row.id });
   return { reply: { id: data.id, text: data.comment, at: data.created_at, author: authors.get(String(user.id)) || null, mine: true, can_remove: true } };
 }
 
@@ -212,4 +241,4 @@ async function setShown(id, viewerId, shown) {
   return updated;
 }
 
-module.exports = { shownOn, shownNow, choiceAtPosting, countsFor, repliesOf, list, create, remove, report, setShown, openFor };
+module.exports = { shownOn, shownNow, choiceAtPosting, countsFor, repliesOf, list, create, remove, report, setShown, openFor, upTo, replyIdOf };

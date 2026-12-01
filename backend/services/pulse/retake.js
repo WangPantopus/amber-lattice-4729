@@ -105,8 +105,11 @@ async function checkFrame(userId, of, point) {
  */
 async function tooSoon(userId, start) {
   if (String(start.user_id) === String(userId) && Date.now() - Date.parse(start.created_at) < AGAIN_MS) return true;
+  // Only a frame that stands: one its author deleted, or whose photo never arrived (still `uploading`), is no frame of
+  // theirs. Counted, a person who deleted a blurred frame to take it again was sent away for six hours.
   const { data, error } = await supabaseAdmin.from('Post').select('created_at').eq('is_story', true).eq('user_id', userId)
-    .eq('post_metadata->moment->retake->>of', start.id).gte('created_at', new Date(Date.now() - AGAIN_MS).toISOString()).limit(1);
+    .eq('post_metadata->moment->retake->>of', start.id).gte('created_at', new Date(Date.now() - AGAIN_MS).toISOString())
+    .is('archived_at', null).or('post_metadata->moment->>state.is.null,post_metadata->moment->>state.neq.uploading').limit(1);
   if (error) throw new Error(`Failed to read your frames: ${error.message}`);
   return Boolean((data || []).length);
 }
@@ -121,12 +124,13 @@ async function framesOf(startIds) {
   const store = momentStore();
   if (!startIds.length) return [];
   // Each Retake's own frames, up to its own limit: read together under one limit, a busy Retake took all of it and
-  // every other Retake on the page counted none.
+  // every other Retake on the page counted none. The newest ones, put back in time order: read oldest first, a frame
+  // added after the limit was reached was accepted and then shown nowhere.
   const reads = await Promise.all(startIds.map((startId) => supabaseAdmin.from('Post').select(store.MOMENT_SELECT).eq('is_story', true)
-    .eq('post_metadata->moment->retake->>of', startId).order('created_at', { ascending: true }).limit(MAX_FRAMES)));
+    .eq('post_metadata->moment->retake->>of', startId).order('created_at', { ascending: false }).limit(MAX_FRAMES)));
   const failed = reads.find((read) => read.error);
   if (failed) throw new Error(`Failed to load the Retake's frames: ${failed.error.message}`);
-  return reads.flatMap((read) => read.data || []);
+  return reads.flatMap((read) => (read.data || []).slice().reverse());
 }
 
 /** The `retake` of each of these rows for `viewerId` (CONTRACT 8e), by row id; one read for the page. */

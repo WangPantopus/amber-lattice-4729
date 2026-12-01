@@ -176,6 +176,19 @@ function postedToConnectionsOnly(post) {
 }
 
 /**
+ * Whether a post names something other than the person who wrote it: a business's post names the business, a Beacon's
+ * its persona. The row the list reads still carries the writer's id, so "from people I know" (or one circle) kept such
+ * a post exactly when a connection had written it, which told the reader who writes for that business. Only its own
+ * writer (`self`, the reader's id) is shown a business's post as theirs; the map, which tests finished posts, already
+ * read it so.
+ */
+function writerUnnamed(post, self) {
+  if (post?.identity_context_type === 'persona') return true;
+  const business = post?.post_as === 'business' || post?.identity_context_type === 'business';
+  return business && String(post.user_id || '') !== String(self || '');
+}
+
+/**
  * The tests one request's filters make (CONTRACT 10a), given what the reader's reads know: `chips` (list.js's CHIPS),
  * `people` (a Set of the reader's own id and their connections' ids, needed only for `from=connections`) and `zone` (the
  * place's time zone, for `when` and `time`). Returns { moments, posts, post(post), moment(row, shownAt, live), rule }:
@@ -183,8 +196,9 @@ function postedToConnectionsOnly(post) {
  * - `post(post)`: whether a post is in (a Heads-up too: it is a post like any other);
  * - `moment(row, shownAt, live)`: whether a Moment is in (`live`: still live, else a kept one that ended);
  * - `rule`: the time row's rule when the request sent `time` (timeRule), else null.
+ * `self` is the reader's id (writerUnnamed).
  */
-function testsFor(filters, { chips, people = null, zone = null, now = Date.now(), forMap = false }) {
+function testsFor(filters, { chips, people = null, zone = null, now = Date.now(), forMap = false, self = null }) {
   const since = filters.since ? Date.parse(filters.since) : null;
   // The map's time row, sent by the list (`time`): its rule, and `when` is not read.
   const rule = !forMap && filters.time ? timeRule(filters.time, zone, now) : null;
@@ -213,6 +227,7 @@ function testsFor(filters, { chips, people = null, zone = null, now = Date.now()
     if (!kindsWantPosts) return false;
     if (filters.kinds && !filters.kinds.some((name) => inChip(name, p))) return false;
     if (!byPerson(p.user_id)) return false;
+    if (filters.from === 'connections' && writerUnnamed(p, self)) return false;
     if (toConnectionsOnly && !postedToConnectionsOnly(p)) return false;
     const created = Date.parse(p.created_at || '');
     if (since != null && !(created > since)) return false;
@@ -253,5 +268,5 @@ function echo(filters) {
 
 module.exports = {
   KINDS, WHENS, FROMS, SHAREDS, STATES, FIELDS, TIMES, FORWARD_TIMES, parse, signature, narrows, testsFor, windowsAt, eventSpan,
-  timeRule, postInTime, momentInTime, echo, chipOnly,
+  timeRule, postInTime, momentInTime, echo, chipOnly, writerUnnamed,
 };

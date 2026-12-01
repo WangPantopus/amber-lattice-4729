@@ -516,7 +516,7 @@ router.post('/portfolio', verifyToken, filesUploadLimiter, upload.single('file')
     const uploadPayload = processedBuffer
       ? { body: processedBuffer, contentLength: processedBuffer.length }
       : fileCategory === 'VIDEO'
-        ? fileUploadBody(file)
+        ? fileUploadBody(file, req._uploadAbortSignal)
         : { body: await readFileBuffer(file), contentLength: file.size };
     const { url: fileUrl, key: s3Key } = await s3.uploadToS3(
       uploadPayload.body,
@@ -957,7 +957,7 @@ router.post('/upload', verifyToken, filesUploadLimiter, upload.single('file'), v
       ({ url: fileUrl, key: s3Key, metadata } = await businessVerificationStorage.store(userId, file));
     } else {
       const uploadBody = fileCategory === 'VIDEO'
-        ? fileUploadBody(file)
+        ? fileUploadBody(file, req._uploadAbortSignal)
         : { body: await readFileBuffer(file), contentLength: file.size };
       ({ url: fileUrl, key: s3Key } = await s3.uploadToS3(
         uploadBody.body,

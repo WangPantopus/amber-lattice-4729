@@ -7,6 +7,7 @@
 
 const crypto = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
 const momentGuess = require('../moments/momentGuess');
 const momentStamps = require('../moments/momentStamps');
 const penName = require('../penName');
@@ -276,8 +277,14 @@ async function fill(now = Date.now()) {
     refreshDue ? supabaseAdmin.from('PulseSearch').select('post_id').order('indexed_at', { ascending: true }).limit(BATCH)
       : { data: [], error: null },
   ]);
-  for (const read of [freshMoments, freshPosts, changing, sealed, opening, opened, edits, oldest]) {
+  for (const read of [freshMoments, freshPosts, changing, oldest]) {
     if (read.error) throw new Error(`Failed to load rows to index: ${read.error.message}`);
+  }
+  // The relics' reads and the edits' read look through every row of their kind, and are the first to fail as the rows
+  // add up. One of them failing used to stop the whole run, every run, so nothing new was listed either: it is logged
+  // and its rows wait for the next run.
+  for (const [what, read] of [['sealed', sealed], ['opening', opening], ['opened', opened], ['edits', edits]]) {
+    if (read.error) logger.warn('reinvented.search_index_read_failed', { read: what, error: read.error.message });
   }
   const oldIds = (oldest.data || []).map((r) => r.post_id);
   const refreshed = await byIds(oldIds, (chunk) => readPosts((q) => q.in('id', chunk)));

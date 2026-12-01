@@ -41,63 +41,101 @@ function closedKey(claimId) {
   return `claim-closed-no-document:${claimId}`;
 }
 
+// Claim ids and notice keys go in the request line, so a read takes this many: a whole page of claims in one made the
+// line too long for the database's web front, and the read failed.
+const IDS_PER_READ = 100;
+const KEYS_PER_READ = 50;
+// A read answers at most this many rows, whatever it asks for.
+const ROWS_PER_READ = 1000;
+
 /** Documents (never an identity check) on these claims: claim id → the times they came in. */
 async function documentTimes(claimIds) {
   const times = new Map();
-  if (!claimIds.length) return times;
-  const { data, error } = await supabaseAdmin
-    .from('HomeVerificationEvidence')
-    .select('claim_id, created_at')
-    .in('claim_id', claimIds)
-    .neq('evidence_type', 'idv');
-  if (error) throw error;
-  for (const row of data || []) times.set(row.claim_id, [...(times.get(row.claim_id) || []), row.created_at]);
+  for (let i = 0; i < claimIds.length; i += IDS_PER_READ) {
+    const ids = claimIds.slice(i, i + IDS_PER_READ);
+    // Read to the end in id order: cut off at the first 1,000, a claim whose documents came after them read as
+    // having none.
+    let after = null;
+    for (;;) {
+      let query = supabaseAdmin
+        .from('HomeVerificationEvidence')
+        .select('id, claim_id, created_at')
+        .in('claim_id', ids)
+        .neq('evidence_type', 'idv')
+        .order('id', { ascending: true })
+        .limit(ROWS_PER_READ);
+      if (after) query = query.gt('id', after);
+      const { data, error } = await query;
+      if (error) throw error;
+      const rows = data || [];
+      for (const row of rows) times.set(row.claim_id, [...(times.get(row.claim_id) || []), row.created_at]);
+      if (rows.length < ROWS_PER_READ) break;
+      after = rows[rows.length - 1].id;
+    }
+  }
   return times;
 }
 
+/** Which of these notice keys already have their notice. */
+async function noticesSent(keys) {
+  const sent = new Set();
+  for (let i = 0; i < keys.length; i += KEYS_PER_READ) {
+    const { data, error } = await supabaseAdmin
+      .from('Notification')
+      .select('idempotency_key')
+      .in('idempotency_key', keys.slice(i, i + KEYS_PER_READ));
+    if (error) throw error;
+    for (const row of data || []) sent.add(row.idempotency_key);
+  }
+  return sent;
+}
+
 async function remindClaimants(options = {}) {
-  const { dryRun = false, now = Date.now(), limit = 200 } = options;
-  const { data, error } = await supabaseAdmin
-    .from('HomeOwnershipClaim')
-    .select(`${CLAIM_FIELDS}, home:home_id ( address, address2 )`)
-    .in('state', UNANSWERED_STATES)
-    .not('method', 'in', '("invite","vouch")')
-    .gte('created_at', new Date(now - REMIND_UNTIL).toISOString())
-    .lte('created_at', new Date(now - FIRST_REMINDER_AFTER).toISOString())
-    .order('created_at', { ascending: true })
-    .limit(limit);
-  if (error) {
-    logger.error('[claimDocumentReminders] Failed to read claims', { error: error.message });
-    throw error;
-  }
-
-  const open = (data || []).filter(claim => claim.claimant_user_id && isOpenForReview(claim, now));
-  const documents = await documentTimes(open.map(claim => claim.id));
-  const due = open.filter(claim => !documents.has(claim.id)).map(claim => ({
-    claim,
-    stage: now - Date.parse(claim.created_at) >= SECOND_REMINDER_AFTER ? 2 : 1,
-  }));
-  if (!due.length) return { scanned: open.length, due: 0, sent: 0, dry_run: dryRun };
-
-  // Already reminded at this stage: skip without another write.
-  const keys = due.map(({ claim, stage }) => reminderKey(claim.id, stage));
-  const { data: sentRows, error: sentError } = await supabaseAdmin
-    .from('Notification')
-    .select('idempotency_key')
-    .in('idempotency_key', keys);
-  if (sentError) throw sentError;
-  const alreadySent = new Set((sentRows || []).map(row => row.idempotency_key));
-
+  const { dryRun = false, now = Date.now(), limit = 200, maxPages = 25 } = options;
+  let scanned = 0;
+  let dueCount = 0;
   let sent = 0;
-  for (const { claim, stage } of due) {
-    const key = reminderKey(claim.id, stage);
-    if (alreadySent.has(key)) continue;
-    if (dryRun) { sent++; continue; }
-    if (await require('../services/homeClaimNotices').remindAboutDocument({ claim, stage, key })) sent++;
+  // A page at a time, oldest first. Only the oldest `limit` were read, and a reminded claim stays in the read for its
+  // two weeks: with more claims than that, the newest waited for their first reminder until older ones left it.
+  for (let page = 0; page < maxPages; page++) {
+    const { data, error } = await supabaseAdmin
+      .from('HomeOwnershipClaim')
+      .select(`${CLAIM_FIELDS}, home:home_id ( address, address2 )`)
+      .in('state', UNANSWERED_STATES)
+      .not('method', 'in', '("invite","vouch")')
+      .gte('created_at', new Date(now - REMIND_UNTIL).toISOString())
+      .lte('created_at', new Date(now - FIRST_REMINDER_AFTER).toISOString())
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(page * limit, page * limit + limit - 1);
+    if (error) {
+      logger.error('[claimDocumentReminders] Failed to read claims', { error: error.message });
+      throw error;
+    }
+    const rows = data || [];
+
+    const open = rows.filter(claim => claim.claimant_user_id && isOpenForReview(claim, now));
+    const documents = await documentTimes(open.map(claim => claim.id));
+    const due = open.filter(claim => !documents.has(claim.id)).map(claim => ({
+      claim,
+      stage: now - Date.parse(claim.created_at) >= SECOND_REMINDER_AFTER ? 2 : 1,
+    }));
+    scanned += open.length;
+    dueCount += due.length;
+
+    // Already reminded at this stage: skip without another write.
+    const alreadySent = await noticesSent(due.map(({ claim, stage }) => reminderKey(claim.id, stage)));
+    for (const { claim, stage } of due) {
+      const key = reminderKey(claim.id, stage);
+      if (alreadySent.has(key)) continue;
+      if (dryRun) { sent++; continue; }
+      if (await require('../services/homeClaimNotices').remindAboutDocument({ claim, stage, key })) sent++;
+    }
+    if (rows.length < limit) break;
   }
 
-  const summary = { scanned: open.length, due: due.length, sent, dry_run: dryRun };
-  logger.info('[claimDocumentReminders] Claimants reminded', summary);
+  const summary = { scanned, due: dueCount, sent, dry_run: dryRun };
+  if (dueCount) logger.info('[claimDocumentReminders] Claimants reminded', summary);
   return summary;
 }
 

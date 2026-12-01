@@ -17,6 +17,10 @@ const NEAR_M = 200;
 const WANT_DAYS = 30;
 const LOOK_BACK_MS = 2 * 60 * 60 * 1000;
 const BATCH = 200;
+// The most pages of BATCH the job reads of one two hours' posts, and the most Want to go marks it reads for a hundred
+// people.
+const WINDOW_PAGES = 10;
+const MAX_MARKS = 5000;
 const PAGE = 20;
 // How many posts' read rules GET /strands checks at once.
 const READS_AT_ONCE = 8;
@@ -36,6 +40,8 @@ const momentPlace = () => require('../moments/momentPlace');
 const momentGuess = () => require('../moments/momentGuess');
 // eslint-disable-next-line global-require
 const play = () => require('./play');
+// eslint-disable-next-line global-require
+const replies = () => require('./replies');
 
 function fail(status, code, message) {
   return Object.assign(new Error(message), { status, code });
@@ -147,20 +153,19 @@ async function linkedStrands(candidates) {
   const store = momentStore();
   const frames = candidates.filter((row) => row.is_story && store.meta(row).retake?.of);
   const posts = candidates.filter((row) => !row.is_story);
-  const { data: studios, error } = posts.length
-    ? await supabaseAdmin.from('PostStudio').select('post_id, studio').in('post_id', posts.map((r) => r.id))
-    : { data: [] };
-  if (error) throw new Error(`Failed to read passes: ${error.message}`);
-  const passFrom = new Map((studios || []).filter((r) => r.studio?.passed_on?.from).map((r) => [r.post_id, r.studio.passed_on.from]));
+  // A hundred ids a read, side by side, here and for the linked posts below: two hours' posts in one read made the
+  // request line too long, and the failed read ended the whole run.
+  const studios = await store.readInBatches(posts.map((r) => r.id), (batch) => supabaseAdmin
+    .from('PostStudio').select('post_id, studio').in('post_id', batch), 'passes');
+  const passFrom = new Map(studios.filter((r) => r.studio?.passed_on?.from).map((r) => [r.post_id, r.studio.passed_on.from]));
   const pairs = [
     ...frames.map((row) => [row, store.meta(row).retake.of, 'retake']),
     ...posts.filter((row) => passFrom.has(row.id)).map((row) => [row, passFrom.get(row.id), 'passed']),
   ];
   if (!pairs.length) return [];
-  const { data: sources, error: sourceError } = await supabaseAdmin.from('Post').select(POST_SELECT())
-    .in('id', [...new Set(pairs.map(([, id]) => id))]);
-  if (sourceError) throw new Error(`Failed to load the linked posts: ${sourceError.message}`);
-  const byId = new Map((sources || []).map((row) => [row.id, row]));
+  const sources = await store.readInBatches([...new Set(pairs.map(([, id]) => id))], (batch) => supabaseAdmin
+    .from('Post').select(POST_SELECT()).in('id', batch), 'the linked posts');
+  const byId = new Map(sources.map((row) => [row.id, row]));
   const out = [];
   for (const [post, sourceId, kind] of pairs) {
     const source = byId.get(sourceId);
@@ -195,12 +200,31 @@ async function findNew(now = Date.now()) {
   // With the switch off for everyone, nothing at all: no read but the cached flag's (LEAD-3 06:31).
   if (!(await onForAnyone())) return 0;
   const since = new Date(now - LOOK_BACK_MS).toISOString();
-  const { data: posts, error } = await supabaseAdmin.from('Post').select(POST_SELECT())
-    .gte('created_at', since).not('latitude', 'is', null).is('archived_at', null).eq('moderation_state', 'live')
-    .order('created_at', { ascending: true }).limit(BATCH);
-  if (error) throw new Error(`Failed to load new posts: ${error.message}`);
   const store = momentStore();
-  const fresh = (posts || []).filter((row) => standing(row) && !penName.isPenNameRow(row));
+  const placed = () => supabaseAdmin.from('Post').select(POST_SELECT())
+    .not('latitude', 'is', null).is('archived_at', null).eq('moderation_state', 'live');
+  // The two hours' posts, newest first, a page at a time until all are read (up to WINDOW_PAGES pages). Only the
+  // oldest BATCH were read: in a busier two hours a new post waited until it was among them, so its strand came up to
+  // two hours late, or never. A post made between two pages comes back twice and is taken once.
+  const recent = new Map();
+  for (let from = 0; from < WINDOW_PAGES * BATCH; from += BATCH) {
+    const { data, error } = await placed().gte('created_at', since)
+      .order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, from + BATCH - 1);
+    if (error) throw new Error(`Failed to load new posts: ${error.message}`);
+    for (const row of data || []) recent.set(row.id, row);
+    if ((data || []).length < BATCH) break;
+  }
+  // A Moment shared later is made up to a day before it goes live, so it was never among the two hours' posts while it
+  // stood. Those made in the day before are read too, and kept when the time they went live is in the two hours.
+  const { data: later, error: laterError } = await placed().eq('is_story', true)
+    .not('post_metadata->moment->>share_at', 'is', null)
+    .gte('created_at', new Date(now - LOOK_BACK_MS - DAY_MS).toISOString()).lt('created_at', since)
+    .order('created_at', { ascending: false }).limit(BATCH);
+  if (laterError) throw new Error(`Failed to load Moments shared later: ${laterError.message}`);
+  for (const row of later || []) if (store.wentLiveAt(row) >= now - LOOK_BACK_MS) recent.set(row.id, row);
+  // Oldest first, as before: of two posts one person made from the same place, the first is the one the strand names.
+  const posts = [...recent.values()].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  const fresh = posts.filter((row) => standing(row) && !penName.isPenNameRow(row));
   const authors = [...new Set(fresh.map((row) => String(row.user_id)))];
   const on = new Set((await Promise.all(authors.map(async (id) => ((await store.reinventedOn(id)) ? id : null)))).filter(Boolean));
   // The follower's own choice (LEAD-3 06:19): "Tell people when their post led me somewhere", on unless turned off.
@@ -209,18 +233,27 @@ async function findNew(now = Date.now()) {
   const candidates = fresh.filter((row) => on.has(String(row.user_id)) && choices.get(String(row.user_id)) !== false);
   if (!candidates.length) return 0;
   const earliest = new Date(Math.min(...candidates.map((row) => Date.parse(row.created_at))) - WANT_DAYS * DAY_MS).toISOString();
-  // A hundred ids a read, side by side: hundreds in one made the request line too long.
-  const marks = await store.readInBatches([...new Set(candidates.map((row) => String(row.user_id)))], (batch) => supabaseAdmin
-    .from('PostLike').select('user_id, post_id, created_at').in('user_id', batch).eq('reaction', 'want_to_go')
-    .gte('created_at', earliest).limit(5000), 'Want to go marks');
+  // A hundred ids a read, side by side: hundreds in one made the request line too long. Each read a page at a time
+  // in one order: a single read answers at most 1,000 rows whatever it asks for, and marks past them were never seen.
+  const marks = await store.readInBatches([...new Set(candidates.map((row) => String(row.user_id)))], (batch) => replies()
+    .upTo(MAX_MARKS, () => supabaseAdmin.from('PostLike').select('user_id, post_id, created_at').in('user_id', batch)
+      .eq('reaction', 'want_to_go').gte('created_at', earliest)
+      .order('created_at', { ascending: false }).order('id', { ascending: false })), 'Want to go marks');
   const sources = await store.readInBatches([...new Set(marks.map((mark) => mark.post_id))], (batch) => supabaseAdmin
     .from('Post').select(POST_SELECT()).in('id', batch), 'marked posts');
   const byId = new Map(sources.map((row) => [row.id, row]));
+  // Each person's marks together, so a post looks only at its author's.
+  const marksOf = new Map();
+  for (const mark of marks) {
+    const who = String(mark.user_id);
+    if (!marksOf.has(who)) marksOf.set(who, []);
+    marksOf.get(who).push(mark);
+  }
   const made = [];
   for (const post of candidates) {
     const posted = Date.parse(post.created_at);
-    const mine = (marks || []).filter((mark) => String(mark.user_id) === String(post.user_id)
-      && Date.parse(mark.created_at) < posted && posted - Date.parse(mark.created_at) <= WANT_DAYS * DAY_MS);
+    const mine = (marksOf.get(String(post.user_id)) || []).filter((mark) => Date.parse(mark.created_at) < posted
+      && posted - Date.parse(mark.created_at) <= WANT_DAYS * DAY_MS);
     for (const mark of mine) {
       const source = byId.get(mark.post_id);
       if (!source || source.archive_reason === 'moderation' || source.moderation_state === 'removed') continue;
@@ -359,7 +392,11 @@ async function list(userId, { side, cursor } = {}) {
       const type = group.source.is_story ? 'moment' : 'post';
       const people = group.rows.slice(0, 3).map((row) => authors.get(String(row.follower_user_id))).filter(Boolean);
       return {
-        source: { id: group.source.id, type, caption: String(group.source.content || '').slice(0, 100) || null },
+        // `ended`: a Moment whose own read now answers 410, so the app opens it as a kept Moment instead of "Moment ended".
+        source: {
+          id: group.source.id, type, caption: String(group.source.content || '').slice(0, 100) || null,
+          ended: type === 'moment' && store.hasEnded(group.source),
+        },
         day: group.day,
         count: group.rows.length,
         people,

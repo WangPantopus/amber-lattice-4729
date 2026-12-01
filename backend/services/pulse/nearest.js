@@ -11,6 +11,7 @@
 // distance to the nearest is a round figure no finer than the list's own bands.
 
 const { haversineMeters } = require('../../utils/trustState');
+const { MAX_MAP_SPAN_DEGREES } = require('../moments/momentStore');
 const list = require('./list');
 const pulseMap = require('./map');
 
@@ -65,11 +66,14 @@ async function nearestFor(user, { latitude = null, longitude = null, time = 'liv
   const place = await list.readerPlace(user.id, latitude, longitude);
   if (!place) return { box: null };
   for (const reach of [NEAR_MILES, FAR_MILES]) {
+    const box = list.boxAround(place.latitude, place.longitude, reach * MILE);
+    // Far north, a hundred miles each way is more than the widest box Moments are read in (momentStore.shownInBox
+    // answers none for a wider one), and the look counted no Moment at all: such a box is read as its west and east halves.
+    const parts = box.east - box.west > MAX_MAP_SPAN_DEGREES
+      ? [{ ...box, east: place.longitude }, { ...box, west: place.longitude }] : [box];
     // eslint-disable-next-line no-await-in-loop
-    const answer = await pulseMap.mapFor(user, list.boxAround(place.latitude, place.longitude, reach * MILE), {
-      time, ...(filters ? { filters } : {}),
-    });
-    const found = pointsOf(answer)
+    const answers = await Promise.all(parts.map((part) => pulseMap.mapFor(user, part, { time, ...(filters ? { filters } : {}) })));
+    const found = answers.flatMap(pointsOf)
       .map((p) => ({ ...p, meters: haversineMeters(place.latitude, place.longitude, p.latitude, p.longitude) }))
       .filter((p) => Number.isFinite(p.meters) && p.meters <= reach * MILE)
       .sort((a, b) => a.meters - b.meters);

@@ -164,8 +164,12 @@ function rolesFrom(rows, { owner = false } = {}) {
 function knownForFrom(rows, { owner = false, viewerId = null } = {}) {
   if (!rows || !profileKnownForEnabled() || !readShare(rows.share).known_for_enabled) return [];
   const mine = (t) => viewerId && String(t.party_user_id) === String(viewerId);
-  const list = [...(rows.known_for || []), ...(rows.owner_only_known_for || []).filter((t) => owner || mine(t))]
+  const all = [...(rows.known_for || []), ...(rows.owner_only_known_for || []).filter((t) => owner || mine(t))]
     .filter((t) => t.party_blocked !== true);
+  // A line tied to meeting in person shows only while that handshake counts: with the handshake undone or removed, or
+  // either person's "Let people shake hands with me" off, the line went on saying the two met in person.
+  const metWith = all.some((t) => t.relation === 'met') ? new Set(handshakesFrom(rows).map((h) => h.other_id)) : null;
+  const list = metWith ? all.filter((t) => t.relation !== 'met' || metWith.has(String(t.party_user_id))) : all;
   const names = namesOf(list.map((t) => t.party));
   return list.map(({ party, ...t }) => ({ ...t, party_shown: names.get(String(t.party_user_id)) || {} }));
 }

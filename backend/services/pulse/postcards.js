@@ -11,10 +11,14 @@ const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const penName = require('../penName');
+const { runLimited } = require('../../utils/runLimited');
 
 const ZONE = 'America/Los_Angeles';
 const MORNING_HOUR = 7;
 const PER_MORNING = 3;
+// Readers looked at together. One after another, each waiting for its own time zone read, an hour's run grew with the
+// number of people in circles until it ran into the next hour's, which was then skipped.
+const READERS_AT_ONCE = 10;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -95,17 +99,22 @@ async function enclosureFor(userId, id) {
   return { enclosure: kept, words: String(row.content || '').trim() || null, place: row.location_name || null };
 }
 
-/** Whether it is 7 in the morning now in this person's own mailbox time zone (today's mail delivery reads it). */
+/**
+ * Whether it is the hour before the morning's mail now (6 o'clock) in this person's own mailbox time zone (today's
+ * mail delivery reads it). A postcard written then takes that morning's 7:00 round. Written once 7 had come, the next
+ * round was the day after's, and every postcard arrived a day late.
+ */
 async function isMorningFor(userId, now = Date.now()) {
   // eslint-disable-next-line global-require
   const zone = await require('../mailDelivery').mailboxTimeZone({ recipient_user_id: userId }).catch(() => ZONE);
-  return DateTime.fromMillis(now, { zone: zone || ZONE }).hour === MORNING_HOUR;
+  return DateTime.fromMillis(now, { zone: zone || ZONE }).hour === MORNING_HOUR - 1;
 }
 
 /**
- * The job's work (jobs/pulseMorningMail.js), at 7 in the morning: for each person with the switch on who is in a
- * circle, up to 3 Moments from their circles' members that ended in the day before, that they could see while live
- * and never opened, as postcards from their authors. Made once per person and Moment. Answers how many it sent.
+ * The job's work (jobs/pulseMorningMail.js), in the hour before the morning's mail, so it arrives at 7: for each
+ * person with the switch on who is in a circle, up to 3 Moments from their circles' members that ended in the day
+ * before, that they could see while live and never opened, as postcards from their authors. Made once per person and
+ * Moment. Answers how many it sent.
  */
 async function sendMorning(now = Date.now(), { force = false } = {}) {
   // eslint-disable-next-line global-require
@@ -132,9 +141,9 @@ async function sendMorning(now = Date.now(), { force = false } = {}) {
     }
   }
   let sent = 0;
-  for (const [reader, people] of close) {
+  await runLimited([...close], READERS_AT_ONCE, async ([reader, people]) => {
     try {
-      if (!people.size || !(await store.reinventedOn(reader)) || (!force && !(await isMorningFor(reader, now)))) continue;
+      if (!people.size || !(await store.reinventedOn(reader)) || (!force && !(await isMorningFor(reader, now)))) return;
       const { data: rows, error: rowError } = await supabaseAdmin.from('Post').select(store.MOMENT_SELECT).eq('is_story', true)
         .in('user_id', [...people]).gte('story_expires_at', new Date(now - DAY_MS).toISOString())
         .lte('story_expires_at', new Date(now).toISOString()).is('archived_at', null).eq('moderation_state', 'live')
@@ -143,7 +152,7 @@ async function sendMorning(now = Date.now(), { force = false } = {}) {
       // Only a Moment that got to be live for others (its picture check passed, its "Share later" time came).
       const candidates = (rows || []).filter((row) => !notMailable(row) && store.isPublished(row, now)
         && !store.meta(row).at_home && !store.meta(row).purged_at);
-      if (!candidates.length) continue;
+      if (!candidates.length) return;
       const [ctx, views, authors, reported] = await Promise.all([
         store.viewerContext(reader, candidates.map((r) => r.user_id), null, candidates),
         supabaseAdmin.from('PostView').select('post_id').eq('user_id', reader).in('post_id', candidates.map((r) => r.id)),
@@ -172,7 +181,7 @@ async function sendMorning(now = Date.now(), { force = false } = {}) {
     } catch (readerError) {
       logger.warn('[pulseMorningMail] reader failed', { error: readerError.message });
     }
-  }
+  });
   return sent;
 }
 

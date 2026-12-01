@@ -6,7 +6,9 @@
 // feed and rules. Its Studio row keeps `passed_on: { v: 1, from }`. No new table.
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const blockService = require('../blockService');
 const penName = require('../penName');
+const { runLimited } = require('../../utils/runLimited');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -64,10 +66,13 @@ async function check(userId, quotedPostId) {
  */
 // How many recent passes a list reads beside its posts (recentPasses) before it falls back to reading by the page's ids.
 const RECENT_PASSES = 500;
+// How many passes' read rules one page checks at once.
+const READS_AT_ONCE = 8;
 
 /**
  * The newest passes there are, read BESIDE a list's posts read (the opening time, LEAD-3 09:22): partsFor then takes the
- * page's from them, with no read after the posts. Null when there are more than one read takes: partsFor reads by ids.
+ * page's from them, and reads after the posts only the names of who carried a post on that page (none on a page without
+ * a pass). Null when there are more than one read takes: partsFor reads by ids.
  */
 async function recentPasses() {
   // eslint-disable-next-line global-require
@@ -77,10 +82,7 @@ async function recentPasses() {
     .is('post.archived_at', null).order('created_at', { ascending: false }).limit(RECENT_PASSES);
   if (error) throw new Error(`Failed to load passes: ${error.message}`);
   if ((data || []).length >= RECENT_PASSES) return null;
-  // The carriers' names too, beside the posts (a pass's author is the person who carried it).
-  // eslint-disable-next-line global-require
-  const authors = data.length ? await require('../moments/momentStore').loadAuthors(data.map((r) => r.post.user_id)) : new Map();
-  return { rows: data, authors };
+  return { rows: data };
 }
 
 async function partsFor(posts, viewerId, studios, { recent = null } = {}) {
@@ -99,14 +101,18 @@ async function partsFor(posts, viewerId, studios, { recent = null } = {}) {
       .select(`post_id, studio, post:Post!inner(${POST_READ_SELECT}, created_at)`).in('studio->passed_on->>from', ids)
       .is('post.archived_at', null).order('created_at', { ascending: false }).limit(500);
   if (error) throw new Error(`Failed to load passes: ${error.message}`);
-  const passes = [];
-  for (const row of data || []) {
-    if (await canReadPost(row.post, viewerId).catch(() => false)) passes.push(row);
-  }
+  // The reader's blocks are read once for all of them, and the read rule runs a few passes at a time. One pass after
+  // another, each with its own block read, a post that a hundred people had passed on held its page for a hundred
+  // reads in turn. A block list that can't be read leaves the passes out, as a failed check did.
+  const rows = data || [];
+  const blocked = rows.length ? blockService.blockedUserIds(viewerId) : null;
+  blocked?.catch(() => {});
+  const readable = await runLimited(rows, READS_AT_ONCE, (row) => canReadPost(row.post, viewerId, undefined, blocked).catch(() => false));
+  const passes = rows.filter((_, index) => readable[index]);
   const ownPasses = (posts || []).filter((p) => studios.get(p.id)?.passed_on?.from);
   const needed = [...new Set([...passes.map((r) => String(r.post.user_id)), ...ownPasses.map((p) => String(p.user_id))])];
-  // Names read beside the posts (recentPasses) when they cover everyone needed; otherwise read now.
-  const authors = early && needed.every((id) => early.authors.has(id)) ? early.authors : await store.loadAuthors(needed);
+  // Only the names this page shows. They were read for every recent pass on each list read, whatever the page held.
+  const authors = await store.loadAuthors(needed);
   for (const id of ids) {
     const mine = passes.filter((r) => r.studio.passed_on.from === id);
     if (mine.length) {

@@ -209,11 +209,12 @@ async function setOnTop(personId, body) {
   const mine = await listMine(personId);
   const shown = new Set(mine.lines.filter((l) => l.status === 'shown').map((l) => String(l.id)));
   if (ids.some((id) => !shown.has(id))) throw new KnownForRefusal(400, 'KNOWN_FOR_INVALID', 'Only a shown line can go on top.');
-  const { data: user, error: readError } = await supabaseAdmin.from('User').select('profile_share').eq('id', personId).maybeSingle();
-  if (readError) throw readError;
-  const { error } = await supabaseAdmin.from('User')
-    .update({ profile_share: { ...(user?.profile_share || { v: 1 }), known_for_top: ids } }).eq('id', personId);
-  if (error) throw error;
+  // Only this key is written (index.setShareKeys): the whole value written back undid a switch saved at the same moment.
+  await require('./index').setShareKeys(personId, { v: 1, known_for_top: ids }, async () => {
+    const { data: user, error: readError } = await supabaseAdmin.from('User').select('profile_share').eq('id', personId).maybeSingle();
+    if (readError) throw readError;
+    return { ...(user?.profile_share || { v: 1 }), known_for_top: ids };
+  });
   return { on_top: ids };
 }
 

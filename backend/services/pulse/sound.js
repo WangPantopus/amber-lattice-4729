@@ -93,17 +93,24 @@ function measuredMs(buffer, type) {
   return last === null ? null : last - first;
 }
 
-/** The sound's length: read from an MP4-family file; for the web's formats the app's own measure, or the file's if longer. */
+/**
+ * The sound's length: read from an MP4-family file where its header says one; otherwise, and for the web's formats, the
+ * app's own measure, or the file's if longer.
+ */
 function lengthOf(file, type, sentMs) {
   if (MAGIC[type] && !file.buffer.subarray(0, MAGIC[type].length).equals(MAGIC[type])) {
     throw invalid('This sound is not the kind of file it says it is.');
   }
   if (MP4_TYPES.includes(type)) {
+    let headerMs;
     try {
-      return media.videoFacts(file.buffer).durationMs;
+      headerMs = media.videoFacts(file.buffer).durationMs;
     } catch {
       throw invalid('This sound could not be read. Send an M4A file.');
     }
+    // A browser records an MP4 in pieces, and its header, written before anything was recorded, says no length (0):
+    // its length is then the app's own measure, below. Taken as 0, a voice's words were all refused as past its end.
+    if (headerMs > 0) return headerMs;
   }
   const ms = Math.round(Number(sentMs));
   if (!Number.isFinite(ms) || ms <= 0) throw invalid('Send duration_ms with this sound.');
@@ -163,7 +170,16 @@ async function upload(id, user, file, fields) {
   const updated = await store.changeMoment(row, (now) => (kind === 'whisper'
     ? { whispers: { ...(now.whispers || {}), [dotId]: stored } }
     : { sound: { ...stored, kind, words, cleaned: String(fields.cleaned) === 'true' } }), { archived_at: null });
-  if (!updated) throw store.fail(410, 'MOMENT_ENDED', 'This Moment has ended.');
+  if (!updated) {
+    // Deleted meanwhile: Delete had already cleared the Moment's folder and nothing looks there again, so the file just
+    // stored goes now (it stayed in storage for good). Never a file the Moment already held (the same sound sent
+    // again), and never while a review holds its files.
+    if (!soundKeys(m).includes(key)) {
+      await store.removeFilesUnlessHeld(row, bucket, [key])
+        .catch((error) => logger.warn('moments.sound_orphan_left', { momentId: id, error: error.message }));
+    }
+    throw store.fail(410, 'MOMENT_ENDED', 'This Moment has ended.');
+  }
   // The sound it replaced, if any, stays in the folder until the Moment's files go (as every file there does).
   logger.info('moments.sound_added', { momentId: id, kind, duration_ms: durationMs, words: words?.length || 0 });
   return updated;

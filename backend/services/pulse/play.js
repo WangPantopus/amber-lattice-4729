@@ -427,12 +427,24 @@ async function playFor(posts, viewerId, { answers: given = null } = {}) {
   ]);
   const connected = new Set(connections.map(String));
   const blockedSet = reported.size ? new Set([...blocked, ...reported]) : blocked;
+  // The answers read are the newest MAX_ANSWERS_READ at most. Past that, older ones were left out, the reader's own
+  // maybe among them: read as never given, a poll was asked again, and a guess, which is one try, never showed its
+  // answer. The reader's own are then read by themselves: only when the read got into its last page (a read cut short
+  // always did, though a row that came back twice makes it hold a few under the most), since a whole read holds them.
+  let read = 0;
+  for (const rows of answers.values()) read += rows.length;
+  const mine = read > MAX_ANSWERS_READ - ANSWERS_PER_READ ? await ownAnswersOn(ids, viewerId) : null;
+  const rowsOf = (key) => {
+    const rows = answers.get(key) || [];
+    const own = mine?.get(key);
+    return own && !rows.some((row) => row.id === own.id) ? [own, ...rows] : rows;
+  };
   // The people a face names: the reader and their connections among the answerers of a board or a dial.
   const named = new Set();
   for (const post of withItems) {
     for (const item of post.items) {
       if (!(item.kind === 'board' || (item.kind === 'slider' && item.look === 'dial'))) continue;
-      for (const row of answers.get(`${post.id}:${item.id}`) || []) {
+      for (const row of rowsOf(`${post.id}:${item.id}`)) {
         const who = String(row.user_id);
         if (who === String(viewerId) || connected.has(who)) named.add(who);
       }
@@ -440,11 +452,19 @@ async function playFor(posts, viewerId, { answers: given = null } = {}) {
   }
   const people = named.size ? await loadChatPeople([...named]) : new Map();
   for (const post of withItems) {
-    out.set(post.id, post.items.map((item) => itemFor(item, answers.get(`${post.id}:${item.id}`) || [], {
+    out.set(post.id, post.items.map((item) => itemFor(item, rowsOf(`${post.id}:${item.id}`), {
       viewerId, own: post.own, open: post.open, connected, blocked: blockedSet, people,
     })));
   }
   return out;
+}
+
+/** This reader's own answers on these posts, by `${post_id}:${item}` (one for each item). */
+async function ownAnswersOn(postIds, viewerId) {
+  const { data, error } = await supabaseAdmin.from('PostAnswer').select('id, post_id, user_id, item, kind, value, updated_at')
+    .eq('user_id', viewerId).in('post_id', postIds);
+  if (error) throw new Error(`Failed to load the answers: ${error.message}`);
+  return new Map((data || []).map((row) => [`${row.post_id}:${row.item}`, row]));
 }
 
 /** Every answer on these posts, by `${post_id}:${item}`, newest first. */
@@ -675,7 +695,9 @@ async function authorAnswers(id, itemId, viewerId, cursor) {
   if (!target.own || !['question', 'board', 'correction'].includes(item.kind)) throw notFound();
   const offset = Math.max(0, Number.parseInt(cursor || '0', 10) || 0);
   let query = supabaseAdmin.from('PostAnswer').select('id, user_id, value, updated_at')
-    .eq('post_id', id).eq('item', item.id).order('updated_at', { ascending: false }).range(offset, offset + AUTHOR_PAGE);
+    .eq('post_id', id).eq('item', item.id).order('updated_at', { ascending: false })
+    // Answers kept in the same instant keep one order from page to page.
+    .order('id', { ascending: false }).range(offset, offset + AUTHOR_PAGE);
   if (item.kind === 'board') query = query.not('value->>note', 'is', null);
   if (item.kind === 'correction') query = query.eq('kind', 'correction');
   const { data, error } = await query;

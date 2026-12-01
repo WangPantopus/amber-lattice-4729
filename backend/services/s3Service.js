@@ -109,6 +109,16 @@ function cacheControl(key) {
 }
 
 async function uploadToS3(buffer, key, contentType, objectMetadata, { contentLength, abortSignal, bucket = S3_BUCKET } = {}) {
+  if (typeof buffer?.on === 'function' && typeof buffer.destroy === 'function') {
+    // A file stream whose file has gone (the request ended, and its temporary files with it) says so only after the
+    // send below was refused. With nobody listening, that error ends the process.
+    buffer.on('error', () => {});
+    // A send that is already called off never reads the stream: it is closed here and not handed over at all.
+    if (abortSignal?.aborted) {
+      buffer.destroy();
+      abortSignal.throwIfAborted();
+    }
+  }
   const cmd = new PutObjectCommand(
     buildPutObjectParams({ Bucket: bucket, Key: key, Body: buffer, ContentType: contentType,
       CacheControl: cacheControl(key),

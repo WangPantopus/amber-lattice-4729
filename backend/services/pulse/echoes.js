@@ -33,9 +33,16 @@ async function levelsOf(userIds) {
   const ids = [...new Set(userIds.map(String))];
   const out = new Map(ids.map((id) => [id, 'off']));
   if (!ids.length) return out;
-  const { data, error } = await supabaseAdmin.from('PersonChoice').select('user_id, value').in('user_id', ids.slice(0, 1000)).eq('choice', CHOICE);
-  if (error) return out;
-  for (const row of data || []) {
+  // A hundred ids a read, side by side: hundreds in one made the request line too long, the read failed, and everyone
+  // at a busy place counted as off.
+  let data;
+  try {
+    data = await momentStore().readInBatches(ids.slice(0, 1000), (batch) => supabaseAdmin.from('PersonChoice')
+      .select('user_id, value').in('user_id', batch).eq('choice', CHOICE), 'the Echoes choices');
+  } catch {
+    return out;
+  }
+  for (const row of data) {
     if (LEVELS.includes(row.value?.level)) out.set(String(row.user_id), row.value.level);
   }
   return out;
@@ -128,7 +135,12 @@ async function echoesOf(userId, level, now) {
   const theirs = (near || []).filter((row) => echoable(row, now));
   const authorIds = [...new Set(theirs.map((r) => String(r.user_id)))];
   if (!authorIds.length) return [];
-  const [levels, hidden] = await Promise.all([levelsOf(authorIds), hiddenEitherWay(userId, authorIds)]);
+  // The choices first, then the blocks and mutes of only the people who take part. Both were asked of everyone at
+  // the place: the 50 people the second looks at were then often not the few taking part, who counted as hidden.
+  const levels = await levelsOf(authorIds);
+  const takingPart = authorIds.filter((id) => levels.get(id) !== 'off');
+  if (!takingPart.length) return [];
+  const hidden = await hiddenEitherWay(userId, takingPart);
   const taking = theirs.filter((row) => levels.get(String(row.user_id)) !== 'off' && !hidden.has(String(row.user_id)));
   const out = [];
   for (const row of mine) {
@@ -197,7 +209,11 @@ async function twinsOf(userId, level) {
   }
   const ids = [...new Set([...people.values()].flat())];
   if (!ids.length) return [];
-  const [levels, hidden] = await Promise.all([levelsOf(ids), hiddenEitherWay(userId, ids)]);
+  // As for echoes: the choices first, then the blocks and mutes of only the people who take part.
+  const levels = await levelsOf(ids);
+  const takingPart = ids.filter((id) => levels.get(id) !== 'off');
+  if (!takingPart.length) return [];
+  const hidden = await hiddenEitherWay(userId, takingPart);
   const out = [];
   for (const [card, who] of people) {
     const taking = who.filter((id) => levels.get(id) !== 'off' && !hidden.has(id));

@@ -18,6 +18,8 @@ const MAX_ITEMS = 24;
 const WEEKS_BACK = 8;
 const ZONE = 'America/Los_Angeles';
 const SEEN_CHOICE = 'magazine_seen';
+// How many circles' last opened week one person keeps: a kept choice takes up to 2,048 bytes, and one circle's is 54.
+const MAX_SEEN = 30;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SELECT = 'id, owner_id, name, members, member_ids, week_day, created_at, updated_at';
 
@@ -128,7 +130,11 @@ async function seenWeeks(userId) {
 }
 
 async function markSeen(userId, circleId, day, before) {
-  const value = Object.fromEntries(Object.entries({ ...before, [circleId]: day }).slice(-MAX_IN * 2));
+  // The circle just opened goes last, and the ones opened most lately are kept. Kept in the order first opened and up
+  // to 40, the value outgrew what the table takes once a person had opened 38 circles' magazines: the write was
+  // refused from then on, and every magazine showed as new again after each open.
+  const { [circleId]: _earlier, ...others } = before;
+  const value = Object.fromEntries([...Object.entries(others), [circleId, day]].slice(-MAX_SEEN));
   const { error } = await supabaseAdmin.from('PersonChoice').upsert({
     user_id: userId, choice: SEEN_CHOICE, value, updated_at: new Date().toISOString(),
   }, { onConflict: 'user_id,choice' });
@@ -138,11 +144,14 @@ async function markSeen(userId, circleId, day, before) {
 // ─── Answers ────────────────────────────────────────────────────────────────
 
 /** A circle as `viewerId` reads it; an invitee sees its name, its owner and who is in. People the viewer blocked or
- * muted, or who blocked them, are left out. */
+ * muted, or who blocked them, are left out, except from the list its maker reads. */
 function shapeOf(circle, viewerId, { authors, hidden, seen, tz }) {
   const me = memberOf(circle, viewerId);
+  const mine = String(circle.owner_id) === String(viewerId);
+  // The maker reads everyone the circle holds: with a member they had muted or blocked (or who blocked them) left out,
+  // the maker could neither see nor remove that member, and the room left to invite into was counted wrong.
   const shown = (circle.members || []).filter((m) => (me?.state === 'in' || m.state === 'in')
-    && (String(m.user_id) === String(viewerId) || !hidden.has(String(m.user_id))));
+    && (mine || String(m.user_id) === String(viewerId) || !hidden.has(String(m.user_id))));
   const week = weekOf(circle, null, DateTime.now(), tz);
   return {
     id: circle.id,
@@ -151,7 +160,7 @@ function shapeOf(circle, viewerId, { authors, hidden, seen, tz }) {
     owner: String(circle.owner_id) !== String(viewerId) && hidden.has(String(circle.owner_id))
       ? null : authors.get(String(circle.owner_id)) || null,
     members: shown.map((m) => ({ person: authors.get(String(m.user_id)) || null, state: m.state })),
-    mine: String(circle.owner_id) === String(viewerId),
+    mine,
     my_state: me?.state || null,
     // "Keep my Moments in this circle's magazine after they fade": the reader's own choice for this circle, off by default.
     my_keep_faded: Boolean(me?.keep_faded),
@@ -176,8 +185,22 @@ async function list(userId, { tz = null } = {}) {
   const { data, error } = await supabaseAdmin.from('Circle').select(SELECT).contains('member_ids', [userId])
     .order('created_at', { ascending: true }).limit(200);
   if (error) throw new Error(`Failed to load circles: ${error.message}`);
-  const all = await shaped(data || [], userId, tz);
-  return { circles: all.filter((c) => c.my_state === 'in'), invites: all.filter((c) => c.my_state === 'invited') };
+  const rows = data || [];
+  // An invitation is listed only while its reader could still say yes. Join refuses one whose maker is no longer their
+  // connection or is across a block, so it stayed as a row whose Join answered "not found", under a name its maker
+  // could go on changing; one from a maker the reader muted goes the same way. The reader's connections are read only
+  // when there is an invitation, beside the rest.
+  const invited = rows.filter((c) => memberOf(c, userId)?.state === 'invited');
+  const [all, linked] = await Promise.all([
+    shaped(rows, userId, tz),
+    invited.length ? momentStore().connectionIds(userId) : [],
+  ]);
+  const open = new Set(invited.filter((c) => linked.includes(String(c.owner_id))).map((c) => c.id));
+  return {
+    circles: all.filter((c) => c.my_state === 'in'),
+    // `owner` is null for a maker hidden from this reader (shapeOf).
+    invites: all.filter((c) => c.my_state === 'invited' && c.owner && open.has(c.id)),
+  };
 }
 
 async function one(circle, userId) {

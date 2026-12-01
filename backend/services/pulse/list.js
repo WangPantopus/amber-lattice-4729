@@ -296,7 +296,7 @@ async function filteredShape(userId, filters, { placeRead }) {
   ]);
   const people = ids ? new Set([String(userId), ...ids.map(String)]) : null;
   const zone = place ? timezoneFromCoordinates(place.latitude, place.longitude, null) : null;
-  const tests = filtersOf.testsFor(filters, { chips: CHIPS, people, zone });
+  const tests = filtersOf.testsFor(filters, { chips: CHIPS, people, zone, self: userId });
   const types = postTypesFor(filters);
   // The reads start at the time's start (Live: the last 24 hours), so a quiet window costs no rounds over older posts.
   const createdAfter = tests.rule?.since != null ? new Date(tests.rule.since).toISOString() : null;
@@ -439,11 +439,15 @@ async function listPage(userId, {
     const members = circlePeople ? new Set(circlePeople) : null;
     const connectionsRead = members ? Promise.resolve(circlePeople.filter((id) => id !== String(userId)))
       : store.connectionIds(userId);
+    // A later page of a chip without Moments uses neither read below, and a first page may come to them only after its
+    // posts: a read that failed meanwhile, with nothing waiting on it, stopped the server. Each still fails where it is used.
+    connectionsRead.catch(() => {});
     // The Moments are read when the chip shows them, or on the first page to say whether `live` has any.
     const shownRead = shape.moments || firstPage
       ? connectionsRead.then((ids) => withKept(store.shownOfPeople(userId, [String(userId), ...ids]),
         store.shownKept(userId, { people: [String(userId), ...ids] })))
       : Promise.resolve([]);
+    shownRead.catch(() => {});
     const momentsRead = shape.moments ? shownRead.then((entries) => keptByFilters(entries, filtered)) : Promise.resolve([]);
     const chipContext = { userId, reach, scopeAccessRead, momentsRead: shownRead };
     let chipsRead = firstPage && !chipsFromReads ? chipsFor(chipContext) : null;
@@ -451,7 +455,10 @@ async function listPage(userId, {
     const readPosts = shape.posts && ((at, size) => noted(feedService.getListFeed({
       userId, surface: 'connections', cursorCreatedAt: at?.createdAt || null, cursorId: at?.id || null, limit: size,
       scopeAccessRead, withReachedAt: true, ...shape.posts,
-      ...(members ? { keep: (post) => members.has(String(post.user_id)) && (!chipKeep || chipKeep(post)) } : {}),
+      // Never a business's or a Beacon's post by its writer's id (filters.writerUnnamed): a circle of one would say who wrote it.
+      ...(members ? {
+        keep: (post) => members.has(String(post.user_id)) && !filtersOf.writerUnnamed(post, userId) && (!chipKeep || chipKeep(post)),
+      } : {}),
     })));
     const sortedRead = momentsRead.then((entries) => entries.map((entry) => momentItem(entry)).sort(newerFirst));
     // The Moments this page can hold are made ready while the posts are read (at most `limit`, the next in order).
@@ -510,6 +517,8 @@ async function listPage(userId, {
       })
       .filter((item) => item && item.bandIndex != null))
     : Promise.resolve([]);
+  // With no Moments in the shape (Tonight, This weekend) only the chips read this, after the posts: as in Close circle.
+  shownRead.catch(() => {});
   const momentsRead = shape.moments ? shownRead.then((items) => keptByFilters(items, filtered)) : Promise.resolve([]);
   const chipContext = { userId, reach, place, reachM, scopeAccessRead, momentsRead: shownRead };
   let chipsRead = firstPage && !chipsFromReads ? chipsFor(chipContext) : null;
@@ -704,7 +713,11 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
   const readyRead = prepare(userId, placedMomentsRead.then(({ listed }) => listed
     .filter((item) => afterKey(item.key, from?.key ?? null)).slice(0, limit)));
   const [posts, { placed: placedMoments, listed }, filtered] = await Promise.all([
-    feedService.getMapFeed({ userId, surface: 'place', ...box, limit: MAP_CAP }),
+    // Tonight and This weekend on the time row keep only events: only events are read then, as the map reads them.
+    feedService.getMapFeed({
+      userId, surface: 'place', ...box, limit: MAP_CAP,
+      ...(filtersOf.FORWARD_TIMES.includes(filters?.time) ? { postType: 'event' } : {}),
+    }),
     placedMomentsRead,
     filteredRead,
   ]);

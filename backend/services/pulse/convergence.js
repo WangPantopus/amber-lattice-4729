@@ -15,6 +15,8 @@ const penName = require('../penName');
 
 const MINUTE_MS = 60 * 1000;
 const WINDOW_MS = 15 * MINUTE_MS;
+// How long after a window closes the job still joins the photos taken in it (two more runs).
+const LATE_MS = 10 * MINUTE_MS;
 const LOOK_MS = 30 * MINUTE_MS;
 // How long after sunset a sky still counts (the afterglow).
 const AFTERGLOW_MS = 30 * MINUTE_MS;
@@ -154,7 +156,12 @@ async function run(now = Date.now()) {
       const tagged = await taggedIn(cell, now - DAY_MS);
       const today = tagged.map((r) => store.meta(r).convergence)
         .filter((c) => c && c.day === dayIn(now, zone));
-      let window = today.find((c) => Date.parse(c.closes_at) >= now) || null;
+      // The open window, or else one that closed a little while ago: it still takes the photos taken in it (the test
+      // below keeps out any taken after its close). The run that falls on a window's closing time may start a moment
+      // after it, and a photo's upload and check may end after the last run inside it, so the photos of a window's
+      // last minutes never joined.
+      let window = today.find((c) => Date.parse(c.closes_at) >= now)
+        || today.find((c) => Date.parse(c.closes_at) >= now - LATE_MS) || null;
       if (!window) {
         const kind = await ruleMet(cell, inCell, now);
         if (kind && !today.some((c) => c.kind === kind)) {

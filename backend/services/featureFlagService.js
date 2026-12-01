@@ -42,7 +42,9 @@ async function getFlag(flagName) {
 
   if (error) {
     logger.warn('feature_flag.fetch_error', { flagName, error: error.message });
-    return null;
+    // The value read last, while one is still held: null reads as "off" to every caller, so one failed refresh
+    // switched a feature off for whoever asked just then.
+    return cached ? cached.value : null;
   }
 
   // Cache `null` for unknown flags too — a misspelled flag name should not

@@ -178,7 +178,7 @@ async function filtered(answer, userId, filters) {
   const people = filters.from === 'connections'
     ? new Set([String(userId), ...(await store.connectionIds(userId)).map(String)])
     : null;
-  const tests = filtersOf.testsFor(filters, { chips: list.CHIPS, people, forMap: true });
+  const tests = filtersOf.testsFor(filters, { chips: list.CHIPS, people, forMap: true, self: userId });
   const after = (at) => tests.since == null || Date.parse(at || '') > tests.since;
   const moment = (authorId, at, audience = null) => tests.moments && tests.byPerson(authorId) && after(at)
     && (audience == null || tests.byAudience(audience));
@@ -208,8 +208,9 @@ async function mapFor(user, box, { time = 'live', filters = null } = {}) {
     && filtersOf.momentInTime(store.shownAt(row), true, rule);
   const [rings, posts, tickets, spots, heights, float, stamps, kept] = await Promise.all([
     forward ? [] : store.mapRings(userId, box, { keep: ringKeep }),
-    // Read at every time: tonight and the weekend show the event posts on then.
-    feedService.getMapFeed({ userId, surface: 'place', ...box, limit: MAX_MARKS }),
+    // Read at every time: tonight and the weekend show the event posts on then. Only events are read for those: an
+    // event is posted days before it is on, and among the area's newest posts of every kind it was often not there.
+    feedService.getMapFeed({ userId, surface: 'place', ...box, limit: MAX_MARKS, ...(forward ? { postType: 'event' } : {}) }),
     orEmpty(ticketsFor(user, box, time), 'map_tickets'),
     // Guess spots are live Moments, like the rings: none on a view of what is still to come (tonight, the weekend).
     forward ? [] : orEmpty(momentGuess.guessSpotsIn(userId, box), 'map_guess_spots'),
@@ -243,12 +244,14 @@ async function mapFor(user, box, { time = 'live', filters = null } = {}) {
 async function stripFor(user, { latitude = null, longitude = null } = {}) {
   const userId = user.id;
   const placeRead = list.readerPlace(userId, latitude, longitude);
-  const peopleRead = store.connectionIds(userId)
+  // Made safe where it starts: the place is read before anything waits on this, and a failure in between, with nothing
+  // waiting on it, stopped the server.
+  const peopleRead = orEmpty(store.connectionIds(userId)
     .then((ids) => store.peopleRings(userId, ids))
-    .then((rings) => rings.sort((a, b) => Date.parse(b.newest_at) - Date.parse(a.newest_at)).slice(0, MAX_PEOPLE));
+    .then((rings) => rings.sort((a, b) => Date.parse(b.newest_at) - Date.parse(a.newest_at)).slice(0, MAX_PEOPLE)), 'strip_people');
   const place = await placeRead;
   if (!place) {
-    return { live_here: [], plans_soon: [], people: await orEmpty(peopleRead, 'strip_people') };
+    return { live_here: [], plans_soon: [], people: await peopleRead };
   }
   const bands = list.bandsUpTo(STRIP_MILES, null);
   const box = list.boxAround(place.latitude, place.longitude, STRIP_MILES * 1609.344);
@@ -278,7 +281,7 @@ async function stripFor(user, { latitude = null, longitude = null } = {}) {
       .sort((a, b) => String(a.starts_at).localeCompare(String(b.starts_at)))
       .slice(0, MAX_PLANS_SOON));
   const [liveHere, plansSoon, people] = await Promise.all([
-    orEmpty(liveRead, 'strip_live'), orEmpty(soonRead, 'strip_plans'), orEmpty(peopleRead, 'strip_people'),
+    orEmpty(liveRead, 'strip_live'), orEmpty(soonRead, 'strip_plans'), peopleRead,
   ]);
   return { live_here: liveHere, plans_soon: plansSoon, people };
 }
