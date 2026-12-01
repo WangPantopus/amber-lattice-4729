@@ -426,6 +426,7 @@ fun PublicProfileScreen(
                                                 onOpenPiece = { pieceId, ownerId -> viewModel.sources.openPiece(pieceId, ownerId) },
                                                 onClosePiece = viewModel.sources::closePiece,
                                                 onRetryPiece = { viewModel.sources.retryPiece() },
+                                                onToast = viewModel::showToast,
                                                 onOpenMoments = { userId ->
                                                     MomentRingsHolder.current?.let { entry -> entry.rings.value[userId]?.let(entry.play) }
                                                 },
