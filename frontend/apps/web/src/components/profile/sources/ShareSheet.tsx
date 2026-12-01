@@ -192,6 +192,12 @@ export default function ShareSheet({ open, onClose, name, seed, photoUrl, rings,
     void save('handshakes_enabled', { handshakes_enabled: on }, { ...share, handshakes_enabled: on });
   };
 
+  // "Let people ask about my record" (P5.3): only while the server sends `ask_enabled`.
+  const setAsk = (on: boolean) => {
+    if (!share) return;
+    void save('ask_enabled', { ask_enabled: on }, { ...share, ask_enabled: on });
+  };
+
   const url = share?.url || '';
   const copy = async () => {
     try {
@@ -343,6 +349,15 @@ export default function ShareSheet({ open, onClose, name, seed, photoUrl, rings,
               label="Let people shake hands with me"
               detail={share.handshakes_enabled ? 'Two of you with verified homes can shake hands in the Pantopus app, phone to phone.' : 'Off: nobody can shake hands with you, and your handshakes stop showing.'}
               control={<Switch on={share.handshakes_enabled} label="Let people shake hands with me" disabled={saving !== null} onChange={setHandshakes} />}
+            />
+          </section>
+        ) : null}
+        {typeof share.ask_enabled === 'boolean' ? (
+          <section className={`${card} overflow-hidden`}>
+            <Row
+              label="Let people ask about my record"
+              detail={share.ask_enabled ? 'Someone signed in can ask Pantopus AI about your Seen and Signed lines they can see. You aren’t told who asked.' : 'Off: nobody can ask about your record.'}
+              control={<Switch on={share.ask_enabled} label="Let people ask about my record" disabled={saving !== null} onChange={setAsk} />}
             />
           </section>
         ) : null}
