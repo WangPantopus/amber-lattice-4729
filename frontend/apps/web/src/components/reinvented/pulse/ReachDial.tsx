@@ -42,6 +42,17 @@ export default function ReachDial({ reach, miles, place, onReach, onMiles, onClo
     const t = window.setTimeout(() => onMiles(draft), 350);
     return () => window.clearTimeout(t);
   }, [draft, miles, onMiles]);
+  // Closed before the slider had rested that long (a tap outside, Escape): the value it shows is given as the dial goes.
+  // The wait above was dropped with the dial, and it opened again on the old miles.
+  const last = useRef({ draft, miles, onMiles });
+  last.current = { draft, miles, onMiles };
+  useEffect(
+    () => () => {
+      const { draft: shown, miles: given, onMiles: give } = last.current;
+      if (shown !== given) give(shown);
+    },
+    [],
+  );
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
