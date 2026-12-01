@@ -47,11 +47,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -464,9 +464,6 @@ internal fun MomentsStudioBlurLayer(
                 ?: (Rect(Offset.Zero, screen) to stampFrame(picture, screen.width, screen.height))
         val frame = BlurPhotoFrame.forPreview(canvas, pictureBox, state.placement, whole?.shape) ?: return@BoxWithConstraints
         var drawing by remember { mutableStateOf<MomentBlurBox?>(null) }
-        val dash = with(LocalDensity.current) { floatArrayOf(6.dp.toPx(), 4.dp.toPx()) }
-        val line = with(LocalDensity.current) { 2.dp.toPx() }
-        val corner = with(LocalDensity.current) { 8.dp.toPx() }
         Canvas(
             modifier =
                 Modifier
@@ -480,21 +477,32 @@ internal fun MomentsStudioBlurLayer(
                     ),
         ) {
             val boxes = ui.spots.map { it.box to it.blur } + listOfNotNull(drawing?.let { it to true })
-            clipRect(canvas.left, canvas.top, canvas.right, canvas.bottom) {
-                rotate(frame.turn, frame.photo.center) {
-                    boxes.forEach { (box, on) ->
-                        val rect = onScreen(box, frame.photo)
-                        if (on) drawRoundRect(Color.White.copy(alpha = 0.35f), rect.topLeft, rect.size, CornerRadius(corner))
-                        val effect = if (on) null else PathEffect.dashPathEffect(dash)
-                        drawRoundRect(Color.White, rect.topLeft, rect.size, CornerRadius(corner), style = Stroke(line, pathEffect = effect))
-                    }
-                }
-            }
+            drawBlurBoxes(canvas, frame, boxes)
         }
         if (ui.byHand) {
             Column(modifier = Modifier.fillMaxWidth().statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.height(64.dp))
                 HandBar(onDone = viewModel::handDone)
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawBlurBoxes(
+    canvas: Rect,
+    frame: BlurPhotoFrame,
+    boxes: List<Pair<MomentBlurBox, Boolean>>,
+) {
+    val corner = CornerRadius(8.dp.toPx())
+    val line = 2.dp.toPx()
+    val dashed = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))
+    clipRect(canvas.left, canvas.top, canvas.right, canvas.bottom) {
+        rotate(frame.turn, frame.photo.center) {
+            boxes.forEach { (box, selected) ->
+                val rect = onScreen(box, frame.photo)
+                if (selected) drawRoundRect(Color.White.copy(alpha = 0.35f), rect.topLeft, rect.size, corner)
+                val outline = Stroke(line, pathEffect = if (selected) null else dashed)
+                drawRoundRect(Color.White, rect.topLeft, rect.size, corner, style = outline)
             }
         }
     }
