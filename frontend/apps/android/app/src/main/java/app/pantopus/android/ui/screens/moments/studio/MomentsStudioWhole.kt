@@ -329,7 +329,7 @@ private fun canvasOn(
 }
 
 /** The canvas on [screen] and the photo's own box on it: the box is the canvas once the photo is placed. */
-private fun wholeGeometry(
+internal fun wholeGeometry(
     state: MomentsComposeUiState,
     view: StudioWholeView,
     screen: Size,

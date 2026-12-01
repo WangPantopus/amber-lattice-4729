@@ -246,7 +246,6 @@ internal fun MomentsStudioStep(
             TogetherStudioGhost(state)
             if (pair == null) StudioCutoutPress(state, onLift = onLiftCutout)
         }
-        app.pantopus.android.ui.screens.moments.studio.blur.MomentsStudioBlurLayer(state) // Blur before posting (phase 2)
         // The fades keep the rail and the caption readable over a bright picture.
         Box(
             modifier =
@@ -405,6 +404,7 @@ internal fun MomentsStudioStep(
                 )
             }
         }
+        app.pantopus.android.ui.screens.moments.studio.blur.MomentsStudioBlurLayer(state, whole, room)
         // The drawer: today's Post sheet, without what the bar already holds (who sees it, the caption, Post).
         AnimatedVisibility(visible = drawer, enter = fadeIn(), exit = fadeOut()) {
             Box(
