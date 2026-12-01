@@ -19,6 +19,9 @@ struct CardTableShareSheet: View {
     let picture: UIImage?
     /// The person sent this card: the words talk about their own note.
     var isSender = false
+    /// "Public link" changed here: the new id (nil: private), kept where `content` came from, so the sheet opened again
+    /// starts from it (its own state goes with it).
+    var onPublicChange: (String?) -> Void = { _ in }
 
     @State private var format: CardShareFormat = .story
     @State private var showsNote = false
@@ -81,6 +84,7 @@ struct CardTableShareSheet: View {
                             changedPublicId = changed
                             publicChanged = true
                             say = words
+                            onPublicChange(changed)
                         }
                     }
                     actions

@@ -29,6 +29,19 @@ async function rows(query, what) {
   if (error) throw new Error(`Failed to load ${what}: ${error.message}`);
   return data || [];
 }
+// The rows of `build()` (a read without order or limit), oldest first, up to MAX_ROWS, a page at a time: one read stops
+// at the database's row cap (1,000) whatever it asks for, so a cabinet's numbers stopped at its first 1,000 Moments.
+const ROWS_PER_READ = 1000;
+async function allRows(build, what) {
+  const out = [];
+  for (let from = 0; from < MAX_ROWS; from += ROWS_PER_READ) {
+    const page = await rows(build().order('created_at', { ascending: true }).order('id', { ascending: true })
+      .range(from, Math.min(from + ROWS_PER_READ, MAX_ROWS) - 1), what);
+    out.push(...page);
+    if (page.length < ROWS_PER_READ) break;
+  }
+  return out;
+}
 async function count(query, what) {
   const { count: n, error } = await query;
   if (error) throw new Error(`Failed to count ${what}: ${error.message}`);
@@ -69,15 +82,14 @@ const dayOf = (iso) => DateTime.fromISO(iso, { zone: 'utc' }).setZone(ZONE).toIS
 async function numbersOf(userId, range = null) {
   const within = (query, column = 'created_at') => (range ? query.gte(column, range.from).lt(column, range.to) : query);
   // Only Moments posted with the switch on carry `kept`; a made-up-name Moment is never under the person's own id.
-  const own = within(supabaseAdmin.from('Post').select(MOMENT_COLUMNS).eq('is_story', true).eq('user_id', userId)
-    .eq('post_metadata->moment->>kept', 'true').is('archived_at', null).order('created_at', { ascending: true }).limit(MAX_ROWS));
+  const own = () => within(supabaseAdmin.from('Post').select(MOMENT_COLUMNS).eq('is_story', true).eq('user_id', userId)
+    .eq('post_metadata->moment->>kept', 'true').is('archived_at', null));
   const [moments, specimens, replies, strands] = await Promise.all([
-    rows(own, 'Moments'),
+    allRows(own, 'Moments'),
     count(within(supabaseAdmin.from('PostAnswer').select('post_id', { count: 'exact', head: true }).eq('user_id', userId)
       .eq('kind', 'collect').is('value->deck', null)), 'field cards'),
-    rows(within(supabaseAdmin.from('PostComment').select('post_id, identity_context_type, post:Post!inner(post_type, user_id)')
-      .eq('user_id', userId).eq('is_deleted', false).eq('moderation_state', 'live').eq('post.post_type', 'ask_local'))
-      .limit(MAX_ROWS), 'replies to Asks'),
+    allRows(() => within(supabaseAdmin.from('PostComment').select('post_id, identity_context_type, post:Post!inner(post_type, user_id)')
+      .eq('user_id', userId).eq('is_deleted', false).eq('moderation_state', 'live').eq('post.post_type', 'ask_local')), 'replies to Asks'),
     count(within(supabaseAdmin.from('PostStrand').select('id', { count: 'exact', head: true }).eq('source_user_id', userId)
       .is('taken_back_at', null)), 'strands'),
   ]);

@@ -17,6 +17,10 @@ const { haversineMeters } = require('../../utils/trustState');
 const play = require('./play');
 const mentions = require('./mentions');
 
+// Required when used: feedService requires this folder.
+// eslint-disable-next-line global-require
+const feedService = () => require('../feedService');
+
 // The Live mark's checks for a post's weather and sunset (CONTRACT 6d): a fix this fresh, this near the post's pin.
 const FIX_MAX_AGE_MS = 5 * 60 * 1000;
 const CLOCK_SKEW_MS = 2 * 60 * 1000;
@@ -84,7 +88,9 @@ async function studioFor({ userId, row, parsed, underPenName = false }) {
   const stampValues = await momentStamps.valuesFor({
     userId,
     point: placed ? point : { latitude: null, longitude: null },
-    placeLabel: row.location_name,
+    // The place everyone else may read, as the post's own place line (never a street line or a home's label): at home
+    // the town, as a Moment at home gives its area; elsewhere the label others are shown, or none.
+    placeLabel: atHome ? town : feedService().placeLabelForOthers(row),
     town,
     atHome,
     penName: underPenName,

@@ -323,10 +323,11 @@ final class YourDayModel {
         model.audience = audience
         // Under the person's own name only: a made-up name chosen earlier in the Studio never carries into "Your day".
         model.postsUnderMadeUpName = false
+        // `your_day` rides this photo's own request, never the Studio's shared choices: a Studio opened meanwhile keeps
+        // its seal, Retake, pinboard or Eyes-on, and this photo keeps its day.
         let together = TogetherStudio.shared
-        together.context = .yourDay(date: date, id: id)
-        together.claim(model)
-        defer { together.release(model) }
+        together.postsYourDay(model, date: date, id: id)
+        defer { together.yourDayDone(model) }
         guard model.canPost else { return model.error ?? "Couldn't post that photo. Try again." }
         return await model.post() ? nil : model.error ?? "Couldn't post that photo. Try again."
     }

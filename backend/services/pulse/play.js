@@ -25,6 +25,8 @@ const MAX_ITEMS = 4;
 const MAX_FACES = 60;
 // Answers read for one page's counts. Far above what a rig or a first week holds; past it the counts are of the newest.
 const MAX_ANSWERS_READ = 5000;
+// The most rows one read answers (the database's cap), whatever it asks for.
+const ANSWERS_PER_READ = 1000;
 const AUTHOR_PAGE = 50;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const COUNTDOWN_MAX_MS = 30 * DAY_MS;
@@ -447,11 +449,24 @@ async function playFor(posts, viewerId, { answers: given = null } = {}) {
 
 /** Every answer on these posts, by `${post_id}:${item}`, newest first. */
 async function answersOn(postIds) {
-  const { data, error } = await supabaseAdmin.from('PostAnswer').select('id, post_id, user_id, item, kind, value, updated_at')
-    .in('post_id', postIds).order('updated_at', { ascending: false }).limit(MAX_ANSWERS_READ);
-  if (error) throw new Error(`Failed to load the answers: ${error.message}`);
+  // A page of 1,000 at a time, up to MAX_ANSWERS_READ: one read stops at the database's row cap (1,000) whatever it
+  // asks for, so the counts and "my answer" were of the newest 1,000 only. An answer changed between two pages moves to
+  // the top and pushes the rest down one, so a row may come back twice: it is taken once.
+  const data = [];
+  const seen = new Set();
+  for (let from = 0; from < MAX_ANSWERS_READ; from += ANSWERS_PER_READ) {
+    const { data: page, error } = await supabaseAdmin.from('PostAnswer').select('id, post_id, user_id, item, kind, value, updated_at')
+      .in('post_id', postIds).order('updated_at', { ascending: false }).order('id', { ascending: false })
+      .range(from, Math.min(from + ANSWERS_PER_READ, MAX_ANSWERS_READ) - 1);
+    if (error) throw new Error(`Failed to load the answers: ${error.message}`);
+    for (const row of page || []) {
+      if (!seen.has(row.id)) data.push(row);
+      seen.add(row.id);
+    }
+    if ((page || []).length < ANSWERS_PER_READ) break;
+  }
   const byItem = new Map();
-  for (const row of data || []) {
+  for (const row of data) {
     const key = `${row.post_id}:${row.item}`;
     if (!byItem.has(key)) byItem.set(key, []);
     byItem.get(key).push(row);

@@ -278,6 +278,9 @@ extension MomentsComposerModel {
         // A Live Photo's clip that wasn't sent goes with its picture.
         if let clip = tools.motion { try? FileManager.default.removeItem(at: clip.file) }
         (tools.motion, tools.motionFor, tools.keepsMotion) = (nil, nil, true)
+        // So do a video's loop and trim, and the Live Photo's still a loop was made from: kept, closing Loop on the next
+        // video put that old still back and deleted the new video.
+        (tools.loop, tools.trim, tools.liveStill) = (nil, nil, nil)
         marking.studio = tools
     }
 }

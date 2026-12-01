@@ -175,15 +175,16 @@ export default function AtlasView({
     }
     return out;
   }, [atlas.data]);
-  const sentinel = useRef<HTMLDivElement>(null);
+  // Held as state: the end marker goes while searching or on Posts and is drawn again after, and the watch moves to it.
+  const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null);
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = atlas;
   useEffect(() => {
-    const el = sentinel.current;
+    const el = sentinel;
     if (!el || !hasNextPage) return undefined;
     const watch = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && !isFetchingNextPage && void fetchNextPage(), { rootMargin: '400px 0px' });
     watch.observe(el);
     return () => watch.disconnect();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage, days.length]);
+  }, [sentinel, hasNextPage, isFetchingNextPage, fetchNextPage, days.length]);
 
   if (shelf === 'posts')
     return (
@@ -245,7 +246,7 @@ export default function AtlasView({
           </div>
         </section>
       ))}
-      {!searching && <div ref={sentinel} className="rp-sentinel" />}
+      {!searching && <div ref={setSentinel} className="rp-sentinel" />}
       {!searching && isFetchingNextPage && <p className="rp-muted rp-center">Loading more…</p>}
     </div>
   );

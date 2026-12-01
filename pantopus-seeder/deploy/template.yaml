@@ -439,12 +439,17 @@ Resources:
       AlarmActions: [!Ref JobAlarmTopic]
       OKActions: [!Ref JobAlarmTopic]
 
+  # The functions below have no AWS::Logs::LogGroup here: Lambda made each one's
+  # /aws/lambda/<function name> group on its first run, and CloudFormation can't
+  # adopt a group that already exists (the create fails and the update rolls back).
+  # Their 30-day retention is set outside the stack, once per group:
+  #   aws logs put-retention-policy --log-group-name /aws/lambda/<function name> --retention-in-days 30
+
   # ---------------------------------------------------------------------------
   # Fetcher Lambda — pulls content from RSS feeds and sources into the queue
   # ---------------------------------------------------------------------------
   SeederFetcherFunction:
     Type: AWS::Serverless::Function
-    DependsOn: SeederFetcherLogGroup
     Properties:
       FunctionName: !Sub pantopus-seeder-fetcher-${Environment}
       Handler: src.handlers.fetcher.handler
@@ -474,18 +479,11 @@ Resources:
                 StringEquals:
                   cloudwatch:namespace: !Sub Pantopus/Seeder/${Environment}
 
-  SeederFetcherLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub /aws/lambda/pantopus-seeder-fetcher-${Environment}
-      RetentionInDays: 30
-
   # ---------------------------------------------------------------------------
   # Poster Lambda — humanizes and posts content from the queue
   # ---------------------------------------------------------------------------
   SeederPosterFunction:
     Type: AWS::Serverless::Function
-    DependsOn: SeederPosterLogGroup
     Properties:
       FunctionName: !Sub pantopus-seeder-poster-${Environment}
       ReservedConcurrentExecutions: !If [RunSeeder, 1, !Ref 'AWS::NoValue']
@@ -508,12 +506,6 @@ Resources:
                 - secretsmanager:GetSecretValue
               Resource: !Ref SeederSecret
 
-  SeederPosterLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub /aws/lambda/pantopus-seeder-poster-${Environment}
-      RetentionInDays: 30
-
   # ---------------------------------------------------------------------------
   # Sports National Fetcher Lambda — pulls Google News items for each active
   # major event into the seeder queue with scope='national', so the Sports
@@ -522,7 +514,6 @@ Resources:
   # ---------------------------------------------------------------------------
   SeederSportsNationalFetcherFunction:
     Type: AWS::Serverless::Function
-    DependsOn: SeederSportsNationalFetcherLogGroup
     Properties:
       FunctionName: !Sub pantopus-seeder-sports-national-fetcher-${Environment}
       Handler: src.handlers.sports_national_fetcher.handler
@@ -555,12 +546,6 @@ Resources:
                 StringEquals:
                   cloudwatch:namespace: !Sub Pantopus/SportsSeeder/${Environment}
 
-  SeederSportsNationalFetcherLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub /aws/lambda/pantopus-seeder-sports-national-fetcher-${Environment}
-      RetentionInDays: 30
-
   # ---------------------------------------------------------------------------
   # Sports Poster Lambda — posts national Sports topic threads during major events
   # (NBA Playoffs, Super Bowl, World Cup). Event-gated via sports_events; cap,
@@ -568,7 +553,6 @@ Resources:
   # ---------------------------------------------------------------------------
   SeederSportsPosterFunction:
     Type: AWS::Serverless::Function
-    DependsOn: SeederSportsPosterLogGroup
     Properties:
       FunctionName: !Sub pantopus-seeder-sports-poster-${Environment}
       Handler: src.handlers.sports_poster.handler
@@ -616,18 +600,11 @@ Resources:
                 StringEquals:
                   cloudwatch:namespace: !Sub Pantopus/SportsSeeder/${Environment}
 
-  SeederSportsPosterLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub /aws/lambda/pantopus-seeder-sports-poster-${Environment}
-      RetentionInDays: 30
-
   # ---------------------------------------------------------------------------
   # Discovery Lambda — detects user clusters and provisions new regions
   # ---------------------------------------------------------------------------
   SeederDiscoveryFunction:
     Type: AWS::Serverless::Function
-    DependsOn: SeederDiscoveryLogGroup
     Properties:
       FunctionName: !Sub pantopus-seeder-discovery-${Environment}
       Handler: src.handlers.discovery.handler
@@ -650,18 +627,11 @@ Resources:
                 - secretsmanager:GetSecretValue
               Resource: !Ref SeederSecret
 
-  SeederDiscoveryLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub /aws/lambda/pantopus-seeder-discovery-${Environment}
-      RetentionInDays: 30
-
   # ---------------------------------------------------------------------------
   # Briefing Scheduler Lambda — finds eligible users and sends daily briefings
   # ---------------------------------------------------------------------------
   BriefingSchedulerFunction:
     Type: AWS::Serverless::Function
-    DependsOn: BriefingSchedulerLogGroup
     Properties:
       FunctionName: !Sub pantopus-briefing-scheduler-${Environment}
       ReservedConcurrentExecutions: !If [RunBriefings, 1, !Ref 'AWS::NoValue']
@@ -693,18 +663,11 @@ Resources:
                 StringEquals:
                   cloudwatch:namespace: !Sub Pantopus/Briefing/${Environment}
 
-  BriefingSchedulerLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub /aws/lambda/pantopus-briefing-scheduler-${Environment}
-      RetentionInDays: 30
-
   # ---------------------------------------------------------------------------
   # Briefing Cleanup Lambda — purges old delivery logs and resets stale attempts
   # ---------------------------------------------------------------------------
   BriefingCleanupFunction:
     Type: AWS::Serverless::Function
-    DependsOn: BriefingCleanupLogGroup
     Properties:
       FunctionName: !Sub pantopus-briefing-cleanup-${Environment}
       Handler: src.handlers.briefing_cleanup.handler
@@ -727,18 +690,11 @@ Resources:
                 - secretsmanager:GetSecretValue
               Resource: !Ref SeederSecret
 
-  BriefingCleanupLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub /aws/lambda/pantopus-briefing-cleanup-${Environment}
-      RetentionInDays: 30
-
   # ---------------------------------------------------------------------------
   # Alert Checker Lambda — real-time weather/AQI alert push notifications
   # ---------------------------------------------------------------------------
   AlertCheckerFunction:
     Type: AWS::Serverless::Function
-    DependsOn: AlertCheckerLogGroup
     Properties:
       FunctionName: !Sub pantopus-alert-checker-${Environment}
       Handler: src.handlers.alert_checker.handler
@@ -769,18 +725,11 @@ Resources:
                 StringEquals:
                   cloudwatch:namespace: !Sub Pantopus/Alerts/${Environment}
 
-  AlertCheckerLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub /aws/lambda/pantopus-alert-checker-${Environment}
-      RetentionInDays: 30
-
   # ---------------------------------------------------------------------------
   # Home Reminders Lambda — bill/task/calendar push notifications
   # ---------------------------------------------------------------------------
   HomeRemindersFunction:
     Type: AWS::Serverless::Function
-    DependsOn: HomeRemindersLogGroup
     Properties:
       FunctionName: !Sub pantopus-home-reminders-${Environment}
       ReservedConcurrentExecutions: !If [RunHomeReminders, 1, !Ref 'AWS::NoValue']
@@ -816,18 +765,11 @@ Resources:
                 StringEquals:
                   cloudwatch:namespace: !Sub Pantopus/Reminders/${Environment}
 
-  HomeRemindersLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub /aws/lambda/pantopus-home-reminders-${Environment}
-      RetentionInDays: 30
-
   # ---------------------------------------------------------------------------
   # Mail Notifications Lambda — urgent mail + daily summary push
   # ---------------------------------------------------------------------------
   MailNotificationsFunction:
     Type: AWS::Serverless::Function
-    DependsOn: MailNotificationsLogGroup
     Properties:
       FunctionName: !Sub pantopus-mail-notifications-${Environment}
       Handler: src.handlers.mail_notifications.handler
@@ -858,18 +800,11 @@ Resources:
                 StringEquals:
                   cloudwatch:namespace: !Sub Pantopus/MailNotifications/${Environment}
 
-  MailNotificationsLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub /aws/lambda/pantopus-mail-notifications-${Environment}
-      RetentionInDays: 30
-
   # ---------------------------------------------------------------------------
   # No-Bid Nudge Lambda — sends nudges to gig posters without bids
   # ---------------------------------------------------------------------------
   NoBidNudgeFunction:
     Type: AWS::Serverless::Function
-    DependsOn: NoBidNudgeLogGroup
     Properties:
       FunctionName: !Sub pantopus-no-bid-nudge-${Environment}
       Handler: src.handlers.no_bid_nudge.handler
@@ -903,18 +838,11 @@ Resources:
                 StringEquals:
                   cloudwatch:namespace: !Sub Pantopus/NoBidNudge/${Environment}
 
-  NoBidNudgeLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub /aws/lambda/pantopus-no-bid-nudge-${Environment}
-      RetentionInDays: 30
-
   # ---------------------------------------------------------------------------
   # Job Trigger Lambda — generic cron job trigger via EventBridge
   # ---------------------------------------------------------------------------
   JobTriggerFunction:
     Type: AWS::Serverless::Function
-    DependsOn: JobTriggerLogGroup
     Properties:
       FunctionName: !Sub pantopus-job-trigger-${Environment}
       Handler: src.handlers.job_trigger.handler
@@ -1025,12 +953,6 @@ Resources:
               Condition:
                 StringEquals:
                   cloudwatch:namespace: !Sub Pantopus/Jobs/${Environment}
-
-  JobTriggerLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub /aws/lambda/pantopus-job-trigger-${Environment}
-      RetentionInDays: 30
 
   # ---------------------------------------------------------------------------
   # Job-failure alarms — a failed run of a reminder or job function (secrets,

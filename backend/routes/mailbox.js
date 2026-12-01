@@ -5644,6 +5644,9 @@ const cardGuestOpenCardLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 30, 
 // A card's photo, Live Photo clip and voice are counted apart from its opens: each open reads up to three of them, and
 // counted together a link several people opened (a family's group chat) stopped opening after the seventh.
 const cardGuestMediaCardLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 120, keyGenerator: (req) => `guest-media:${req.params.mailId}`, message: CARD_GUEST_OPEN_LIMIT });
+// The same for one network address: sharing the opens' 30, a family on one Wi-Fi got about seven opens of a card with
+// a photo, a clip and a voice (four requests each).
+const cardGuestMediaNetworkLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 120, keyGenerator: clientIpKey, message: CARD_GUEST_OPEN_LIMIT });
 const cardGuestOpenSchema = Joi.object({
   token: Joi.string().max(256).required(),
 });
@@ -5753,7 +5756,7 @@ router.post('/claim/:mailId/open', whileCardRoundOn, cardGuestOpenNetworkLimiter
  * Public (token in X-Card-Claim-Token header, never in URL): streams a pending, unsealed Christmas card's photo,
  * Live Photo clip or voice greeting for a guest viewing the card on the browser table. Private and no-store.
  */
-router.get('/claim/:mailId/card-media/:fileId', whileCardRoundOn, cardGuestOpenNetworkLimiter, cardGuestMediaCardLimiter, async (req, res) => {
+router.get('/claim/:mailId/card-media/:fileId', whileCardRoundOn, cardGuestMediaNetworkLimiter, cardGuestMediaCardLimiter, async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   res.set('Referrer-Policy', 'no-referrer');
   if (!cardTableOn() || !cardGuestOpenEnabled() || !cardMedia.memoriesOn()) return cardMedia.notFound(res);

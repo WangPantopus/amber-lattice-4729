@@ -51,8 +51,11 @@ reaches search engines when the founder promotes.
    (`backend/utils/personalUsername.js`) so nobody can take it as a username, after checking nobody has.
 2. **Its public content.** Decide which of its pages are for search engines (a public listing, an open task) and
    which never are (anything reached by a private link, anything that shows a home). The first kind says
-   `robots: { index: true }`, has a canonical link and structured data of its kind; the second says `index: false`,
-   and a link-token path also goes in `PRIVATE_PATHS`.
+   `robots: { index: true }`, has a canonical link and structured data of its kind; the second says `index: false`
+   and gets the `X-Robots-Tag: noindex` header in `next.config.js`. A link-token path also goes in `PRIVATE_PATHS`
+   (`src/app/robots.ts`) unless it is shared publicly or needs a link preview: `/open/`, `/cards/journey/`,
+   `/plan-link/` and `/plan-invitation/` stay out of it on purpose, because a crawler sees noindex only on a page it
+   may fetch (a blocked path that is linked publicly can still be listed as a bare address).
 3. **The sitemap.** Add its pages to `PUBLIC_PAGES`. A list of content comes from one cached backend answer, the way
    the county pages do, never from a call per item.
 4. **The middleware.** With the key on, its public addresses answer; with the key off, they still redirect.

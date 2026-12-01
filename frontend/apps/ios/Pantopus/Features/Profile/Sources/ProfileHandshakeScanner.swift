@@ -17,6 +17,9 @@ struct ProfileHandshakeScanner: View {
     @State private var authorization = AVCaptureDevice.authorizationStatus(for: .video)
     /// A code was read and is being sent: the camera waits.
     @State private var paused = false
+    /// The last code the server refused: the camera sees it on every frame, so it isn't sent again while in view
+    /// (repeats would start the server's lockout). A different code is read at once.
+    @State private var refused: String?
     @State private var pasted = ""
 
     private var isSimulator: Bool {
@@ -34,10 +37,12 @@ struct ProfileHandshakeScanner: View {
                 if authorization == .authorized, !isSimulator {
                     #if !targetEnvironment(simulator)
                     WifiQRScannerPreview(isPaused: paused || model.working) { payload in
-                        guard !paused else { return }
+                        guard !paused, payload != refused else { return }
                         paused = true
                         Task {
                             await model.read(code: payload)
+                            // A failed read leaves the model's problem sentence; success clears it.
+                            if model.problem != nil { refused = payload }
                             paused = false
                         }
                     }

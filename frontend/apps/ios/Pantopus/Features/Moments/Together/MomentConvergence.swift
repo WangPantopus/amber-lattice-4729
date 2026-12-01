@@ -425,6 +425,10 @@ enum MomentTogetherSheets {
             (ConvergencePrompt.shared.inViewer, ConvergencePrompt.shared.viewer) = (nil, nil)
         }
         if PinboardPrompt.shared.viewer == gone { (PinboardPrompt.shared.inViewer, PinboardPrompt.shared.viewer) = (nil, nil) }
+        // The replies and the guess sheet are open over one viewer at a time and hold every viewer still while set:
+        // they close with the viewer that goes.
+        MomentRepliesPrompt.shared.open = nil
+        MomentGuessPrompt.shared.open = nil
     }
 }
 
