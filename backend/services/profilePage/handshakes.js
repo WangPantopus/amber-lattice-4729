@@ -185,14 +185,23 @@ async function remove(id) {
   if (error) throw error;
 }
 
-/** Ends what a person left unfinished (their open offers as shower, anything of theirs past its two minutes). */
-async function tidy(userId) {
+/**
+ * Ends what a person left unfinished: anything of theirs past its two minutes, and with `ownOffers` (a new offer, a
+ * read) also their open offers as shower and every stopped one. A list read passes `ownOffers: false`: it must never
+ * end a live offer, read or not, nor a stopped one the other side has yet to see as ended.
+ */
+async function tidy(userId, { ownOffers = true } = {}) {
   const cutoff = new Date(Date.now() - OFFER_MS).toISOString();
+  const del = (side, status, onlyOld) => {
+    let q = supabaseAdmin.from('ProfileTie').delete().eq('kind', 'handshake').eq(side, userId).eq('status', status);
+    if (status === 'removed') q = q.is('signed_at', null);
+    return onlyOld ? q.lt('created_at', cutoff) : q;
+  };
   const jobs = [
-    supabaseAdmin.from('ProfileTie').delete().eq('kind', 'handshake').eq('user_id', userId).in('status', ['asked']),
-    supabaseAdmin.from('ProfileTie').delete().eq('kind', 'handshake').eq('party_user_id', userId).eq('status', 'asked').lt('created_at', cutoff),
-    supabaseAdmin.from('ProfileTie').delete().eq('kind', 'handshake').eq('user_id', userId).eq('status', 'removed').is('signed_at', null),
-    supabaseAdmin.from('ProfileTie').delete().eq('kind', 'handshake').eq('party_user_id', userId).eq('status', 'removed').is('signed_at', null),
+    del('user_id', 'asked', !ownOffers),
+    del('party_user_id', 'asked', true),
+    del('user_id', 'removed', !ownOffers),
+    del('party_user_id', 'removed', !ownOffers),
     supabaseAdmin.rpc('profile_handshake_forget_times', { p_user: userId }),
   ];
   for (const r of await Promise.all(jobs)) if (r.error) throw r.error;
@@ -380,7 +389,7 @@ async function stop(userId, id) {
 
 /** GET /me/handshakes: the caller's handshakes by name, newest first, and their unfinished one. */
 async function listMine(userId) {
-  await tidy(userId).catch((err) => logger.warn('Handshake tidy failed', { error: err.message }));
+  await tidy(userId, { ownOffers: false }).catch((err) => logger.warn('Handshake tidy failed', { error: err.message }));
   const [mine, theirs] = await Promise.all([
     supabaseAdmin.from('ProfileTie').select(SELECT).eq('kind', 'handshake').eq('user_id', userId).in('status', ['signed', 'asked']),
     supabaseAdmin.from('ProfileTie').select(SELECT).eq('kind', 'handshake').eq('party_user_id', userId).in('status', ['signed', 'asked']),
