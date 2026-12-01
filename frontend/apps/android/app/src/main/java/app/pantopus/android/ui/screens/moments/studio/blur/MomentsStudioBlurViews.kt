@@ -151,7 +151,8 @@ class MomentsStudioBlurViewModel
                     if (foundOn.get() !== picture) return@launch
                     _ui.update {
                         it.copy(
-                            spots = (faces + lines.orEmpty() + it.spots).take(MomentBlurFinder.MOST),
+                            // Keep boxes drawn while the on-device detector was running.
+                            spots = (it.spots + faces + lines.orEmpty()).take(MomentBlurFinder.MOST),
                             searching = false,
                             linesWaiting = lines == null,
                         )
