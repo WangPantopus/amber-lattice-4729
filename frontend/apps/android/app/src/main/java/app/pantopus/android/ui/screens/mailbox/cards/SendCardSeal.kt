@@ -15,6 +15,7 @@ import app.pantopus.android.ui.screens.mailbox.cards.table.CardOnTable
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardTableDialog
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardTableSendBack
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardTableSendingCalls
+import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoStyles
 import app.pantopus.android.ui.screens.mailbox.cards.table.SealAnswer
 import app.pantopus.android.ui.screens.mailbox.cards.table.copyLink
 import app.pantopus.android.ui.screens.mailbox.cards.table.shareLink
@@ -45,7 +46,11 @@ internal fun SealByHand(
     val context = LocalContext.current
     // Read once, from the look: sending clears it.
     var card by remember { mutableStateOf<CardOnTable?>(null) }
-    if (card == null) card = sealingCard(cards, form, fromName)
+    if (card == null) {
+        // A decorated style's mood is read from the app's own table (photo-styles round).
+        PhotoStyles.load(context)
+        card = sealingCard(cards, form, fromName)
+    }
     val onTable = card ?: return
     // "Quick seal" once this phone has sealed a card by hand, with the card improvements (Wave 3.5).
     val quickSeal = remember { cards.improved && CardSealedOnce.read(context) }

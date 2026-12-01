@@ -156,12 +156,17 @@ data class CardWelcome(
     val stamps: Int? = null,
 )
 
-/** `photo_card`: the photo card's design id, its frames (the first the default), the caption's limit and the shapes. */
+/**
+ * `photo_card`: the photo card's design id, its frames (the first the default), its decorated styles in studio order
+ * (photo-styles round; none from a server before it, or while the card improvements are off), the caption's limit and
+ * the shapes.
+ */
 @JsonClass(generateAdapter = true)
 data class PhotoCardRules(
     val design: String = "christmas-2026-photo",
     val frames: List<String> = listOf("heirloom", "midnight", "arch"),
     @Json(name = "default_frame") val defaultFrame: String = "heirloom",
+    val styles: List<String> = emptyList(),
     @Json(name = "caption_limit") val captionLimit: Int = 42,
     val shapes: List<PhotoCardShape> = emptyList(),
 ) {
@@ -178,11 +183,15 @@ data class PhotoCardShape(
     val h: Int,
 )
 
-/** `front` on a photo card's send: its frame and its caption (left out when blank). */
+/**
+ * `front` on a photo card's send: its frame, its caption (left out when blank) and its decorated style (photo-styles
+ * round; left out for a plain frame). With a style, [frame] is the style's own fallback frame.
+ */
 @JsonClass(generateAdapter = true)
 data class CardFrontBody(
     val frame: String,
     val caption: String? = null,
+    val style: String? = null,
 )
 
 /**

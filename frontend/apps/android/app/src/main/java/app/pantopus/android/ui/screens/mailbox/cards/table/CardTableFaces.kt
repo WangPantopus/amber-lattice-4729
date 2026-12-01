@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -70,8 +71,9 @@ internal fun CardFrontThumbnail(
             year = year ?: Year.now().value,
             mailedOn = mailedOn,
             modifier = modifier,
-            front = MailCardFront(thumb.frame, thumb.caption),
+            front = MailCardFront(thumb.frame, thumb.caption, thumb.style),
             frontPhoto = CardPrintPhoto(BuildConfig.PANTOPUS_API_BASE_URL.trimEnd('/') + path, thumb.width, thumb.height, alt = null),
+            small = true,
         )
     }
 }
@@ -96,8 +98,13 @@ internal fun CardTableFront(
     frontPhoto: CardPrintPhoto? = null,
     /** First name for "Tap to view Maya's photo" on an interactive front. A read-only front keeps the frame empty. */
     from: String? = null,
+    /** A small front (rows, the mantel): a decorated style's 240 px layers. */
+    small: Boolean = false,
 ) {
     val art = rememberCardFaceArt()
+    val context = LocalContext.current
+    val style = remember(front?.style) { PhotoStyles.find(context, front?.style) }
+    val layers = rememberStyleLayers(style, style?.shapeFor(frontPhoto?.ratio), small)
     val density = LocalDensity.current.density
     val painter = remember(art, density) { art?.let { CardFacePainter(it, density) } }
     val shown = frontPhoto?.takeIf { front != null && !it.covered }
@@ -118,6 +125,7 @@ internal fun CardTableFront(
                 veil = from?.let(PhotoFront::veilWords)?.takeIf { front != null && frontPhoto?.covered == true },
                 photoAspect = frontPhoto?.ratio,
                 strip = strip,
+                style = front?.style,
             )
         }
     val loaded = (picture as? CardPictureState.Loaded)?.picture
@@ -129,7 +137,7 @@ internal fun CardTableFront(
                 .background(HolidayCardArt.paper(paper))
                 .drawBehind {
                     val face = painter ?: return@drawBehind
-                    drawIntoCanvas { face.drawFront(it.nativeCanvas, size.width, words, loaded) }
+                    drawIntoCanvas { face.drawFront(it.nativeCanvas, size.width, words, loaded, layers = layers) }
                 },
     )
 }

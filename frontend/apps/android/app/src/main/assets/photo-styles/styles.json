@@ -1,0 +1,5241 @@
+{
+  "version": 1,
+  "about": "Decorated photo-card styles (CONTRACT.md, photo-styles, 2026-11-30): generated from the board (board.js, art.js, board.html) by the web session. Every app bundles a byte-identical copy. Units: the face is 100 wide and 120 high (1 = 1% of its width).",
+  "face": {
+    "width": 100,
+    "height": 120,
+    "corner": 0.7
+  },
+  "order": [
+    "back layer (or the stock colour until it arrives)",
+    "effects (under the photo)",
+    "the photo in its window, masked",
+    "over layer",
+    "words, in order",
+    "grain",
+    "edges"
+  ],
+  "files": {
+    "base": "/cards/photo-styles/",
+    "name": "{stem}-{size}.webp",
+    "sizes": [
+      1440,
+      480
+    ],
+    "use": {
+      "480": "the studio row, rows, the mantel, Sent list",
+      "1440": "the table and its larger view, Look it over, Sent detail, the joined card"
+    },
+    "note": "A style's `layers` are keyed by the photo's shape (the style's own shape, or the photo's when the style takes any): back and over are file stems or null."
+  },
+  "fonts": {
+    "script": {
+      "family": "Pinyon Script",
+      "weights": [
+        400
+      ],
+      "license": "OFL-1.1",
+      "source": "https://github.com/google/fonts/tree/main/ofl/pinyonscript"
+    },
+    "serif": {
+      "family": "Cormorant Garamond",
+      "weights": [
+        400,
+        500,
+        600,
+        700
+      ],
+      "italic": true,
+      "variable": "wght 300-700",
+      "license": "OFL-1.1",
+      "source": "https://github.com/google/fonts/tree/main/ofl/cormorantgaramond"
+    },
+    "pen": {
+      "family": "Nothing You Could Do",
+      "note": "the pen the apps already ship (the plaid tag's family line)"
+    },
+    "fallback": "A character a font lacks (✻) falls back to the platform's own; the board drew it in the system font."
+  },
+  "photo": {
+    "filter": {
+      "contrast": 1.02,
+      "saturate": 1.03
+    },
+    "shapes": {
+      "portrait": [
+        4,
+        5
+      ],
+      "square": [
+        1,
+        1
+      ],
+      "landscape": [
+        4,
+        3
+      ]
+    },
+    "fit": "contain: the photo at its own shape, as large as fits the window area, centred (boxes are given per shape). cover: the photo fills the area, cropped at focus [x, y] (0-1).",
+    "masks": {
+      "rect": "the box",
+      "round": "the ellipse inscribed in the box",
+      "arch": "the box with a semicircular top (radius = half the box's width) and bottom corners of radius 0.5"
+    },
+    "veil": "Covered: the app's own veil (\"Tap to view {first name}'s photo\"), inside the window's mask."
+  },
+  "words": {
+    "text": "Placeholders: {family} the caption, {year} the card's year, {yearHead} / {yearTail} its first and last two digits.",
+    "position": "top is the top of the line box (lineHeight × size tall); baseline is where the glyphs sit, measured in Chrome with these fonts: draw at the baseline. align centre: centred in box (x, w); align left: starting at box.x. measured is Chrome's inked width at the board's family line, for checking.",
+    "letterSpacing": "em, added after every letter including the last (CSS); letterSpacingUnits (the ring) is in face units.",
+    "runs": "Runs override the line's font for part of it: sizeScale × the line's size; baselineShift in em, positive down; padding in em either side.",
+    "verse": "A verse breaks into exactly these lines, each centred in box, lineHeight × size apart, the first on baseline.",
+    "family": "An empty caption leaves the family line out (nothing else moves); a line that also prints the year prints withoutFamily. fit: shrink to fit width (centred, one line), never below min × size.",
+    "rotate": "A line on the plaid tag turns with the tag: angle degrees about origin (face units).",
+    "ring": "Isaiah 9:6: the words run clockwise on a circle (cx, cy, r) from its top, standing on it, spread to textLength (spacing only).",
+    "shadows": "Text and drop shadows: x, y, blur in face units."
+  },
+  "gradients": {
+    "starGlow": {
+      "kind": "radial",
+      "stops": [
+        [
+          0,
+          "#fff3c4",
+          0.9
+        ],
+        [
+          0.35,
+          "#f4cf73",
+          0.35
+        ],
+        [
+          1,
+          "#f4cf73",
+          0
+        ]
+      ]
+    },
+    "starGlowPaper": {
+      "kind": "radial",
+      "stops": [
+        [
+          0,
+          "#f3d78c",
+          0.7
+        ],
+        [
+          0.4,
+          "#e2bb5e",
+          0.22
+        ],
+        [
+          1,
+          "#e2bb5e",
+          0
+        ]
+      ]
+    },
+    "beam": {
+      "kind": "linear",
+      "stops": [
+        [
+          0,
+          "#fff1c4",
+          0.8
+        ],
+        [
+          1,
+          "#fff1c4",
+          0
+        ]
+      ],
+      "from": [
+        0,
+        0
+      ],
+      "to": [
+        0,
+        1
+      ]
+    },
+    "gold": {
+      "kind": "linear",
+      "stops": [
+        [
+          0,
+          "#8a6420",
+          1
+        ],
+        [
+          0.3,
+          "#e3c06a",
+          1
+        ],
+        [
+          0.5,
+          "#fff0bd",
+          1
+        ],
+        [
+          0.7,
+          "#d4a94e",
+          1
+        ],
+        [
+          1,
+          "#7d5a1c",
+          1
+        ]
+      ],
+      "from": [
+        0,
+        0
+      ],
+      "to": [
+        1,
+        1
+      ]
+    },
+    "glow0": {
+      "kind": "radial",
+      "stops": [
+        [
+          0,
+          "#e43b2f",
+          0.75
+        ],
+        [
+          0.45,
+          "#e43b2f",
+          0.28
+        ],
+        [
+          1,
+          "#e43b2f",
+          0
+        ]
+      ]
+    },
+    "glow1": {
+      "kind": "radial",
+      "stops": [
+        [
+          0,
+          "#f2b234",
+          0.75
+        ],
+        [
+          0.45,
+          "#f2b234",
+          0.28
+        ],
+        [
+          1,
+          "#f2b234",
+          0
+        ]
+      ]
+    },
+    "glow2": {
+      "kind": "radial",
+      "stops": [
+        [
+          0,
+          "#2f9c57",
+          0.75
+        ],
+        [
+          0.45,
+          "#2f9c57",
+          0.28
+        ],
+        [
+          1,
+          "#2f9c57",
+          0
+        ]
+      ]
+    },
+    "glow3": {
+      "kind": "radial",
+      "stops": [
+        [
+          0,
+          "#3b78d8",
+          0.75
+        ],
+        [
+          0.45,
+          "#3b78d8",
+          0.28
+        ],
+        [
+          1,
+          "#3b78d8",
+          0
+        ]
+      ]
+    },
+    "glow4": {
+      "kind": "radial",
+      "stops": [
+        [
+          0,
+          "#ef7d2b",
+          0.75
+        ],
+        [
+          0.45,
+          "#ef7d2b",
+          0.28
+        ],
+        [
+          1,
+          "#ef7d2b",
+          0
+        ]
+      ]
+    },
+    "glow5": {
+      "kind": "radial",
+      "stops": [
+        [
+          0,
+          "#e43b2f",
+          0.75
+        ],
+        [
+          0.45,
+          "#e43b2f",
+          0.28
+        ],
+        [
+          1,
+          "#e43b2f",
+          0
+        ]
+      ]
+    },
+    "glow6": {
+      "kind": "radial",
+      "stops": [
+        [
+          0,
+          "#f2b234",
+          0.75
+        ],
+        [
+          0.45,
+          "#f2b234",
+          0.28
+        ],
+        [
+          1,
+          "#f2b234",
+          0
+        ]
+      ]
+    },
+    "glow7": {
+      "kind": "radial",
+      "stops": [
+        [
+          0,
+          "#3b78d8",
+          0.75
+        ],
+        [
+          0.45,
+          "#3b78d8",
+          0.28
+        ],
+        [
+          1,
+          "#3b78d8",
+          0
+        ]
+      ]
+    },
+    "glow8": {
+      "kind": "radial",
+      "stops": [
+        [
+          0,
+          "#2f9c57",
+          0.75
+        ],
+        [
+          0.45,
+          "#2f9c57",
+          0.28
+        ],
+        [
+          1,
+          "#2f9c57",
+          0
+        ]
+      ]
+    },
+    "glow9": {
+      "kind": "radial",
+      "stops": [
+        [
+          0,
+          "#ef7d2b",
+          0.75
+        ],
+        [
+          0.45,
+          "#ef7d2b",
+          0.28
+        ],
+        [
+          1,
+          "#ef7d2b",
+          0
+        ]
+      ]
+    },
+    "glow10": {
+      "kind": "radial",
+      "stops": [
+        [
+          0,
+          "#e43b2f",
+          0.75
+        ],
+        [
+          0.45,
+          "#e43b2f",
+          0.28
+        ],
+        [
+          1,
+          "#e43b2f",
+          0
+        ]
+      ]
+    }
+  },
+  "foil": {
+    "dark": {
+      "angle": 105,
+      "stops": [
+        [
+          0,
+          "#7a5718"
+        ],
+        [
+          0.16,
+          "#b8913e"
+        ],
+        [
+          0.27,
+          "#f1d98f"
+        ],
+        [
+          0.33,
+          "#fff6d4"
+        ],
+        [
+          0.42,
+          "#e2bf66"
+        ],
+        [
+          0.58,
+          "#9a7428"
+        ],
+        [
+          0.74,
+          "#e3c473"
+        ],
+        [
+          0.82,
+          "#f7e7b0"
+        ],
+        [
+          1,
+          "#8a6420"
+        ]
+      ]
+    },
+    "light": {
+      "angle": 105,
+      "stops": [
+        [
+          0,
+          "#6e4c12"
+        ],
+        [
+          0.16,
+          "#a07a2a"
+        ],
+        [
+          0.27,
+          "#cfa94f"
+        ],
+        [
+          0.33,
+          "#e2c472"
+        ],
+        [
+          0.42,
+          "#c39a43"
+        ],
+        [
+          0.58,
+          "#86601d"
+        ],
+        [
+          0.74,
+          "#bf9640"
+        ],
+        [
+          0.82,
+          "#d9b862"
+        ],
+        [
+          1,
+          "#74521a"
+        ]
+      ]
+    },
+    "geometry": "A CSS linear-gradient at angle (0 = up, clockwise) painting a tile 3.2 × the line box's width and the line box's height, clipped to the glyphs; position p (0-1) puts the tile's left at box.x − 2.2 × box.w × p.",
+    "still": 0.3,
+    "drift": {
+      "from": 0,
+      "to": 1,
+      "duration": 7,
+      "easing": "ease-in-out",
+      "direction": "alternate"
+    },
+    "tilt": "On the table, p follows the table's tilt light (web: the pointer's x across the card; iPhone: the Core Motion sheen; Android: state.lightX), else the drift; with Reduce Motion, still."
+  },
+  "keyframes": {
+    "note": "CSS semantics: easing applies within each segment between keyframes; a negative delay starts the loop that far in; every loop repeats forever. Effects play only on the card table (and its larger view); everywhere else, and with Reduce Motion, each effect shows its still frame.",
+    "twinkle": {
+      "property": "opacity",
+      "frames": [
+        [
+          0,
+          0.3
+        ],
+        [
+          0.45,
+          1
+        ],
+        [
+          0.62,
+          0.78
+        ],
+        [
+          1,
+          0.3
+        ]
+      ],
+      "easing": "ease-in-out",
+      "still": 1
+    },
+    "glow": {
+      "property": "opacity+scale",
+      "frames": [
+        [
+          0,
+          0.62,
+          0.9
+        ],
+        [
+          0.5,
+          1,
+          1.14
+        ],
+        [
+          1,
+          0.62,
+          0.9
+        ]
+      ],
+      "easing": "ease-in-out",
+      "still": [
+        1,
+        1
+      ],
+      "origin": "the circle's centre"
+    },
+    "starTwinkle": {
+      "property": "opacity",
+      "frames": [
+        [
+          0,
+          0.22
+        ],
+        [
+          0.5,
+          1
+        ],
+        [
+          1,
+          0.22
+        ]
+      ],
+      "easing": "ease-in-out",
+      "still": "the star's own opacity (while moving, the keyframes replace it)"
+    },
+    "windowGlow": {
+      "property": "opacity",
+      "frames": [
+        [
+          0,
+          0.72
+        ],
+        [
+          0.4,
+          1
+        ],
+        [
+          0.7,
+          0.86
+        ],
+        [
+          1,
+          0.72
+        ]
+      ],
+      "easing": "ease-in-out",
+      "still": 1
+    },
+    "candle": {
+      "property": "opacity",
+      "frames": [
+        [
+          0,
+          0.62
+        ],
+        [
+          0.18,
+          0.84
+        ],
+        [
+          0.31,
+          0.7
+        ],
+        [
+          0.52,
+          0.9
+        ],
+        [
+          0.7,
+          0.74
+        ],
+        [
+          0.86,
+          0.86
+        ],
+        [
+          1,
+          0.62
+        ]
+      ],
+      "easing": "ease-in-out",
+      "still": 1,
+      "sprites": "glory-fx-rays / glory-fx-warm (full face, WebP at 1440 and 480); warm blends soft-light"
+    },
+    "ring": {
+      "property": "dashOffset",
+      "from": 0,
+      "to": -236,
+      "easing": "linear",
+      "still": 0,
+      "start": "the circle's rightmost point, running clockwise (SVG circle)"
+    },
+    "fall": {
+      "property": "translateY",
+      "from": -14,
+      "to": 132,
+      "easing": "linear",
+      "note": "per flake: its own duration and delay"
+    },
+    "sway": {
+      "property": "translateX+rotate",
+      "from": [
+        -2.2,
+        -20
+      ],
+      "to": [
+        2.2,
+        20
+      ],
+      "easing": "ease-in-out",
+      "direction": "alternate",
+      "origin": "the flake's centre"
+    }
+  },
+  "snow": {
+    "note": "Snowfall: flakes fall over the whole face, under the print and the photo; each at left (face units) from the top, its own fall and sway, opacity. Still: no flakes.",
+    "dot": {
+      "gradient": "circle, radius = 0.7071 × size (farthest corner)",
+      "stops": [
+        [
+          0,
+          "#ffffff",
+          1
+        ],
+        [
+          0.38,
+          "#ffffff",
+          1
+        ],
+        [
+          0.52,
+          "#ffffff",
+          0.55
+        ],
+        [
+          0.72,
+          "#ffffff",
+          0
+        ]
+      ]
+    },
+    "glyph": "flake1-3 drawn in a box of 1.7 × size: the six arm paths of the symbol (viewBox -10 -10 20 20), stroked.",
+    "flake1": {
+      "viewBox": [
+        -10,
+        -10,
+        20,
+        20
+      ],
+      "stroke": "#fff",
+      "width": 0.85,
+      "lineCap": "round",
+      "paths": [
+        {
+          "d": "M0,0 L0,-9 M0,-3.42 l-2.26,-1.3 M0,-3.42 l2.26,-1.3 M0,-5.58 l-1.83,-1.05 M0,-5.58 l1.83,-1.05 M0,-7.38 l-1.13,-0.65 M0,-7.38 l1.13,-0.65",
+          "rotate": 0
+        },
+        {
+          "d": "M0,0 L0,-9 M0,-3.42 l-2.26,-1.3 M0,-3.42 l2.26,-1.3 M0,-5.58 l-1.83,-1.05 M0,-5.58 l1.83,-1.05 M0,-7.38 l-1.13,-0.65 M0,-7.38 l1.13,-0.65",
+          "rotate": 60
+        },
+        {
+          "d": "M0,0 L0,-9 M0,-3.42 l-2.26,-1.3 M0,-3.42 l2.26,-1.3 M0,-5.58 l-1.83,-1.05 M0,-5.58 l1.83,-1.05 M0,-7.38 l-1.13,-0.65 M0,-7.38 l1.13,-0.65",
+          "rotate": 120
+        },
+        {
+          "d": "M0,0 L0,-9 M0,-3.42 l-2.26,-1.3 M0,-3.42 l2.26,-1.3 M0,-5.58 l-1.83,-1.05 M0,-5.58 l1.83,-1.05 M0,-7.38 l-1.13,-0.65 M0,-7.38 l1.13,-0.65",
+          "rotate": 180
+        },
+        {
+          "d": "M0,0 L0,-9 M0,-3.42 l-2.26,-1.3 M0,-3.42 l2.26,-1.3 M0,-5.58 l-1.83,-1.05 M0,-5.58 l1.83,-1.05 M0,-7.38 l-1.13,-0.65 M0,-7.38 l1.13,-0.65",
+          "rotate": 240
+        },
+        {
+          "d": "M0,0 L0,-9 M0,-3.42 l-2.26,-1.3 M0,-3.42 l2.26,-1.3 M0,-5.58 l-1.83,-1.05 M0,-5.58 l1.83,-1.05 M0,-7.38 l-1.13,-0.65 M0,-7.38 l1.13,-0.65",
+          "rotate": 300
+        }
+      ]
+    },
+    "flake2": {
+      "viewBox": [
+        -10,
+        -10,
+        20,
+        20
+      ],
+      "stroke": "#fff",
+      "width": 0.85,
+      "lineCap": "round",
+      "paths": [
+        {
+          "d": "M0,0 L0,-9 M0,-4.5 l-2.78,-1.6 M0,-4.5 l2.78,-1.6 M0,-7.02 l-1.39,-0.8 M0,-7.02 l1.39,-0.8",
+          "rotate": 0
+        },
+        {
+          "d": "M0,0 L0,-9 M0,-4.5 l-2.78,-1.6 M0,-4.5 l2.78,-1.6 M0,-7.02 l-1.39,-0.8 M0,-7.02 l1.39,-0.8",
+          "rotate": 60
+        },
+        {
+          "d": "M0,0 L0,-9 M0,-4.5 l-2.78,-1.6 M0,-4.5 l2.78,-1.6 M0,-7.02 l-1.39,-0.8 M0,-7.02 l1.39,-0.8",
+          "rotate": 120
+        },
+        {
+          "d": "M0,0 L0,-9 M0,-4.5 l-2.78,-1.6 M0,-4.5 l2.78,-1.6 M0,-7.02 l-1.39,-0.8 M0,-7.02 l1.39,-0.8",
+          "rotate": 180
+        },
+        {
+          "d": "M0,0 L0,-9 M0,-4.5 l-2.78,-1.6 M0,-4.5 l2.78,-1.6 M0,-7.02 l-1.39,-0.8 M0,-7.02 l1.39,-0.8",
+          "rotate": 240
+        },
+        {
+          "d": "M0,0 L0,-9 M0,-4.5 l-2.78,-1.6 M0,-4.5 l2.78,-1.6 M0,-7.02 l-1.39,-0.8 M0,-7.02 l1.39,-0.8",
+          "rotate": 300
+        }
+      ]
+    },
+    "flake3": {
+      "viewBox": [
+        -10,
+        -10,
+        20,
+        20
+      ],
+      "stroke": "#fff",
+      "width": 0.85,
+      "lineCap": "round",
+      "paths": [
+        {
+          "d": "M0,0 L0,-9 M0,-2.7 l-1.57,-0.9 M0,-2.7 l1.57,-0.9 M0,-4.95 l-2.44,-1.4 M0,-4.95 l2.44,-1.4 M0,-7.2 l-1.39,-0.8 M0,-7.2 l1.39,-0.8",
+          "rotate": 0
+        },
+        {
+          "d": "M0,0 L0,-9 M0,-2.7 l-1.57,-0.9 M0,-2.7 l1.57,-0.9 M0,-4.95 l-2.44,-1.4 M0,-4.95 l2.44,-1.4 M0,-7.2 l-1.39,-0.8 M0,-7.2 l1.39,-0.8",
+          "rotate": 60
+        },
+        {
+          "d": "M0,0 L0,-9 M0,-2.7 l-1.57,-0.9 M0,-2.7 l1.57,-0.9 M0,-4.95 l-2.44,-1.4 M0,-4.95 l2.44,-1.4 M0,-7.2 l-1.39,-0.8 M0,-7.2 l1.39,-0.8",
+          "rotate": 120
+        },
+        {
+          "d": "M0,0 L0,-9 M0,-2.7 l-1.57,-0.9 M0,-2.7 l1.57,-0.9 M0,-4.95 l-2.44,-1.4 M0,-4.95 l2.44,-1.4 M0,-7.2 l-1.39,-0.8 M0,-7.2 l1.39,-0.8",
+          "rotate": 180
+        },
+        {
+          "d": "M0,0 L0,-9 M0,-2.7 l-1.57,-0.9 M0,-2.7 l1.57,-0.9 M0,-4.95 l-2.44,-1.4 M0,-4.95 l2.44,-1.4 M0,-7.2 l-1.39,-0.8 M0,-7.2 l1.39,-0.8",
+          "rotate": 240
+        },
+        {
+          "d": "M0,0 L0,-9 M0,-2.7 l-1.57,-0.9 M0,-2.7 l1.57,-0.9 M0,-4.95 l-2.44,-1.4 M0,-4.95 l2.44,-1.4 M0,-7.2 l-1.39,-0.8 M0,-7.2 l1.39,-0.8",
+          "rotate": 300
+        }
+      ]
+    }
+  },
+  "families": [
+    "Lettering",
+    "Evergreen",
+    "Winter and light",
+    "Faith",
+    "More"
+  ],
+  "photoOnly": [
+    "heirloom",
+    "midnight",
+    "arch"
+  ],
+  "styles": [
+    {
+      "id": "moonlit",
+      "name": "Moonlit Script",
+      "family": "Lettering",
+      "fallback": "midnight",
+      "mood": "nostalgia",
+      "art": "moonlit",
+      "shape": "portrait",
+      "fit": "cover",
+      "stock": "#151b2e",
+      "spoken": "Moonlit Script: Merry Christmas",
+      "window": {
+        "area": {
+          "x": 0,
+          "y": 0,
+          "w": 100,
+          "h": 120
+        },
+        "mask": "rect",
+        "boxes": {
+          "portrait": {
+            "x": 0,
+            "y": 0,
+            "w": 100,
+            "h": 120
+          }
+        },
+        "focus": [
+          0.5,
+          0.4
+        ]
+      },
+      "layers": {
+        "portrait": {
+          "back": "moonlit-back",
+          "over": "moonlit-over"
+        }
+      },
+      "words": [
+        {
+          "role": "words",
+          "text": "Merry Christmas",
+          "font": "script",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 14.4,
+          "letterSpacing": 0,
+          "fill": {
+            "color": "#fff4e0"
+          },
+          "shadows": [
+            {
+              "kind": "text",
+              "x": 0,
+              "y": 0.35,
+              "blur": 1.4,
+              "color": "rgba(8,10,24,0.6)"
+            },
+            {
+              "kind": "text",
+              "x": 0,
+              "y": 0,
+              "blur": 3,
+              "color": "rgba(8,10,24,0.55)"
+            },
+            {
+              "kind": "text",
+              "x": 0,
+              "y": 0,
+              "blur": 0.2,
+              "color": "rgba(8,10,24,0.4)"
+            }
+          ],
+          "lineHeight": 1.1,
+          "top": 5,
+          "baseline": 16.319,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 5.826,
+            "w": 88.349
+          }
+        },
+        {
+          "role": "family",
+          "text": "{family}",
+          "font": "serif",
+          "weight": 600,
+          "italic": false,
+          "uppercase": true,
+          "size": 3.1,
+          "letterSpacing": 0.32,
+          "fill": {
+            "color": "#f6ecd9"
+          },
+          "shadows": [
+            {
+              "kind": "text",
+              "x": 0,
+              "y": 0.2,
+              "blur": 0.9,
+              "color": "rgba(8,10,24,0.6)"
+            }
+          ],
+          "lineHeight": 1,
+          "top": 106.199,
+          "baseline": 108.699,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 27.762,
+            "w": 44.476
+          },
+          "fit": {
+            "width": 92,
+            "min": 0.7
+          }
+        },
+        {
+          "role": "year",
+          "text": "{year}",
+          "font": "serif",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 2.3,
+          "letterSpacing": 0.6,
+          "fill": {
+            "color": "rgba(246,236,217,0.82)"
+          },
+          "lineHeight": 1,
+          "top": 112.399,
+          "baseline": 114.274,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 45.231,
+            "w": 9.537
+          }
+        }
+      ],
+      "effects": [],
+      "grain": 0
+    },
+    {
+      "id": "linen",
+      "name": "Red Linen",
+      "family": "Lettering",
+      "fallback": "midnight",
+      "mood": "nostalgia",
+      "art": "linen",
+      "shape": "any",
+      "fit": "contain",
+      "stock": "#af706d",
+      "spoken": "Red Linen: Merry Christmas",
+      "window": {
+        "area": {
+          "x": 15,
+          "y": 24,
+          "w": 70,
+          "h": 70
+        },
+        "mask": "rect",
+        "boxes": {
+          "portrait": {
+            "x": 22,
+            "y": 24,
+            "w": 55.999,
+            "h": 70
+          },
+          "square": {
+            "x": 15,
+            "y": 24,
+            "w": 70,
+            "h": 70
+          },
+          "landscape": {
+            "x": 15,
+            "y": 32.75,
+            "w": 70,
+            "h": 52.5
+          }
+        }
+      },
+      "layers": {
+        "portrait": {
+          "back": "linen-back-portrait",
+          "over": null
+        },
+        "square": {
+          "back": "linen-back-square",
+          "over": null
+        },
+        "landscape": {
+          "back": "linen-back-landscape",
+          "over": null
+        }
+      },
+      "words": [
+        {
+          "role": "words",
+          "text": "Merry Christmas",
+          "font": "script",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 13.2,
+          "letterSpacing": 0,
+          "fill": {
+            "foil": "dark"
+          },
+          "shadows": [
+            {
+              "kind": "drop",
+              "x": 0,
+              "y": 0.3,
+              "blur": 0.3,
+              "color": "rgba(40,0,0,0.45)"
+            }
+          ],
+          "lineHeight": 1.1,
+          "top": 5.2,
+          "baseline": 15.616,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 9.506,
+            "w": 80.986
+          }
+        },
+        {
+          "role": "family",
+          "text": "{family}",
+          "font": "serif",
+          "weight": 600,
+          "italic": false,
+          "uppercase": true,
+          "size": 3.4,
+          "letterSpacing": 0.34,
+          "fill": {
+            "color": "#f6ecd9"
+          },
+          "lineHeight": 1,
+          "top": 101.5,
+          "baseline": 104.208,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 25.066,
+            "w": 49.868
+          },
+          "fit": {
+            "width": 92,
+            "min": 0.6
+          }
+        },
+        {
+          "role": "words",
+          "text": "✻  {year}  ✻",
+          "font": "serif",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 2.5,
+          "letterSpacing": 0.42,
+          "fill": {
+            "color": "rgba(246,236,217,0.82)"
+          },
+          "lineHeight": 1,
+          "top": 108.2,
+          "baseline": 110.214,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 39.629,
+            "w": 20.741
+          }
+        }
+      ],
+      "effects": [
+        {
+          "type": "foil"
+        }
+      ],
+      "grain": 0.35
+    },
+    {
+      "id": "joy",
+      "name": "Gilded Word · Joy",
+      "family": "Lettering",
+      "fallback": "heirloom",
+      "mood": "nostalgia",
+      "group": "gilded",
+      "groupName": "Gilded Word",
+      "word": "Joy",
+      "art": "joy",
+      "shape": "any",
+      "fit": "contain",
+      "stock": "#f7f1e4",
+      "spoken": "Gilded Word: Joy",
+      "window": {
+        "area": {
+          "x": 22,
+          "y": 7,
+          "w": 56,
+          "h": 54
+        },
+        "mask": "rect",
+        "boxes": {
+          "portrait": {
+            "x": 28.4,
+            "y": 7,
+            "w": 43.2,
+            "h": 54
+          },
+          "square": {
+            "x": 22.999,
+            "y": 7,
+            "w": 54,
+            "h": 54
+          },
+          "landscape": {
+            "x": 22,
+            "y": 12.999,
+            "w": 55.999,
+            "h": 42
+          }
+        }
+      },
+      "layers": {
+        "portrait": {
+          "back": "joy-back-portrait",
+          "over": null
+        },
+        "square": {
+          "back": "joy-back-square",
+          "over": null
+        },
+        "landscape": {
+          "back": "joy-back-landscape",
+          "over": null
+        }
+      },
+      "words": [
+        {
+          "role": "words",
+          "text": "Joy",
+          "font": "serif",
+          "weight": 500,
+          "italic": true,
+          "uppercase": false,
+          "size": 32,
+          "letterSpacing": -0.01,
+          "fill": {
+            "foil": "light"
+          },
+          "shadows": [
+            {
+              "kind": "drop",
+              "x": 0,
+              "y": 0.25,
+              "blur": 0.2,
+              "color": "rgba(90,60,10,0.28)"
+            }
+          ],
+          "lineHeight": 1,
+          "top": 60,
+          "baseline": 86.181,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 32.448,
+            "w": 35.103
+          }
+        },
+        {
+          "role": "words",
+          "text": "Merry Christmas from",
+          "font": "serif",
+          "weight": 600,
+          "italic": false,
+          "uppercase": true,
+          "size": 2.5,
+          "letterSpacing": 0.38,
+          "fill": {
+            "color": "#8b1d1d"
+          },
+          "lineHeight": 1,
+          "top": 93.499,
+          "baseline": 95.513,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 25.169,
+            "w": 49.66
+          }
+        },
+        {
+          "role": "family",
+          "text": "{family}",
+          "font": "script",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 8.6,
+          "letterSpacing": 0,
+          "fill": {
+            "color": "#2b2622"
+          },
+          "lineHeight": 1.1,
+          "top": 98.499,
+          "baseline": 105.235,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 20.821,
+            "w": 58.357
+          },
+          "fit": {
+            "width": 92,
+            "min": 0.5
+          }
+        },
+        {
+          "role": "year",
+          "text": "{year}",
+          "font": "serif",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 2.2,
+          "letterSpacing": 0.6,
+          "fill": {
+            "color": "#6b5f52"
+          },
+          "lineHeight": 1,
+          "top": 112.399,
+          "baseline": 114.135,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 45.438,
+            "w": 9.122
+          }
+        }
+      ],
+      "effects": [
+        {
+          "type": "foil"
+        }
+      ],
+      "grain": 0.5
+    },
+    {
+      "id": "noel",
+      "name": "Gilded Word · Noel",
+      "family": "Lettering",
+      "fallback": "heirloom",
+      "mood": "nostalgia",
+      "group": "gilded",
+      "groupName": "Gilded Word",
+      "word": "Noel",
+      "art": "joy",
+      "shape": "any",
+      "fit": "contain",
+      "stock": "#f7f1e4",
+      "spoken": "Gilded Word: Noel",
+      "window": {
+        "area": {
+          "x": 22,
+          "y": 7,
+          "w": 56,
+          "h": 54
+        },
+        "mask": "rect",
+        "boxes": {
+          "portrait": {
+            "x": 28.4,
+            "y": 7,
+            "w": 43.2,
+            "h": 54
+          },
+          "square": {
+            "x": 22.999,
+            "y": 7,
+            "w": 54,
+            "h": 54
+          },
+          "landscape": {
+            "x": 22,
+            "y": 12.999,
+            "w": 55.999,
+            "h": 42
+          }
+        }
+      },
+      "layers": {
+        "portrait": {
+          "back": "joy-back-portrait",
+          "over": null
+        },
+        "square": {
+          "back": "joy-back-square",
+          "over": null
+        },
+        "landscape": {
+          "back": "joy-back-landscape",
+          "over": null
+        }
+      },
+      "words": [
+        {
+          "role": "words",
+          "text": "Noel",
+          "font": "serif",
+          "weight": 500,
+          "italic": true,
+          "uppercase": false,
+          "size": 32,
+          "letterSpacing": -0.01,
+          "fill": {
+            "foil": "light"
+          },
+          "shadows": [
+            {
+              "kind": "drop",
+              "x": 0,
+              "y": 0.25,
+              "blur": 0.2,
+              "color": "rgba(90,60,10,0.28)"
+            }
+          ],
+          "lineHeight": 1,
+          "top": 60,
+          "baseline": 86.181,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 24.382,
+            "w": 51.237
+          }
+        },
+        {
+          "role": "words",
+          "text": "Merry Christmas from",
+          "font": "serif",
+          "weight": 600,
+          "italic": false,
+          "uppercase": true,
+          "size": 2.5,
+          "letterSpacing": 0.38,
+          "fill": {
+            "color": "#8b1d1d"
+          },
+          "lineHeight": 1,
+          "top": 93.499,
+          "baseline": 95.513,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 25.169,
+            "w": 49.66
+          }
+        },
+        {
+          "role": "family",
+          "text": "{family}",
+          "font": "script",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 8.6,
+          "letterSpacing": 0,
+          "fill": {
+            "color": "#2b2622"
+          },
+          "lineHeight": 1.1,
+          "top": 98.499,
+          "baseline": 105.235,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 20.821,
+            "w": 58.357
+          },
+          "fit": {
+            "width": 92,
+            "min": 0.5
+          }
+        },
+        {
+          "role": "year",
+          "text": "{year}",
+          "font": "serif",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 2.2,
+          "letterSpacing": 0.6,
+          "fill": {
+            "color": "#6b5f52"
+          },
+          "lineHeight": 1,
+          "top": 112.399,
+          "baseline": 114.135,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 45.438,
+            "w": 9.122
+          }
+        }
+      ],
+      "effects": [
+        {
+          "type": "foil"
+        }
+      ],
+      "grain": 0.5
+    },
+    {
+      "id": "peace",
+      "name": "Gilded Word · Peace",
+      "family": "Lettering",
+      "fallback": "heirloom",
+      "mood": "nostalgia",
+      "group": "gilded",
+      "groupName": "Gilded Word",
+      "word": "Peace",
+      "art": "joy",
+      "shape": "any",
+      "fit": "contain",
+      "stock": "#f7f1e4",
+      "spoken": "Gilded Word: Peace",
+      "window": {
+        "area": {
+          "x": 22,
+          "y": 7,
+          "w": 56,
+          "h": 54
+        },
+        "mask": "rect",
+        "boxes": {
+          "portrait": {
+            "x": 28.4,
+            "y": 7,
+            "w": 43.2,
+            "h": 54
+          },
+          "square": {
+            "x": 22.999,
+            "y": 7,
+            "w": 54,
+            "h": 54
+          },
+          "landscape": {
+            "x": 22,
+            "y": 12.999,
+            "w": 55.999,
+            "h": 42
+          }
+        }
+      },
+      "layers": {
+        "portrait": {
+          "back": "joy-back-portrait",
+          "over": null
+        },
+        "square": {
+          "back": "joy-back-square",
+          "over": null
+        },
+        "landscape": {
+          "back": "joy-back-landscape",
+          "over": null
+        }
+      },
+      "words": [
+        {
+          "role": "words",
+          "text": "Peace",
+          "font": "serif",
+          "weight": 500,
+          "italic": true,
+          "uppercase": false,
+          "size": 32,
+          "letterSpacing": -0.01,
+          "fill": {
+            "foil": "light"
+          },
+          "shadows": [
+            {
+              "kind": "drop",
+              "x": 0,
+              "y": 0.25,
+              "blur": 0.2,
+              "color": "rgba(90,60,10,0.28)"
+            }
+          ],
+          "lineHeight": 1,
+          "top": 60,
+          "baseline": 86.181,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 19.428,
+            "w": 61.143
+          }
+        },
+        {
+          "role": "words",
+          "text": "Merry Christmas from",
+          "font": "serif",
+          "weight": 600,
+          "italic": false,
+          "uppercase": true,
+          "size": 2.5,
+          "letterSpacing": 0.38,
+          "fill": {
+            "color": "#8b1d1d"
+          },
+          "lineHeight": 1,
+          "top": 93.499,
+          "baseline": 95.513,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 25.169,
+            "w": 49.66
+          }
+        },
+        {
+          "role": "family",
+          "text": "{family}",
+          "font": "script",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 8.6,
+          "letterSpacing": 0,
+          "fill": {
+            "color": "#2b2622"
+          },
+          "lineHeight": 1.1,
+          "top": 98.499,
+          "baseline": 105.235,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 20.821,
+            "w": 58.357
+          },
+          "fit": {
+            "width": 92,
+            "min": 0.5
+          }
+        },
+        {
+          "role": "year",
+          "text": "{year}",
+          "font": "serif",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 2.2,
+          "letterSpacing": 0.6,
+          "fill": {
+            "color": "#6b5f52"
+          },
+          "lineHeight": 1,
+          "top": 112.399,
+          "baseline": 114.135,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 45.438,
+            "w": 9.122
+          }
+        }
+      ],
+      "effects": [
+        {
+          "type": "foil"
+        }
+      ],
+      "grain": 0.5
+    },
+    {
+      "id": "wreath",
+      "name": "Wreath Window",
+      "family": "Evergreen",
+      "fallback": "heirloom",
+      "mood": "nostalgia",
+      "art": "wreath",
+      "shape": "square",
+      "fit": "contain",
+      "stock": "#f6f0e3",
+      "spoken": "Wreath Window: Merry Christmas",
+      "window": {
+        "area": {
+          "x": 25.5,
+          "y": 20,
+          "w": 49,
+          "h": 49
+        },
+        "mask": "round",
+        "boxes": {
+          "square": {
+            "x": 25.499,
+            "y": 20,
+            "w": 49,
+            "h": 49
+          }
+        }
+      },
+      "layers": {
+        "square": {
+          "back": "wreath-back",
+          "over": "wreath-over"
+        }
+      },
+      "words": [
+        {
+          "role": "words",
+          "text": "Merry Christmas",
+          "font": "script",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 11.6,
+          "letterSpacing": 0,
+          "fill": {
+            "color": "#8b1d1d"
+          },
+          "lineHeight": 1.1,
+          "top": 89.199,
+          "baseline": 98.296,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 14.415,
+            "w": 71.17
+          }
+        },
+        {
+          "role": "family",
+          "text": "{family}",
+          "font": "serif",
+          "weight": 600,
+          "italic": false,
+          "uppercase": true,
+          "size": 2.7,
+          "letterSpacing": 0.34,
+          "fill": {
+            "color": "#2b3a2c"
+          },
+          "lineHeight": 1,
+          "top": 107.399,
+          "baseline": 109.552,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 30.2,
+            "w": 39.601
+          },
+          "fit": {
+            "width": 92,
+            "min": 0.7
+          }
+        },
+        {
+          "role": "year",
+          "text": "{year}",
+          "font": "serif",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 2.2,
+          "letterSpacing": 0.6,
+          "fill": {
+            "color": "#6b5f52"
+          },
+          "lineHeight": 1,
+          "top": 112.999,
+          "baseline": 114.735,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 45.438,
+            "w": 9.122
+          }
+        }
+      ],
+      "effects": [],
+      "grain": 0.5
+    },
+    {
+      "id": "garland",
+      "name": "Garland Arch",
+      "family": "Evergreen",
+      "fallback": "arch",
+      "mood": "nostalgia",
+      "art": "garland",
+      "shape": "portrait",
+      "fit": "contain",
+      "stock": "#f7f1e5",
+      "spoken": "Garland Arch: Merry Christmas",
+      "window": {
+        "area": {
+          "x": 18.4,
+          "y": 14.4,
+          "w": 63.2,
+          "h": 79
+        },
+        "mask": "arch",
+        "boxes": {
+          "portrait": {
+            "x": 18.4,
+            "y": 14.4,
+            "w": 63.2,
+            "h": 79
+          }
+        }
+      },
+      "layers": {
+        "portrait": {
+          "back": "garland-back",
+          "over": "garland-over"
+        }
+      },
+      "words": [
+        {
+          "role": "year",
+          "text": "{yearHead}",
+          "font": "serif",
+          "weight": 600,
+          "italic": false,
+          "uppercase": false,
+          "size": 5.2,
+          "letterSpacing": 0.12,
+          "fill": {
+            "color": "#8b1d1d"
+          },
+          "lineHeight": 1,
+          "top": 86.5,
+          "baseline": 90.736,
+          "align": "center",
+          "box": {
+            "x": 5,
+            "w": 12
+          },
+          "measured": {
+            "x": 8.09,
+            "w": 5.819
+          }
+        },
+        {
+          "role": "year",
+          "text": "{yearTail}",
+          "font": "serif",
+          "weight": 600,
+          "italic": false,
+          "uppercase": false,
+          "size": 5.2,
+          "letterSpacing": 0.12,
+          "fill": {
+            "color": "#8b1d1d"
+          },
+          "lineHeight": 1,
+          "top": 86.5,
+          "baseline": 90.736,
+          "align": "center",
+          "box": {
+            "x": 83,
+            "w": 12
+          },
+          "measured": {
+            "x": 86.122,
+            "w": 5.756
+          }
+        },
+        {
+          "role": "words",
+          "text": "Merry Christmas",
+          "font": "serif",
+          "weight": 600,
+          "italic": false,
+          "uppercase": true,
+          "size": 6.3,
+          "letterSpacing": 0.17,
+          "fill": {
+            "color": "#1f3d2b"
+          },
+          "lineHeight": 1,
+          "top": 96.199,
+          "baseline": 101.338,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 12.816,
+            "w": 74.367
+          }
+        },
+        {
+          "role": "family",
+          "text": "{family}",
+          "font": "script",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 8.4,
+          "letterSpacing": 0,
+          "fill": {
+            "color": "#3a3226"
+          },
+          "lineHeight": 1.1,
+          "top": 103.599,
+          "baseline": 110.196,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 21.5,
+            "w": 57
+          },
+          "fit": {
+            "width": 92,
+            "min": 0.55
+          }
+        }
+      ],
+      "effects": [],
+      "grain": 0.5
+    },
+    {
+      "id": "holly",
+      "name": "Holly Corners",
+      "family": "Evergreen",
+      "fallback": "heirloom",
+      "mood": "nostalgia",
+      "art": "holly",
+      "shape": "any",
+      "fit": "contain",
+      "stock": "#fbf7ee",
+      "spoken": "Holly Corners: Merry Christmas",
+      "window": {
+        "area": {
+          "x": 9,
+          "y": 8,
+          "w": 82,
+          "h": 80
+        },
+        "mask": "rect",
+        "boxes": {
+          "portrait": {
+            "x": 17.999,
+            "y": 7.999,
+            "w": 64,
+            "h": 80
+          },
+          "square": {
+            "x": 10,
+            "y": 7.999,
+            "w": 80,
+            "h": 80
+          },
+          "landscape": {
+            "x": 9,
+            "y": 17.249,
+            "w": 82,
+            "h": 61.5
+          }
+        }
+      },
+      "layers": {
+        "portrait": {
+          "back": "holly-back-portrait",
+          "over": "holly-over-portrait"
+        },
+        "square": {
+          "back": "holly-back-square",
+          "over": "holly-over-square"
+        },
+        "landscape": {
+          "back": "holly-back-landscape",
+          "over": "holly-over-landscape"
+        }
+      },
+      "words": [
+        {
+          "role": "family",
+          "text": "{family}",
+          "font": "script",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 10.4,
+          "letterSpacing": 0,
+          "fill": {
+            "color": "#1f3d2b"
+          },
+          "lineHeight": 1.1,
+          "top": 91.599,
+          "baseline": 99.724,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 14.717,
+            "w": 70.566
+          },
+          "fit": {
+            "width": 92,
+            "min": 0.4
+          }
+        },
+        {
+          "role": "words",
+          "text": "Merry Christmas · {year}",
+          "font": "serif",
+          "weight": 600,
+          "italic": false,
+          "uppercase": true,
+          "size": 2.7,
+          "letterSpacing": 0.34,
+          "fill": {
+            "color": "#8b1d1d"
+          },
+          "lineHeight": 1,
+          "top": 108.599,
+          "baseline": 110.752,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 24.156,
+            "w": 51.687
+          }
+        }
+      ],
+      "effects": [],
+      "grain": 0.5
+    },
+    {
+      "id": "snowfall",
+      "name": "Snowfall",
+      "family": "Winter and light",
+      "fallback": "midnight",
+      "mood": "nostalgia",
+      "art": "snowfall",
+      "shape": "any",
+      "fit": "contain",
+      "stock": "#192644",
+      "spoken": "Snowfall: Merry and Bright",
+      "window": {
+        "area": {
+          "x": 10,
+          "y": 9,
+          "w": 80,
+          "h": 73
+        },
+        "mask": "rect",
+        "boxes": {
+          "portrait": {
+            "x": 20.8,
+            "y": 9,
+            "w": 58.4,
+            "h": 72.999
+          },
+          "square": {
+            "x": 13.499,
+            "y": 9,
+            "w": 72.999,
+            "h": 72.999
+          },
+          "landscape": {
+            "x": 10,
+            "y": 15.499,
+            "w": 80,
+            "h": 60
+          }
+        }
+      },
+      "layers": {
+        "portrait": {
+          "back": "snowfall-back",
+          "over": "snowfall-over-portrait"
+        },
+        "square": {
+          "back": "snowfall-back",
+          "over": "snowfall-over-square"
+        },
+        "landscape": {
+          "back": "snowfall-back",
+          "over": "snowfall-over-landscape"
+        }
+      },
+      "words": [
+        {
+          "role": "words",
+          "text": "Merry & Bright",
+          "runs": [
+            {
+              "text": "Merry "
+            },
+            {
+              "text": "&",
+              "font": "serif",
+              "italic": true,
+              "sizeScale": 0.72,
+              "lineHeight": 1.1,
+              "padding": 0.06
+            },
+            {
+              "text": " Bright"
+            }
+          ],
+          "font": "script",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 13.4,
+          "letterSpacing": 0,
+          "fill": {
+            "color": "#f8fbff"
+          },
+          "shadows": [
+            {
+              "kind": "text",
+              "x": 0,
+              "y": 0.3,
+              "blur": 1.2,
+              "color": "rgba(6,12,30,0.6)"
+            }
+          ],
+          "lineHeight": 1.1,
+          "top": 84.799,
+          "baseline": 95.355,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 10.135,
+            "w": 79.731
+          }
+        },
+        {
+          "role": "family",
+          "text": "{family}",
+          "font": "serif",
+          "weight": 600,
+          "italic": false,
+          "uppercase": true,
+          "size": 2.8,
+          "letterSpacing": 0.34,
+          "fill": {
+            "color": "#e9eef8"
+          },
+          "lineHeight": 1,
+          "top": 104.6,
+          "baseline": 106.822,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 29.466,
+            "w": 41.068
+          },
+          "fit": {
+            "width": 92,
+            "min": 0.7
+          }
+        },
+        {
+          "role": "year",
+          "text": "{year}",
+          "font": "serif",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 2.3,
+          "letterSpacing": 0.6,
+          "fill": {
+            "color": "#a9b8d6"
+          },
+          "lineHeight": 1,
+          "top": 110.8,
+          "baseline": 112.675,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 45.231,
+            "w": 9.537
+          }
+        }
+      ],
+      "effects": [
+        {
+          "type": "snow",
+          "flakes": [
+            {
+              "left": 83.59,
+              "opacity": 0.58,
+              "fall": {
+                "duration": 17.75,
+                "delay": -0.87
+              },
+              "sway": {
+                "duration": 3.68,
+                "delay": -3.43
+              },
+              "kind": "dot",
+              "size": 1.78
+            },
+            {
+              "left": 66.36,
+              "opacity": 0.84,
+              "fall": {
+                "duration": 13.88,
+                "delay": -10.14
+              },
+              "sway": {
+                "duration": 4.09,
+                "delay": -0.19
+              },
+              "kind": "dot",
+              "size": 2
+            },
+            {
+              "left": 76.03,
+              "opacity": 0.86,
+              "fall": {
+                "duration": 18.6,
+                "delay": -5.28
+              },
+              "sway": {
+                "duration": 4.89,
+                "delay": -3.93
+              },
+              "kind": "dot",
+              "size": 1.84
+            },
+            {
+              "left": 65.5,
+              "opacity": 0.83,
+              "fall": {
+                "duration": 16.71,
+                "delay": -0.58
+              },
+              "sway": {
+                "duration": 3.05,
+                "delay": -0.85
+              },
+              "kind": "flake1",
+              "size": 3.79
+            },
+            {
+              "left": 67.37,
+              "opacity": 0.9,
+              "fall": {
+                "duration": 16.84,
+                "delay": -16.56
+              },
+              "sway": {
+                "duration": 4.73,
+                "delay": -1.57
+              },
+              "kind": "dot",
+              "size": 1.14
+            },
+            {
+              "left": 37.4,
+              "opacity": 0.57,
+              "fall": {
+                "duration": 11.61,
+                "delay": -9.7
+              },
+              "sway": {
+                "duration": 2.62,
+                "delay": -1.18
+              },
+              "kind": "dot",
+              "size": 1.31
+            },
+            {
+              "left": 97.41,
+              "opacity": 0.61,
+              "fall": {
+                "duration": 16.9,
+                "delay": -13.81
+              },
+              "sway": {
+                "duration": 4,
+                "delay": -3.83
+              },
+              "kind": "dot",
+              "size": 2.12
+            },
+            {
+              "left": 96.26,
+              "opacity": 0.9,
+              "fall": {
+                "duration": 18.34,
+                "delay": -4.95
+              },
+              "sway": {
+                "duration": 4.68,
+                "delay": -3.72
+              },
+              "kind": "dot",
+              "size": 1.86
+            },
+            {
+              "left": 47.21,
+              "opacity": 0.7,
+              "fall": {
+                "duration": 14.33,
+                "delay": -12.39
+              },
+              "sway": {
+                "duration": 3.18,
+                "delay": -2.58
+              },
+              "kind": "dot",
+              "size": 2.17
+            },
+            {
+              "left": 92.67,
+              "opacity": 0.74,
+              "fall": {
+                "duration": 12.44,
+                "delay": -10.44
+              },
+              "sway": {
+                "duration": 3.99,
+                "delay": -1.86
+              },
+              "kind": "dot",
+              "size": 0.87
+            },
+            {
+              "left": 33.14,
+              "opacity": 0.75,
+              "fall": {
+                "duration": 12.07,
+                "delay": -7.27
+              },
+              "sway": {
+                "duration": 3.81,
+                "delay": -2.16
+              },
+              "kind": "dot",
+              "size": 1.47
+            },
+            {
+              "left": 53.58,
+              "opacity": 0.78,
+              "fall": {
+                "duration": 18.88,
+                "delay": -8.77
+              },
+              "sway": {
+                "duration": 3.78,
+                "delay": -0.44
+              },
+              "kind": "dot",
+              "size": 0.99
+            },
+            {
+              "left": 18.08,
+              "opacity": 0.79,
+              "fall": {
+                "duration": 19.22,
+                "delay": -7.02
+              },
+              "sway": {
+                "duration": 2.68,
+                "delay": -1.16
+              },
+              "kind": "dot",
+              "size": 1.22
+            },
+            {
+              "left": 10.77,
+              "opacity": 0.73,
+              "fall": {
+                "duration": 11.65,
+                "delay": -8.19
+              },
+              "sway": {
+                "duration": 3.87,
+                "delay": -1.51
+              },
+              "kind": "dot",
+              "size": 1.35
+            },
+            {
+              "left": 61.59,
+              "opacity": 0.55,
+              "fall": {
+                "duration": 15.23,
+                "delay": -5.3
+              },
+              "sway": {
+                "duration": 5.02,
+                "delay": -3.39
+              },
+              "kind": "dot",
+              "size": 2.21
+            },
+            {
+              "left": 83.75,
+              "opacity": 0.62,
+              "fall": {
+                "duration": 15.44,
+                "delay": -10.97
+              },
+              "sway": {
+                "duration": 3.65,
+                "delay": -2.15
+              },
+              "kind": "flake1",
+              "size": 1.75
+            },
+            {
+              "left": 2.02,
+              "opacity": 0.86,
+              "fall": {
+                "duration": 16.99,
+                "delay": -10.48
+              },
+              "sway": {
+                "duration": 3.18,
+                "delay": -1.49
+              },
+              "kind": "dot",
+              "size": 0.79
+            },
+            {
+              "left": 2.45,
+              "opacity": 0.91,
+              "fall": {
+                "duration": 13.29,
+                "delay": -3.41
+              },
+              "sway": {
+                "duration": 4.15,
+                "delay": -4.08
+              },
+              "kind": "flake3",
+              "size": 1.23
+            },
+            {
+              "left": 34.41,
+              "opacity": 0.7,
+              "fall": {
+                "duration": 15.36,
+                "delay": -15.08
+              },
+              "sway": {
+                "duration": 3.01,
+                "delay": -1.82
+              },
+              "kind": "dot",
+              "size": 1.36
+            },
+            {
+              "left": 74.89,
+              "opacity": 0.74,
+              "fall": {
+                "duration": 13.83,
+                "delay": -1.2
+              },
+              "sway": {
+                "duration": 3.91,
+                "delay": -3.24
+              },
+              "kind": "flake2",
+              "size": 3.18
+            },
+            {
+              "left": 98.26,
+              "opacity": 0.56,
+              "fall": {
+                "duration": 11.91,
+                "delay": -8.73
+              },
+              "sway": {
+                "duration": 3.33,
+                "delay": -0.65
+              },
+              "kind": "flake3",
+              "size": 2.97
+            },
+            {
+              "left": 16.45,
+              "opacity": 0.68,
+              "fall": {
+                "duration": 16.71,
+                "delay": -7.61
+              },
+              "sway": {
+                "duration": 4.76,
+                "delay": -1.64
+              },
+              "kind": "dot",
+              "size": 1.99
+            }
+          ]
+        }
+      ],
+      "grain": 0.12
+    },
+    {
+      "id": "lights",
+      "name": "String Lights",
+      "family": "Winter and light",
+      "fallback": "heirloom",
+      "mood": "nostalgia",
+      "art": "lights",
+      "shape": "any",
+      "fit": "contain",
+      "stock": "#f5eddc",
+      "spoken": "String Lights: Merry and Bright",
+      "window": {
+        "area": {
+          "x": 11,
+          "y": 24,
+          "w": 78,
+          "h": 60
+        },
+        "mask": "rect",
+        "boxes": {
+          "portrait": {
+            "x": 25.999,
+            "y": 24,
+            "w": 47.999,
+            "h": 60
+          },
+          "square": {
+            "x": 20,
+            "y": 24,
+            "w": 60,
+            "h": 60
+          },
+          "landscape": {
+            "x": 10.999,
+            "y": 24.749,
+            "w": 77.999,
+            "h": 58.499
+          }
+        }
+      },
+      "layers": {
+        "portrait": {
+          "back": "lights-back",
+          "over": "lights-over-portrait"
+        },
+        "square": {
+          "back": "lights-back",
+          "over": "lights-over-square"
+        },
+        "landscape": {
+          "back": "lights-back",
+          "over": "lights-over-landscape"
+        }
+      },
+      "words": [
+        {
+          "role": "words",
+          "text": "Merry & Bright",
+          "runs": [
+            {
+              "text": "Merry "
+            },
+            {
+              "text": "&",
+              "font": "script",
+              "weight": 400,
+              "uppercase": false,
+              "letterSpacing": 0,
+              "color": "#b3262d",
+              "sizeScale": 1.25,
+              "baselineShift": 0.08,
+              "lineHeight": 1.1
+            },
+            {
+              "text": " Bright"
+            }
+          ],
+          "font": "serif",
+          "weight": 700,
+          "italic": false,
+          "uppercase": true,
+          "size": 7.2,
+          "letterSpacing": 0.14,
+          "fill": {
+            "color": "#1f3d2b"
+          },
+          "lineHeight": 1,
+          "top": 88.2,
+          "baseline": 94.564,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 12.586,
+            "w": 74.829
+          }
+        },
+        {
+          "role": "family",
+          "text": "{family}",
+          "font": "script",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 8,
+          "letterSpacing": 0,
+          "fill": {
+            "color": "#3a3226"
+          },
+          "lineHeight": 1.1,
+          "top": 98.599,
+          "baseline": 104.849,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 22.857,
+            "w": 54.286
+          },
+          "fit": {
+            "width": 92,
+            "min": 0.55
+          }
+        },
+        {
+          "role": "year",
+          "text": "{year}",
+          "font": "serif",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 2.2,
+          "letterSpacing": 0.6,
+          "fill": {
+            "color": "#6b5f52"
+          },
+          "lineHeight": 1,
+          "top": 112.399,
+          "baseline": 114.135,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 45.438,
+            "w": 9.122
+          }
+        }
+      ],
+      "effects": [
+        {
+          "type": "twinkle",
+          "shape": "circle",
+          "cx": 10.402,
+          "cy": 19.175,
+          "rx": 6.2,
+          "ry": 6.2,
+          "duration": 2.88,
+          "delay": -2.47,
+          "gradient": "glow0"
+        },
+        {
+          "type": "twinkle",
+          "shape": "circle",
+          "cx": 20.756,
+          "cy": 20.781,
+          "rx": 6.2,
+          "ry": 6.2,
+          "duration": 3.7,
+          "delay": -0.27,
+          "gradient": "glow1"
+        },
+        {
+          "type": "twinkle",
+          "shape": "circle",
+          "cx": 31.072,
+          "cy": 20.53,
+          "rx": 6.2,
+          "ry": 6.2,
+          "duration": 4.39,
+          "delay": -1.47,
+          "gradient": "glow2"
+        },
+        {
+          "type": "twinkle",
+          "shape": "circle",
+          "cx": 41.948,
+          "cy": 18.389,
+          "rx": 6.2,
+          "ry": 6.2,
+          "duration": 4.03,
+          "delay": -2.5,
+          "gradient": "glow3"
+        },
+        {
+          "type": "twinkle",
+          "shape": "circle",
+          "cx": 49.022,
+          "cy": 14.899,
+          "rx": 6.2,
+          "ry": 6.2,
+          "duration": 3.42,
+          "delay": -0.04,
+          "gradient": "glow4"
+        },
+        {
+          "type": "twinkle",
+          "shape": "circle",
+          "cx": 59.052,
+          "cy": 18.551,
+          "rx": 6.2,
+          "ry": 6.2,
+          "duration": 3.03,
+          "delay": -2.87,
+          "gradient": "glow5"
+        },
+        {
+          "type": "twinkle",
+          "shape": "circle",
+          "cx": 68.458,
+          "cy": 20.527,
+          "rx": 6.2,
+          "ry": 6.2,
+          "duration": 2.96,
+          "delay": -2.32,
+          "gradient": "glow6"
+        },
+        {
+          "type": "twinkle",
+          "shape": "circle",
+          "cx": 80.082,
+          "cy": 20.705,
+          "rx": 6.2,
+          "ry": 6.2,
+          "duration": 2.86,
+          "delay": -2.54,
+          "gradient": "glow7"
+        },
+        {
+          "type": "twinkle",
+          "shape": "circle",
+          "cx": 89.935,
+          "cy": 19.096,
+          "rx": 6.2,
+          "ry": 6.2,
+          "duration": 3.43,
+          "delay": -0.39,
+          "gradient": "glow8"
+        }
+      ],
+      "grain": 0.5
+    },
+    {
+      "id": "plaid",
+      "name": "Plaid & Kraft",
+      "family": "Winter and light",
+      "fallback": "heirloom",
+      "mood": "nostalgia",
+      "art": "plaid",
+      "shape": "any",
+      "fit": "contain",
+      "stock": "#967777",
+      "spoken": "Plaid & Kraft: Merry Christmas",
+      "window": {
+        "area": {
+          "x": 14,
+          "y": 9,
+          "w": 72,
+          "h": 74
+        },
+        "mask": "rect",
+        "boxes": {
+          "portrait": {
+            "x": 20.399,
+            "y": 9,
+            "w": 59.199,
+            "h": 74
+          },
+          "square": {
+            "x": 14,
+            "y": 10,
+            "w": 72,
+            "h": 72
+          },
+          "landscape": {
+            "x": 14,
+            "y": 19,
+            "w": 72,
+            "h": 54
+          }
+        }
+      },
+      "layers": {
+        "portrait": {
+          "back": "plaid-back-portrait",
+          "over": "plaid-over-portrait"
+        },
+        "square": {
+          "back": "plaid-back-square",
+          "over": "plaid-over-square"
+        },
+        "landscape": {
+          "back": "plaid-back-landscape",
+          "over": "plaid-over-landscape"
+        }
+      },
+      "words": [
+        {
+          "role": "words",
+          "text": "Merry Christmas",
+          "font": "serif",
+          "weight": 700,
+          "italic": false,
+          "uppercase": true,
+          "size": 2.7,
+          "letterSpacing": 0.3,
+          "fill": {
+            "color": "#6a1f1f"
+          },
+          "lineHeight": 1,
+          "top": 91.199,
+          "baseline": 93.352,
+          "align": "center",
+          "box": {
+            "x": 13.998,
+            "w": 44.001
+          },
+          "measured": {
+            "x": 17.326,
+            "w": 37.344
+          },
+          "rotate": {
+            "angle": -4,
+            "origin": [
+              7.999,
+              97.799
+            ]
+          }
+        },
+        {
+          "role": "family",
+          "text": "{family}",
+          "font": "pen",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 5,
+          "letterSpacing": 0,
+          "fill": {
+            "color": "#3b2a1a"
+          },
+          "lineHeight": 1,
+          "top": 95.599,
+          "baseline": 99.418,
+          "align": "center",
+          "box": {
+            "x": 13.998,
+            "w": 44.001
+          },
+          "measured": {
+            "x": 14.829,
+            "w": 42.339
+          },
+          "rotate": {
+            "angle": -4,
+            "origin": [
+              7.999,
+              97.799
+            ]
+          },
+          "fit": {
+            "width": 42.5,
+            "min": 0.3
+          }
+        },
+        {
+          "role": "year",
+          "text": "{year}",
+          "font": "serif",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 2,
+          "letterSpacing": 0.5,
+          "fill": {
+            "color": "#5a4630"
+          },
+          "lineHeight": 1,
+          "top": 102.198,
+          "baseline": 103.796,
+          "align": "center",
+          "box": {
+            "x": 13.998,
+            "w": 44.001
+          },
+          "measured": {
+            "x": 32.253,
+            "w": 7.492
+          },
+          "rotate": {
+            "angle": -4,
+            "origin": [
+              7.999,
+              97.799
+            ]
+          }
+        }
+      ],
+      "effects": [],
+      "grain": 0.2
+    },
+    {
+      "id": "john316",
+      "name": "John 3:16",
+      "family": "Faith",
+      "fallback": "heirloom",
+      "mood": "reverence",
+      "art": "john316",
+      "shape": "any",
+      "fit": "contain",
+      "stock": "#f6efe0",
+      "spoken": "John 3:16: John 3:16",
+      "window": {
+        "area": {
+          "x": 11,
+          "y": 7,
+          "w": 78,
+          "h": 64
+        },
+        "mask": "rect",
+        "boxes": {
+          "portrait": {
+            "x": 24.4,
+            "y": 7,
+            "w": 51.199,
+            "h": 64
+          },
+          "square": {
+            "x": 17.999,
+            "y": 7,
+            "w": 64,
+            "h": 64
+          },
+          "landscape": {
+            "x": 10.999,
+            "y": 9.749,
+            "w": 77.999,
+            "h": 58.499
+          }
+        }
+      },
+      "layers": {
+        "portrait": {
+          "back": "john316-back-portrait",
+          "over": "john316-over"
+        },
+        "square": {
+          "back": "john316-back-square",
+          "over": "john316-over"
+        },
+        "landscape": {
+          "back": "john316-back-landscape",
+          "over": "john316-over"
+        }
+      },
+      "words": [
+        {
+          "role": "verse",
+          "text": "For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life.",
+          "font": "serif",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 3.85,
+          "letterSpacing": 0,
+          "fill": {
+            "color": "#2f261c"
+          },
+          "lineHeight": 1.28,
+          "top": 79.4,
+          "baseline": 83.01,
+          "align": "center",
+          "box": {
+            "x": 9,
+            "w": 82.001
+          },
+          "lines": [
+            "For God so loved the world, that he gave his only",
+            "begotten Son, that whosoever believeth in him should",
+            "not perish, but have everlasting life."
+          ]
+        },
+        {
+          "role": "words",
+          "text": "John 3:16 (KJV)",
+          "font": "serif",
+          "weight": 600,
+          "italic": false,
+          "uppercase": true,
+          "size": 2.3,
+          "letterSpacing": 0.3,
+          "fill": {
+            "color": "#8b1d1d"
+          },
+          "lineHeight": 1,
+          "top": 101.799,
+          "baseline": 103.674,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 37.095,
+            "w": 25.809
+          }
+        },
+        {
+          "role": "family",
+          "text": "{family}",
+          "font": "script",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 6.8,
+          "letterSpacing": 0,
+          "fill": {
+            "color": "#3a3226"
+          },
+          "lineHeight": 1.1,
+          "top": 105.399,
+          "baseline": 110.747,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 26.928,
+            "w": 46.143
+          },
+          "fit": {
+            "width": 92,
+            "min": 0.65
+          }
+        },
+        {
+          "role": "year",
+          "text": "{year}",
+          "font": "serif",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 2.1,
+          "letterSpacing": 0.6,
+          "fill": {
+            "color": "#6b5f52"
+          },
+          "lineHeight": 1,
+          "top": 114.199,
+          "baseline": 115.866,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 45.646,
+            "w": 8.708
+          }
+        }
+      ],
+      "effects": [
+        {
+          "type": "glow",
+          "shape": "circle",
+          "cx": 50,
+          "cy": 74.4,
+          "rx": 3.3,
+          "ry": 3.3,
+          "duration": 4.6,
+          "delay": 0,
+          "gradient": "starGlowPaper"
+        }
+      ],
+      "grain": 0.5
+    },
+    {
+      "id": "adore",
+      "name": "O Come, Let Us Adore Him",
+      "family": "Faith",
+      "fallback": "midnight",
+      "mood": "reverence",
+      "art": "adore",
+      "shape": "portrait",
+      "fit": "contain",
+      "stock": "#182445",
+      "spoken": "O Come, Let Us Adore Him: O come, let us adore Him",
+      "window": {
+        "area": {
+          "x": 22.5,
+          "y": 24,
+          "w": 55,
+          "h": 68.75
+        },
+        "mask": "arch",
+        "boxes": {
+          "portrait": {
+            "x": 22.5,
+            "y": 24,
+            "w": 55,
+            "h": 68.75
+          }
+        }
+      },
+      "layers": {
+        "portrait": {
+          "back": "adore-back",
+          "over": "adore-over"
+        }
+      },
+      "words": [
+        {
+          "role": "words",
+          "text": "O come, let us adore Him",
+          "font": "script",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 9.4,
+          "letterSpacing": 0,
+          "fill": {
+            "color": "#f0d79a"
+          },
+          "shadows": [
+            {
+              "kind": "text",
+              "x": 0,
+              "y": 0,
+              "blur": 1.6,
+              "color": "rgba(240,200,110,0.35)"
+            }
+          ],
+          "lineHeight": 1.1,
+          "top": 94.6,
+          "baseline": 101.961,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 8.126,
+            "w": 83.747
+          }
+        },
+        {
+          "role": "family",
+          "text": "{family}",
+          "font": "serif",
+          "weight": 600,
+          "italic": false,
+          "uppercase": true,
+          "size": 2.6,
+          "letterSpacing": 0.34,
+          "fill": {
+            "color": "#e6dcc4"
+          },
+          "lineHeight": 1,
+          "top": 107.399,
+          "baseline": 109.482,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 30.935,
+            "w": 38.128
+          },
+          "fit": {
+            "width": 92,
+            "min": 0.7
+          }
+        },
+        {
+          "role": "year",
+          "text": "{year}",
+          "font": "serif",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 2.1,
+          "letterSpacing": 0.6,
+          "fill": {
+            "color": "#a9b2c9"
+          },
+          "lineHeight": 1,
+          "top": 113.2,
+          "baseline": 114.867,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 45.646,
+            "w": 8.708
+          }
+        }
+      ],
+      "effects": [
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 66.65,
+          "cy": 7.24,
+          "rx": 0.4,
+          "ry": 0.4,
+          "duration": 4.88,
+          "delay": -0.44,
+          "color": "#fff8e6",
+          "opacity": 0.64
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 56.14,
+          "cy": 11.93,
+          "rx": 0.21,
+          "ry": 0.21,
+          "duration": 3.56,
+          "delay": -4.38,
+          "color": "#fff8e6",
+          "opacity": 0.71
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 62.69,
+          "cy": 16.31,
+          "rx": 0.2,
+          "ry": 0.2,
+          "duration": 2.92,
+          "delay": -4.02,
+          "color": "#fff8e6",
+          "opacity": 0.98
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 33.11,
+          "cy": 5.41,
+          "rx": 0.48,
+          "ry": 0.48,
+          "duration": 4.78,
+          "delay": -1.95,
+          "color": "#fff8e6",
+          "opacity": 0.54
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 10.8,
+          "cy": 20.07,
+          "rx": 0.58,
+          "ry": 0.58,
+          "duration": 4.64,
+          "delay": -0.38,
+          "color": "#fff8e6",
+          "opacity": 0.57
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 79.61,
+          "cy": 19.33,
+          "rx": 0.36,
+          "ry": 0.36,
+          "duration": 4.14,
+          "delay": -3.3,
+          "color": "#fff8e6",
+          "opacity": 0.81
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 33.08,
+          "cy": 13.57,
+          "rx": 0.41,
+          "ry": 0.41,
+          "duration": 4.97,
+          "delay": -2.37,
+          "color": "#fff8e6",
+          "opacity": 0.51
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 30.13,
+          "cy": 15.22,
+          "rx": 0.31,
+          "ry": 0.31,
+          "duration": 4.98,
+          "delay": -3.01,
+          "color": "#fff8e6",
+          "opacity": 0.69
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 53.51,
+          "cy": 15.5,
+          "rx": 0.44,
+          "ry": 0.44,
+          "duration": 3.88,
+          "delay": -4.63,
+          "color": "#fff8e6",
+          "opacity": 0.96
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 57.42,
+          "cy": 15.17,
+          "rx": 0.46,
+          "ry": 0.46,
+          "duration": 3.78,
+          "delay": -4.04,
+          "color": "#fff8e6",
+          "opacity": 0.7
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 40.4,
+          "cy": 5.41,
+          "rx": 0.23,
+          "ry": 0.23,
+          "duration": 2.75,
+          "delay": -3.37,
+          "color": "#fff8e6",
+          "opacity": 0.8
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 9.39,
+          "cy": 7.93,
+          "rx": 0.24,
+          "ry": 0.24,
+          "duration": 4.62,
+          "delay": -2.87,
+          "color": "#fff8e6",
+          "opacity": 0.58
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 4.64,
+          "cy": 17.71,
+          "rx": 0.57,
+          "ry": 0.57,
+          "duration": 4.12,
+          "delay": -4.23,
+          "color": "#fff8e6",
+          "opacity": 0.82
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 6.1,
+          "cy": 23.2,
+          "rx": 0.23,
+          "ry": 0.23,
+          "duration": 3.83,
+          "delay": -2.86,
+          "color": "#fff8e6",
+          "opacity": 0.77
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 27.52,
+          "cy": 11.74,
+          "rx": 0.33,
+          "ry": 0.33,
+          "duration": 2.7,
+          "delay": -2.41,
+          "color": "#fff8e6",
+          "opacity": 0.58
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 15.17,
+          "cy": 15.36,
+          "rx": 0.31,
+          "ry": 0.31,
+          "duration": 5.25,
+          "delay": -4.08,
+          "color": "#fff8e6",
+          "opacity": 0.78
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 7.52,
+          "cy": 69.21,
+          "rx": 0.4,
+          "ry": 0.4,
+          "duration": 2.94,
+          "delay": -4.11,
+          "color": "#fff8e6",
+          "opacity": 0.74
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 11.07,
+          "cy": 53.87,
+          "rx": 0.42,
+          "ry": 0.42,
+          "duration": 4.11,
+          "delay": -0.48,
+          "color": "#fff8e6",
+          "opacity": 0.86
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 14.69,
+          "cy": 58.02,
+          "rx": 0.26,
+          "ry": 0.26,
+          "duration": 4.42,
+          "delay": -0.7,
+          "color": "#fff8e6",
+          "opacity": 0.64
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 84.3,
+          "cy": 34.1,
+          "rx": 0.45,
+          "ry": 0.45,
+          "duration": 3.24,
+          "delay": -1.62,
+          "color": "#fff8e6",
+          "opacity": 0.76
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 84.21,
+          "cy": 89.13,
+          "rx": 0.53,
+          "ry": 0.53,
+          "duration": 2.77,
+          "delay": -3.71,
+          "color": "#fff8e6",
+          "opacity": 0.73
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 92.04,
+          "cy": 78.7,
+          "rx": 0.48,
+          "ry": 0.48,
+          "duration": 4.15,
+          "delay": -1.55,
+          "color": "#fff8e6",
+          "opacity": 0.95
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 96.33,
+          "cy": 78.59,
+          "rx": 0.45,
+          "ry": 0.45,
+          "duration": 3.21,
+          "delay": -4.54,
+          "color": "#fff8e6",
+          "opacity": 0.7
+        },
+        {
+          "type": "glow",
+          "shape": "circle",
+          "cx": 50,
+          "cy": 10.8,
+          "rx": 6.38,
+          "ry": 6.38,
+          "duration": 4.6,
+          "delay": 0,
+          "gradient": "starGlow"
+        }
+      ],
+      "grain": 0.12
+    },
+    {
+      "id": "luke211",
+      "name": "Unto You Is Born",
+      "family": "Faith",
+      "fallback": "heirloom",
+      "mood": "reverence",
+      "art": "luke211",
+      "shape": "any",
+      "fit": "contain",
+      "stock": "#c8c2bf",
+      "spoken": "Unto You Is Born: Luke 2:11",
+      "window": {
+        "area": {
+          "x": 10,
+          "y": 6.5,
+          "w": 80,
+          "h": 56
+        },
+        "mask": "rect",
+        "boxes": {
+          "portrait": {
+            "x": 27.6,
+            "y": 6.5,
+            "w": 44.799,
+            "h": 55.999
+          },
+          "square": {
+            "x": 22,
+            "y": 6.5,
+            "w": 55.999,
+            "h": 55.999
+          },
+          "landscape": {
+            "x": 12.669,
+            "y": 6.5,
+            "w": 74.669,
+            "h": 55.999
+          }
+        }
+      },
+      "layers": {
+        "portrait": {
+          "back": "luke211-back-portrait",
+          "over": "luke211-over"
+        },
+        "square": {
+          "back": "luke211-back-square",
+          "over": "luke211-over"
+        },
+        "landscape": {
+          "back": "luke211-back-landscape",
+          "over": "luke211-over"
+        }
+      },
+      "words": [
+        {
+          "role": "verse",
+          "text": "For unto you is born this day in the city of David a Saviour, which is Christ the Lord.",
+          "font": "serif",
+          "weight": 400,
+          "italic": true,
+          "uppercase": false,
+          "size": 4.15,
+          "letterSpacing": 0,
+          "fill": {
+            "color": "#2f261c"
+          },
+          "lineHeight": 1.28,
+          "top": 65.599,
+          "baseline": 69.558,
+          "align": "center",
+          "box": {
+            "x": 9,
+            "w": 82.001
+          },
+          "lines": [
+            "For unto you is born this day in the city of David a",
+            "Saviour, which is Christ the Lord."
+          ]
+        },
+        {
+          "role": "words",
+          "text": "Luke 2:11 (KJV)",
+          "font": "serif",
+          "weight": 600,
+          "italic": false,
+          "uppercase": true,
+          "size": 2.3,
+          "letterSpacing": 0.3,
+          "fill": {
+            "color": "#8b1d1d"
+          },
+          "lineHeight": 1,
+          "top": 81.599,
+          "baseline": 83.474,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 37.411,
+            "w": 25.178
+          }
+        },
+        {
+          "role": "family",
+          "text": "{family} · {year}",
+          "font": "serif",
+          "weight": 600,
+          "italic": false,
+          "uppercase": true,
+          "size": 2.3,
+          "letterSpacing": 0.28,
+          "fill": {
+            "color": "#4a4036"
+          },
+          "lineHeight": 1,
+          "top": 86.4,
+          "baseline": 88.275,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 29.212,
+            "w": 41.576
+          },
+          "fit": {
+            "width": 92,
+            "min": 0.7
+          },
+          "withoutFamily": "{year}"
+        }
+      ],
+      "effects": [
+        {
+          "type": "glow",
+          "shape": "circle",
+          "cx": 56.2,
+          "cy": 94.642,
+          "rx": 4.62,
+          "ry": 4.558,
+          "duration": 4.6,
+          "delay": 0,
+          "gradient": "starGlow"
+        }
+      ],
+      "grain": 0.4
+    },
+    {
+      "id": "isaiah96",
+      "name": "Prince of Peace",
+      "family": "Faith",
+      "fallback": "midnight",
+      "mood": "reverence",
+      "art": "isaiah96",
+      "shape": "square",
+      "fit": "contain",
+      "stock": "#1c294b",
+      "spoken": "Prince of Peace: Isaiah 9:6",
+      "window": {
+        "area": {
+          "x": 24,
+          "y": 20.5,
+          "w": 52,
+          "h": 52
+        },
+        "mask": "round",
+        "boxes": {
+          "square": {
+            "x": 24,
+            "y": 20.499,
+            "w": 52,
+            "h": 52
+          }
+        }
+      },
+      "layers": {
+        "square": {
+          "back": "isaiah96-back",
+          "over": null
+        }
+      },
+      "words": [
+        {
+          "role": "words",
+          "text": "For unto us a child is born",
+          "font": "script",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 9.6,
+          "letterSpacing": 0,
+          "fill": {
+            "color": "#f0d79a"
+          },
+          "shadows": [
+            {
+              "kind": "text",
+              "x": 0,
+              "y": 0,
+              "blur": 1.6,
+              "color": "rgba(240,200,110,0.35)"
+            }
+          ],
+          "lineHeight": 1.1,
+          "top": 87.199,
+          "baseline": 94.769,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 5.822,
+            "w": 88.355
+          }
+        },
+        {
+          "role": "words",
+          "text": "Isaiah 9:6 (KJV)",
+          "font": "serif",
+          "weight": 600,
+          "italic": false,
+          "uppercase": true,
+          "size": 2.3,
+          "letterSpacing": 0.3,
+          "fill": {
+            "color": "#d9c08a"
+          },
+          "lineHeight": 1,
+          "top": 100.2,
+          "baseline": 102.075,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 36.157,
+            "w": 27.686
+          }
+        },
+        {
+          "role": "family",
+          "text": "{family}",
+          "font": "serif",
+          "weight": 600,
+          "italic": false,
+          "uppercase": true,
+          "size": 2.6,
+          "letterSpacing": 0.34,
+          "fill": {
+            "color": "#e6dcc4"
+          },
+          "lineHeight": 1,
+          "top": 107.399,
+          "baseline": 109.482,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 30.935,
+            "w": 38.128
+          },
+          "fit": {
+            "width": 92,
+            "min": 0.7
+          }
+        },
+        {
+          "role": "year",
+          "text": "{year}",
+          "font": "serif",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 2.1,
+          "letterSpacing": 0.6,
+          "fill": {
+            "color": "#a9b2c9"
+          },
+          "lineHeight": 1,
+          "top": 113.2,
+          "baseline": 114.867,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 45.646,
+            "w": 8.708
+          }
+        },
+        {
+          "role": "ring",
+          "text": "WONDERFUL · COUNSELLOR · THE MIGHTY GOD · THE EVERLASTING FATHER · THE PRINCE OF PEACE · ",
+          "font": "serif",
+          "weight": 600,
+          "italic": false,
+          "uppercase": false,
+          "size": 3.05,
+          "letterSpacingUnits": 0.35,
+          "fill": {
+            "gradient": "gold"
+          },
+          "path": {
+            "cx": 50,
+            "cy": 46.5,
+            "r": 33,
+            "start": "top",
+            "clockwise": true,
+            "textLength": 205,
+            "lengthAdjust": "spacing"
+          }
+        }
+      ],
+      "effects": [
+        {
+          "type": "ring",
+          "cx": 50,
+          "cy": 46.5,
+          "r": 37.6,
+          "stroke": "#fff6d6",
+          "width": 0.7,
+          "dash": [
+            18,
+            218
+          ],
+          "lineCap": "round",
+          "duration": 9,
+          "delay": 0
+        }
+      ],
+      "grain": 0.12
+    },
+    {
+      "id": "glory",
+      "name": "Glory to God",
+      "family": "Faith",
+      "fallback": "heirloom",
+      "mood": "reverence",
+      "art": "glory",
+      "shape": "any",
+      "fit": "contain",
+      "stock": "#f6ead2",
+      "spoken": "Glory to God: Luke 2:14",
+      "window": {
+        "area": {
+          "x": 15,
+          "y": 28.5,
+          "w": 70,
+          "h": 58
+        },
+        "mask": "rect",
+        "boxes": {
+          "portrait": {
+            "x": 26.799,
+            "y": 28.499,
+            "w": 46.4,
+            "h": 57.999
+          },
+          "square": {
+            "x": 20.999,
+            "y": 28.499,
+            "w": 57.999,
+            "h": 57.999
+          },
+          "landscape": {
+            "x": 15,
+            "y": 31.25,
+            "w": 70,
+            "h": 52.5
+          }
+        }
+      },
+      "layers": {
+        "portrait": {
+          "back": "glory-back",
+          "over": "glory-over-portrait"
+        },
+        "square": {
+          "back": "glory-back",
+          "over": "glory-over-square"
+        },
+        "landscape": {
+          "back": "glory-back",
+          "over": "glory-over-landscape"
+        }
+      },
+      "words": [
+        {
+          "role": "words",
+          "text": "Glory to God",
+          "font": "script",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 12.6,
+          "letterSpacing": 0,
+          "fill": {
+            "color": "#7a4f12"
+          },
+          "lineHeight": 1.1,
+          "top": 4,
+          "baseline": 13.93,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 22.711,
+            "w": 54.578
+          }
+        },
+        {
+          "role": "words",
+          "text": "in the highest",
+          "font": "serif",
+          "weight": 400,
+          "italic": true,
+          "uppercase": false,
+          "size": 4.6,
+          "letterSpacing": 0.06,
+          "fill": {
+            "color": "#7a4f12"
+          },
+          "lineHeight": 1,
+          "top": 18.599,
+          "baseline": 22.349,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 37.183,
+            "w": 25.634
+          }
+        },
+        {
+          "role": "words",
+          "text": "and on earth peace, good will toward men.",
+          "font": "serif",
+          "weight": 400,
+          "italic": true,
+          "uppercase": false,
+          "size": 3.7,
+          "letterSpacing": 0,
+          "fill": {
+            "color": "#4a3a22"
+          },
+          "lineHeight": 1,
+          "top": 89.6,
+          "baseline": 92.586,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 22.397,
+            "w": 55.205
+          }
+        },
+        {
+          "role": "words",
+          "text": "Luke 2:14 (KJV)",
+          "font": "serif",
+          "weight": 600,
+          "italic": false,
+          "uppercase": true,
+          "size": 2.2,
+          "letterSpacing": 0.3,
+          "fill": {
+            "color": "#8b1d1d"
+          },
+          "lineHeight": 1,
+          "top": 95.599,
+          "baseline": 97.335,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 37.823,
+            "w": 24.352
+          }
+        },
+        {
+          "role": "family",
+          "text": "{family}",
+          "font": "serif",
+          "weight": 600,
+          "italic": false,
+          "uppercase": true,
+          "size": 2.9,
+          "letterSpacing": 0.34,
+          "fill": {
+            "color": "#3a3226"
+          },
+          "lineHeight": 1,
+          "top": 104.4,
+          "baseline": 106.761,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 28.733,
+            "w": 42.535
+          },
+          "fit": {
+            "width": 92,
+            "min": 0.7
+          }
+        },
+        {
+          "role": "year",
+          "text": "{year}",
+          "font": "serif",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 2.1,
+          "letterSpacing": 0.6,
+          "fill": {
+            "color": "#6b5f52"
+          },
+          "lineHeight": 1,
+          "top": 110.599,
+          "baseline": 112.266,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 45.646,
+            "w": 8.708
+          }
+        }
+      ],
+      "effects": [
+        {
+          "type": "candle",
+          "sprite": "rays",
+          "blend": "normal",
+          "duration": 3.4,
+          "delay": 0
+        },
+        {
+          "type": "candle",
+          "sprite": "warm",
+          "blend": "softLight",
+          "duration": 2.7,
+          "delay": 0
+        }
+      ],
+      "grain": 0.5
+    },
+    {
+      "id": "emmanuel",
+      "name": "Emmanuel",
+      "family": "Faith",
+      "fallback": "heirloom",
+      "mood": "reverence",
+      "art": "emmanuel",
+      "shape": "any",
+      "fit": "contain",
+      "stock": "#f7f0e2",
+      "spoken": "Emmanuel: Matthew 1:23",
+      "window": {
+        "area": {
+          "x": 11,
+          "y": 33,
+          "w": 78,
+          "h": 60
+        },
+        "mask": "rect",
+        "boxes": {
+          "portrait": {
+            "x": 25.999,
+            "y": 32.999,
+            "w": 47.999,
+            "h": 60
+          },
+          "square": {
+            "x": 20,
+            "y": 32.999,
+            "w": 60,
+            "h": 60
+          },
+          "landscape": {
+            "x": 10.999,
+            "y": 33.75,
+            "w": 77.999,
+            "h": 58.499
+          }
+        }
+      },
+      "layers": {
+        "portrait": {
+          "back": "emmanuel-back-portrait",
+          "over": null
+        },
+        "square": {
+          "back": "emmanuel-back-square",
+          "over": null
+        },
+        "landscape": {
+          "back": "emmanuel-back-landscape",
+          "over": null
+        }
+      },
+      "words": [
+        {
+          "role": "words",
+          "text": "Emmanuel",
+          "font": "serif",
+          "weight": 600,
+          "italic": false,
+          "uppercase": true,
+          "size": 13,
+          "letterSpacing": 0.08,
+          "fill": {
+            "foil": "light"
+          },
+          "shadows": [
+            {
+              "kind": "drop",
+              "x": 0,
+              "y": 0.25,
+              "blur": 0.2,
+              "color": "rgba(90,60,10,0.25)"
+            }
+          ],
+          "lineHeight": 1,
+          "top": 5.599,
+          "baseline": 16.224,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 10.231,
+            "w": 79.538
+          }
+        },
+        {
+          "role": "words",
+          "text": "God with us",
+          "font": "script",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 8.6,
+          "letterSpacing": 0,
+          "fill": {
+            "color": "#5b2a1a"
+          },
+          "lineHeight": 1.1,
+          "top": 18.8,
+          "baseline": 25.536,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 32.914,
+            "w": 34.17
+          }
+        },
+        {
+          "role": "verse",
+          "text": "…and they shall call his name Emmanuel, which being interpreted is, God with us.",
+          "font": "serif",
+          "weight": 400,
+          "italic": true,
+          "uppercase": false,
+          "size": 3.2,
+          "letterSpacing": 0,
+          "fill": {
+            "color": "#2f261c"
+          },
+          "lineHeight": 1.28,
+          "top": 95.2,
+          "baseline": 98.254,
+          "align": "center",
+          "box": {
+            "x": 9,
+            "w": 82.001
+          },
+          "lines": [
+            "…and they shall call his name Emmanuel, which being interpreted is,",
+            "God with us."
+          ]
+        },
+        {
+          "role": "words",
+          "text": "Matthew 1:23 (KJV)",
+          "font": "serif",
+          "weight": 600,
+          "italic": false,
+          "uppercase": true,
+          "size": 2.2,
+          "letterSpacing": 0.3,
+          "fill": {
+            "color": "#8b1d1d"
+          },
+          "lineHeight": 1,
+          "top": 104.6,
+          "baseline": 106.336,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 34.091,
+            "w": 31.817
+          }
+        },
+        {
+          "role": "family",
+          "text": "{family} · {year}",
+          "font": "serif",
+          "weight": 600,
+          "italic": false,
+          "uppercase": true,
+          "size": 2.5,
+          "letterSpacing": 0.3,
+          "fill": {
+            "color": "#3a3226"
+          },
+          "lineHeight": 1,
+          "top": 110.599,
+          "baseline": 112.613,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 26.829,
+            "w": 46.34
+          },
+          "fit": {
+            "width": 92,
+            "min": 0.65
+          },
+          "withoutFamily": "{year}"
+        }
+      ],
+      "effects": [
+        {
+          "type": "foil"
+        }
+      ],
+      "grain": 0.5
+    },
+    {
+      "id": "joyworld",
+      "name": "Joy to the World",
+      "family": "More",
+      "fallback": "heirloom",
+      "mood": "reverence",
+      "art": "joyworld",
+      "shape": "any",
+      "fit": "contain",
+      "stock": "#f7efe1",
+      "spoken": "Joy to the World: Joy to the world",
+      "window": {
+        "area": {
+          "x": 9,
+          "y": 7,
+          "w": 82,
+          "h": 60
+        },
+        "mask": "rect",
+        "boxes": {
+          "portrait": {
+            "x": 25.999,
+            "y": 7,
+            "w": 47.999,
+            "h": 60
+          },
+          "square": {
+            "x": 20,
+            "y": 7,
+            "w": 60,
+            "h": 60
+          },
+          "landscape": {
+            "x": 10,
+            "y": 7,
+            "w": 80,
+            "h": 60
+          }
+        }
+      },
+      "layers": {
+        "portrait": {
+          "back": "joyworld-back-portrait",
+          "over": "joyworld-over"
+        },
+        "square": {
+          "back": "joyworld-back-square",
+          "over": "joyworld-over"
+        },
+        "landscape": {
+          "back": "joyworld-back-landscape",
+          "over": "joyworld-over"
+        }
+      },
+      "words": [
+        {
+          "role": "words",
+          "text": "J",
+          "font": "serif",
+          "weight": 700,
+          "italic": false,
+          "uppercase": false,
+          "size": 14,
+          "letterSpacing": 0,
+          "fill": {
+            "foil": "dark"
+          },
+          "lineHeight": 1,
+          "top": 72.599,
+          "baseline": 83.988,
+          "align": "center",
+          "box": {
+            "x": 14.626,
+            "w": 4.746
+          },
+          "measured": {
+            "x": 14.626,
+            "w": 4.746
+          }
+        },
+        {
+          "role": "words",
+          "text": "oy to the world,",
+          "font": "serif",
+          "weight": 600,
+          "italic": false,
+          "uppercase": false,
+          "size": 6.4,
+          "letterSpacing": 0,
+          "fill": {
+            "color": "#2b2016"
+          },
+          "lineHeight": 1,
+          "top": 72.6,
+          "baseline": 77.808,
+          "align": "left",
+          "box": {
+            "x": 27,
+            "w": 39.896
+          },
+          "measured": {
+            "x": 27,
+            "w": 39.896
+          }
+        },
+        {
+          "role": "words",
+          "text": "the Lord is come!",
+          "font": "serif",
+          "weight": 400,
+          "italic": true,
+          "uppercase": false,
+          "size": 5.4,
+          "letterSpacing": 0,
+          "fill": {
+            "color": "#2b2016"
+          },
+          "lineHeight": 1,
+          "top": 80.599,
+          "baseline": 84.974,
+          "align": "left",
+          "box": {
+            "x": 27,
+            "w": 32.312
+          },
+          "measured": {
+            "x": 27,
+            "w": 32.312
+          }
+        },
+        {
+          "role": "words",
+          "text": "Isaac Watts, 1719",
+          "font": "serif",
+          "weight": 600,
+          "italic": false,
+          "uppercase": true,
+          "size": 2.2,
+          "letterSpacing": 0.3,
+          "fill": {
+            "color": "#8b1d1d"
+          },
+          "lineHeight": 1,
+          "top": 92.199,
+          "baseline": 93.936,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 35.109,
+            "w": 29.783
+          }
+        },
+        {
+          "role": "family",
+          "text": "{family}",
+          "font": "script",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 8.2,
+          "letterSpacing": 0,
+          "fill": {
+            "color": "#3a3226"
+          },
+          "lineHeight": 1.1,
+          "top": 97.399,
+          "baseline": 103.857,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 22.179,
+            "w": 55.642
+          },
+          "fit": {
+            "width": 92,
+            "min": 0.55
+          }
+        },
+        {
+          "role": "year",
+          "text": "{year}",
+          "font": "serif",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 2.1,
+          "letterSpacing": 0.6,
+          "fill": {
+            "color": "#6b5f52"
+          },
+          "lineHeight": 1,
+          "top": 111.599,
+          "baseline": 113.266,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 45.646,
+            "w": 8.708
+          }
+        }
+      ],
+      "effects": [
+        {
+          "type": "foil"
+        }
+      ],
+      "grain": 0.5
+    },
+    {
+      "id": "silent",
+      "name": "Silent Night",
+      "family": "More",
+      "fallback": "midnight",
+      "mood": "reverence",
+      "art": "silent",
+      "shape": "portrait",
+      "fit": "contain",
+      "stock": "#212d4f",
+      "spoken": "Silent Night: Silent night, holy night",
+      "window": {
+        "area": {
+          "x": 23,
+          "y": 8,
+          "w": 54,
+          "h": 67.5
+        },
+        "mask": "arch",
+        "boxes": {
+          "portrait": {
+            "x": 22.999,
+            "y": 7.999,
+            "w": 54,
+            "h": 67.5
+          }
+        }
+      },
+      "layers": {
+        "portrait": {
+          "back": "silent-back",
+          "over": "silent-over"
+        }
+      },
+      "words": [
+        {
+          "role": "words",
+          "text": "Silent night, holy night",
+          "font": "script",
+          "weight": 400,
+          "italic": false,
+          "uppercase": false,
+          "size": 9.6,
+          "letterSpacing": 0,
+          "fill": {
+            "color": "#fff4e0"
+          },
+          "shadows": [
+            {
+              "kind": "text",
+              "x": 0,
+              "y": 0.35,
+              "blur": 1.4,
+              "color": "rgba(8,10,24,0.6)"
+            },
+            {
+              "kind": "text",
+              "x": 0,
+              "y": 0,
+              "blur": 3,
+              "color": "rgba(8,10,24,0.55)"
+            },
+            {
+              "kind": "text",
+              "x": 0,
+              "y": 0,
+              "blur": 0.2,
+              "color": "rgba(8,10,24,0.4)"
+            }
+          ],
+          "lineHeight": 1.1,
+          "top": 77.799,
+          "baseline": 85.369,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 10.845,
+            "w": 78.309
+          }
+        },
+        {
+          "role": "words",
+          "text": "All is calm, all is bright",
+          "font": "serif",
+          "weight": 400,
+          "italic": true,
+          "uppercase": false,
+          "size": 3.6,
+          "letterSpacing": 0,
+          "fill": {
+            "color": "#d8deec"
+          },
+          "lineHeight": 1,
+          "top": 88.8,
+          "baseline": 91.717,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 35.051,
+            "w": 29.897
+          }
+        },
+        {
+          "role": "family",
+          "text": "{family} · {year}",
+          "font": "serif",
+          "weight": 700,
+          "italic": false,
+          "uppercase": true,
+          "size": 2.2,
+          "letterSpacing": 0.28,
+          "fill": {
+            "color": "#33405f"
+          },
+          "lineHeight": 1,
+          "top": 115.599,
+          "baseline": 117.335,
+          "align": "center",
+          "box": {
+            "x": 0,
+            "w": 100
+          },
+          "measured": {
+            "x": 30.042,
+            "w": 39.915
+          },
+          "fit": {
+            "width": 92,
+            "min": 0.7
+          },
+          "withoutFamily": "{year}"
+        }
+      ],
+      "effects": [
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 83.7,
+          "cy": 41.69,
+          "rx": 0.45,
+          "ry": 0.45,
+          "duration": 4.08,
+          "delay": -4.26,
+          "color": "#fff8e6",
+          "opacity": 0.96
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 34.79,
+          "cy": 76.62,
+          "rx": 0.35,
+          "ry": 0.35,
+          "duration": 4.74,
+          "delay": -1.31,
+          "color": "#fff8e6",
+          "opacity": 0.9
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 31.75,
+          "cy": 22.74,
+          "rx": 0.41,
+          "ry": 0.41,
+          "duration": 3.05,
+          "delay": -1.9,
+          "color": "#fff8e6",
+          "opacity": 0.74
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 31.13,
+          "cy": 4.93,
+          "rx": 0.54,
+          "ry": 0.54,
+          "duration": 4.59,
+          "delay": -0.15,
+          "color": "#fff8e6",
+          "opacity": 0.74
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 27.37,
+          "cy": 70.43,
+          "rx": 0.48,
+          "ry": 0.48,
+          "duration": 3.3,
+          "delay": -0.19,
+          "color": "#fff8e6",
+          "opacity": 0.5
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 48.1,
+          "cy": 16.31,
+          "rx": 0.42,
+          "ry": 0.42,
+          "duration": 5.23,
+          "delay": -1.98,
+          "color": "#fff8e6",
+          "opacity": 0.89
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 39.57,
+          "cy": 66.71,
+          "rx": 0.22,
+          "ry": 0.22,
+          "duration": 5.33,
+          "delay": -2.82,
+          "color": "#fff8e6",
+          "opacity": 0.96
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 28.4,
+          "cy": 18.13,
+          "rx": 0.58,
+          "ry": 0.58,
+          "duration": 3.04,
+          "delay": -3.64,
+          "color": "#fff8e6",
+          "opacity": 0.69
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 86.73,
+          "cy": 5.56,
+          "rx": 0.57,
+          "ry": 0.57,
+          "duration": 2.79,
+          "delay": -2.59,
+          "color": "#fff8e6",
+          "opacity": 0.96
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 60.53,
+          "cy": 21.95,
+          "rx": 0.42,
+          "ry": 0.42,
+          "duration": 4.25,
+          "delay": -3.13,
+          "color": "#fff8e6",
+          "opacity": 0.59
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 27.57,
+          "cy": 68.66,
+          "rx": 0.31,
+          "ry": 0.31,
+          "duration": 4.1,
+          "delay": -4.88,
+          "color": "#fff8e6",
+          "opacity": 0.94
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 78.44,
+          "cy": 39.41,
+          "rx": 0.49,
+          "ry": 0.49,
+          "duration": 3.41,
+          "delay": -1.11,
+          "color": "#fff8e6",
+          "opacity": 0.98
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 97.24,
+          "cy": 16.32,
+          "rx": 0.22,
+          "ry": 0.22,
+          "duration": 5.09,
+          "delay": -2.44,
+          "color": "#fff8e6",
+          "opacity": 0.61
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 48.16,
+          "cy": 68.31,
+          "rx": 0.34,
+          "ry": 0.34,
+          "duration": 3.59,
+          "delay": -0.69,
+          "color": "#fff8e6",
+          "opacity": 0.85
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 86.26,
+          "cy": 49.29,
+          "rx": 0.22,
+          "ry": 0.22,
+          "duration": 5.05,
+          "delay": -4.22,
+          "color": "#fff8e6",
+          "opacity": 0.96
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 93.51,
+          "cy": 13.67,
+          "rx": 0.48,
+          "ry": 0.48,
+          "duration": 3.38,
+          "delay": -3.25,
+          "color": "#fff8e6",
+          "opacity": 0.96
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 92.88,
+          "cy": 3.4,
+          "rx": 0.36,
+          "ry": 0.36,
+          "duration": 4.46,
+          "delay": -0.04,
+          "color": "#fff8e6",
+          "opacity": 0.55
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 74.42,
+          "cy": 57.08,
+          "rx": 0.44,
+          "ry": 0.44,
+          "duration": 2.63,
+          "delay": -2.93,
+          "color": "#fff8e6",
+          "opacity": 0.83
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 27.78,
+          "cy": 16.66,
+          "rx": 0.39,
+          "ry": 0.39,
+          "duration": 4.13,
+          "delay": -0.78,
+          "color": "#fff8e6",
+          "opacity": 0.62
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 26.08,
+          "cy": 69.11,
+          "rx": 0.54,
+          "ry": 0.54,
+          "duration": 2.72,
+          "delay": -3.3,
+          "color": "#fff8e6",
+          "opacity": 0.71
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 67.76,
+          "cy": 47.31,
+          "rx": 0.34,
+          "ry": 0.34,
+          "duration": 4.39,
+          "delay": -2.09,
+          "color": "#fff8e6",
+          "opacity": 0.85
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 81.35,
+          "cy": 67.34,
+          "rx": 0.38,
+          "ry": 0.38,
+          "duration": 4.88,
+          "delay": -4.46,
+          "color": "#fff8e6",
+          "opacity": 0.58
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 63.98,
+          "cy": 78.57,
+          "rx": 0.25,
+          "ry": 0.25,
+          "duration": 3.06,
+          "delay": -1.1,
+          "color": "#fff8e6",
+          "opacity": 0.64
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 62.99,
+          "cy": 95.16,
+          "rx": 0.4,
+          "ry": 0.4,
+          "duration": 4.83,
+          "delay": -0.32,
+          "color": "#fff8e6",
+          "opacity": 0.52
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 6.72,
+          "cy": 98.78,
+          "rx": 0.26,
+          "ry": 0.26,
+          "duration": 5.4,
+          "delay": -4.27,
+          "color": "#fff8e6",
+          "opacity": 0.53
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 62.56,
+          "cy": 95.01,
+          "rx": 0.43,
+          "ry": 0.43,
+          "duration": 5.08,
+          "delay": -0.07,
+          "color": "#fff8e6",
+          "opacity": 0.93
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 35.81,
+          "cy": 97.79,
+          "rx": 0.31,
+          "ry": 0.31,
+          "duration": 2.77,
+          "delay": -3.98,
+          "color": "#fff8e6",
+          "opacity": 0.66
+        },
+        {
+          "type": "starTwinkle",
+          "shape": "circle",
+          "cx": 33.73,
+          "cy": 97.99,
+          "rx": 0.52,
+          "ry": 0.52,
+          "duration": 2.91,
+          "delay": -3.78,
+          "color": "#fff8e6",
+          "opacity": 0.98
+        },
+        {
+          "type": "windowGlow",
+          "shape": "rect",
+          "x": 4.4,
+          "y": 111.73,
+          "w": 1.2,
+          "h": 1.5,
+          "rx": 0,
+          "ry": 0,
+          "color": "#ffd47a",
+          "duration": 5,
+          "delay": -1.79
+        },
+        {
+          "type": "windowGlow",
+          "shape": "rect",
+          "x": 7.4,
+          "y": 111.73,
+          "w": 1.2,
+          "h": 1.5,
+          "rx": 0,
+          "ry": 0,
+          "color": "#ffd47a",
+          "duration": 5,
+          "delay": -1.13
+        },
+        {
+          "type": "windowGlow",
+          "shape": "rect",
+          "x": 12.73,
+          "y": 112.13,
+          "w": 1.2,
+          "h": 1.5,
+          "rx": 0,
+          "ry": 0,
+          "color": "#ffd47a",
+          "duration": 5,
+          "delay": -1.91
+        },
+        {
+          "type": "windowGlow",
+          "shape": "rect",
+          "x": 15.07,
+          "y": 112.13,
+          "w": 1.2,
+          "h": 1.5,
+          "rx": 0,
+          "ry": 0,
+          "color": "#ffd47a",
+          "duration": 5,
+          "delay": -3.57
+        },
+        {
+          "type": "windowGlow",
+          "shape": "rect",
+          "x": 20.9,
+          "y": 112.11,
+          "w": 1.2,
+          "h": 1.5,
+          "rx": 0,
+          "ry": 0,
+          "color": "#ffd47a",
+          "duration": 5,
+          "delay": -1.38
+        },
+        {
+          "type": "windowGlow",
+          "shape": "rect",
+          "x": 23.4,
+          "y": 112.11,
+          "w": 1.2,
+          "h": 1.5,
+          "rx": 0,
+          "ry": 0,
+          "color": "#ffd47a",
+          "duration": 5,
+          "delay": -1.77
+        },
+        {
+          "type": "windowGlow",
+          "shape": "rect",
+          "x": 25.9,
+          "y": 112.11,
+          "w": 1.2,
+          "h": 1.5,
+          "rx": 0,
+          "ry": 0,
+          "color": "#ffd47a",
+          "duration": 5,
+          "delay": -3.11
+        },
+        {
+          "type": "windowGlow",
+          "shape": "rect",
+          "x": 33.07,
+          "y": 111.66,
+          "w": 1.2,
+          "h": 1.5,
+          "rx": 0,
+          "ry": 0,
+          "color": "#ffd47a",
+          "duration": 5,
+          "delay": -1.36
+        },
+        {
+          "type": "windowGlow",
+          "shape": "rect",
+          "x": 35.73,
+          "y": 111.66,
+          "w": 1.2,
+          "h": 1.5,
+          "rx": 0,
+          "ry": 0,
+          "color": "#ffd47a",
+          "duration": 5,
+          "delay": -2.45
+        },
+        {
+          "type": "windowGlow",
+          "shape": "rect",
+          "x": 42.57,
+          "y": 112.22,
+          "w": 1.2,
+          "h": 1.5,
+          "rx": 0,
+          "ry": 0,
+          "color": "#ffd47a",
+          "duration": 5,
+          "delay": -0.39
+        },
+        {
+          "type": "windowGlow",
+          "shape": "rect",
+          "x": 44.73,
+          "y": 112.22,
+          "w": 1.2,
+          "h": 1.5,
+          "rx": 0,
+          "ry": 0,
+          "color": "#ffd47a",
+          "duration": 5,
+          "delay": -3.66
+        },
+        {
+          "type": "windowGlow",
+          "shape": "rect",
+          "x": 54.07,
+          "y": 111.56,
+          "w": 1.2,
+          "h": 1.5,
+          "rx": 0,
+          "ry": 0,
+          "color": "#ffd47a",
+          "duration": 5,
+          "delay": -2.22
+        },
+        {
+          "type": "windowGlow",
+          "shape": "rect",
+          "x": 56.73,
+          "y": 111.56,
+          "w": 1.2,
+          "h": 1.5,
+          "rx": 0,
+          "ry": 0,
+          "color": "#ffd47a",
+          "duration": 5,
+          "delay": -3.29
+        },
+        {
+          "type": "windowGlow",
+          "shape": "rect",
+          "x": 63.57,
+          "y": 110.96,
+          "w": 1.2,
+          "h": 1.5,
+          "rx": 0,
+          "ry": 0,
+          "color": "#ffd47a",
+          "duration": 5,
+          "delay": -1.95
+        },
+        {
+          "type": "windowGlow",
+          "shape": "rect",
+          "x": 66.73,
+          "y": 110.96,
+          "w": 1.2,
+          "h": 1.5,
+          "rx": 0,
+          "ry": 0,
+          "color": "#ffd47a",
+          "duration": 5,
+          "delay": -0.92
+        },
+        {
+          "type": "windowGlow",
+          "shape": "rect",
+          "x": 94.47,
+          "y": 112.56,
+          "w": 1.2,
+          "h": 1.5,
+          "rx": 0,
+          "ry": 0,
+          "color": "#ffd47a",
+          "duration": 5,
+          "delay": -1.86
+        },
+        {
+          "type": "windowGlow",
+          "shape": "rect",
+          "x": 96.93,
+          "y": 112.56,
+          "w": 1.2,
+          "h": 1.5,
+          "rx": 0,
+          "ry": 0,
+          "color": "#ffd47a",
+          "duration": 5,
+          "delay": -0.39
+        },
+        {
+          "type": "windowGlow",
+          "shape": "rect",
+          "x": 77,
+          "y": 107.6,
+          "w": 2,
+          "h": 3.2,
+          "rx": 1,
+          "ry": 1,
+          "color": "#ffd47a",
+          "duration": 5,
+          "delay": 0
+        },
+        {
+          "type": "windowGlow",
+          "shape": "rect",
+          "x": 77.25,
+          "y": 99.2,
+          "w": 1.5,
+          "h": 2,
+          "rx": 0.75,
+          "ry": 0.75,
+          "color": "#ffd47a",
+          "duration": 5,
+          "delay": -1.6
+        }
+      ],
+      "grain": 0.1
+    }
+  ]
+}

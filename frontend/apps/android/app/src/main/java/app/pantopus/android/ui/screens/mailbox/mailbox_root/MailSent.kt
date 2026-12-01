@@ -44,6 +44,7 @@ import app.pantopus.android.ui.screens.mailbox.cards.CardButtonKind
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardTimes
 import app.pantopus.android.ui.screens.mailbox.cards.TiltedThumb
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardFrontThumbnail
+import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoStyles
 import app.pantopus.android.ui.screens.mailbox.components.MailKind
 import app.pantopus.android.ui.screens.mailbox.components.MailPiece
 import app.pantopus.android.ui.screens.mailbox.components.MailPieceCard
@@ -595,7 +596,8 @@ private fun SentRow(
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(onClickLabel = "Open the mail", onClick = onOpen)
                     .clearAndSetSemantics {
-                        contentDescription = row.card.card?.frontThumb?.let { "$spoken ${it.rowCaption}" } ?: spoken
+                        contentDescription =
+                            row.card.card?.frontThumb?.let { "$spoken ${PhotoStyles.spoken(it) ?: it.rowCaption}" } ?: spoken
                         role = Role.Button
                     },
         ) {

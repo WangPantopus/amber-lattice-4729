@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -66,6 +67,7 @@ import app.pantopus.android.ui.screens.mailbox.cards.table.CardPrintPhoto
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardTableDialog
 import app.pantopus.android.ui.screens.mailbox.cards.table.LetterCardPrint
 import app.pantopus.android.ui.screens.mailbox.cards.table.LinkPageOnTable
+import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoStyles
 import app.pantopus.android.ui.screens.mailbox.components.MailAddressBook
 import app.pantopus.android.ui.screens.mailbox.components.MailPiece
 import app.pantopus.android.ui.screens.mailbox.components.MailPieceMapper
@@ -108,6 +110,7 @@ internal fun LookStep(
 ) {
     val zone = HolidayCardTimes.zone(cards.timeZone)
     val from = preview.piece.senderDisplay.trim().ifEmpty { "Someone" }
+    PhotoStyles.load(LocalContext.current)
     val card = lookCard(preview, design, cards.year)
     val sealed = preview.sealed
     Column(modifier = Modifier.fillMaxWidth().padding(top = Spacing.s3).testTag("sendCardLook")) {
@@ -395,9 +398,9 @@ internal fun CardPictureSide(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(3.dp)
-    // A photo card is read by its own caption (cards-next 4.2).
+    // A photo card is read by its own caption (cards-next 4.2); a decorated style by its name and words.
     val caption =
-        (card.front?.let { it.caption.orEmpty() } ?: card.caption.orEmpty())
+        (PhotoStyles.spoken(card.front) ?: card.front?.let { it.caption.orEmpty() } ?: card.caption.orEmpty())
             .takeIf { it.isNotBlank() }
             ?.let { if (it.last() in ".!?") it else "$it." } ?: "A Christmas picture."
     HolidayCardFront(
@@ -951,7 +954,8 @@ internal fun lookCard(
         // The sender's own upload, as it will go: never covered for them.
         photo = card?.photo?.let { CardPrintPhoto.own(it) },
         voice = card?.voice?.let { CardGreetingVoice.own(it) },
-        mood = card?.mood ?: design.mood,
+        // A decorated style's own mood: the sender's table opens as theirs will (photo-styles round).
+        mood = PhotoStyles.of(card?.front)?.mood ?: card?.mood ?: design.mood,
         front = card?.front,
         // A thank-you card (cards-next Wave 5): its name, strip and cream envelope, as it will arrive.
         name = card?.name?.takeIf { card.isThankYou },

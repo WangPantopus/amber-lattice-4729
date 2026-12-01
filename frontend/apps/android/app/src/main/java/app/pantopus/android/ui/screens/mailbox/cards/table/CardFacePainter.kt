@@ -1,4 +1,4 @@
-@file:Suppress("PackageNaming", "MagicNumber", "TooManyFunctions", "NestedBlockDepth", "ComplexCondition")
+@file:Suppress("PackageNaming", "MagicNumber", "TooManyFunctions", "NestedBlockDepth", "ComplexCondition", "LongParameterList")
 
 package app.pantopus.android.ui.screens.mailbox.cards.table
 
@@ -71,6 +71,8 @@ internal data class CardFaceWords(
     val strip: String? = null,
     /** A photo card's photo shape (width / height), for its box before the photo is drawn; null: the picture's own. */
     val photoAspect: Float? = null,
+    /** A photo card's decorated style (photo-styles round); one this build doesn't know draws [frame]. */
+    val style: String? = null,
 )
 
 /** The picture on a card, and how much of its edges to leave out (an older copy has its own border baked in). */
@@ -88,11 +90,24 @@ internal class CardPicture(
 internal class CardFaceArt private constructor(
     val pen: Typeface,
     val hand: Typeface,
+    /** A photo card's decorated styles' faces (photo-styles round): Pinyon Script, Cormorant Garamond and its italic. */
+    val script: Typeface,
+    val serif: Typeface,
+    val serifItalic: Typeface,
     val paper: Bitmap,
     val paperHalf: Bitmap,
     val paperQuarter: Bitmap,
     val paperShare: Bitmap,
 ) {
+    private val grains = HashMap<Int, Bitmap>()
+
+    /** The grain eased to [strength] (a decorated style's own, 0 to 1), made once per strength. */
+    fun grainAt(strength: Float): Bitmap {
+        val percent = (strength * 100f).toInt().coerceIn(0, 100)
+        if (percent == 50) return paperHalf
+        return synchronized(grains) { grains.getOrPut(percent) { eased(paper, percent / 100f) } }
+    }
+
     companion object {
         @Volatile
         private var loaded: CardFaceArt? = null
@@ -103,10 +118,16 @@ internal class CardFaceArt private constructor(
             }
 
         private fun read(context: Context): CardFaceArt {
+            // The decorated styles' table, read here too, so every face that can have one finds it.
+            PhotoStyles.load(context)
             val paper = BitmapFactory.decodeResource(context.resources, R.drawable.card_table_paper)
             return CardFaceArt(
                 pen = ResourcesCompat.getFont(context, R.font.la_belle_aurore) ?: Typeface.SERIF,
                 hand = ResourcesCompat.getFont(context, R.font.nothing_you_could_do) ?: Typeface.SERIF,
+                script = ResourcesCompat.getFont(context, R.font.pinyon_script) ?: Typeface.SERIF,
+                serif = ResourcesCompat.getFont(context, R.font.cormorant_garamond) ?: Typeface.SERIF,
+                serifItalic =
+                    ResourcesCompat.getFont(context, R.font.cormorant_garamond_italic) ?: Typeface.create(Typeface.SERIF, Typeface.ITALIC),
                 paper = paper,
                 paperHalf = eased(paper, 0.5f),
                 paperQuarter = eased(paper, 0.25f),
@@ -115,7 +136,7 @@ internal class CardFaceArt private constructor(
         }
 
         /** The grain at [strength], as a plain tile. */
-        private fun eased(
+        fun eased(
             paper: Bitmap,
             strength: Float,
         ): Bitmap {
@@ -177,28 +198,41 @@ internal class CardFacePainter(
     private val signatureInk = CardSignatureInk.paint()
     private var signatureCache: Pair<CardSignature, Path>? = null
     private val verseType = Typeface.create(Typeface.SERIF, Typeface.ITALIC)
+    private val stylePainter by lazy { PhotoStylePainter(art, picturePaint) }
+    private var crop: Rect? = null
 
-    /** The picture side: the picture, its caption by hand, CHRISTMAS, 2026 and the postmark. */
+    /**
+     * The picture side: the picture, its caption by hand, CHRISTMAS, 2026 and the postmark. A photo card with a
+     * decorated style draws the style instead, still, with its [layers] once they've come.
+     */
     fun drawFront(
         canvas: Canvas,
         width: Float,
         face: CardFaceWords,
         picture: CardPicture?,
         grain: Bitmap = art.paperHalf,
+        layers: StyleLayers? = null,
+        /** The part of [picture] the studio's crop has chosen, in its pixels; null: the whole picture (as sent). */
+        crop: Rect? = null,
     ) {
         face.letterTitle?.let { return drawLetter(canvas, width, face.paper, it, grain) }
         val u = width / 100f
+        this.crop = crop
         val restore = canvas.save()
         clipCard(canvas, width, u)
+        val style = face.frame?.let { PhotoStyles.find(face.style) }
         // A photo card's frame has its own stock on the front (cards-next 4.2); its back is the card's paper.
         canvas.drawColor(PhotoFront.paper(face.frame) ?: face.paper)
-        if (face.frame != null) {
-            drawPhotoCard(canvas, u, picture, face)
-        } else {
-            drawPicture(canvas, u, picture)
-            drawPrinting(canvas, u, face)
+        when {
+            style != null -> stylePainter.draw(canvas, u, style, face, picture, layers, crop)
+            face.frame != null -> drawPhotoCard(canvas, u, picture, face)
+            else -> {
+                drawPicture(canvas, u, picture)
+                drawPrinting(canvas, u, face)
+            }
         }
-        drawGrain(canvas, width, u, grain)
+        // A style's grain is its own strength (the board's per-style opacity).
+        drawGrain(canvas, width, u, style?.let { art.grainAt(it.grain) } ?: grain)
         drawEdges(canvas, width, u)
         canvas.restoreToCount(restore)
     }
@@ -419,6 +453,7 @@ internal class CardFacePainter(
         picture: CardPicture,
         shape: Float,
     ) {
+        crop?.let { return coverInside(it, shape, source) }
         val width = picture.bitmap.width
         val height = picture.bitmap.height
         val insetX = width * picture.inset

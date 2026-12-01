@@ -62,7 +62,9 @@ internal fun CardTableLandscape(
                 } else {
                     Modifier
                 }
-            val caption = (card.front?.let { it.caption.orEmpty() } ?: card.caption).ifBlank { card.kind }
+            val caption =
+                PhotoStyles.spoken(card.front)?.takeIf { !covered }
+                    ?: (card.front?.let { it.caption.orEmpty() } ?: card.caption).ifBlank { card.kind }
             CompositionLocalProvider(LocalCardStrip provides card.strip) {
                 CardTableFront(
                     card.design, card.caption, card.paper, card.year, card.mailedOn,

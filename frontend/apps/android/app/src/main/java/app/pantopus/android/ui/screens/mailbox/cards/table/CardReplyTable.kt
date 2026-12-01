@@ -394,8 +394,10 @@ private fun JoinedCardFace(
     onBringForward: () -> Unit,
     modifier: Modifier,
 ) {
+    // A decorated style is read by its name and words (photo-styles round), once its photo can be seen.
     val caption =
-        card.front?.let { front -> listOfNotNull("a photo card", front.caption?.takeIf { it.isNotBlank() }).joinToString(", ") }
+        PhotoStyles.spoken(card.front)?.takeIf { card.frontPhoto?.covered != true }
+            ?: card.front?.let { front -> listOfNotNull("a photo card", front.caption?.takeIf { it.isNotBlank() }).joinToString(", ") }
             ?: card.caption.ifBlank { "A Christmas card" }
     CardTableFront(
         design = card.design,

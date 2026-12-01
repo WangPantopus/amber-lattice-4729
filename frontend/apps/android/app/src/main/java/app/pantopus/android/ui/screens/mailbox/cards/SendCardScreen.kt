@@ -664,7 +664,7 @@ private fun Steps(
                                 onOpened = viewModel.signatureKeeper::opened,
                             ).takeIf { LaunchFeatures.cardTable && cards.signature?.saves == true },
                         photo = form.photo,
-                        front = form.sentFront?.let { MailCardFront(it.frame, it.caption) },
+                        front = form.sentFront?.let { MailCardFront(it.frame, it.caption, it.style) },
                         frontPhoto = form.photo?.stored?.let { CardPrintPhoto.own(CardPhoto(it.fileId, it.width, it.height)) },
                         photos = photoCalls(cards, form, viewModel),
                         voice = form.voice,

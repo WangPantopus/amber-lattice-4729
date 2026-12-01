@@ -1166,7 +1166,10 @@ class SendCardViewModel
             saved[KEY_TRAVEL_ON] = form.travelOn.takeIf { form.step != SendCardStep.Sent && it }
             saved[KEY_BY_LINK] = form.byLink
             saved[KEY_LINK_NAME] = form.linkName.takeIf { form.step != SendCardStep.Sent && it.isNotEmpty() }
-            saved[KEY_FRONT] = form.photoFront?.takeIf { form.step != SendCardStep.Sent }?.let { it.frame + "\n" + it.caption.orEmpty() }
+            saved[KEY_FRONT] =
+                form.photoFront?.takeIf { form.step != SendCardStep.Sent }?.let {
+                    listOfNotNull(it.frame, it.caption.orEmpty(), it.style).joinToString("\n")
+                }
         }
 
         private fun takeBackMessage(error: NetworkError): String =
@@ -1229,8 +1232,9 @@ class SendCardViewModel
         }
     }
 
-/** A photo card's front as saved with the screen ("frame\ncaption"). */
-private fun frontOf(saved: String?): CardFrontBody? = saved?.split('\n', limit = 2)?.let { CardFrontBody(it[0], it.getOrNull(1)) }
+/** A photo card's front as saved with the screen ("frame\ncaption", then "\nstyle" for a decorated style). */
+private fun frontOf(saved: String?): CardFrontBody? =
+    saved?.split('\n', limit = 3)?.let { CardFrontBody(it[0], it.getOrNull(1), it.getOrNull(2)?.takeIf(String::isNotEmpty)) }
 
 /** The card a `CARD_REQUEST_SENT` refusal carries: the one an earlier try of this draft sent. */
 private fun NetworkError.storedCard(): SentHolidayCard? {

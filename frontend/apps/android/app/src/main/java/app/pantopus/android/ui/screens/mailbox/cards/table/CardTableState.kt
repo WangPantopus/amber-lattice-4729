@@ -145,6 +145,7 @@ data class CardOnTable(
             strip = strip,
             veil = PhotoFront.veilWords(fromFirst).takeIf { front != null && frontPhoto?.covered == true },
             photoAspect = frontPhoto?.ratio,
+            style = front?.style,
         )
 }
 
@@ -386,7 +387,13 @@ internal class CardTableState(
     val lightY = TableSpring(40f, 11f)
 
     /** The mood the card's picture sets (plan Part 7). */
-    val mood = if (card.letter) CardMood.Letter else CardMood.of(card.number, card.design, card.mood)
+    val mood =
+        if (card.letter) {
+            CardMood.Letter
+        } else {
+            // A decorated style's own mood when the server sent none (the sender's own table before a read).
+            CardMood.of(card.number, card.design, card.mood ?: PhotoStyles.of(card.front)?.mood)
+        }
 
     /** Santa's envelope lands with a little more bounce (damping 9.6, as web's same spring). */
     val drop = TableSpring(58f, if (mood == CardMood.Santa) 9.6f else 11.5f, start = 0f)
