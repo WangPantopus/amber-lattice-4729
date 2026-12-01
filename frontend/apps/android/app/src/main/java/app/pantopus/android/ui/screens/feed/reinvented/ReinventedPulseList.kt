@@ -162,10 +162,10 @@ private fun LoadedRows(
         // landing above the row the list keeps in view.
         item(key = "top") { top?.invoke() }
         nearMeItem(state.reach, actions.onNearMe)
-        // Eyes on near you (CONTRACT 8f): only once the Ask chip is picked, never beside what opens the tab.
-        if (state.chip == ASK_CHIP) item(key = "eyesOn") { EyesOnNearSection(actions.viewer) }
-        // Relics near you (8g): only once the Spots chip is picked.
-        if (state.chip == SPOTS_CHIP) item(key = "relics") { RelicsNearSection() }
+        // Eyes on near you (CONTRACT 8f): only once Ask is selected, never beside what opens the tab.
+        if (state.hasKindFilter(ASK_CHIP)) item(key = "eyesOn") { EyesOnNearSection(actions.viewer) }
+        // Relics near you (8g): only once Spots is selected.
+        if (state.hasKindFilter(SPOTS_CHIP)) item(key = "relics") { RelicsNearSection() }
         // Tonight in <town> (8k): in the evening, on Around me's whole list, read once the list has come.
         if (state.reach == ReinventedPulseViewModel.AROUND && state.chip == ReinventedPulseViewModel.ALL) {
             // "Your day" (8k) above it: from 8 pm, the person's own picked photos, private until shared.

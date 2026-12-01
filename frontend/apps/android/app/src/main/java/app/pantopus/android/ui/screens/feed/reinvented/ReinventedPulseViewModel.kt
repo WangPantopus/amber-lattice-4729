@@ -123,16 +123,17 @@ class ReinventedPulseViewModel
         private var filters: ReinventedFilterQuery? = null
 
         /**
-         * The filters changed: the list reads again from its first page (the first read already carries them). One kind
-         * alone and nothing else is today's chip ([chip]), so what a chip shows (Eyes on near you under Ask) still shows.
+         * The filters changed: the list reads again from its first page (the first read already carries them). Single
+         * and multi-kind selections also drive the nearby sections displayed above the rows.
          */
         fun filter(
             query: ReinventedFilterQuery?,
-            chip: String = ALL,
+            chip: String,
+            kinds: List<String>,
         ) {
             if (query == filters && chip == _state.value.chip) return
             filters = query
-            _state.update { it.copy(chip = chip) }
+            _state.update { it.copy(chip = chip, filterKinds = kinds) }
             // Before the list's first read nothing is asked again: that read carries them.
             if (reading != null) refresh()
         }
@@ -358,6 +359,7 @@ data class ReinventedPulseState(
     val circleId: String? = null,
     val circleName: String? = null,
     val chip: String = ReinventedPulseViewModel.ALL,
+    val filterKinds: List<String> = emptyList(),
     val chips: List<String> = listOf(ReinventedPulseViewModel.ALL),
     /** The town's name, to the reader only. */
     val placeLabel: String? = null,
@@ -385,6 +387,8 @@ data class ReinventedPulseState(
     /** Following the map: the plans' tickets on that part of it (the list holds posts and Moments only). */
     val plansHere: Int = 0,
 ) {
+    fun hasKindFilter(kind: String): Boolean = chip == kind || kind in filterKinds
+
     /** Explore has more and waits for "Keep exploring?". */
     val pausedForMore: Boolean
         get() = inExplorePause && cursor != null && !loadingMore

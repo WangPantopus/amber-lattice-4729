@@ -291,8 +291,8 @@ private fun ReadsFiltered(
     // The filters' kinds go as `kinds`: the list's chip stays All.
     val chip = ReinventedPulseViewModel.ALL
     LaunchedEffect(listQuery, chip) {
-        viewModel.filter(listQuery, chip)
-        followModel.filter(listQuery, chip)
+        viewModel.filter(listQuery, chip, filters.kinds)
+        followModel.filter(listQuery, chip, filters.kinds)
     }
     LaunchedEffect(mapQuery) { mapModel.filter(mapQuery) }
     LaunchedEffect(time) { filtersModel.keep(time) }
