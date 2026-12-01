@@ -63,6 +63,9 @@ import app.pantopus.android.ui.screens.feed.reinvented.after.PulsePassItOn
 import app.pantopus.android.ui.screens.feed.reinvented.after.PulseTravelLine
 import app.pantopus.android.ui.screens.feed.reinvented.after.ReinventedTownFilmCard
 import app.pantopus.android.ui.screens.feed.reinvented.after.RelicsNearSection
+import app.pantopus.android.ui.screens.feed.reinvented.window.LocalWindowOrigin
+import app.pantopus.android.ui.screens.feed.reinvented.window.openFrom
+import app.pantopus.android.ui.screens.feed.reinvented.window.windowOriginFocus
 import app.pantopus.android.ui.screens.moments.components.MomentCardBackground
 import app.pantopus.android.ui.screens.moments.components.MomentImages
 import app.pantopus.android.ui.screens.moments.components.momentCardGradient
@@ -144,6 +147,7 @@ private fun LoadedRows(
         remember(nowMs, state.here, actions) {
             ReinventedTileHooks(nowMs, state.here, actions.onShowOnMap, actions.onOpenMoment, actions.onOpenAuthor)
         }
+    RestoreWindowListPosition(lines, listState, state.noPlaceRowAtEnd)
     // More is read as the end of what shows nears, never while a read is out.
     val nearEnd by remember {
         derivedStateOf {
@@ -162,10 +166,10 @@ private fun LoadedRows(
         // landing above the row the list keeps in view.
         item(key = "top") { top?.invoke() }
         nearMeItem(state.reach, actions.onNearMe)
-        // Eyes on near you (CONTRACT 8f): only once the Ask chip is picked, never beside what opens the tab.
-        if (state.chip == ASK_CHIP) item(key = "eyesOn") { EyesOnNearSection(actions.viewer) }
-        // Relics near you (8g): only once the Spots chip is picked.
-        if (state.chip == SPOTS_CHIP) item(key = "relics") { RelicsNearSection() }
+        // Eyes on near you (CONTRACT 8f): only once Ask is selected, never beside what opens the tab.
+        if (state.hasKindFilter(ASK_CHIP)) item(key = "eyesOn") { EyesOnNearSection(actions.viewer) }
+        // Relics near you (8g): only once Spots is selected.
+        if (state.hasKindFilter(SPOTS_CHIP)) item(key = "relics") { RelicsNearSection() }
         // Tonight in <town> (8k): in the evening, on Around me's whole list, read once the list has come.
         if (state.reach == ReinventedPulseViewModel.AROUND && state.chip == ReinventedPulseViewModel.ALL) {
             // "Your day" (8k) above it: from 8 pm, the person's own picked photos, private until shared.
@@ -208,6 +212,31 @@ private fun LoadedRows(
             item(key = "noPlace") { ReinventedNoPlaceRow(state, actions.onOpenNoPlace, Modifier.padding(horizontal = Spacing.s3)) }
         }
         item(key = "end") { EndLine(state, actions) }
+    }
+}
+
+/** Account for the optional sections above the rows, and the No place row and end line below them. */
+@Composable
+private fun RestoreWindowListPosition(
+    lines: List<ReinventedLine>,
+    list: LazyListState,
+    noPlaceAtEnd: Boolean,
+) {
+    val wanted = LocalWindowOrigin.current?.returning ?: return
+    LaunchedEffect(list, wanted, lines, noPlaceAtEnd) {
+        val layout = list.layoutInfo
+        val index =
+            if (wanted.startsWith("reinventedPulse.alive.")) {
+                0
+            } else {
+                val line = lines.indexOfFirst { it.key == wanted || (it is ReinventedLine.Two && it.second.key == wanted) }
+                if (line < 0) return@LaunchedEffect
+                val footerCount = if (noPlaceAtEnd) 2 else 1
+                layout.totalItemsCount - footerCount - lines.size + line
+            }
+        if (index in 0 until layout.totalItemsCount && layout.visibleItemsInfo.none { it.index == index }) {
+            list.scrollToItem(index)
+        }
     }
 }
 
@@ -380,6 +409,8 @@ private fun PostThatStays(
     viewer: String? = null,
     onOpenAuthor: ((PulseAuthorLink) -> Unit)? = null,
 ) {
+    val origin = LocalWindowOrigin.current
+    val rowKey = "post-${card.id}"
     val shape = RoundedCornerShape(Radii.lg)
     Column(
         modifier =
@@ -405,7 +436,8 @@ private fun PostThatStays(
         val going = { actions.onReact(card.id) }
         PulsePostCard(
             content = card,
-            onTap = { actions.onOpen(card.id) },
+            modifier = Modifier.windowOriginFocus(rowKey),
+            onTap = { origin.openFrom(rowKey) { actions.onOpen(card.id) } },
             onPrimaryReaction = going,
             onRSVP = going.takeIf { card.attendees != null },
             onReact = { emoji -> actions.onChooseReaction(card.id, emoji) },
@@ -414,7 +446,7 @@ private fun PostThatStays(
             onToggleRepost = { actions.onToggleRepost(card.id) },
             // The author's photo and name open their profile, as in today's Pulse.
             onOpenAuthor = card.authorLink?.let { link -> onOpenAuthor?.let { open -> { open(link) } } },
-            onOpenQuoted = actions.onOpenQuoted,
+            onOpenQuoted = { id -> origin.openFrom(rowKey) { actions.onOpenQuoted(id) } },
         )
         PulsePassItOn(card.id, travel, viewer)
     }

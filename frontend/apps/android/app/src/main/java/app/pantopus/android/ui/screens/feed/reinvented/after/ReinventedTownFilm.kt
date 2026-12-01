@@ -60,11 +60,8 @@ import javax.inject.Inject
  * the body only; the server keeps nothing. A tap plays the film in today's viewer, oldest first.
  */
 
-/** The evening's film, read at most every [EVERY_MS] while Pulse shows it (kept across Pulse's screens). */
+/** The hours and refresh interval for the signed-in person's evening film. */
 internal object TownFilmState {
-    val film = MutableStateFlow<TownFilmDto?>(null)
-    var readAt = 0L
-
     /** From 8 pm until 4 am by the phone's own clock. */
     fun evening(now: LocalTime = LocalTime.now()): Boolean = now.hour >= EVENING_HOUR || now.hour < NIGHT_END_HOUR
 
@@ -80,19 +77,21 @@ class ReinventedTownFilmViewModel
         private val repository: TogetherRepository,
         private val locations: PlanLocationResolver,
     ) : ViewModel() {
-        val film: StateFlow<TownFilmDto?> = TownFilmState.film.asStateFlow()
+        private val _film = MutableStateFlow<TownFilmDto?>(null)
+        private var readAt = 0L
+        val film: StateFlow<TownFilmDto?> = _film.asStateFlow()
 
         fun read() {
             if (!TownFilmState.evening()) {
-                TownFilmState.film.value = null
+                _film.value = null
                 return
             }
             val now = System.currentTimeMillis()
-            if (now - TownFilmState.readAt < TownFilmState.EVERY_MS) return
+            if (now - readAt < TownFilmState.EVERY_MS) return
             viewModelScope.launch {
                 val here = locations.gpsFix() ?: return@launch
-                TownFilmState.readAt = System.currentTimeMillis()
-                TownFilmState.film.value = (repository.townFilm(here.latitude, here.longitude) as? NetworkResult.Success)?.data
+                readAt = System.currentTimeMillis()
+                _film.value = (repository.townFilm(here.latitude, here.longitude) as? NetworkResult.Success)?.data
             }
         }
     }

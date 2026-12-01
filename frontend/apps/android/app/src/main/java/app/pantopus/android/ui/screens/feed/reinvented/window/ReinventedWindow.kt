@@ -67,6 +67,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.screens.feed.reinvented.ReinventedMapViewModel
 import app.pantopus.android.ui.screens.feed.reinvented.ReinventedPulseActions
+import app.pantopus.android.ui.screens.feed.reinvented.after.MomentPinboardState
 import app.pantopus.android.ui.screens.moments.studio.MomentsStudioGateViewModel
 import app.pantopus.android.ui.screens.moments.viewer.MomentsViewerScreen
 import app.pantopus.android.ui.screens.moments.viewer.MomentsViewerViewModel
@@ -94,13 +95,18 @@ object ReinventedWindow {
         /** The Moment (or ring) the Pulse just queued for the viewer; [seq] makes each opening a fresh viewer. */
         data class Moment(
             val seq: Int,
+            val parent: Page? = null,
         ) : Content
+
+        sealed interface Page : Content
+
+        data class Board(val id: String, val seq: Int) : Page
 
         /** A post's page (part 2), [seq] as above. */
         data class Post(
             val id: String,
             val seq: Int,
-        ) : Content
+        ) : Page
     }
 
     val content = mutableStateOf<Content?>(null)
@@ -123,7 +129,32 @@ object ReinventedWindow {
         content.value = Content.Post(id, opened)
     }
 
+    internal fun openBoardIfHosted(id: String): Boolean {
+        if (hosted == 0) return false
+        opened += 1
+        content.value = Content.Board(id, opened)
+        return true
+    }
+
+    internal fun playInPage(
+        parent: Content.Page,
+        queue: () -> Unit,
+    ) {
+        if (content.value != parent) return
+        queue()
+        opened += 1
+        content.value = Content.Moment(opened, parent)
+    }
+
     fun close() {
+        if (content.value is Content.Board && MomentPinboardState.keptPiece.value != null) {
+            MomentPinboardState.keptPiece.value = null
+        } else {
+            content.value = (content.value as? Content.Moment)?.parent
+        }
+    }
+
+    internal fun dismiss() {
         content.value = null
     }
 }
@@ -160,12 +191,15 @@ fun rememberWindowed(actions: ReinventedPulseActions): ReinventedPulseActions =
  * stands: the window opens right of it, and the dim and the tap that closes start there, so the list stays live.
  */
 @Composable
-fun BoxScope.ReinventedPostWindowHost(avoid: DpRect) {
+fun BoxScope.ReinventedPostWindowHost(
+    avoid: DpRect,
+    postActions: @Composable (String) -> Unit,
+) {
     DisposableEffect(Unit) {
         ReinventedWindow.hosted += 1
         onDispose {
             ReinventedWindow.hosted -= 1
-            ReinventedWindow.close()
+            ReinventedWindow.dismiss()
         }
     }
     val content by ReinventedWindow.content
@@ -185,7 +219,8 @@ fun BoxScope.ReinventedPostWindowHost(avoid: DpRect) {
         val size = maxWidth to maxHeight
         when (val shown = content) {
             is ReinventedWindow.Content.Moment -> MomentWindow(shown.seq, size, avoid.right)
-            is ReinventedWindow.Content.Post -> PostWindow(shown.id, shown.seq, size, avoid.right, ReinventedWindow.actions)
+            is ReinventedWindow.Content.Post -> PostWindow(shown.id, shown.seq, size, avoid.right, ReinventedWindow.actions, postActions)
+            is ReinventedWindow.Content.Board -> BoardWindow(shown, size, avoid.right)
             null -> Unit
         }
     }

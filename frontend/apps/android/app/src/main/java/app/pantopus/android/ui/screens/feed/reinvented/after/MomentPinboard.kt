@@ -1,5 +1,6 @@
 package app.pantopus.android.ui.screens.feed.reinvented.after
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,6 +27,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,6 +54,8 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.moments.MomentsRepository
 import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.pulse.TogetherRepository
+import app.pantopus.android.ui.screens.feed.reinvented.window.LocalMomentWindow
+import app.pantopus.android.ui.screens.feed.reinvented.window.ReinventedWindow
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -99,7 +103,7 @@ internal object MomentPinboardState {
     /** A Moment of a pinboard opens the board; anything else opens as before (false). */
     fun opens(moment: MomentDto): Boolean {
         val board = moment.shownPinboard ?: return false
-        fromList.value = board.startId
+        if (!ReinventedWindow.openBoardIfHosted(board.startId)) fromList.value = board.startId
         return true
     }
 
@@ -222,6 +226,7 @@ internal fun MomentPinboardChip(
 ) {
     val board = moment.shownPinboard ?: return
     DisposableEffect(moment.id) { onDispose { MomentPinboardState.inViewer.value = null } }
+    val windowed = LocalMomentWindow.current
     val spoken = "${board.tag}. Opens the pinboard"
     Row(
         modifier =
@@ -229,7 +234,9 @@ internal fun MomentPinboardChip(
                 .clip(RoundedCornerShape(percent = 50))
                 .background(Color.Black.copy(alpha = 0.45f))
                 .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(percent = 50))
-                .clickable(role = Role.Button) { MomentPinboardState.inViewer.value = board.startId }
+                .clickable(role = Role.Button) {
+                    if (!windowed || !ReinventedWindow.openBoardIfHosted(board.startId)) MomentPinboardState.inViewer.value = board.startId
+                }
                 .padding(horizontal = 12.dp, vertical = 6.dp)
                 .testTag("moments.viewer.pinboard")
                 .semantics(mergeDescendants = true) { contentDescription = spoken },
@@ -254,6 +261,25 @@ internal fun MomentPinboardChip(
     ) { MomentPinboardState.inViewer.value = null }
 }
 
+/** The same board and authorized pieces, hosted by a wide Pulse window. */
+@Composable
+internal fun MomentPinboardWindowPage(
+    id: String,
+    onOpenPiece: (MomentDto) -> Unit,
+    onAdd: (PinboardDto) -> Unit,
+    viewModel: MomentPinboardViewModel = hiltViewModel(),
+) {
+    val scope = rememberCoroutineScope()
+    MomentPinboardSheet(
+        id,
+        onAdd,
+        onPiece = { piece -> scope.launch { viewModel.openPiece(id, piece.id, onOpenPiece) } },
+        viewModel = viewModel,
+        windowed = true,
+        onDismiss = ReinventedWindow::close,
+    )
+}
+
 /** The board: its prompt, who started it, its pieces newest first, and "Add your piece" while the reader may. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -262,6 +288,7 @@ private fun MomentPinboardSheet(
     onAdd: (PinboardDto) -> Unit,
     onPiece: (PinboardPieceDto) -> Unit,
     viewModel: MomentPinboardViewModel = hiltViewModel(),
+    windowed: Boolean = false,
     onDismiss: () -> Unit,
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -269,12 +296,14 @@ private fun MomentPinboardSheet(
     // A kept card left open never comes back with the next board.
     DisposableEffect(id) { onDispose { MomentPinboardState.keptPiece.value = null } }
     val board = ui.board.takeIf { ui.id == id }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = PantopusColors.appBg,
-        modifier = Modifier.testTag("together.pinboard"),
-    ) {
+    PinboardSurface(windowed, "together.pinboard", onDismiss) {
+        val kept = MomentPinboardState.keptPiece.value?.let { id -> board?.pieces?.firstOrNull { it.id == id } }
+        if (windowed && board != null && kept != null) {
+            val back = { MomentPinboardState.keptPiece.value = null }
+            BackHandler(onBack = back)
+            MomentPinboardKeptPiece(kept, board.prompt, windowed = true, onClose = back)
+            return@PinboardSurface
+        }
         Column(
             modifier =
                 Modifier
@@ -293,7 +322,6 @@ private fun MomentPinboardSheet(
                     Pieces(board.pieces, onPiece)
                     ui.pieceProblem?.let { BoardNote(it) }
                     // An ended piece: its kept card, over the board (as the iPhone's #5342).
-                    val kept = MomentPinboardState.keptPiece.value?.let { keptId -> board.pieces.firstOrNull { it.id == keptId } }
                     kept?.let { piece -> MomentPinboardKeptPiece(piece, board.prompt) { MomentPinboardState.keptPiece.value = null } }
                     if (board.canAdd) {
                         AddButton { onAdd(board) }
@@ -302,6 +330,28 @@ private fun MomentPinboardSheet(
                     }
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PinboardSurface(
+    windowed: Boolean,
+    tag: String,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    if (windowed) {
+        Box(Modifier.fillMaxWidth().testTag(tag)) { content() }
+    } else {
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = PantopusColors.appBg,
+            modifier = Modifier.testTag(tag),
+        ) {
+            content()
         }
     }
 }

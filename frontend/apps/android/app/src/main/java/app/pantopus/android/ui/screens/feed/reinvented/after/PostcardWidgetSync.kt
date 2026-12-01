@@ -12,6 +12,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.MailboxApi
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.auth.TokenStorage
 import app.pantopus.android.data.pulse.PulseReinventedFeature
 import app.pantopus.android.widget.PostcardWidgetProvider
 import app.pantopus.android.widget.PostcardWidgetSnapshot
@@ -19,16 +20,16 @@ import app.pantopus.android.widget.PostcardWidgetStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.io.FileOutputStream
+import java.io.ByteArrayOutputStream
 import java.net.URL
 import java.time.Instant
 import java.time.LocalDate
@@ -53,7 +54,6 @@ import kotlin.math.max
  * Mail opens without asking does the widget show the name and picture (LEAD-8).
  */
 @Singleton
-@OptIn(FlowPreview::class)
 class PostcardWidgetSync
     @Inject
     constructor(
@@ -62,6 +62,7 @@ class PostcardWidgetSync
         private val mailbox: MailboxApi,
         private val store: PostcardWidgetStore,
         private val auth: AuthRepository,
+        private val tokens: TokenStorage,
         private val appLock: AppLockManager,
     ) {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -69,6 +70,7 @@ class PostcardWidgetSync
         private var started = false
         private var startedAt = 0L
         private var readAt = 0L
+        private var readGeneration = -1L
 
         /** Starts following the switch (`MainActivity`, beside the switch's own start). Safe to call more than once. */
         @Synchronized
@@ -78,33 +80,47 @@ class PostcardWidgetSync
             startedAt = System.currentTimeMillis()
             // Settled first: at launch the switch reads off for a moment before the account's kept answer, and a widget's
             // receiver turned off even briefly could take a placed widget away.
-            scope.launch { feature.on.debounce(SETTLE_MS).collect { on -> follow(on && LaunchFeatures.mailbox) } }
-            // Another account (or none): the first one's letter goes at once, and the next read isn't held back.
-            scope.launch { auth.state.map(::person).distinctUntilChanged().collect { id -> followPerson(id) } }
-            // The whole-app lock turned on: the name and picture go at once; turned off: asked again (the screen lock too).
+            scope.launch {
+                var settled = false
+                feature.on.collectLatest { on ->
+                    // On a cold start the switch begins off while loading the account's saved answer.
+                    if (!on && !settled) delay(SETTLE_MS)
+                    settled = true
+                    follow(on && enabledForCurrentPerson())
+                }
+            }
+            scope.launch {
+                auth.state.filter { it != AuthRepository.State.Unknown }.map(::person).distinctUntilChanged().collectLatest { id ->
+                    synchronized(store) {
+                        val saved = store.read()
+                        if (id == null || (saved != null && saved.owner != id)) store.clearAccount()
+                        readAt = 0L
+                    }
+                    // A restored account may reach this collector before its saved switch is loaded.
+                    if (enabledForCurrentPerson()) follow(true)
+                }
+            }
             scope.launch { appLock.preferenceEnabled.collect { followLock(mailAsks()) } }
         }
 
-        private suspend fun followPerson(id: String?) {
-            val kept = store.read() ?: return
-            if (kept.owner == id) return
-            store.clearLetter()
-            PostcardWidgetProvider.redraw(context)
-            readAt = 0L
-            refresh()
+        private fun enabledForCurrentPerson(): Boolean {
+            val id = person(auth.state.value) ?: return false
+            return LaunchFeatures.mailbox && tokens.sessionMarker() != null && feature.on.value && feature.kept(id) == true
         }
 
         private suspend fun followLock(locked: Boolean) {
-            val kept = store.read() ?: return
-            if (kept.hidden == locked) return
-            if (locked) {
-                store.clearLetter()
-                store.write(kept.copy(title = "", day = "", picture = null, hidden = true))
-                PostcardWidgetProvider.redraw(context)
-            } else {
+            synchronized(store) {
+                val kept = store.read() ?: return
+                if (kept.hidden == locked) return
+                if (locked) {
+                    store.clearLetter()
+                    store.write(kept.copy(title = "", day = "", picture = null, hidden = true))
+                    store.redraw()
+                    return
+                }
                 readAt = 0L
-                refresh()
             }
+            refresh()
         }
 
         /** The app came to the foreground: read again if a widget is placed (and it's been five minutes). */
@@ -129,17 +145,19 @@ class PostcardWidgetSync
         }
 
         private suspend fun follow(on: Boolean) {
-            val was = store.on()
-            enable(on)
-            if (!on) {
-                if (was || store.read() != null) {
-                    store.clear()
-                    PostcardWidgetProvider.redraw(context)
+            synchronized(store) {
+                val active = on && enabledForCurrentPerson()
+                if (!active) {
+                    // Send the empty RemoteViews while the launcher still knows the provider.
+                    store.clearAccount()
+                    enable(false)
+                    return
                 }
-                return
+                val was = store.on()
+                enable(true)
+                store.setOn(true)
+                if (!was) store.redraw()
             }
-            store.setOn(true)
-            if (!was) PostcardWidgetProvider.redraw(context)
             refresh()
         }
 
@@ -163,57 +181,73 @@ class PostcardWidgetSync
                 // Never beside the app's first screen, and not more often than every five minutes.
                 val wait = max(0L, startedAt + FIRST_WAIT_MS - System.currentTimeMillis())
                 if (wait > 0) delay(wait)
-                if (System.currentTimeMillis() - readAt < EVERY_MS) return
-                readAt = System.currentTimeMillis()
-                read()
+                val owner = person(auth.state.value) ?: return
+                val generation =
+                    synchronized(store) {
+                        if (!enabledForCurrentPerson() || !store.on()) return
+                        val now = System.currentTimeMillis()
+                        if (readGeneration == store.generation && now - readAt < EVERY_MS) return
+                        readAt = now
+                        readGeneration = store.generation
+                        store.generation
+                    }
+                read(owner, generation)
             }
         }
 
-        private suspend fun read() {
-            val owner = person(auth.state.value) ?: return
-            val list = (safeApiCall { mailbox.list(limit = LETTERS) } as? NetworkResult.Success)?.data?.mail ?: return
-            // Signed out or another account while it read: not this person's letter.
-            if (person(auth.state.value) != owner) return
-            val letter = list.filter { it.subject.orEmpty().startsWith(POSTCARD) }.maxByOrNull { it.createdAt }
-            when {
-                letter == null -> {
-                    // None (or the last one was deleted from Mail): the empty face.
-                    store.clear()
-                    store.setOn(feature.on.value)
-                    PostcardWidgetProvider.redraw(context)
-                }
-                mailAsks() -> {
-                    // Today's Mail would ask first: only that one is waiting, and nothing of it is fetched or kept.
-                    store.clearLetter()
-                    store.write(PostcardWidgetSnapshot(letter.id, "", "", null, owner, hidden = true))
-                    PostcardWidgetProvider.redraw(context)
-                }
-                else -> keep(letter, owner)
-            }
-        }
-
-        /** The letter's words and a small copy of its first picture, kept while it is still this person's and open. */
-        private suspend fun keep(
-            letter: MailItem,
+        private fun current(
             owner: String,
+            generation: Long,
+        ): Boolean = store.generation == generation && store.on() && enabledForCurrentPerson() && person(auth.state.value) == owner
+
+        private suspend fun read(
+            owner: String,
+            generation: Long,
         ) {
-            val detail = (safeApiCall { mailbox.detail(letter.id) } as? NetworkResult.Success)?.data?.mail
-            val enclosure = detail?.enclosures.orEmpty().firstOrNull { it.mimeType.orEmpty().startsWith("image/") }
-            val picture =
-                enclosure?.let { found ->
-                    val link = (safeApiCall { mailbox.enclosureLink(letter.id, found.id) } as? NetworkResult.Success)?.data?.url
-                    link?.let { keepPicture(it) }
+            val list = (safeApiCall { mailbox.list(limit = LETTERS) } as? NetworkResult.Success)?.data?.mail ?: return
+            val latest = list.filter { it.subject.orEmpty().startsWith(POSTCARD) }.maxByOrNull { it.createdAt }
+            val letter =
+                synchronized(store) {
+                    if (!current(owner, generation)) return
+                    if (latest == null || mailAsks()) {
+                        store.clearLetter()
+                        if (latest != null) store.write(PostcardWidgetSnapshot(latest.id, "", "", null, owner, hidden = true))
+                        store.redraw()
+                        return
+                    }
+                    latest
                 }
-            if (!feature.on.value || person(auth.state.value) != owner || mailAsks()) {
-                store.pictureFile.delete()
-                return
+            val picture = pictureFor(letter)
+            synchronized(store) {
+                if (!current(owner, generation)) return
+                store.clearLetter()
+                val snapshot =
+                    if (mailAsks()) {
+                        PostcardWidgetSnapshot(letter.id, "", "", null, owner, hidden = true)
+                    } else {
+                        val path =
+                            picture?.let { bytes ->
+                                runCatching {
+                                    store.pictureFile.writeBytes(bytes)
+                                    store.pictureFile.path
+                                }.getOrNull()
+                            }
+                        PostcardWidgetSnapshot(letter.id, letter.subject.orEmpty(), day(letter.createdAt), path, owner)
+                    }
+                store.write(snapshot)
+                store.redraw()
             }
-            store.write(PostcardWidgetSnapshot(letter.id, letter.subject.orEmpty(), day(letter.createdAt), picture, owner))
-            PostcardWidgetProvider.redraw(context)
         }
 
-        /** A 700 px copy of the enclosed picture in the app's own files; null when it can't be read. */
-        private fun keepPicture(link: String): String? =
+        private suspend fun pictureFor(letter: MailItem): ByteArray? {
+            val detail = (safeApiCall { mailbox.detail(letter.id) } as? NetworkResult.Success)?.data?.mail
+            val enclosure = detail?.enclosures.orEmpty().firstOrNull { it.mimeType.orEmpty().startsWith("image/") } ?: return null
+            val link = (safeApiCall { mailbox.enclosureLink(letter.id, enclosure.id) } as? NetworkResult.Success)?.data?.url ?: return null
+            return readPicture(link)
+        }
+
+        /** Keep the scaled picture in memory until the session and the Mail lock have been checked again. */
+        private fun readPicture(link: String): ByteArray? =
             runCatching {
                 val bytes = URL(link).openStream().use { it.readBytes() }
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -222,9 +256,13 @@ class PostcardWidgetSync
                 while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= SIDE) sample *= 2
                 val options = BitmapFactory.Options().apply { inSampleSize = sample }
                 val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-                FileOutputStream(store.pictureFile).use { bitmap.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }
-                bitmap.recycle()
-                store.pictureFile.path
+                try {
+                    ByteArrayOutputStream().use { output ->
+                        if (bitmap.compress(Bitmap.CompressFormat.JPEG, QUALITY, output)) output.toByteArray() else null
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
             }.getOrNull()
 
         private fun person(state: AuthRepository.State): String? = (state as? AuthRepository.State.SignedIn)?.user?.id

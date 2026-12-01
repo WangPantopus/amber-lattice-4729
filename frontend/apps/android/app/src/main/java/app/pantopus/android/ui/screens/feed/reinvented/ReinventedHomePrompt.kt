@@ -7,6 +7,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -20,6 +21,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import javax.inject.Inject
 
 /**
@@ -33,14 +35,19 @@ object ReinventedHomePromptOffers {
     /** The founder's words (2026-11-30), as given. */
     const val WORDS = "Set your Home once so Pantopus automatically blurs your exact house and keeps your address private."
 
-    private val count = MutableStateFlow(0)
+    /** A submission and the signed-in tabs keep the same offers until that account signs out. */
+    internal var current by mutableStateOf(Session())
+        private set
 
-    /** How many times the server has offered it in this run of the app. */
-    val offers: StateFlow<Int> = count.asStateFlow()
+    internal class Session {
+        private val count = MutableStateFlow(0)
+        val offers: StateFlow<Int> = count.asStateFlow()
 
-    /** A post's answer carried `home_prompt: true`. */
-    fun offered() {
-        count.value += 1
+        fun offered() = count.update { it + 1 }
+    }
+
+    internal fun clearAccount() {
+        current = Session()
     }
 }
 
@@ -67,9 +74,10 @@ class ReinventedHomePromptViewModel
 @Composable
 internal fun ReinventedHomePromptHost(onSetHome: () -> Unit) {
     val model: ReinventedHomePromptViewModel = hiltViewModel()
-    val offers by ReinventedHomePromptOffers.offers.collectAsStateWithLifecycle()
-    var showing by remember { mutableStateOf(false) }
-    LaunchedEffect(offers) {
+    val session = ReinventedHomePromptOffers.current
+    val offers by key(session) { session.offers.collectAsStateWithLifecycle() }
+    var showing by remember(session) { mutableStateOf(false) }
+    LaunchedEffect(session, offers) {
         if (offers > 0 && model.take()) {
             delay(OFFER_DELAY_MS)
             showing = true

@@ -179,10 +179,12 @@ class ReinventedFollowViewModel
         fun filter(
             query: ReinventedFilterQuery?,
             chip: String,
+            kinds: List<String>,
         ) {
             if (query == filters && chip == this.chip) return
             filters = query
             this.chip = chip
+            _state.update { it.copy(list = it.list.copy(filterKinds = kinds)) }
             readSoon(waitMs = 0L)
         }
 

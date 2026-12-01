@@ -37,51 +37,7 @@ class PostcardWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
-        val views = render(context, store.read(), store.on())
-        appWidgetIds.forEach { appWidgetManager.updateAppWidget(it, views) }
-    }
-
-    private fun render(
-        context: Context,
-        snapshot: PostcardWidgetSnapshot?,
-        on: Boolean,
-    ): RemoteViews {
-        val views = RemoteViews(context.packageName, R.layout.widget_postcard)
-        val kept = snapshot?.picture?.takeUnless { snapshot.hidden }?.let { File(it) }?.takeIf { it.exists() }
-        val picture = kept?.let { BitmapFactory.decodeFile(it.path) }
-        if (picture != null) {
-            views.setImageViewBitmap(R.id.postcardWidgetPicture, picture)
-            views.setViewVisibility(R.id.postcardWidgetPicture, View.VISIBLE)
-        } else {
-            views.setViewVisibility(R.id.postcardWidgetPicture, View.GONE)
-        }
-        val line =
-            when {
-                !on -> context.getString(R.string.widget_postcard_open)
-                snapshot == null -> context.getString(R.string.widget_postcard_empty)
-                // The app lock is on: only that one is waiting (no name, no day, no picture).
-                snapshot.hidden -> context.getString(R.string.widget_postcard_waiting)
-                else -> listOf(snapshot.title, snapshot.day).filter { it.isNotBlank() }.joinToString(" · ")
-            }
-        views.setTextViewText(R.id.postcardWidgetLine, line)
-        views.setContentDescription(R.id.postcardWidgetRoot, line)
-        val target = snapshot?.mailId?.takeIf { on }?.let { "pantopus://mailbox/$it" } ?: "pantopus://mailbox"
-        views.setOnClickPendingIntent(R.id.postcardWidgetRoot, open(context, if (on) target else "pantopus://today"))
-        return views
-    }
-
-    private fun open(
-        context: Context,
-        link: String,
-    ): PendingIntent {
-        val intent =
-            Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                action = Intent.ACTION_VIEW
-                data = Uri.parse(link)
-            }
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        return PendingIntent.getActivity(context, OPEN_REQUEST_CODE, intent, flags)
+        store.redraw(appWidgetIds)
     }
 
     companion object {
@@ -89,17 +45,59 @@ class PostcardWidgetProvider : AppWidgetProvider() {
 
         fun component(context: Context): ComponentName = ComponentName(context, PostcardWidgetProvider::class.java)
 
-        /** Redraws every placed postcard widget from the snapshot. */
-        fun redraw(context: Context) {
+        internal fun redraw(
+            context: Context,
+            snapshot: PostcardWidgetSnapshot?,
+            on: Boolean,
+            widgetIds: IntArray?,
+        ) {
             val manager = AppWidgetManager.getInstance(context)
-            val ids = manager.getAppWidgetIds(component(context))
-            if (ids.isEmpty()) return
-            context.sendBroadcast(
-                Intent(context, PostcardWidgetProvider::class.java).apply {
-                    action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
-                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
-                },
-            )
+            val ids = widgetIds ?: manager.getAppWidgetIds(component(context))
+            if (ids.isNotEmpty()) manager.updateAppWidget(ids, render(context, snapshot, on))
+        }
+
+        private fun render(
+            context: Context,
+            snapshot: PostcardWidgetSnapshot?,
+            on: Boolean,
+        ): RemoteViews {
+            val views = RemoteViews(context.packageName, R.layout.widget_postcard)
+            val kept = snapshot?.takeIf { on && !it.hidden }?.picture?.let { File(it) }?.takeIf { it.exists() }
+            val picture = kept?.let { BitmapFactory.decodeFile(it.path) }
+            if (picture != null) {
+                views.setImageViewBitmap(R.id.postcardWidgetPicture, picture)
+                views.setViewVisibility(R.id.postcardWidgetPicture, View.VISIBLE)
+            } else {
+                views.setImageViewResource(R.id.postcardWidgetPicture, 0)
+                views.setViewVisibility(R.id.postcardWidgetPicture, View.GONE)
+            }
+            val line =
+                when {
+                    !on -> context.getString(R.string.widget_postcard_open)
+                    snapshot == null -> context.getString(R.string.widget_postcard_empty)
+                    // The app lock is on: only that one is waiting (no name, no day, no picture).
+                    snapshot.hidden -> context.getString(R.string.widget_postcard_waiting)
+                    else -> listOf(snapshot.title, snapshot.day).filter { it.isNotBlank() }.joinToString(" · ")
+                }
+            views.setTextViewText(R.id.postcardWidgetLine, line)
+            views.setContentDescription(R.id.postcardWidgetRoot, line)
+            val target = snapshot?.mailId?.takeIf { on }?.let { "pantopus://mailbox/$it" } ?: "pantopus://mailbox"
+            views.setOnClickPendingIntent(R.id.postcardWidgetRoot, open(context, if (on) target else "pantopus://today"))
+            return views
+        }
+
+        private fun open(
+            context: Context,
+            link: String,
+        ): PendingIntent {
+            val intent =
+                Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    action = Intent.ACTION_VIEW
+                    data = Uri.parse(link)
+                }
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            return PendingIntent.getActivity(context, OPEN_REQUEST_CODE, intent, flags)
         }
     }
 }
@@ -117,7 +115,7 @@ data class PostcardWidgetSnapshot(
     val hidden: Boolean = false,
 )
 
-/** The snapshot, kept in the app's own files only while the switch is on; [clear] removes it all. */
+/** The snapshot, kept in the app's own files only while the switch is on. [clearAccount] removes it all. */
 @Singleton
 class PostcardWidgetStore
     @Inject
@@ -127,6 +125,30 @@ class PostcardWidgetStore
         private val prefs get() = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
         val pictureFile: File get() = File(context.filesDir, "widget-postcard.jpg")
+
+        /** Accessed under this store's monitor when accepting the result of a mailbox read. */
+        internal var generation = 0L
+            private set
+
+        @Synchronized
+        internal fun redraw(widgetIds: IntArray? = null) {
+            val active = on()
+            PostcardWidgetProvider.redraw(context, if (active) read() else null, active, widgetIds)
+        }
+
+        /** Invalidates pending reads before clearing the previous letter and the launcher's tap target. */
+        @Synchronized
+        fun clearAccount() {
+            generation++
+            runCatching { prefs.edit().clear().apply() }
+                .onFailure { timber.log.Timber.w(it, "Could not clear postcard widget preferences") }
+            runCatching { pictureFile.delete() }
+                .onFailure { timber.log.Timber.w(it, "Could not remove the postcard widget picture") }
+            // The launcher can retain a RemoteViews after the local snapshot has been cleared.
+            runCatching {
+                PostcardWidgetProvider.redraw(context, null, false, null)
+            }.onFailure { timber.log.Timber.w(it, "Could not refresh the postcard widget") }
+        }
 
         fun on(): Boolean = prefs.getBoolean(ON, false)
 
@@ -154,12 +176,6 @@ class PostcardWidgetStore
                 .putString(OWNER, snapshot.owner)
                 .putBoolean(HIDDEN, snapshot.hidden)
                 .apply()
-
-        /** Off, signed out or another account: nothing of a letter stays on the phone. */
-        fun clear() {
-            prefs.edit().clear().apply()
-            pictureFile.delete()
-        }
 
         /** Another account or the app lock turned on: the letter and its picture go; whether the widget is on stays. */
         fun clearLetter() {

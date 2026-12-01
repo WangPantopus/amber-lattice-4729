@@ -96,7 +96,7 @@ import app.pantopus.android.ui.theme.Spacing
  * PHASE-6 section 8, piece O, part 3 on Android's wide window (the iPhone's `ReinventedPostWindowColumn.swift`, #5365, and
  * the web's `MomentColumn.tsx`; what it must reach is `status/IOS-O-ACTIONS.md`): the column of a Moment's window, 360 dp
  * beside the picture where the window has the width, else under it inside the same window, scrolling. Who, where and when;
- * the words; Show on the map (the new Pulse's map glides to the ring, the window stays); More (the viewer's own menu);
+ * the words; Show on the map (the window closes and the map glides to the ring); More (the viewer's own menu);
  * the five signals; the replies everyone who sees the Moment can read, with a box to add one, where the Moment shows
  * them, else today's private reply to Messages; Seen by on one's own Moment. It follows the Moment the viewer beside it
  * shows and writes through the same view models the viewer and its chips use, so nothing is said twice. A Moment has no
@@ -297,7 +297,12 @@ private fun ColumnActions(
 ) {
     val map: ReinventedMapViewModel = hiltViewModel()
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        if (place != null) ColumnPill(PantopusIcon.MapPin, "Show on the map", "reinventedPulse.window.onMap") { map.flyTo(place) }
+        if (place != null) {
+            ColumnPill(PantopusIcon.MapPin, "Show on the map", "reinventedPulse.window.onMap") {
+                ReinventedWindow.dismiss()
+                map.flyTo(place)
+            }
+        }
         ColumnPill(PantopusIcon.MoreHorizontal, "More", "reinventedPulse.window.more", onMore)
     }
 }

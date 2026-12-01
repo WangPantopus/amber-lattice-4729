@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.ui.screens.feed.reinvented.window.WindowOriginHost
 import app.pantopus.android.ui.theme.PantopusColors
 
 /*
@@ -164,7 +165,7 @@ internal fun BoxScope.ReinventedPanelLayout(
     val drawn = DpRect(shown.x, shown.y, shown.x + window, shown.y + shownHeight)
     var card by remember { mutableStateOf<DpRect?>(null) }
     val edges = rememberReinventedWideEdges(size, open, drawn, filters, card, { onHeight(ReinventedHeight.Middle) }) { putAway(false) }
-    Box(Modifier.matchParentSize().then(edges)) {
+    WindowOriginHost(Modifier.matchParentSize().then(edges)) {
         // The edge observer and the map share the same touch path for pans and pinches.
         parts.map(PaddingValues(start = band.left, top = band.top, end = width - band.right, bottom = full - band.bottom))
         val shape = RoundedCornerShape(20.dp)
@@ -205,13 +206,15 @@ internal fun BoxScope.ReinventedPanelLayout(
             }
             ReinventedWindowHeightHandle(place, room, Modifier.align(Alignment.BottomCenter))
         }
+        // "Guess the spot" stands on the map beside the list; an open post or Moment window is drawn over it, so the
+        // window's own controls along its bottom keep their touches.
+        parts.mapExtras(this, Modifier.align(Alignment.BottomStart).padding(start = beside + 16.dp, bottom = 16.dp))
         parts.postWindow(this, if (open) rest else aside.tab)
         if (!open) {
             val back = { onHeight(ReinventedHeight.Middle) }
             ReinventedAwayTab(aside.side, reinventedLineCount(line), lineDim, back, Modifier.align(aside.align).offset(y = aside.tab.top))
         }
         parts.header(Modifier.width(REINVENTED_PANEL + PANEL_GAP).onSizeChanged { headerPx = it.height })
-        parts.mapExtras(this, Modifier.align(Alignment.BottomStart).padding(start = beside + 16.dp, bottom = 16.dp))
         parts.add(Modifier.align(Alignment.BottomEnd).navigationBarsPadding())
         overMap(header, beside)
         // PHASE-6 N: the Filters card at the right, under the top line and left of the rail, while it is in.

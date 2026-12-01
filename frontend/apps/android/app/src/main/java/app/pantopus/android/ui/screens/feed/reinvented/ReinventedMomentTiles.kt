@@ -42,6 +42,9 @@ import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.compose.placepicker.distanceLabel
 import app.pantopus.android.ui.screens.feed.pulse.PulseAuthorLink
+import app.pantopus.android.ui.screens.feed.reinvented.window.LocalWindowOrigin
+import app.pantopus.android.ui.screens.feed.reinvented.window.openFrom
+import app.pantopus.android.ui.screens.feed.reinvented.window.windowOriginFocus
 import app.pantopus.android.ui.screens.moments.components.MomentFace
 import app.pantopus.android.ui.screens.moments.components.drawMomentRing
 import app.pantopus.android.ui.theme.PantopusColors
@@ -370,13 +373,17 @@ internal fun ReinventedMomentTile(
     modifier: Modifier = Modifier,
 ) {
     val moment = cell.moment
+    val origin = LocalWindowOrigin.current
     val words = spoken(moment, momentTimeLeft(moment.expiresAt, hooks.nowMs))
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .clickable(role = Role.Button, onClickLabel = "Open the Moment") { hooks.onOpenMoment(moment) }
+                    .windowOriginFocus(cell.key)
+                    .clickable(role = Role.Button, onClickLabel = "Open the Moment") {
+                        origin.openFrom(cell.key) { hooks.onOpenMoment(moment) }
+                    }
                     .semantics(mergeDescendants = true) { contentDescription = words }
                     .testTag("reinventedPulse.moment.${moment.id}"),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -438,13 +445,17 @@ internal fun ReinventedMomentLead(
     val moment = cell.moment
     val distance = momentDistance(moment, hooks.here)
     val left = if (kept) "" else momentTimeLeft(moment.expiresAt, hooks.nowMs)
+    val origin = LocalWindowOrigin.current
     val words = spoken(moment, left, distance)
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         Row(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .clickable(role = Role.Button, onClickLabel = "Open the Moment") { hooks.onOpenMoment(moment) }
+                    .windowOriginFocus(cell.key)
+                    .clickable(role = Role.Button, onClickLabel = "Open the Moment") {
+                        origin.openFrom(cell.key) { hooks.onOpenMoment(moment) }
+                    }
                     .semantics(mergeDescendants = true) { contentDescription = words }
                     .testTag("reinventedPulse.moment.${moment.id}"),
             horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
