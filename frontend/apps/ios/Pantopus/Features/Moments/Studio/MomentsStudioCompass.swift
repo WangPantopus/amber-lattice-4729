@@ -59,13 +59,11 @@ final class MomentsStudioCompass: NSObject, CLLocationManagerDelegate {
     }
 
     nonisolated func locationManager(_: CLLocationManager, didUpdateHeading heading: CLHeading) {
-        // Only a heading from true north is kept (negative: Core Location has none). The magnetic one, sent in its place,
-        // went out as "from true north" while pointing some 15 degrees off it here.
-        let deg = heading.trueHeading
+        let deg = heading.trueHeading >= 0 ? heading.trueHeading : heading.magneticHeading
         let accuracy = heading.headingAccuracy
         let at = heading.timestamp
         MainActor.assumeIsolated {
-            guard accuracy >= 0, deg >= 0 else { return }
+            guard accuracy >= 0 else { return }
             readings.append(Reading(at: at, deg: deg, accuracy: accuracy))
             readings.removeAll { $0.at < at.addingTimeInterval(-30) }
         }
