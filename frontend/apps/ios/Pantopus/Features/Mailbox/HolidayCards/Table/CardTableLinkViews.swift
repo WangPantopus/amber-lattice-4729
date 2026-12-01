@@ -111,6 +111,10 @@ struct CardTableSentShareButton: View {
 
     @State private var ready: Ready?
     @State private var isLoading = false
+    /// "Public link" as last changed in the sheet: `content` is Sent's read from before, so the sheet opened again
+    /// starts from this.
+    @State private var changedPublicId: String?
+    @State private var publicChanged = false
 
     private struct Ready: Identifiable {
         let id = UUID()
@@ -131,13 +135,17 @@ struct CardTableSentShareButton: View {
         }
         .accessibilityIdentifier("mailSentShare")
         .sheet(item: $ready) { ready in
-            CardTableShareSheet(content: shared, art: ready.art, picture: ready.picture, isSender: true)
+            CardTableShareSheet(content: shared, art: ready.art, picture: ready.picture, isSender: true) { publicId in
+                changedPublicId = publicId
+                publicChanged = true
+            }
         }
     }
 
     private var shared: CardTableContent {
         var shared = content
         shared.sealed = sharesSealed
+        if publicChanged { shared.publicLink?.publicId = changedPublicId }
         return shared
     }
 }

@@ -40,10 +40,13 @@ struct StudioPostFields: Encodable {
     let takenAt: String?
     let takenHere: Bool?
     let fix: StudioPostFix?
+    /// The playable items and dots on the photo (CONTRACT 7b, 7c), as a Moment sends them; a post used to lose them.
+    let play: [MomentPlayItem]?
+    let dots: [MomentDotDTO]?
     var eyesOn: Bool? // Phase 3's Eyes on (CONTRACT 8f): an Ask about a picked place; set by `TogetherStudio`, else left out.
 
     private enum CodingKeys: String, CodingKey {
-        case stamps, elevation, explore, fix
+        case stamps, elevation, explore, fix, play, dots
         case takenAt = "taken_at"
         case takenHere = "taken_here"
         case eyesOn = "eyes_on"
@@ -212,6 +215,9 @@ extension MomentsComposerModel {
             takenAt: takenAt.map(MomentTime.string),
             takenHere: photo && here ? true : nil,
             fix: sentFix,
+            // On the photo only, as the stamps: a post's items and dots belong to its first picture.
+            play: photo ? studioPlay : nil,
+            dots: photo ? studioDots : nil,
             eyesOn: TogetherStudio.shared.asksEyesOn(model: self) // Phase 3 (CONTRACT 8f): nil unless chosen.
         )
     }

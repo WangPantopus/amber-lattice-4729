@@ -18,6 +18,8 @@ struct MomentsStudioLiveStill {
     let clip: MomentsStudioMotionClip
     let capture: MediaCaptureLocation?
     let takenAt: Date?
+    /// The video made from it: only while that is the draft does the still come back.
+    let video: URL
 }
 
 extension MomentsComposerModel {
@@ -37,7 +39,7 @@ extension MomentsComposerModel {
         } catch {
             return false
         }
-        let still = MomentsStudioLiveStill(image: image, clip: clip, capture: capture, takenAt: takenAt)
+        let still = MomentsStudioLiveStill(image: image, clip: clip, capture: capture, takenAt: takenAt, video: copy)
         await useVideo(copy)
         guard draft == .video(copy) else {
             MomentsDraftFiles.drop(copy)
@@ -51,6 +53,8 @@ extension MomentsComposerModel {
     /// "Keep the photo", or the loop taken off).
     func studioBackToLiveStill() {
         guard !isPosting, studioLoop == nil, let still = marking.studio?.liveStill, case let .video(url) = draft else { return }
+        // Only over the video made from that still: any other (one recorded after Retake, the next picture) stays.
+        guard url == still.video else { return }
         marking.studio?.liveStill = nil
         use(photo: still.image)
         capture = still.capture

@@ -345,13 +345,24 @@ private struct RootTabsWhenOrdered: View {
         if waiting {
             SplashView().task {
                 if case let .signedIn(user) = auth.state {
-                    await withTaskGroup(of: Void.self) { group in
-                        let account = user.id
-                        group.addTask { @MainActor in await PulseReinventedFlags.shared.refresh(account: account) }
-                        group.addTask { try? await Task.sleep(for: RootTabOrder.switchWait) }
-                        await group.next()
-                        group.cancelAll()
+                    // Whichever comes first, the answer or the wait, ends the splash. The check runs on in its own
+                    // task and keeps its answer for later (a task group would wait for it too, up to the network's
+                    // timeouts).
+                    let account = user.id
+                    let (first, done) = AsyncStream<Void>.makeStream()
+                    Task { @MainActor in
+                        await PulseReinventedFlags.shared.refresh(account: account)
+                        done.yield()
                     }
+                    let deadline = Task {
+                        try? await Task.sleep(for: RootTabOrder.switchWait)
+                        done.yield()
+                    }
+                    for await _ in first {
+                        break
+                    }
+                    deadline.cancel()
+                    done.finish()
                 }
                 waiting = false
             }

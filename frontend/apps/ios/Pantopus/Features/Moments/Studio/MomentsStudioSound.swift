@@ -14,8 +14,9 @@ import SwiftUI
 extension MomentsComposerModel {
     /// Sound goes on a photo or a video under the person's own name.
     var offersSound: Bool {
-        // A Moment's own: a Post's first photo (`onPostPhoto`) carries no voice, place sound or whisper.
-        offersDots && !postsUnderMadeUpName && marking.studio?.onPostPhoto != true
+        // A Moment's own: a Post's first photo (`onPostPhoto`) carries no voice, place sound or whisper, and neither does
+        // a picture posted as a kind (Ask, Event…), so Sound isn't offered while one is picked.
+        offersDots && !postsUnderMadeUpName && marking.studio?.onPostPhoto != true && studioPostKind == nil
     }
 
     var studioVoice: MomentsStudioRecording? {
@@ -207,8 +208,13 @@ struct MomentsStudioSoundSheet: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 head("Your voice", "Up to a minute, with your words lit as you say them")
-                MomentsSoundRecordRow(recorder: recorder, kind: .voice, kept: model.studioVoice, recordingKind: $recordingKind) {
-                    model.setStudioVoice($0)
+                MomentsSoundRecordRow(
+                    recorder: recorder, kind: .voice, kept: model.studioVoice, recordingKind: $recordingKind
+                ) { [picture = model.draft] take in
+                    // Hearing the words takes a while: a take that arrives once the Studio holds another picture isn't
+                    // that picture's voice, and goes.
+                    guard model.draft == picture else { return MomentsStudioTakes.drop(take) }
+                    model.setStudioVoice(take)
                 }
                 if model.studioVoice != nil {
                     words
@@ -232,6 +238,9 @@ struct MomentsStudioSoundSheet: View {
         .accessibilityIdentifier("moments.studio.sound")
         // What is inside scrolls at every rest; the sheet moves only by its grabber (PHASE-6 G).
         .presentationContentInteraction(.scrolls)
+        // While the voice's words are being heard (up to 30 seconds) the sheet stays, and so Post, under it, waits:
+        // closed then, the Moment went without its voice.
+        .interactiveDismissDisabled(recorder.state == .hearing)
         // Closed (a swipe down included): a recording in progress is let go, and what was playing stops.
         .onDisappear {
             recorder.cancel()
