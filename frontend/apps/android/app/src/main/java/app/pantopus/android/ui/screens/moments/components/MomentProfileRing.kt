@@ -71,6 +71,7 @@ fun Modifier.momentsRing(
                 this.profileMarkRing(userId.takeIf { withMark }, gap)
             } else {
                 // Your own ring keeps its color (the server says your Moments are "seen"; `mine` styles it), as on the map.
+                val play = app.pantopus.android.ui.screens.feed.reinvented.window.LocalWindowRingPlayer.current ?: entry.play
                 val seen = ring.moments.map { !ring.mine && (it.seen || it.id in watched) }
                 drawWithContent {
                     drawContent()
@@ -79,7 +80,7 @@ fun Modifier.momentsRing(
                     val radius = size.minDimension / 2 + gap.toPx() + outside + width / 2
                     drawMomentRing(seen, center, radius, width, SEGMENT_GAP * (radius * 2 / PIN_UNITS))
                 }
-                    .clickable(onClickLabel = "Play Moments", role = Role.Button) { entry.play(ring) }
+                    .clickable(onClickLabel = "Play Moments", role = Role.Button) { play(ring) }
                     .testTag("moments.profileRing.$userId")
                     .profileMarkRing(userId.takeIf { withMark }, gap)
             }
