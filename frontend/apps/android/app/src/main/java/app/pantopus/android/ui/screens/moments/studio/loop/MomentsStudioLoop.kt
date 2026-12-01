@@ -328,7 +328,10 @@ class StudioLoopViewModel
             when (val original = loop.original) {
                 // "Make it a loop": the motion photo as it came, "Keep the motion" with it again.
                 is MomentMediaFile.Photo -> compose.useStudioLoopKind(original)
-                is MomentMediaFile.Video -> compose.useStudioVideo(original, trim = loop.originalTrim)
+                is MomentMediaFile.Video -> {
+                    // Taking the loop off in Studio restores its trim. Today's composer gets the whole original video.
+                    compose.useStudioVideo(original, trim = loop.originalTrim.takeIf { studio.value })
+                }
             }
             if (compose.state.value.media?.file == loop.original.file) {
                 set(null)
