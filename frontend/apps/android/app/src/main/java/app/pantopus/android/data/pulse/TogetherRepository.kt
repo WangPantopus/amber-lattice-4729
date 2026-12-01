@@ -23,6 +23,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.TogetherApi
 import app.pantopus.android.data.moments.serverCode
+import app.pantopus.android.ui.screens.feed.reinvented.ReinventedHomePromptOffers
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -124,8 +125,21 @@ class TogetherRepository
             longitude: Double,
         ): NetworkResult<TownFilmDto?> = guarded { api.townFilm(SealPlaceBody(latitude, longitude)).film }
 
-        /** CONTRACT 8: a Moment made in the Studio with phase 3's keys ([TogetherCreate]). */
-        suspend fun createMoment(body: Map<String, Any?>): NetworkResult<MomentDto> = guarded { api.createMoment(body).moment }
+        /**
+         * CONTRACT 8: a Moment made in the Studio with phase 3's keys ([TogetherCreate]). Its answer can offer the Home
+         * prompt like any other new Moment's ("Set your Home once", 2026-11-30): a photo joining tonight's sky is the usual
+         * Studio photo, so the offer is kept here as well.
+         */
+        suspend fun createMoment(body: Map<String, Any?>): NetworkResult<MomentDto> {
+            val homeOffers = ReinventedHomePromptOffers.current
+            return when (val answer = guarded { api.createMoment(body) }) {
+                is NetworkResult.Success -> {
+                    if (answer.data.homePrompt) homeOffers.offered()
+                    NetworkResult.Success(answer.data.moment)
+                }
+                is NetworkResult.Failure -> answer
+            }
+        }
 
         private suspend fun <T> guarded(call: suspend () -> T): NetworkResult<T> {
             val answer = safeApiCall { call() }
