@@ -65,9 +65,9 @@ struct ProfileHandshakesList: View {
                         "Each person you met, confirmed on both phones. You can undo one for 24 hours; "
                             + "after that, either of you can remove it."
                     )
-                        .scaledFont(15)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    .scaledFont(15)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
                     switch model.state {
                     case .loading:
                         Shimmer(height: 72, cornerRadius: 20)

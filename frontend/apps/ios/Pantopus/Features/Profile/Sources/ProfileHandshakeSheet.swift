@@ -155,7 +155,6 @@ struct ProfileHandshakeSheet: View {
         GhostButton(title: "Not now") { onClose() }
     }
 
-    @ViewBuilder
     private func waiting(_ text: String) -> some View {
         HStack(spacing: Spacing.s3) {
             ProgressView()

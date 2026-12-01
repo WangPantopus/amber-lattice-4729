@@ -255,7 +255,11 @@ extension PublicProfileView {
     /// Connect and Message as today's rules allow (the server says which), today's buttons and confirms for each
     /// state, then Call and Email when the person shows them to this viewer.
     @ViewBuilder
-    private func visitorSourcesActions(_ content: ProfileSourcesContent, payload: PublicProfileContent, page: ProfilePageModel) -> some View {
+    private func visitorSourcesActions(
+        _ content: ProfileSourcesContent,
+        payload: PublicProfileContent,
+        page: ProfilePageModel
+    ) -> some View {
         let offered = ProfileOfferedActions(content.page.actions)
         if viewModel.connection != .blocked, !content.page.actions.isEmpty {
             let state = liveConnectState(page: offered.connectState)

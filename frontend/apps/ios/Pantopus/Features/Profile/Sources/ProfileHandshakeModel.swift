@@ -144,17 +144,17 @@ final class ProfileHandshakeModel {
         polling = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
-                guard !Task.isCancelled, let self, let current = self.offer else { return }
+                guard !Task.isCancelled, let self, let current = offer else { return }
                 do {
                     let next: ProfileHandshakeOfferDTO = try await APIClient.shared.request(ProfilePageEndpoints.handshake(id: current.id))
                     guard !Task.isCancelled else { return }
-                    self.polling = nil
-                    self.show(next)
+                    polling = nil
+                    show(next)
                     return
                 } catch APIError.notFound {
                     // An ended offer answers once more as ended, then 404: it is over.
-                    self.polling = nil
-                    self.phase = .failed("This handshake ended. Start again.", retry: true)
+                    polling = nil
+                    phase = .failed("This handshake ended. Start again.", retry: true)
                     return
                 } catch {
                     continue
