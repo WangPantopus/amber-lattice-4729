@@ -10,6 +10,7 @@ import app.pantopus.android.data.api.models.reinvented.ReinventedCircleMakeBody
 import app.pantopus.android.data.api.models.reinvented.ReinventedCirclesResponse
 import app.pantopus.android.data.api.models.reinvented.ReinventedExploreResponse
 import app.pantopus.android.data.api.models.reinvented.ReinventedKeepBody
+import app.pantopus.android.data.api.models.reinvented.ReinventedKeptResponse
 import app.pantopus.android.data.api.models.reinvented.ReinventedListResponse
 import app.pantopus.android.data.api.models.reinvented.ReinventedMagazineResponse
 import app.pantopus.android.data.api.models.reinvented.ReinventedMapResponse
@@ -34,6 +35,11 @@ import retrofit2.http.Query
  */
 @Suppress("TooManyFunctions") // The new Pulse's routes, one router on the server (`backend/routes/reinvented.js`).
 interface ReinventedApi {
+    @GET("api/reinvented/kept/{id}")
+    suspend fun kept(
+        @Path("id") id: String,
+    ): ReinventedKeptResponse
+
     /**
      * `GET /api/reinvented/list` (CONTRACT 6a): the Moments that fade and the posts that stay a reader may see, by reach
      * (`close`, `around`), miles, chip and cursor, with the distance bands. Route `backend/routes/reinvented.js` (list).

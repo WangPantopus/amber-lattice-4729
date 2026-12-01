@@ -1,5 +1,6 @@
 package app.pantopus.android.data.pulse
 
+import app.pantopus.android.data.api.models.moments.MomentDto
 import app.pantopus.android.data.api.models.moments.MomentEnvelope
 import app.pantopus.android.data.api.models.plans.CreatePlanBody
 import app.pantopus.android.data.api.models.plans.PlanDto
@@ -174,6 +175,9 @@ class ReinventedRepository
             cursor: String?,
         ): NetworkResult<ReinventedExploreResponse> =
             guarded { api.explore(at?.latitude?.let(::degrees), at?.longitude?.let(::degrees), cursor) }
+
+        /** Missing here means the reader has no kept card for this id. */
+        suspend fun kept(id: String): NetworkResult<MomentDto> = guarded(behindOn404 = false) { api.kept(id).kept.moment }
 
         /** My Atlas by date (CONTRACT 6e). */
         suspend fun atlas(cursor: String?): NetworkResult<ReinventedAtlasResponse> = guarded { api.atlas(cursor) }

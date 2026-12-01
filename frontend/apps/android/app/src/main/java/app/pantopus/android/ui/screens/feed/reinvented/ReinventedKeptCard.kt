@@ -22,6 +22,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,7 +37,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.moments.MomentDto
+import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.ui.screens.feed.pulse.PulseAuthorLink
 import app.pantopus.android.ui.screens.moments.components.MomentCardBackground
 import app.pantopus.android.ui.screens.moments.components.momentCardGradient
@@ -55,6 +61,29 @@ import java.util.Locale
 /** Whether this Moment's time is over (its `expires_at` passed, or the server says ended). */
 internal fun MomentDto.endedNow(nowMs: Long = System.currentTimeMillis()): Boolean =
     state == "ended" || expiresAt?.let { runCatching { Instant.parse(it).toEpochMilli() < nowMs }.getOrNull() } == true
+
+/** Link opened while the new Pulse is on. Closing the card or changing the reader drops its contents. */
+@Composable
+internal fun reinventedMomentLink(
+    gate: ReinventedPulseGateViewModel,
+    onWatch: () -> Unit,
+    onUnavailable: () -> Unit,
+    onOpenAuthor: (PulseAuthorLink) -> Unit,
+): suspend (String) -> Unit {
+    val session by gate.session.collectAsStateWithLifecycle()
+    val reader = (session as? AuthRepository.State.SignedIn)?.user?.id
+    var card by remember(reader) { mutableStateOf<MomentDto?>(null) }
+    card?.let { moment ->
+        ReinventedKeptCardSheet(moment, onOpenAuthor = { link ->
+            card = null
+            onOpenAuthor(link)
+        }) { card = null }
+    }
+    return { id ->
+        card = null
+        gate.openLinked(id, reader, onWatch, { card = it }, onUnavailable)
+    }
+}
 
 /** The kept card as a sheet: "Kept · stays", the picture as its author left it, who · when · where, the words, Close. */
 @Composable

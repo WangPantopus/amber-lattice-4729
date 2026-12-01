@@ -2914,6 +2914,17 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     // Fetches nothing until a chat link needs its direct room's other person.
     val deepLinkChatResolver: DeepLinkChatResolverViewModel = hiltViewModel()
     val assistantLinks: AssistantLinkViewModel = hiltViewModel()
+    val reinventedLink =
+        if (pulseReinvented) {
+            app.pantopus.android.ui.screens.feed.reinvented.reinventedMomentLink(
+                reinventedGate,
+                onWatch = { navController.navigate(MomentsRoutes.WATCH) { launchSingleTop = true } },
+                onUnavailable = momentsGate::ended,
+                onOpenAuthor = { link -> navController.navigate(ChildRoutes.pulseAuthor(link)) },
+            )
+        } else {
+            null
+        }
     LaunchedEffect(pendingDeepLink) {
         // Launch cut (2026-09-27): a link into a feature hidden for the first
         // launch opens the existing not-yet-available placeholder instead.
@@ -3423,7 +3434,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 if (DeepLinkRouter.momentsAnswer()) {
                     // "Pulse, reinvented": every Moment is in Pulse while its switch is on, so the link plays it over Pulse.
                     navController.navigateToRootTab(if (pulseReinvented) PantopusRoute.momentsOffTab else PantopusRoute.Moments)
-                    if (momentsGate.queue(pending.id)) {
+                    if (reinventedLink != null) {
+                        reinventedLink(pending.id)
+                    } else if (momentsGate.queue(pending.id)) {
                         navController.navigate(MomentsRoutes.WATCH) { launchSingleTop = true }
                     } else {
                         momentsGate.ended()
