@@ -181,8 +181,11 @@ async function seenAsFor(personId, visitorIds) {
     const { parts } = share(rows.share);
     const view = rows.shares_home === true ? 'household' : (rows.relationship?.status === 'accepted' ? 'connection' : 'member');
     const sources = await sourcesFrom(id, rows, { pinned: false });
-    const record = buildRecord({ firstName: 'them', userData: { id }, view, parts }, sources, { now: new Date() });
-    const key = record.entries.filter((e) => e.place === 'key' && e.parts.every((p) => reaches(parts, p, view)))
+    // Phase 5: the visitor's page as the person sees it, at the person's distance from them.
+    const { viewerDistance } = require('./sources');
+    const { distance } = view === 'member' ? await viewerDistance(rows, sources.homes) : { distance: 'world' };
+    const record = buildRecord({ firstName: 'them', userData: { id }, view, parts, distance }, sources, { now: new Date() });
+    const key = record.entries.filter((e) => e.place === 'key' && e.parts.every((p) => reaches(parts, p, view, distance)))
       .sort((a, b) => a.rank - b.rank)[0];
     const ln = key ? (key.make ? key.make(false) : key.line) : null;
     if (ln?.text) out.set(String(id), ln.text);

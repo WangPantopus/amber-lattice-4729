@@ -183,6 +183,33 @@ function handshakesFrom(rows) {
   return list.map(({ other, ...h }) => ({ ...h, other_id: String(h.other_id), other_shown: names.get(String(h.other_id)) || {} }));
 }
 
+const MILE_M = 1609.344;
+/**
+ * A signed-in viewer's distance from the person (phase 5, CONTRACT P5.1), from the rows read for that viewer: the
+ * nearest pair of their verified homes (homePermissions, as the page counts a home), bucketed nearby (1 mile), town
+ * (5), city (25), region (150), country (same country), world (anything else, or either without a verified home).
+ * Returns { distance, known }: `known` is false when either has no verified home. Never sent to an app.
+ */
+async function viewerDistance(rows, personHomes) {
+  const pairs = rows?.viewer_home_distances || [];
+  const v = rows?.viewer_handshake;
+  if (!pairs.length || !v || !(personHomes || []).length) return { distance: 'world', known: false };
+  const viewerHomes = await homesFrom({ occupancies: v.occupancies || [], owners: v.owners || [] });
+  const mine = new Set(viewerHomes.map((h) => String(h.home_id)));
+  const theirs = new Set(personHomes.map((h) => String(h.home_id)));
+  const ok = pairs.filter((p) => theirs.has(String(p.home_id)) && mine.has(String(p.viewer_home_id)) && Number.isFinite(Number(p.meters)));
+  if (!ok.length) return { distance: 'world', known: false };
+  const best = ok.reduce((a, b) => (Number(b.meters) < Number(a.meters) ? b : a));
+  const miles = Number(best.meters) / MILE_M;
+  let distance = 'world';
+  if (miles <= 1) distance = 'nearby';
+  else if (miles <= 5) distance = 'town';
+  else if (miles <= 25) distance = 'city';
+  else if (miles <= 150) distance = 'region';
+  else if (best.same_country === true) distance = 'country';
+  return { distance, known: true };
+}
+
 /**
  * One person's rows, shaped as the composer reads them (compose.buildRecord). `viewerId`: the signed-in viewer whose
  * side the rows were read for (null for a preview or a link), so an ask shows to the one asked.
@@ -227,4 +254,4 @@ function relationshipStatus(row, viewerId, { forViewer = false } = {}) {
   return 'none';
 }
 
-module.exports = { readRows, sourcesFrom, creditsFrom, knownForFrom, handshakesFrom, homesFrom, namesOf, relationshipStatus, bounded, SOURCE_LIMIT_MS };
+module.exports = { readRows, sourcesFrom, creditsFrom, knownForFrom, handshakesFrom, homesFrom, viewerDistance, namesOf, relationshipStatus, bounded, SOURCE_LIMIT_MS };

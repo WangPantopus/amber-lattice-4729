@@ -12,6 +12,12 @@ const PART_KEYS = Object.freeze([
 ]);
 
 const SETTINGS = Object.freeze(['anyone', 'members', 'connections']);
+// Phase 5 (CONTRACT P5.1): how far a part travels, closest first. A signed-in viewer's distance from the person is one of
+// DISTANCES (worked out from verified homes, never sent); `members` reads as `world`.
+const DISTANCES = Object.freeze(['nearby', 'town', 'city', 'region', 'country', 'world']);
+const ALL_SETTINGS = Object.freeze([...SETTINGS, ...DISTANCES]);
+// Board 15's order, closest on the left.
+const CHOICES = Object.freeze(['connections', ...DISTANCES, 'anyone']);
 
 // Until a person saves, the link shows no more than a signed-out caller gets from today's profile read (SPEC 4.7):
 // the bio, the prompts and the city (still capped by "Who sees your city"). Everything else starts at members.
@@ -44,7 +50,7 @@ function readShare(stored) {
   const parts = { ...DEFAULT_PARTS };
   if (saved) {
     for (const key of PART_KEYS) {
-      if (SETTINGS.includes(stored.parts[key])) parts[key] = stored.parts[key];
+      if (ALL_SETTINGS.includes(stored.parts[key])) parts[key] = stored.parts[key];
     }
   }
   // Search engines list the page unless the person switched it off (founder, 2026-11-23, item 9.5). Links for one
@@ -66,18 +72,30 @@ function readShare(stored) {
   };
 }
 
-/** Does `part` reach `view` under these settings? The owner sees everything. */
-function reaches(parts, part, view) {
+/**
+ * Does `part` reach `view` under these settings? The owner sees everything. `distance` is a signed-in member's distance
+ * from the person (phase 5; `world` when unknown, so an unknown distance only ever shows less): a part set to a
+ * distance reaches members at that distance or closer, and every connection and household.
+ */
+function reaches(parts, part, view, distance = 'world') {
   if (view === 'owner') return true;
   const setting = parts[part] || DEFAULT_PARTS[part];
-  return REACH[setting]?.has(view) === true;
+  if (REACH[setting]) return REACH[setting].has(view);
+  if (!DISTANCES.includes(setting) || view === 'link') return false;
+  if (view === 'connection' || view === 'household') return true;
+  if (view !== 'member') return false;
+  const have = DISTANCES.indexOf(distance);
+  return have >= 0 && have <= DISTANCES.indexOf(setting);
 }
+
+/** The setting an app that doesn't draw distances is shown: a distance reads as `members` (CONTRACT P5.1). */
+const oldSetting = (setting) => (DISTANCES.includes(setting) ? 'members' : setting);
 
 /**
  * Checks a PUT /me/share body. Returns { value } (the share to store) or { error } (a sentence to show). Parts not sent
  * keep their setting; a first save stores all twelve.
  */
-function applyShareChange(current, body, now = new Date(), { links = false, ties = false, knownFor = false, doors = false } = {}) {
+function applyShareChange(current, body, now = new Date(), { links = false, ties = false, knownFor = false, doors = false, distances = false } = {}) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return { error: 'Send the parts to change, each set to anyone, members or connections.' };
   }
@@ -98,8 +116,18 @@ function applyShareChange(current, body, now = new Date(), { links = false, ties
     }
     for (const [key, setting] of Object.entries(body.parts)) {
       if (!PART_KEYS.includes(key)) return { error: 'That part isn\'t one a profile link has.' };
-      if (!SETTINGS.includes(setting)) return { error: 'Each part is anyone, members or connections.' };
-      parts[key] = setting;
+      if (distances) {
+        if (!ALL_SETTINGS.includes(setting)) return { error: 'Each part goes to connections, a distance, everyone signed in, or anyone with the link.' };
+        // The city goes no wider than people signed in (board 15); one already saved for anyone keeps it until changed.
+        if (key === 'city' && setting === 'anyone' && current.parts.city !== 'anyone') {
+          return { error: 'Your city shows only to people who are signed in.' };
+        }
+        parts[key] = setting;
+      } else {
+        if (!SETTINGS.includes(setting)) return { error: 'Each part is anyone, members or connections.' };
+        // An app that doesn't draw distances never changes a part the person set to a distance (CONTRACT P5.1).
+        if (!DISTANCES.includes(current.parts[key])) parts[key] = setting;
+      }
     }
   }
   let searchEngines = current.search_engines;
@@ -136,5 +164,5 @@ function applyShareChange(current, body, now = new Date(), { links = false, ties
 }
 
 module.exports = {
-  PART_KEYS, SETTINGS, DEFAULT_PARTS, VIEWS, readShare, reaches, applyShareChange,
+  PART_KEYS, SETTINGS, DISTANCES, ALL_SETTINGS, CHOICES, DEFAULT_PARTS, VIEWS, readShare, reaches, oldSetting, applyShareChange,
 };
