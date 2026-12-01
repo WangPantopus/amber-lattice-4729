@@ -177,6 +177,12 @@ public enum ProfileOwnerDestination: Hashable, Sendable {
     case piece(ProfilePieceEditorStart)
     /// Your own "Worked and learned": adding or changing a role or school.
     case role(ProfileRoleEditorStart)
+    /// Your own shelf: up to five pictures with a few words (P3.1).
+    case shelf
+    /// Your own doors (P3.3); the first name starts "Hire <name> for".
+    case doors(firstName: String)
+    /// A visitor's conversation, from "Write back" on a card they left you (P3.3).
+    case conversation(userId: String, name: String)
 }
 
 /// One row of "Your account".

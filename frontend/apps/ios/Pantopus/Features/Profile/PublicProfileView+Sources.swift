@@ -143,7 +143,17 @@ extension PublicProfileView {
             pieceInk: content.pieceInk,
             openedMonth: page.openedMonth,
             // Your own roles and schools while the server's ties are on (its "Asked of you" answered): pushed editor.
-            editRole: isOwner && viewModel.previewAudience == nil && page.asks != nil ? { open(.role($0)) } : nil
+            editRole: isOwner && viewModel.previewAudience == nil && page.asks != nil ? { open(.role($0)) } : nil,
+            // Your own shelf and doors: pushed editors (P3.1, P3.3).
+            editShelf: isOwner && viewModel.previewAudience == nil ? { open(.shelf) } : nil,
+            editDoors: isOwner && viewModel.previewAudience == nil ? { open(.doors(firstName: content.header.firstName)) } : nil,
+            // "Leave your card" on someone else's page (board 20).
+            leaveCard: !isOwner && viewModel.previewAudience == nil && PublicProfileViewModel.signedInUserId() != nil
+                ? { page.openLeaveCard() }
+                : nil,
+            openConversation: isOwner && viewModel.previewAudience == nil
+                ? { userId, name in openConversation(userId: userId, name: name, start: nil, payload: payload) }
+                : nil
         )
     }
 
@@ -192,6 +202,26 @@ extension PublicProfileView {
             }
         case let .url(url, _):
             openURL(url)
+        case .knownFor:
+            page.openKnownFor(write: false)
+        case .knownForWrite:
+            page.openKnownFor(write: true)
+        case let .message(userId, text):
+            openConversation(userId: userId, name: nil, start: text, payload: payload)
+        case let .sendCard(userId, name):
+            rootTabs?.openChristmasCard(toUserId: userId, toName: name ?? payload.header.displayName)
+        }
+    }
+
+    /// A door (its sentence in the composer, unsent) or a card's write back: today's conversation with that person.
+    /// The person on this page opens as Message does; on your own page, a visitor's thread opens in your profile's
+    /// stack.
+    func openConversation(userId: String, name: String?, start: String?, payload: PublicProfileContent) {
+        if let start { ChatComposerStart.request(start, for: userId) }
+        if userId == payload.profile.id {
+            onOpenMessages(payload.profile)
+        } else if payload.isOwner, viewModel.previewAudience == nil {
+            open(.conversation(userId: userId, name: name ?? "Conversation"))
         }
     }
 
