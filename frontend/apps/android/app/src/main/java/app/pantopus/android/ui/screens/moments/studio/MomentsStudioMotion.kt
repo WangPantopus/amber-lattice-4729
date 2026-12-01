@@ -189,7 +189,11 @@ internal fun StudioMotionRow(
     val photo = state.unchangedMotionPhoto
     val hasSinglePhoto = state.media is MomentMediaFile.Photo && state.studioPair == null
     LaunchedEffect(photo, hasSinglePhoto) {
-        if (photo != null) motion.read(photo) else if (!hasSinglePhoto) motion.clear()
+        if (photo != null) {
+            motion.read(photo)
+        } else if (!hasSinglePhoto) {
+            motion.clear()
+        }
     }
     val clip by motion.clip.collectAsStateWithLifecycle()
     val keep by motion.keep.collectAsStateWithLifecycle()
