@@ -11,10 +11,11 @@
 import SwiftUI
 import UIKit
 
-/// Which part of a style's face to draw: all of it, or (the studio, its crop between them) what lies under the photo
-/// and what lies over it.
+/// Which part of a style's face to draw: all of it; or, the studio's crop between them, what lies under the photo and
+/// what lies over it; or, on the table round the moving effects and foil, the stock and back layer (`ground`), the
+/// photo with the art and plain words over it (`top`) and the paper's grain (`finish`).
 enum CardPhotoStylePart: Equatable {
-    case whole, under, over
+    case whole, under, over, ground, top, finish
 }
 
 struct CardPhotoStyleFace: View {
@@ -98,26 +99,36 @@ struct CardPhotoStyleDrawing {
         let rect = CGRect(origin: .zero, size: size)
         var face = context
         face.clip(to: Path(roundedRect: rect, cornerRadius: 0.7 * u, style: .continuous))
-        if part != .over {
+        if [.whole, .under, .ground].contains(part) {
             if let back = layers.back {
                 face.draw(Image(uiImage: back), in: rect)
             } else {
                 face.fill(Path(rect), with: .color(MailPaper.styleInk(style.stock)))
             }
-            CardPhotoStyleStill.draw(style, sprites: layers.sprites, in: face, u: u)
-            drawPhoto(in: face, u: u)
         }
-        if part == .under { return }
-        if let over = layers.over { face.draw(Image(uiImage: over), in: rect) }
-        let letterer = CardPhotoStyleLetterer(book: CardPhotoStyles.book, u: u)
-        face.withCGContext { cg in
-            for word in style.words {
-                letterer.draw(word, caption: caption, year: year, in: cg)
+        if part == .whole || part == .under { CardPhotoStyleStill.draw(style, sprites: layers.sprites, in: face, u: u) }
+        if [.whole, .under, .top].contains(part) { drawPhoto(in: face, u: u) }
+        if [.whole, .over, .top].contains(part) {
+            if let over = layers.over { face.draw(Image(uiImage: over), in: rect) }
+            let letterer = CardPhotoStyleLetterer(book: CardPhotoStyles.book, u: u)
+            face.withCGContext { cg in
+                // On the table the foil words are drawn apart, in the moving light.
+                for word in style.words where part != .top || word.fill.foil == nil {
+                    letterer.draw(word, caption: caption, year: year, in: cg)
+                }
             }
         }
-        guard part == .whole else { return }
-        if style.grain > 0 { face.fillPaperGrain(paperGrain, in: rect, u: u, opacity: style.grain) }
-        face.strokeCardEdges(in: rect, u: u)
+        if part == .whole || part == .finish, style.grain > 0 {
+            face.fillPaperGrain(paperGrain, in: rect, u: u, opacity: style.grain)
+        }
+        if part == .whole || part == .top { face.strokeCardEdges(in: rect, u: u) }
+    }
+
+    /// The same picture as `other` draws (so a part on the table isn't drawn again for nothing).
+    func same(as other: Self) -> Bool {
+        style == other.style && layers == other.layers && photo === other.photo && aspect == other.aspect
+            && caption == other.caption && year == other.year && paperGrain === other.paperGrain && veil == other.veil
+            && leavesPhotoPlace == other.leavesPhotoPlace && part == other.part
     }
 
     // MARK: The photo

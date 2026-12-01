@@ -19,15 +19,22 @@ enum CardPhotoStyleStill {
         var offset: CGFloat = 0
     }
 
+    /// `softLight`: only the effects that blend in soft light (Glory's warmth), else only the rest; nil: all of them, each
+    /// in its own blend (a whole face).
     static func draw(
         _ style: CardPhotoStyle,
         sprites: [String: UIImage],
         in context: GraphicsContext,
         u: CGFloat,
+        softLight: Bool? = nil,
         moment: (CardPhotoStyle.Effect) -> Moment? = { _ in nil }
     ) {
         for effect in style.effects {
-            draw(effect, sprites: sprites, in: context, u: u, moment: moment(effect))
+            let soft = effect.blend == "softLight"
+            if let softLight, soft != softLight { continue }
+            var layer = context
+            if soft, softLight == nil { layer.blendMode = .softLight }
+            draw(effect, sprites: sprites, in: layer, u: u, moment: moment(effect))
         }
     }
 
@@ -70,7 +77,7 @@ enum CardPhotoStyleStill {
         let circle = CGRect(x: rect.minX, y: center.y - radius.width, width: rect.width, height: rect.width)
         glow.fill(
             Path(ellipseIn: circle),
-            with: .radialGradient(swiftGradient(gradient), center: center, startRadius: 0, endRadius: radius.width)
+            with: .radialGradient(CardPhotoStyleInk.swiftGradient(gradient.stops), center: center, startRadius: 0, endRadius: radius.width)
         )
     }
 
@@ -100,14 +107,18 @@ enum CardPhotoStyleStill {
         var circle = Path()
         circle.addArc(center: CGPoint(x: cx * u, y: cy * u), radius: r * u, startAngle: .zero, endAngle: .degrees(360), clockwise: false)
         let dash = (effect.dash ?? [18, 218]).map { $0 * u }
+        // The board's dash offset, as a phase into the pattern (kept positive).
+        let period = max(1, dash.reduce(0, +))
+        var phase = (offset * u).truncatingRemainder(dividingBy: period)
+        if phase < 0 { phase += period }
         context.stroke(
             circle,
             with: .color(MailPaper.styleInk(effect.stroke)),
-            style: StrokeStyle(lineWidth: (effect.width ?? 0.7) * u, lineCap: .round, dash: dash, dashPhase: offset * u)
+            style: StrokeStyle(lineWidth: (effect.width ?? 0.7) * u, lineCap: .round, dash: dash, dashPhase: phase)
         )
     }
 
-    /// One of Glory's pictures over the whole face; the warmth in soft light.
+    /// One of Glory's pictures over the whole face (the caller sets the warmth's soft light).
     private static func drawSprite(
         _ effect: CardPhotoStyle.Effect,
         sprites: [String: UIImage],
@@ -118,15 +129,6 @@ enum CardPhotoStyleStill {
         guard let name = effect.sprite, let picture = sprites[name] else { return }
         var layer = context
         layer.opacity = opacity
-        if effect.blend == "softLight" { layer.blendMode = .softLight }
         layer.draw(Image(uiImage: picture), in: CGRect(x: 0, y: 0, width: 100 * u, height: 120 * u))
-    }
-
-    private static func swiftGradient(_ named: CardPhotoStyleBook.Gradient) -> Gradient {
-        Gradient(stops: named.stops.compactMap { stop in
-            guard stop.count > 1, let location = stop[0].number, let color = MailPaper.styleUIColor(stop[1].text) else { return nil }
-            let alpha = stop.count > 2 ? stop[2].number ?? 1 : 1
-            return Gradient.Stop(color: Color(uiColor: color.withAlphaComponent(alpha)), location: location)
-        })
     }
 }

@@ -413,6 +413,9 @@ private struct CardTableCardView: View {
     private func frontDrawing(_ content: CardTableContent) -> some View {
         if content.isLetter {
             CardTableLetterSheet(paperGrain: art.paper, title: "Welcome to \(content.firstName)")
+        } else if let front = content.photoFront, let style = front.look {
+            // A decorated photo style (photo styles): its effects move and its foil follows the light.
+            CardPhotoStyleTableFront(style: style, front: front, content: content, model: model, pose: pose, paperGrain: art.paper)
         } else if let front = content.photoFront {
             // A photo card (cards-next 4.2): the photo in its frame, veiled first when covered.
             CardPhotoFrontFace(
@@ -423,8 +426,7 @@ private struct CardTableCardView: View {
                 year: content.year,
                 mailedOn: content.mailedOn,
                 paperGrain: art.paper,
-                veil: model.photoFrontVeiled ? "Tap to view \(content.firstName)’s photo" : nil,
-                style: front.look
+                veil: model.photoFrontVeiled ? "Tap to view \(content.firstName)’s photo" : nil
             )
             .equatable()
         } else {
