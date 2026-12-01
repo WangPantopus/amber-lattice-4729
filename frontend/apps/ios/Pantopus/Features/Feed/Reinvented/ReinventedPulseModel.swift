@@ -76,8 +76,8 @@ final class ReinventedPulseModel {
     private(set) var counting = false
     /// A pin tapped: the row the list scrolls to.
     var scrollTarget: String?
-    /// Counts the first pages of new areas shown (PHASE-6 B, H): the list goes back to its top on each, so a list scrolled
-    /// down in the old area never shows an empty stretch past the new one's end.
+    /// Counts the first pages of new lists shown (an area, the When or Filters, Without a place; PHASE-6 B, H): the list
+    /// goes back to its top on each, so a list scrolled down in the old one never shows an empty stretch past the new end.
     private(set) var areasShown = 0
     @ObservationIgnored private var shownArea: String?
     /// A row tapped while the list follows the map (PHASE-6 B, §8 O): the map flies to its pin, and that area's first page
@@ -278,7 +278,7 @@ final class ReinventedPulseModel {
         // A tap made while this read is out keeps its value over what the read brings.
         let revision = cards.actionRevision
         let here = DeviceLocationProvider.shared.lastKnown()
-        if reach == "explore" { return await readExplore(cursor: cursor, at: here, revision: revision) }
+        if reach == "explore" { return await readExplore(cursor: cursor, at: here, revision: revision, area: area) }
         let endpoint = ReinventedEndpoints.list(
             reach: reach,
             miles: reach == "around" ? miles : nil,
@@ -344,9 +344,10 @@ final class ReinventedPulseModel {
     }
 
     /// Explore (CONTRACT 6f): the picked ten on the first page, then newest with variety, pausing at "Keep exploring?".
-    private func readExplore(cursor: String?, at here: CLLocationCoordinate2D?, revision: Int) async {
+    private func readExplore(cursor: String?, at here: CLLocationCoordinate2D?, revision: Int, area: String?) async {
         let endpoint = ReinventedEndpoints.explore(at: here.map { ($0.latitude, $0.longitude) }, cursor: cursor)
         guard let data = await fetch(endpoint) else { return }
+        if let area, area != keepKey { return } // "Keep exploring?" answered after another reach was picked: dropped
         guard let page = try? JSONDecoder().decode(ReinventedExploreResponse.self, from: data) else {
             // An answer that can't be read: said, not left loading.
             if items.isEmpty { load = .failed("Couldn't load Pulse. Try again.") }
@@ -382,8 +383,8 @@ final class ReinventedPulseModel {
             items = page.items
         }
         stale = false
-        let newArea = !appending && Self.area(box) != shownArea
-        if newArea { shownArea = Self.area(box) }
+        let newArea = !appending && keepKey != shownArea
+        if newArea { shownArea = keepKey }
         if !appending {
             bands = page.bands
             if let chips = page.chips { self.chips = chips.isEmpty ? ["all"] : chips }

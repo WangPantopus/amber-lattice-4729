@@ -60,6 +60,19 @@ final class TogetherStudio {
         if owner === model { reset() }
     }
 
+    /// "Your day"'s photos being posted (8k), each by a composer of its own: its `your_day` rides that composer's request
+    /// only. Set through the choices above, a Studio opened meanwhile took the photo's key, and the photo's reset wiped
+    /// the Studio's seal, Retake, pinboard or Eyes-on.
+    @ObservationIgnored private var dayPhotos: [ObjectIdentifier: TogetherCreateFields.YourDayKey] = [:]
+
+    func postsYourDay(_ model: MomentsComposerModel, date: String, id: String) {
+        dayPhotos[ObjectIdentifier(model)] = .init(date: date, id: id)
+    }
+
+    func yourDayDone(_ model: MomentsComposerModel) {
+        dayPhotos[ObjectIdentifier(model)] = nil
+    }
+
     func reset() {
         context = nil
         ghostOn = true
@@ -97,7 +110,14 @@ final class TogetherStudio {
 
     /// The keys this Studio adds to the Moment it makes (the first part only), or nil for today's request.
     func fields(for model: MomentsComposerModel, part: Int) -> TogetherCreateFields? {
-        guard PulseReinventedFlags.shared.isOn, owner === model, part == 0 else { return nil }
+        guard PulseReinventedFlags.shared.isOn, part == 0 else { return nil }
+        // A "Your day" photo carries its day, and nothing the Studio chose.
+        if let day = dayPhotos[ObjectIdentifier(model)] { return TogetherCreateFields(yourDay: day) }
+        return owner === model ? studioFields(for: model) : nil
+    }
+
+    /// What the Studio's own choices add to the Moment `model` makes.
+    private func studioFields(for model: MomentsComposerModel) -> TogetherCreateFields? {
         var fields = TogetherCreateFields()
         switch context {
         case let .retakeFrame(startId, _, _):

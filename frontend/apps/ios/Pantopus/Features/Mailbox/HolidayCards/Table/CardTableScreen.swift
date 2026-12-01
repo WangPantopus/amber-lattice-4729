@@ -133,7 +133,12 @@ struct CardTableScreen: View {
         .task { await model.prepare() }
         .sheet(isPresented: Binding(get: { model.isSharing }, set: { model.isSharing = $0 })) {
             if let art = model.art {
-                CardTableShareSheet(content: shareContent, art: art, picture: model.picture, isSender: isSender)
+                CardTableShareSheet(content: shareContent, art: art, picture: model.picture, isSender: isSender) { publicId in
+                    // "Public link" changed: the table's card keeps it, so Share opened again shows it.
+                    var content = model.content
+                    content.publicLink?.publicId = publicId
+                    model.update(content: content)
+                }
             }
         }
         .onAppear {
