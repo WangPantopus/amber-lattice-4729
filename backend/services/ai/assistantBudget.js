@@ -42,7 +42,8 @@ const PERSON_LIMIT = { error: 'AI_BUDGET', message: 'Pantopus AI has done a lot 
 const GLOBAL_LIMIT = { error: 'AI_BUDGET', message: 'Pantopus AI has done a lot today. Try again tomorrow.' };
 const GLOBAL_MEMO_MS = 60_000;
 // The endpoint names that count as turns.
-const TURN_ENDPOINTS = ['chat', 'post_check', 'plan_place'];
+// Ask the record (services/profilePage/ask.js, logged as profile_ask) is a turn too.
+const TURN_ENDPOINTS = ['chat', 'post_check', 'plan_place', 'profile_ask'];
 
 let globalMemo = { count: 0, until: 0 };
 

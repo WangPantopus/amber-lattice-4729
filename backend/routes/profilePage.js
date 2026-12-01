@@ -16,6 +16,7 @@
  *   POST | PATCH | DELETE /me/roles[/:id], GET …/circle[/:userId]   roles, schools and the circle (P2.6; PROFILE_TIES=0 too)
  *   GET | POST /:username/card                  the Leave your card sheet and leaving one (P3.3)
  *   POST | GET | DELETE /me/handshakes[/:id], POST /me/handshakes/read, POST /me/handshakes/:id/yes   the handshake (P4.2)
+ *   GET | POST /:username/ask, /id/:id/ask      Ask the record (P5.3; signed in, never through a link for one purpose)
  */
 
 const express = require('express');
@@ -31,6 +32,7 @@ const shelf = require('../services/profilePage/shelf');
 const knownFor = require('../services/profilePage/knownFor');
 const doorsService = require('../services/profilePage/doors');
 const handshakes = require('../services/profilePage/handshakes');
+const askService = require('../services/profilePage/ask');
 
 const router = express.Router();
 
@@ -47,7 +49,8 @@ function handle(label, run, status = 200) {
     } catch (err) {
       if (err instanceof profilePage.PageRefusal || err instanceof profilePage.LinkRefusal || err instanceof pieces.PieceRefusal
         || err instanceof ties.TieRefusal || err instanceof shelf.ShelfRefusal || err instanceof knownFor.KnownForRefusal
-        || err instanceof doorsService.DoorsRefusal || err instanceof handshakes.HandshakeRefusal) {
+        || err instanceof doorsService.DoorsRefusal || err instanceof handshakes.HandshakeRefusal
+        || err instanceof askService.AskRefusal) {
         return res.status(err.status).json({ error: err.message, code: err.code });
       }
       logger.error('Profile page read failed', { route: label, error: err.message, errorCode: err.code || null });
@@ -139,6 +142,8 @@ router.get('/id/:id/piece/:pieceId', publicRead,
   handle('piece-id', (req) => profilePage.getPiece(req, { id: req.params.id }, req.params.pieceId)));
 router.get('/id/:id/month/:month', publicRead,
   handle('month-id', (req) => profilePage.getMonth(req, { id: req.params.id }, req.params.month)));
+router.get('/id/:id/ask', verifyToken, handle('ask-box-id', (req) => profilePage.askBox(req, { id: req.params.id })));
+router.post('/id/:id/ask', verifyToken, handle('ask-id', (req) => profilePage.askRecord(req, { id: req.params.id })));
 router.get('/id/:id/known-for', publicRead, knownForOn, handle('known-for-id', (req) => profilePage.getKnownFor(req, { id: req.params.id })));
 router.get('/id/:id/circle', publicRead, tiesOn, handle('circle-id', (req) => profilePage.getCircle(req, { id: req.params.id })));
 router.get('/id/:id/circle/:userId', publicRead, tiesOn,
@@ -179,6 +184,8 @@ router.get('/:username/piece/:pieceId', publicRead,
   handle('piece', (req) => profilePage.getPiece(req, byUsername(req), req.params.pieceId)));
 router.get('/:username/month/:month', publicRead,
   handle('month', (req) => profilePage.getMonth(req, byUsername(req), req.params.month)));
+router.get('/:username/ask', verifyToken, handle('ask-box', (req) => profilePage.askBox(req, byUsername(req))));
+router.post('/:username/ask', verifyToken, handle('ask', (req) => profilePage.askRecord(req, byUsername(req))));
 router.get('/:username/known-for', publicRead, knownForOn, handle('known-for', (req) => profilePage.getKnownFor(req, byUsername(req))));
 router.get('/:username/known-for/write', verifyToken, knownForOn, handle('known-for-sheet', async (req) => {
   return knownFor.writeSheet(String(req.user.id), await profilePage.personIdFor(byUsername(req)));

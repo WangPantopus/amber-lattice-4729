@@ -1128,6 +1128,10 @@ function composePage(ctx, sources, extras, { now = new Date() } = {}) {
     actions.push({ kind: 'share', url: shareUrl });
     // Shake hands (phase 4): both may, no block, and they haven't met (index.handshakeSides).
     if (ctx.handshake?.withViewer && !ctx.preview) actions.push({ kind: 'handshake', text: 'Shake hands' });
+    // Ask the record (phase 5): a signed-in viewer who isn't the owner, no block either way, the person's switch on.
+    if (!ctx.preview && ctx.viewerId && !ctx.blockedEitherWay && readShare(ctx.share || null).ask_enabled) {
+      actions.push({ kind: 'ask', text: 'Ask the record' });
+    }
   }
 
   return {
