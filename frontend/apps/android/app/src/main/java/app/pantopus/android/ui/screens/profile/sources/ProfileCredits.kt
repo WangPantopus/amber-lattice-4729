@@ -56,6 +56,7 @@ import app.pantopus.android.data.profile.ProfilePieceRepository
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.profile.ProfileAvatar
+import app.pantopus.android.ui.screens.profile.profileLargeText
 import app.pantopus.android.ui.theme.PantopusColors
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -290,11 +291,14 @@ private fun PersonRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         ProfileAvatar(name = name, photoUrl = portraitUrl, seed = seed, size = 40.dp)
-        Column(Modifier.weight(1f)) {
+        // At the largest text the status goes under the name, so the name is never squeezed to a sliver.
+        val stacked = profileLargeText()
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(name, style = SourcesType.rowTitle)
             subtitle?.let { Text(it, style = SourcesType.caption) }
+            if (stacked) trailing()
         }
-        trailing()
+        if (!stacked) trailing()
     }
 }
 
@@ -546,11 +550,13 @@ internal fun EditorCredits(
                         seed = credit.userId ?: credit.id,
                         size = 40.dp,
                     )
-                    Column(Modifier.weight(1f)) {
+                    val stacked = profileLargeText()
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(credit.name ?: credit.did.orEmpty(), style = SourcesType.rowTitle)
                         credit.role?.let { Text(it, style = SourcesType.caption) }
+                        if (stacked) StatusChip(credit)
                     }
-                    StatusChip(credit)
+                    if (!stacked) StatusChip(credit)
                     Text(
                         "Remove",
                         style = SourcesType.link.copy(color = PantopusColors.appTextSecondary),
