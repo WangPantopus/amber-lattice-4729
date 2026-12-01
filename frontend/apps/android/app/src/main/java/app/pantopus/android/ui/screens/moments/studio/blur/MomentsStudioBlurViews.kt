@@ -4,6 +4,7 @@ package app.pantopus.android.ui.screens.moments.studio.blur
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -47,6 +48,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -69,6 +72,7 @@ import app.pantopus.android.ui.screens.feed.reinvented.after.keepsSheetStill
 import app.pantopus.android.ui.screens.moments.components.stampFrame
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeUiState
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeViewModel
+import app.pantopus.android.ui.screens.moments.compose.marks.MomentPlacement
 import app.pantopus.android.ui.screens.moments.studio.RailTool
 import app.pantopus.android.ui.screens.moments.studio.StudioRoom
 import app.pantopus.android.ui.screens.moments.studio.StudioWholeView
@@ -98,12 +102,12 @@ import kotlin.math.min
  * `MomentsStudioBlurViews.swift`: "Blur" on the rail; a line over the bar when something was found ("Blur before
  * posting? A face."); the Blur sheet with each spot to blur or leave; and the boxes on the picture, which the person can
  * also drag by hand. Three hook lines in the Studio place them; nothing here is drawn with the switch off (the Studio
- * isn't), on a video, a before and after, or a photo Resize placed.
+ * isn't), on a video or a before and after.
  */
 
-/** Blur is offered on a photo as it came (not a video, a before and after, or a photo Resize placed). */
+/** A single photo keeps its original blur coordinates when resized, moved or turned. */
 internal val MomentsComposeUiState.offersBlur: Boolean
-    get() = media is MomentMediaFile.Photo && studioPair == null && placement == null
+    get() = media is MomentMediaFile.Photo && studioPair == null
 
 /** What the Blur sheet and the boxes show for the photo now in the Studio. */
 @androidx.compose.runtime.Immutable
@@ -199,7 +203,7 @@ class MomentsStudioBlurViewModel
     }
 
 /**
- * "Blur" on the Studio's rail, and its sheet (a photo as it came only). It also has the photo looked at, on the phone,
+ * "Blur" on the Studio's rail, and its sheet for a single photo. It also has the photo looked at, on the phone,
  * as soon as it is in the Studio, as the iPhone does.
  */
 @Composable
@@ -455,7 +459,10 @@ internal fun MomentsStudioBlurLayer(
     val picture = rememberStudioPicture(state)
     BoxWithConstraints(modifier = Modifier.fillMaxSize().testTag("moments.studio.blur.layer")) {
         val screen = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
-        val frame = whole?.let { wholeGeometry(state, it, screen, room).second } ?: stampFrame(picture, screen.width, screen.height)
+        val (canvas, pictureBox) =
+            whole?.let { wholeGeometry(state, it, screen, room) }
+                ?: (Rect(Offset.Zero, screen) to stampFrame(picture, screen.width, screen.height))
+        val frame = BlurPhotoFrame.forPreview(canvas, pictureBox, state.placement, whole?.shape) ?: return@BoxWithConstraints
         var drawing by remember { mutableStateOf<MomentBlurBox?>(null) }
         val dash = with(LocalDensity.current) { floatArrayOf(6.dp.toPx(), 4.dp.toPx()) }
         val line = with(LocalDensity.current) { 2.dp.toPx() }
@@ -473,11 +480,15 @@ internal fun MomentsStudioBlurLayer(
                     ),
         ) {
             val boxes = ui.spots.map { it.box to it.blur } + listOfNotNull(drawing?.let { it to true })
-            boxes.forEach { (box, on) ->
-                val rect = onScreen(box, frame)
-                if (on) drawRoundRect(Color.White.copy(alpha = 0.35f), rect.topLeft, rect.size, CornerRadius(corner))
-                val effect = if (on) null else PathEffect.dashPathEffect(dash)
-                drawRoundRect(Color.White, rect.topLeft, rect.size, CornerRadius(corner), style = Stroke(line, pathEffect = effect))
+            clipRect(canvas.left, canvas.top, canvas.right, canvas.bottom) {
+                rotate(frame.turn, frame.photo.center) {
+                    boxes.forEach { (box, on) ->
+                        val rect = onScreen(box, frame.photo)
+                        if (on) drawRoundRect(Color.White.copy(alpha = 0.35f), rect.topLeft, rect.size, CornerRadius(corner))
+                        val effect = if (on) null else PathEffect.dashPathEffect(dash)
+                        drawRoundRect(Color.White, rect.topLeft, rect.size, CornerRadius(corner), style = Stroke(line, pathEffect = effect))
+                    }
+                }
             }
         }
         if (ui.byHand) {
@@ -519,7 +530,7 @@ private fun HandBar(onDone: () -> Unit) {
 
 /** A drag on the picture draws a box: [onDrawing] while it moves, [onDrawn] when it ends. */
 private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.drawBoxes(
-    frame: Rect,
+    frame: BlurPhotoFrame,
     onDrawing: (MomentBlurBox?) -> Unit,
     onDrawn: (MomentBlurBox) -> Unit,
 ) {
@@ -531,28 +542,54 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.drawBoxe
             end = it
         },
         onDragEnd = {
-            onDrawn(share(start, end, frame))
+            onDrawn(frame.box(start, end))
             onDrawing(null)
         },
         onDragCancel = { onDrawing(null) },
     ) { change, _ ->
         end = change.position
-        onDrawing(share(start, end, frame))
+        onDrawing(frame.box(start, end))
     }
 }
 
-/** The box between two points on screen, as shares of the picture at [frame]. */
-private fun share(
-    start: Offset,
-    end: Offset,
-    frame: Rect,
-): MomentBlurBox {
-    fun x(value: Float) = ((value - frame.left) / max(frame.width, 1f)).coerceIn(0f, 1f)
+/** The source photo's unturned frame and its rotation in the Studio. The export blurs the original pixels. */
+private data class BlurPhotoFrame(
+    val photo: Rect,
+    val turn: Float = 0f,
+) {
+    private val unturn = Matrix().apply { setRotate(-turn, photo.center.x, photo.center.y) }
 
-    fun y(value: Float) = ((value - frame.top) / max(frame.height, 1f)).coerceIn(0f, 1f)
-    val left = x(min(start.x, end.x))
-    val top = y(min(start.y, end.y))
-    return MomentBlurBox(left, top, x(max(start.x, end.x)) - left, y(max(start.y, end.y)) - top)
+    fun box(
+        start: Offset,
+        end: Offset,
+    ): MomentBlurBox {
+        val points = floatArrayOf(start.x, start.y, end.x, end.y)
+        unturn.mapPoints(points)
+
+        fun x(value: Float) = ((value - photo.left) / max(photo.width, 1f)).coerceIn(0f, 1f)
+
+        fun y(value: Float) = ((value - photo.top) / max(photo.height, 1f)).coerceIn(0f, 1f)
+        val left = x(min(points[0], points[2]))
+        val top = y(min(points[1], points[3]))
+        return MomentBlurBox(left, top, x(max(points[0], points[2])) - left, y(max(points[1], points[3])) - top)
+    }
+
+    companion object {
+        fun forPreview(
+            canvas: Rect,
+            picture: Rect,
+            placement: MomentPlacement?,
+            aspect: Float?,
+        ): BlurPhotoFrame? {
+            if (placement == null) return BlurPhotoFrame(picture)
+            // The original dimensions arrive with the preview. A flattened canvas has a different aspect.
+            if (aspect == null) return null
+            val width = placement.width * canvas.width
+            val height = width / aspect
+            val center = canvas.topLeft + Offset(placement.x * canvas.width, placement.y * canvas.height)
+            return BlurPhotoFrame(Rect(center - Offset(width / 2, height / 2), Size(width, height)), placement.turn)
+        }
+    }
 }
 
 private fun onScreen(
