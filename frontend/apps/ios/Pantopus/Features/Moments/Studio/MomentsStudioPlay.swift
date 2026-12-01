@@ -43,6 +43,19 @@ extension MomentsComposerModel {
     func removeStudioPlay(_ id: String) {
         marking.studio?.play.removeAll { $0.id == id }
         marking.studio?.pickedPlay = nil
+        // Post was stopped for a countdown that had ended, and it is off now: its words go with it.
+        if error == Self.countdownEndedWords, !studioCountdownEnded { error = nil }
+    }
+
+    /// What Post says, instead of posting, while a countdown on the picture has already ended.
+    static let countdownEndedWords = "Your countdown has ended. Take it off, or make a new one."
+
+    /// A countdown that goes out with this post ended while the rest was being made. The server takes a countdown only
+    /// while it is still to come, and refused the whole post for it in words that did not say which part was wrong.
+    var studioCountdownEnded: Bool {
+        // A kind's text card carries no items, so none of its can stop it.
+        guard studioPostKind == nil || draft != .text else { return false }
+        return (studioPlay ?? []).contains { $0.kind == .countdown && (MomentTime.parse($0.endsAt) ?? .distantFuture) <= Date() }
     }
 
     func moveStudioPlay(_ id: String, x: Double, y: Double) {
@@ -61,6 +74,23 @@ extension MomentsComposerModel {
             number += 1
         }
         return "\(base)-\(number)"
+    }
+}
+
+extension String {
+    /// At most `units` as the server counts a length (UTF-16), never cutting a letter in two. Counted in letters, words
+    /// with emoji in them passed the phone's limit and not the server's, which refused the whole post for a field that
+    /// looked well inside its limit.
+    func studioCut(_ units: Int) -> String {
+        guard utf16.count > units else { return self }
+        var count = 0
+        var kept = ""
+        for letter in self {
+            count += letter.utf16.count
+            if count > units { break }
+            kept.append(letter)
+        }
+        return kept
     }
 }
 

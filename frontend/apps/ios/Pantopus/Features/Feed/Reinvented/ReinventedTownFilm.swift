@@ -59,6 +59,8 @@ final class ReinventedTownFilmModel {
     /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
     func signedOut() {
         film = nil
+        // And when it was read: kept, the next account's first evening read was skipped for up to 15 minutes.
+        readAt = nil
     }
 
     private(set) var film: TownFilmDTO?
@@ -90,6 +92,9 @@ final class ReinventedTownFilmModel {
             film = answer.film
         } catch {
             film = nil
+            // A read that failed is asked again the next time the list asks: counted as read, one lost request kept the
+            // card away for 15 minutes.
+            readAt = nil
             await PulseReinventedFlags.shared.recheck()
         }
     }

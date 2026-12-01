@@ -89,14 +89,16 @@ struct MomentsStudioWholeMap {
     func stamp(_ stamp: MomentStampPlacement) -> MomentStampPlacement {
         var stamp = stamp
         (stamp.x, stamp.y) = point(x: stamp.x, y: stamp.y)
-        stamp.scale *= Double(across)
+        // Held to the sizes a pinch allows and the server takes (0.25 to 4): one at its smallest on a tall picture
+        // came out smaller on the canvas, and every Post was then refused.
+        stamp.scale = min(max(stamp.scale * Double(across), 0.25), 4)
         return stamp
     }
 
     func item(_ item: MomentPlayItem) -> MomentPlayItem {
         var item = item
         (item.x, item.y) = point(x: item.x, y: item.y)
-        item.scale *= Double(across)
+        item.scale = min(max(item.scale * Double(across), 0.25), 4)
         // A fog or a swatch covers a part of the picture: its corner moves, its sides follow the picture's.
         if let box = item.box {
             let corner = point(x: box.x, y: box.y)
@@ -229,7 +231,9 @@ extension MomentsComposerModel {
         guard !isPosting else { return marking.cancel() }
         switch draft {
         case let .photo(image):
-            use(marked: marking.base ?? image, marking.editing, placement: marking.editingPlacement)
+            // Words behind the subject get a subject lifted where the photo now sits (`studioFresh`).
+            let photo = marking.base ?? image
+            use(marked: photo, studioFresh(marking.editing, on: photo, at: marking.editingPlacement), placement: marking.editingPlacement)
         case let .video(url):
             guard let video = marking.video else { return marking.cancel() }
             if marking.editing.isEmpty, marking.marks.isEmpty {
@@ -280,6 +284,15 @@ extension MomentsComposerModel {
             y: Double(placement.center.y),
             turn: Double(placement.turn)
         )
+    }
+
+    /// A video left whole as taken goes up with its fit as `placement`, and readers lay its stamps, items and dots over
+    /// the canvas then, while the Studio placed them on the video's own box: this moves them onto the canvas for the
+    /// request. Nil for anything else (a moved video's are on the canvas already; a photo goes up in its own shape).
+    var studioWholeSendMap: MomentsStudioWholeMap? {
+        guard studioWhole == true, marking.placement == nil, studioWholePlacement != nil, let aspect = studioPictureAspect
+        else { return nil }
+        return MomentsStudioWholeMap(aspect: aspect, toCanvas: true)
     }
 
     /// The two colours the picture sits on, once read from it.

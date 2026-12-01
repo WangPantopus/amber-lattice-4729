@@ -68,7 +68,7 @@ struct ReinventedPulseList: View {
     private var lines: [ReinventedPulseLine] {
         ReinventedPulseLine.lines(
             of: model.rows,
-            growing: model.hasMore && model.pause == nil,
+            growing: model.hasMore && model.pause == nil && !model.moreFailed,
             single: textSize.isAccessibilitySize
         )
     }
@@ -158,6 +158,14 @@ struct ReinventedPulseList: View {
             }
         }
         .task { here = CLLocationManager().location }
+        // A post edited or deleted on its own page, or someone blocked there: the list reads again, as today's Pulse does
+        // (coming back no longer reads it). A reaction, a save or a reply leaves the list and its pages as they are, and
+        // a new post is shown by `ReinventedPostedNote`.
+        .onReceive(NotificationCenter.default.publisher(for: .pulsePostsDidChange)) { note in
+            guard note.userInfo?[PulsePostsRefresh.createdKey] == nil else { return }
+            let change = note.userInfo?[PulsePostsRefresh.changeKey] as? PulsePostChange
+            if change?.removed ?? true { Task { await model.refresh(forgettingKept: true) } }
+        }
         .accessibilityIdentifier("reinventedPulse.list")
     }
 
@@ -192,6 +200,13 @@ struct ReinventedPulseList: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, Spacing.s4)
                 .accessibilityIdentifier("reinventedPulse.keepExploring")
+        } else if model.hasMore, model.moreFailed {
+            // The next page didn't come: asked again from its own row, with the pages already here kept.
+            Button("Couldn\u{2019}t load more \u{00B7} Try again") { Task { await model.loadMore() } }
+                .pulseFont(14, weight: .semibold)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, Spacing.s4)
+                .accessibilityIdentifier("reinventedPulse.moreFailed")
         } else if model.hasMore {
             ProgressView()
                 .frame(maxWidth: .infinity)

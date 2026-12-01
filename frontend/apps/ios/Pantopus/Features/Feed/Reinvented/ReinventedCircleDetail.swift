@@ -160,7 +160,7 @@ struct ReinventedCircleDetail: View {
                 .accessibilityIdentifier("reinventedCircles.rename")
             }
         }
-        let room = ReinventedCircleWords.maxOthers + 1 - circle.members.count
+        let room = ReinventedCircleWords.maxOthers + 1 - circle.held
         if room > 0 {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 ReinventedCircleHeading("Invite more (\(room) more can join)")

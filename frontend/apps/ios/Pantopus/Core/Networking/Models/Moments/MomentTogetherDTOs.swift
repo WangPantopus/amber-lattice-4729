@@ -13,8 +13,8 @@ import Foundation
 public struct MomentTogetherDTO: Sendable, Hashable {
     /// Replies people can see (CONTRACT 8a): nil with the switch off.
     public let replies: MomentRepliesDTO?
-    /// Posted under a made-up name (`author.kind` "pen_name", which `MomentAuthorDTO` reads as a person): such a Moment
-    /// takes no replies people can see, no pins and no sound.
+    /// Posted under a made-up name (`author.made_up_name`; the server sends its `kind` as a person's, never
+    /// "pen_name", which this used to wait for): such a Moment takes no replies people can see, no pins and no sound.
     public let underPenName: Bool
     /// The Retake this Moment starts or is a frame of (CONTRACT 8e): nil with the switch off.
     let retake: MomentRetakeDTO?
@@ -29,7 +29,7 @@ public struct MomentTogetherDTO: Sendable, Hashable {
         let c = try? decoder.container(keyedBy: Keys.self)
         replies = try? c?.decodeIfPresent(MomentRepliesDTO.self, forKey: .replies)
         let author = try? c?.nestedContainer(keyedBy: AuthorKeys.self, forKey: .author)
-        underPenName = (try? author?.decodeIfPresent(String.self, forKey: .kind)) == "pen_name"
+        underPenName = (try? author?.decodeIfPresent(Bool.self, forKey: .madeUpName)) == true
         retake = try? c?.decodeIfPresent(MomentRetakeDTO.self, forKey: .retake)
         seal = try? c?.decodeIfPresent(MomentSealDTO.self, forKey: .seal)
         convergence = try? c?.decodeIfPresent(MomentConvergenceDTO.self, forKey: .convergence)
@@ -41,7 +41,7 @@ public struct MomentTogetherDTO: Sendable, Hashable {
     }
 
     private enum AuthorKeys: String, CodingKey {
-        case kind
+        case madeUpName = "made_up_name"
     }
 }
 
@@ -111,6 +111,13 @@ struct MomentReplyCreatedDTO: Decodable {
 
 struct MomentReplyBody: Encodable {
     let text: String
+    /// One id for this send, so a reply the network tried twice is kept once.
+    let clientRequestId = UUID().uuidString.lowercased()
+
+    private enum CodingKeys: String, CodingKey {
+        case text
+        case clientRequestId = "client_request_id"
+    }
 }
 
 struct MomentRepliesShownBody: Encodable {

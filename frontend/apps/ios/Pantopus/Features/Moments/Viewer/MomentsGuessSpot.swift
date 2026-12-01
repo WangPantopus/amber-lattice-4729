@@ -243,7 +243,9 @@ struct MomentGuessSheet: View {
 
     /// Starts where the person is (their last fix), never anywhere the Moment says: it says nothing until the guess.
     private func startCamera() {
-        guard let here = DeviceLocationProvider.shared.lastKnown() else { return }
+        // With location off there is no fix, and the map opened on the whole country: then the area the person was
+        // looking at on the Pulse map, which says no more about the spot than the list that offered it.
+        guard let here = DeviceLocationProvider.shared.lastKnown() ?? ReinventedLivingMap.shared.region?.center else { return }
         let span = MKCoordinateSpan(latitudeDelta: 0.35, longitudeDelta: 0.35)
         position = .region(MKCoordinateRegion(center: here, span: span))
     }

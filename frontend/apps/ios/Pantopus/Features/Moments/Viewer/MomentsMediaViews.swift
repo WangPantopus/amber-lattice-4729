@@ -159,11 +159,9 @@ final class MomentsVideoController {
             standby.replaceCurrentItem(with: nil)
             standbyID = nil
             // Giving the sound back can take a few tenths of a second: asked off the main thread, so nothing on
-            // screen waits for it. Not while another viewer has a video.
-            guard Self.loaded.isEmpty else { return }
-            Task.detached(priority: .utility) {
-                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-            }
+            // screen waits for it. Not while another viewer has a video, nor under Listen on the map or a voice that
+            // began meanwhile (`MomentsVoiceAudio.giveBack` asks all of them).
+            MomentsVoiceAudio.giveBack()
         }
     }
 }

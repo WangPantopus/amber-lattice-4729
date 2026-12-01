@@ -32,9 +32,11 @@ enum TogetherEndpoints {
     }
 
     /// `POST /api/reinvented/moments/:id/replies` `{ text }` (1 to 500 characters). Route
-    /// `backend/routes/reinvented.js:459`.
-    static func addReply(momentId: String, text: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(path(momentId))/replies", body: MomentReplyBody(text: text))
+    /// `backend/routes/reinvented.js:459`. `clientRequestId`: one id per tap of Send (a UUID), sent as
+    /// `client_request_id`, so a send repeated after a lost answer isn't stored twice; nil leaves the key out.
+    static func addReply(momentId: String, text: String, clientRequestId: String? = nil) -> Endpoint {
+        let body = TogetherTapBody(body: MomentReplyBody(text: text), clientRequestId: clientRequestId)
+        return Endpoint(method: .post, path: "\(path(momentId))/replies", body: body)
     }
 
     /// `DELETE /api/reinvented/moments/:id/replies/:reply`: its writer, or the Moment's author. Route
@@ -65,9 +67,28 @@ enum TogetherEndpoints {
 
     /// `POST /api/reinvented/moments/:id/pins` `{ kind: "reaction", x, y, signal }`: a reaction on a spot of the
     /// picture (shares of it, 0 to 1). Removing and reporting a pin are its reply's. Route
-    /// `backend/routes/reinvented.js:518`.
-    static func dropReaction(momentId: String, x: Double, y: Double, signal: String) -> Endpoint {
+    /// `backend/routes/reinvented.js:518`. `clientRequestId`: one id per tap, as a reply's.
+    static func dropReaction(momentId: String, x: Double, y: Double, signal: String, clientRequestId: String? = nil) -> Endpoint {
         let spot = (x: (x * 10000).rounded() / 10000, y: (y * 10000).rounded() / 10000)
-        return Endpoint(method: .post, path: "\(path(momentId))/pins", body: MomentPinReactionBody(x: spot.x, y: spot.y, signal: signal))
+        let body = TogetherTapBody(body: MomentPinReactionBody(x: spot.x, y: spot.y, signal: signal), clientRequestId: clientRequestId)
+        return Endpoint(method: .post, path: "\(path(momentId))/pins", body: body)
+    }
+}
+
+/// A reply's or a pin's body with the id of the tap that sent it (`client_request_id`, a UUID): the body's own keys as
+/// they are, and the id beside them when there is one.
+private struct TogetherTapBody<Body: Encodable & Sendable>: Encodable {
+    let body: Body
+    let clientRequestId: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case clientRequestId = "client_request_id"
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        try body.encode(to: encoder)
+        guard let clientRequestId else { return }
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(clientRequestId, forKey: .clientRequestId)
     }
 }

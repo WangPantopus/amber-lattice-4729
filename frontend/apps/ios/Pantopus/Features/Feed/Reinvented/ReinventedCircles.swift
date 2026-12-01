@@ -28,6 +28,9 @@ struct ReinventedCircleDTO: Decodable, Hashable, Identifiable {
     let name: String
     let owner: MomentAuthorDTO?
     let members: [Member]
+    /// How many people the server listed, one whose account is gone (sent as null, shown nowhere) among them: its maker
+    /// reads everyone the circle holds, so the room left is counted from this.
+    let held: Int
     let mine: Bool
     let weekDay: Int
     let magazineReady: Bool
@@ -71,7 +74,9 @@ struct ReinventedCircleDTO: Decodable, Hashable, Identifiable {
         name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
         owner = try? c.decodeIfPresent(MomentAuthorDTO.self, forKey: .owner)
         // A person whose account is gone comes as null: left out.
-        members = ((try? c.decodeIfPresent([RawMember].self, forKey: .members)) ?? []).compactMap { raw in
+        let listed = (try? c.decodeIfPresent([RawMember].self, forKey: .members)) ?? []
+        held = listed.count
+        members = listed.compactMap { raw in
             raw.person.map { Member(person: $0, state: raw.state ?? "invited") }
         }
         mine = (try? c.decodeIfPresent(Bool.self, forKey: .mine)) ?? false
@@ -255,6 +260,9 @@ final class ReinventedCirclesModel {
             return value
         } catch let failure as MomentsFailure {
             problem = failure.message
+            // The server said no: the circle may be gone (ended, or an invitation that no longer stands) or changed, so
+            // the circles are read again. Left as they were, an invitation that could no longer be answered stayed.
+            if failure != .offline, failure != .server { await read() }
         } catch {
             problem = "Couldn't do that. Try again."
         }

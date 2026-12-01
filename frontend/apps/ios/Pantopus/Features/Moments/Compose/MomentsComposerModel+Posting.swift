@@ -62,8 +62,9 @@ extension MomentsComposerModel {
             var body = createBody(
                 kind: kind,
                 location: pinAt,
-                // The outbox folder's id names this part of this Post tap: a retry returns the same Moment.
-                requestId: part.0.lowercased(),
+                // The outbox folder's id names this part of this Post tap: a retry returns the same Moment. A "Your
+                // day" photo has its own id for the evening, because each try of it is a new composer.
+                requestId: (index == 0 ? TogetherStudio.shared.dayRequestId(for: self) : nil) ?? part.0.lowercased(),
                 caption: index == 0 ? trimmedCaption : "",
                 marks: marks
             )
@@ -213,6 +214,13 @@ extension MomentsComposerModel {
             if sentStamps.contains(where: { $0.kind == .elevation }), let reading = capture != nil ? captureHeight : fixHeight {
                 body.elevation = MomentAltitudeBody(meters: reading.meters, accuracyM: reading.accuracyMeters, speedMps: reading.speedMps)
             }
+        }
+        // A video left whole as taken (`studioWholeSendMap`): what sits on it goes out in its canvas's coordinates, where
+        // readers draw it. Sent as placed on the video's own box, each showed somewhere else than its author put it.
+        if let map = studioWholeSendMap {
+            body.play = body.play?.map(map.item)
+            body.dots = body.dots?.map(map.dot)
+            body.stamps = body.stamps?.map(map.stamp)
         }
         return body
     }

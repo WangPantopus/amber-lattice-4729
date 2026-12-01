@@ -132,7 +132,7 @@ extension MomentsComposerModel {
     func dotField(_ id: String, _ field: WritableKeyPath<MomentDotDTO, String?>, limit: Int) -> Binding<String> {
         Binding(
             get: { self.studioDotDrafts.first { $0.id == id }?[keyPath: field] ?? "" },
-            set: { typed in self.updateStudioDot(id) { $0[keyPath: field] = String(typed.prefix(limit)) } }
+            set: { typed in self.updateStudioDot(id) { $0[keyPath: field] = typed.studioCut(limit) } }
         )
     }
 }
@@ -261,8 +261,12 @@ extension View {
 extension MomentsComposerModel {
     /// What the Studio put on one picture goes with it: Retake, or the next of several picked (each step of a deck has
     /// its own). Before this, a dot, an item or a voice made on one picture came back on the next and was posted again.
-    /// The tools' own settings (pen, letters, inks), Explore and the kind picked stay for the Studio's whole visit.
+    /// The tools' own settings (pen, letters, inks) and the kind picked stay for the Studio's whole visit.
     func dropPictureTools() {
+        // None of the pick is waiting any more (Retake emptied it, or its last one has posted): a step deck made for it
+        // goes with it. Kept, the next pictures picked in the same Studio went out as steps of it, or were refused as a
+        // step already posted, with the details' switch on though nobody had turned it on for them.
+        if waiting.isEmpty, studioDeck != nil { studioDeck = nil }
         guard var tools = marking.studio else { return }
         (tools.dots, tools.pickedDot) = ([], nil)
         (tools.play, tools.pickedPlay) = ([], nil)
@@ -277,7 +281,10 @@ extension MomentsComposerModel {
         tools.mentioned = []
         // A Live Photo's clip that wasn't sent goes with its picture.
         if let clip = tools.motion { try? FileManager.default.removeItem(at: clip.file) }
-        (tools.motion, tools.motionFor, tools.keepsMotion) = (nil, nil, true)
+        (tools.motion, tools.motionFor, tools.keepsMotion, tools.motionSpoiled) = (nil, nil, true, false)
+        // "Also show in Explore" is chosen for one picture: kept, the next of several picked (or the one after Retake)
+        // went to Explore too, from a switch in the details that nobody had opened for it.
+        tools.explore = false
         // So do a video's loop and trim, and the Live Photo's still a loop was made from: kept, closing Loop on the next
         // video put that old still back and deleted the new video.
         (tools.loop, tools.trim, tools.liveStill) = (nil, nil, nil)

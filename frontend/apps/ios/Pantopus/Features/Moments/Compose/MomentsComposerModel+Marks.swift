@@ -478,10 +478,11 @@ extension MomentsComposerModel {
         }
     }
 
-    /// Retake on a picture with marks, or a placed one, asks first ("Discard this Moment?").
+    /// Retake on a picture with marks, a placed one, or one the Studio holds work of its own for (`studioHoldsWork`)
+    /// asks first ("Discard this Moment?").
     func askRetake() {
         guard !isSending else { return }
-        if marking.marks.isEmpty, marking.placement == nil {
+        if marking.marks.isEmpty, marking.placement == nil, !studioHoldsWork {
             retake()
         } else {
             marking.asksRetake = true

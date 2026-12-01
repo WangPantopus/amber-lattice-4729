@@ -66,6 +66,11 @@ extension ReinventedMapModel {
             filters: nil
         )
         guard let map: ReinventedMapResponse = try? await APIClient.shared.request(endpoint) else { return }
+        // Only a map still where it opened is moved. An answer that came after the person had moved it themselves (a pinch
+        // toward their town, a place searched, "See what's near me", My Atlas) flew it away from where they had just gone.
+        guard !position.positionedByUser, !moving, !atlas, ReinventedSearchedPlace.shared.place == nil, let shown = shownRegion,
+              ReinventedMapBox.near(shown.center, region.center),
+              abs(shown.span.latitudeDelta - region.span.latitudeDelta) < 1e-4 else { return }
         let pins = map.rings.filter { !$0.noLocation }.map(Item.ring) + map.marks.map(Item.mark) + map.kept.map(Item.kept)
         let latitudes = pins.map(\.coordinate.latitude)
         let longitudes = pins.map(\.coordinate.longitude)

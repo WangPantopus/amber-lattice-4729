@@ -128,8 +128,12 @@ struct MomentsStudioPostDraft: Equatable {
     var eventStart: Date?
     var eventEnd: Date?
     var venue = ""
-    /// Names this post: a second Post tap (say after the photo failed to go up) gets the same post back.
+    /// Names this post: a second Post tap (say after an answer that never came) gets the same post back.
     var requestId: String?
+    /// The post an earlier Post tap made, when its photo then failed to go up: Post again sends only the photo.
+    var savedPostId: String?
+    /// Where a try with no answer said the post is: the next try says the same (`StudioPostPlace`).
+    var sentPlace: StudioPostPlace?
 
     static let wordsLimit = 500
 }
@@ -199,8 +203,10 @@ extension MomentsComposerModel {
         studioPost = cleared
     }
 
-    /// What stops Post for a post, in today's composer's words; nil when it can go.
+    /// What stops Post for a post, in today's composer's words; nil when it can go. A countdown that has ended stops a
+    /// Moment's Post here too (the bar asks this before every Post).
     var studioKindBlocker: (message: String, inDrawer: Bool)? {
+        if studioCountdownEnded { return (Self.countdownEndedWords, false) }
         guard let kind = studioPostKind else { return nil }
         let post = studioPost
         if studioPostPlaced, pin == nil {

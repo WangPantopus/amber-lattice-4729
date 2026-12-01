@@ -308,6 +308,7 @@ struct MomentPlayAnswersList: View {
     @State private var rows: [MomentPlayAnswersPage.Row] = []
     @State private var next: String?
     @State private var loading = true
+    @State private var failed = false // the last read failed: said so with "Try again", never as "No answers yet."
 
     var body: some View {
         // No NavigationStack: shown as a sheet from inside the viewer, one was shown again about once a second (as
@@ -328,7 +329,7 @@ struct MomentPlayAnswersList: View {
             .frame(minHeight: 52)
             List {
                 if !loading, rows.isEmpty {
-                    Text("No answers yet.").foregroundStyle(Theme.Color.appTextSecondary)
+                    Text(failed ? "Couldn't load the answers." : "No answers yet.").foregroundStyle(Theme.Color.appTextSecondary)
                 }
                 ForEach(rows) { row in
                     HStack(alignment: .top, spacing: Spacing.s2) {
@@ -350,8 +351,8 @@ struct MomentPlayAnswersList: View {
                     }
                     .swipeActions { Button("Remove", role: .destructive) { Task { await remove(row) } } }
                 }
-                if next != nil {
-                    Button("Show more") { Task { await load(reset: false) } }
+                if next != nil || failed {
+                    Button(failed ? "Try again" : "Show more") { Task { await load(reset: next == nil) } }
                 }
             }
         }
@@ -361,12 +362,12 @@ struct MomentPlayAnswersList: View {
     }
 
     private func load(reset: Bool) async {
-        loading = true
+        (loading, failed) = (true, false)
         defer { loading = false }
         guard let page = try? await StudioPlayAPI.send(
             StudioPlayEndpoints.answers(postId: momentId, item: item.id, cursor: reset ? nil : next),
             as: MomentPlayAnswersPage.self
-        ) else { return }
+        ) else { return failed = true }
         rows = reset ? page.answers : rows + page.answers
         next = page.nextCursor
     }

@@ -73,6 +73,14 @@ final class MomentDotPrompt {
     var open: Open?
     var removed: Set<String> = []
 
+    /// The viewer moved to another Moment, or closed (nil): a dot left open on the one before closes, and so does the
+    /// field guide asked for from it. Left set, the dot held that Moment still the next time it showed, in any
+    /// viewer, and the guide opened over it by itself.
+    func closeOthers(than showing: String?) {
+        if open?.momentId != showing { open = nil }
+        if MomentDeckSaves.shared.guideFrom != showing { MomentDeckSaves.shared.guideFrom = nil }
+    }
+
     func shown(_ moment: MomentDTO) -> [MomentDotDTO] {
         moment.layers.dots.filter { !removed.contains("\(moment.id)/\($0.id)") }
     }

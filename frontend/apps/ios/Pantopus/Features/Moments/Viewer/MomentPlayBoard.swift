@@ -319,6 +319,7 @@ private extension Array {
 enum MomentPlayAuthor {
     @MainActor
     static func isMine(_ moment: MomentDTO) -> Bool {
-        MomentsComposerModel.account == moment.author.id
+        // Or its views count came with it: only its writer is sent that, under a made-up name too.
+        moment.viewerCount != nil || MomentsComposerModel.account == moment.author.id
     }
 }

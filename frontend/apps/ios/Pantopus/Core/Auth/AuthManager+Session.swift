@@ -675,7 +675,7 @@ extension AuthManager {
         MomentsGuessSpots.shared.signedOut()
         RelicOpenProof.clear()
         MomentSoundPlayer.shared.stop()
-        ReinventedViewerPresenter.shared.close()
+        closeWhatWasLeftOpen()
         // And the files opened from its chats, with the copies of photos it sent the assistant,
         // and its exported Home documents, emergency card and residency letters.
         ChatMediaURL.removeLocalFiles()
@@ -696,6 +696,20 @@ extension AuthManager {
         Observability.shared.identify(userId: nil)
         Analytics.identify(userId: nil)
         return true
+    }
+
+    /// What the last account left open or waiting in memory, which the next one on this phone would be shown: a
+    /// viewer or the Studio left open (their presenters outlive the tabs), a share's cover with the photos read for
+    /// it, a shared photo waiting for a card or for the Moments composer, the layers read for posts, and the replies
+    /// open over a Moment. A session the server ends can go while any of these is up.
+    private func closeWhatWasLeftOpen() {
+        ReinventedViewerPresenter.shared.close()
+        ReinventedStudioPresenter.shared.close()
+        ShareInCoordinator.shared.presented = nil
+        ShareInCardPhoto.shared.clear()
+        MomentsNavigator.shared.pendingShare = nil
+        ReinventedPostLayersStore.shared.signedOut()
+        MomentRepliesPrompt.shared.signedOut()
     }
 
     // MARK: - Helpers

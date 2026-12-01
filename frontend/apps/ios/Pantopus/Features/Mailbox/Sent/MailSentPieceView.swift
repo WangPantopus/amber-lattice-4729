@@ -28,6 +28,10 @@ struct MailSentPieceView: View {
     /// "See it the way they did": the real moment, full screen.
     @State private var tableContent: CardTableContent?
     @State private var tableSharesSealed = false
+    /// "Public link" as last changed in a share sheet on this page; nil until one changes it. The page's Share and the
+    /// table are both built from Sent's read, which is from before the change: kept in either of them alone, the other
+    /// (and the table opened again) showed the switch off while the card was public.
+    @State private var publicChange: CardPublicLink?
 
     init(viewModel: MailSentPieceViewModel, onSendThisCard: ((String) -> Void)? = nil, onBack: @escaping () -> Void) {
         _viewModel = State(initialValue: viewModel)
@@ -63,7 +67,19 @@ struct MailSentPieceView: View {
             closeLabel: "Back to your card",
             isSender: true,
             sharesSealed: tableSharesSealed
-        ))
+        ) { keepPublicChange($0) })
+    }
+
+    /// The table's Share or the page's changed "Public link": the new id (nil: private), for both.
+    private func keepPublicChange(_ publicId: String?) {
+        publicChange = CardPublicLink(cardId: viewModel.id, publicId: publicId)
+    }
+
+    /// The card for the table and for Share, with "Public link" as last changed here.
+    private func tableCard(_ piece: MailSentPiece, envelope: MailPieceModel) -> CardTableContent {
+        var content = CardTableContent(sent: piece, from: envelope.from, mailedOn: envelope.postmarkDate)
+        if let publicChange, publicChange.cardId == piece.id { content.publicLink?.publicId = publicChange.publicId }
+        return content
     }
 
     private var oneColumn: some View {
@@ -217,7 +233,7 @@ struct MailSentPieceView: View {
         let envelope = MailPieceModel.sent(piece)
         Group {
             if LaunchFeatures.cardTable, !piece.isLetter {
-                let content = CardTableContent(sent: piece, from: envelope.from, mailedOn: envelope.postmarkDate)
+                let content = tableCard(piece, envelope: envelope)
                 VStack(spacing: 10) {
                     HolidayCardPaperButton(title: "See it the way they did", fullWidth: true) {
                         tableSharesSealed = piece.sealed
@@ -229,7 +245,7 @@ struct MailSentPieceView: View {
                     }
                     // Never a photo card's (cards-next 4.2).
                     if !content.isPhotoCard {
-                        CardTableSentShareButton(content: content, sharesSealed: piece.sealed)
+                        CardTableSentShareButton(content: content, sharesSealed: piece.sealed) { keepPublicChange($0) }
                     }
                 }
             }

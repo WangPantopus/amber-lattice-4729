@@ -324,6 +324,7 @@ struct MomentRetakeView: View {
 struct MomentRetakeChip: View {
     let model: MomentsViewerModel
     @State private var prompt = RetakePrompt.shared
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
     var body: some View {
         if PulseReinventedFlags.shared.isOn, let retake = model.moment?.together.retake {
@@ -349,6 +350,9 @@ struct MomentRetakeChip: View {
             .sheet(item: $prompt.inViewer) { open in
                 MomentRetakeView(id: open.id) { retake in
                     model.close()
+                    // The Pulse tab presents the Studio: from a viewer over another tab (a profile's ring, a chat)
+                    // nothing opened, and the Studio came up by itself the next time Pulse was opened.
+                    if rootTabs?.selected != RootTab.pulseHome { rootTabs?.selected = RootTab.pulseHome }
                     prompt.addFrame(to: retake)
                 }
                 .presentationDetents([.large])

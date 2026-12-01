@@ -542,9 +542,19 @@ public struct CardPublicBody: Codable, Sendable, Hashable {
 /// The card's public link id after `PUT /cards/:id/public`; nil while private.
 public struct CardPublicResponse: Decodable, Sendable, Hashable {
     public let publicId: String?
+    /// Whether the link shows the card's words yet (`shows_now`): false while the card hasn't arrived or is still
+    /// sealed, when the link shows the plain card page. Nil from a server that doesn't say.
+    public let showsNow: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case publicId = "public_id"
+        case showsNow = "shows_now"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        publicId = try c.decodeIfPresent(String.self, forKey: .publicId)
+        showsNow = try? c.decodeIfPresent(Bool.self, forKey: .showsNow)
     }
 }
 

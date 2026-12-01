@@ -90,7 +90,7 @@ struct MomentsStudioPlayMaker: View {
         making = nil
         start(fill.kind)
         words[0] = fill.prompt
-        if !fill.options.isEmpty { options = fill.options.map { String($0.prefix(40)) } }
+        if !fill.options.isEmpty { options = fill.options.map { $0.studioCut(40) } }
         byNumber = fill.kind == .guess
     }
 
@@ -113,7 +113,7 @@ struct MomentsStudioPlayMaker: View {
                 field(kind == .dial ? "One end" : "Left word", 1, limit: 24)
                 field(kind == .dial ? "Other end" : "Right word", 2, limit: 24)
             }
-            if kind == .slider { field("An emoji to slide (optional)", 3, limit: 4) }
+            if kind == .slider { field("An emoji to slide (optional)", 3, limit: 16, letters: 4) }
         case .board:
             field("Where do you stand on…", 0, limit: 100)
             HStack { field("Left", 1, limit: 24)
@@ -143,7 +143,8 @@ struct MomentsStudioPlayMaker: View {
             }
         case .countdown:
             field("What it counts down to", 0, limit: 60)
-            DatePicker("Ends", selection: $ends, in: Date().addingTimeInterval(120)...Date().addingTimeInterval(30 * 86400))
+            // A little short of the server's thirty days, which it counts on its own clock when the post arrives.
+            DatePicker("Ends", selection: $ends, in: Date().addingTimeInterval(120)...Date().addingTimeInterval(30 * 86400 - 600))
                 .foregroundStyle(Theme.Color.appText)
         case .quote:
             quoteForm
@@ -179,7 +180,7 @@ struct MomentsStudioPlayMaker: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("moments.studio.play.lift")
                 ForEach(Array(lifted.prefix(8).enumerated()), id: \.offset) { _, line in
-                    Button { words[0] = String((words[0].isEmpty ? line : words[0] + " " + line).prefix(280)) } label: {
+                    Button { words[0] = (words[0].isEmpty ? line : words[0] + " " + line).studioCut(280) } label: {
                         Text(line).font(.system(size: 14)).foregroundStyle(Theme.Color.appText).multilineTextAlignment(.leading)
                     }
                     .buttonStyle(.plain)
@@ -222,7 +223,7 @@ struct MomentsStudioPlayMaker: View {
                     }
                     TextField(
                         "",
-                        text: Binding(get: { options[index] }, set: { options[index] = String($0.prefix(40)) }),
+                        text: Binding(get: { options[index] }, set: { options[index] = $0.studioCut(40) }),
                         prompt: Text("Option \(index + 1)").foregroundColor(Theme.Color.appTextSecondary)
                     )
                     .modifier(MomentsStudioFieldLook())
@@ -234,10 +235,11 @@ struct MomentsStudioPlayMaker: View {
         }
     }
 
-    private func field(_ prompt: String, _ index: Int, limit: Int) -> some View {
+    /// `limit` is counted as the server counts it (`studioCut`); `letters` holds the emoji field to a few emoji as well.
+    private func field(_ prompt: String, _ index: Int, limit: Int, letters: Int = .max) -> some View {
         TextField(
             "",
-            text: Binding(get: { words[index] }, set: { words[index] = String($0.prefix(limit)) }),
+            text: Binding(get: { words[index] }, set: { words[index] = String($0.prefix(letters)).studioCut(limit) }),
             prompt: Text(prompt).foregroundColor(Theme.Color.appTextSecondary)
         )
         .modifier(MomentsStudioFieldLook())

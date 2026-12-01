@@ -137,7 +137,9 @@ struct MomentDeckStrip: View {
             if keep {
                 saves.saved.insert(deck.id)
                 model.show(.init(text: "Saved the steps' words in your field guide", action: "Open")) { [saves] in
-                    saves.guideFrom = moment.id
+                    // Over the step showing now: a video step may have played on since the steps were saved, and
+                    // "Open" then opened nothing.
+                    saves.guideFrom = model.moment?.id ?? moment.id
                 }
             } else {
                 saves.saved.remove(deck.id)

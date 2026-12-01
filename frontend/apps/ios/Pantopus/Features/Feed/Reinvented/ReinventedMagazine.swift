@@ -87,11 +87,19 @@ final class ReinventedMagazineModel {
     }
 
     func read() async {
+        await read(orKeep: nil)
+    }
+
+    /// `kept`: the weeks as they were before a step to another week. That week couldn't be read: they are put back at
+    /// once, so the buttons go on counting from the week still held (left stepped, the next tap asked for the same
+    /// week a second time, and the way back then read it again).
+    private func read(orKeep kept: [String]?) async {
         load = .loading
         do {
             magazine = try await MomentsAPI.send(ReinventedCirclesEndpoints.magazine(circleId, week: weeks.last))
             load = .loaded
         } catch {
+            if let kept { weeks = kept }
             load = .failed
             await PulseReinventedFlags.shared.recheck()
         }
@@ -104,14 +112,16 @@ final class ReinventedMagazineModel {
         // the two reads could arrive in either order.
         guard load != .loading else { return }
         guard let from = magazine?.week.from, weeks.count < 8, let before = Self.dayBefore(from) else { return }
+        let shown = weeks
         weeks.append(before)
-        await read()
+        await read(orKeep: shown)
     }
 
     func later() async {
         guard load != .loading, !weeks.isEmpty else { return }
+        let shown = weeks
         weeks.removeLast()
-        await read()
+        await read(orKeep: shown)
     }
 
     private static let dayFormat: DateFormatter = {
@@ -150,7 +160,10 @@ struct ReinventedMagazineView: View {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 switch model.load {
                 case .loading: ReinventedCircleNote("Laying out the week…")
-                case .failed: ReinventedCircleNote("This magazine couldn't load.")
+                case .failed:
+                    ReinventedCircleNote("This magazine couldn't load.")
+                    Button("Try again") { Task { await model.read() } }
+                        .pulseFont(15, weight: .semibold)
                 case .loaded: if let magazine = model.magazine { pages(magazine) }
                 }
             }

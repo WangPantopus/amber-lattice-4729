@@ -62,32 +62,42 @@ final class ShareInCoordinator {
     }
 
     /// The app came forward, or the extension's link arrived: open the newest share, if there is one for `account`.
-    func arrive(account: String?, tabs: RootTabModel, places: ShareInPlaces) {
-        guard let account, presented == nil else { return }
+    /// True when one opened. While a share's cover is up the next one waits for it to close.
+    @discardableResult
+    func arrive(account: String?, tabs: RootTabModel, places: ShareInPlaces) -> Bool {
+        guard let account, presented == nil else { return false }
         guard let payload = ShareInbox.latest() else {
             ShareInbox.sweep()
-            return
+            return false
         }
         ShareInbox.sweep(keeping: payload.id)
         // Shared while another account was signed in: never this account's to open.
         guard payload.account == account else {
             ShareInbox.remove(id: payload.id)
-            return
+            return false
         }
         let media = payload.files.first
+        let opened: Bool
         switch payload.destination {
         case .moments where places.moments, .pulse where places.moments && Self.studioIsPulse && media != nil:
-            openComposer(payload, tabs: tabs)
+            opened = openComposer(payload, tabs: tabs)
         case .mail where places.cards:
-            openCards(payload)
+            opened = openCards(payload)
         case .pulse, .messages:
             present(payload)
+            opened = true
         case .plans where places.plans:
             present(payload)
+            opened = true
         case .moments, .mail, .plans:
-            // That place went off since it was shared: nothing opens.
-            ShareInbox.remove(id: payload.id)
+            // That place isn't on, or its switch hasn't been read yet: right after a cold start none of them is, and
+            // deleting the share here lost it. It waits; the tabs ask again when the places change, and a share
+            // nobody opened goes after the hour.
+            opened = false
         }
+        // Older shares nobody saw open go with the one taken, or each would open by itself at a later return.
+        if opened { ShareInbox.removeOthers(keeping: payload.id) }
+        return opened
     }
 
     /// The cover's content starts reading at once, and keeps what it read however often the cover is built: a sheet
@@ -99,23 +109,24 @@ final class ShareInCoordinator {
     }
 
     /// The Christmas card flow in Mail, with the first photo waiting for "Write on the back".
-    private func openCards(_ payload: ShareInPayload) {
+    private func openCards(_ payload: ShareInPayload) -> Bool {
         defer { ShareInbox.remove(id: payload.id) }
         guard let first = payload.files.first(where: { $0.kind == .image }),
               let folder = ShareInbox.folder(id: payload.id),
-              let data = try? Data(contentsOf: folder.appendingPathComponent(first.name)) else { return }
+              let data = try? Data(contentsOf: folder.appendingPathComponent(first.name)) else { return false }
         ShareInCardPhoto.shared.leave(data)
         DeepLinkRouter.shared.handle(path: "/app/mailbox/cards")
+        return true
     }
 
     /// The Moments composer (or the Studio from Pulse) with the first photo or video as its draft.
-    private func openComposer(_ payload: ShareInPayload, tabs: RootTabModel) {
+    private func openComposer(_ payload: ShareInPayload, tabs: RootTabModel) -> Bool {
         defer { ShareInbox.remove(id: payload.id) }
-        guard let first = payload.files.first, let folder = ShareInbox.folder(id: payload.id) else { return }
+        guard let first = payload.files.first, let folder = ShareInbox.folder(id: payload.id) else { return false }
         // Out of the App Group, which is emptied now: the composer reads it when its gate opens.
         let copy = FileManager.default.temporaryDirectory
             .appendingPathComponent("shared-\(UUID().uuidString)-\(first.name)")
-        guard (try? FileManager.default.copyItem(at: folder.appendingPathComponent(first.name), to: copy)) != nil else { return }
+        guard (try? FileManager.default.copyItem(at: folder.appendingPathComponent(first.name), to: copy)) != nil else { return false }
         let shared = MomentsSharedMedia(file: copy, isVideo: first.kind == .video)
         if Self.studioIsPulse {
             tabs.selected = RootTab.pulseHome
@@ -126,6 +137,7 @@ final class ShareInCoordinator {
             tabs.selected = .moments
             MomentsNavigator.shared.pendingShare = shared
         }
+        return true
     }
 }
 
@@ -167,16 +179,17 @@ struct ShareInLanding: ViewModifier {
                 if phase == .active { arrive() }
             }
             .onChange(of: coordinator.arrivals) { _, _ in arrive() }
-            .fullScreenCover(item: $coordinator.presented) { arrival in
+            // A share that came while this cover was up waited for it: it opens once the cover has gone.
+            .fullScreenCover(item: $coordinator.presented, onDismiss: { arrive() }, content: { arrival in
                 ShareInCover(arrival: arrival) { coordinator.presented = nil }
                     .readableColumn()
-            }
+            })
     }
 
     private func arrive() {
-        let before = coordinator.presented
-        coordinator.arrive(account: account, tabs: tabs, places: places)
-        if coordinator.presented !== before { closeCovers() }
+        // Whatever a share opens (a cover here, the Moments composer, the card flow), the tabs' own covers close: the
+        // composer opened under the profile cover and was never seen.
+        if coordinator.arrive(account: account, tabs: tabs, places: places) { closeCovers() }
     }
 }
 

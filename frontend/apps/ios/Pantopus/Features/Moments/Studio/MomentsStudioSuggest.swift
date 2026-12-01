@@ -134,7 +134,7 @@ final class MomentsStudioSuggestState {
 
     func fill(_ model: MomentsComposerModel, _ kind: MomentsStudioPlayMaker.Making, prompt: String, options: [String] = []) {
         claim(model)
-        prefill = Fill(kind: kind, prompt: String(prompt.prefix(100)), options: options)
+        prefill = Fill(kind: kind, prompt: prompt.studioCut(100), options: options)
     }
 }
 

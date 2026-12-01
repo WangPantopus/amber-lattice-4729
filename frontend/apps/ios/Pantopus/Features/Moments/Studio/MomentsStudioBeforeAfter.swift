@@ -35,8 +35,8 @@ extension MomentPlayItem {
         var item = MomentPlayItem(id: "before-after", kind: .beforeAfter)
         let before = before.trimmingCharacters(in: .whitespacesAndNewlines)
         let after = after.trimmingCharacters(in: .whitespacesAndNewlines)
-        item.before = before.isEmpty ? nil : String(before.prefix(24))
-        item.after = after.isEmpty ? nil : String(after.prefix(24))
+        item.before = before.isEmpty ? nil : before.studioCut(24)
+        item.after = after.isEmpty ? nil : after.studioCut(24)
         return item
     }
 }
@@ -51,6 +51,9 @@ extension MomentsComposerModel {
     /// Before and after may be made: a photo, on no canvas and with no cutouts, with a photo picked together after it.
     var offersBeforeAfter: Bool {
         guard offersLooks, studioPair == nil, marking.placement == nil, marking.studio?.cutouts.isEmpty ?? true else { return false }
+        // The pair is itself one of the four items a post carries: made on a picture that already had four, the fourth
+        // stayed on the Studio's picture and was left out of the post without a word.
+        guard studioPlayItems.count < Self.playLimit else { return false }
         return waiting.first?.mediaType == .image
     }
 
@@ -105,7 +108,7 @@ extension MomentsComposerModel {
             get: { (after ? self.studioPair?.afterLabel : self.studioPair?.beforeLabel) ?? "" },
             set: { typed in
                 guard self.studioPair != nil else { return }
-                let kept = String(typed.prefix(24))
+                let kept = typed.studioCut(24)
                 if after { self.marking.studio?.pair?.afterLabel = kept } else { self.marking.studio?.pair?.beforeLabel = kept }
             }
         )

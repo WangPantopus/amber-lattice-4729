@@ -165,6 +165,19 @@ public enum ShareInbox {
         try? FileManager.default.removeItem(at: url)
     }
 
+    /// Drops every other share that is ready, once `keeping` is taken: an older one nobody saw open would otherwise
+    /// open by itself the next time the app came forward. A folder an open share sheet is still copying into has no
+    /// payload yet and stays.
+    public static func removeOthers(keeping: String) {
+        guard let root, let names = try? FileManager.default.contentsOfDirectory(atPath: root.path) else { return }
+        for name in names where name != keeping {
+            let folder = root.appendingPathComponent(name)
+            if FileManager.default.fileExists(atPath: folder.appendingPathComponent(payloadName).path) {
+                try? FileManager.default.removeItem(at: folder)
+            }
+        }
+    }
+
     /// Drops every share but `keeping`: ones nobody opened, and folders a closed share sheet left half copied.
     public static func sweep(keeping: String? = nil, now: Date = Date()) {
         guard let root, let names = try? FileManager.default.contentsOfDirectory(atPath: root.path) else { return }

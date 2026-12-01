@@ -286,9 +286,9 @@ struct TogetherStudioGhost: View {
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+            // Nothing is let go when this layer leaves: it leaves for Text, Draw and the camera too, and the seal, the
+            // Retake's name and what the Studio was opened for went with it. The Studio lets go when it closes.
             .onAppear { together.claim(model) }
-            // The Studio closed, posted, or gave way to today's Post sheet: its choices go with it.
-            .onDisappear { together.release(model) }
         }
     }
 }

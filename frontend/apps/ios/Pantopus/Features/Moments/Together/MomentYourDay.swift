@@ -95,6 +95,8 @@ final class YourDayModel {
     private(set) var aside: [YourDayAside] = []
     /// How many of the last pick couldn't be opened at all.
     private(set) var unopened = 0
+    /// The 18+ question, when "Your day" would be the account's first Moment: the card shows today's sheet for it.
+    private(set) var adult: MomentsComposerModel?
     @ObservationIgnored private let defaults = UserDefaults.standard
 
     var chosen: [YourDayPhoto] {
@@ -158,6 +160,9 @@ final class YourDayModel {
             if phase == .ready, !photos.isEmpty { return }
         }
         putAway()
+        // A new evening's card starts with an empty folder: copies an earlier run of the app left there (it was closed
+        // with photos on the card) were never removed.
+        try? FileManager.default.removeItem(at: Self.folder)
         day = Date()
         phase = .invites
     }
@@ -166,6 +171,7 @@ final class YourDayModel {
     /// with no place in it, or not taken today, goes aside with its reason; nothing is guessed.
     func pick(_ items: [PhotosPickerItem]) async {
         guard !items.isEmpty, phase == .invites || phase == .ready else { return }
+        let account = MomentsComposerModel.account
         phase = .reading
         note = nil
         unopened = 0
@@ -202,6 +208,13 @@ final class YourDayModel {
                 continue
             }
             added.append(YourDayPhoto(file: file, at: at, coordinate: point, bytes: data.count, thumbnail: Self.thumbnail(image)))
+        }
+        // The account signed out while its photos were being read (the card was emptied then): they are no one else's.
+        // Put on the card all the same, the next account to sign in that evening was shown them, with Share.
+        guard account != nil, MomentsComposerModel.account == account else {
+            Self.drop(added.map(\.file) + apart.map(\.file))
+            if phase == .reading { phase = .hidden }
+            return
         }
         // Oldest first: the path runs in time order.
         photos = (photos + added).sorted { $0.at < $1.at }
@@ -279,6 +292,17 @@ final class YourDayModel {
         phase = .posting(done: 0, total: chosen.count)
         for photo in chosen {
             if let failure = await Self.post(photo, audience: audience, date: date, id: id) {
+                // The account never answered "I'm 18 or older": today's sheet asks it from the card (the composer's own
+                // screens, which ask it, are skipped here) and the photos wait as chosen. The card said "Try again",
+                // which could never work.
+                if failure == Self.asksAdult {
+                    let asks = MomentsComposerModel()
+                    asks.asksAdult = true
+                    adult = asks
+                    note = failure
+                    phase = .ready
+                    return
+                }
                 await PulseReinventedFlags.shared.recheck()
                 guard PulseReinventedFlags.shared.isOn else {
                     putAway()
@@ -307,10 +331,25 @@ final class YourDayModel {
         phase = photos.isEmpty ? .invites : .ready
     }
 
+    /// The 18+ sheet has gone. Answered yes, the share that was asked for goes on; an account under 18 keeps the words.
+    func adultSheetClosed(answered: Bool) async {
+        guard let asked = adult else { return }
+        adult = nil
+        if answered, !asked.asksAdult, !asked.ageRefused { await share() }
+    }
+
+    /// What `post` answers for an account that never answered "I'm 18 or older": the card asks it (`adult`).
+    private static let asksAdult = MomentsFailure.adultConfirmRequired.message
+
     /// One photo through today's composer, without its sheet: pinned where its file says it was taken, `your_day`
     /// added by `TogetherStudio`. Nil when it posted, or the words of why not.
     private static func post(_ photo: YourDayPhoto, audience: MomentAudience, date: String, id: String) async -> String? {
         let model = MomentsComposerModel()
+        // "Who sees them" is the card's own choice. The composer stores the audience it posts with as the account's
+        // last one, so the day's Friends became the next Moment's "Who sees it": the stored one is put back.
+        let audienceKey = MomentsComposerModel.account.map(MomentsComposerModel.audienceKey)
+        let remembered = audienceKey.flatMap { model.defaults.string(forKey: $0) }
+        defer { if let audienceKey { model.defaults.set(remembered, forKey: audienceKey) } }
         model.restoreChoices()
         // Posted whole, as the person saw it on the card: never cut to fill the Moment's tall frame.
         model.wholeByDefault = true
@@ -326,10 +365,12 @@ final class YourDayModel {
         // `your_day` rides this photo's own request, never the Studio's shared choices: a Studio opened meanwhile keeps
         // its seal, Retake, pinboard or Eyes-on, and this photo keeps its day.
         let together = TogetherStudio.shared
-        together.postsYourDay(model, date: date, id: id)
+        // One request id for this picked photo all evening: a try whose answer was lost made its Moment, and the next
+        // try, with a new composer, made a second one.
+        together.postsYourDay(model, date: date, id: id, requestId: photo.id.lowercased())
         defer { together.yourDayDone(model) }
-        guard model.canPost else { return model.error ?? "Couldn't post that photo. Try again." }
-        return await model.post() ? nil : model.error ?? "Couldn't post that photo. Try again."
+        if model.canPost, await model.post() { return nil }
+        return model.asksAdult ? asksAdult : model.error ?? "Couldn't post that photo. Try again."
     }
 
     // MARK: - The picked photos' copies
@@ -341,6 +382,7 @@ final class YourDayModel {
         aside = []
         unopened = 0
         note = nil
+        adult = nil
         phase = .hidden
     }
 
