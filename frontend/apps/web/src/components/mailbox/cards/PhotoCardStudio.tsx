@@ -316,7 +316,7 @@ export default function PhotoCardStudio({ config, year, busy = false, error = nu
           />
         ) : offered && !stylesFailed ? (
           // The previews are on their way (one small chunk).
-          <div className="mt-2 h-[132px] rounded-xl bg-white/5" aria-hidden="true" />
+          <div className={styles.rowWaiting} aria-hidden="true" />
         ) : (
         <div className="mt-2 grid grid-cols-3 gap-2" role="radiogroup" aria-label="Style">
           {config.frames.map((f) => (
