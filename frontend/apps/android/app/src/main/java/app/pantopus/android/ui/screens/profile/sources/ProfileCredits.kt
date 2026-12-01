@@ -27,6 +27,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -318,9 +319,19 @@ private fun ChoiceRow(
             Text(label, style = SourcesType.secondary.copy(color = PantopusColors.appText))
             note?.let { Text(it, style = SourcesType.caption) }
         }
-        Switch(checked = on, onCheckedChange = null)
+        Switch(checked = on, onCheckedChange = null, colors = sourcesSwitchColors())
     }
 }
+
+/** The share sheet's switch colours: the off track is drawn in the border grey so it shows on a tinted dialog too. */
+@Composable
+internal fun sourcesSwitchColors() =
+    SwitchDefaults.colors(
+        checkedTrackColor = PantopusColors.primary600,
+        uncheckedTrackColor = PantopusColors.appBorderStrong,
+        uncheckedBorderColor = PantopusColors.appBorderStrong,
+        uncheckedThumbColor = PantopusColors.appSurface,
+    )
 
 /**
  * "Asked of you" at the top of the person's own Work (P2.5): each piece someone asked them to sign, with Sign (and its
@@ -422,7 +433,8 @@ private fun SignDialog(
         onDismissRequest = onDismiss,
         title = { Text("Sign ${ask.pieceTitle ?: "this piece"}?") },
         text = {
-            Column {
+            // At the largest text a long piece title and the two choices may not fit: the words scroll.
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 ChoiceRow("Show this piece on my Work too", onWork) { onWork = it }
                 ChoiceRow("Show my name on pages opened by a link", onLinks, note = "Off: those pages say what you did, not who you are.") {
                     onLinks = it
