@@ -370,7 +370,7 @@ internal fun ProfilePieceEditor(
 }
 
 @Composable
-private fun EditorTopBar(
+internal fun EditorTopBar(
     title: String,
     onClose: () -> Unit,
     onSaveDraft: (() -> Unit)?,
@@ -455,7 +455,7 @@ private fun OfferBanner(offer: PieceOffer) {
 
 /** A field's label, with its "20 of 60" on the right when it has one. */
 @Composable
-private fun Field(
+internal fun Field(
     label: String,
     counter: String? = null,
     content: @Composable () -> Unit,
@@ -949,16 +949,18 @@ internal fun HowItWillShow(
 
 /** A month and its year, nothing finer (a piece says "August 2026"). Months to come can't be chosen. */
 @Composable
-private fun MonthPicker(
+internal fun MonthPicker(
     chosen: YearMonth?,
     onChoose: (YearMonth?) -> Unit,
     onDismiss: () -> Unit,
+    title: String = "When was it?",
+    allowNone: Boolean = true,
 ) {
     val now = YearMonth.now()
     var year by remember { mutableIntStateOf(chosen?.year ?: now.year) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("When was it?") },
+        title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1006,7 +1008,7 @@ private fun MonthPicker(
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
         dismissButton = {
-            if (chosen != null) TextButton(onClick = { onChoose(null) }) { Text("No month") }
+            if (chosen != null && allowNone) TextButton(onClick = { onChoose(null) }) { Text("No month") }
         },
     )
 }

@@ -73,6 +73,29 @@ data class ProfileLine(
     /** A review's or a Known-for line's writer (contract 3.4, v1.2); null on lines nobody wrote about the person. */
     val who: ProfileWho? = null,
     val whenText: String? = null,
+    /** A role or school line's own fields ("Worked and learned", P2.6); null on every other line. */
+    val role: ProfileRole? = null,
+)
+
+/**
+ * A role or school (P2.6, p2.6, p2.9, p2.11): what it was, worked or learned, the months, where (a business on
+ * Pantopus, or a typed place), where it stands, and [mineShowNameOnLinks] only for a viewer who owns the business that
+ * signed it (its name on pages opened by a link; the line's [id] is the tie for `PATCH` and `DELETE /me/ties/:id`).
+ */
+data class ProfileRole(
+    val id: String,
+    val title: String,
+    /** worked | learned */
+    val relation: String,
+    /** `YYYY-MM` */
+    val from: String?,
+    /** `YYYY-MM`, or null for now */
+    val to: String?,
+    val whereName: String?,
+    val whereTyped: Boolean,
+    /** said | asked | signed | did_not_confirm */
+    val status: String?,
+    val mineShowNameOnLinks: Boolean? = null,
 )
 
 /** Who wrote a line: by name and portrait where they allow it, else by what they did ("Someone who hired Maria"). */

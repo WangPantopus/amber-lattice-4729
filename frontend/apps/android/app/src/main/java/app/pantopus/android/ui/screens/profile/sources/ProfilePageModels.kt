@@ -33,6 +33,9 @@ sealed interface ProfilePageLink {
 
     data object Record : ProfilePageLink
 
+    /** The whole work circle (board 9; p2.6 `GET …/circle`). */
+    data object Circle : ProfilePageLink
+
     data class Month(
         val month: String,
     ) : ProfilePageLink
@@ -346,6 +349,9 @@ data class ProfileAsk(
     val pieceCoverUrl: String?,
     val role: String?,
     val relation: String?,
+    /** A role at a business the person owns (p2.6): the business they confirm it for, and the years. */
+    val businessName: String? = null,
+    val whenText: String? = null,
 )
 
 /** A job done or a plan hosted that is not yet a piece (board 10's top): one tap starts a piece from it. */
@@ -453,6 +459,16 @@ sealed interface ProfileBlock {
         val skills: List<CanDoSkill>,
     ) : ProfileBlock
 
+    /** The work circle's card on Work (board 7; P2.6, p2.8): faces, the sentence, the three groups counted. */
+    data class Circle(
+        override val id: String,
+        override val title: String?,
+        val text: String?,
+        val circle: ProfileCircle,
+        /** Whether "Open the circle" opens the whole circle (`link.kind == circle`). */
+        val opens: Boolean,
+    ) : ProfileBlock
+
     /**
      * Something waiting for the owner in a part this app doesn't draw yet (an ask to sign, a line, a card): its words
      * and a link that opens it on pantopus.com (CONTRACT "On by default, and what a phone can't show yet").
@@ -535,4 +551,61 @@ data class ProfileMonth(
     val title: String,
     val subtitle: String?,
     val lines: List<ProfileLine>,
+)
+
+/** The work circle (P2.6, p2.8): three groups and who hired the person, counted. */
+data class ProfileCircle(
+    val groups: List<CircleGroup>,
+    val hiredBy: ProfileLine?,
+) {
+    fun group(key: String): CircleGroup? = groups.firstOrNull { it.key == key && (it.people.isNotEmpty() || it.count > 0) }
+}
+
+/** One group: `taught_or_led`, `works_beside` or `learned_from`; [count] is all of them, [people] at most six. */
+data class CircleGroup(
+    val key: String,
+    val title: String,
+    val count: Int,
+    val people: List<CirclePerson>,
+)
+
+/**
+ * Someone in the circle: a person (a round face), a business on Pantopus (a square badge) or a typed school or place
+ * (p2.8 `kind`). [name] is null where this view may not name them; [did] then says what they did.
+ */
+data class CirclePerson(
+    val name: String?,
+    val userId: String?,
+    val username: String?,
+    val portraitUrl: String?,
+    val did: String?,
+    val signed: Boolean,
+    val sharedPieces: Int,
+    /** person | business | place */
+    val kind: String,
+) {
+    /** The ink in a word, written under every face: "Signed" for a tie both sides confirmed, else "Said". */
+    val inkWord: String get() = if (signed) "Signed" else "Said"
+
+    val shownName: String get() = name ?: did ?: "Someone"
+
+    /** For TalkBack: name, what they did, the ink and how many pieces the two share. */
+    val spoken: String
+        get() {
+            val together = if (sharedPieces == 1) "1 piece together" else "$sharedPieces pieces together"
+            return listOfNotNull(shownName, did.takeIf { name != null }, inkWord, together.takeIf { sharedPieces > 0 }).joinToString(", ")
+        }
+}
+
+/** A role or school's fields for `POST` / `PATCH /me/roles` (P2.6). */
+data class RoleFields(
+    val title: String,
+    /** worked | learned */
+    val relation: String,
+    /** `YYYY-MM` */
+    val from: String,
+    /** `YYYY-MM`, or null for now */
+    val to: String?,
+    val businessUserId: String? = null,
+    val placeName: String? = null,
 )
