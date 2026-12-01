@@ -40,6 +40,8 @@ export type PhotoFront = {
   alt?: string | null;
   /** Small, in a list (a row, the mantel, Sent, the studio's row): the small style files, and nothing said of its own. */
   small?: boolean;
+  /** On the card table: a style's effects play (photo-styles contract: the table and its larger view only). */
+  live?: boolean;
 };
 
 export const PhotoFrontContext = createContext<PhotoFront | null>(null);
@@ -124,6 +126,7 @@ export default function PhotoCardFront({
         photo={inBox}
         windowClassName={styles.box}
         small={front.small}
+        live={front.live}
         decorative={front.small}
         spoken={kit.spokenFront(decorated, caption)}
         pen={cardHand.style.fontFamily}

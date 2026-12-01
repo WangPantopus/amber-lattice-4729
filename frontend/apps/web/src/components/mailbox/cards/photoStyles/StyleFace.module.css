@@ -22,3 +22,33 @@
 .line { position: absolute; white-space: nowrap; }
 /* Foil at its still place (board.html: 30%); the table moves it (the effects). */
 .foil { background-position-x: 30%; }
+
+/* ---- The effects, only on the card table (photo-styles contract, section 4; styles.json `keyframes`, the board's
+   CSS). Elsewhere, and with Reduce Motion, each one is its still frame: the drawing above with no animation. ---- */
+.live .twinkle { animation: twinkle 3s ease-in-out infinite; }
+@keyframes twinkle { 0%, 100% { opacity: 0.3; } 45% { opacity: 1; } 62% { opacity: 0.78; } }
+.live .glow { transform-box: fill-box; transform-origin: center; animation: glow 4.6s ease-in-out infinite; }
+@keyframes glow { 0%, 100% { opacity: 0.62; transform: scale(0.9); } 50% { opacity: 1; transform: scale(1.14); } }
+.live .starTwinkle { animation: starTwinkle 3s ease-in-out infinite; }
+@keyframes starTwinkle { 0%, 100% { opacity: 0.22; } 50% { opacity: 1; } }
+.live .windowGlow { animation: windowGlow 5s ease-in-out infinite; }
+@keyframes windowGlow { 0%, 100% { opacity: 0.72; } 40% { opacity: 1; } 70% { opacity: 0.86; } }
+.live .candle { animation: candle 3.4s ease-in-out infinite; }
+@keyframes candle { 0% { opacity: 0.62; } 18% { opacity: 0.84; } 31% { opacity: 0.7; } 52% { opacity: 0.9; } 70% { opacity: 0.74; } 86% { opacity: 0.86; } 100% { opacity: 0.62; } }
+.live .ring { animation: ring 9s linear infinite; }
+@keyframes ring { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -236; } }
+/* Snowfall: flakes fall over the face, under the print and the photo. */
+.snow { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.flake { position: absolute; top: 0; animation: fall linear infinite; will-change: transform; }
+.flake > i { display: block; animation: sway ease-in-out infinite alternate; }
+.flake b { display: block; border-radius: 50%; background: radial-gradient(circle, #fff 0 38%, rgba(255, 255, 255, 0.55) 52%, rgba(255, 255, 255, 0) 72%); }
+.flake svg { display: block; overflow: visible; }
+@keyframes fall { from { transform: translateY(-14cqw); } to { transform: translateY(132cqw); } }
+@keyframes sway { from { transform: translateX(-2.2cqw) rotate(-20deg); } to { transform: translateX(2.2cqw) rotate(20deg); } }
+/* Foil follows the table's light (--foil, 0 to 1, from the table's engine: the pointer, the phone's tilt, its idle drift). */
+.live .foil { background-position-x: calc(var(--foil, 0.3) * 100%); }
+@media (prefers-reduced-motion: reduce) {
+  .live .twinkle, .live .glow, .live .starTwinkle, .live .windowGlow, .live .candle, .live .ring { animation: none; }
+  .snow { display: none; }
+  .live .foil { background-position-x: 30%; }
+}

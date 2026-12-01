@@ -84,23 +84,57 @@ function photoBoxCss(style: PhotoStyle, box: { w: number; h: number }, shape: St
   return { position: 'absolute', width: `${w}%`, height: `${h}%`, left: `${(100 - w) * fx}%`, top: `${(100 - h) * fy}%` };
 }
 
-function Effects({ effects, gid, small }: { effects: StyleEffect[]; gid: (id: string) => string; small: boolean }) {
+type Flake = Extract<StyleEffect, { type: 'snow' }>['flakes'][number];
+type Glyph = { viewBox: number[]; stroke: string; width: number; lineCap: string; paths: { d: string; rotate: number }[] };
+
+/** Snowfall's flakes, falling and swaying, each on its own clock (only while live and motion is allowed: CSS). */
+function Snow({ flakes }: { flakes: Flake[] }) {
+  const glyphs = STYLE_FILE.snow as Record<string, Glyph>;
+  return (
+    <div className={css.snow} aria-hidden="true">
+      {flakes.map((f, i) => {
+        const glyph = f.kind === 'dot' ? null : glyphs[f.kind];
+        return (
+          <span key={i} className={css.flake} style={{ left: `${f.left}cqw`, opacity: f.opacity, animationDuration: `${f.fall.duration}s`, animationDelay: `${f.fall.delay}s` }}>
+            <i style={{ animationDuration: `${f.sway.duration}s`, animationDelay: `${f.sway.delay}s` }}>
+              {glyph ? (
+                <svg viewBox={glyph.viewBox.join(' ')} style={{ width: `${f.size * 1.7}cqw`, height: `${f.size * 1.7}cqw` }}>
+                  <g stroke={glyph.stroke} strokeWidth={glyph.width} strokeLinecap={glyph.lineCap as 'round'} fill="none">
+                    {glyph.paths.map((p, k) => <path key={k} d={p.d} transform={`rotate(${p.rotate})`} />)}
+                  </g>
+                </svg>
+              ) : <b style={{ width: `${f.size}cqw`, height: `${f.size}cqw` }} />}
+            </i>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The effects, under the photo: their still frame, and on the table (live) their own loops (styles.json timings). */
+function Effects({ effects, gid, small, live }: { effects: StyleEffect[]; gid: (id: string) => string; small: boolean; live: boolean }) {
   const shapes: ReactNode[] = [];
   const pictures: ReactNode[] = [];
+  let snow: ReactNode = null;
   effects.forEach((e, i) => {
-    if (e.type === 'candle') {
+    const timing = 'duration' in e ? { animationDuration: `${e.duration}s`, animationDelay: `${e.delay}s` } : undefined;
+    if (e.type === 'snow') {
+      if (live) snow = <Snow key={i} flakes={e.flakes} />;
+    } else if (e.type === 'candle') {
       // eslint-disable-next-line @next/next/no-img-element
-      pictures.push(<img key={i} src={fileOf(`glory-fx-${e.sprite}`, small)} alt="" draggable={false} className={`${css.layer} ${e.blend === 'softLight' ? css.softLight : ''}`} data-fx={e.type} />);
+      pictures.push(<img key={i} src={fileOf(`glory-fx-${e.sprite}`, small)} alt="" draggable={false} className={`${css.layer} ${css.candle} ${e.blend === 'softLight' ? css.softLight : ''}`} style={timing} data-fx={e.type} />);
     } else if (e.type === 'ring') {
-      shapes.push(<circle key={i} cx={e.cx} cy={e.cy} r={e.r} fill="none" stroke={e.stroke} strokeWidth={e.width} strokeDasharray={e.dash.join(' ')} strokeLinecap={e.lineCap as 'round'} data-fx={e.type} />);
+      shapes.push(<circle key={i} cx={e.cx} cy={e.cy} r={e.r} fill="none" stroke={e.stroke} strokeWidth={e.width} strokeDasharray={e.dash.join(' ')} strokeLinecap={e.lineCap as 'round'} className={css.ring} style={timing} data-fx={e.type} />);
     } else if (e.type === 'windowGlow') {
-      shapes.push(<rect key={i} x={e.x} y={e.y} width={e.w} height={e.h} rx={e.rx} ry={e.ry} fill={e.color} data-fx={e.type} />);
+      shapes.push(<rect key={i} x={e.x} y={e.y} width={e.w} height={e.h} rx={e.rx} ry={e.ry} fill={e.color} className={css.windowGlow} style={timing} data-fx={e.type} />);
     } else if (e.type === 'twinkle' || e.type === 'glow' || e.type === 'starTwinkle') {
-      shapes.push(<ellipse key={i} cx={e.cx} cy={e.cy} rx={e.rx} ry={e.ry} fill={e.gradient ? `url(#${gid(e.gradient)})` : e.color} opacity={e.opacity} data-fx={e.type} />);
+      shapes.push(<ellipse key={i} cx={e.cx} cy={e.cy} rx={e.rx} ry={e.ry} fill={e.gradient ? `url(#${gid(e.gradient)})` : e.color} opacity={e.opacity} className={css[e.type]} style={timing} data-fx={e.type} />);
     }
   });
   return (
     <>
+      {snow}
       {pictures}
       {shapes.length ? <svg className={css.art} viewBox="0 0 100 120" preserveAspectRatio="none" aria-hidden="true">{shapes}</svg> : null}
     </>
@@ -115,6 +149,7 @@ export default function StyleFace({
   photo,
   windowClassName = '',
   small = false,
+  live = false,
   decorative = false,
   spoken,
   pen,
@@ -131,6 +166,8 @@ export default function StyleFace({
   windowClassName?: string;
   /** The small layer files (rows, the mantel, the studio row). */
   small?: boolean;
+  /** On the card table: the effects play (never elsewhere; Reduce Motion stills them). */
+  live?: boolean;
   /** Said by what holds it (a row, the mantel's button): nothing of its own for a screen reader. */
   decorative?: boolean;
   spoken: string;
@@ -154,9 +191,9 @@ export default function StyleFace({
   useLayoutEffect(() => {
     const el = root.current;
     if (!el) return undefined;
-    let live = true;
+    let alive = true;
     const measure = () => {
-      if (!live) return;
+      if (!alive) return;
       const unit = el.getBoundingClientRect().width / 100;
       if (!unit) return;
       const next: Record<number, number> = {};
@@ -172,7 +209,7 @@ export default function StyleFace({
     measure();
     void document.fonts?.ready.then(measure);
     document.fonts?.addEventListener?.('loadingdone', measure);
-    return () => { live = false; document.fonts?.removeEventListener?.('loadingdone', measure); };
+    return () => { alive = false; document.fonts?.removeEventListener?.('loadingdone', measure); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [style.id, family]);
 
@@ -241,9 +278,10 @@ export default function StyleFace({
   return (
     <div
       ref={root}
-      className={`${css.face} ${className}`}
+      className={`${css.face} ${live ? css.live : ''} ${className}`}
       style={cssStyle}
       data-style={style.id}
+      data-live={live || undefined}
       role={decorative ? undefined : 'img'}
       aria-label={decorative ? undefined : spoken}
       aria-hidden={decorative ? true : undefined}
@@ -262,7 +300,7 @@ export default function StyleFace({
         </svg>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {layers.back ? <img src={fileOf(layers.back, small)} alt="" draggable={false} decoding="async" className={css.layer} /> : null}
-        <Effects effects={style.effects} gid={gid} small={small} />
+        <Effects effects={style.effects} gid={gid} small={small} live={live} />
         <div
           className={`${css.window} ${windowClassName}`}
           style={{ left: `${box.x}cqw`, top: `${box.y}cqw`, width: `${box.w}cqw`, height: `${box.h}cqw`, ...maskCss(style, box) }}
