@@ -324,6 +324,9 @@ export default function CardTable({
     alt: frontPhoto.alt,
     covered: frontPhoto.covered && !frontUncovered ? { name: firstNameOf(fromName), onUncover: () => setFrontUncovered(true) } : null,
   } : pageFront;
+  // A decorated style's effects play here, on the reader's table and on "Open it the way they will" (never while it's
+  // being sealed, nor anywhere else).
+  const liveFront: PhotoFront | null = tableFront && tableFront.style && !sendMoment ? { ...tableFront, live: true } : tableFront;
   // The card's own photo and voice greeting lie on the table beside it once it's turned over (wave 4 drawings 3 and 4).
   const photo = !isLetter && !card.sealed && !sendMoment && mediaFrom && !frontPhoto ? card.photo ?? null : null;
   const voice = !isLetter && !card.sealed && !sendMoment && mediaFrom ? card.voice ?? null : null;
@@ -760,7 +763,7 @@ export default function CardTable({
                 </>
               ) : (<>
               {card.design ? (
-                <PhotoFrontContext.Provider value={tableFront}>
+                <PhotoFrontContext.Provider value={liveFront}>
                 <PaperFront
                   design={card.design}
                   caption={card.caption}
