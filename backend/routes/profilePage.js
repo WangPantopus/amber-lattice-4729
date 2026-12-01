@@ -15,6 +15,7 @@
  *   PATCH | DELETE /me/ties/:id                 credits and signing (CONTRACT P2.5; PROFILE_TIES=0 turns them off)
  *   POST | PATCH | DELETE /me/roles[/:id], GET …/circle[/:userId]   roles, schools and the circle (P2.6; PROFILE_TIES=0 too)
  *   GET | POST /:username/card                  the Leave your card sheet and leaving one (P3.3)
+ *   POST | GET | DELETE /me/handshakes[/:id], POST /me/handshakes/read, POST /me/handshakes/:id/yes   the handshake (P4.2)
  */
 
 const express = require('express');
@@ -29,6 +30,7 @@ const ties = require('../services/profilePage/ties');
 const shelf = require('../services/profilePage/shelf');
 const knownFor = require('../services/profilePage/knownFor');
 const doorsService = require('../services/profilePage/doors');
+const handshakes = require('../services/profilePage/handshakes');
 
 const router = express.Router();
 
@@ -45,7 +47,7 @@ function handle(label, run, status = 200) {
     } catch (err) {
       if (err instanceof profilePage.PageRefusal || err instanceof profilePage.LinkRefusal || err instanceof pieces.PieceRefusal
         || err instanceof ties.TieRefusal || err instanceof shelf.ShelfRefusal || err instanceof knownFor.KnownForRefusal
-        || err instanceof doorsService.DoorsRefusal) {
+        || err instanceof doorsService.DoorsRefusal || err instanceof handshakes.HandshakeRefusal) {
         return res.status(err.status).json({ error: err.message, code: err.code });
       }
       logger.error('Profile page read failed', { route: label, error: err.message, errorCode: err.code || null });
@@ -111,6 +113,13 @@ router.put('/me/doors', verifyToken, handle('doors-save', (req) => doorsService.
 router.get('/me/cards', verifyToken, handle('cards', (req) => doorsService.listCards(String(req.user.id))));
 router.post('/me/cards/:id/write-back', verifyToken, handle('card-write-back', (req) => doorsService.writeBack(String(req.user.id), req.params.id)));
 router.delete('/me/cards/:id', verifyToken, handle('card-remove', (req) => doorsService.removeCard(String(req.user.id), req.params.id)));
+// The handshake (CONTRACT P4.2): no switch of its own. "read" is before "/:id" so it is never read as an id.
+router.get('/me/handshakes', verifyToken, handle('handshakes', (req) => handshakes.listMine(String(req.user.id))));
+router.post('/me/handshakes', verifyToken, handle('handshake-offer', (req) => handshakes.startOffer(String(req.user.id), req.body), 201));
+router.post('/me/handshakes/read', verifyToken, handle('handshake-read', (req) => handshakes.readCode(String(req.user.id), req.body)));
+router.get('/me/handshakes/:id', verifyToken, handle('handshake', (req) => handshakes.getOffer(String(req.user.id), req.params.id)));
+router.post('/me/handshakes/:id/yes', verifyToken, handle('handshake-yes', (req) => handshakes.sayYes(String(req.user.id), req.params.id)));
+router.delete('/me/handshakes/:id', verifyToken, handle('handshake-stop', (req) => handshakes.stop(String(req.user.id), req.params.id)));
 router.post('/me/roles', verifyToken, tiesOn, handle('role-add', (req) => ties.addRole(String(req.user.id), req.body), 201));
 router.patch('/me/roles/:id', verifyToken, tiesOn, handle('role-change', (req) => ties.updateRole(String(req.user.id), req.params.id, req.body)));
 router.delete('/me/roles/:id', verifyToken, tiesOn, handle('role-remove', (req) => ties.removeRole(String(req.user.id), req.params.id)));

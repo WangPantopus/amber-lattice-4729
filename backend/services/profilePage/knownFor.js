@@ -77,6 +77,10 @@ function reasonsFrom(f, first) {
     out.push({ kind: 'role', id: r.id, relation: rel, at: r.at,
       text: `You can, because your business signed ${r.person_role ? `${first}'s role` : 'your role'} ${r.title}.` });
   }
+  for (const h of f.handshakes || []) {
+    out.push({ kind: 'handshake', id: h.id, relation: 'met', at: h.at,
+      text: `You can, because you and ${first} met in person in ${monthWords(h.at)}.` });
+  }
   return out;
 }
 

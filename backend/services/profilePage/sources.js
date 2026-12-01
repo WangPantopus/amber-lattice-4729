@@ -171,6 +171,19 @@ function knownForFrom(rows, { owner = false, viewerId = null } = {}) {
 }
 
 /**
+ * Handshakes the person made (phase 4), either side: those that count, while both people let people shake hands with
+ * them and there is no block between the two (rows are kept, so a switch back on restores them). Each carries the other
+ * person's id, `other_shown` (their name as others see it), the city kept, and whether the signed-in viewer is
+ * connected to them (whom the viewer may read by name).
+ */
+function handshakesFrom(rows) {
+  if (!rows || !readShare(rows.share).handshakes_enabled) return [];
+  const list = (rows.handshakes || []).filter((h) => h.other_enabled !== false && h.blocked !== true);
+  const names = namesOf(list.map((h) => h.other));
+  return list.map(({ other, ...h }) => ({ ...h, other_id: String(h.other_id), other_shown: names.get(String(h.other_id)) || {} }));
+}
+
+/**
  * One person's rows, shaped as the composer reads them (compose.buildRecord). `viewerId`: the signed-in viewer whose
  * side the rows were read for (null for a preview or a link), so an ask shows to the one asked.
  */
@@ -197,6 +210,7 @@ async function sourcesFrom(userId, rows, { pinned = true, owner = false, viewerI
     roles: rolesFrom(rows, { owner }),
     knownForOn: profileKnownForEnabled(),
     knownFor: knownForFrom(rows, { owner, viewerId }),
+    handshakes: handshakesFrom(rows),
     // Whether this viewer may write a line (the composer adds the block and the person's switch).
     knownForWriter: profileKnownForEnabled() && viewerId && !owner
       ? { sharesRecord: rows.viewer_shares_record === true, linesThisYear: Number(rows.viewer_lines_this_year) || 0,
@@ -213,4 +227,4 @@ function relationshipStatus(row, viewerId, { forViewer = false } = {}) {
   return 'none';
 }
 
-module.exports = { readRows, sourcesFrom, creditsFrom, knownForFrom, namesOf, relationshipStatus, bounded, SOURCE_LIMIT_MS };
+module.exports = { readRows, sourcesFrom, creditsFrom, knownForFrom, handshakesFrom, homesFrom, namesOf, relationshipStatus, bounded, SOURCE_LIMIT_MS };
