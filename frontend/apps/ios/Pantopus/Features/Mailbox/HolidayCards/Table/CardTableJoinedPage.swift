@@ -83,6 +83,10 @@ struct CardTableJoinedPage: View {
     private var cardWords: String {
         let first = HolidayCardWords.firstName(pair.card.fromName)
         if let photoFront {
+            if let style = photoFront.look {
+                let spoken = CardPhotoStyleWords.spoken(style: style, caption: photoFront.caption)
+                return "Card from \(first): \(HolidayCardWords.captionSentence(spoken))"
+            }
             let line = photoFront.caption.isEmpty ? "" : ", \(photoFront.caption)"
             return "Card from \(first): a photo card\(line)."
         }

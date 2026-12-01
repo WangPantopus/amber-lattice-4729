@@ -142,6 +142,12 @@ struct HolidayCardLookStep: View {
         CardPhotoFrontSpec(front: card?.front, photo: card?.photo) { .own(fileId: $0.fileId) }
     }
 
+    /// What the front says: a photo card's own (its style's greeting and family line), else the picture's caption.
+    private var frontWords: String {
+        guard let photoFront else { return card?.caption ?? design.caption }
+        return CardPhotoStyleWords.spoken(style: photoFront.look, caption: photoFront.caption)
+    }
+
     /// The photo beside the card: none on a photo card.
     private var besidePhoto: CardPhoto? {
         photoFront == nil ? card?.photo : nil
@@ -289,9 +295,7 @@ struct HolidayCardLookStep: View {
                 HolidayCardTurningBack(note: note, lift: leafLift) { backFace($0) }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(
-                "Card from \(from): \(HolidayCardWords.captionSentence(card?.caption ?? design.caption)) On the back: \(note)"
-            )
+            .accessibilityLabel("Card from \(from): \(HolidayCardWords.captionSentence(frontWords)) On the back: \(note)")
         }
         // A fresh one plays the rise again.
         .id(replays)
@@ -651,7 +655,8 @@ private extension HolidayCardLookStep {
             photo: besidePhoto,
             voice: card?.voice,
             mediaFrom: .own,
-            mood: card?.mood ?? design.mood
+            // A decorated photo style's own table (photo styles): a faith style is looked over by candlelight.
+            mood: photoFront?.look?.mood ?? card?.mood ?? design.mood
         )
         content.photoFront = photoFront
         content.thankYou = card?.thankYou ?? viewModel.cardThankYou

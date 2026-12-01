@@ -92,6 +92,9 @@
 	<array>
 		<string>NothingYouCouldDo.ttf</string>
 		<string>LaBelleAurore.ttf</string>
+		<string>PinyonScript-Regular.ttf</string>
+		<string>CormorantGaramond.ttf</string>
+		<string>CormorantGaramond-Italic.ttf</string>
 	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>

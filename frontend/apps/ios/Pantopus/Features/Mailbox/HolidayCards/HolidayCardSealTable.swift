@@ -65,7 +65,8 @@ extension HolidayCardFlowViewModel {
                 sealedDayCount: 0,
                 verse: design.verse,
                 signature: cards.signature == nil ? nil : signature,
-                mood: card?.mood ?? design.mood
+                // A decorated photo style's own table (photo styles): a faith style is sealed by candlelight.
+                mood: photoFrontSpec?.look?.mood ?? card?.mood ?? design.mood
             )
             // A card that travels: the look's one postmark, the sender's town, struck at the seal's thump (Part 2).
             if let stops = card?.travel?.postmarks, !stops.isEmpty {
@@ -94,7 +95,7 @@ extension HolidayCardFlowViewModel {
             sealedDayCount: 0,
             verse: design.verse,
             signature: cards.signature == nil ? nil : signature,
-            mood: design.mood
+            mood: photoFrontSpec?.look?.mood ?? design.mood
         )
         content.photoFront = photoFrontSpec
         content.thankYou = cardThankYou

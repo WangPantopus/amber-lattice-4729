@@ -1182,7 +1182,11 @@ extension HolidayCardFlowViewModel {
         let photoCardHere = kept.front != nil && kept.designId != nil && kept.designId == photoCardSpec?.design
         let designHere = photoCardHere || (kept.designId.map(cards.sendsNow) ?? false)
         if designHere { designId = kept.designId }
-        if photoCardHere { photoFront = kept.front }
+        // A style the server no longer offers (or this build can't draw) comes back as its fallback frame.
+        if photoCardHere, let front = kept.front {
+            let offered = front.style.map { id in photoCardStyles.contains { $0.id == id } } ?? true
+            photoFront = offered ? front : CardFront(frame: front.frame, caption: front.caption)
+        }
         message = String(kept.message.prefix(cards.messageLimit))
         signature = kept.signature
         attachments.restore(photo: kept.photo, alt: kept.photoAlt, voice: kept.voice)

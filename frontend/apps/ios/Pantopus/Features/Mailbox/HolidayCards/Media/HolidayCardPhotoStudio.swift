@@ -5,13 +5,17 @@
 //  "Make a photo card" (cards-next 4.2): one focused screen on the dark cloth. The card's front with the photo in its
 //  frame, pinch and drag to crop it within the chosen shape (taken from the photo's orientation, one tap to change),
 //  "Change photo", STYLE with the three frames, FRONT CAPTION, and "Use this photo card", which cuts the photo here and
-//  sends it through the card's own photo upload before the flow goes on.
+//  sends it through the card's own photo upload before the flow goes on. With the decorated styles (photo styles,
+//  2026-11-30) STYLE is a row of previews that scrolls sideways; a style may fix the photo's shape and outline, and the
+//  caption is its family line.
 //
 
 import PhotosUI
 import SwiftUI
 import UIKit
 
+// The studio's one screen holds the photo, its crop and the style choice together (photo styles).
+// swiftlint:disable:next type_body_length
 struct HolidayCardPhotoStudio: View {
     @Bindable var viewModel: HolidayCardFlowViewModel
     let spec: HolidayCardPhotoCardSpec
@@ -24,6 +28,10 @@ struct HolidayCardPhotoStudio: View {
     /// The shape chosen by tap; until then the photo's own orientation picks it.
     @State private var shapeId: String?
     @State private var frame: CardPhotoFrame
+    /// The decorated style chosen (photo styles); nil for a frame only.
+    @State private var styleId: String?
+    /// The photo, small, for the STYLE row's previews.
+    @State private var rowPhoto: UIImage?
     @State private var caption: String
     @State private var zoom: CGFloat = 1
     @State private var offset: CGSize = .zero
@@ -42,6 +50,8 @@ struct HolidayCardPhotoStudio: View {
         self.year = year
         _image = State(initialValue: viewModel.photoCardSource)
         _frame = State(initialValue: CardPhotoFrame(viewModel.photoFront?.frame ?? spec.defaultFrame))
+        let kept = viewModel.photoFront?.style
+        _styleId = State(initialValue: viewModel.photoCardStyles.contains { $0.id == kept } ? kept : nil)
         _caption = State(initialValue: viewModel.photoFront?.caption ?? "")
     }
 
@@ -51,6 +61,9 @@ struct HolidayCardPhotoStudio: View {
                 top
                 card(width: max(0, min(width - Spacing.s8 * 2, 340)))
                     .padding(.top, Spacing.s2)
+                if let style, CardPhotoStyles.group(of: style).count > 1 {
+                    HolidayCardPhotoWordChoice(chosen: style, offered: viewModel.photoCardStyles) { styleId = $0.id }
+                }
                 if image != nil { photoControls }
                 styles
                 captionField
@@ -79,6 +92,7 @@ struct HolidayCardPhotoStudio: View {
             read(item)
         }
         .task { await CardTableSmallArt.shared.load() }
+        .task(id: image.map(ObjectIdentifier.init)) { rowPhoto = await HolidayCardPhotoShapes.small(image) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("photoStudio")
     }
@@ -106,8 +120,16 @@ struct HolidayCardPhotoStudio: View {
         .padding(.top, Spacing.s2)
     }
 
+    /// The shapes to choose from: the server's, or the one a style fixes.
     private var shapes: [HolidayCardPhotoCardSpec.Shape] {
-        spec.shapes
+        guard let allowed = HolidayCardPhotoShapes.allowed(style) else { return spec.shapes }
+        let kept = spec.shapes.filter { allowed.contains($0.id) }
+        return kept.isEmpty ? spec.shapes : kept
+    }
+
+    /// The decorated style chosen, while the server offers it.
+    private var style: CardPhotoStyle? {
+        styleId.flatMap { id in viewModel.photoCardStyles.first { $0.id == id } }
     }
 
     /// The chosen shape, else the one the photo's orientation suggests.
@@ -129,8 +151,16 @@ struct HolidayCardPhotoStudio: View {
 
     private func card(width: CGFloat) -> some View {
         let u = width / 100
-        let box = CardPhotoFrontLayout.photoBox(frame: frame, aspect: aspect)
+        let box = CardPhotoFrontLayout.cutBox(frame: frame, style: style, aspect: aspect)
         let place = CGRect(x: box.minX * u, y: box.minY * u, width: box.width * u, height: box.height * u)
+        // The window the photo shows in, where it is cut (a full-bleed style's window is a little shorter than its cut).
+        let shown = CardPhotoFrontLayout.photoBox(frame: frame, style: style, aspect: aspect)
+        let window = CGRect(
+            x: (shown.minX - box.minX) * u,
+            y: (shown.minY - box.minY) * u,
+            width: shown.width * u,
+            height: shown.height * u
+        )
         return CardPhotoFrontFace(
             frame: frame,
             photo: nil,
@@ -140,13 +170,16 @@ struct HolidayCardPhotoStudio: View {
             mailedOn: nil,
             paperGrain: CardTableSmallArt.shared.paperGrain,
             grainOpacity: 0.25,
-            leavesPhotoPlace: image != nil
+            leavesPhotoPlace: image != nil,
+            style: style,
+            part: style != nil && image != nil ? .under : .whole
         )
         .frame(width: width, height: width / CardTableShape.aspect)
         .overlay(alignment: .topLeading) {
             Group {
                 if let image {
                     crop(image, place: place.size)
+                        .clipShape(PhotoPlaceShape(window: window, frame: frame, style: style, u: u))
                 } else {
                     HolidayCardPaperButton(title: reading ? "Reading the photo…" : "Choose a photo", isLoading: reading) { picking = true }
                         .accessibilityIdentifier("photoStudioChoose")
@@ -154,6 +187,22 @@ struct HolidayCardPhotoStudio: View {
                 }
             }
             .offset(x: place.minX, y: place.minY)
+        }
+        .overlay {
+            // A style's art and words over the photo stay over the crop (Moonlit's greeting, the wreath round it).
+            if let style, image != nil {
+                CardPhotoFrontFace(
+                    frame: frame,
+                    photo: nil,
+                    aspect: aspect,
+                    caption: line,
+                    year: year,
+                    mailedOn: nil,
+                    style: style,
+                    part: .over
+                )
+                .allowsHitTesting(false)
+            }
         }
         .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
         .shadow(color: MailPaper.cardShadow.opacity(0.4), radius: 16, x: 0, y: 14)
@@ -169,7 +218,6 @@ struct HolidayCardPhotoStudio: View {
             .scaleEffect(scale)
             .offset(moved)
             .frame(width: place.width, height: place.height)
-            .clipShape(PhotoPlaceShape(arch: frame == .arch))
             .contentShape(Rectangle())
             .gesture(
                 SimultaneousGesture(
@@ -216,14 +264,49 @@ struct HolidayCardPhotoStudio: View {
     private var styles: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             label("STYLE")
-            HStack(spacing: Spacing.s2) {
-                ForEach(frames) { each in
-                    HolidayCardPaperButton(title: each.title, isPressed: each == frame, fullWidth: true) { frame = each }
-                        .accessibilityIdentifier("photoStudioFrame-\(each.rawValue)")
+            if viewModel.photoCardStyles.isEmpty {
+                HStack(spacing: Spacing.s2) {
+                    ForEach(frames) { each in
+                        HolidayCardPaperButton(title: each.title, isPressed: each == frame, fullWidth: true) { frame = each }
+                            .accessibilityIdentifier("photoStudioFrame-\(each.rawValue)")
+                    }
                 }
+            } else {
+                // The decorated styles (photo styles): one row of previews that scrolls sideways, edge to edge.
+                HolidayCardPhotoStyleRow(
+                    frames: frames,
+                    styles: viewModel.photoCardStyles,
+                    frame: frame,
+                    style: style,
+                    photo: rowPhoto,
+                    aspect: HolidayCardPhotoShapes.freeAspect(shapeId: shapeId, image: image, shapes: spec.shapes),
+                    caption: line,
+                    year: year
+                ) { choose($0) }
+                    .padding(.horizontal, -Spacing.s4)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// A tile chosen: a frame drops the style; a style sets its fallback frame, and one that fixes the photo's shape
+    /// fits the crop to it again.
+    private func choose(_ look: HolidayCardPhotoLook) {
+        switch look {
+        case let .frame(each):
+            styleId = nil
+            frame = each
+        case let .style(each):
+            guard style.map({ $0.group == nil || $0.group != each.group }) ?? true else { return }
+            let before = shape?.id
+            styleId = each.id
+            frame = each.frame
+            if let allowed = HolidayCardPhotoShapes.allowed(each), let shapeId, !allowed.contains(shapeId) { self.shapeId = nil }
+            if shape?.id != before {
+                zoom = 1
+                offset = .zero
+            }
+        }
     }
 
     private var frames: [CardPhotoFrame] {
@@ -234,30 +317,35 @@ struct HolidayCardPhotoStudio: View {
     private var captionField: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             HStack {
-                label("FRONT CAPTION")
+                label(style == nil ? "FRONT CAPTION" : "FAMILY LINE")
                 Spacer()
                 Text("\(caption.count) of \(spec.captionLimit)")
                     .font(.system(size: 12))
                     .foregroundStyle(HolidayCardDesk.muted(.dark))
                     .accessibilityIdentifier("photoStudioCaptionCount")
             }
-            TextField("", text: $caption, prompt: Text("Optional, one line under the photo").foregroundStyle(MailPaper.cardTextSoft))
-                .font(.system(size: 16))
-                .foregroundStyle(MailPaper.cardText)
-                .focused($typing)
-                .submitLabel(.done)
-                .padding(.horizontal, Spacing.s3)
-                .frame(minHeight: 48)
-                .typesInFieldOnTap($typing)
-                .background(MailPaper.cardField, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(MailPaper.cardFieldEdge, lineWidth: 1))
-                .onChange(of: caption) { _, text in
-                    let one = text.replacingOccurrences(of: "\n", with: " ")
-                    let kept = String(one.prefix(spec.captionLimit))
-                    if kept != text { caption = kept }
-                }
-                .accessibilityLabel("Front caption")
-                .accessibilityIdentifier("photoStudioCaption")
+            TextField(
+                "",
+                text: $caption,
+                prompt: Text(style == nil ? "Optional, one line under the photo" : "The Huber Family")
+                    .foregroundStyle(MailPaper.cardTextSoft)
+            )
+            .font(.system(size: 16))
+            .foregroundStyle(MailPaper.cardText)
+            .focused($typing)
+            .submitLabel(.done)
+            .padding(.horizontal, Spacing.s3)
+            .frame(minHeight: 48)
+            .typesInFieldOnTap($typing)
+            .background(MailPaper.cardField, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(MailPaper.cardFieldEdge, lineWidth: 1))
+            .onChange(of: caption) { _, text in
+                let one = text.replacingOccurrences(of: "\n", with: " ")
+                let kept = String(one.prefix(spec.captionLimit))
+                if kept != text { caption = kept }
+            }
+            .accessibilityLabel(style == nil ? "Front caption" : "Family line")
+            .accessibilityIdentifier("photoStudioCaption")
         }
     }
 
@@ -313,11 +401,12 @@ struct HolidayCardPhotoStudio: View {
         guard let image, width > 0 else { return }
         let cardWidth = max(0, min(width - Spacing.s8 * 2, 340))
         let u = cardWidth / 100
-        let box = CardPhotoFrontLayout.photoBox(frame: frame, aspect: aspect)
+        let box = CardPhotoFrontLayout.cutBox(frame: frame, style: style, aspect: aspect)
         let place = CGSize(width: box.width * u, height: box.height * u)
         let zoom = zoom
         let offset = offset
         let frame = frame
+        let style = style
         let caption = line
         cutting = true
         failed = nil
@@ -331,17 +420,20 @@ struct HolidayCardPhotoStudio: View {
                 return
             }
             viewModel.photoCardSource = image
-            viewModel.usePhotoCard(photo: data, frame: frame, caption: caption)
+            viewModel.usePhotoCard(photo: data, frame: frame, style: style, caption: caption)
         }
     }
 }
 
-/// The photo's place: a rectangle, or Winter Arch's rounded top.
+/// The photo's place: a rectangle, Winter Arch's rounded top, or a style's mask, over the window inside the cut.
 private struct PhotoPlaceShape: Shape {
-    let arch: Bool
+    let window: CGRect
+    let frame: CardPhotoFrame
+    let style: CardPhotoStyle?
+    let u: CGFloat
 
-    func path(in rect: CGRect) -> Path {
-        arch ? CardPhotoFrontLayout.archPath(rect) : Path(rect)
+    func path(in _: CGRect) -> Path {
+        CardPhotoFrontLayout.outline(window, frame: frame, style: style, u: u)
     }
 }
 

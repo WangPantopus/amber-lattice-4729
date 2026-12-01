@@ -227,6 +227,10 @@ extension CardTableModel {
     /// The card's front in words: a photo card's own line (cards-next 4.2), else the picture's caption.
     private var spokenFront: String {
         guard let front = content.photoFront else { return HolidayCardWords.captionSentence(content.caption) }
+        // A decorated style (photo styles): "A photo card, Red Linen: Merry Christmas, The Huber Family."
+        if let style = front.look {
+            return HolidayCardWords.captionSentence(CardPhotoStyleWords.spoken(style: style, caption: front.caption))
+        }
         let line = MailPieceModel.firstText(front.caption)
         return line.map { "A photo card: \(HolidayCardWords.captionSentence($0))" } ?? "A photo card."
     }
