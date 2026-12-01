@@ -122,7 +122,9 @@ router.post('/me/handshakes', verifyToken, handle('handshake-offer', (req) => ha
 router.post('/me/handshakes/read', verifyToken, handle('handshake-read', (req) => handshakes.readCode(String(req.user.id), req.body)));
 router.get('/me/handshakes/:id', verifyToken, handle('handshake', (req) => handshakes.getOffer(String(req.user.id), req.params.id)));
 router.post('/me/handshakes/:id/yes', verifyToken, handle('handshake-yes', (req) => handshakes.sayYes(String(req.user.id), req.params.id)));
-router.delete('/me/handshakes/:id', verifyToken, handle('handshake-stop', (req) => handshakes.stop(String(req.user.id), req.params.id)));
+// `?unfinished=1`: a sheet closing one still in progress; one already made is never undone by it.
+router.delete('/me/handshakes/:id', verifyToken, handle('handshake-stop', (req) => handshakes.stop(String(req.user.id), req.params.id,
+  { unfinished: req.query.unfinished === '1' })));
 router.post('/me/roles', verifyToken, tiesOn, handle('role-add', (req) => ties.addRole(String(req.user.id), req.body), 201));
 router.patch('/me/roles/:id', verifyToken, tiesOn, handle('role-change', (req) => ties.updateRole(String(req.user.id), req.params.id, req.body)));
 router.delete('/me/roles/:id', verifyToken, tiesOn, handle('role-remove', (req) => ties.removeRole(String(req.user.id), req.params.id)));

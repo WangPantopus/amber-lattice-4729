@@ -58,12 +58,18 @@ async function shownFor(rows, viewerId, listOf) {
   const withAny = (rows || []).filter((row) => listOf(row)?.length);
   if (!withAny.length) return out;
   const store = momentStore();
-  const [authors, hidden] = await Promise.all([
+  const [authors, hidden, accounts] = await Promise.all([
     store.loadAuthors(withAny.flatMap((row) => listOf(row))),
     play().hiddenPeople(viewerId),
+    // The accounts still there, read beside the names. loadAuthors names everyone it is asked for, one whose account
+    // was deleted as "Pantopus member", so a mention of that person went on showing under that name.
+    store.readInBatches([...new Set(withAny.flatMap((row) => listOf(row)).map(String))], (batch) => supabaseAdmin
+      .from('User').select('id').in('id', batch), 'mentioned people'),
   ]);
+  const there = new Set(accounts.map((account) => String(account.id)));
   for (const row of withAny) {
-    out.set(row.id, listOf(row).filter((id) => !hidden.has(String(id)) && authors.has(String(id))).map((id) => authors.get(String(id))));
+    out.set(row.id, listOf(row).filter((id) => !hidden.has(String(id)) && there.has(String(id)) && authors.has(String(id)))
+      .map((id) => authors.get(String(id))));
   }
   return out;
 }

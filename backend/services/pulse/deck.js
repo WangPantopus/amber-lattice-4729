@@ -97,9 +97,27 @@ function deckOf(m, decks, authorId) {
 // the guide when the author deletes the Moments (it stays when they only fade).
 
 const SAVE_ITEM = 'k-deck';
+// The most bytes a saved deck may take as this server writes it. The table refuses a value over 2,048 bytes as the
+// database writes it, which is a little longer (a space after each colon and comma).
+const SAVE_MAX_BYTES = 1900;
 
 function fail(status, code, message) {
   return Object.assign(new Error(message), { status, code });
+}
+
+/** How many bytes `text` takes inside a stored value (a quote or a backslash takes two). */
+const storedBytes = (text) => Buffer.byteLength(JSON.stringify(text)) - 2;
+
+/** `text` cut at a word so it takes at most `bytes` bytes stored; '' when not even its first word fits. */
+function cutAtWord(text, bytes) {
+  if (storedBytes(text) <= bytes) return text;
+  let kept = '';
+  for (const word of text.split(' ')) {
+    const next = kept ? `${kept} ${word}` : word;
+    if (storedBytes(next) > bytes) break;
+    kept = next;
+  }
+  return kept;
 }
 
 /** All steps of a deck by its author, as stored, one per step, in order. */
@@ -147,6 +165,18 @@ async function saveSteps(momentId, viewerId) {
       words: Array.isArray(m.sound?.words) && m.sound.kind === 'voice' ? m.sound.words.map((word) => word.w).join(' ').slice(0, 1200) : null,
     };
   });
+  // Four steps' words can come to twice what the table takes in one value: the save was then refused, however often
+  // it was tried. The words are cut to fit, the shortest first so each step keeps as much of its own as the room
+  // allows; the captions stay whole.
+  const over = Buffer.byteLength(JSON.stringify({ deck: deck.id, count: deck.count, steps })) - SAVE_MAX_BYTES;
+  if (over > 0) {
+    const spoken = steps.filter((step) => step.words).sort((a, b) => storedBytes(a.words) - storedBytes(b.words));
+    let room = spoken.reduce((sum, step) => sum + storedBytes(step.words), 0) - over;
+    spoken.forEach((step, at) => {
+      step.words = cutAtWord(step.words, Math.max(0, Math.floor(room / (spoken.length - at)))) || null;
+      room -= step.words ? storedBytes(step.words) : 0;
+    });
+  }
   const value = { deck: deck.id, count: deck.count, steps };
   const { error } = await supabaseAdmin.from('PostAnswer').upsert({
     post_id: first.id, user_id: viewerId, item: SAVE_ITEM, kind: 'collect', value, updated_at: new Date().toISOString(),

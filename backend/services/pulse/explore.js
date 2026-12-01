@@ -234,7 +234,9 @@ async function exploreFor(userId, { latitude = null, longitude = null, cursor: c
   const elsewhere = all.filter((item) => item.townKey !== readerTown);
   // A later page leaves out what the first page held above the newest ones, as the cursor carries it; worked out again
   // here, the picks of now differ from the page the reader saw (one marked since was never sent, one unmarked came twice).
-  const carried = cursor?.x ? new Set(cursor.x.map(String)) : null;
+  // A cursor with no ids says the first page had none above: read as "not carried", a later page picked afresh and left
+  // out items no page had sent.
+  const carried = cursor ? new Set((cursor.x || []).map(String)) : null;
   const marked = elsewhere.length && !carried ? await peopleWhoMarked(elsewhere) : new Map();
   // Near a place the reader follows (CONTRACT 9c): up to 10, newest first, at most 2 per author, ahead of the rest.
   const nearFollowed = new Map(elsewhere.map((item) => [item.id, places.nearOf(followed, pointOf(item))]).filter(([, p]) => p));

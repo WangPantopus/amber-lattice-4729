@@ -139,11 +139,24 @@ function blockedEitherWay(rows, viewerId) {
     || (rows.profile_blocks || []).length > 0 || rows.blocked_by_them === true || rows.blocked_by_viewer === true;
 }
 
+// Whether this viewer could open and find a person's own page, as the page read decides it (routes/users.js
+// canViewProfile, visibilityPolicy.isSearchable) and compose.withTiesFor decides it for a piece's owner: not a private
+// profile, and "who can find me" not nobody, nor connections only for someone who isn't one. From the person's rows
+// read for that viewer.
+function findableBy(rows, viewerId) {
+  if ((rows.profile_visibility || 'public') === 'private' || rows.local_profile?.profile_visibility === 'private') return false;
+  const connected = relationshipStatus(rows.relationship, viewerId) === 'connected';
+  return [rows.privacy?.search_visibility, rows.local_profile?.search_visibility]
+    .every((who) => who !== 'nobody' && (who !== 'mutuals' || connected));
+}
+
 /**
  * The people the person met in person whom this viewer may not read by name (compose.metHow): a block either way with
- * the viewer. The person's rows carry only the block between the person and each one they met, so their rows for this
- * viewer are read once for all of them, as GET /me/handshakes reads them (handshakes.listMine). Only where names reach
- * the view. Anyone the read doesn't bring back, or everyone when it fails, stays unnamed. Null when nobody is named.
+ * the viewer, or someone whose own page the viewer couldn't open or find (a private profile was named here to people
+ * who can't open it). The person's rows carry only the block between the person and each one they met, so their rows
+ * for this viewer are read once for all of them, as GET /me/handshakes reads them (handshakes.listMine). Only where
+ * names reach the view. Anyone the read doesn't bring back, or everyone when it fails, stays unnamed. Null when nobody
+ * is named.
  */
 async function metUnnamedFor(ctx, sources) {
   if (!ctx.viewerId || ctx.view === 'owner' || !metNamesReach(ctx, ctx.view)
@@ -155,7 +168,8 @@ async function metUnnamedFor(ctx, sources) {
     logger.warn('Profile page met-in-person blocks unavailable; names left out', { error: err.message });
     return new Map();
   });
-  return new Set(others.filter((id) => !byId.get(id) || blockedEitherWay(byId.get(id), ctx.viewerId)));
+  return new Set(others.filter((id) => !byId.get(id) || blockedEitherWay(byId.get(id), ctx.viewerId)
+    || !findableBy(byId.get(id), ctx.viewerId)));
 }
 
 /**
@@ -467,15 +481,41 @@ async function shareBody(req) {
   };
 }
 
+/**
+ * Writes only these keys of the saved share (`User.profile_share`), against the row as it is when the write runs
+ * (profile_share_set_keys, migration 20261201120000). Its writers read the value and wrote all of it back, so two
+ * saves at the same moment lost one: a switch just turned off came back on. On a database that doesn't have the
+ * function yet the whole value is written, as before: `whole` answers it, and is only asked for then.
+ */
+async function setShareKeys(userId, keys, whole) {
+  const { error } = await supabaseAdmin.rpc('profile_share_set_keys', { p_user_id: userId, p_set: keys });
+  if (!error) return;
+  if (!['PGRST202', '42883'].includes(error.code)) throw error;
+  const { error: writeError } = await supabaseAdmin.from('User').update({ profile_share: await whole() }).eq('id', userId);
+  if (writeError) throw writeError;
+}
+
+// The switches PUT /me/share saves one at a time (parts.applyShareChange).
+const SHARE_SWITCHES = ['links_enabled', 'ties_enabled', 'known_for_enabled', 'cards_enabled', 'handshakes_enabled', 'ask_enabled'];
+
 async function putShare(req) {
   const stored = await readShareColumn(req.user.id);
-  const change = applyShareChange(readShare(stored), req.body, new Date(), {
+  const current = readShare(stored);
+  const change = applyShareChange(current, req.body, new Date(), {
     links: profileLinksEnabled(), ties: profileTiesEnabled(), knownFor: profileKnownForEnabled(), doors: true,
     distances: Boolean(namedParts(req)?.has('distances')),
   });
   if (change.error) throw new PageRefusal(400, 'PROFILE_SHARE_INVALID', change.error);
-  const { error } = await supabaseAdmin.from('User').update({ profile_share: change.value }).eq('id', req.user.id);
-  if (error) throw error;
+  // Only what this request changed is written: the switches it named, and for a save of the parts the parts, search
+  // engines and its time (a first save stores both, whichever was sent). The lines on top are never this route's.
+  const keys = { v: 1 };
+  for (const key of SHARE_SWITCHES) if (req.body[key] !== undefined) keys[key] = change.value[key];
+  if (req.body.parts !== undefined || req.body.search_engines !== undefined) {
+    keys.saved_at = change.value.saved_at;
+    if (req.body.parts !== undefined || !current.saved) keys.parts = change.value.parts;
+    if (req.body.search_engines !== undefined || !current.saved) keys.search_engines = change.value.search_engines;
+  }
+  await setShareKeys(req.user.id, keys, () => change.value);
   logger.info('Profile parts saved', { userId: req.user.id });
   return shareBody(req);
 }
@@ -576,6 +616,6 @@ async function openByKey(req, username, key, what = 'page', arg = null) {
 }
 
 module.exports = {
-  getPage, getMonth, getPiece, getCircle, getKnownFor, askBox, askRecord, personIdFor, shareBody, putShare, readShareColumn, PageRefusal, cityLimit,
+  getPage, getMonth, getPiece, getCircle, getKnownFor, askBox, askRecord, personIdFor, shareBody, putShare, readShareColumn, setShareKeys, PageRefusal, cityLimit,
   makeLink, changeLink, removeLink, openByKey, LinkRefusal: links.LinkRefusal,
 };

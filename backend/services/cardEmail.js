@@ -30,6 +30,9 @@ const AT_ONCE = 4;
 // A card's first email gets one more try a moment later; after that the retry job tries every 10 minutes.
 const QUICK_RETRY_MS = Number(process.env.CARD_EMAIL_QUICK_RETRY_MS || 3000);
 const RETRY_EVERY_MS = 10 * 60 * 1000;
+// Once an email has gone out, its 'sent' mark is written up to this many times, this long apart (deliver).
+const SENT_MARK_TRIES = 3;
+const SENT_MARK_RETRY_MS = 1000;
 // One reminder, for a card still unopened 3 days after its email went out, only while its email went out less than about
 // 10 days ago: when this shipped, cards emailed long before got none, and a reminder that kept failing stops in time.
 // It goes in the daytime where its sender lives (the person it's for has no time zone we know), 9 a.m. to 8 p.m. (founder,
@@ -204,11 +207,18 @@ async function deliver(mail, { first = false } = {}) {
   }
   const now = new Date().toISOString();
   const email = result.ok ? { state: 'sent', tries, at: now, sent_at: now, ...due } : { state: 'failed', tries, at: now, ...due };
+  // An email that went out but isn't marked sent stays 'sending', which dueToSend reads as a try that was lost: the job
+  // sends it again ten minutes later. So when the mark can't be written (its read or its write failed), it is written
+  // again, a second apart, before it is given up.
   let written = null;
-  try {
-    written = await writeEmail(row, sending, email, rehash);
-  } catch (err) {
-    logger.warn('Card email state not kept', { mailId: row.id, error: err.message });
+  for (let attempt = 1, attempts = result.ok ? SENT_MARK_TRIES : 1; attempt <= attempts; attempt += 1) {
+    try {
+      written = await writeEmail(row, sending, email, rehash);
+      break;
+    } catch (err) {
+      if (attempt < attempts) await wait(SENT_MARK_RETRY_MS);
+      else logger.warn('Card email state not kept', { mailId: row.id, error: err.message });
+    }
   }
   if (result.ok) {
     logger.info('Card email sent', { mailId: row.id, tries });

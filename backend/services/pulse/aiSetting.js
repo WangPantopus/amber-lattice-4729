@@ -47,10 +47,12 @@ async function strandsOnFor(userIds) {
   const ids = [...new Set((userIds || []).map(String))];
   const out = new Map(ids.map((id) => [id, true]));
   if (!ids.length) return out;
-  const { data, error } = await supabaseAdmin.from('PersonChoice').select('user_id, value')
-    .in('user_id', ids).eq('choice', STRANDS_CHOICE);
-  if (error) throw new Error(`Failed to read the strands setting: ${error.message}`);
-  for (const row of data || []) if (row.value?.on === false) out.set(String(row.user_id), false);
+  // A hundred ids a read, side by side: the strands job asks for everyone who posted in two hours, and hundreds of
+  // ids in one read made the request line too long, which ended its run.
+  // eslint-disable-next-line global-require
+  const data = await require('../moments/momentStore').readInBatches(ids, (batch) => supabaseAdmin.from('PersonChoice')
+    .select('user_id, value').in('user_id', batch).eq('choice', STRANDS_CHOICE), 'the strands setting');
+  for (const row of data) if (row.value?.on === false) out.set(String(row.user_id), false);
   return out;
 }
 

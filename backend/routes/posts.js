@@ -1908,6 +1908,13 @@ router.post('/', verifyToken, passOfHeadsUp, validate(createPostSchema), async (
     // GPS is refreshed at submit time; it is authorization evidence, not a new draft.
     const requestBody = { ...req.body };
     for (const key of ['clientRequestId', 'gpsTimestamp', 'gpsLatitude', 'gpsLongitude']) delete requestBody[key];
+    // The Studio's own evidence is the same: the phone's fix, "taken here just now" and the height reading change
+    // between a post and its retry (a newer fix, the minutes after a shot running out). Kept in the fingerprint, the
+    // retry that adds a photo whose upload failed was refused as a different post. The copy is changed, never the body.
+    if (requestBody.studio) {
+      const { fix: _fix, taken_here: _takenHere, elevation: _elevation, ...studioDraft } = requestBody.studio;
+      requestBody.studio = studioDraft;
+    }
     // Key the stored fingerprint with the client's secret command id: viewers read
     // post_metadata, so an unkeyed digest would confirm guesses of hidden place fields.
     const requestHash = commandId ? createHmac('sha256', `pantopus:post-create-request:v1:${commandId.toLowerCase()}`)

@@ -155,7 +155,10 @@ async function checkCutout(pin, png) {
   return applyCutoutCheck(pin, result);
 }
 
-/** POST /moments/:id/pins — a reaction (JSON), or a voice bubble or a cutout (multipart `file`). */
+/**
+ * POST /moments/:id/pins — a reaction (JSON), or a voice bubble or a cutout (multipart `file`). `client_request_id`
+ * (optional, a UUID the app makes for the drop): the same drop sent again answers the pin it already made.
+ */
 async function create(id, user, fields, file) {
   const store = momentStore();
   const row = await replies.openFor(id, user.id);
@@ -164,6 +167,14 @@ async function create(id, user, fields, file) {
   const kind = String(fields.kind || '');
   if (!KINDS.includes(kind)) throw fail(400, 'PIN_INVALID', 'kind must be reaction, voice or cutout.');
   const spot = spotOf(fields);
+  // A drop whose answer was lost, sent again, was kept as a second pin, its file stored twice and both counted toward
+  // the person's five. With the app's id for the drop, the pin's reply takes its id from it (as a reply does), and a
+  // drop already kept is answered here, before the caps count it and before anything is stored again.
+  const replyId = replies.replyIdOf(row.id, user.id, fields.client_request_id, 'PIN_INVALID');
+  if (replyId) {
+    const [kept] = await pinsOf(row, user.id, [replyId]);
+    if (kept) return { pin: kept };
+  }
   await checkCaps(row, user.id);
   let detail = {};
   let words;
@@ -203,12 +214,22 @@ async function create(id, user, fields, file) {
       words = '📷 Cutout';
     }
   }
-  const { data: reply, error } = await supabaseAdmin.from('PostComment')
-    .insert({ post_id: row.id, user_id: user.id, comment: words, moderation_state: png ? 'held' : 'live' }).select('id, created_at').single();
+  const replyRow = { post_id: row.id, user_id: user.id, comment: words, moderation_state: png ? 'held' : 'live' };
+  const { data: reply, error } = await (replyId
+    ? supabaseAdmin.from('PostComment').upsert({ ...replyRow, id: replyId }, { onConflict: 'id', ignoreDuplicates: true })
+    : supabaseAdmin.from('PostComment').insert(replyRow)).select('id, created_at').maybeSingle();
   if (error) {
     if (detail.key) await media.removeKeys(detail.bucket, [detail.key]);
     if (/POST_COMMENT_RATE_LIMIT/.test(error.message || '')) throw fail(429, 'REPLY_RATE_LIMIT', 'You are replying too quickly. Please wait a moment.');
     throw new Error(`Failed to keep the pin: ${error.message}`);
+  }
+  if (!reply) {
+    // The same drop twice at the same moment: the other one kept the pin. This one's file goes, and the kept pin is
+    // the answer (none when that drop was since removed, or is not all kept yet).
+    if (detail.key) await media.removeKeys(detail.bucket, [detail.key]);
+    const [kept] = replyId ? await pinsOf(row, user.id, [replyId]) : [];
+    if (kept) return { pin: kept };
+    throw replyId ? fail(409, 'PIN_INVALID', 'This pin was already dropped.') : new Error('Failed to keep the pin: no row came back.');
   }
   const { error: pinError } = await supabaseAdmin.from('PostPin').insert({ reply_id: reply.id, post_id: row.id, kind, ...spot, detail });
   if (pinError) {

@@ -70,9 +70,13 @@ async function readFileBuffer(file) {
 /**
  * Build a streaming S3 upload body + contentLength when the file is on disk,
  * or a Buffer body when an in-memory buffer is already attached (e.g. unit tests).
+ * `signal` is the request's `req._uploadAbortSignal`: once the connection has closed the temporary files are
+ * gone, and a stream opened on one then fails with nobody listening, which ends the process. So this throws
+ * instead of opening it.
  */
-function fileUploadBody(file) {
+function fileUploadBody(file, signal) {
   if (file?.path) {
+    signal?.throwIfAborted();
     return {
       body: fs.createReadStream(file.path),
       contentLength: file.size,

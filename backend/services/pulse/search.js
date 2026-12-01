@@ -159,15 +159,19 @@ async function askMap(user, { q, box, time = 'live' }) {
   // The map's own rule for this time (filters.timeRule): Live, the last 24 hours of posts and every live Moment.
   const rule = map.ruleFor(time, box);
   const since = rule.since;
+  const store = momentStore();
+  // Live draws every Moment still live, and a Moment may last two days: its candidates reach back that far (and an hour
+  // more, for an upload that finished late). Cut at Live's 24 hours, a Moment in its second day was a ring on the map
+  // that the ask never lit. Posts older than the 24 hours are still left out below (`recent`), Moments by `keep`.
+  const candidatesSince = time === 'live' ? Date.now() - (store.MAX_HOURS + 1) * store.HOUR_MS : since;
   const found = await candidates(userId, groups, {
     p_south: box.south, p_west: box.west, p_north: box.north, p_east: box.east, p_order: 'matched', p_limit: MAP_LIMIT + 1,
     // Only what was shown inside the window is a candidate. Picked from all time first, the 200 best could all be older
-    // than the window, and the ask answered nothing though today's posts matched. (A Moment live for more than a day,
-    // one kept until answered, is left out of Live's ask by this.)
-    p_since: since == null ? null : new Date(since).toISOString(),
+    // than the window, and the ask answered nothing though today's posts matched. (A Moment made to last longer than two
+    // days, by the seed-the-map tool, is left out of Live's ask by this.)
+    p_since: candidatesSince == null ? null : new Date(candidatesSince).toISOString(),
   });
   const page = found.slice(0, MAP_LIMIT);
-  const store = momentStore();
   const recent = (at) => since == null || Date.parse(at) >= since;
   // What the map shows for this time (6b): the live Moments posted within it, and the kept ones that ended.
   const keep = (row) => {

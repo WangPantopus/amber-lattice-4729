@@ -13,6 +13,9 @@ const { haversineMeters } = require('../../utils/trustState');
 const OPENS = ['date', 'place', 'rain'];
 const HOUR_MS = 60 * 60 * 1000;
 const MAX_AHEAD_MS = 5 * 365 * 24 * HOUR_MS;
+// A date may be this much under the hour: the apps offer "an hour from now" as counted when the sheet was drawn, and
+// the post arrives a little later, so the earliest time on offer was refused.
+const EARLY_MS = 5 * 60 * 1000;
 const RAIN_WAIT_MS = 365 * 24 * HOUR_MS;
 const OPEN_M = 100;
 const NEAR_M = 300;
@@ -35,7 +38,7 @@ function parse(body, now = Date.now()) {
   if (typeof seal !== 'object' || !OPENS.includes(seal.opens)) throw fail(400, 'SEAL_INVALID', 'Say when it opens: date, place or rain.');
   if (seal.opens !== 'date') return { opens: seal.opens, at: null };
   const at = Date.parse(seal.at || '');
-  if (!Number.isFinite(at) || at < now + HOUR_MS || at > now + MAX_AHEAD_MS) {
+  if (!Number.isFinite(at) || at < now + HOUR_MS - EARLY_MS || at > now + MAX_AHEAD_MS) {
     throw fail(400, 'SEAL_INVALID', 'Choose a day from an hour to five years from now.');
   }
   return { opens: 'date', at: new Date(at).toISOString() };

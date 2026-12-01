@@ -63,8 +63,10 @@ async function ownRows(userId, { cursor, box, size }) {
       .gte('longitude', box.west - MAX_DISPLAY_OFFSET_DEGREES).lte('longitude', box.east + MAX_DISPLAY_OFFSET_DEGREES);
   }
   if (cursor) query = query.lte('created_at', cursor.at);
+  // With a cursor the read begins at the cursor's own row, which is dropped below: one more row is read for it. Without
+  // it a page after the first never held more than `size` rows, so it said nothing was left and the list ended there.
   const { data, error } = await query.order('created_at', { ascending: false }).order('id', { ascending: false })
-    .limit(size + 1);
+    .limit(size + (cursor ? 2 : 1));
   if (error) throw new Error(`Failed to load your Atlas: ${error.message}`);
   return (data || []).filter((row) => belowCursor(row, cursor));
 }
