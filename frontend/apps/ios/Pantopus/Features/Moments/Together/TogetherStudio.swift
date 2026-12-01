@@ -80,12 +80,22 @@ final class TogetherStudio {
     /// the Studio's seal, Retake, pinboard or Eyes-on.
     @ObservationIgnored private var dayPhotos: [ObjectIdentifier: TogetherCreateFields.YourDayKey] = [:]
 
-    func postsYourDay(_ model: MomentsComposerModel, date: String, id: String) {
+    func postsYourDay(_ model: MomentsComposerModel, date: String, id: String, requestId: String) {
         dayPhotos[ObjectIdentifier(model)] = .init(date: date, id: id)
+        dayRequestIds[ObjectIdentifier(model)] = requestId
     }
 
     func yourDayDone(_ model: MomentsComposerModel) {
         dayPhotos[ObjectIdentifier(model)] = nil
+        dayRequestIds[ObjectIdentifier(model)] = nil
+    }
+
+    /// The id a "Your day" photo's create goes out under: the same for every try of that picked photo, so the server
+    /// answers the Moment an earlier try made.
+    @ObservationIgnored private var dayRequestIds: [ObjectIdentifier: String] = [:]
+
+    func dayRequestId(for model: MomentsComposerModel) -> String? {
+        dayRequestIds[ObjectIdentifier(model)]
     }
 
     func reset() {

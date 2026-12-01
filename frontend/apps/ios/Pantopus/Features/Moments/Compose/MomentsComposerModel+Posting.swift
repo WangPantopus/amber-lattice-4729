@@ -62,8 +62,9 @@ extension MomentsComposerModel {
             var body = createBody(
                 kind: kind,
                 location: pinAt,
-                // The outbox folder's id names this part of this Post tap: a retry returns the same Moment.
-                requestId: part.0.lowercased(),
+                // The outbox folder's id names this part of this Post tap: a retry returns the same Moment. A "Your
+                // day" photo has its own id for the evening, because each try of it is a new composer.
+                requestId: (index == 0 ? TogetherStudio.shared.dayRequestId(for: self) : nil) ?? part.0.lowercased(),
                 caption: index == 0 ? trimmedCaption : "",
                 marks: marks
             )

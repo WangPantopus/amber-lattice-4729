@@ -365,7 +365,9 @@ final class YourDayModel {
         // `your_day` rides this photo's own request, never the Studio's shared choices: a Studio opened meanwhile keeps
         // its seal, Retake, pinboard or Eyes-on, and this photo keeps its day.
         let together = TogetherStudio.shared
-        together.postsYourDay(model, date: date, id: id)
+        // One request id for this picked photo all evening: a try whose answer was lost made its Moment, and the next
+        // try, with a new composer, made a second one.
+        together.postsYourDay(model, date: date, id: id, requestId: photo.id.lowercased())
         defer { together.yourDayDone(model) }
         if model.canPost, await model.post() { return nil }
         return model.asksAdult ? asksAdult : model.error ?? "Couldn't post that photo. Try again."
