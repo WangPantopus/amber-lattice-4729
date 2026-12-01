@@ -178,6 +178,10 @@ public struct ProfileShareDTO: Decodable, Sendable, Hashable {
     public let workPieces: WorkPieces?
     /// "Let people name me on their work" (P2.5); nil while the server's `PROFILE_TIES` is off (no switch is drawn).
     public let tiesEnabled: Bool?
+    /// "Let people write lines about me" (P3.2); nil while the server sends none (no switch is drawn).
+    public let knownForEnabled: Bool?
+    /// "Let people leave me a card" (P3.3); nil while the server sends none.
+    public let cardsEnabled: Bool?
 
     public struct WorkPieces: Decodable, Sendable, Hashable {
         public let shown: Int
@@ -195,6 +199,8 @@ public struct ProfileShareDTO: Decodable, Sendable, Hashable {
         case linksNote = "links_note"
         case workPieces = "work_pieces"
         case tiesEnabled = "ties_enabled"
+        case knownForEnabled = "known_for_enabled"
+        case cardsEnabled = "cards_enabled"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -213,5 +219,7 @@ public struct ProfileShareDTO: Decodable, Sendable, Hashable {
         linksNote = try? c.decodeIfPresent(String.self, forKey: .linksNote)
         workPieces = try? c.decodeIfPresent(WorkPieces.self, forKey: .workPieces)
         tiesEnabled = try? c.decodeIfPresent(Bool.self, forKey: .tiesEnabled)
+        knownForEnabled = try? c.decodeIfPresent(Bool.self, forKey: .knownForEnabled)
+        cardsEnabled = try? c.decodeIfPresent(Bool.self, forKey: .cardsEnabled)
     }
 }

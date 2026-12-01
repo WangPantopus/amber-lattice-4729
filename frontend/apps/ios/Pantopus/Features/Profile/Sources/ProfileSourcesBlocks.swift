@@ -31,6 +31,13 @@ struct ProfileBlockContext {
     var openedMonth: ProfileRingMonth?
     /// Your own page with the server's ties on: add and change roles and schools ("Worked and learned").
     var editRole: ((ProfileRoleEditorStart) -> Void)?
+    /// Your own page: open your shelf (P3.1) and your doors (P3.3), pushed.
+    var editShelf: (() -> Void)?
+    var editDoors: (() -> Void)?
+    /// Someone else's page, signed in: "Leave your card" (board 20).
+    var leaveCard: (() -> Void)?
+    /// Your own page: a visitor's conversation, from "Write back" on their card.
+    var openConversation: ((_ userId: String, _ name: String?) -> Void)?
 }
 
 /// A run of blocks, with Says and Known for sharing one card when they come together (board 1), and the work line
@@ -92,7 +99,7 @@ struct ProfileBlockList: View {
         while index < blocks.count {
             let block = blocks[index]
             let next = index + 1 < blocks.count ? blocks[index + 1] : nil
-            if case .says = block.content, let next, case .knownFor = next.content {
+            if case .says = block.content, let next, next.isKnownFor {
                 out.append(.saysAndKnownFor(block, next))
                 index += 2
             } else if case let .workRings(rings) = block.content, let next, case let .pieces(list) = next.content,
@@ -129,8 +136,25 @@ struct ProfileBlockView: View {
             }
         case let .says(line):
             card { ProfileSaysBlock(title: block.title ?? "Says", line: line) }
-        case let .knownFor(lines, more):
-            card { ProfileKnownForBlock(title: block.title ?? "Known for", lines: lines, more: more, context: context) }
+        case let .knownFor(lines, more, write):
+            card { ProfileKnownForBlock(title: block.title ?? "Known for", lines: lines, more: more, write: write, context: context) }
+        case let .knownForWrite(write):
+            if !inSharedCard {
+                ProfileKnownForWriteBlock(title: block.title ?? "Known for", write: write, context: context)
+            } else {
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    ProfileBlockTitle(title: block.title ?? "Known for")
+                    ProfileWriteLineButton(write: write, context: context)
+                }
+            }
+        case let .linesForYou(lines):
+            if context.isOwner, !lines.isEmpty {
+                ProfileLinesForYouBlock(title: block.title ?? "Lines for you", lines: lines, context: context)
+            }
+        case let .cards(cards):
+            if context.isOwner, !cards.isEmpty {
+                ProfileCardsForYouBlock(title: block.title ?? "Cards left for you", cards: cards, context: context)
+            }
         case let .inCommon(inCommon):
             let lines = ProfileTogetherLine.lines(
                 from: inCommon,
@@ -149,7 +173,7 @@ struct ProfileBlockView: View {
         case let .doors(doors, leaveCard, signInNote):
             ProfileDoorsBlock(title: block.title, doors: doors, leaveCard: leaveCard, signInNote: signInNote, context: context)
         case let .shelf(objects):
-            ProfileShelfBlock(title: block.title, objects: objects)
+            ProfileShelfBlock(title: block.title, objects: objects, onEdit: context.editShelf)
         case let .prompts(prompts):
             ProfilePromptsBlock(title: block.title ?? "Get to know \(context.firstName)", prompts: prompts)
         case .pinnedPosts:
@@ -295,27 +319,6 @@ struct ProfileSaysBlock: View {
 }
 
 // MARK: - known_for
-
-struct ProfileKnownForBlock: View {
-    let title: String
-    let lines: [ProfileKnownForLineDTO]
-    let more: ProfilePageMoreDTO?
-    let context: ProfileBlockContext
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            HStack(alignment: .firstTextBaseline) {
-                ProfileBlockTitle(title: title)
-                Spacer(minLength: Spacing.s2)
-                ProfileMoreLink(more: more, context: context)
-            }
-            ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                ProfileWrittenLineView(line: line, position: index, context: context)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
 
 /// A line someone else wrote (Known for, a review): the words, then who and how we know it. The words open what
 /// they're tied to (a gig); the writer's row opens their page where the server names them.

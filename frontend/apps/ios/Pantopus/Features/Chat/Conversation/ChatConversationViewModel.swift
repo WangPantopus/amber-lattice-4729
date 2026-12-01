@@ -1070,6 +1070,7 @@ public final class ChatConversationViewModel {
         observeOutbox()
         await restoreComposerDraft()
         if !Task.isCancelled { queueSharedAttachments() }
+        takeComposerStart()
         switch state {
         case .loaded, .empty:
             // Back on screen (a fold or a turn, a pushed screen closed, a tab
@@ -2830,6 +2831,14 @@ public final class ChatConversationViewModel {
     /// programmatic seeds (beginEdit, edit-failure restore, capability
     /// chips), which must not broadcast "typing…" before the user has
     /// touched the keyboard, nor spend the backend's typing budget.
+    /// A profile's door opened this person's thread with its sentence (`ChatComposerStart`): it goes in an empty
+    /// composer, unsent.
+    private func takeComposerStart() {
+        guard let other = profileUserId, let words = ChatComposerStart.take(for: other) else { return }
+        guard composerText.isEmpty, editingMessageId == nil else { return }
+        setComposerTextSilently(words)
+    }
+
     private func setComposerTextSilently(_ text: String) {
         isProgrammaticComposerWrite = true
         composerText = text

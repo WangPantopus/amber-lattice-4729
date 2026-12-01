@@ -17,7 +17,14 @@ public struct ProfilePageBlockDTO: Decodable, Sendable, Hashable, Identifiable {
     public enum Content: Sendable, Hashable {
         case lines([ProfilePageLineDTO], more: ProfilePageMoreDTO?)
         case says(ProfilePageLineDTO)
-        case knownFor([ProfileKnownForLineDTO], more: ProfilePageMoreDTO?)
+        /// Shown lines; `write` only for a viewer the server lets write a line (P3.2).
+        case knownFor([ProfileKnownForLineDTO], more: ProfilePageMoreDTO?, write: ProfileKnownForWriteDTO?)
+        /// No shown lines, but this viewer may write one (P3.2's `known_for_write`).
+        case knownForWrite(ProfileKnownForWriteDTO)
+        /// The person's own page while lines wait for them: "Show it" or "Keep it hidden" (P3.2's `lines_for_you`).
+        case linesForYou([ProfileKnownForLineDTO])
+        /// "Cards left for you", the person's own page only (P3.3's `cards`).
+        case cards([ProfileCardDTO])
         case inCommon(ProfileInCommon)
         case doors([ProfileDoorDTO], leaveCard: ProfileLeaveCardDTO?, signInNote: String?)
         case shelf([ProfileShelfObjectDTO])
@@ -39,10 +46,17 @@ public struct ProfilePageBlockDTO: Decodable, Sendable, Hashable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case kind, id, title, lines, more, line, doors, objects, prompts, rows, subtitle, skills, style, pieces
-        case filters, text, action, note, link
+        case filters, text, action, note, link, write, cards
         case leaveCard = "leave_card"
         case signInNote = "sign_in_note"
         case userId = "user_id"
+    }
+
+    /// A block the app adds itself: the owner's empty shelf and doors, where the server sends none (P3.1, P3.3).
+    init(id: String, title: String?, content: Content) {
+        self.id = id
+        self.title = title
+        self.content = content
     }
 
     // One case a kind, as the contract lists them.
@@ -62,10 +76,18 @@ public struct ProfilePageBlockDTO: Decodable, Sendable, Hashable, Identifiable {
         case "says":
             content = try .says(c.decode(ProfilePageLineDTO.self, forKey: .line))
         case "known_for":
-            content = .knownFor(list(.lines), more: more)
+            content = .knownFor(list(.lines), more: more, write: try? c.decodeIfPresent(ProfileKnownForWriteDTO.self, forKey: .write))
+        case "known_for_write":
+            content = try .knownForWrite(ProfileKnownForWriteDTO(from: decoder))
+        case "lines_for_you":
+            let lines: [ProfileKnownForLineDTO] = list(.lines)
+            content = .linesForYou(lines.filter { $0.lineId != nil })
+        case "cards":
+            content = .cards(list(.cards))
         case "in_common":
             content = try .inCommon(ProfileInCommon(from: decoder))
-        case "doors":
+        // Doors come as `open_doors` (p3.1), which released apps skip; the v1 kind reads the same way.
+        case "doors", "open_doors":
             content = .doors(
                 list(.doors),
                 leaveCard: try? c.decodeIfPresent(ProfileLeaveCardDTO.self, forKey: .leaveCard),
@@ -123,13 +145,12 @@ public struct ProfilePiecesDTO: Sendable, Hashable {
     public let more: ProfilePageMoreDTO?
 }
 
-/// A Known-for line: a line with `who` and `when` (§3.4), read as a plain line.
-public typealias ProfileKnownForLineDTO = ProfilePageLineDTO
-
 public struct ProfileDoorDTO: Decodable, Sendable, Hashable {
     public let key: String
     public let text: String
     public let note: String?
+    /// What the door opens: a message with its sentence (`message`) or the card flow (`send_card`); nil for the
+    /// owner's own rows and on a page opened without signing in.
     public let link: ProfilePageLinkDTO?
 
     enum CodingKeys: String, CodingKey {
@@ -145,9 +166,17 @@ public struct ProfileDoorDTO: Decodable, Sendable, Hashable {
     }
 }
 
+/// "Leave your card" under the doors, for a signed-in visitor (board 20).
 public struct ProfileLeaveCardDTO: Decodable, Sendable, Hashable {
     public let text: String
     public let note: String?
+    /// The viewer's own last card to this person in the last 30 days.
+    public let leftAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case text, note
+        case leftAt = "left_at"
+    }
 }
 
 public struct ProfileShelfObjectDTO: Decodable, Sendable, Hashable, Identifiable {
