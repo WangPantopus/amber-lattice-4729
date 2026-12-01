@@ -113,8 +113,11 @@ object MediaLocationExtractor {
         return runCatching { LocalDateTime.parse("$day $time", EXIF_TIME).toInstant(ZoneOffset.UTC) }.getOrNull()
     }
 
-    /** The camera's capture time, in its recorded offset ("-07:00") when there is one, else the phone's zone. */
-    private fun cameraTime(exif: ExifInterface): Instant? {
+    /**
+     * The camera's capture time, in its recorded offset ("-07:00") when there is one, else the phone's zone.
+     * Android leaves it in a photo whose location it hides, so what day such a photo is from still reads.
+     */
+    fun cameraTime(exif: ExifInterface): Instant? {
         val raw = exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) ?: return null
         return runCatching {
             val local = LocalDateTime.parse(raw, EXIF_TIME)
