@@ -150,7 +150,7 @@ internal fun LivingAtlasSearch(
     val state by viewModel.state.collectAsStateWithLifecycle()
     var text by rememberSaveable { mutableStateOf("") }
     val focus = LocalFocusManager.current
-    // A field guide card found by the search opens the reader's own field guide (as the iPhone's).
+    // A collected card without an open ordinary post stays in the reader's field guide.
     var guide by remember { mutableStateOf(false) }
     if (guide) MomentsFieldGuideSheet(onDismiss = { guide = false })
     Column(
@@ -177,8 +177,8 @@ internal fun LivingAtlasSearch(
             error != null ->
                 Text(error, fontSize = 14.sp, color = PantopusColors.appText, modifier = Modifier.testTag("reinventedAtlas.search.error"))
             q != null ->
-                Results(q, state, viewModel::more) {
-                    if (it.type == "card") guide = true else open(it, onOpenOwn, onOpenMoment, onOpenPost)
+                Results(q, state, viewModel::more) { result ->
+                    open(result, onOpenOwn, onOpenMoment, onOpenPost) { guide = true }
                 }
             // While nothing is searched: what is near (CONTRACT 9c), then the person's cabinet (CONTRACT 9d) and Echoes (9e).
             else ->
@@ -299,7 +299,7 @@ private fun said(result: LivingAtlasResultDto): String {
         return post.title?.trim()?.takeIf { it.isNotEmpty() } ?: post.content?.trim().orEmpty().ifEmpty { "A post" }
     }
     val card = result.card?.card ?: return "A result"
-    return listOfNotNull(card.name, card.scientific).joinToString(" · ")
+    return listOfNotNull(card.name, card.scientific).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { "Not sure what this is" }
 }
 
 /** "Nov 27": the day a result was captured, in the phone's own time. */
@@ -314,10 +314,16 @@ private fun open(
     onOpenOwn: (MomentDto) -> Unit,
     onOpenMoment: (MomentDto) -> Unit,
     onOpenPost: (String) -> Unit,
+    onOpenGuide: () -> Unit,
 ) {
     val moment = result.moment
     when {
         result.type == "moment" && moment != null -> if (result.why == "Yours") onOpenOwn(moment) else onOpenMoment(moment)
         result.type == "post" -> onOpenPost(result.post?.id ?: result.id)
+        result.type == "card" -> {
+            val entry = result.card ?: return
+            val postId = entry.postId
+            if (entry.open && entry.postKind == "post" && !postId.isNullOrBlank()) onOpenPost(postId) else onOpenGuide()
+        }
     }
 }

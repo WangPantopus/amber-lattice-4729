@@ -349,13 +349,16 @@ data class LivingAtlasSearchBody(
 /** A card in the reader's field guide (CONTRACT 7f), as Atlas search answers it. */
 @JsonClass(generateAdapter = true)
 data class LivingFieldCardDto(
-    val name: String,
+    val name: String? = null,
     val scientific: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
 data class LivingFieldCardEntryDto(
     val card: LivingFieldCardDto,
+    @Json(name = "post_id") val postId: String? = null,
+    @Json(name = "post_kind") val postKind: String? = null,
+    val open: Boolean = false,
 )
 
 /** One result of Atlas search: a Moment, a post, or a card in the reader's field guide, and why it is there. */
