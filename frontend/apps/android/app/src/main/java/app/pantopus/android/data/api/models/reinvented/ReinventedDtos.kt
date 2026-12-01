@@ -2,6 +2,7 @@ package app.pantopus.android.data.api.models.reinvented
 
 import app.pantopus.android.data.api.models.feed.FeedPost
 import app.pantopus.android.data.api.models.moments.MomentDto
+import app.pantopus.android.data.api.models.moments.MomentEnvelope
 import app.pantopus.android.data.api.models.moments.MomentGuessSpotDto
 import app.pantopus.android.data.api.models.moments.MomentRingDto
 import app.pantopus.android.data.api.models.plans.PlanDto
@@ -125,6 +126,12 @@ data class ReinventedMarkDto(
     val longitude: Double,
     @Json(name = "heads_up") val headsUp: Boolean = false,
     val post: FeedPost,
+)
+
+/** One kept Moment the signed-in reader can still open by its id. */
+@JsonClass(generateAdapter = true)
+data class ReinventedKeptResponse(
+    val kept: MomentEnvelope,
 )
 
 /** A Moment its author kept as a post that stays, drawn as a mark with its picture. */
