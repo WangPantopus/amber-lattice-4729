@@ -14,6 +14,7 @@ import { usePostDetail } from '@/hooks/usePostDetail';
 import PostRow from './PostRow';
 import { itemPoint } from './PulseMap';
 import { withoutMedia } from './PostPicture';
+import { usePostWithLayers } from './PostPageLayers';
 import type { Point } from './listApi';
 
 type CardProps = ComponentProps<typeof PostRow>['card'];
@@ -33,6 +34,8 @@ export default function PostPane({
   onPlace,
   showToast,
   bare = false,
+  onGone,
+  patchListed,
 }: {
   id: string;
   /** Beside its picture (a picture post's window): today's card without its media, which is drawn beside it. */
@@ -45,10 +48,22 @@ export default function PostPane({
   account: string | null;
   onPlace(p: Point): void;
   showToast(message: string): void;
+  /** The server says the post is gone, or no longer this person's to read: the page takes its row out of its lists. */
+  onGone?(id: string): void;
+  /** Patches the lists' copies of a post (the page's own), for what the thread changes on a listed post's card. */
+  patchListed?(id: string, patch: (p: Post) => Partial<Post>): void;
 }) {
   const router = useRouter();
   const { post: read, comments, setPost, setComments, postQuery, commentsQuery, unavailable, commentsFailed } = usePostDetail(id, { seed: listed });
-  const post = listed ?? read;
+  // The window's own read comes without what the Studio placed on the post: read as the post's page reads it.
+  const layered = usePostWithLayers(read, !listed);
+  // Gone or refused (404, 403): the list's copy is not drawn in its place (it stayed, with a comment box that failed).
+  const post = unavailable ? null : listed ?? layered;
+  const gone = useRef(onGone);
+  gone.current = onGone;
+  useEffect(() => {
+    if (unavailable) gone.current?.(id);
+  }, [unavailable, id]);
   const [posting, setPosting] = useState(false);
   const thread = useRef<HTMLDivElement>(null);
   // Not listed (a map mark in Close circle, My Atlas's Posts, "Curious things near you"): the heart, reactions, Save and
@@ -61,6 +76,17 @@ export default function PostPane({
     };
   }, [shared, listed, read, setPost]);
 
+  // A read that failed for another reason (offline, the server): said, with a way to try again. It said "Opening the
+  // post…" for good.
+  if (!post && !unavailable && postQuery.isError)
+    return (
+      <div className="rp-empty">
+        <p>The post couldn’t load.</p>
+        <button type="button" className="rp-button" disabled={postQuery.isFetching} onClick={() => void postQuery.refetch()}>
+          Try again
+        </button>
+      </div>
+    );
   if (!post) return <p className="rp-postpane-note">{unavailable ? 'This post isn’t available.' : 'Opening the post…'}</p>;
 
   const add = async ({ text, parentId, files = [], clientRequestId, postAs }: { text: string; parentId?: string; files?: File[]; clientRequestId: string; postAs?: 'pen_name' }) => {
@@ -79,7 +105,12 @@ export default function PostPane({
       }
       const already = comments.some((c) => c.id === next.id);
       setComments((prev) => (prev.some((c) => c.id === next.id) ? prev.map((c) => (c.id === next.id ? next : c)) : [...prev, next]));
-      if (!already) setPost((p: Post | null) => (p ? { ...p, comment_count: (p.comment_count || 0) + 1 } : p));
+      if (!already) {
+        setPost((p: Post | null) => (p ? { ...p, comment_count: (p.comment_count || 0) + 1 } : p));
+        // A listed post's card is drawn from the list's copy: its count follows too (the card above the thread and the
+        // row in the list kept the old one).
+        if (listed) patchListed?.(id, (p) => ({ comment_count: (p.comment_count || 0) + 1 }));
+      }
       void postQuery.refetch();
       showToast(uploadFailed ? 'Comment posted; images not confirmed. Send to retry or Clear to discard draft.' : 'Comment posted');
       return !uploadFailed;
@@ -95,6 +126,7 @@ export default function PostPane({
       await api.posts.deleteComment(id, commentId);
       setComments((prev) => prev.filter((c) => !deletedIds.has(c.id)));
       setPost((p: Post | null) => (p ? { ...p, comment_count: Math.max(0, (p.comment_count || deletedIds.size) - deletedIds.size) } : p));
+      if (listed) patchListed?.(id, (p) => ({ comment_count: Math.max(0, (p.comment_count || deletedIds.size) - deletedIds.size) }));
       void postQuery.refetch();
       void commentsQuery.refetch();
       showToast('Comment deleted');
@@ -126,6 +158,15 @@ export default function PostPane({
         }}
       />
       <div ref={thread} className="rp-postpane-thread">
+        {/* As on the post's page: a thread that couldn't be read says so (it was a blank thread). */}
+        {commentsFailed && (
+          <div className="flex items-center justify-between gap-3 px-4 py-3 text-sm text-app-muted">
+            <span>Couldn’t load comments.</span>
+            <button type="button" onClick={() => void commentsQuery.refetch()} className="font-medium text-primary-600 hover:text-primary-700">
+              Try again
+            </button>
+          </div>
+        )}
         <CommentThread
           comments={comments}
           onAddComment={add}

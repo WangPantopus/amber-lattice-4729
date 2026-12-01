@@ -47,7 +47,7 @@ import { useLinkedMoment, useLinkedSky } from './momentLinks';
 import { useHandBackToMoments } from '../handBack';
 import { FEED_POST_CREATED_EVENT, PULSE_STUDIO_OPEN_EVENT, openFeedComposer, type FeedComposerDraft, type FeedPostCreatedDetail } from '@/lib/feedComposerEvents';
 import { readBeams, readSounds } from './mapLight';
-import AskTheMap, { type FoundPlace, type Lit } from './AskTheMap';
+import AskTheMap, { litFor, type FoundPlace, type Lit } from './AskTheMap';
 import FollowedPlaces, { useFollow } from './FollowedPlaces';
 import Constellations from './Constellations';
 import Echoes from '../echoes/Echoes';
@@ -75,6 +75,9 @@ const TownFilm = dynamic(() => import('./TownFilm'), { ssr: false });
 const EyesOnNear = dynamic(() => import('../eyeson/EyesOnNear'), { ssr: false });
 // Place relics near where the reader is now (CONTRACT 8g), on Around me.
 const RelicsNear = dynamic(() => import('../seal/RelicsNear'), { ssr: false });
+// Today's Pulse's own dialogs, for Report and Edit in a post's menu here (they were missing from it).
+const ReportModal = dynamic(() => import('@/components/ui/ReportModal'), { ssr: false });
+const EditPostDialog = dynamic(() => import('@/components/feed/EditPostDialog'), { ssr: false });
 
 /** The board's width from which the list is a floating panel at the left of the map (PHASE-6 E). */
 const WIDE_PX = 700;
@@ -93,6 +96,8 @@ const PULL_PX = 40;
 const BACK_KEY = 'pantopus.pulse.back';
 interface Back {
   at: number;
+  /** Whose it is: the tab keeps it across a sign-out, and the next person to sign in opened on the last one's map and circle. */
+  who?: string | null;
   view: MapView | null;
   rest: Rest;
   row: string | null;
@@ -105,10 +110,10 @@ interface Back {
   searched?: FoundPlace | null;
   searchBox?: Box | null;
 }
-function readBack(): Back | null {
+function readBack(account: string | null): Back | null {
   try {
     const b = JSON.parse(window.sessionStorage.getItem(BACK_KEY) || 'null') as Back | null;
-    return b && typeof b.at === 'number' && Date.now() - b.at < 30 * 60_000 ? b : null;
+    return b && typeof b.at === 'number' && Date.now() - b.at < 30 * 60_000 && !!account && b.who === account ? b : null;
   } catch {
     return null;
   }
@@ -131,7 +136,7 @@ export default function ReinventedPulse() {
   // The home list has answered (the same read as `home`): "See what's near me" waits for it, never flashing for a home.
   const homesRead = useQuery({ ...myHomesQuery() }).isSuccess;
   // What Back to the new Pulse finds kept (saveBack): read once when it opens.
-  const [back] = useState(readBack);
+  const [back] = useState(() => readBack(account));
   const [reach, setReach] = useState<Reach>(back?.reach === 'close' ? 'close' : 'around');
   // Leaving Explore for Around me or Close circle brings the map back to where it was before Explore (home if that is not
   // known), so Around me lists where the person is, not where Explore flew (the last walk: it listed Kyoto). The view is kept
@@ -405,6 +410,14 @@ export default function ReinventedPulse() {
     lastGood.current = undefined;
   }
   if (list.data && !list.isPlaceholderData) lastGood.current = list.data;
+  // Those kept rows are a copy of their own, outside the cache: a change made on them (a heart, Save, a post deleted) goes
+  // into the copy too. It never showed on them otherwise, and the next tap sent the same change again.
+  const [, redrawKept] = useState(0);
+  const patchKept = useCallback((change: (old: InfiniteData<ListPage, unknown>) => InfiniteData<ListPage, unknown>) => {
+    if (!lastGood.current) return;
+    lastGood.current = change(lastGood.current);
+    redrawKept((n) => n + 1);
+  }, []);
   // A read of this area out (not the next page of it, which has its own "Loading more…").
   const waiting = (list.isFetching && !list.isFetchingNextPage) || list.isPaused;
   const [slow, setSlow] = useState(false);
@@ -433,6 +446,11 @@ export default function ReinventedPulse() {
   useEffect(() => {
     if (explore.error && isSwitchedOff(explore.error)) void reread();
   }, [explore.error, reread]);
+  // A next page that failed is said in the toast, over the pages already there ("Keep exploring?" asks again). The whole of
+  // Explore used to give way to "Explore couldn't load", and the person lost their place in it.
+  useEffect(() => {
+    if (explore.isFetchNextPageError && !isSwitchedOff(explore.error)) setToast('Couldn’t load more. Try again.');
+  }, [explore.isFetchNextPageError, explore.error]);
   const explored = useMemo(() => {
     const pages = explore.data?.pages || [];
     return {
@@ -572,10 +590,12 @@ export default function ReinventedPulse() {
   }, []);
   // Held as state: the end marker is drawn again after a trip to My Atlas or Explore, and the watch moves to the new one.
   const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null);
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = list;
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = list;
   useEffect(() => {
     const el = sentinel;
-    if (!el || !hasNextPage) return undefined;
+    // A next page that failed is not asked for again by itself: each failure set this watch up anew, the new watch saw the
+    // marker at once and asked again, for as long as the list's end was in view. "Try again" in the header asks.
+    if (!el || !hasNextPage || isFetchNextPageError) return undefined;
     const watch = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting) && !isFetchingNextPage) void fetchNextPage();
@@ -584,7 +604,7 @@ export default function ReinventedPulse() {
     );
     watch.observe(el);
     return () => watch.disconnect();
-  }, [sentinel, hasNextPage, isFetchingNextPage, fetchNextPage, items.length]);
+  }, [sentinel, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage, items.length]);
 
   // A new reach, other filters or (while the list follows the map) a new area start the list from its top.
   const areaKey = listBox ? `${listBox.south},${listBox.west},${listBox.north},${listBox.east}` : '';
@@ -601,15 +621,15 @@ export default function ReinventedPulse() {
   const paneRead = useRef<PaneRead | null>(null);
   const patchPost = useCallback(
     (id: string, patch: (p: Post) => Partial<Post>) => {
-      client.setQueriesData<ListData>({ queryKey: ['reinvented', 'list'] }, (old) =>
-        old && {
-          ...old,
-          pages: old.pages.map((pg) => ({
-            ...pg,
-            items: pg.items.map((it) => (it.type === 'post' && it.post.id === id ? { ...it, post: { ...it.post, ...patch(it.post) } } : it)),
-          })),
-        },
-      );
+      const inList = <T extends { pages: ListPage[] }>(old: T): T => ({
+        ...old,
+        pages: old.pages.map((pg) => ({
+          ...pg,
+          items: pg.items.map((it) => (it.type === 'post' && it.post.id === id ? { ...it, post: { ...it.post, ...patch(it.post) } } : it)),
+        })),
+      });
+      client.setQueriesData<ListData>({ queryKey: ['reinvented', 'list'] }, (old) => old && inList(old));
+      patchKept(inList);
       // The same post in Explore (a Studio post shown anywhere): the same card, so the same answer.
       const inExplore = <T extends ExploreItem>(it: T): T => (it.type === 'post' && it.post.id === id ? { ...it, post: { ...it.post, ...patch(it.post) } } : it);
       client.setQueriesData<ExploreData>({ queryKey: ['reinvented', 'explore'] }, (old) =>
@@ -629,7 +649,7 @@ export default function ReinventedPulse() {
       const pane = paneRead.current;
       if (pane?.post.id === id) pane.patch(patch);
     },
-    [client],
+    [client, patchKept],
   );
   // A Moment watched to the point of being seen: its ring on the map is no longer new, and the strip reads again.
   // Nothing was done here, so a ring kept its "new" look and count until the map was next read.
@@ -652,9 +672,21 @@ export default function ReinventedPulse() {
   );
   const dropItem = useCallback(
     (id: string) => {
-      client.setQueriesData<ListData>({ queryKey: ['reinvented', 'list'] }, (old) =>
-        old && { ...old, pages: old.pages.map((pg) => ({ ...pg, items: pg.items.filter((it) => it.id !== id) })) },
-      );
+      const inList = <T extends { pages: ListPage[] }>(old: T): T => {
+        // The first page's count of what the map's part holds goes down with it (not for one listed under a band of its
+        // own, "Without a place" or from elsewhere, which that count never held): the header went on counting the row.
+        const counted = old.pages.some((pg) => pg.items.some((it) => it.id === id && !it.band));
+        return {
+          ...old,
+          pages: old.pages.map((pg, at) => ({
+            ...pg,
+            items: pg.items.filter((it) => it.id !== id),
+            ...(counted && at === 0 && typeof pg.count === 'number' ? { count: Math.max(0, pg.count - 1) } : {}),
+          })),
+        };
+      };
+      client.setQueriesData<ListData>({ queryKey: ['reinvented', 'list'] }, (old) => old && inList(old));
+      patchKept(inList);
       client.setQueriesData<ExploreData>({ queryKey: ['reinvented', 'explore'] }, (old) =>
         old && {
           ...old,
@@ -666,8 +698,22 @@ export default function ReinventedPulse() {
           })),
         },
       );
+      // The map's read too: a deleted post's mark, and a deleted or reported Moment's place in its ring, stayed on the map
+      // until it was next read, and a tap there opened what was gone.
+      client.setQueriesData<MapData>({ queryKey: ['reinvented', 'map'] }, (old) =>
+        old && {
+          ...old,
+          marks: (old.marks || []).filter((mark) => mark.id !== id),
+          rings: (old.rings || []).flatMap((ring) => {
+            if (!ring.moments.some((m) => m.id === id)) return [ring];
+            const left = ring.moments.filter((m) => m.id !== id);
+            return left.length ? [{ ...ring, moments: left, unseen_count: left.filter((m) => !m.seen).length }] : [];
+          }),
+          ...(old.kept ? { kept: old.kept.filter((k) => k.id !== id) } : {}),
+        },
+      );
     },
-    [client],
+    [client, patchKept],
   );
   // A person muted or blocked from the viewer: everything of theirs leaves the list and Explore at once, and the list,
   // the map and the strip are read again without them. (Only the one Moment left before; their other posts, Moments,
@@ -679,9 +725,12 @@ export default function ReinventedPulse() {
         const post = it.post as { user_id?: string; creator?: { id?: string } | null } | undefined;
         return it.type === 'post' && (post?.user_id === author || post?.creator?.id === author);
       };
-      client.setQueriesData<ListData>({ queryKey: ['reinvented', 'list'] }, (old) =>
-        old && { ...old, pages: old.pages.map((pg) => ({ ...pg, items: pg.items.filter((it) => !theirs(it)) })) },
-      );
+      const inList = <T extends { pages: ListPage[] }>(old: T): T => ({
+        ...old,
+        pages: old.pages.map((pg) => ({ ...pg, items: pg.items.filter((it) => !theirs(it)) })),
+      });
+      client.setQueriesData<ListData>({ queryKey: ['reinvented', 'list'] }, (old) => old && inList(old));
+      patchKept(inList);
       client.setQueriesData<ExploreData>({ queryKey: ['reinvented', 'explore'] }, (old) =>
         old && {
           ...old,
@@ -696,7 +745,7 @@ export default function ReinventedPulse() {
       void client.invalidateQueries({ queryKey: ['reinvented'] });
       void client.invalidateQueries({ queryKey: ['moments'] });
     },
-    [client],
+    [client, patchKept],
   );
   const listedOf = useCallback(
     (id: string) =>
@@ -743,13 +792,13 @@ export default function ReinventedPulse() {
             rowTop = el.getBoundingClientRect().top - box.top;
           }
         }
-        const kept: Back = { at: Date.now(), view: mapView.current?.() ?? null, rest, row, rowTop, reach, circle, miles, searched, searchBox };
+        const kept: Back = { at: Date.now(), who: account, view: mapView.current?.() ?? null, rest, row, rowTop, reach, circle, miles, searched, searchBox };
         window.sessionStorage.setItem(BACK_KEY, JSON.stringify(kept));
       } catch {
         /* storage blocked: Back opens the new Pulse as new */
       }
     },
-    [view, reach, rest, circle, miles, searched, searchBox],
+    [account, view, reach, rest, circle, miles, searched, searchBox],
   );
   // From 1,024 px a post opens in a window on the map (PHASE-6 O); narrower, its own page as before.
   const [postWin, setPostWin] = useState<string | null>(null);
@@ -772,6 +821,25 @@ export default function ReinventedPulse() {
   useEffect(() => {
     if (viewing || boardOpen || keptCard) setPostWin(null);
   }, [viewing, boardOpen, keptCard]);
+  // A window keeps the kind it opened as, with its picture beside it or not. Whether the lists behind it hold the post
+  // changes as the map moves or a filter is set: the window was then built again, back at its first place, and the
+  // comment being written in it was lost.
+  const [winPicture, setWinPicture] = useState<{ id: string; post: Post | null } | null>(null);
+  if ((winPicture?.id ?? null) !== postWin) {
+    const at = postWin ? listedOf(postWin) : undefined;
+    setWinPicture(postWin ? { id: postWin, post: at && postHasPicture(at) ? at : null } : null);
+  }
+  // A post deleted or hidden: its row and its mark go, and so do its window and the read that window kept (the window
+  // stayed open on the post from that read, as if nothing had happened). My Atlas's Posts lists it too, and reads again.
+  const postGone = (id: string) => {
+    dropItem(id);
+    client.removeQueries({ queryKey: ['posts', 'detail', id] });
+    setPostWin((open) => (open === id ? null : open));
+    void client.invalidateQueries({ queryKey: ['reinvented', 'atlas-posts'] });
+  };
+  // Report and Edit in a post's menu open today's own dialogs.
+  const [reportPostId, setReportPostId] = useState<string | null>(null);
+  const [editingPost, setEditingPost] = useState<Post | null>(null);
   const openPlan = useCallback(
     (id: string) => {
       saveBack();
@@ -826,25 +894,42 @@ export default function ReinventedPulse() {
       if (!before) return;
       const saved = !before.userHasSaved;
       patchPost(id, () => ({ userHasSaved: saved }));
-      api.posts.toggleSave(id, saved).catch(() => {
-        patchPost(id, () => ({ userHasSaved: before.userHasSaved }));
-        setToast('Couldn’t save that. Try again.');
-      });
+      api.posts.toggleSave(id, saved).then(
+        // My Atlas's Saved shelf, when it is open behind the post's window: it kept a post no longer saved.
+        () => void client.invalidateQueries({ queryKey: ['reinvented', 'atlas-posts', 'saved'] }),
+        () => {
+          patchPost(id, () => ({ userHasSaved: before.userHasSaved }));
+          setToast('Couldn’t save that. Try again.');
+        },
+      );
     },
     onDelete: (id: string) => {
       api.posts
         .deletePost(id)
-        .then(() => dropItem(id))
+        .then(() => postGone(id))
         .catch(() => setToast('Couldn’t delete the post. Try again.'));
     },
     onHide: (id: string) => {
       api.posts
         .hidePost(id)
         .then(() => {
-          dropItem(id);
+          postGone(id);
           setToast('Post hidden.');
         })
         .catch(() => setToast('Couldn’t hide the post. Try again.'));
+    },
+    onReport: (id: string) => setReportPostId(id),
+    // The whole post: beside its picture the window's card is drawn without its media.
+    onEdit: (post: Post) => setEditingPost(postOf(post.id) ?? post),
+    onMute: (target: Parameters<typeof api.posts.muteEntity>[0]) => {
+      api.posts
+        .muteEntity(target)
+        .then(() => {
+          // Everything of theirs leaves at once, and the lists and the map are read again without them.
+          dropAuthor(target.entityId);
+          setToast('Muted. Their posts are hidden from your Pulse.');
+        })
+        .catch(() => setToast('Couldn’t mute them. Try again.'));
     },
     onSolved: (id: string) => patchPost(id, () => ({ state: 'solved' }) as Partial<Post>),
   };
@@ -1140,7 +1225,13 @@ export default function ReinventedPulse() {
   };
 
   const locate = (then?: (p: Point) => void) => {
-    if (!navigator.geolocation) return setLocating('refused');
+    // Said in the page's own toast as well: the words under the buttons are in Around me's list only, and My place on the
+    // rail (in Close circle, Explore or My Atlas, or with the list put away) did nothing, with no word why.
+    const refused = () => {
+      setLocating('refused');
+      setToast('Your browser didn’t share your location. You can allow it in its settings.');
+    };
+    if (!navigator.geolocation) return refused();
     setLocating('busy');
     navigator.geolocation.getCurrentPosition(
       (pos) => {
@@ -1149,7 +1240,12 @@ export default function ReinventedPulse() {
         setPoint(p);
         then?.(p);
       },
-      () => setLocating('refused'),
+      (error) => {
+        if (error.code === error.PERMISSION_DENIED) return refused();
+        // No answer in time, or no position to give: nothing was refused, so nothing about the browser's settings.
+        setLocating('idle');
+        setToast('Couldn’t find where you are. Try again.');
+      },
       { maximumAge: 60_000, timeout: 15_000 },
     );
   };
@@ -1271,22 +1367,40 @@ export default function ReinventedPulse() {
   const fitBase = `${reach}|${reach === 'around' ? '' : filterKey}|${point?.latitude ?? ''}|${point?.longitude ?? ''}`;
   // The view the person came Back to holds until they change the scope; then the map fits the list as always.
   const backBase = useRef(fitBase);
+  // The scope without its filters, and whether the filters kept on this device had been read when the scope was last looked
+  // at. Outside Around me the filters are part of the scope, and the kept ones arrive just after the page opens: that is not
+  // the person changing the scope (it dropped the view come Back to in Close circle whenever a filter or a When was kept).
+  const whoBase = `${reach}|${point?.latitude ?? ''}|${point?.longitude ?? ''}`;
+  const backWho = useRef(whoBase);
+  const filtersWereRead = useRef(false);
+  // The person moved the map (a hand on it, a search, a fly) between this scope's start and its list's first answer: the
+  // fit for that answer leaves the map where they put it (PulseMap). `scopeMoves`: their moves when the scope began.
+  const scopeMoves = useRef(0);
+  const [fitMoved, setFitMoved] = useState(false);
   useEffect(() => {
+    const keptArrived = filtersRead && !filtersWereRead.current && whoBase === backWho.current;
+    filtersWereRead.current = filtersRead;
+    backWho.current = whoBase;
     if (fitBase === backBase.current) return;
     // Every change of scope is remembered (the last look: entering Explore left this at Around me, so coming back to Around
     // me looked like no change and the view kept before Explore was never given back).
     backBase.current = fitBase;
+    scopeMoves.current = moved.current;
+    setFitMoved(false);
+    if (keptArrived) return;
     // Leaving Explore: the map goes back to where it was before it (changeReach); any other change of scope fits the list.
     if (leaveExplore.current) {
       setRestoreView(leaveExplore.current);
       leaveExplore.current = null;
     } else setRestoreView(null);
-  }, [fitBase]);
+  }, [fitBase, whoBase, filtersRead]);
   const firstShown = reach === 'explore' ? !!explore.data : !!list.data && !list.isPlaceholderData;
   const [fitFor, setFitFor] = useState<string | null>(null);
   useEffect(() => {
-    if (firstShown) setFitFor(fitBase);
-  }, [firstShown, fitBase]);
+    if (!firstShown || fitFor === fitBase) return;
+    setFitMoved(moved.current !== scopeMoves.current);
+    setFitFor(fitBase);
+  }, [firstShown, fitBase, fitFor]);
   const fitKey = `${fitBase}|${fitFor === fitBase ? 'read' : ''}`;
 
   // The wider first look (2026-11-29). Only Around me's first view of this visit (never a view come Back to, Close circle or
@@ -1295,6 +1409,10 @@ export default function ReinventedPulse() {
   // 100 miles it stays and a note says so. Any move of the person's before the answer drops it.
   const firstLook = useRef<'wait' | 'done'>(back?.view || back?.reach === 'close' ? 'done' : 'wait');
   const [lookNote, setLookNote] = useState<{ text: string; ms: number } | null>(null);
+  // What the answer is asked for besides the place: Map or Atlas, the When and the filters. Changed before it comes, the
+  // answer is for another view (it flew the map and put its note over My Atlas, or over a Tonight that has nothing there).
+  const lookOf = useRef('');
+  lookOf.current = `${view}|${filterKey}`;
   useEffect(() => {
     if (firstLook.current !== 'wait' || !account) return;
     if (reach !== 'around' || view !== 'pulse' || searched || moved.current > 0 || first?.needs_place) {
@@ -1306,9 +1424,10 @@ export default function ReinventedPulse() {
     const d = map.data;
     if (localCount || d.rings.length || d.marks.length || d.kept?.length || d.tickets.length) return;
     const asked = moved.current;
+    const askedOf = lookOf.current;
     void readNearest(point, time, mapFilters)
       .then((answer) => {
-        if (moved.current !== asked) return;
+        if (moved.current !== asked || lookOf.current !== askedOf) return;
         if (answer.box) {
           const b = answer.box;
           setRestoreView({ center: { latitude: (b.south + b.north) / 2, longitude: (b.west + b.east) / 2 }, zoom: 12, open: true, glide: true, box: b });
@@ -1411,6 +1530,8 @@ export default function ReinventedPulse() {
       </p>
     ) : null;
 
+  // The lit pins while the map still shows the part that was asked about (AskTheMap): what the map lights and the lens counts.
+  const litHere = litFor(lit, box);
   const topLine = (
     <div className="rp-top" data-phone={phoneTop || undefined} onPointerDown={onTopDown} onClickCapture={onTopClick}>
       {phoneTop && (
@@ -1517,7 +1638,7 @@ export default function ReinventedPulse() {
             time={time}
             data={map.data}
             lit={lit}
-            shown={lit ? pins.filter((p) => lit.pins.has(p.key)).length : 0}
+            shown={litHere ? pins.filter((p) => litHere.pins.has(p.key)).length : 0}
             onLit={setLit}
             onSearch={(words) => router.push(words ? `/app/discover?q=${encodeURIComponent(words)}` : '/app/discover')}
             searchAlways={phoneTop}
@@ -1525,6 +1646,7 @@ export default function ReinventedPulse() {
             onPlace={view === 'pulse' ? pickPlace : undefined}
             onFollow={account ? follow : undefined}
             placesOnly={!canFilter}
+            scope={reach}
           />
         </div>
       )}
@@ -1737,19 +1859,28 @@ export default function ReinventedPulse() {
                   place={fallback}
                   onRetake={setRetakeOpen}
                   onSky={setSkyOpen}
-                  onMoment={(id) => setViewing({ id, ids: [id] })}
+                  // A kept Moment that has ended opens as its kept card, as its pin does: the viewer's own read of it
+                  // answers "ended". Asked first, as a pinboard's piece is; anything else goes to the viewer as before.
+                  onMoment={(id) => void pieceNow(id).then((k) => (endedPiece(k) ? setKeptCard(k.moment) : setViewing({ id, ids: [id] })))}
                   onPost={openPost}
                   onPlace={flyTo}
                 />
               }
               onOpen={setAtlasItem}
-              onFound={(m) => (m.author?.id === account ? setAtlasItem(m) : setViewing({ id: m.id, ids: [m.id] }))}
+              // Someone's kept Moment that has ended: its kept card, never the viewer's "Moment ended" (as its pin opens).
+              onFound={(m) => {
+                if (m.author?.id === account) setAtlasItem(m);
+                else if (m.state === 'live' && Date.parse(m.expires_at) > Date.now()) setViewing({ id: m.id, ids: [m.id] });
+                else setKeptCard(m);
+              }}
               onPlace={flyTo}
               onPost={openPost}
               onShelf={setAtlasPosts}
+              onRetake={setRetakeOpen}
             />
           ) : reach === 'explore' ? (
-            explore.isError && !isSwitchedOff(explore.error) ? (
+            // Only with nothing of Explore to show: a failed next page keeps the pages already read (said in the toast).
+            explore.isError && !isSwitchedOff(explore.error) && !explore.data ? (
               <div className="rp-empty">
                 <p>Explore couldn’t load.</p>
                 <button type="button" className="rp-button" onClick={() => void explore.refetch()}>
@@ -2007,6 +2138,8 @@ export default function ReinventedPulse() {
           pins={pins}
           listItems={reach === 'explore' ? exploreListItems : first?.items ?? []}
           fitKey={fitKey}
+          answered={fitFor === fitBase}
+          movedBefore={fitFor === fitBase && fitMoved}
           fallback={fallback}
           layoutKey={`${wide}|${floating}|${wide ? folded : rest}|${topInset}`}
           coverKey={floating ? String(coverKey) : undefined}
@@ -2019,7 +2152,7 @@ export default function ReinventedPulse() {
           view={mapView}
           onTouched={onTouched}
           float={view === 'pulse' && reach !== 'explore' && !!map.data?.heights_on && !!map.data?.float_on}
-          lit={view === 'pulse' && reach !== 'explore' ? lit : null}
+          lit={view === 'pulse' && reach !== 'explore' ? litHere : null}
           sounds={listening && view === 'pulse' && reach !== 'explore' ? sounds.data?.sounds ?? null : null}
           beams={view === 'pulse' && reach !== 'explore' && time === 'live' ? beams.data?.beams : undefined}
         />
@@ -2139,6 +2272,40 @@ export default function ReinventedPulse() {
         />
       )}
 
+      {editingPost && (
+        <EditPostDialog
+          post={editingPost}
+          user={me.data ?? null}
+          onClose={() => setEditingPost(null)}
+          onSaved={(id, changes) => {
+            patchPost(id, () => changes);
+            setEditingPost(null);
+            setToast('Post updated.');
+          }}
+          onGone={(id) => {
+            postGone(id);
+            setEditingPost(null);
+            setToast('This post was deleted, so it can’t be edited.');
+          }}
+        />
+      )}
+      {reportPostId && (
+        <ReportModal
+          open
+          onClose={() => setReportPostId(null)}
+          onSubmit={async (reason, details) => {
+            try {
+              await api.posts.reportPost(reportPostId, { reason: reason as Parameters<typeof api.posts.reportPost>[1]['reason'], details });
+              setToast('Post reported. We’ll review it.');
+            } catch (error) {
+              setToast('Couldn’t report the post. Try again.');
+              throw error;
+            }
+          }}
+          entityType="post"
+        />
+      )}
+
       {toast && (
         <div className="rp-toast" role="status">
           {toast}
@@ -2176,6 +2343,8 @@ export default function ReinventedPulse() {
         floating &&
         (() => {
           const listed = listedOf(postWin) ?? null;
+          // Its picture as the list holds it now, else as it was when the window opened.
+          const picture = winPicture?.id === postWin && winPicture.post ? listed ?? winPicture.post : null;
           const pane = (bare: boolean) => (
             <PostPane
               key={postWin}
@@ -2187,12 +2356,18 @@ export default function ReinventedPulse() {
               onPlace={flyTo}
               showToast={setToast}
               bare={bare}
+              patchListed={patchPost}
+              // Gone or no longer readable: its row, its mark and its picture go, and the window says so.
+              onGone={(gone) => {
+                dropItem(gone);
+                setWinPicture((w) => (w?.id === gone && w.post ? { id: gone, post: null } : w));
+              }}
             />
           );
           // A picture or video post: its picture at 9:16 with today's card and thread in the column beside it (PHASE-6 8 O).
-          return listed && postHasPicture(listed) ? (
+          return picture ? (
             <PostWindow key="picture" kind="picture" label="Post" topInset={topInset} onClose={() => setPostWin(null)} column={pane(true)}>
-              <PostPicture post={listed} />
+              <PostPicture post={picture} />
             </PostWindow>
           ) : (
             <PostWindow key="post" kind="post" label="Post" topInset={topInset} onClose={() => setPostWin(null)}>

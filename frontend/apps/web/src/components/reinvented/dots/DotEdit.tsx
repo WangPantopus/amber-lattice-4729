@@ -300,7 +300,8 @@ export function DotEditPanel({
           )}
           {dot.kind === 'whisper' && (
             <div className="dt-row">
-              <RecordButton kind="whisper" value={dot.audio} onChange={(r) => set({ audio: r })} />
+              {/* One recorder per dot: a whisper still recording when another dot was picked landed on that one. */}
+              <RecordButton key={dot.id} kind="whisper" value={dot.audio} onChange={(r) => set({ audio: r })} />
               <p className="st-hint">A reader hears it when they tap the dot.</p>
             </div>
           )}

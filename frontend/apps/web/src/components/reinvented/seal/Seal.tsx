@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import { Lock } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
-import { post, setRelicOpen } from '@pantopus/api/client';
+import { AUTH_SESSION_CHANGE_KEY, onTokenChange, post, setRelicOpen } from '@pantopus/api/client';
 import type { Moment } from '@pantopus/api/endpoints/moments';
 import { useMe } from '@/lib/me';
 import { isSwitchedOff, useRereadSwitch } from '../switchOff';
@@ -33,6 +33,19 @@ export function sealOf(m: Moment | null | undefined): SealInfo | null {
 // the window comes back). Only a few are ever held; the oldest goes first.
 const opened = new Map<string, { whole: Moment; until: number }>();
 const OPEN_MS = 30 * 60 * 1000;
+if (typeof window !== 'undefined') {
+  // Another account signed in or out: what the last one opened is theirs alone. Kept, it was shown to the next account
+  // over the sealed cover, without their standing there.
+  const forget = () => {
+    opened.clear();
+    setRelicOpen(null);
+  };
+  onTokenChange(forget);
+  // A change made in another tab reaches this one only through storage.
+  window.addEventListener('storage', (e) => {
+    if (e.key === AUTH_SESSION_CHANGE_KEY || e.key === null) forget();
+  });
+}
 
 /** The Moment as the viewer shows it: one this reader opened stays whole while a later read still says sealed. */
 export function shownUnsealed(m: Moment): Moment {

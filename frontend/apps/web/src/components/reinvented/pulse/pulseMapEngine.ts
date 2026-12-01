@@ -319,6 +319,14 @@ export async function openGlobe(el: HTMLElement, failed: () => void, firstLight:
     const j = want > w && want > 0 ? w / want : 1;
     return { top: pad.top * k, bottom: pad.bottom * k, left: (pad.side + (pad.left ?? 0)) * j, right: (pad.side + (pad.right ?? 0)) * j };
   };
+  // Whether a pixel of the map is on the globe. Mapbox answers a pixel beside the globe's disc with the nearest place on its
+  // horizon, never with nothing, so only a pixel whose place comes back to it is on the globe. On a wide window the corners
+  // stay beside the disc well past zoom 3: a box made from them then left out the middle of the screen (the whole country in
+  // view, and the box ended south of it), so the pins went and the list said nothing was there.
+  const onGlobe = ([x, y]: [number, number]) => {
+    const back = map.project(map.unproject([x, y]));
+    return Math.hypot(back.x - x, back.y - y) < 4;
+  };
   return {
     kind: 'globe',
     center: () => {
@@ -335,8 +343,9 @@ export async function openGlobe(el: HTMLElement, failed: () => void, firstLight:
       const el = map.getContainer();
       const w = el.clientWidth,
         h = el.clientHeight;
-      if (map.getZoom() < 3 || !w || !h) return whole;
-      const corners = [[0, 0], [w, 0], [0, h], [w, h]].map(([x, y]) => map.unproject([x, y]));
+      const at: [number, number][] = [[0, 0], [w, 0], [0, h], [w, h]];
+      if (map.getZoom() < 3 || !w || !h || !at.every(onGlobe)) return whole;
+      const corners = at.map((point) => map.unproject(point));
       const lats = corners.map((p) => p.lat),
         lngs = corners.map((p) => p.lng);
       return serverBox(Math.min(...lats), Math.min(...lngs), Math.max(...lats), Math.max(...lngs));
@@ -348,9 +357,11 @@ export async function openGlobe(el: HTMLElement, failed: () => void, firstLight:
       const b = map.getBounds();
       const whole = b ? serverBox(b.getSouth(), b.getWest(), b.getNorth(), b.getEast()) : serverBox(-90, -180, 90, 180);
       // Zoomed out to the globe, the corners can fall off the world: the whole view then.
-      if (map.getZoom() < 3 || w - c.left - c.right < 40 || h - c.top - c.bottom < 40) return whole;
-      const a = map.unproject([c.left, c.top]),
-        z = map.unproject([w - c.right, h - c.bottom]);
+      const from: [number, number] = [c.left, c.top],
+        to: [number, number] = [w - c.right, h - c.bottom];
+      if (map.getZoom() < 3 || w - c.left - c.right < 40 || h - c.top - c.bottom < 40 || !onGlobe(from) || !onGlobe(to)) return whole;
+      const a = map.unproject(from),
+        z = map.unproject(to);
       return serverBox(Math.min(a.lat, z.lat), Math.min(a.lng, z.lng), Math.max(a.lat, z.lat), Math.max(a.lng, z.lng));
     },
     pointAt: (x, y) => {

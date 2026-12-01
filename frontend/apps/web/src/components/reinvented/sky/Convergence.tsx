@@ -42,6 +42,16 @@ interface SkyDays {
 }
 
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+/**
+ * The day, to go before a closed piece's times, unless it is today: a piece is kept, and read on a later day its times
+ * alone didn't say which evening it was.
+ */
+const dayBefore = (iso: string) => {
+  const d = new Date(iso);
+  const today = new Date();
+  if (Number.isNaN(d.getTime()) || d.toDateString() === today.toDateString()) return '';
+  return `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' })} · `;
+};
 
 /** Over Pulse: the piece's photos, oldest first, its bands, and (for a sunset) the place's sky strip of 30 days. */
 export default function ConvergenceView({ id, onClose }: { id: string; onClose(): void }) {
@@ -79,7 +89,7 @@ export default function ConvergenceView({ id, onClose }: { id: string; onClose()
             <h2>{c?.title || '…'}</h2>
             {c && (
               <p className="sk-sub">
-                {c.open ? `Open now · until ${hhmm(c.closes_at)}` : `${hhmm(c.opened_at)} to ${hhmm(c.closes_at)}`} · {c.moments.length}{' '}
+                {c.open ? `Open now · until ${hhmm(c.closes_at)}` : `${dayBefore(c.opened_at)}${hhmm(c.opened_at)} to ${hhmm(c.closes_at)}`} · {c.moments.length}{' '}
                 {c.moments.length === 1 ? 'photo' : 'photos'}
               </p>
             )}

@@ -237,11 +237,16 @@ export default function PostWindow({
     // Before anything else has the key: in a field of this window with words in it, Escape only leaves the field and the
     // words stay (nothing inside sees that Escape, so no field clears itself; round 20 p3: the first Escape closed the window
     // and dropped the words).
+    // A dialog open over the page from here (Report, Edit, "Delete this post?") has the key first: it closes, and the
+    // window stays. Read as the key comes down, before that dialog has gone.
+    let under = false;
     const onField = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.altKey || e.ctrlKey || e.metaKey) return;
       const t = e.target;
       const el = box.current;
       if (!el) return;
+      under = [...document.querySelectorAll('[aria-modal="true"]')].some((d) => !el.contains(d));
+      if (under) return;
       // The topmost thing first: a menu or chooser open inside the window (today's card's "More actions" has no Escape of its
       // own) closes by its own button, which keeps the focus, and the window stays (the last walk: Escape closed both).
       const opened = [...el.querySelectorAll<HTMLElement>(OPEN_MENUS)].pop();
@@ -261,7 +266,7 @@ export default function PostWindow({
       el.querySelector<HTMLElement>('.mo-viewer-dock, .rp-postwin-body, .rp-postwin-pane')?.focus({ preventScroll: true });
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key !== 'Escape' || e.altKey || e.ctrlKey || e.metaKey || under) return;
       setTimeout(() => {
         if (e.defaultPrevented || !box.current?.isConnected) return;
         closeRef.current();

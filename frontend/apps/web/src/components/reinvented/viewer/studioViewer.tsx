@@ -156,6 +156,28 @@ export function SignalChoices({ moment, close }: { moment: StudioMoment; close()
       client.setQueryData<{ moment: StudioMoment }>(['moments', 'watch', account, moment.id], (old) =>
         old ? { ...old, moment: { ...old.moment, my_signal: answer.my_signal, my_reaction: answer.my_reaction } } : old,
       );
+      // The same Moment's row in the new Pulse's list and Explore shows the reader's own signal: it follows too (the row
+      // kept the old one until its list was read again).
+      type Row = { type?: string; id?: string; moment?: object };
+      const onRow = (it: unknown): unknown => {
+        const row = it as Row | null;
+        return row?.type === 'moment' && row.id === moment.id && row.moment ? { ...row, moment: { ...row.moment, my_signal: answer.my_signal } } : it;
+      };
+      for (const key of [['reinvented', 'list'], ['reinvented', 'explore']]) {
+        client.setQueriesData<{ pages?: { items?: unknown[]; picked?: unknown[] | null; followed?: unknown[] | null }[] }>({ queryKey: key }, (old) =>
+          old?.pages
+            ? {
+                ...old,
+                pages: old.pages.map((pg) => ({
+                  ...pg,
+                  ...(pg.items ? { items: pg.items.map(onRow) } : {}),
+                  ...(pg.picked ? { picked: pg.picked.map(onRow) } : {}),
+                  ...(pg.followed ? { followed: pg.followed.map(onRow) } : {}),
+                })),
+              }
+            : old,
+        );
+      }
       close();
     } catch (e) {
       // The switch went off: read it again and the viewer goes back to today's reactions.

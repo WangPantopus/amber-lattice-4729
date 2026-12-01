@@ -122,6 +122,9 @@ export default function PostLayersEditor({
     }
   };
   const shownStamps = stamps.filter((st) => stampValue(st.kind) != null);
+  // Until the place's values are read (or when that read failed), which stamps this place has isn't known: the stamps
+  // the editor opened with stay in what Done hands back. Closed in that moment, it handed back none of them.
+  const placedStamps = point && preview.data === undefined ? stamps : shownStamps;
   const aiOn = usePantopusAiOn(true);
 
   function placeStamp(kind: StampKind) {
@@ -145,7 +148,7 @@ export default function PostLayersEditor({
 
   /** What is placed now, as the composer keeps it and the post sends it. */
   function draft(): PostLayersDraft | null {
-    const stampsOut = shownStamps.map(({ kind, x, y, scale, rotation }) => ({ kind, x: round(x), y: round(y), scale, rotation }));
+    const stampsOut = placedStamps.map(({ kind, x, y, scale, rotation }) => ({ kind, x: round(x), y: round(y), scale, rotation }));
     const playOut = playWire(play).map((it) => ({ ...it, ...(it.kind === 'swatch' ? { box: swatchBox(it.x, it.y) } : {}) }));
     const dotsOut = dotsWire(dots, { things: aiOn, links: true });
     const any = stampsOut.length + playOut.length + dotsOut.length > 0;
@@ -153,7 +156,7 @@ export default function PostLayersEditor({
     if (!any && !dots.length) return null;
     return {
       cover: file,
-      stamps: shownStamps,
+      stamps: placedStamps,
       play,
       dots,
       studio: any

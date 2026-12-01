@@ -120,7 +120,11 @@ const stop = {
 
 function errorWords(e: unknown): string {
   const err = e as { code?: string; statusCode?: number; message?: string };
-  if (['PIN_LIMIT', 'PINS_FULL', 'REPLIES_CLOSED', 'MOMENT_ENDED', 'PIN_PICTURE_REFUSED', 'PIN_INVALID', 'MEDIA_TOO_LARGE'].includes(err.code || '') && err.message)
+  // The server's own words where trying again as it is can't help: a voice over three seconds, a pin already gone.
+  if (
+    ['PIN_LIMIT', 'PINS_FULL', 'REPLIES_CLOSED', 'MOMENT_ENDED', 'PIN_PICTURE_REFUSED', 'PIN_INVALID', 'MEDIA_TOO_LARGE', 'SOUND_INVALID', 'REPLY_NOT_FOUND', 'MOMENT_NOT_FOUND'].includes(err.code || '') &&
+    err.message
+  )
     return err.message;
   if (err.statusCode === 429) return 'That’s a lot at once. Try again in a moment.';
   return 'Couldn’t do that. Try again.';
@@ -244,6 +248,9 @@ export function PinControls({ moment }: { moment: Moment }) {
     [reporting, setReporting] = useState(false),
     [error, setError] = useState(''),
     [note, setNote] = useState('');
+  // One id for one drop of this pin on this spot, kept across a retry and new for another pin: a pin whose answer was
+  // lost is then kept once by the server, not once more with each try.
+  const attempt = useRef<{ moment: string; x: number; y: number; what: string | Blob; id: string } | null>(null);
   if (!info?.shown) return null;
   const key = ['reinvented', 'pins', moment.id];
   const counts = (by: Partial<RepliesInfo>) =>
@@ -260,20 +267,30 @@ export function PinControls({ moment }: { moment: Moment }) {
     setError('');
     try {
       const path = `/api/reinvented/moments/${encodeURIComponent(moment.id)}/pins`;
+      const what = body.kind === 'reaction' ? body.signal : body.blob;
+      const last = attempt.current;
+      const mine =
+        last && last.moment === moment.id && last.x === spot.x && last.y === spot.y && last.what === what
+          ? last
+          : { moment: moment.id, x: spot.x, y: spot.y, what, id: crypto.randomUUID() };
+      attempt.current = mine;
       let answer: { pin: Pin };
-      if (body.kind === 'reaction') answer = await post<{ pin: Pin }>(path, { kind: 'reaction', x: spot.x, y: spot.y, signal: body.signal });
+      if (body.kind === 'reaction') answer = await post<{ pin: Pin }>(path, { kind: 'reaction', x: spot.x, y: spot.y, signal: body.signal, client_request_id: mine.id });
       else {
         const data = new FormData();
         data.append('kind', 'voice');
         data.append('x', String(spot.x));
         data.append('y', String(spot.y));
         data.append('duration_ms', String(Math.max(1, Math.round(body.ms))));
+        data.append('client_request_id', mine.id);
         data.append('file', body.blob, `pin.${soundExtension(body.blob)}`);
         answer = await post<{ pin: Pin }>(path, data, { timeout: 60_000 });
         // Dropped: the recording is let go, so the next spot starts with no voice waiting.
         rec.clear();
       }
-      client.setQueryData<{ pins: Pin[] }>(key, (old) => ({ pins: [...(old?.pins || []), answer.pin] }));
+      attempt.current = null;
+      // Once: a try whose answer was lost may already have brought this pin with a later read of the pins.
+      client.setQueryData<{ pins: Pin[] }>(key, (old) => ({ pins: [...(old?.pins || []).filter((p) => p.id !== answer.pin.id), answer.pin] }));
       counts({ count: 1, pins: 1 });
       setUi(moment.id, { dropping: false, spot: null });
       if (ui.hidden) setHidden(false);
@@ -294,6 +311,8 @@ export function PinControls({ moment }: { moment: Moment }) {
       setUi(moment.id, { open: null });
     } catch (e) {
       if (isSwitchedOff(e)) void reread();
+      // Already gone (removed by its writer, or from the replies): the pins are read again, and it leaves the picture.
+      if ((e as { statusCode?: number } | null)?.statusCode === 404) void client.invalidateQueries({ queryKey: key });
       setError(errorWords(e));
     }
   }

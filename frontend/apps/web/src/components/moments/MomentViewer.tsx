@@ -76,6 +76,38 @@ const reasonLabels = {
   other: 'Other',
 };
 
+// Every read signs each link anew, so the read made again every 30 seconds gave the same file a new address each time:
+// a video went back to its start and stopped, and a voice or a place sound played again. The first link to a file is
+// kept while its Moment shows. A new one comes through for another file, after "Reload media", and once the kept one is
+// 10 minutes old (a link lasts 15).
+const LINK_KEPT_MS = 10 * 60_000;
+type KeptLinks = Map<string, { url: string; at: number }>;
+type LinkedMoment = Moment & {
+  sound?: { url?: string | null } | null;
+  motion?: { url?: string | null } | null;
+  dots?: ({ id?: string; audio_url?: string | null } | null)[] | null;
+};
+/** The same stored file: only what follows the "?" differs from one signing to the next. */
+const sameFile = (a: string, b: string) => a.split('?')[0] === b.split('?')[0];
+
+function withFirstLinks(kept: KeptLinks, moment: Moment, at: number): Moment {
+  const first = (name: string, url: string): string => {
+    const had = kept.get(name);
+    if (had && sameFile(had.url, url) && at - had.at < LINK_KEPT_MS) return had.url;
+    kept.set(name, { url, at });
+    return url;
+  };
+  const m: LinkedMoment = { ...moment };
+  if (m.media_url) m.media_url = first('media', m.media_url);
+  if (m.poster_url) m.poster_url = first('poster', m.poster_url);
+  if (m.sound?.url) m.sound = { ...m.sound, url: first('sound', m.sound.url) };
+  if (m.motion?.url) m.motion = { ...m.motion, url: first('motion', m.motion.url) };
+  if (Array.isArray(m.dots)) {
+    m.dots = m.dots.map((dot) => (dot?.audio_url ? { ...dot, audio_url: first(`dot:${dot.id ?? ''}`, dot.audio_url) } : dot));
+  }
+  return m;
+}
+
 export default function MomentViewer(props: Props) {
   const { id, account, onClose, onSelect, onSeen, onRemove, wide, ids } = props;
   const client = useQueryClient();
@@ -112,7 +144,20 @@ export default function MomentViewer(props: Props) {
     refetchInterval: 30_000,
   });
   const read = query.isError ? undefined : query.data?.moment;
-  const detail = read && (props.studio?.shown?.(read) ?? read);
+  const shown = read && (props.studio?.shown?.(read) ?? read);
+  // Worked out once for each read (not on every draw), for one Moment and one "Reload media" at a time.
+  const links = useRef<{ of: string; kept: KeptLinks; from: Moment; detail: Moment } | null>(null);
+  let detail = shown;
+  if (shown) {
+    const of = `${shown.id}:${attempt}`;
+    const held = links.current;
+    if (held && held.of === of && held.from === shown) detail = held.detail;
+    else {
+      const kept: KeptLinks = held && held.of === of ? held.kept : new Map();
+      detail = withFirstLinks(kept, shown, Date.now());
+      links.current = { of, kept, from: shown, detail };
+    }
+  }
   const ended = !!detail && (detail.state === 'ended' || Date.parse(detail.expires_at) <= now);
   const moment = ended ? undefined : detail;
   const { onWatchedPlace } = props;

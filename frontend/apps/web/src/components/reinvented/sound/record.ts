@@ -1,10 +1,11 @@
 'use client';
 
 // Recording sound in the Studio (Pulse, reinvented, phase 2; coord/CONTRACT.md §7e): Voice Spark (the person's own
-// voice, up to 60 s), place sound (3 s) and a dot's whisper (3 s), from the browser's microphone as WebM (or Ogg), and
-// sent after the Moment is made. Words are the person's own: heard by the browser where it can, or typed; their times
-// are spread over the recording by length, as the web has no word timings of its own. Wind can be cleaned on this device
-// when the person asks (a high-pass filter under the voice's range, before recording); a cleaned sound says so (§7e).
+// voice, up to 60 s), place sound (3 s) and a dot's whisper (3 s), from the browser's microphone as AAC in MP4 where
+// the browser makes it (else WebM or Ogg), and sent after the Moment is made. Words are the person's own: heard by the
+// browser where it can, or typed; their times are spread over the recording by length, as the web has no word timings
+// of its own. Wind can be cleaned on this device when the person asks (a high-pass filter under the voice's range,
+// before recording); a cleaned sound says so (§7e).
 
 import { useEffect, useRef, useState } from 'react';
 import { post } from '@pantopus/api/client';
@@ -44,8 +45,10 @@ function windless(stream: MediaStream) {
 }
 
 function mime(): string {
-  // Safari records MP4 (AAC) only; the server takes M4A beside WebM and Ogg.
-  const options = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/ogg', 'audio/mp4'];
+  // AAC in MP4 first, where the browser makes it (Chrome, Edge, Safari), as the card greeting's recorder asks for: an
+  // iPhone can't play WebM or Ogg, so a sound recorded here as one of those was silent there. Firefox makes only those;
+  // the server takes all three.
+  const options = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/ogg'];
   return options.find((t) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(t)) || '';
 }
 
@@ -128,7 +131,9 @@ export function useRecorder(kind: SoundKind) {
         });
         setState('idle');
       };
-      recorder.start(250);
+      // An MP4 is recorded in one piece, as the card greeting's recorder does; WebM and Ogg in pieces, as before.
+      if (type.startsWith('audio/mp4')) recorder.start();
+      else recorder.start(250);
       rec.current = {
         recorder,
         stream: mic,
@@ -178,7 +183,7 @@ export function timedWords(text: string, ms: number): { w: string; start_ms: num
   });
 }
 
-/** The file ending the server reads the recording's kind from: Ogg, MP4 (Safari) or WebM. */
+/** The file ending the server reads the recording's kind from: Ogg, MP4 or WebM. */
 export function soundExtension(blob: Blob): 'ogg' | 'm4a' | 'webm' {
   if (blob.type.includes('ogg')) return 'ogg';
   return blob.type.includes('mp4') || blob.type.includes('m4a') ? 'm4a' : 'webm';

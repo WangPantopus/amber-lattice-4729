@@ -126,7 +126,10 @@ export default function CardShareSheet({
       queryClient.setQueryData<SentPieceDetail>(mailboxKeys.sentCard(publicCard.mailId), (was) =>
         was?.card ? { ...was, card: { ...was.card, public_id: answer.public_id } } : was,
       );
-      setSaid(on ? 'Anyone with the link can read your card now.' : 'Your card is private again. Its link stopped working.');
+      // A card still on its way (Christmas morning, tomorrow's mail): the link shows its words once it has arrived.
+      setSaid(!on ? 'Your card is private again. Its link stopped working.'
+        : answer.shows_now === false ? 'Anyone with the link can read your card once it has arrived.'
+          : 'Anyone with the link can read your card now.');
     } catch {
       setSaid('Couldn’t change who can see your card. Try again.');
     } finally {

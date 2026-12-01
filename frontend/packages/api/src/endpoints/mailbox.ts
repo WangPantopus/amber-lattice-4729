@@ -1304,10 +1304,12 @@ export async function takeBackCardReply(cardId: string): Promise<{ taken_back: t
 
 /**
  * PUT /api/mailbox/cards/:id/public: the sender lets anyone with the link read their card (its words and first name)
- * or makes it private again. Private by default; `public_id` is the link's id, null while private.
+ * or makes it private again. Private by default; `public_id` is the link's id, null while private. `shows_now` is
+ * false while the card hasn't arrived (or is sealed): until then the link shows the plain card page. An older server
+ * leaves it out.
  */
-export async function setHolidayCardPublic(cardId: string, isPublic: boolean): Promise<{ public_id: string | null }> {
-  return put<{ public_id: string | null }>(`/api/mailbox/cards/${encodeURIComponent(cardId)}/public`, { public: isPublic });
+export async function setHolidayCardPublic(cardId: string, isPublic: boolean): Promise<{ public_id: string | null; shows_now?: boolean }> {
+  return put<{ public_id: string | null; shows_now?: boolean }>(`/api/mailbox/cards/${encodeURIComponent(cardId)}/public`, { public: isPublic });
 }
 
 /** POST /api/mailbox/cards/:id/take-back: before the 7 a.m. pickup (by email: before they open it). */

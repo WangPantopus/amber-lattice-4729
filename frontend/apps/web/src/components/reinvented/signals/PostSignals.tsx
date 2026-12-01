@@ -52,7 +52,8 @@ function moved(list: SignalCount[], from: Signal | null, to: Signal | null): Sig
 function patchCopies(client: QueryClient, id: string, patch: { userSignal: string | null; signals: SignalCount[] }) {
   const onPost = <T extends { type?: string; post?: { id?: string } }>(it: T): T =>
     it?.type === 'post' && it.post?.id === id ? { ...it, post: { ...it.post, ...patch } } : it;
-  type Pages = { pages: { items?: unknown[]; picked?: unknown[] | null }[] };
+  // `followed` too: a post under "From places you follow" kept its old signal in its row, and when its window opened again.
+  type Pages = { pages: { items?: unknown[]; picked?: unknown[] | null; followed?: unknown[] | null }[] };
   for (const key of [['reinvented', 'list'], ['reinvented', 'explore']]) {
     client.setQueriesData<Pages>({ queryKey: key }, (old) =>
       old?.pages
@@ -62,6 +63,7 @@ function patchCopies(client: QueryClient, id: string, patch: { userSignal: strin
               ...pg,
               items: pg.items?.map((x) => onPost(x as { type?: string; post?: { id?: string } })),
               ...(pg.picked ? { picked: pg.picked.map((x) => onPost(x as { type?: string; post?: { id?: string } })) } : {}),
+              ...(pg.followed ? { followed: pg.followed.map((x) => onPost(x as { type?: string; post?: { id?: string } })) } : {}),
             })),
           }
         : old,

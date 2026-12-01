@@ -36,6 +36,10 @@ interface Props {
   listItems: ListItem[];
   /** Changes when the list is read afresh (reach, chip, place): the map fits the list once more. */
   fitKey: string;
+  /** The list has answered for this `fitKey`: with nothing to fit even then, the person's own first move makes the view theirs. */
+  answered?: boolean;
+  /** The person moved the map before that answer came: the fit for it leaves the map where they put it. */
+  movedBefore?: boolean;
   /** Where to look when nothing in the list has a point: the person's home. */
   fallback: Point | null;
   /** Changes when the list's height or the layout changes: the map keeps what was in view centred in the part left open. */
@@ -423,7 +427,7 @@ function coveredInsets(mapEl: HTMLElement | null): Cover {
   return { top, bottom, left, right };
 }
 
-export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey, coverKey, flyTo, selected, onBox, onPick, float = false, beams, lit = null, sounds = null, onMoving, restore = null, view, onTouched }: Props) {
+export default function PulseMap({ pins, listItems, fitKey, answered = false, movedBefore = false, fallback, layoutKey, coverKey, flyTo, selected, onBox, onPick, float = false, beams, lit = null, sounds = null, onMoving, restore = null, view, onTouched }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   // The globe where it can load, else the flat map (also when the globe's basemap errors or is slow).
   const [flat, setFlat] = useState(() => !globePossible());
@@ -438,14 +442,24 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
   const fitted = useRef<string | null>(null);
   // The map the fit above was made on.
   const fittedOn = useRef<unknown>(null);
-  const latest = useRef({ onPick, onBox, selected, onMoving, onTouched });
-  latest.current = { onPick, onBox, selected, onMoving, onTouched };
+  const latest = useRef({ onPick, onBox, selected, onMoving, onTouched, fitKey, answered });
+  latest.current = { onPick, onBox, selected, onMoving, onTouched, fitKey, answered };
   // The person's hand on the map: a press (a finger or the mouse), the wheel or a key. The map's own moves (a fit, a fly)
   // never pass through here.
   useEffect(() => {
     const el = ref.current;
     if (!el) return undefined;
-    const touched = () => latest.current.onTouched?.();
+    const touched = () => {
+      // The list has answered and there was nothing to fit (no home, nothing listed), so the map has no first view and
+      // says nothing of what it shows: the person's own move makes the view theirs, and from its rest on the map is read
+      // for it. Left unmarked, their pans and zooms found no pins and no list.
+      const now = mapNow.current;
+      if (now && !fitted.current && latest.current.answered) {
+        fitted.current = latest.current.fitKey;
+        fittedOn.current = now;
+      }
+      latest.current.onTouched?.();
+    };
     const kinds = ['pointerdown', 'wheel', 'keydown'] as const;
     kinds.forEach((k) => el.addEventListener(k, touched, { passive: true }));
     return () => kinds.forEach((k) => el.removeEventListener(k, touched));
@@ -624,17 +638,21 @@ export default function PulseMap({ pins, listItems, fitKey, fallback, layoutKey,
     // read for it. With none of the reader's own, home is shown (or the view stays), and the map counts as fitted all the same.
     const points = listItems.filter((it) => it.band !== ELSEWHERE_BAND).map(itemPoint).filter((p): p is Point => !!p);
     if (!points.length && !fallback && !listItems.length) return;
+    // The list's first answer fits the map a second time. A person who moved the map meanwhile keeps their view: that fit
+    // threw the map back home when the answer held nothing, or zoomed in on what it held under their hand. Only on a map
+    // that had its first view already (never the flat map taking over, still on the whole country).
+    const keep = movedBefore && !!fitted.current && fittedOn.current === map;
     fitted.current = fitKey;
     fittedOn.current = map;
     const cover = (insets.current = coveredInsets(ref.current));
-    if (points.length) {
+    if (!keep && points.length) {
       map.fit(points, { top: 40 + Math.round(cover.top), bottom: 40 + Math.round(cover.bottom), side: 40, left: Math.round(cover.left), right: Math.round(cover.right) }, 14);
-    } else if (fallback) {
+    } else if (!keep && fallback) {
       map.show(fallback, 12);
       map.panBy((cover.right - cover.left) / 2, (cover.bottom - cover.top) / 2);
     }
     map.settle();
-  }, [map, listItems, fitKey, fallback, restore]);
+  }, [map, listItems, fitKey, fallback, restore, movedBefore]);
 
   // The pins: tickets under marks under rings, and Heads-ups over everything.
   useEffect(() => {

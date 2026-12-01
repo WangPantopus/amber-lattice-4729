@@ -35,6 +35,11 @@ interface Props {
   steps?: number;
   /** A word over the picture's corner, such as "Retake · 3 frames" (§8e). */
   tag?: string;
+  /**
+   * In a kept card, where nothing opens: a video plays in the picture's own box on a press, with the browser's controls.
+   * (Its still stood under a play mark that did nothing, and a kept video could be watched nowhere once it had ended.)
+   */
+  playable?: boolean;
 }
 
 /** The tile's width over its height. */
@@ -59,7 +64,7 @@ function away(from: Point, to: Point): string {
   return feet < FEET_IN_MILE / 10 ? `${Math.round(feet)} ft away` : `${(feet / FEET_IN_MILE).toFixed(1)} mi away`;
 }
 
-export default function MomentRow({ moment: m, look, now, onOpen, onPlace, from = null, kept = false, steps, tag }: Props) {
+export default function MomentRow({ moment: m, look, now, onOpen, onPlace, from = null, kept = false, steps, tag, playable = false }: Props) {
   // A before and after shows both halves, split in the middle; the viewer lets the reader move the curtain.
   const pair = m.kind === 'photo' && m.media_url ? beforeAfterOf((m as ListMoment & { play?: PlayItem[] }).play) : null;
   const aspect = aspectOf(m, !!pair);
@@ -88,7 +93,9 @@ export default function MomentRow({ moment: m, look, now, onOpen, onPlace, from 
   const replies = repliesOf(m);
   const replyCount = replies?.shown ? replies.count : 0;
   const counts = (m.signal_counts || []).filter((s) => isSignal(s.signal) && s.count > 0).slice(0, 3);
-  const open = () => onOpen(m.id);
+  const video = playable && m.kind === 'video' && m.media_url ? m.media_url : null;
+  const [playing, setPlaying] = useState(false);
+  const open = () => (video ? setPlaying(true) : onOpen(m.id));
   // The face and the name open the author's profile, where their other posts and Moments are (founder, 2026-11-29).
   const router = useRouter();
   const [opening, setOpening] = useState(false);
@@ -151,6 +158,17 @@ export default function MomentRow({ moment: m, look, now, onOpen, onPlace, from 
         )}
         {tag ? <span className="rp-moment-steps">{tag}</span> : steps && steps > 1 ? <span className="rp-moment-steps">{steps} steps</span> : null}
         {left && <span className={`rp-moment-mark rp-moment-left${soon ? ' rp-soon' : ''}`}>{left}</span>}
+        {video && playing && (
+          <video
+            src={video}
+            poster={m.poster_url || undefined}
+            controls
+            autoPlay
+            playsInline
+            aria-label={m.caption || `${m.author.name}’s video`}
+            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', background: '#000' }}
+          />
+        )}
       </div>
       <div className="rp-moment-words">
         <p className="rp-moment-by">

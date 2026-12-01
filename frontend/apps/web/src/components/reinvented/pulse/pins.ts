@@ -39,10 +39,16 @@ export function pinsOf(data: MapData | undefined): Pin[] {
   return pins.sort((a, b) => headsUp(a) - headsUp(b) || a.point.longitude - b.point.longitude || a.key.localeCompare(b.key));
 }
 
-/** The box rounded, so a map nudged by a few metres reads from the cache. */
+/**
+ * The box rounded, so a map nudged by a few metres reads from the cache. Outward, each side to the thousandth of a degree
+ * beyond it: rounded to the nearest, a side could move in by 55 m (130 px at a street's zoom), so a pin in view was left out
+ * of the read, and at the closest zoom a box could round to no height and was not read at all.
+ */
 export function roundBox(b: Box): Box {
-  const r = (n: number) => Math.round(n * 1000) / 1000;
-  return { south: r(b.south), west: r(b.west), north: r(b.north), east: r(b.east) };
+  // A side within a hair of a thousandth already stays on it, so a box rounded once is the same rounded again.
+  const down = (n: number) => Math.floor(n * 1000 + 1e-6) / 1000;
+  const up = (n: number) => Math.ceil(n * 1000 - 1e-6) / 1000;
+  return { south: down(b.south), west: down(b.west), north: up(b.north), east: up(b.east) };
 }
 
 /** My Atlas on the map: the person's own kept Moments with a place, oldest west to newest east as above. */

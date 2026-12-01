@@ -73,6 +73,14 @@ function PeoplePicker({ picked, onChange, leaveOut = [], max }: { picked: string
       <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search your connections" aria-label="Search your connections" />
       {people.isPending ? (
         <p className="cc-note">Reading your connections…</p>
+      ) : people.isError && !people.data ? (
+        // A read that failed isn't "nobody to pick".
+        <p className="cc-note">
+          Your connections couldn’t load.{' '}
+          <button type="button" className="cc-chip" onClick={() => void people.refetch()}>
+            Try again
+          </button>
+        </p>
       ) : !all.length ? (
         <p className="cc-note">
           {people.data?.length ? 'Everyone you’re connected with is in it already.' : 'Circles are made from the people you’re connected with.'}
@@ -371,6 +379,17 @@ export default function CirclesPage({ circleId, onCircle }: { circleId: string |
       </header>
       {circles.isPending ? (
         <p className="cc-note">Loading…</p>
+      ) : circles.isError && !circles.data ? (
+        // A read that failed is said, with a way to try again: drawn as "No circles yet." it hid the person's circles and
+        // invites. (The switch going off is today's 404 a moment later.)
+        !isSwitchedOff(circles.error) && (
+          <section aria-label="Your circles">
+            <p className="cc-note">Your circles couldn’t load.</p>
+            <button type="button" className="cc-button cc-strong" onClick={() => void circles.refetch()}>
+              Try again
+            </button>
+          </section>
+        )
       ) : open ? (
         <CircleDetail circle={open} onChanged={refresh} onClose={() => onCircle(null)} />
       ) : making ? (

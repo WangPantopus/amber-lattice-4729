@@ -70,6 +70,8 @@ function MailItForm({ moment, account, close, onCancel }: { moment: MailMoment; 
   const [error, setError] = useState('');
   const [sent, setSent] = useState('');
   const closing = useRef<number | null>(null);
+  // This Moment's picture, once kept as an enclosure, serves every try: kept anew on each, a failed send left a copy behind.
+  const enclosed = useRef<{ of: string; kept: Enclosed } | null>(null);
   useEffect(
     () => () => {
       if (closing.current != null) window.clearTimeout(closing.current);
@@ -82,13 +84,17 @@ function MailItForm({ moment, account, close, onCancel }: { moment: MailMoment; 
     if (busy) return;
     setBusy(true);
     setError('');
+    let sending = false;
     try {
-      const kept = await post<Enclosed>(`/api/reinvented/moments/${encodeURIComponent(moment.id)}/enclosure`, {});
+      const kept =
+        enclosed.current?.of === moment.id ? enclosed.current.kept : await post<Enclosed>(`/api/reinvented/moments/${encodeURIComponent(moment.id)}/enclosure`, {});
+      enclosed.current = { of: moment.id, kept };
       // Written as the morning postcards are (CONTRACT 8j): "A postcard from <first name>", the words, "<place> · <day>".
       const first = (moment.author?.first_name || moment.author?.name || '').split(/\s+/)[0] || 'me';
       const subject = `A postcard from ${first}`;
       const day = new Date(moment.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
       const content = [words.trim() || null, [kept.place, day].filter(Boolean).join(' · ')].filter(Boolean).join('\n\n');
+      sending = true;
       await api.mailbox.sendMail({
         recipient: { mode: 'user', userId: to },
         envelope: { type: 'letter', subject },
@@ -107,7 +113,10 @@ function MailItForm({ moment, account, close, onCancel }: { moment: MailMoment; 
       closing.current = window.setTimeout(close, 1600);
     } catch (e) {
       if (isSwitchedOff(e)) void reread();
-      setError(messageOf(e));
+      // No answer to the send itself (it timed out, or the connection dropped): the letter may have gone, and a plain
+      // "Try again" mailed it twice.
+      const unanswered = sending && ['ECONNABORTED', 'ERR_NETWORK'].includes((e as { code?: string } | null)?.code || '');
+      setError(unanswered ? 'It may have been sent. Check your Mail before trying again.' : messageOf(e));
     } finally {
       setBusy(false);
     }

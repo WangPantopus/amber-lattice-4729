@@ -89,6 +89,17 @@ export default function ShareSheet({ open, onClose, name, seed, photoUrl, rings,
   const pendingReach = useRef<Record<string, ProfilePartSetting>>({});
   const reachTimer = useRef<number | null>(null);
   const round = useRef(0);
+  // What the server last answered, and which save was started last. A failed save goes back to the server's answer:
+  // the screen as it was before the last pick already held the earlier picks of the same save as if they were saved.
+  const confirmed = useRef<ProfileShare | null>(null);
+  const saveRound = useRef(0);
+  // An answer with the picks still waiting to be saved laid over it, so a pick made meanwhile doesn't jump back.
+  const withWaiting = (answer: ProfileShare): ProfileShare => {
+    const waiting = pendingReach.current;
+    return Object.keys(waiting).length
+      ? { ...answer, parts: answer.parts.map((p) => (waiting[p.key] ? { ...p, setting: waiting[p.key] } : p)) }
+      : answer;
+  };
 
   useEffect(() => {
     setCanSend(typeof navigator !== 'undefined' && typeof navigator.share === 'function');
@@ -101,6 +112,7 @@ export default function ShareSheet({ open, onClose, name, seed, photoUrl, rings,
       const next = await api.profilePage.getShare();
       if (mine !== round.current) return;
       for (const part of next.parts || []) if (part.setting !== 'anyone') offSetting.current[part.key] = part.setting as ProfilePartSetting;
+      confirmed.current = next;
       setShare(next);
       setLoadState('ready');
       if (!next.work_pieces) {
@@ -123,17 +135,20 @@ export default function ShareSheet({ open, onClose, name, seed, photoUrl, rings,
 
   const save = async (key: string, body: Parameters<typeof api.profilePage.saveShare>[0], optimistic: ProfileShare) => {
     const before = share;
+    const mine = ++saveRound.current;
     setShare(optimistic);
     setSaving(key);
     setStatus('');
     setError('');
     try {
       const saved = await api.profilePage.saveShare(body);
-      setShare(saved);
+      confirmed.current = saved;
+      // A save started after this one shows its own picks until its own answer comes.
+      if (mine === saveRound.current) setShare(withWaiting(saved));
       setStatus('Saved.');
       onSaved?.(saved);
     } catch (err) {
-      setShare(before);
+      if (mine === saveRound.current) setShare(confirmed.current ? withWaiting(confirmed.current) : before);
       setError(extractApiError(err, "Your change wasn't saved. Try again."));
     } finally {
       setSaving(null);
