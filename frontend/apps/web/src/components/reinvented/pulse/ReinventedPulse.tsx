@@ -1187,24 +1187,39 @@ export default function ReinventedPulse() {
     },
     [pins, openPin, following, shown, selected, wide, rest, folded],
   );
-  // A row tapped while the list follows the map flies the map to it and lights its pin; a second tap opens it. The row's own
-  // controls (reactions, replies, "show on the map") stay theirs.
+  // A row tapped while the list follows the map flies the map to it and lights its pin; a second tap opens it. In the list
+  // window (from 1,024 px) one click opens it, its pin lit where it already is: the row is listed because its pin is in the
+  // open part of the map (founder, 2026-12-01: a click on a Moment or a post there opened nothing; the first click only
+  // glided the map, and the list read for the new area put another row under the second). The row's own controls
+  // (reactions, replies, "show on the map") stay theirs.
   const onRowTap = (e: ReactMouseEvent<HTMLElement>, it: ListItem) => {
     if (!following) return;
     if ((e.target as HTMLElement).closest('button, a, input, textarea, select, label, [role="menu"], [role="menuitem"]')) return;
     const p = itemPoint(it);
-    if (selectedRow === rowKey(it) || !p) {
-      // The second tap (or the first, on a post with no place to fly to) opens it. A Moment's own picture opens it; today's
-      // post card has no open on its body, so a post opens here (PHASE-6 G: it could not be opened by tapping twice).
-      if (it.type === 'post') {
+    if (floating || selectedRow === rowKey(it) || !p) {
+      if (floating) {
+        setSelectedRow(rowKey(it));
+        setSelected(pinKeyOf(it));
+      }
+      // The second tap (or the first, on a post with no place to fly to; any click in the list window) opens it. A Moment's
+      // own picture opens it (a kept video plays in place there); its words open it here.
+      if (it.type === 'moment') {
+        if ((e.target as HTMLElement).closest('.rp-moment-window')) return;
         e.preventDefault();
         e.stopPropagation();
-        // The click lands on the card's body, which takes no focus: the row's own first control takes it, so the post's
-        // window gives the focus back to this row when it closes (the last walk: it went to the list's "No place").
-        const own = e.currentTarget.querySelector<HTMLElement>('button, a[href], [tabindex]:not([tabindex="-1"])');
-        if (own && !own.contains(document.activeElement)) own.focus({ preventScroll: true });
-        openPost(it.post.id);
+        // The picture takes the focus, so the window gives it back to this row when it closes.
+        e.currentTarget.querySelector<HTMLElement>('.rp-moment-window')?.focus({ preventScroll: true });
+        openMoment(it.id);
+        return;
       }
+      // A post opens here (PHASE-6 G: it could not be opened by tapping twice).
+      e.preventDefault();
+      e.stopPropagation();
+      // The click lands on the card's body, which takes no focus: the row's own first control takes it, so the post's
+      // window gives the focus back to this row when it closes (the last walk: it went to the list's "No place").
+      const own = e.currentTarget.querySelector<HTMLElement>('button, a[href], [tabindex]:not([tabindex="-1"])');
+      if (own && !own.contains(document.activeElement)) own.focus({ preventScroll: true });
+      openPost(it.post.id);
       return;
     }
     e.preventDefault();
