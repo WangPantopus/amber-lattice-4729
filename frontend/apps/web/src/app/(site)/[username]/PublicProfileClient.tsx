@@ -1306,11 +1306,17 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
 
   // ── The card (board 17, `?card=1`) ──
 
-  if (cardView && withSources && shownSources) {
-    // Yours is what anyone with your link sees (the page a signed-out visit drew first, until your own read of it
-    // arrives); anyone else's is the page they get. Either way the code opens the main link.
-    const ownCard = isOwnProfile ? (ownerCard ?? (isProfilePage(initialPage) ? { round: -1, page: initialPage, failed: false } : null)) : null;
-    const cardPage = isOwnProfile ? ownCard?.page ?? null : shownSources;
+  // A card is a hand-out whose code opens the main link, so it shows what the main link shows, whoever prints it
+  // (REVIEWS #5511): yours is read as anyone with your link sees it (the page a signed-out visit drew first, until your
+  // own read of it arrives); anyone else's is the signed-out page, never their own richer view. A profile kept to people
+  // on Pantopus has no signed-out page: its card is what any signed-in person sees, so only a plain member's own page
+  // is one (a connection's or household's is not, and they get the profile instead). The viewer's own read must open
+  // (`shownSources`): a block either way gives no card.
+  const signedOutCard = isProfilePage(initialPage) ? initialPage : null;
+  const othersCard = signedOutCard ?? (shownSources?.view === 'member' ? shownSources : null);
+  if (cardView && withSources && shownSources && (isOwnProfile || othersCard)) {
+    const ownCard = isOwnProfile ? (ownerCard ?? (signedOutCard ? { round: -1, page: signedOutCard, failed: false } : null)) : null;
+    const cardPage = isOwnProfile ? ownCard?.page ?? null : othersCard;
     const handle = cardPage?.header.username || shownSources.header.username || profileIdentifier;
     const shareUrl = (shownSources.actions || []).find((action) => action.kind === 'share' && action.url)?.url;
     const codeUrl = shareUrl || `${APP_WEB_URL}/${encodeURIComponent(handle)}`;
@@ -1730,6 +1736,12 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
       onChanged={isOwnProfile && !previewing ? refreshSources : null}
       onReread={previewing ? null : refreshSources}
       ready={mounted}
+      onShare={showOwnerOnly ? () => void handleShare() : null}
+      viewerFace={currentUser && !previewing ? {
+        name: currentUser.name || [currentUser.firstName, currentUser.lastName].filter(Boolean).join(' ') || currentUser.username || 'You',
+        portraitUrl: currentUser.profile_picture_url || currentUser.avatar_url || null,
+        seed: String(currentUser.id),
+      } : null}
       onDoor={(door) => {
         // Doors (P3.3): a signed-out visitor signs in first, then comes back to this profile. A message door opens
         // today's conversation with its sentence in the composer, unsent; Send a card opens the card flow for them.
