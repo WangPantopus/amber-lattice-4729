@@ -79,6 +79,7 @@ import app.pantopus.android.ui.screens.profile.sources.WriteLineSheet
 import app.pantopus.android.ui.screens.profile.sources.newRoleEditor
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
+import kotlinx.coroutines.flow.StateFlow
 import java.util.UUID
 
 /** Where the profile with sources hands off to today's screen and the app. */
@@ -119,6 +120,14 @@ internal class SourcesHostCallbacks(
 )
 
 /**
+ * A flow of a view-model that only some modes have (the owner's Work, signing, Known for: none in Preview as),
+ * collected in its own group. Collected through `?.` instead, switching between the owner's page and Preview as left
+ * the page's remembered state out of step and closed the app.
+ */
+@Composable
+private fun <T> collectedOrNull(flow: StateFlow<T>?): T? = if (flow == null) null else flow.collectAsStateWithLifecycle().value
+
+/**
  * The profile with sources inside today's profile screen: [page] is drawn by `ProfileSourcesFrame`, and everything
  * around it (Connect, Message and their sheets, ⋯, the owner's Edit profile, Preview as, tips, account list and Log
  * out, the pinned row) is today's, so it all works as it does today (SPEC §2, "What stays").
@@ -145,14 +154,14 @@ internal fun ProfileSourcesPage(
     val context = LocalContext.current
     // Phase 2 (board 10): the owner's offers and pieces at the top of Work, and the piece editor over the page.
     val ownerWork: ProfileOwnerWorkViewModel? = if (owner != null && preview == null) hiltViewModel() else null
-    val ownerPieces = ownerWork?.state?.collectAsStateWithLifecycle()?.value
+    val ownerPieces = collectedOrNull(ownerWork?.state)
     LaunchedEffect(ownerWork) { ownerWork?.load() }
     // Signing (P2.5): "Asked of you" on the owner's own Work, and a signer's own choices on any piece they signed.
     val ties: ProfileTiesViewModel? = if (preview == null && viewerId != null) hiltViewModel() else null
-    val asks = ties?.asks?.collectAsStateWithLifecycle()?.value.orEmpty()
-    val asksBusy = ties?.busy?.collectAsStateWithLifecycle()?.value.orEmpty()
-    val tiesNotice = ties?.notice?.collectAsStateWithLifecycle()?.value
-    val tiesChanged = ties?.changed?.collectAsStateWithLifecycle()?.value ?: 0
+    val asks = collectedOrNull(ties?.asks).orEmpty()
+    val asksBusy = collectedOrNull(ties?.busy).orEmpty()
+    val tiesNotice = collectedOrNull(ties?.notice)
+    val tiesChanged = collectedOrNull(ties?.changed) ?: 0
     LaunchedEffect(ties, owner != null) { if (owner != null) ties?.loadAsks() }
     LaunchedEffect(tiesNotice) {
         tiesNotice?.let {
@@ -170,11 +179,11 @@ internal fun ProfileSourcesPage(
     var editor by rememberSaveable(stateSaver = PieceEditorRequestSaver) { mutableStateOf<PieceEditorRequest?>(null) }
     // Known for (P3.2): the writer's sheet, a line taken back, every line opened, the person's Lines for you.
     val knownFor: ProfileKnownForViewModel? = if (preview == null && viewerId != null) hiltViewModel() else null
-    val knownForList = knownFor?.list?.collectAsStateWithLifecycle()?.value
-    val knownForSheet = knownFor?.sheet?.collectAsStateWithLifecycle()?.value
-    val knownForBusy = knownFor?.busy?.collectAsStateWithLifecycle()?.value.orEmpty()
-    val knownForNotice = knownFor?.notice?.collectAsStateWithLifecycle()?.value
-    val knownForChanged = knownFor?.changed?.collectAsStateWithLifecycle()?.value ?: 0
+    val knownForList = collectedOrNull(knownFor?.list)
+    val knownForSheet = collectedOrNull(knownFor?.sheet)
+    val knownForBusy = collectedOrNull(knownFor?.busy).orEmpty()
+    val knownForNotice = collectedOrNull(knownFor?.notice)
+    val knownForChanged = collectedOrNull(knownFor?.changed) ?: 0
     LaunchedEffect(knownForNotice) {
         knownForNotice?.let {
             host.onToast(it)
