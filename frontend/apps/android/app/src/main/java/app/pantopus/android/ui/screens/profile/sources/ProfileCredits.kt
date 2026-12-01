@@ -516,24 +516,16 @@ internal fun EditorCredits(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     ProfileAvatar(name = person.name, photoUrl = person.portraitUrl, seed = person.userId, size = 40.dp)
-                    Text(
-                        listOfNotNull(person.name, person.why).joinToString(", "),
-                        style = SourcesType.rowTitle,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        "Ask to sign",
-                        style = SourcesType.link.copy(color = if (asking) PantopusColors.appTextMuted else PantopusColors.primary600),
-                        modifier =
-                            Modifier
-                                .heightIn(min = 48.dp)
-                                .clickable(
-                                    enabled = !asking,
-                                    onClickLabel = "Ask ${person.name} to sign",
-                                    role = Role.Button,
-                                ) { onAsk(person) }
-                                .padding(horizontal = 12.dp, vertical = 14.dp),
-                    )
+                    val ask: @Composable () -> Unit = {
+                        AskToSign(person, asking, onAsk)
+                    }
+                    // At the largest text "Ask to sign" goes under the name.
+                    val stacked = profileLargeText()
+                    Column(Modifier.weight(1f)) {
+                        Text(listOfNotNull(person.name, person.why).joinToString(", "), style = SourcesType.rowTitle)
+                        if (stacked) ask()
+                    }
+                    if (!stacked) ask()
                 }
                 SourcesDivider(Modifier.padding(horizontal = 16.dp))
             }
@@ -585,6 +577,27 @@ internal fun EditorCredits(
             )
         }
     }
+}
+
+@Composable
+private fun AskToSign(
+    person: SuggestedCredit,
+    asking: Boolean,
+    onAsk: (SuggestedCredit) -> Unit,
+) {
+    Text(
+        "Ask to sign",
+        style = SourcesType.link.copy(color = if (asking) PantopusColors.appTextMuted else PantopusColors.primary600),
+        modifier =
+            Modifier
+                .heightIn(min = 48.dp)
+                .clickable(
+                    enabled = !asking,
+                    onClickLabel = "Ask ${person.name} to sign",
+                    role = Role.Button,
+                ) { onAsk(person) }
+                .padding(horizontal = 12.dp, vertical = 14.dp),
+    )
 }
 
 @Composable
