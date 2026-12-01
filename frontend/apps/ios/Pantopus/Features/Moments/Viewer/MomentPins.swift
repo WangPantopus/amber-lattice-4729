@@ -81,6 +81,13 @@ struct MomentPinReactionBody: Encodable {
     let x: Double
     let y: Double
     let signal: String
+    /// One id for this drop, so a send the network tried twice is kept once.
+    let clientRequestId = UUID().uuidString.lowercased()
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, x, y, signal
+        case clientRequestId = "client_request_id"
+    }
 }
 
 /// The pins of each Moment read in this run, and what the reader is doing with them.
@@ -115,6 +122,12 @@ final class MomentPinsStore {
     }
 
     @ObservationIgnored private var player: AVPlayer?
+    @ObservationIgnored private var playerFailed: NSKeyValueObservation?
+
+    /// A voice pin has the phone's sound: it isn't given back under it (`MomentsVoiceAudio.giveBack`).
+    var hearing: Bool {
+        player != nil
+    }
 
     /// While a pin is being dropped or one is open, the viewer holds still.
     var holds: Bool {
@@ -159,9 +172,11 @@ final class MomentPinsStore {
             )
             pins[momentId, default: []].append(created.pin)
             bumpReplies(momentId, by: 1)
-            closeCard()
+            // Only the card it was dropped from: an answer that came after the viewer moved on closed, or wrote on,
+            // a card opened on the next Moment.
+            if dropping == momentId { closeCard() }
         } catch {
-            note = MomentRepliesWords.failure(error)
+            if dropping == momentId { note = MomentRepliesWords.failure(error) }
             await PulseReinventedFlags.shared.recheck()
         }
     }
@@ -178,9 +193,9 @@ final class MomentPinsStore {
             let created = try JSONDecoder().decode(MomentPinCreatedDTO.self, from: data)
             pins[momentId, default: []].append(created.pin)
             bumpReplies(momentId, by: 1)
-            closeCard()
+            if dropping == momentId { closeCard() }
         } catch {
-            note = MomentRepliesWords.failure(error)
+            if dropping == momentId { note = MomentRepliesWords.failure(error) }
             await PulseReinventedFlags.shared.recheck()
         }
     }
@@ -190,9 +205,9 @@ final class MomentPinsStore {
             try await MomentsAPI.send(TogetherEndpoints.removeReply(momentId: momentId, replyId: pin.id))
             pins[momentId]?.removeAll { $0.id == pin.id }
             bumpReplies(momentId, by: -1)
-            closeCard()
+            if open == pin.id { closeCard() }
         } catch {
-            note = MomentRepliesWords.failure(error)
+            if open == pin.id { note = MomentRepliesWords.failure(error) }
         }
     }
 
@@ -209,8 +224,19 @@ final class MomentPinsStore {
     func hear(_ pin: MomentPinDTO) {
         guard let url = pin.audioURL.flatMap(URL.init(string:)) else { return }
         player?.pause()
+        // The Moment's own voice or place sound stops first: a pin's voice used to play over it.
+        MomentSoundPlayer.shared.stop()
         MomentsVoiceAudio.begin()
-        player = AVPlayer(url: url)
+        let item = AVPlayerItem(url: url)
+        // A voice this phone can't play says so on the pin's card, where the tap used to do nothing.
+        playerFailed = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+            guard item.status == .failed else { return }
+            Task { @MainActor [weak self] in
+                guard let self, player?.currentItem === item else { return }
+                note = MomentSoundPlayer.unplayableWords
+            }
+        }
+        player = AVPlayer(playerItem: item)
         player?.play()
     }
 
@@ -218,6 +244,7 @@ final class MomentPinsStore {
     /// whatever came next.
     func quiet() {
         guard player != nil else { return }
+        playerFailed = nil
         player?.pause()
         player = nil
         MomentsVoiceAudio.end()
@@ -225,9 +252,7 @@ final class MomentPinsStore {
 
     /// A pin is a reply: the replies chip counts it.
     private func bumpReplies(_ momentId: String, by change: Int) {
-        let prompt = MomentRepliesPrompt.shared
-        let base = prompt.counts[momentId] ?? countOnMoment[momentId] ?? 0
-        prompt.counts[momentId] = max(0, base + change)
+        MomentRepliesPrompt.shared.bump(momentId, by: change, answered: countOnMoment[momentId] ?? 0)
     }
 
     /// The replies count each Moment answered with, kept when its pins were read.

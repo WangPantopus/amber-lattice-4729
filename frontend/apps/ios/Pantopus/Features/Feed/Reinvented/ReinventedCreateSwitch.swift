@@ -25,6 +25,10 @@ struct ReinventedPostDraft {
     var place: PostPlaceTag?
     var toConnections = false
     var underMadeUpName = false
+    /// The Studio's video could not be read for a Post (too large, or its export failed): said, not left out silently.
+    var videoLeftOut = false
+    /// The Studio's model it was read from; nil for a composer opened without one (a long press on +).
+    var studio: ObjectIdentifier?
 }
 
 @MainActor
@@ -70,8 +74,11 @@ final class ReinventedCreateSwitch {
 
     /// Post was chosen (in the Studio, or by a long press on +): the Studio closes and the composer opens.
     func openPost(_ draft: ReinventedPostDraft = ReinventedPostDraft()) {
-        pending = draft
         let studio = ReinventedStudioPresenter.shared
+        // Read from a Studio that is no longer the one open (a video takes seconds to read: it was closed meanwhile,
+        // or a second tap's draft comes after the first opened the composer): nothing opens a second time.
+        if let from = draft.studio, studio.composing.map({ ObjectIdentifier($0.model) }) != from { return }
+        pending = draft
         if let composing = studio.composing {
             // The pictures were read into the draft already: what the Studio made ready for a Moment goes.
             composing.model.abandon()
@@ -84,6 +91,7 @@ final class ReinventedCreateSwitch {
     /// one post's photos and videos. None readable: the library shows why and stays.
     func openPost(picked assets: [PHAsset], from model: MomentsComposerModel) async {
         var draft = ReinventedPostDraft()
+        draft.studio = ObjectIdentifier(model)
         draft.photos = await ReinventedPostDraft.photos(of: assets)
         guard !draft.photos.isEmpty else {
             model.error = "Couldn't open those. Try again."
@@ -108,7 +116,7 @@ final class ReinventedCreateSwitch {
         if let draft {
             let words = draft.body.trimmingCharacters(in: .whitespacesAndNewlines)
             model.audience = draft.toConnections ? .connections : .nearby
-            if let first = draft.photos.first, let file = Self.file(of: first) {
+            if let first = draft.forStudio, let file = Self.file(of: first) {
                 request.shared = MomentsSharedMedia(file: file, isVideo: first.mimeType?.hasPrefix("video") == true)
                 model.caption = words
             } else if !words.isEmpty {
@@ -179,11 +187,18 @@ struct ReinventedAddButton: View {
 }
 
 extension ReinventedPostDraft {
+    /// The attachment the Studio takes for a Moment: the first photo or video. A PDF is passed over: handed on as a
+    /// picture, the Studio could only say it couldn't open it.
+    var forStudio: PulseComposePhoto? {
+        photos.first { photo in photo.mimeType.map { $0.hasPrefix("image") || $0.hasPrefix("video") } ?? true }
+    }
+
     /// What the Studio holds, as a Post's start: the picture as taken or picked (the Studio's marks and stamps stay
     /// behind), the caption or the card's words, a picked public place, and who it was for.
     @MainActor
     static func from(studio model: MomentsComposerModel) async -> ReinventedPostDraft {
         var draft = ReinventedPostDraft()
+        draft.studio = ObjectIdentifier(model)
         draft.toConnections = model.audience == .connections
         draft.underMadeUpName = model.postsUnderMadeUpName
         if let venue = model.pickedVenue {
@@ -215,7 +230,11 @@ extension ReinventedPostDraft {
             }
         case let .video(url):
             draft.body = model.caption
-            if let video = try? await PulseComposePhoto.shared(file: url, isVideo: true) { draft.photos = [video] }
+            if let video = try? await PulseComposePhoto.shared(file: url, isVideo: true) {
+                draft.photos = [video]
+            } else {
+                draft.videoLeftOut = true
+            }
         case .text, nil:
             draft.body = model.text
         }
@@ -437,7 +456,14 @@ struct ReinventedPostedNote: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onReceive(NotificationCenter.default.publisher(for: .pulsePostsDidChange)) { change in
-                guard let created = change.userInfo?[PulsePostsRefresh.createdKey] as? PulsePostCreated else { return }
+                guard let created = change.userInfo?[PulsePostsRefresh.createdKey] as? PulsePostCreated else {
+                    // A post deleted on its own page (in its window, the list stays beside it), or one edited, closed
+                    // or its author blocked: the list reads again, as today's feed does. One changed where it is (a
+                    // reaction, a save, a reply) leaves the list and the reader's place in it alone.
+                    let changed = change.userInfo?[PulsePostsRefresh.changeKey] as? PulsePostChange
+                    if changed == nil || changed?.removed == true { Task { await pulse.refresh() } }
+                    return
+                }
                 map.reread()
                 Task { note = await pulse.showPosted(created) }
             }

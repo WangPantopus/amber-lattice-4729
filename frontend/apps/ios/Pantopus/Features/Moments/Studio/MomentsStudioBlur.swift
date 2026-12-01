@@ -66,6 +66,12 @@ struct MomentsStudioBlurState {
     /// A blur being drawn now: a second ask waits for it instead of drawing the same photo again beside it (the sheet
     /// closing starts one, and Post asks at once), and Post is off until it is done.
     var running: Task<Bool, Never>?
+    /// This blur is what took a Live Photo's motion off (`motionSpoiled`), so undoing it gives the motion back. One
+    /// drawn into a photo that had lost it already (a strip, a look over an earlier blur) leaves it off when undone.
+    var spoils = false
+    /// The photo before the film look `photo` wears, kept while a blur is in: the look row then starts from it blurred
+    /// the same way, and "Undo the blur" puts it back.
+    var plain: UIImage?
 
     /// A box the person drew by hand to blur that isn't in the photo yet: their own choice, still only on the screen.
     var handBoxWaits: Bool {
@@ -99,7 +105,10 @@ extension MomentsComposerModel {
         marking.studio?.blur = MomentsStudioBlurState(photo: image)
         let found = await Task.detached(priority: .utility) { MomentsBlurFinder.spots(in: image) }.value
         guard marking.studio?.blur?.photo === image else { return }
-        marking.studio?.blur?.spots = found
+        // A box drawn by hand while the photo was still being looked through stays: replaced by what was found, it
+        // left the list, and the next blur drew the photo again without it.
+        let byHand = marking.studio?.blur?.spots.filter { $0.kind == .hand } ?? []
+        marking.studio?.blur?.spots = found + byHand
         marking.studio?.blur?.searching = false
     }
 
@@ -146,18 +155,45 @@ extension MomentsComposerModel {
             return true
         }
         let original = state.photo
-        let made = await Task.detached(priority: .userInitiated) { MomentsBlurFinder.blur(original, boxes) }.value
+        // The photo before the film look this one wears takes the same blur, so another look, or Original, starts from
+        // a blurred photo too.
+        let plain = lookUnder(state)
+        let drawn = await Task.detached(priority: .userInitiated) { () -> (UIImage, UIImage?)? in
+            guard let photo = MomentsBlurFinder.blur(original, boxes) else { return nil }
+            guard let plain else { return (photo, nil) }
+            guard let under = MomentsBlurFinder.blur(plain, boxes) else { return nil }
+            return (photo, under)
+        }.value
         guard studioBlur?.photo === original else { return false }
         // The blur couldn't be drawn: nothing is marked as blurred, and the person is told (the photo is as it was).
-        guard let made else {
+        guard let (made, under) = drawn else {
             error = "Couldn't blur the photo. Try again."
             return false
         }
         marking.studio?.blur?.blurred = made
         marking.studio?.blur?.baked = Set(chosen.map(\.id))
-        use(marked: made, marking.marks, placement: marking.placement)
+        if let under {
+            // The look stays the photo's look: its record follows the blurred photo. Left on the photo before the blur,
+            // the look row read "Original" over a photo still in its look, and the look could not be taken off.
+            marking.studio?.blur?.plain = plain
+            marking.studio?.lookOriginal = under
+            marking.studio?.lookResult = made
+        }
+        // A Live Photo's clip would show again what was just blurred.
+        if marking.studio?.motionSpoiled != true {
+            marking.studio?.blur?.spoils = true
+            marking.studio?.motionSpoiled = true
+        }
+        use(marked: made, studioFresh(marking.marks, on: made, at: marking.placement), placement: marking.placement)
         // The blurred photo is the same photo: its spots go on holding (`studioBlur`).
         return true
+    }
+
+    /// The photo before the film look the blur's photo wears, while the look still holds it; nil with no look on it.
+    private func lookUnder(_ state: MomentsStudioBlurState) -> UIImage? {
+        guard let tools = marking.studio, tools.look != .original, let looked = tools.lookResult,
+              looked === state.photo || looked === state.blurred else { return nil }
+        return state.plain ?? tools.lookOriginal
     }
 
     /// The photo back as it was before the blur.
@@ -165,7 +201,24 @@ extension MomentsComposerModel {
         guard let state = studioBlur, let blurred = state.blurred, case let .photo(image) = draft, image === blurred else { return }
         marking.studio?.blur?.blurred = nil
         marking.studio?.blur?.baked = []
-        use(marked: state.photo, marking.marks, placement: marking.placement)
+        // The boxes drawn by hand are switched off with it: left on, each "waited" again, and the sheet's closing (or
+        // Post) blurred the photo straight back.
+        var spots = state.spots
+        for index in spots.indices where spots[index].kind == .hand {
+            spots[index].blur = false
+        }
+        marking.studio?.blur?.spots = spots
+        // The look's record goes back with the photo, and a Live Photo's motion comes back when this blur took it off.
+        if let plain = state.plain, marking.studio?.lookResult === blurred {
+            marking.studio?.lookOriginal = plain
+            marking.studio?.lookResult = state.photo
+        }
+        marking.studio?.blur?.plain = nil
+        if state.spoils {
+            marking.studio?.blur?.spoils = false
+            marking.studio?.motionSpoiled = false
+        }
+        use(marked: state.photo, studioFresh(marking.marks, on: state.photo, at: marking.placement), placement: marking.placement)
     }
 
     /// The Blur sheet closed without "Blur them into the photo" (a swipe down): a box the person drew by hand is blurred

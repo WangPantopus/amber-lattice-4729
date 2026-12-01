@@ -36,6 +36,9 @@ struct ReinventedPostWindowPost<Post: View>: View {
         stack {
             if let media {
                 ReinventedPostWindowMedia(items: media, layersOf: layersOf)
+                    // Another post opened in the window starts at its own first picture: kept as the same pager, it
+                    // stayed on the picture number the last post was left at.
+                    .id(layersOf?.post)
                     .frame(width: card.width, height: card.height)
             }
             post

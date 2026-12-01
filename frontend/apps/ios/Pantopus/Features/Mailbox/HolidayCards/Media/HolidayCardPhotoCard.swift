@@ -62,7 +62,8 @@ extension HolidayCardFlowViewModel {
         let line = caption.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         photoFront = CardFront(
             frame: style?.frame.rawValue ?? frame.rawValue,
-            caption: String(line.prefix(spec.captionLimit)),
+            // The limit is in letters as the server counts them (code points), as the note's is.
+            caption: String(String.UnicodeScalarView(line.unicodeScalars.prefix(spec.captionLimit))),
             style: style?.id
         )
         largeDesign = nil

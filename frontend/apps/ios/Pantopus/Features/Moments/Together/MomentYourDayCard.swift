@@ -21,9 +21,35 @@ struct YourDayCard: View {
     private let model = YourDayModel.shared
     @State private var picking = false
     @State private var picked: [PhotosPickerItem] = []
+    /// "Not now" on the 18+ sheet, until that sheet has gone.
+    @State private var declinedAdult = false
 
     var body: some View {
+        // Read here, so the card is drawn again when the question is asked and when it is answered.
+        let asksAdult = model.adult?.asksAdult == true
         content
+            // The 18+ question, when "Your day" would be the account's first Moment (`YourDayModel.adult`): today's
+            // sheet, as the composer shows it. On its own view: two sheets on one view let only one of them present.
+            .background {
+                Color.clear.sheet(
+                    isPresented: .constant(asksAdult),
+                    onDismiss: {
+                        let answered = !declinedAdult
+                        declinedAdult = false
+                        Task { await model.adultSheetClosed(answered: answered) }
+                    },
+                    content: {
+                        if let adult = model.adult {
+                            MomentsAdultSheet(model: adult) {
+                                declinedAdult = true
+                                adult.asksAdult = false
+                            }
+                            .presentationDetents([.height(300)])
+                            .interactiveDismissDisabled()
+                        }
+                    }
+                )
+            }
             .photosPicker(
                 isPresented: $picking,
                 selection: $picked,

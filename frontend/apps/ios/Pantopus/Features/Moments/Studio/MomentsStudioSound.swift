@@ -91,7 +91,11 @@ extension MomentsComposerModel {
         let files = sends.flatMap { [$0.recording.file, $0.recording.original].compactMap { $0 } }
         MomentsStudioTakes.sending.formUnion(files)
         Task { @MainActor in
-            defer { MomentsStudioTakes.sending.subtract(files) }
+            let hold = MomentsStudioTakes.hold("Moment sound")
+            defer {
+                hold.end()
+                MomentsStudioTakes.sending.subtract(files)
+            }
             var refused: [(what: String, why: String)] = []
             for send in sends {
                 if let why = await send.upload(momentId: moment.id) { refused.append((send.what, why)) }
@@ -111,6 +115,17 @@ extension MomentsComposerModel {
 enum MomentsStudioTakes {
     /// Files a send is still to read; the send removes them itself.
     static var sending: Set<URL> = []
+    /// The seconds before each try of a send, five in all over about a minute. A lost connection or a server fault is
+    /// tried again; two quick tries gave up while the Moment's own picture was still going up on the same weak signal.
+    static let waits: [Double] = [0, 2, 6, 14, 30]
+
+    /// The short time the system gives to finish once the app is left, for a send: without it a try in flight stopped
+    /// there. Handed back by `end()`, or by the system when the time is up (the tries go on when the app is back).
+    static func hold(_ name: String) -> MomentsBackgroundHold {
+        let hold = MomentsBackgroundHold()
+        hold.id = UIApplication.shared.beginBackgroundTask(withName: name) { hold.end() }
+        return hold
+    }
 
     /// Removes `old`'s files, but for those `new` still uses (the same take with its wind cleaned, or put back).
     static func drop(_ old: MomentsStudioRecording?, keeping new: MomentsStudioRecording? = nil) {
@@ -138,13 +153,17 @@ struct MomentsSoundSend {
         }
     }
 
-    /// Sends it; nil when it went on, else what to tell its author: the server's own sentence where it gave one. A 503
-    /// or a lost connection is tried once more; `403 PULSE_REINVENTED_OFF` reads the switch again at once (CONTRACT 7e).
+    /// Sends it; nil when it went on, else what to tell its author: the server's own sentence where it gave one. A
+    /// server fault or a lost connection is tried again (`MomentsStudioTakes.waits`), and the take is kept for it: it
+    /// goes once it is up or the server has said no. `403 PULSE_REINVENTED_OFF` reads the switch again at once (CONTRACT 7e).
     @MainActor
     func upload(momentId: String) async -> String? {
+        var kept = false
         defer {
-            try? FileManager.default.removeItem(at: recording.file)
-            if let original = recording.original { try? FileManager.default.removeItem(at: original) }
+            if !kept {
+                try? FileManager.default.removeItem(at: recording.file)
+                if let original = recording.original { try? FileManager.default.removeItem(at: original) }
+            }
         }
         guard let data = try? Data(contentsOf: recording.file) else { return "It couldn't be read on your iPhone." }
         var fields = ["kind": kind, "duration_ms": String(recording.durationMs)]
@@ -153,18 +172,20 @@ struct MomentsSoundSend {
         if let words, let json = try? JSONEncoder().encode(words) { fields["words"] = String(data: json, encoding: .utf8) }
         let file = MultipartFile(fieldName: "file", filename: "\(kind).m4a", mimeType: "audio/mp4", data: data)
         var failure = StudioPlayFailure(status: 0, code: nil, words: nil)
-        for attempt in 0..<2 {
-            if attempt > 0 { try? await Task.sleep(for: .seconds(2)) }
+        kept = true
+        for wait in MomentsStudioTakes.waits {
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
             guard let answer = try? await MultipartUploader.shared.uploadMomentSound(momentId: momentId, file: file, fields: fields) else {
-                // A lost connection: once more.
+                // A lost connection: again.
                 continue
             }
+            // A server fault: again; any other answer stands, and the take goes with it.
+            kept = answer.status >= 500
             if (200..<300).contains(answer.status) { return nil }
             let json = (try? JSONSerialization.jsonObject(with: answer.body)) as? [String: Any]
             failure = StudioPlayFailure(status: answer.status, code: json?["code"] as? String, words: json?["error"] as? String)
             if failure.code == "PULSE_REINVENTED_OFF" { await PulseReinventedFlags.shared.recheck() }
-            // Storage down: once more; any other answer stands.
-            guard answer.status == 503 else { break }
+            guard kept else { break }
         }
         return failure.message("It couldn't be sent. Try again on a new Moment.")
     }
@@ -306,14 +327,24 @@ struct MomentsSoundRecordRow: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             controls
             if let kept, !mine { MomentsSoundWindChip(kept: kept, onChange: onChange) }
+            // A whisper's row stands by itself in Illuminate, with nothing beside it to say why no recording began (the
+            // microphone is off for Pantopus): the button looked as if it did nothing.
+            if kind == .whisper, recordingKind == kind, case let .failed(words) = recorder.state {
+                Text(words)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
     private var controls: some View {
         HStack(spacing: Spacing.s2) {
+            // A take that came to nothing (stopped at once, or cut off as it began) leaves the one kept: passed on as
+            // "none", it took the kept take off, and a voice's corrected words with it.
             if mine, recorder.recording {
                 chip("Stop · \(Self.time(recorder.elapsed)) / \(Self.time(kind.seconds))", icon: .square, on: true) {
-                    Task { await onChange(recorder.stop()) }
+                    Task { if let made = await recorder.stop() { onChange(made) } }
                 }
             } else if mine, recorder.state == .hearing {
                 chip("Hearing your words…", icon: .mic, on: false) {}
@@ -321,13 +352,15 @@ struct MomentsSoundRecordRow: View {
                 chip(kept == nil ? (kind == .voice ? "Record your voice" : "Record 3 seconds") : "Record again", icon: .mic, on: false) {
                     recordingKind = kind
                     Task {
-                        await recorder.start(kind) { made in onChange(made) }
+                        await recorder.start(kind) { made in if let made { onChange(made) } }
                     }
                 }
                 .disabled(recorder.recording || recorder.state == .hearing)
             }
             if let kept, !mine {
+                // Not while another row records: playing takes the phone's sound from the recording.
                 chip("Hear it", icon: .play, on: false) { player.play(kept.file, on: "studio") }
+                    .disabled(recorder.recording)
                 Button { onChange(nil) } label: {
                     Icon(.trash, size: 16, strokeWidth: 2.2, color: Theme.Color.appTextSecondary)
                         .frame(width: 38, height: 38)

@@ -130,8 +130,11 @@ extension CardTableContent {
         travel = CardTravelEnvelope(sent: piece.travel, year: piece.card.year)
         mood = piece.card.mood
         thankYou = piece.card.thankYou
-        // Your card's public link (never a reply's).
-        publicLink = piece.cardReply == nil ? CardPublicLink(cardId: piece.id, publicId: piece.card.publicId) : nil
+        // Your card's public link (never a reply's). Nor a photo card's: it has no public page, and the server refuses to
+        // make one public. One already made public keeps its link, so it can still be turned off.
+        let photoCard = piece.card.front != nil || piece.card.design == CardPhotoFrontSpec.designId
+        let offersPublic = piece.cardReply == nil && (!photoCard || piece.card.publicId != nil)
+        publicLink = offersPublic ? CardPublicLink(cardId: piece.id, publicId: piece.card.publicId) : nil
         // A photo card: your photo is its front.
         let front = CardPhotoFrontSpec(front: piece.card.front, photo: piece.card.photo) { .sent(cardId: piece.id, fileId: $0.fileId) }
         if let front {

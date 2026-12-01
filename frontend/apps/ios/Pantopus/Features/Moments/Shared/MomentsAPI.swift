@@ -120,6 +120,7 @@ enum MomentsFailure: Error, Equatable {
         "MOMENTS_DAILY_LIMIT": .dailyLimit,
         "MEDIA_TOO_LONG": .mediaTooLong,
         "MOMENT_ENDED": .ended,
+        "MOMENT_NOT_FOUND": .notFound,
         "MOMENTS_UNAVAILABLE": .unavailable,
         "MOMENT_REPLY_UNAVAILABLE": .replyUnavailable,
         "MEDIA_TOO_LARGE": .mediaTooLarge,
@@ -131,6 +132,12 @@ enum MomentsFailure: Error, Equatable {
 
     private static func from(status: Int, code: String?, error: String?) -> MomentsFailure {
         if let code, let known = codes[code] { return known }
+        // Any other refusal that says what it is keeps the server's sentence: a circle that is gone, a post that can't
+        // be found, a Retake asked for too soon. Read by its status alone, every such 404, 410 and 429 came out as "This
+        // Moment isn't available.", "This Moment has ended." or "That was a lot at once". Two with no code of their own
+        // still mean what their status says: a route this server doesn't have, and the bare rate limit.
+        let plain = code == nil && (status == 429 || error == "Route not found")
+        if [404, 410, 429].contains(status), !plain, let error, error.contains(" "), error.count <= 160 { return .other(error) }
         switch status {
         case 404: return .notFound
         // The server gave up waiting for the rest of a slow upload: the same as a dropped connection.

@@ -470,8 +470,11 @@ extension MomentsComposerModel {
         if placement != nil, backdrop == nil { marking.sampleBackdrop(video: url) }
         // The export running for the video as it was is no longer wanted.
         preparation?.cancel()
-        let aspect = placement == nil ? video.size.width / max(video.size.height, 1) : MomentPlacement.canvas
-        let placing = placement.map { MomentsVideoEncoder.Placing(placement: $0, backdrop: backdrop) }
+        // In the Studio a video with no marks keeps its own file and its place rides in the request
+        // (`studioWholePlacement`): exported onto its canvas too, after its last mark was taken off, it was placed twice.
+        let placed = marks.isEmpty && studioWhole == true ? nil : placement
+        let aspect = placed == nil ? video.size.width / max(video.size.height, 1) : MomentPlacement.canvas
+        let placing = placed.map { MomentsVideoEncoder.Placing(placement: $0, backdrop: backdrop) }
         prepareVideo(url, seconds: video.seconds, overlay: MomentMarksDrawing.overlay(marks, aspect: aspect), placing: placing)
     }
 }

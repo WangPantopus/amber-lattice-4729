@@ -45,6 +45,20 @@ extension MomentsComposerModel {
         studioStamps = []
         return await moveOn()
     }
+
+    /// The Studio holds work of its own on this picture (stamps, items, dots, cutouts, a sound, a blur or a look drawn
+    /// in, a loop or a trim), or other pictures picked together wait behind it: the X and the edge swipe ask before it
+    /// all goes, as they ask for marks. Never in today's composer, which asks exactly as before.
+    var studioHoldsWork: Bool {
+        guard let tools = marking.studio else { return false }
+        if !waiting.isEmpty || !studioStamps.isEmpty || !tools.play.isEmpty || !tools.dots.isEmpty || !tools.cutouts.isEmpty {
+            return true
+        }
+        if tools.voice != nil || tools.place != nil || !tools.whispers.isEmpty || studioLoop != nil || studioTrim != nil {
+            return true
+        }
+        return studioPair != nil || studioLook != .original || studioBlur?.blurred != nil || studioBlur?.handBoxWaits == true
+    }
 }
 
 /// The row of the ones picked together, in the Studio's bar.

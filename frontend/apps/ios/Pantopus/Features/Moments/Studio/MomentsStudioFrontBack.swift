@@ -212,7 +212,10 @@ struct MomentsStudioFrontBackEntry: View {
     @State private var open = false
 
     var body: some View {
-        if flags.isOn, MomentsFrontBack.available, model.wantsCamera, !model.camera.recording {
+        // Only once today's camera is running (the simulator's stand-in needs none): with the camera not allowed, the
+        // mode opened and said this phone can't use both cameras.
+        if flags.isOn, MomentsFrontBack.available, model.wantsCamera, !model.camera.recording,
+           model.camera.ready == true || MomentsFrontBackStandIn.isOn {
             VStack {
                 Spacer()
                 HStack {

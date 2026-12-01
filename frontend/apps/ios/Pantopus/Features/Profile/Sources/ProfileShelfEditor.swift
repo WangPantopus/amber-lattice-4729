@@ -38,6 +38,10 @@ final class ProfileShelfEditorModel {
     var items: [Item] = []
     var problem: String?
     private var initial: [String] = []
+    /// The editor was left without saving: a picture still adding is deleted when its upload ends.
+    private var closed = false
+    /// A save got no answer either way: it may have been kept, so leaving checks before it deletes (`discard`).
+    private var saveUnsure = false
 
     var isDirty: Bool {
         signature != initial
@@ -77,6 +81,7 @@ final class ProfileShelfEditorModel {
 
     /// Adds a picked picture and uploads it at once; it stays on the shelf only once saved.
     func add(data: Data, isPNG: Bool) async {
+        guard !closed else { return }
         guard room > 0, let image = UIImage(data: data) else {
             if room > 0 { problem = "Couldn't read that picture. Try another one." }
             return
@@ -97,8 +102,8 @@ final class ProfileShelfEditorModel {
                 ),
                 formFields: ["file_type": "profile_shelf", "visibility": "public"]
             )
-            guard let index = items.firstIndex(where: { $0.id == key }) else {
-                // Taken off while it uploaded.
+            guard !closed, let index = items.firstIndex(where: { $0.id == key }) else {
+                // Taken off, or the editor left, while it uploaded: nothing else would ever delete the file.
                 Self.drop([answer.file.id])
                 return
             }
@@ -126,7 +131,19 @@ final class ProfileShelfEditorModel {
 
     /// Leaving unsaved: pictures uploaded here are deleted again (quietly; the file is unlisted anyway).
     func discard() {
-        Self.drop(items.filter(\.fresh).compactMap(\.fileId))
+        closed = true
+        let fresh = items.filter(\.fresh).compactMap(\.fileId)
+        guard saveUnsure else {
+            Self.drop(fresh)
+            return
+        }
+        // A save whose answer never came may have been kept all the same: the pictures the shelf now holds stay, or
+        // the page would show empty frames. If the shelf can't be read either, nothing is deleted.
+        Task {
+            guard let mine: ProfileMyShelfDTO = try? await APIClient.shared.request(ProfilePageEndpoints.myShelf()) else { return }
+            let kept = Set(mine.objects.map { $0.id.lowercased() })
+            Self.drop(fresh.filter { !kept.contains($0.lowercased()) })
+        }
     }
 
     /// Saves the whole shelf; the id of the first thing left without words when there is one.
@@ -150,10 +167,17 @@ final class ProfileShelfEditorModel {
             for index in items.indices {
                 items[index].fresh = false
             }
+            saveUnsure = false
             initial = signature
             ProfilePageChange.post()
             return (true, nil)
         } catch {
+            // Only a refusal says nothing was saved; a lost connection or a server error can come after the save
+            // was kept, and that stays in doubt until a save is answered.
+            switch error {
+            case APIError.clientError: break
+            default: saveUnsure = true
+            }
             problem = ProfilePieceEditorModel.sentence(error, otherwise: "Couldn't save your shelf. Try again.")
             return (false, nil)
         }

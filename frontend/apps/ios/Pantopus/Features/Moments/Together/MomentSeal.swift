@@ -90,12 +90,6 @@ enum SealEndpoints {
 private struct RelicOpenedAnswer: Decodable {
     struct Open: Decodable {
         let token: String
-        let expiresAt: String
-
-        private enum CodingKeys: String, CodingKey {
-            case token
-            case expiresAt = "expires_at"
-        }
     }
 
     let moment: MomentDTO
@@ -119,14 +113,15 @@ final class RelicsNearModel {
     private(set) var opening: String?
     var opened: MomentDTO?
     var problem: String?
-    @ObservationIgnored private var here: UserCoordinate?
 
     func read() async {
-        guard let fix = await DeviceLocationProvider.shared.requestCurrent(timeoutSeconds: 6) else {
+        // Only where the phone may already be asked where it is: picking Spots in Filters never brings up the system's
+        // "Allow location?" question by itself.
+        guard DeviceLocationProvider.shared.canLocateWithoutAsking,
+              let fix = await DeviceLocationProvider.shared.requestCurrent(timeoutSeconds: 6) else {
             relics = []
             return
         }
-        here = fix
         do {
             let answer: RelicsNearAnswer = try await MomentsAPI.send(SealEndpoints.near(latitude: fix.latitude, longitude: fix.longitude))
             relics = answer.relics
@@ -142,7 +137,9 @@ final class RelicsNearModel {
         opening = relic.id
         problem = nil
         defer { opening = nil }
-        guard let fix = await DeviceLocationProvider.shared.requestCurrent(timeoutSeconds: 8) ?? here else {
+        // Where the phone is now (a fix at most two minutes old, as the phone keeps one), never where it was when the
+        // list was read: from that older point a relic opened for someone who had since walked away.
+        guard let fix = await DeviceLocationProvider.shared.requestCurrent(timeoutSeconds: 8) else {
             problem = "Allow your location to open it where it was left."
             return
         }
@@ -154,8 +151,12 @@ final class RelicsNearModel {
             ))
             // The proof of the opening goes with this reader's next requests (the founder: "Let them interact"): the
             // relic's poll, its replies and its pins take their answers while it lasts. A server that gives none
-            // leaves the relic to be looked at, as before.
-            if let open = answer.open { RelicOpenProof.keep(token: open.token, expiresAt: open.expiresAt) }
+            // leaves the relic to be looked at, as before. Kept for the half hour an opening lasts, counted from now on
+            // this phone: the server's own time, compared with a phone whose clock runs ahead, dropped the proof at once
+            // (the server checks the proof's time itself).
+            if let open = answer.open {
+                RelicOpenProof.keep(token: open.token, expiresAt: MomentTime.string(Date().addingTimeInterval(30 * 60)))
+            }
             opened = answer.moment
         } catch let failure as MomentsFailure {
             problem = failure.message.contains("Stand where") ? failure.message : "It couldn't open. Try again."

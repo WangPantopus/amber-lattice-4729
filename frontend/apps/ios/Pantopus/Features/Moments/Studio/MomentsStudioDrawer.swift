@@ -24,6 +24,8 @@ struct MomentsStudioDrawer: View {
     @Environment(AuthManager.self) private var auth
     /// The made-up name screen, when "Made-up name" is picked here before there is one.
     @State private var showsNameScreen = false
+    /// "Add more photos or details" was tapped: the pictures are being read for the Post composer.
+    @State private var readingPost = false
 
     /// Today's Post sheet, never shown: its rows read only the model.
     private var rows: MomentsPostSheet {
@@ -173,8 +175,23 @@ struct MomentsStudioDrawer: View {
     /// its words, the picked place and who it is for.
     private var toPostRow: some View {
         Button {
+            // One tap at a time: a second one while the pictures are read opened the composer again.
+            guard !readingPost else { return }
+            readingPost = true
             Task {
+                defer { readingPost = false }
+                // As before a Post: a box drawn by hand that isn't blurred in yet is blurred in first, or the photo went
+                // over as it was, with the box only ever on the screen. One that can't be drawn stops here: the sheet
+                // closes, so the reason shows over the bar.
+                guard await model.blurWhatWaits() else { return onDone() }
                 let draft = await ReinventedPostDraft.from(studio: model)
+                // The Studio closed, or another one opened, while the pictures were read: nothing opens over that.
+                guard ReinventedStudioPresenter.shared.composing?.model === model else { return }
+                // The video couldn't be read for a post: the Studio keeps it, and says so.
+                if draft.videoLeftOut == true {
+                    model.error = "Couldn't bring that video."
+                    return onDone()
+                }
                 ReinventedCreateSwitch.shared.openPost(draft)
             }
         } label: {

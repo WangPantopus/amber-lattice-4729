@@ -203,7 +203,9 @@ public struct MomentRingDTO: Codable, Sendable, Hashable, Identifiable {
         )
         moments = [brief]
         newestAt = moment.createdAt
-        self.mine = mine
+        // Or its views count came with it, which only its writer is sent. Under a made-up name the author is the name,
+        // never the account, so by the author's id alone its writer was shown a reader's viewer: no Delete, no Seen by.
+        self.mine = mine || moment.viewerCount != nil
         preview = nil
         altitudeFt = moment.altitudeFt
         flying = moment.flying

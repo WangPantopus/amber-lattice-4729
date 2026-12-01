@@ -185,7 +185,9 @@ struct ReinventedWentBecauseOfYou: View {
         }
         .padding(Spacing.s3)
         .background(RoundedRectangle(cornerRadius: Radii.lg).fill(Theme.Color.appSurface))
-        .task(id: model.unseenCount) { await model.markSeen() }
+        // Watched by the new ones as the server listed them, never by how many this visit has still to mark: marking
+        // them changed that count, which ended this task with its send just started, put them back and began again.
+        .task(id: model.groups.filter(\.unseen).map(\.id)) { await model.markSeen() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reinventedStrands")
     }

@@ -37,7 +37,9 @@ extension MomentPinsStore {
             "kind": "voice",
             "x": "\(spot.x)",
             "y": "\(spot.y)",
-            "duration_ms": "\(max(1, recording.durationMs))"
+            "duration_ms": "\(max(1, recording.durationMs))",
+            // One id for this drop, so a send the network tried twice is kept once.
+            "client_request_id": UUID().uuidString.lowercased()
         ]
         let words = (recording.words ?? []).map(\.w).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         if !words.isEmpty { fields["text"] = String(words.prefix(200)) }
@@ -51,7 +53,7 @@ extension MomentPinsStore {
     /// One of "Your cutouts" on the chosen spot, as a PNG no larger than the server keeps.
     func dropCutout(_ image: UIImage, on momentId: String) async {
         guard let spot, let png = Self.smaller(image).pngData() else { return }
-        let fields = ["kind": "cutout", "x": "\(spot.x)", "y": "\(spot.y)"]
+        let fields = ["kind": "cutout", "x": "\(spot.x)", "y": "\(spot.y)", "client_request_id": UUID().uuidString.lowercased()]
         await dropFile(
             MultipartFile(fieldName: "file", filename: "pin.png", mimeType: "image/png", data: png),
             fields: fields,
@@ -114,6 +116,8 @@ struct MomentPinsMoreRow: View {
         } else if let recording {
             HStack(spacing: Spacing.s3) {
                 Button {
+                    // Heard with the ring switch on silent too, as the voice is once it is dropped.
+                    MomentsVoiceAudio.begin()
                     player = AVPlayer(url: recording.file)
                     player?.play()
                 } label: {

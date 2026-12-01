@@ -65,6 +65,25 @@ struct StudioPostFix: Encodable {
     }
 }
 
+/// Where one try of a Studio post said the post is, with the place the person had picked then (`MomentVenue.placeId`).
+struct StudioPostPlace: Equatable {
+    let venue: String?
+    let latitude: Double?
+    let longitude: Double?
+    let locationName: String?
+    let geocodePlaceId: String?
+}
+
+private extension APIError {
+    /// The server answered, and said no.
+    var isRefusal: Bool {
+        switch self {
+        case .unauthorized, .forbidden, .notFound, .clientError: true
+        default: false
+        }
+    }
+}
+
 enum StudioPostEndpoints {
     /// `POST /api/posts` with the Studio's `studio` field (CONTRACT 6d). Route `backend/routes/posts.js` (create).
     static func create(_ body: StudioPostBody) -> Endpoint {
@@ -99,20 +118,16 @@ extension MomentsComposerModel {
             }
         }
         isSending = true
-        if studioPost.requestId == nil { studioPost.requestId = UUID().uuidString.lowercased() }
-        let body = StudioPostBody(
-            base: studioPostRequest(kind, placed: placed),
-            studio: studioPostFields(kind, placed: placed, photo: photo != nil)
-        )
         do {
-            let response: PostCreateResponse = try await APIClient.shared.request(StudioPostEndpoints.create(body))
-            guard let postId = response.postId, !postId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                error = "Post could not be confirmed. Try again."
-                return false
-            }
-            ReinventedHomePrompt.shared.offer(if: response.homePrompt)
+            // A post an earlier tap made, with only its photo missing, is not made again: the photo alone goes. The
+            // server takes a second try of a saved post only for the very request it saved, and this one changes by
+            // itself (the phone's fix is read again, the Live mark lapses): Post was then refused for good, with the
+            // post up without its photo.
+            var saved = studioPost.savedPostId
+            if saved == nil { saved = try await makeStudioPost(kind, placed: placed, photo: photo != nil) }
+            guard let postId = saved else { return false }
             if let photo, await !sendStudioPhoto(photo, postId: postId) {
-                // The post is made: Post again sends the same request (its id), then the photo again.
+                // The post is made: Post again sends its photo again.
                 error = "Post saved. The photo could not be confirmed. Try again."
                 return false
             }
@@ -130,6 +145,44 @@ extension MomentsComposerModel {
             self.error = "Couldn't post. Try again."
         }
         return false
+    }
+
+    /// Makes the post and answers its id; nil, with the reason on the screen, when the answer names none.
+    private func makeStudioPost(_ kind: StudioPostKind, placed: Bool, photo: Bool) async throws -> String? {
+        if studioPost.requestId == nil { studioPost.requestId = UUID().uuidString.lowercased() }
+        var base = studioPostRequest(kind, placed: placed)
+        // After a try whose answer never came, this one says where that one did, unless the person picked another place
+        // since. The phone reads its fix again between two taps and the pin and a picked place's name follow it, and a
+        // post the first try did save is given back only for the same request. The fix itself goes fresh each time.
+        let picked = venue?.placeId
+        if placed, let first = studioPost.sentPlace, first.venue == picked {
+            (base.latitude, base.longitude) = (first.latitude, first.longitude)
+            (base.locationName, base.geocodePlaceId) = (first.locationName, first.geocodePlaceId)
+        } else {
+            studioPost.sentPlace = placed ? StudioPostPlace(
+                venue: picked,
+                latitude: base.latitude,
+                longitude: base.longitude,
+                locationName: base.locationName,
+                geocodePlaceId: base.geocodePlaceId
+            ) : nil
+        }
+        let body = StudioPostBody(base: base, studio: studioPostFields(kind, placed: placed, photo: photo))
+        let response: PostCreateResponse
+        do {
+            response = try await APIClient.shared.request(StudioPostEndpoints.create(body))
+        } catch let failure as APIError where failure.isRefusal {
+            // The server said no, so nothing was saved: the next try is a new one, and reads where the phone is afresh.
+            studioPost.sentPlace = nil
+            throw failure
+        }
+        guard let postId = response.postId, !postId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            error = "Post could not be confirmed. Try again."
+            return nil
+        }
+        ReinventedHomePrompt.shared.offer(if: response.homePrompt)
+        if photo { studioPost.savedPostId = postId }
+        return postId
     }
 
     /// The photo, as today's post photo. A Live Photo whose motion is kept (PHASE-5 C, CONTRACT 10b's last part) goes

@@ -42,6 +42,8 @@ struct MomentsComposerChoice: View {
                 MomentsComposer(model: request.model, onClose: onClose)
             }
         }
+        // The file handed to this composer waits for its gate: the sweep the composer runs as it opens leaves it.
+        .onAppear { MomentsDraftFiles.awaitsComposer(request.shared?.file) }
         // Today's composer starts a photo from the album or another app whole (`placeWholeByDefault`); the Studio shows
         // every photo whole on its first screen already.
         .onChange(of: request.studio && reinvented.isOn, initial: true) { _, studio in
@@ -68,6 +70,14 @@ struct MomentsComposerChoice: View {
                 request.model.clearStudioKind()
                 request.model.dropStudioFiles()
                 request.model.marking.studio = nil
+                // Nor a video's place in the request: one moved on the Studio's first screen kept its own file, so it is
+                // made ready on its canvas now, as Resize's Done makes it. Left as it was, today's sheet showed it
+                // placed and posted it as taken.
+                let marking = request.model.marking
+                if case let .video(url) = request.model.draft, let video = marking.video, marking.placement != nil,
+                   marking.marks.isEmpty, !marking.isOpen {
+                    request.model.use(marked: url, video: video, marking.marks, placement: marking.placement)
+                }
                 // Nor text anywhere (PHASE-6 F2): today's bounds, and a label outside them brought back in once.
                 labelsOwed = request.model.marking.isOpen
                 request.model.studioTextClosed(goingBack: true)
@@ -167,8 +177,6 @@ struct MomentsStudioComposer: View {
                 model.dropPictureTools()
             }
         }
-        // On to the next picked together (its place in "2 of 3" moves); a waiting one left out or made next keeps them.
-        .onChange(of: model.pickedPosition) { _, _ in model.studioStamps = [] }
         .onChange(of: model.wantsCamera, initial: true) { _, wants in
             if wants {
                 Task { await model.camera.start() }
@@ -221,6 +229,9 @@ struct MomentsStudioComposer: View {
             transaction.disablesAnimations = true
             withTransaction(transaction) { ownScreen = screen }
         }))
+        // The Studio closed, or handed its draft back to today's composer: what phase 3 chose in it, or opened it for,
+        // goes then, and not whenever the picture's screen leaves for the camera, Text or Draw.
+        .onDisappear { TogetherStudio.shared.release(model) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.compose")
     }
@@ -228,6 +239,11 @@ struct MomentsStudioComposer: View {
     private func posted() {
         // The next picture starts without this one's dots, items and sound.
         model.dropPictureTools()
+        // Nor its stamps. Cleared here, where the picture goes out: cleared whenever "2 of 3" changed, they also went
+        // when a waiting one was left out, which changes the count and not the picture on the screen.
+        model.studioStamps = []
+        // What phase 3 chose for the picture just posted goes with it; a seal stays for the ones after it.
+        TogetherStudio.shared.pictureWentOut(model)
         Task { if await !model.moveOn() { onClose() } }
     }
 

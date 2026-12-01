@@ -137,9 +137,11 @@ struct HolidayCardLookStep: View {
         preview.piece.item.card
     }
 
-    /// A photo card (cards-next 4.2): your photo in its frame as the front, and not again beside the card.
+    /// A photo card (cards-next 4.2): your photo in its frame as the front, and not again beside the card. A look that
+    /// comes sealed until Christmas is read without its photo and front, as a sealed card is: the flow's own front
+    /// stands in, as on the sealing table, or the stock picture showed where their photo goes.
     private var photoFront: CardPhotoFrontSpec? {
-        CardPhotoFrontSpec(front: card?.front, photo: card?.photo) { .own(fileId: $0.fileId) }
+        CardPhotoFrontSpec(front: card?.front, photo: card?.photo) { .own(fileId: $0.fileId) } ?? viewModel.photoFrontSpec
     }
 
     /// What the front says: a photo card's own (its style's greeting and family line), else the picture's caption.

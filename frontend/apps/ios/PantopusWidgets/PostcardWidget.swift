@@ -82,9 +82,15 @@ struct PostcardProvider: TimelineProvider {
         completion(Self.entry())
     }
 
-    /// One entry: the app reloads this widget whenever it reads a newer postcard (or the switch goes off).
+    /// The app reloads this widget whenever it reads a newer postcard (or the switch goes off). Until then the same
+    /// postcard is drawn again at the next two midnights: its day ("Today, 7:00 AM", then "Yesterday", then the date)
+    /// is worked out when an entry is drawn, and one entry said "Today" for as long as no newer postcard came.
     func getTimeline(in _: Context, completion: @escaping (Timeline<PostcardEntry>) -> Void) {
-        completion(Timeline(entries: [Self.entry()], policy: .never))
+        let first = Self.entry()
+        let calendar = Calendar.autoupdatingCurrent
+        let midnights = (1...2).compactMap { calendar.date(byAdding: .day, value: $0, to: calendar.startOfDay(for: first.date)) }
+        let later = midnights.map { PostcardEntry(date: $0, postcard: first.postcard, picture: first.picture, isOn: first.isOn) }
+        completion(Timeline(entries: [first] + later, policy: .never))
     }
 
     private static func entry() -> PostcardEntry {
@@ -136,7 +142,7 @@ struct PostcardWidgetView: View {
                     .font(.system(size: family == .systemSmall ? 13 : 15, weight: .bold))
                     .lineLimit(2)
                     .privacySensitive()
-                Text(Self.when(postcard.deliveredAt))
+                Text(Self.when(postcard.deliveredAt, on: entry.date))
                     .font(.system(size: 11.5, weight: .semibold))
                     .opacity(0.9)
             }
@@ -164,11 +170,14 @@ struct PostcardWidgetView: View {
         }
     }
 
-    /// "Today, 7:00 AM", "Yesterday", or "Nov 26".
-    private static func when(_ date: Date) -> String {
+    /// "Today, 7:00 AM", "Yesterday", or "Nov 26", as of the day the entry is for (`day`): the system may draw an
+    /// entry before its time comes.
+    private static func when(_ date: Date, on day: Date) -> String {
         let calendar = Calendar.autoupdatingCurrent
-        if calendar.isDateInToday(date) { return "Today, \(date.formatted(date: .omitted, time: .shortened))" }
-        if calendar.isDateInYesterday(date) { return "Yesterday" }
+        if calendar.isDate(date, inSameDayAs: day) { return "Today, \(date.formatted(date: .omitted, time: .shortened))" }
+        if let before = calendar.date(byAdding: .day, value: -1, to: day), calendar.isDate(date, inSameDayAs: before) {
+            return "Yesterday"
+        }
         return date.formatted(.dateTime.month(.abbreviated).day())
     }
 }

@@ -96,6 +96,8 @@ final class MomentsViewerModel {
     func start() {
         guard !started else { return applyPause() }
         started = true
+        // Listen on the map goes off for the Moment: its loop played on under the Moment's own video or voice.
+        ReinventedTownSound.shared.stop()
         show()
     }
 
@@ -110,6 +112,7 @@ final class MomentsViewerModel {
         // still, and left set the next viewer opened paused.
         MomentSoundPlayer.shared.quietOthers(than: nil)
         MomentPinsStore.shared.closeCard()
+        MomentDotPrompt.shared.closeOthers(than: nil)
         MomentTogetherSheets.viewerGone(self)
         video.stopAll()
     }
@@ -131,10 +134,14 @@ final class MomentsViewerModel {
     }
 
     /// The timer, a video's end, a Moment that could not play: the next one. In the new Pulse's window (`restsAtEnd`) the
-    /// run stays with the person opened: past their last Moment it rests there, and only the reader moves on.
+    /// run never closes by itself: past its last Moment it rests there, and only the reader moves on. A run of several
+    /// people (the town's film is one ring a Moment) plays on from each to the next: resting after each ring's last
+    /// Moment, it stopped after the first one.
     private func advance() {
-        if restsAtEnd, let ring, nextIndex(in: ring, after: momentIndex) == nil {
+        if restsAtEnd, let ring, nextIndex(in: ring, after: momentIndex) == nil, ringIndex + 1 >= rings.count {
             clock?.cancel()
+            // A video that can't play says so, with "Try again": it rested on its first picture with no word.
+            if moment?.kind == .video, video.player.currentItem?.status == .failed { load = .failed("Couldn't load this Moment.") }
             return
         }
         next()
@@ -198,6 +205,7 @@ final class MomentsViewerModel {
         MomentSoundPlayer.shared.quietOthers(than: brief?.id)
         // The last Moment's pin card (or the pin being dropped on it) closes, so it no longer holds this one still.
         MomentPinsStore.shared.closeCard()
+        MomentDotPrompt.shared.closeOthers(than: brief?.id)
         guard let brief else { return close() }
         // A Moment never plays after its end time, whatever was read earlier.
         if let end = brief.expiresAtDate, end <= Date() {

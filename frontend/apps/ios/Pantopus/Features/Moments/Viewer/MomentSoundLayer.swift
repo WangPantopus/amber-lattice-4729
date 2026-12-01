@@ -32,12 +32,20 @@ enum MomentsVoiceAudio {
         letGo?.cancel()
         letGo = Task {
             try? await Task.sleep(for: .milliseconds(500))
-            guard !Task.isCancelled, !MomentsVideoController.anyLoaded, !ReinventedTownSound.shared.listening,
-                  MomentSoundPlayer.shared.playingOn == nil else { return }
-            // Asked off the main thread: giving the sound back can take a few tenths of a second.
-            Task.detached(priority: .utility) {
-                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-            }
+            guard !Task.isCancelled else { return }
+            giveBack()
+        }
+    }
+
+    /// Gives the phone's sound back, unless something of the app's still has it: a viewer's video, a voice, a place
+    /// sound or a whisper, a voice pin, or Listen on the map. A viewer that closed asks here too: asked on its own,
+    /// its hand-back silenced Listen (its button still lit) and cut off the voice of the Moment opened next.
+    static func giveBack() {
+        guard !MomentsVideoController.anyLoaded, !ReinventedTownSound.shared.listening,
+              MomentSoundPlayer.shared.playingOn == nil, !MomentPinsStore.shared.hearing else { return }
+        // Asked off the main thread: giving the sound back can take a few tenths of a second.
+        Task.detached(priority: .utility) {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
     }
 }
@@ -55,10 +63,17 @@ final class MomentSoundPlayer {
     private var ticker: Task<Void, Never>?
     /// Moments whose sound already played once as they opened, in this run.
     var heard: Set<String> = []
+    /// Sounds this phone could not play (a kind of file it cannot open, a link that ran out), until they are tried
+    /// again: their button says so, where it used to flip to playing and straight back with no sound and no word.
+    private(set) var unplayable: Set<String> = []
+    static let unplayableWords = "This sound can't be played here."
 
     func play(_ url: URL, on owner: String) {
         stopPlayer()
+        // A voice pin still speaking stops first: one sound at a time, on the picture too.
+        MomentPinsStore.shared.quiet()
         MomentsVoiceAudio.begin()
+        unplayable.remove(owner)
         let item = AVPlayerItem(url: url)
         let made = AVPlayer(playerItem: item)
         player = made
@@ -71,7 +86,11 @@ final class MomentSoundPlayer {
                 guard let self, let player else { return }
                 let seconds = player.currentTime().seconds
                 atMs = seconds.isFinite ? Int(seconds * 1000) : 0
-                if item.status == .failed || (player.rate == 0 && seconds > 0 && item.duration.seconds.isFinite
+                if item.status == .failed { unplayable.insert(owner) }
+                // Paused by the phone part way through (headphones pulled out, a call ringing, the sound taken by
+                // something else): it is over too. Left as playing, a voice held its viewer still for good.
+                let paused = seconds > 0 && player.timeControlStatus == .paused
+                if item.status == .failed || paused || (player.rate == 0 && seconds > 0 && item.duration.seconds.isFinite
                     && seconds >= item.duration.seconds - 0.05) {
                     stop()
                     return
@@ -150,7 +169,7 @@ struct MomentSoundStrip: View {
         return Button { playing ? player.stop() : player.play(url, on: moment.id) } label: {
             HStack(spacing: 6) {
                 Icon(playing ? .volume2 : .play, size: 14, strokeWidth: 2.4, color: .white)
-                Text(playing ? "Place sound" : "Hear the place")
+                Text(title(moment, playing ? "Place sound" : "Hear the place"))
                     .font(.system(size: 13.5, weight: .bold))
                     .foregroundStyle(.white)
                 if sound.cleaned {
@@ -181,7 +200,7 @@ struct MomentSoundStrip: View {
             Button { playing ? player.stop() : player.play(url, on: moment.id) } label: {
                 HStack(spacing: 6) {
                     Icon(playing ? .pause : .play, size: 14, strokeWidth: 2.4, color: .white)
-                    Text(playing ? "Pause" : "Hear \(moment.author.shortName)")
+                    Text(title(moment, playing ? "Pause" : "Hear \(moment.author.shortName)"))
                         .font(.system(size: 13.5, weight: .bold))
                         .foregroundStyle(.white)
                     if sound.cleaned {
@@ -202,6 +221,11 @@ struct MomentSoundStrip: View {
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.5)))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.viewer.voiceSpark")
+    }
+
+    /// What a sound's button reads: that it can't be played, once this phone has failed to play it.
+    private func title(_ moment: MomentDTO, _ words: String) -> String {
+        player.unplayable.contains(moment.id) ? MomentSoundPlayer.unplayableWords : words
     }
 
     /// The words, the ones said so far bright and the rest dim.

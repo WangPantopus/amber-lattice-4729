@@ -60,6 +60,31 @@ public final class PulseComposeSession {
         return held
     }
 
+    /// The post is going out: "Moment" waits. Taken then, the composer closed over a send that went on behind it, and
+    /// the Studio offered the same picture and words again.
+    fileprivate var isSending: Bool {
+        draft?.model.isSubmitting == true
+    }
+
+    /// Whether "Moment" would leave something behind. The Studio takes the first picture and as many words as a Moment
+    /// carries: a title, more attachments, a picked place, what was placed on the first photo and longer words stay
+    /// here, and go with the composer.
+    fileprivate var momentLeavesBehind: Bool {
+        guard let held = heldForStudio else { return false }
+        let taken = held.forStudio
+        let words = held.body.trimmingCharacters(in: .whitespacesAndNewlines).count
+        let carried = taken == nil ? MomentsComposerModel.textLimit : MomentsComposerModel.captionLimit
+        guard held.photos.count <= (taken == nil ? 0 : 1), words <= carried else { return true }
+        guard let model = draft?.model else { return held.place != nil }
+        let title = model.fields[.title]?.value.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return !title.isEmpty || model.selectedPlaceTag != nil || model.postLayers?.bar(several: false).any == true
+    }
+
+    /// "Moment" was taken: what the bar placed on the first photo goes with the draft, as on ✕.
+    fileprivate func dropPostLayers() {
+        draft?.model.postLayers?.drop()
+    }
+
     /// The draft for this step: the one made earlier, or a new one (`make` gets the one it replaces).
     fileprivate func draftModel(
         for step: PulseComposeFlowStep,
@@ -129,6 +154,8 @@ public struct PulseComposeFlowView: View {
 
     private let onCancel: @MainActor () -> Void
     private let onPosted: @MainActor (String?) -> Void
+    /// "Moment" on the Moment | Post bar would leave part of the post behind: it asks first.
+    @State private var asksMomentSwitch = false
 
     public init(
         prefillFeedIntent: PulseIntent? = nil,
@@ -197,14 +224,29 @@ public struct PulseComposeFlowView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             if current.studioDraft != nil, editingPostId == nil, quoting == nil, PulseReinventedFlags.shared.isOn {
                 ReinventedPostMomentBar {
-                    let held = current.heldForStudio
-                    onCancel()
-                    ReinventedCreateSwitch.shared.openMoment(held)
+                    // Never while the post is going out; and over more than a Moment takes, the form's own question
+                    // first: the tap closed the composer as ✕ does, without the question ✕ asks.
+                    guard !current.isSending else { return }
+                    if current.momentLeavesBehind { asksMomentSwitch = true } else { switchToMoment() }
                 }
             }
         }
+        .confirmationDialog("Discard changes?", isPresented: $asksMomentSwitch, titleVisibility: .visible) {
+            Button("Discard", role: .destructive) { switchToMoment() }
+            Button("Keep editing", role: .cancel) {}
+        } message: {
+            Text("You'll lose any unsaved edits.")
+        }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("pulseComposeFlow")
+    }
+
+    /// "Moment" on the bar: the composer closes and the Studio opens with the first picture and the words.
+    private func switchToMoment() {
+        let held = current.heldForStudio
+        current.dropPostLayers()
+        onCancel()
+        ReinventedCreateSwitch.shared.openMoment(held)
     }
 
     @ViewBuilder

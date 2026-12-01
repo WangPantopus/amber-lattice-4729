@@ -10,6 +10,7 @@
 
 import CoreLocation
 import MapKit
+import Observation
 import SwiftUI
 
 struct ReinventedNearMeChip: View {
@@ -75,5 +76,65 @@ struct ReinventedNearMeChip: View {
     }
 
     /// About a town across: the first view around where they are.
-    private static let span: CLLocationDistance = 6000
+    static let span: CLLocationDistance = 6000
+}
+
+// MARK: - Back to where I am, without a shared location
+
+/// "Location is off for Pantopus", after "Back to where I am" or ✕ on a searched place was refused the phone's location
+/// (the chip says it itself). The rail shows it (`ReinventedLocationOffAlert`), whichever of the two asked.
+@Observable
+@MainActor
+final class ReinventedLocationOff {
+    static let shared = ReinventedLocationOff()
+
+    var said = false
+}
+
+extension ReinventedMapModel {
+    /// Back to where the person is. With the phone's location shared, the map follows it again. Without it there was
+    /// nothing to follow: the map stayed where it was and nothing said why. So it is asked for as the chip asks: the
+    /// system's own question the first time, then the map flies to where they are; refused, the chip's words say so.
+    func goToPhone() {
+        let location = DeviceLocationProvider.shared
+        guard !location.isAuthorized else {
+            withAnimation(.easeInOut(duration: 0.5)) { position = .userLocation(fallback: .automatic) }
+            return
+        }
+        Task {
+            let here = await location.requestCurrent(timeoutSeconds: 6)
+            guard location.isAuthorized else {
+                ReinventedLocationOff.shared.said = true
+                return
+            }
+            lookMoved()
+            // Allowed, but no fix within the wait: the map follows the phone, and goes there when one comes.
+            var next = MapCameraPosition.userLocation(fallback: .automatic)
+            if let here {
+                next = .region(MKCoordinateRegion(
+                    center: CLLocationCoordinate2D(latitude: here.latitude, longitude: here.longitude),
+                    latitudinalMeters: ReinventedNearMeChip.span,
+                    longitudinalMeters: ReinventedNearMeChip.span
+                ))
+            }
+            withAnimation(.easeInOut(duration: 0.5)) { position = next }
+        }
+    }
+}
+
+/// The chip's own alert, for the rail's "Back to where I am" and ✕ on a searched place.
+struct ReinventedLocationOffAlert: ViewModifier {
+    @State private var off = ReinventedLocationOff.shared
+    @Environment(\.openURL) private var openURL
+
+    func body(content: Content) -> some View {
+        content.alert("Location is off for Pantopus", isPresented: $off.said) {
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+            }
+            Button("Not now", role: .cancel) {}
+        } message: {
+            Text("Turn on location for Pantopus in Settings to see what's around you.")
+        }
+    }
 }
