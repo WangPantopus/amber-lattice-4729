@@ -49,6 +49,8 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.moments.MomentDto
 import app.pantopus.android.data.api.models.moments.MomentRingDto
@@ -67,6 +69,7 @@ import app.pantopus.android.ui.screens.feed.reinvented.after.MomentRetakeState
 import app.pantopus.android.ui.screens.feed.reinvented.after.TogetherStudio
 import app.pantopus.android.ui.screens.feed.reinvented.after.TogetherStudioOpener
 import app.pantopus.android.ui.screens.feed.reinvented.window.ReinventedPostWindowHost
+import app.pantopus.android.ui.screens.feed.reinvented.window.rememberWindowed
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -128,7 +131,7 @@ fun ReinventedPulseScreen(
     filtersModel: ReinventedFiltersViewModel = hiltViewModel(),
     followModel: ReinventedFollowViewModel = hiltViewModel(),
 ) {
-    val windowActions = app.pantopus.android.ui.screens.feed.reinvented.window.rememberWindowed(actions)
+    val windowActions = rememberWindowed(rememberViewerReturn(actions, mapModel))
     // PHASE-5 B: the filters kept for this person, carried by the list's and the map's first reads.
     ReadsFiltered(filtersModel, viewModel, mapModel, followModel)
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -331,6 +334,27 @@ private fun rememberMinuteClock(): Long {
         }
     }
     return nowMs
+}
+
+/** Refresh once on return from the full-screen viewer. The floating window handles its own close. */
+@Composable
+private fun rememberViewerReturn(
+    actions: ReinventedPulseActions,
+    mapModel: ReinventedMapViewModel,
+): ReinventedPulseActions {
+    var opened by rememberSaveable { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (opened) {
+            opened = false
+            mapModel.refresh()
+        }
+    }
+    return remember(actions) {
+        actions.copy(onWatch = {
+            opened = true
+            actions.onWatch()
+        })
+    }
 }
 
 /** Plays a Moment, or a person's ring, in today's viewer. */
