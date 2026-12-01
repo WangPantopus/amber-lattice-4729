@@ -4,7 +4,9 @@
 //
 //  "Your day"'s card at the top of Around me in the evening (`MomentYourDay.swift` holds its model): an invitation to
 //  pick today's photos with Apple's own picker, then the picked photos along their path, each tapped to leave it out,
-//  who sees them, and one button that says what it shares ("Share 3 photos with Friends").
+//  who sees them, and one button that says what it shares ("Share 3 photos with Friends"). A picked photo that can't go
+//  on the path (another day's, or no location in its file) is shown apart in a notice with the reason, never as an
+//  error, and a tap on it opens the Studio to post it as an ordinary Moment (founder, 2026-11-30).
 //
 
 import MapKit
@@ -44,12 +46,13 @@ struct YourDayCard: View {
         case .invites:
             card {
                 header
-                Text("Pick photos you took today to lay them along your path. Pantopus sees only the ones you pick, "
-                    + "and nothing is shared until you say so.")
+                Text("Pick photos you took today, with their location saved, to lay them along your path. Pantopus sees "
+                    + "only the ones you pick, and nothing is shared until you say so.")
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 noteLine
+                YourDayAsideBlock()
                 HStack(spacing: Spacing.s3) {
                     Button { picking = true } label: { pill("Pick today's photos", strong: true) }
                         .buttonStyle(.plain)
@@ -77,6 +80,7 @@ struct YourDayCard: View {
                 audiencePicker
                 noteLine
                 actions
+                YourDayAsideBlock()
             }
         case let .posted(count, audience):
             card {
@@ -86,6 +90,7 @@ struct YourDayCard: View {
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.Color.appText)
                     .accessibilityIdentifier("yourDay.posted")
+                YourDayAsideBlock()
             }
         }
     }
@@ -260,6 +265,113 @@ struct YourDayCard: View {
             .overlay(RoundedRectangle(cornerRadius: Radii.lg).stroke(Theme.Color.appBorder, lineWidth: 1))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("yourDay")
+    }
+}
+
+// MARK: - The photos that can't go on the path
+
+/// "1 photo isn't on your path": a notice in the card's own colours, with why, the photos themselves and what a tap on
+/// one does. Never the error's red: nothing went wrong.
+struct YourDayAsideBlock: View {
+    private let model = YourDayModel.shared
+
+    var body: some View {
+        let aside = model.aside
+        if !aside.isEmpty || model.unopened > 0 {
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                if !aside.isEmpty {
+                    HStack(alignment: .center, spacing: 6) {
+                        Icon(.info, size: 15, color: Theme.Color.appTextSecondary)
+                            .accessibilityHidden(true)
+                        Text(aside.count == 1 ? "1 photo isn't on your path" : "\(aside.count) photos aren't on your path")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(Theme.Color.appText)
+                    }
+                    Text(Self.asideWhy(aside))
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("yourDay.aside.why")
+                    asideRow(aside)
+                }
+                if model.unopened > 0 {
+                    Text(model.unopened == 1
+                        ? "1 photo couldn't be opened. Try picking it again."
+                        : "\(model.unopened) photos couldn't be opened. Try picking them again.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("yourDay.aside.unopened")
+                }
+            }
+            .padding(Spacing.s3)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: Radii.md).fill(Theme.Color.appSurfaceSunken))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("yourDay.aside")
+        }
+    }
+
+    /// Why, in the reason's own words when they all share one, and the other way to post.
+    private static func asideWhy(_ aside: [YourDayAside]) -> String {
+        let one = aside.count == 1
+        let why = if aside.allSatisfy({ $0.why == .otherDay }) {
+            "\(one ? "It wasn't" : "They weren't") taken today, and your day lays out only today's photos."
+        } else if aside.allSatisfy({ $0.why == .noPlace }) {
+            "\(one ? "It has no location saved in it" : "They have no location saved in them"), "
+                + "so there is nowhere on your path to put \(one ? "it" : "them")."
+        } else {
+            "Your day lays out only photos taken today that have their location saved."
+        }
+        return "\(why) You can still post \(one ? "it" : "each one") as a Moment: tap \(one ? "it" : "one")."
+    }
+
+    private func asideRow(_ aside: [YourDayAside]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: Spacing.s2) {
+                ForEach(aside) { photo in
+                    let reason = photo.why == .noPlace ? "No location saved" : "Not from today"
+                    Button { model.postAsMoment(photo) } label: {
+                        VStack(alignment: .leading, spacing: Spacing.s1) {
+                            Group {
+                                if let image = photo.thumbnail {
+                                    Image(uiImage: image).resizable().scaledToFill()
+                                } else {
+                                    Theme.Color.appSurfaceRaised
+                                }
+                            }
+                            .frame(width: 104, height: 78)
+                            .clipped()
+                            .clipShape(RoundedRectangle(cornerRadius: Radii.md))
+                            Text(reason)
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(Theme.Color.appText)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                            Text("Post as a Moment")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Theme.Color.primaryTint)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                        }
+                        .frame(width: 104, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(busy)
+                    .accessibilityLabel("Photo, \(reason.lowercased())")
+                    .accessibilityHint("Opens it to post as a Moment")
+                    .accessibilityIdentifier("yourDay.aside.photo")
+                }
+            }
+        }
+    }
+
+    /// The picked photos are being read or shared: nothing else starts meanwhile.
+    private var busy: Bool {
+        switch model.phase {
+        case .reading, .posting: true
+        default: false
+        }
     }
 }
 
