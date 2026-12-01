@@ -7,9 +7,10 @@
  * taken back, and after the 72 hours an upload can be sent in.
  */
 import type { CardMediaRef, CardSignature, HolidayCardArrival } from '@pantopus/api';
-import { isStyleId } from './photoStyles';
 
 const KEY = 'pantopus:card-draft';
+/** A decorated style's id as styles.json writes them (kept here: sign-out reads this file on every page). */
+const isStyleId = (value: unknown): value is string => typeof value === 'string' && /^[a-z0-9]{2,24}$/.test(value);
 /** An upload is sendable for 72 hours (memories contract): a draft older than that would only be refused. */
 const TTL = 72 * 60 * 60_000;
 
