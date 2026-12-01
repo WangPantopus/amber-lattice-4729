@@ -288,6 +288,15 @@ enum CardPhotoStyleInk {
         gradient(named.stops)
     }
 
+    /// The same stops as a SwiftUI gradient.
+    static func swiftGradient(_ stops: [[CardPhotoStyleValue]]) -> Gradient {
+        Gradient(stops: stops.compactMap { stop in
+            guard stop.count > 1, let location = stop[0].number, let color = MailPaper.styleUIColor(stop[1].text) else { return nil }
+            let alpha = stop.count > 2 ? stop[2].number ?? 1 : 1
+            return Gradient.Stop(color: Color(uiColor: color.withAlphaComponent(alpha)), location: location)
+        })
+    }
+
     /// A linear gradient across `box`, from and to as shares of it.
     static func linear(_ named: CardPhotoStyleBook.Gradient, in cg: CGContext, box: CGRect) {
         guard let gradient = gradient(named) else { return }

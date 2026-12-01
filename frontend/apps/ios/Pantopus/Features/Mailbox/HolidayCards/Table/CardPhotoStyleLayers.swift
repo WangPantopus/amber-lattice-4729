@@ -43,8 +43,25 @@ enum CardPhotoStyleLayers {
         return Stems(back: layers?.back, over: layers?.over, sprites: sprites)
     }
 
+    /// The pictures last loaded for a style at a shape and size: a face made again (on the table, every frame) finds
+    /// them at once. Let go under memory pressure.
+    private final class Kept {
+        let pair: CardPhotoStyleLayerPair
+
+        init(_ pair: CardPhotoStyleLayerPair) {
+            self.pair = pair
+        }
+    }
+
+    private static let kept = NSCache<NSString, Kept>()
+
+    private static func key(_ style: CardPhotoStyle, shape: String, small: Bool) -> NSString {
+        "\(style.id) \(shape) \(small)" as NSString
+    }
+
     /// The pictures already at hand (the app's cache), so a face shown again draws them at once.
     static func cached(_ style: CardPhotoStyle, shape: String, small: Bool) -> CardPhotoStyleLayerPair {
+        if let held = kept.object(forKey: key(style, shape: shape, small: small)) { return held.pair }
         let stems = stems(style, shape: shape)
         func cached(_ stem: String?) -> UIImage? {
             url(stem, small: small).flatMap { PantopusImagePipeline.shared.cachedImage(for: $0) }
@@ -65,7 +82,11 @@ enum CardPhotoStyleLayers {
         for (name, stem) in stems.sprites {
             if let picture = await image(url(stem, small: small)) { sprites[name] = picture }
         }
-        return await CardPhotoStyleLayerPair(back: back, over: over, sprites: sprites)
+        let pair = await CardPhotoStyleLayerPair(back: back, over: over, sprites: sprites)
+        let complete = (stems.back == nil || pair.back != nil) && (stems.over == nil || pair.over != nil)
+            && pair.sprites.count == stems.sprites.count
+        if complete { kept.setObject(Kept(pair), forKey: key(style, shape: shape, small: small)) }
+        return pair
     }
 
     private static func image(_ url: URL?) async -> UIImage? {
