@@ -464,6 +464,8 @@ public struct PublicProfileView: View {
             ErrorLayout(message: message, onBack: onBack) {
                 Task { await viewModel.refresh() }
             }
+        case .refused:
+            RefusedLayout(onBack: onBack)
         }
     }
 
@@ -981,6 +983,26 @@ private struct ErrorLayout: View {
             .frame(maxHeight: .infinity)
         }
         .background(Theme.Color.appBg)
+    }
+}
+
+/// A profile its owner keeps to themselves ("Only you"), or one a block hides: said plainly, with no Try again,
+/// since reading it again can't open it. The top bar's back chevron leaves.
+private struct RefusedLayout: View {
+    let onBack: @MainActor () -> Void
+
+    var body: some View {
+        VStack(spacing: Spacing.s0) {
+            ProfileTopBar(onBack: onBack, moreLabel: "More", onMore: nil)
+            EmptyState(
+                icon: .lock,
+                headline: "This profile is private",
+                subcopy: "This person keeps their profile to themselves."
+            )
+            .frame(maxHeight: .infinity)
+        }
+        .background(Theme.Color.appBg)
+        .accessibilityIdentifier("publicProfilePrivate")
     }
 }
 

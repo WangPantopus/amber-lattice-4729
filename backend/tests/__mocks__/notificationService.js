@@ -7,6 +7,7 @@ module.exports = {
   isPushEnabled: jest.fn().mockResolvedValue(true),
   createBulkNotifications: jest.fn().mockResolvedValue([]),
   notifyAddressRevealed: jest.fn().mockResolvedValue(undefined),
+  notifyConnectionAccepted: jest.fn().mockResolvedValue(null),
   notifyPersonaFollow: jest.fn().mockResolvedValue(undefined),
   notifyPersonaFollowApproved: jest.fn().mockResolvedValue(undefined),
   notifyPersonaBroadcast: jest.fn().mockResolvedValue([]),
