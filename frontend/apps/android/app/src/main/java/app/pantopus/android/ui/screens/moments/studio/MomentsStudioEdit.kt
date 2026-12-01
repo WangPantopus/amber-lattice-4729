@@ -225,18 +225,7 @@ fun MomentsStudioEdit(
     Box(modifier = Modifier.fillMaxSize().background(Color.Black).takesEveryTouch().testTag("moments.studio.edit")) {
         MomentWholeFrame(moment, on = true, depth = false) {
             Box(modifier = Modifier.fillMaxSize().onSizeChanged { stage = Size(it.width.toFloat(), it.height.toFloat()) }) {
-                MomentPlacedStage(moment, on = true) {
-                    val video = moment.kind == "video"
-                    val url = if (video) moment.posterUrl else moment.mediaUrl
-                    val key = if (video) MomentImages.posterKey(moment.id) else MomentImages.mediaKey(moment.id)
-                    AsyncImage(
-                        model = rememberMomentImage(url, key),
-                        contentDescription = "Your Moment",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                MomentBeforeAfterLayer(moment, still = true)
+                EditMedia(moment)
                 StampsOnPicture(
                     shown = draft.stamps.filter { it.kind in values },
                     all = draft.stamps,
@@ -293,6 +282,22 @@ fun MomentsStudioEdit(
         }
     }
     EditDialogs(draft = draft, onClose = onClose)
+}
+
+@Composable
+private fun EditMedia(moment: MomentDto) {
+    MomentPlacedStage(moment, on = true) {
+        val video = moment.kind == "video"
+        val url = if (video) moment.posterUrl else moment.mediaUrl ?: moment.posterUrl
+        val key = if (video) MomentImages.posterKey(moment.id) else MomentImages.mediaKey(moment.id)
+        AsyncImage(
+            model = rememberMomentImage(url, key),
+            contentDescription = "Your Moment",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+    MomentBeforeAfterLayer(moment, still = true)
 }
 
 /**
