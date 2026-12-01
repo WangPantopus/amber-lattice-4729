@@ -204,7 +204,13 @@ struct ProfileCreditAvatar: View {
                 }
                 .clipShape(Circle())
             } else {
-                Text(initials.isEmpty ? "·" : initials).scaledFont(13, weight: .semibold).foregroundStyle(Theme.Color.appTextStrong)
+                // Initials shrink to fit the circle at the largest text sizes instead of turning into "…".
+                Text(initials.isEmpty ? "·" : initials)
+                    .scaledFont(13, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appTextStrong)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.4)
+                    .padding(.horizontal, 3)
             }
             if typed {
                 Circle().strokeBorder(Theme.Color.appTextSecondary, style: StrokeStyle(lineWidth: 1.2, dash: [2, 2.5]))

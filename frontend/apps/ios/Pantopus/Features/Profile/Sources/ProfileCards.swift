@@ -248,6 +248,7 @@ struct ProfileCardsForYouBlock: View {
     @State private var problem: (id: String, text: String)?
     @State private var removing: ProfileCardDTO?
     @State private var blocking: ProfileCardDTO?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -309,10 +310,14 @@ struct ProfileCardsForYouBlock: View {
                                 .foregroundStyle(Theme.Color.appTextSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
+                        // At the largest sizes the day goes under the name, so it never breaks mid-word.
+                        if typeSize.isAccessibilitySize, let day = ProfileDayText.text(card.leftAt) {
+                            Text(day).scaledFont(12).foregroundStyle(Theme.Color.appTextMuted)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    if let day = ProfileDayText.text(card.leftAt) {
-                        Text(day).scaledFont(12).foregroundStyle(Theme.Color.appTextMuted)
+                    if !typeSize.isAccessibilitySize, let day = ProfileDayText.text(card.leftAt) {
+                        Text(day).scaledFont(12).foregroundStyle(Theme.Color.appTextMuted).fixedSize()
                     }
                 }
                 .accessibilityElement(children: .combine)
