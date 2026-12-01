@@ -9,7 +9,7 @@ const logger = require('../../utils/logger');
 const { serializeProfilePrompts } = require('../../utils/profilePrompts');
 const { findPerson, openFor, PageRefusal, cityLimit, handleOthersSee } = require('./person');
 const { readRows, sourcesFrom, relationshipStatus, bounded } = require('./sources');
-const { readShare, applyShareChange, PART_KEYS } = require('./parts');
+const { readShare, applyShareChange, PART_KEYS, CHOICES, oldSetting } = require('./parts');
 const links = require('./links');
 const { profileLinksEnabled, profileTiesEnabled, profileKnownForEnabled } = require('../../utils/featureFlags');
 const { buildRecord, composePage, composeMonth, composePiece, composeCircle, composeCirclePieces, partContent, firstWord, knownForLines } = require('./compose');
@@ -81,10 +81,15 @@ async function momentsFor(req, ctx, rows) {
  * the page's own rows.
  */
 const PARTS_HEADER = 'x-pantopus-profile-parts';
+/** The parts this app named in X-Pantopus-Profile-Parts, or null when it sent no header (a 2.1.5 app). */
+function namedParts(req) {
+  const header = req?.get?.(PARTS_HEADER);
+  if (header === undefined || header === null) return null;
+  return new Set(String(header).split(',').map((p) => p.trim().toLowerCase()).filter(Boolean));
+}
 async function noticesFor(req, ctx, sources = {}) {
-  const header = req.get?.(PARTS_HEADER);
-  if (header === undefined || ctx.view !== 'owner' || ctx.preview) return [];
-  const named = new Set(String(header).split(',').map((p) => p.trim().toLowerCase()).filter(Boolean));
+  const named = namedParts(req);
+  if (named === null || ctx.view !== 'owner' || ctx.preview) return [];
   const base = webBase();
   const site = base.replace(/^https?:\/\//, '');
   const work = `${base}/${encodeURIComponent(ctx.username)}?tab=work`;
@@ -132,6 +137,19 @@ async function personRows(userId, viewerId, options) {
 function blockedEitherWay(rows, viewerId) {
   return relationshipStatus(rows.relationship, viewerId) === 'blocked'
     || (rows.profile_blocks || []).length > 0 || rows.blocked_by_them === true || rows.blocked_by_viewer === true;
+}
+
+/**
+ * A member's distance (CONTRACT P5.1): an owner's preview at a distance stands in for one; a real signed-in member's is
+ * worked out from both verified homes (sources.viewerDistance). Everyone else: world, not known.
+ */
+async function distanceFor(ctx, rows, sources, { keyed = false } = {}) {
+  const { PREVIEW_DISTANCES } = require('./person');
+  if (ctx.preview && PREVIEW_DISTANCES.includes(ctx.preview)) return { distance: ctx.preview, distanceKnown: true };
+  if (keyed || ctx.preview || ctx.view !== 'member' || !ctx.viewerId) return { distance: 'world', distanceKnown: false };
+  const { viewerDistance } = require('./sources');
+  const d = await viewerDistance(rows, sources.homes);
+  return { distance: d.distance, distanceKnown: d.known };
 }
 
 /**
@@ -233,6 +251,9 @@ async function loadPage(req, lookup, { view, keyed = null, inCommon: withInCommo
     ctx.homePlaceLabel = [home.city, home.state].filter(Boolean).join(', ');
     ctx.homePlaceState = home.state;
   }
+  // Phase 5: the parts this app draws, and a member's distance from the person (from verified homes; never sent).
+  ctx.appParts = namedParts(req);
+  Object.assign(ctx, await distanceFor(ctx, rows, sources, { keyed: Boolean(keyed) }));
   ctx.handshake = await handshakeSides(ctx, sources, rows, { keyed: Boolean(keyed) }).catch((err) => {
     logger.warn('Profile page handshake action unavailable; left out', { userId, error: err.message });
     return null;
@@ -283,6 +304,7 @@ async function getPiece(req, lookup, pieceId, { keyed = null } = {}) {
   const row = candidates.find((r) => String(r.id) === String(pieceId));
   if (!row) throw missing();
   const sources = await sourcesFrom(String(found.userData.id), rows, { pinned: false, owner, viewerId: ctx.viewerId });
+  Object.assign(ctx, await distanceFor(ctx, rows, sources, { keyed: Boolean(keyed) }));
   // Someone asked to sign a credit on this piece, or who signed one, may open it (they were shown it when asked);
   // sources.creditsFrom already left out a block either way and their own switch off.
   const party = !owner && Boolean(ctx.viewerId) && sources.credits.some((c) => String(c.piece_id) === String(row.id)
@@ -309,7 +331,7 @@ async function getPiece(req, lookup, pieceId, { keyed = null } = {}) {
 async function getKnownFor(req, lookup, { keyed = null } = {}) {
   const loaded = await loadPage(req, lookup, { inCommon: false, keyed });
   const { ctx } = loaded;
-  if (!reaches(ctx.parts, 'known_for', ctx.view)) throw new PageRefusal(404, 'KNOWN_FOR_NOT_FOUND', 'Nothing to show here.');
+  if (!reaches(ctx.parts, 'known_for', ctx.view, ctx.distance)) throw new PageRefusal(404, 'KNOWN_FOR_NOT_FOUND', 'Nothing to show here.');
   const answer = { v: 1, lines: knownForLines(ctx, loaded.sources, loaded.record, ctx.view) };
   return ctx.preview ? { ...answer, preview_as: ctx.preview } : answer;
 }
@@ -380,6 +402,7 @@ async function shareBody(req) {
   ]);
   const { ctx } = loaded;
   const content = partContent(ctx, loaded.record);
+  const distancesApp = Boolean(namedParts(req)?.has('distances'));
   // A link for one purpose opens whatever the profile's visibility (founder, SPEC 9.11). Someone whose profile is
   // private or for people on Pantopus only is told so plainly, so nobody shares a link without knowing it opens.
   const linkFields = linksOn ? {
@@ -396,7 +419,11 @@ async function shareBody(req) {
     username_is_made_up: ctx.usernameIsMadeUp,
     url: ctx.shareUrl,
     saved: ctx.saved,
-    parts: PART_KEYS.map((key) => ({ key, setting: ctx.parts[key], has_content: Boolean(content[key]) })),
+    // Phase 5: an app that draws distances gets each stored setting and the choices it may take (the city goes no wider
+    // than people signed in); any other app sees a distance as `members` (CONTRACT P5.1).
+    parts: PART_KEYS.map((key) => (distancesApp
+      ? { key, setting: ctx.parts[key], has_content: Boolean(content[key]), choices: key === 'city' ? CHOICES.filter((c) => c !== 'anyone') : CHOICES }
+      : { key, setting: oldSetting(ctx.parts[key]), has_content: Boolean(content[key]) })),
     search_engines: ctx.searchEngines,
     city_limit: ctx.cityLimit,
     visitor: await visitorFrom(loaded),
@@ -413,6 +440,7 @@ async function putShare(req) {
   const stored = await readShareColumn(req.user.id);
   const change = applyShareChange(readShare(stored), req.body, new Date(), {
     links: profileLinksEnabled(), ties: profileTiesEnabled(), knownFor: profileKnownForEnabled(), doors: true,
+    distances: Boolean(namedParts(req)?.has('distances')),
   });
   if (change.error) throw new PageRefusal(400, 'PROFILE_SHARE_INVALID', change.error);
   const { error } = await supabaseAdmin.from('User').update({ profile_share: change.value }).eq('id', req.user.id);
@@ -494,7 +522,7 @@ async function openByKey(req, username, key, what = 'page', arg = null) {
         answer = composeMonth(loaded.ctx, loaded.record, arg);
         if (!answer) throw new PageRefusal(404, 'MONTH_NOT_FOUND', 'Nothing to show for that month.');
       } else if (what === 'known_for') {
-        if (!reaches(loaded.ctx.parts, 'known_for', loaded.ctx.view)) throw new PageRefusal(404, 'KNOWN_FOR_NOT_FOUND', 'Nothing to show here.');
+        if (!reaches(loaded.ctx.parts, 'known_for', loaded.ctx.view, loaded.ctx.distance)) throw new PageRefusal(404, 'KNOWN_FOR_NOT_FOUND', 'Nothing to show here.');
         answer = { v: 1, lines: knownForLines(loaded.ctx, loaded.sources, loaded.record, loaded.ctx.view) };
       } else if (what === 'circle') {
         if (arg !== null && !ID_RE.test(String(arg))) throw circleMissing();

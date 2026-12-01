@@ -9,7 +9,7 @@
  * the page's; a failed privacy read fails the request.
  */
 
-const { readRows, sourcesFrom, relationshipStatus } = require('./sources');
+const { readRows, sourcesFrom, relationshipStatus, viewerDistance } = require('./sources');
 const { readShare, reaches } = require('./parts');
 const { buildRecord } = require('./compose');
 
@@ -61,9 +61,11 @@ async function marksFor(viewerId, ids) {
     const view = accountId === String(viewerId) ? 'owner' : viewFor(rows, viewerId);
     if (!view) continue;
     const { parts } = readShare(rows.share);
-    const on = (part) => reaches(parts, part, view);
     const sources = await sourcesFrom(accountId, rows, { pinned: false });
-    const record = buildRecord({ firstName: 'them', userData: { id: accountId }, view, parts, viewerId: String(viewerId) }, sources, { now });
+    // Phase 5: a member's distance from that person decides what reaches them, as on the page.
+    const { distance } = view === 'member' ? await viewerDistance(rows, sources.homes) : { distance: 'world' };
+    const on = (part) => reaches(parts, part, view, distance);
+    const record = buildRecord({ firstName: 'them', userData: { id: accountId }, view, parts, viewerId: String(viewerId), distance }, sources, { now });
     const months = record.months.filter((m) => on(LANE_PART[m.lane]) && m.parts.every(on));
     if (!months.length) continue;
     marks.push({

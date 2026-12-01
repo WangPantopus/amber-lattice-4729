@@ -12,9 +12,12 @@ const { isMadeUpUsername, chosenUsernameOrNull } = require('../../utils/personal
 // Lazy: routes/users.js requires this folder for rule 4.7.
 const reads = () => require('../../routes/users').profileReads;
 
-const PREVIEW_VIEWS = ['link', 'member', 'connection'];
+// Phase 5 adds the distances: a signed-in person at that distance who isn't connected (the `member` view).
+const PREVIEW_DISTANCES = ['nearby', 'town', 'city', 'region', 'country', 'world'];
+const PREVIEW_VIEWS = ['link', 'member', 'connection', ...PREVIEW_DISTANCES];
 // The old reads' Preview-as audience for each view (utils/profilePreview.js).
-const PREVIEW_AUDIENCE = { link: 'anyone', member: 'neighbors', connection: 'connections' };
+const PREVIEW_AUDIENCE = { link: 'anyone', member: 'neighbors', connection: 'connections',
+  ...Object.fromEntries(PREVIEW_DISTANCES.map((d) => [d, 'neighbors'])) };
 
 class PageRefusal extends Error {
   constructor(status, code, message) {
@@ -65,7 +68,7 @@ function previewFor(req, ownerId) {
   if (as === undefined) return null;
   if (typeof as !== 'string' || !PREVIEW_VIEWS.includes(as)) {
     throw new PageRefusal(400, 'PREVIEW_AUDIENCE_INVALID',
-      'Preview your page as anyone with the link, someone on Pantopus or a connection.');
+      'Preview your page as anyone with the link, someone on Pantopus at a distance, or a connection.');
   }
   if (!req.user?.id || String(req.user.id) !== String(ownerId)) {
     throw new PageRefusal(403, 'PREVIEW_OWNER_ONLY', 'Only you can preview your page.');
@@ -131,7 +134,7 @@ async function openFor(req, found, { viewOverride, keyed = false, rows } = {}) {
 
   let view;
   if (isOwner) view = 'owner';
-  else if (preview) view = preview;
+  else if (preview) view = PREVIEW_DISTANCES.includes(preview) ? 'member' : preview;
   else if (!viewerId) view = 'link';
   else if (household) view = 'household';
   else if (connected) view = 'connection';
@@ -164,4 +167,4 @@ async function handleOthersSee(userData) {
   return chosenUsernameOrNull(shown.username) || shown.username;
 }
 
-module.exports = { findPerson, openFor, PageRefusal, cityLimit, handleOthersSee, PREVIEW_VIEWS };
+module.exports = { findPerson, openFor, PageRefusal, cityLimit, handleOthersSee, PREVIEW_VIEWS, PREVIEW_DISTANCES };
