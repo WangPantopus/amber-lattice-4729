@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -115,7 +116,11 @@ internal fun ReinventedGuessSpotsSheet(
     val scroll = rememberScrollState()
     val fling = ScrollableDefaults.flingBehavior()
     val onOpen = rememberGuessSpotOpener(onWatch, onDismiss)
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = PantopusColors.appSurface) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = PantopusColors.appSurface,
+    ) {
         // PHASE-6 G: the sheet moves only by its handle; a long list scrolls inside it.
         Column(
             modifier =
