@@ -469,7 +469,9 @@ async function listPage(userId, {
       }
       return readPosts(at, size);
     });
-    const studioByPeople = shape.posts ? connectionsRead.then((ids) => postStudio.partsByPeople([String(userId), ...ids])) : null;
+    // The first page only: a later page reads its own posts' parts by id (readerParts), not every Studio row of the people.
+    const studioByPeople = shape.posts && firstPage
+      ? connectionsRead.then((ids) => postStudio.partsByPeople([String(userId), ...ids])) : null;
     studioByPeople?.catch(() => {});
     const part = await partPage({
       readPosts: readPostsEarly, moments: await sortedRead, posts: firstCursor, mark: from?.mark ?? null, room: limit,
@@ -495,7 +497,8 @@ async function listPage(userId, {
   const reachM = bands[bands.length - 1].outerM;
   // The Studio parts of the posts here (stamps, playable items and their answers, dots) are read beside the posts, not
   // after them: the place is known first (the opening time, LEAD-3 09:06). A failed or too-large read only falls back.
-  const studioInBox = shape.posts ? postStudio.partsInBox(boxAround(place.latitude, place.longitude, reachM)) : null;
+  // The first page only: a later page reads its own posts' parts by id (readerParts), not the whole box's again.
+  const studioInBox = shape.posts && firstPage ? postStudio.partsInBox(boxAround(place.latitude, place.longitude, reachM)) : null;
   studioInBox?.catch(() => {});
   // The Moments are read when the chip shows them, or on the first page to say whether `live` has any.
   const shownRead = shape.moments || firstPage

@@ -139,6 +139,21 @@ async function readInBatches(ids, read, what) {
   return pages.flat();
 }
 
+// The most rows one read answers (the database's cap), whatever its limit asks for.
+const ROWS_PER_READ = 1000;
+
+/** The rows of `build()` (a read in a stable order, ending with `id`) up to `max`, a page at a time. */
+async function readUpTo(build, max, what) {
+  const rows = [];
+  for (let from = 0; from < max; from += ROWS_PER_READ) {
+    const { data, error } = await build().range(from, Math.min(from + ROWS_PER_READ, max) - 1);
+    if (error) throw new Error(`Failed to load ${what}: ${error.message}`);
+    rows.push(...(data || []));
+    if ((data || []).length < ROWS_PER_READ) break;
+  }
+  return rows;
+}
+
 const meta = (row) => row?.post_metadata?.moment || {};
 
 /** Whether `hours` is a length a stored Moment may have: one of HOURS, or a whole number up to LONG_MAX_HOURS. */
@@ -873,24 +888,27 @@ async function repliedMoments(rows) {
  * a box (their shown point inside it) or by these people. The same rules as the map and the rings decide.
  */
 async function shownKept(viewerId, { box = null, people = null } = {}) {
-  let query = supabaseAdmin.from('Post').select(MOMENT_SELECT)
-    .eq('is_story', true)
-    .is('archived_at', null)
-    .eq('moderation_state', 'live')
-    .not('post_metadata->moment->>kept_post_at', 'is', null)
-    .order('created_at', { ascending: false })
-    .limit(MAX_MAP_ROWS);
-  if (box) {
-    query = query.gte('latitude', box.south - MAX_DISPLAY_OFFSET_DEGREES).lte('latitude', box.north + MAX_DISPLAY_OFFSET_DEGREES)
-      .gte('longitude', box.west - MAX_DISPLAY_OFFSET_DEGREES).lte('longitude', box.east + MAX_DISPLAY_OFFSET_DEGREES);
-  }
-  if (people) {
-    if (!people.length) return [];
-    query = query.in('user_id', people.slice(0, 1000));
-  }
-  const { data, error } = await query;
-  if (error) throw new Error(`Failed to load kept Moments: ${error.message}`);
-  const rows = data || [];
+  if (people && !people.length) return [];
+  const kept = (batch) => {
+    let query = supabaseAdmin.from('Post').select(MOMENT_SELECT)
+      .eq('is_story', true)
+      .is('archived_at', null)
+      .eq('moderation_state', 'live')
+      .not('post_metadata->moment->>kept_post_at', 'is', null);
+    if (box) {
+      query = query.gte('latitude', box.south - MAX_DISPLAY_OFFSET_DEGREES).lte('latitude', box.north + MAX_DISPLAY_OFFSET_DEGREES)
+        .gte('longitude', box.west - MAX_DISPLAY_OFFSET_DEGREES).lte('longitude', box.east + MAX_DISPLAY_OFFSET_DEGREES);
+    }
+    if (batch) query = query.in('user_id', batch);
+    return query.order('created_at', { ascending: false }).order('id', { ascending: false });
+  };
+  // The newest MAX_MAP_ROWS, a page at a time (one read stopped at the database's cap of 1,000, and kept Moments past it
+  // dropped out of the lists). By people, IDS_PER_READ of them a read, side by side (their ids go in the request line);
+  // more than one read is put back newest first and cut again.
+  const newestFirst = (a, b) => (Date.parse(b.created_at) - Date.parse(a.created_at)) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+  const reads = await Promise.all((people ? chunks(people.slice(0, 1000)) : [null])
+    .map((batch) => readUpTo(() => kept(batch), MAX_MAP_ROWS, 'kept Moments')));
+  const rows = reads.length > 1 ? reads.flat().sort(newestFirst).slice(0, MAX_MAP_ROWS) : reads[0];
   if (!rows.length) return [];
   const [ctx, reported] = await Promise.all([
     viewerContext(viewerId, rows.map((r) => r.user_id), null, rows), reportedIds(viewerId)]);
@@ -1779,4 +1797,6 @@ module.exports = {
   shownKept, keepOfferable, repliedMoments,
   // The cabinet's highest point (services/pulse/cabinet.js): only a height the Moment shows.
   shownHeight,
+  // A read by many ids, IDS_PER_READ a read side by side (services/pulse: search, strands, atlas, map).
+  readInBatches,
 };

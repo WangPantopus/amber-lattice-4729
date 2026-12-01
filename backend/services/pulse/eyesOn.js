@@ -16,6 +16,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NOW_SOURCES = ['gps', 'capture'];
 // A little over NEAR_M in degrees, for the database's first, wider cut.
 const PAD = 0.006;
+// The most answers counted for one read of counts, and the most rows one read answers (the database's cap).
+const MAX_COUNTED = 2000;
+const ROWS_PER_READ = 1000;
 
 function fail(status, code, message) {
   return Object.assign(new Error(message), { status, code });
@@ -86,16 +89,24 @@ async function openAsks({ box = null, ids = null, pad = PAD }) {
 async function answerCounts(askIds) {
   const counts = new Map(askIds.map((id) => [id, 0]));
   if (!askIds.length) return counts;
-  const { data, error } = await supabaseAdmin.from('Post')
-    .select('eyes_on_for:post_metadata->moment->>eyes_on_for, seal:post_metadata->moment->seal, guess:post_metadata->moment->guess, state:post_metadata->moment->>state, share_at:post_metadata->moment->>share_at, story_expires_at, audience, moderation_state, archived_at')
-    .eq('is_story', true).in('post_metadata->moment->>eyes_on_for', askIds).is('archived_at', null).eq('moderation_state', 'live')
-    .limit(2000);
-  if (error) throw new Error(`Failed to count answers: ${error.message}`);
+  // A page of 1,000 at a time (oldest first), up to MAX_COUNTED: one read stops at the database's row cap (1,000)
+  // whatever it asks for, so the counts came out low.
+  const data = [];
+  for (let from = 0; from < MAX_COUNTED; from += ROWS_PER_READ) {
+    const { data: page, error } = await supabaseAdmin.from('Post')
+      .select('eyes_on_for:post_metadata->moment->>eyes_on_for, seal:post_metadata->moment->seal, guess:post_metadata->moment->guess, state:post_metadata->moment->>state, share_at:post_metadata->moment->>share_at, story_expires_at, audience, moderation_state, archived_at')
+      .eq('is_story', true).in('post_metadata->moment->>eyes_on_for', askIds).is('archived_at', null).eq('moderation_state', 'live')
+      .order('created_at', { ascending: true }).order('id', { ascending: true })
+      .range(from, Math.min(from + ROWS_PER_READ, MAX_COUNTED) - 1);
+    if (error) throw new Error(`Failed to count answers: ${error.message}`);
+    data.push(...(page || []));
+    if ((page || []).length < ROWS_PER_READ) break;
+  }
   // eslint-disable-next-line global-require
   const { isSealed } = require('./seal');
   // eslint-disable-next-line global-require
   const { hasEnded, isPublished } = require('../moments/momentStore');
-  for (const row of data || []) {
+  for (const row of data) {
     // An unopened relic (8g) and a live guess the spot (5b) are counted nowhere until they open or end.
     const asRow = {
       post_metadata: { moment: { seal: row.seal || undefined, state: row.state || undefined, share_at: row.share_at || undefined } },

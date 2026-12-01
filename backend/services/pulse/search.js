@@ -115,10 +115,9 @@ const inBox = (p, box) => p && p.latitude != null && p.longitude != null
 async function shownMoments(ids, viewerId, keep, { keptEnded = false } = {}) {
   if (!ids.length) return [];
   const store = momentStore();
-  const { data, error } = await supabaseAdmin.from('Post').select(store.MOMENT_SELECT).in('id', ids.slice(0, 500))
-    .eq('is_story', true).is('archived_at', null).eq('moderation_state', 'live');
-  if (error) throw new Error(`Failed to load Moments: ${error.message}`);
-  const rows = data || [];
+  // A hundred ids a read, side by side: hundreds in one made the request line too long.
+  const rows = await store.readInBatches(ids.slice(0, 500), (batch) => supabaseAdmin.from('Post').select(store.MOMENT_SELECT)
+    .in('id', batch).eq('is_story', true).is('archived_at', null).eq('moderation_state', 'live'), 'Moments');
   if (!rows.length) return [];
   await store.markOwn(rows, viewerId);
   const [ctx, reported] = await Promise.all([

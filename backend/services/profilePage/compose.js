@@ -496,20 +496,24 @@ function hiredBy(paidJobs) {
 
 // ---------- the record: every line, its part and its months ----------
 
+// Phase 5 (board 19): people nearby and closer read names (a connection, household, or a member at `nearby`);
+// everyone else, and a link, the count.
+const metNamesReach = (ctx, view) => view === 'connection' || view === 'household' || (view === 'member' && ctx.distance === 'nearby');
+
 /**
  * Who among the people someone met in person this view may read by name (CONTRACT P4.3, P5.2): the owner, everyone (at
  * most two named, "and 1 other"); a viewer nearby or closer, the people they know first, else the first two, never
- * themself; everyone else and a link, the count.
+ * themself and never anyone with a block either way with them (`ctx.metUnnamed`, index.metUnnamedFor); everyone else
+ * and a link, the count.
  */
 function metHow(ctx, handshakes, view) {
   const names = (list) => list.map((h) => h.other_shown?.name).filter(Boolean);
   const firstTwo = (all) => (all.length <= 2 ? all.join(' and ') : `${all.slice(0, 2).join(', ')} and ${plural(all.length - 2, 'other', 'others')}`);
   if (view === 'owner') return names(handshakes).length ? firstTwo(names(handshakes)) : 'Handshakes';
-  // Phase 5 (board 19): people nearby and closer read names (a connection, household, or a member at `nearby`);
-  // everyone else, and a link, the count.
-  const close = view === 'connection' || view === 'household' || (view === 'member' && ctx.distance === 'nearby');
-  if (!close) return 'Handshakes';
-  const others = handshakes.filter((h) => !ctx.viewerId || String(h.other_id) !== String(ctx.viewerId));
+  if (!metNamesReach(ctx, view)) return 'Handshakes';
+  // The rows carry only a block between the person and each one they met, not the viewer's: leave those out here.
+  const others = handshakes.filter((h) => (!ctx.viewerId || String(h.other_id) !== String(ctx.viewerId))
+    && !(ctx.metUnnamed && ctx.metUnnamed.has(String(h.other_id))));
   const known = names(others.filter((h) => h.viewer_connected === true));
   if (known.length === 1) return `${known[0]}, who you know, is one of them`;
   if (known.length === 2) return `${known[0]} and ${known[1]}, who you know, are two of them`;
@@ -1343,6 +1347,6 @@ function dayLabel(at) {
 }
 
 module.exports = {
-  metHow, pieceOf, cardOf, provable, creditsFor, creditOf, roleOf, knownForLineOf, knownForLines, KNOWN_FOR_YEAR, knownForWaiting, buildRecord, composeCircle, composeCirclePieces, composePage, composeMonth, composePiece, partContent, ringsFor, monthOf, monthOfUtc, monthLabel, localDate, firstWord,
+  metHow, metNamesReach, pieceOf, cardOf, provable, creditsFor, creditOf, roleOf, knownForLineOf, knownForLines, KNOWN_FOR_YEAR, knownForWaiting, buildRecord, composeCircle, composeCirclePieces, composePage, composeMonth, composePiece, partContent, ringsFor, monthOf, monthOfUtc, monthLabel, localDate, firstWord,
   PACIFIC,
 };

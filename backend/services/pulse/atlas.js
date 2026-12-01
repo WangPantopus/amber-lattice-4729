@@ -86,16 +86,18 @@ async function penNameRows(userId, { cursor, box, size }) {
     // eslint-disable-next-line no-await-in-loop
     const owned = await penName.owner.owned(userId, 'post', { before, limit: PEN_BATCH });
     if (!owned.length) break;
-    let query = keptOnly(supabaseAdmin.from('Post').select(store.MOMENT_SELECT))
-      .in('id', owned.map((row) => row.id)).eq('identity_context_type', penName.KIND);
-    if (box) {
-      query = query.gte('latitude', box.south - MAX_DISPLAY_OFFSET_DEGREES).lte('latitude', box.north + MAX_DISPLAY_OFFSET_DEGREES)
-        .gte('longitude', box.west - MAX_DISPLAY_OFFSET_DEGREES).lte('longitude', box.east + MAX_DISPLAY_OFFSET_DEGREES);
-    }
+    // A hundred ids a read, side by side: two hundred in one made the request line too long.
     // eslint-disable-next-line no-await-in-loop
-    const { data, error } = await query;
-    if (error) throw new Error(`Failed to load your Atlas: ${error.message}`);
-    found.push(...(data || []).filter((row) => belowCursor(row, cursor)));
+    const data = await store.readInBatches(owned.map((row) => row.id), (batch) => {
+      let query = keptOnly(supabaseAdmin.from('Post').select(store.MOMENT_SELECT))
+        .in('id', batch).eq('identity_context_type', penName.KIND);
+      if (box) {
+        query = query.gte('latitude', box.south - MAX_DISPLAY_OFFSET_DEGREES).lte('latitude', box.north + MAX_DISPLAY_OFFSET_DEGREES)
+          .gte('longitude', box.west - MAX_DISPLAY_OFFSET_DEGREES).lte('longitude', box.east + MAX_DISPLAY_OFFSET_DEGREES);
+      }
+      return query;
+    }, 'your Atlas');
+    found.push(...data.filter((row) => belowCursor(row, cursor)));
     if (owned.length < PEN_BATCH) break;
     before = owned[owned.length - 1].created_at;
   }

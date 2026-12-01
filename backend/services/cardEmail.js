@@ -113,11 +113,22 @@ async function sendOnce(mail, { reminder = false, timeZone: zone = null, now = n
   }
 }
 
+// The card's stored value as it is now, read again just before a write that puts all of it back, so a key written
+// meanwhile (its sender turning on the card's public link, holidayCards.setCardKeys) is kept and only the email's own
+// value changes. That narrows the window from the length of the send to one round trip. Throws when the read fails and
+// answers null when the row is gone, as the write would.
+async function freshExtracted(base) {
+  const row = await cardRow(base.id);
+  return row?.mail_extracted || null;
+}
+
 // Write where its email is now onto the row read as `base`, only while it waits and nothing else changed its email
 // since (`was`: the state and tries `base` had). Answers the row as written, or null.
 async function writeEmail(base, was, email, extra = {}) {
+  const fresh = await freshExtracted(base);
+  if (!fresh) return null;
   const { data, error } = await supabaseAdmin.from('Mail')
-    .update({ ...extra, mail_extracted: { ...base.mail_extracted, card: { ...base.mail_extracted.card, email } } })
+    .update({ ...extra, mail_extracted: { ...fresh, card: { ...fresh.card, email } } })
     .eq('id', base.id).eq('escrow_status', 'pending')
     .eq('mail_extracted->card->email->>state', was.state)
     .eq('mail_extracted->card->email->>tries', String(was.tries ?? 0))
@@ -251,8 +262,11 @@ const reminderOf = (mail) => emailOf(mail)?.reminder || null;
 // its reminder is still where `base` had it (none, or `was`: its state and tries), so two runs never send it twice.
 async function writeReminder(base, was, reminder) {
   const email = emailOf(base);
+  // Only the reminder goes onto the card's value as it is now (freshExtracted); the checks still read `base`.
+  const fresh = await freshExtracted(base);
+  if (!fresh) return null;
   let query = supabaseAdmin.from('Mail')
-    .update({ mail_extracted: { ...base.mail_extracted, card: { ...base.mail_extracted.card, email: { ...email, reminder } } } })
+    .update({ mail_extracted: { ...fresh, card: { ...fresh.card, email: { ...fresh.card?.email, reminder } } } })
     .eq('id', base.id).eq('escrow_status', 'pending')
     .eq('mail_extracted->card->email->>state', 'sent')
     .eq('mail_extracted->card->email->>sent_at', email.sent_at);
