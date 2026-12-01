@@ -70,10 +70,16 @@ function layout(groups: ProfileCircleGroup[]): Slot[] {
 
 function line(slot: Slot, previous: Slot | null): string {
   if (slot.group === 'works_beside') {
-    // Faces on the same side are chained: the centre to the nearer face, then on to the farther one.
-    const fromX = previous ? previous.x + (slot.x < CX ? -R : R) : CX + (slot.x < CX ? -R_CENTER : R_CENTER);
-    const toX = slot.x + (slot.x < CX ? R : -R);
-    return `M ${fromX} ${CY} L ${toX} ${CY}`;
+    // Every line runs from the person to one face and touches no other: the nearer face straight along the row, the
+    // farther one bent over the nearer face (a line from face to face would read as a tie between those two).
+    const dir = slot.x < CX ? -1 : 1;
+    if (!previous) return `M ${CX + dir * R_CENTER} ${CY} L ${slot.x - dir * R} ${CY}`;
+    const fromX = CX + dir * R_CENTER * Math.SQRT1_2;
+    const fromY = CY - R_CENTER * Math.SQRT1_2;
+    const toX = slot.x - dir * R * Math.SQRT1_2;
+    const toY = CY - R * Math.SQRT1_2;
+    const over = CY - R - 20;
+    return `M ${fromX} ${fromY} C ${fromX + dir * 24} ${over}, ${toX - dir * 24} ${over}, ${toX} ${toY}`;
   }
   const up = slot.group === 'taught_or_led';
   const y0 = up ? CY - R_CENTER : CY + R_CENTER;
