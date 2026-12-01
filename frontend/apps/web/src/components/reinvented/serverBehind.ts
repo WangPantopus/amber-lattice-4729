@@ -76,8 +76,8 @@ export function markServerBehind() {
 /**
  * Try the new screens' route quietly. Still 404: today's screens stay, and the next try is a minute away. Any other
  * answer (the list, a 403 for a switch that went off, a 401) means the route is there: the cached 404s are dropped, so
- * the new screens read again instead of falling back on an old answer, and they come back. No answer at all (offline)
- * changes nothing.
+ * the new screens read again instead of falling back on an old answer, and they come back. No answer at all (offline),
+ * or a 5xx from a server on its way up, changes nothing but the next try, set a minute on.
  */
 function tryAgain(client: QueryClient) {
   if (trying) return;
@@ -87,7 +87,9 @@ function tryAgain(client: QueryClient) {
       () => false,
       (error: unknown) => {
         if (isRouteMissing(error)) return true;
-        return (error as { statusCode?: number } | null)?.statusCode ? false : null;
+        // A 5xx is a server on its way up or down (a restart is when it is behind): it says nothing of the route.
+        const status = (error as { statusCode?: number } | null)?.statusCode;
+        return status && status < 500 ? false : null;
       },
     )
     .then((missing) => {
@@ -95,6 +97,11 @@ function tryAgain(client: QueryClient) {
       else if (missing === false) {
         client.removeQueries({ predicate: (q) => q.state.status === 'error' && isRouteMissing(q.state.error) });
         write(0);
+      } else if (watch.client) {
+        // No word either way: the next try is set again, a minute on. The one timer had fired by now and nothing set
+        // another, so today's screens stayed until the window next came to the front.
+        window.clearTimeout(watch.timer);
+        watch.timer = window.setTimeout(() => watch.client && tryAgain(watch.client), RETRY_MS);
       }
     })
     .finally(() => {
