@@ -36,6 +36,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -78,6 +80,7 @@ import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 
 /**
  * The three rests of the list over the map (PHASE-1 §2 piece 2; on a phone the sheet's rests since PHASE-6 A3). On a
@@ -626,6 +629,7 @@ private fun ReinventedPulseLayout(
     val mapState = if (atlas.on) pulseMap.copy(items = atlas.pins, deck = atlas.pins, atlas = true) else pulseMap
     val flight by mapModel.flight.collectAsStateWithLifecycle()
     val camera = rememberReinventedCamera()
+    ReinventedMapBackFromExplore(state.reach, camera, pulseMap.center)
     // PHASE-6 A1, A2 and PHASE-5 B: the lens, Ask the map and Listen, the filters and the rail.
     val tools =
         rememberPhoneTools(
@@ -651,24 +655,15 @@ private fun ReinventedPulseLayout(
         )
     val clearPlace = { followModel.clearPlace(home = true) }
     // ✕ on the place's pill: the map flies back to the person's own place (the sheet steps down from full to show it).
+    var mapRest by remember { mutableStateOf<ReinventedHeight?>(null) }
     val heightNow by rememberUpdatedState(height)
     val onHeightNow by rememberUpdatedState(onHeight)
     val centerNow by rememberUpdatedState(mapState.center)
     LaunchedEffect(followModel) {
         followModel.flyHome.collect {
             if (heightNow == ReinventedHeight.List) onHeightNow(ReinventedHeight.Middle)
-            centerNow?.let { at ->
-                camera.animate(CameraUpdateFactory.newLatLngZoom(LatLng(at.latitude, at.longitude), OPEN_ZOOM), FLY_MS)
-            }
+            centerNow?.let { mapModel.flyTo(it, zoomIn = true) }
         }
-    }
-    // A card swiped to, or a place tapped in the list: the map glides there.
-    LaunchedEffect(flight) {
-        val to = flight?.point ?: return@LaunchedEffect
-        mapModel.firstLook.moved()
-        val at = LatLng(to.latitude, to.longitude)
-        val move = if (flight?.zoomIn == true) CameraUpdateFactory.newLatLngZoom(at, OPEN_ZOOM) else CameraUpdateFactory.newLatLng(at)
-        camera.animate(move, FLY_MS)
     }
     BoxWithConstraints(
         modifier =
@@ -677,6 +672,20 @@ private fun ReinventedPulseLayout(
             ).semantics { testTagsAsResourceId = true }.testTag("reinventedPulse"),
     ) {
         val wide = reinventedPanel(maxWidth)
+        val wideNow by rememberUpdatedState(wide)
+        // A card swiped to, or a place tapped in the list: the map glides there.
+        LaunchedEffect(flight) {
+            val to = flight?.point ?: return@LaunchedEffect
+            mapModel.firstLook.moved()
+            if (!wide) {
+                // Row and pin taps can move the sheet. Google Maps must receive that rest's padding before the flight.
+                snapshotFlow { wideNow || mapRest == heightNow }.first { it }
+                withFrameNanos { }
+            }
+            val at = LatLng(to.latitude, to.longitude)
+            val move = if (flight?.zoomIn == true) CameraUpdateFactory.newLatLngZoom(at, OPEN_ZOOM) else CameraUpdateFactory.newLatLng(at)
+            camera.animate(move, FLY_MS)
+        }
         // PHASE-6 B: Around me's list is what the map shows now: at peek and half on a phone, in the open panel when wide.
         val followable = !atlas.on && state.reach == ReinventedPulseViewModel.AROUND
         val searched by followModel.searched.collectAsStateWithLifecycle()
@@ -799,7 +808,17 @@ private fun ReinventedPulseLayout(
                 if (settled == ReinventedHeight.List) ReinventedSheetHeaderAdd(onAdd)
             }
             val phone = maxHeight to maxWidth
-            ReinventedOverMap(height, onHeight, phone, line, parts, sheetEnd, follow::uncovered, lineDim) { top ->
+            ReinventedOverMap(
+                height,
+                onHeight,
+                phone,
+                line,
+                parts,
+                sheetEnd,
+                follow::uncovered,
+                onMapRest = { mapRest = it },
+                lineDim = lineDim,
+            ) { top ->
                 ReinventedPhoneOverMap(tools, top, 0.dp, null, atlas.on, camera.isMoving, mapModel)
                 ReinventedFirstLookNote(mapModel.firstLook, top + noteTop)
             }
@@ -821,6 +840,7 @@ private fun BoxScope.ReinventedOverMap(
     parts: ReinventedLayoutParts,
     sheetEnd: @Composable RowScope.(ReinventedHeight) -> Unit,
     onUncovered: (left: Float, top: Float, right: Float, bottom: Float) -> Unit,
+    onMapRest: (ReinventedHeight) -> Unit,
     lineDim: Boolean,
     overMap: @Composable BoxScope.(top: Dp) -> Unit,
 ) {
@@ -833,7 +853,8 @@ private fun BoxScope.ReinventedOverMap(
     Box(Modifier.matchParentSize().then(placed))
     val sheet = rememberReinventedSheet(height, onHeight, header, full, half)
     val settled = sheet.settledValue
-    // The map keeps its middle above the part the sheet covers once it rests (never re-laid while it moves).
+    // The map keeps its middle in the part neither the top line nor the sheet covers once it rests (never re-laid while it
+    // moves), so a pin or a place the map glides to ends in the clear part (decided at 22:55 for the three apps).
     val covered =
         with(density) { full - reinventedSheetTop(settled, header.toPx(), full.toPx(), REINVENTED_SHEET_PEEK.toPx(), half).toDp() }
     // The map as tall as the window under the box's top, whatever today's tab bar does: it is never resized while a list
@@ -842,10 +863,12 @@ private fun BoxScope.ReinventedOverMap(
     Box(Modifier.matchParentSize().then(placedBelow))
     val mapHeight = below?.let { with(density) { it.toDp() } }?.coerceAtLeast(full) ?: full
     Box(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).height(mapHeight)) {
-        parts.map(PaddingValues(bottom = covered + (mapHeight - full)))
+        // The top line's share stops at half of what the sheet leaves (at List the sheet covers the map: never a padding as tall).
+        parts.map(PaddingValues(top = minOf(header, (full - covered) / 2), bottom = covered + (mapHeight - full)))
     }
     // What the map shows uncovered, between the top line and the sheet once it rests: the list follows it there.
-    LaunchedEffect(headerPx, covered, full, width) {
+    LaunchedEffect(settled, headerPx, covered, full, width) {
+        onMapRest(settled)
         with(density) { onUncovered(0f, headerPx.toFloat(), width.toPx(), (full - covered).toPx()) }
     }
     ReinventedSheet(
