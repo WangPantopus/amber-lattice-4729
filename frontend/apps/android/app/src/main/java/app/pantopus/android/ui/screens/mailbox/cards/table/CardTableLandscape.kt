@@ -31,6 +31,7 @@ import app.pantopus.android.ui.screens.mailbox.cards.LocalCardStrip
 import app.pantopus.android.ui.screens.mailbox.cards.rememberCardLeaves
 
 /** An opened card on a sideways phone, with room to read its two pages and reach the actions beside them. */
+@Suppress("LongMethod")
 @Composable
 internal fun CardTableLandscape(
     state: CardTableState,
@@ -75,6 +76,7 @@ internal fun CardTableLandscape(
                     front = card.front,
                     frontPhoto = card.frontPhoto?.let { if (state.frontUncovered) it.copy(covered = false) else it },
                     from = card.fromFirst,
+                    motion = rememberStyleMotion(rememberPhotoStyle(card.front?.style), state),
                 )
                 CardTableBack(
                     card.design, card.paper, card.from, card.year, card.note, writing = null,

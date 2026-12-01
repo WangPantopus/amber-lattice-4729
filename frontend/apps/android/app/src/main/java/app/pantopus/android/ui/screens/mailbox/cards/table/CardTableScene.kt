@@ -754,6 +754,8 @@ private fun TableCardLayer(
     val context = LocalContext.current
     val style = remember(state.card.front?.style) { PhotoStyles.find(context, state.card.front?.style) }
     val layers = rememberStyleLayers(style, style?.shapeFor(state.card.frontPhoto?.ratio), small = false)
+    // Its effects and foil move here, on the table (photo-styles PR 2); still with animations off or while it rests.
+    val motion = rememberStyleMotion(style, state)
     // A long note goes over two leaves where the card can be turned: not while it's being sealed (plan Part 9).
     val words =
         remember(state.card, state.frontUncovered) {
@@ -798,7 +800,7 @@ private fun TableCardLayer(
                     .graphicsLayer { alpha = if (state.cardBackShows) 0f else 1f }
                     .drawBehind {
                         val face = painter ?: return@drawBehind
-                        drawIntoCanvas { face.drawFront(it.nativeCanvas, size.width, words, loaded, layers = layers) }
+                        drawIntoCanvas { face.drawFront(it.nativeCanvas, size.width, words, loaded, layers = layers, clock = motion()) }
                     },
             )
             Box(

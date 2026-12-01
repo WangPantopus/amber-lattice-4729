@@ -8,6 +8,7 @@ import android.graphics.drawable.BitmapDrawable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import app.pantopus.android.BuildConfig
 import coil.imageLoader
@@ -54,6 +55,13 @@ internal fun rememberStyleLayers(
         }
     }
     return layers
+}
+
+/** The style [id] names, read from the app's table; null for none or one this build doesn't know. */
+@Composable
+internal fun rememberPhotoStyle(id: String?): PhotoStyle? {
+    val context = LocalContext.current
+    return remember(id) { PhotoStyles.find(context, id) }
 }
 
 internal object PhotoStyleLayers {
