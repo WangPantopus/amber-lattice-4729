@@ -182,6 +182,8 @@ public struct ProfileShareDTO: Decodable, Sendable, Hashable {
     public let knownForEnabled: Bool?
     /// "Let people leave me a card" (P3.3); nil while the server sends none.
     public let cardsEnabled: Bool?
+    /// "Let people shake hands with me" (P4.5); nil while the server sends none.
+    public let handshakesEnabled: Bool?
 
     public struct WorkPieces: Decodable, Sendable, Hashable {
         public let shown: Int
@@ -201,6 +203,7 @@ public struct ProfileShareDTO: Decodable, Sendable, Hashable {
         case tiesEnabled = "ties_enabled"
         case knownForEnabled = "known_for_enabled"
         case cardsEnabled = "cards_enabled"
+        case handshakesEnabled = "handshakes_enabled"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -221,5 +224,6 @@ public struct ProfileShareDTO: Decodable, Sendable, Hashable {
         tiesEnabled = try? c.decodeIfPresent(Bool.self, forKey: .tiesEnabled)
         knownForEnabled = try? c.decodeIfPresent(Bool.self, forKey: .knownForEnabled)
         cardsEnabled = try? c.decodeIfPresent(Bool.self, forKey: .cardsEnabled)
+        handshakesEnabled = try? c.decodeIfPresent(Bool.self, forKey: .handshakesEnabled)
     }
 }

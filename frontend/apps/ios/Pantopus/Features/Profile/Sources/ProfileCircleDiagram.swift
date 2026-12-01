@@ -5,7 +5,9 @@
 //  The work circle's drawing (board 9), laid out as the web lays it out: those the person taught or led above, with
 //  their words ABOVE their faces; those beside them on either side, words below; those they learned from below,
 //  words below. A line runs from the edge of the person's face to the edge of the other's and touches nothing else:
-//  a line to the row below drops straight down past the words beside the person before it bends. Under (or over)
+//  a line to the row below drops straight down past the words beside the person before it bends, and a line to a
+//  farther face beside the person arcs over the nearer one (it never passes through a face, so it never reads as a
+//  tie between the two beside). Under (or over)
 //  each face: the name, then what they did and the ink in a word ("Carpenter · Signed"). Up to the second text size
 //  above the default; from the first accessibility size the screen shows lists instead.
 //
@@ -216,7 +218,7 @@ struct ProfileCircleDiagram: View {
     // MARK: Lines
 
     /// From the edge of the person's face to the edge of each other face: solid when both sides confirmed, dotted for
-    /// one in the person's words. Faces beside the person on the same side are chained, nearer to farther.
+    /// one in the person's words. A farther face beside the person is reached over the nearer one, never through it.
     private func lines(_ slots: [CircleSlot]) -> some View {
         Canvas { context, _ in
             var previous: [Bool: CGPoint] = [:]
@@ -240,11 +242,27 @@ struct ProfileCircleDiagram: View {
         let point = slot.point
         switch slot.group {
         case "works_beside":
-            let left = point.x < centre.x
-            let fromX = previous.map { $0.x + (left ? -Geo.radius : Geo.radius) }
-                ?? centre.x + (left ? -Geo.centreRadius : Geo.centreRadius)
-            path.move(to: CGPoint(x: fromX, y: centre.y))
-            path.addLine(to: CGPoint(x: point.x + (left ? Geo.radius : -Geo.radius), y: centre.y))
+            let side: CGFloat = point.x < centre.x ? -1 : 1
+            if let nearer = previous {
+                // Over the nearer face: from the upper side of the person's face to the top of the farther face, the
+                // arc's highest point between the "Works beside" title and the nearer face's top.
+                let angle = 0.6
+                let start = CGPoint(
+                    x: centre.x + side * Geo.centreRadius * CGFloat(cos(angle)),
+                    y: centre.y - Geo.centreRadius * CGFloat(sin(angle))
+                )
+                let end = CGPoint(x: point.x, y: point.y - Geo.radius)
+                let over = centre.y - Geo.radius - 30
+                path.move(to: start)
+                path.addCurve(
+                    to: end,
+                    control1: CGPoint(x: nearer.x + side * -Geo.radius, y: over),
+                    control2: CGPoint(x: point.x + side * -Geo.radius, y: over)
+                )
+            } else {
+                path.move(to: CGPoint(x: centre.x + side * Geo.centreRadius, y: centre.y))
+                path.addLine(to: CGPoint(x: point.x - side * Geo.radius, y: centre.y))
+            }
         case "taught_or_led":
             let start = CGPoint(x: centre.x, y: centre.y - Geo.centreRadius)
             let end = CGPoint(x: point.x, y: point.y + Geo.radius)

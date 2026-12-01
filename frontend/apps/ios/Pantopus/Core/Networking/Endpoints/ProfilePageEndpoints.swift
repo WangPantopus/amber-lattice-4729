@@ -312,6 +312,48 @@ public enum ProfilePageEndpoints {
         Endpoint(method: .put, path: "/api/profile-page/me/share", body: ProfileCardsEnabledBody(cardsEnabled: on))
     }
 
+    // MARK: - Handshakes (CONTRACT P4.2, P4.5; route backend/routes/profilePage.js, `/me/handshakes`)
+
+    /// `POST /api/profile-page/me/handshakes` — starts showing a code (from someone's page, only they can read it).
+    public static func startHandshake(withUserId: String?) -> Endpoint {
+        Endpoint(method: .post, path: "/api/profile-page/me/handshakes", body: ProfileHandshakeStartBody(withUserId: withUserId))
+    }
+
+    /// `GET /api/profile-page/me/handshakes/:id` — the offer from the caller's side; read every 2 seconds while open.
+    public static func handshake(id: String) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/profile-page/me/handshakes/\(Endpoint.pathSegment(id))",
+            cachePolicy: .reloadIgnoringLocalCacheData,
+            reportsServerErrors: false
+        )
+    }
+
+    /// `POST /api/profile-page/me/handshakes/read` — the code read off the other phone, exactly as scanned.
+    public static func readHandshake(code: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/profile-page/me/handshakes/read", body: ProfileHandshakeReadBody(code: code))
+    }
+
+    /// `POST /api/profile-page/me/handshakes/:id/yes` — the reader's "We met", then the shower's "Yes".
+    public static func sayYes(handshakeId: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/profile-page/me/handshakes/\(Endpoint.pathSegment(handshakeId))/yes")
+    }
+
+    /// `DELETE /api/profile-page/me/handshakes/:id` — stops one in progress, undoes one within 24 hours, else removes it.
+    public static func deleteHandshake(id: String) -> Endpoint {
+        Endpoint(method: .delete, path: "/api/profile-page/me/handshakes/\(Endpoint.pathSegment(id))")
+    }
+
+    /// `GET /api/profile-page/me/handshakes` — the caller's own, by name, and an unfinished one to come back to.
+    public static func myHandshakes() -> Endpoint {
+        Endpoint(method: .get, path: "/api/profile-page/me/handshakes", cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
+    /// `PUT /api/profile-page/me/share` with `handshakes_enabled` — "Let people shake hands with me".
+    public static func setHandshakesEnabled(_ on: Bool) -> Endpoint {
+        Endpoint(method: .put, path: "/api/profile-page/me/share", body: ProfileHandshakesEnabledBody(handshakesEnabled: on))
+    }
+
     // MARK: - The shelf (CONTRACT P3.1; route backend/routes/profilePage.js:68-69)
 
     /// `GET /api/profile-page/me/shelf`.
@@ -365,10 +407,10 @@ public struct ProfileLinksEnabledBody: Encodable, Sendable {
 /// The parts this app draws, named on every `/api/profile-page/…` request (`APIClient` sets it; CONTRACT "The parts
 /// header"). `credits` and `roles`: "Asked of you" signs both kinds of ask; `known_for`: "Lines for you"; `doors`:
 /// "Cards left for you". For anything waiting for the person in a part not named here, the server sends a `notice`
-/// row that opens it on pantopus.com.
+/// row that opens it on pantopus.com. `handshake`: the handshake sheet, "Met in person" and your own handshakes.
 public enum ProfilePageParts {
     public static let header = "X-Pantopus-Profile-Parts"
-    public static let drawn = "pieces, credits, roles, circle, shelf, known_for, doors"
+    public static let drawn = "pieces, credits, roles, circle, shelf, known_for, doors, handshake"
 
     /// The header for a profile-page request, none for any other.
     public static func headers(for path: String) -> [String: String] {

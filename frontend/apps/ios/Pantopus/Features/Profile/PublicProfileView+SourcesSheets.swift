@@ -50,6 +50,8 @@ struct SourcesSheets: ViewModifier {
             .sheet(isPresented: Binding(get: { page.circleOpen }, set: { if !$0 { page.closeCircle() } })) { circle }
             .sheet(isPresented: Binding(get: { page.knownFor != nil }, set: { if !$0 { page.closeKnownFor() } })) { knownFor }
             .sheet(isPresented: Binding(get: { page.leaveCard != nil }, set: { if !$0 { page.closeLeaveCard() } })) { leaveCard }
+            .sheet(isPresented: Binding(get: { page.handshake != nil }, set: { if !$0 { page.closeHandshake() } })) { handshake }
+            .sheet(isPresented: Binding(get: { page.handshakesOpen }, set: { page.handshakesOpen = $0 })) { handshakes }
             .sheet(isPresented: view.$showSourcesPosts) {
                 view.sourcesPostsSheet(payload)
             }
@@ -119,6 +121,38 @@ struct SourcesSheets: ViewModifier {
             )
             .presentationDragIndicator(.visible)
         }
+    }
+
+    /// "Shake hands" (boards 18 and 19). At the largest text sizes it takes the whole height.
+    @ViewBuilder private var handshake: some View {
+        if let model = page.handshake {
+            ProfileHandshakeSheet(model: model) { page.closeHandshake() }
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+                .interactiveDismissDisabled(model.offer?.state == .waitingForThem || model.offer?.state == .waitingForYou)
+        }
+    }
+
+    /// Your own handshakes, from "Met in person"; a person opens their page, "isn't finished" opens the handshake.
+    private var handshakes: some View {
+        ProfileHandshakesList(
+            onShakeHands: {
+                page.handshakesOpen = false
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(450))
+                    page.openHandshake()
+                }
+            },
+            onOpenPerson: { target in
+                page.handshakesOpen = false
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(450))
+                    view.onOpenProfile(target)
+                }
+            },
+            onClose: { page.handshakesOpen = false }
+        )
+        .presentationDragIndicator(.visible)
     }
 
     /// "Leave your card for Maria" (board 20).

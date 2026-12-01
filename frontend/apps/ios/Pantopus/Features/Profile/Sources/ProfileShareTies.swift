@@ -9,6 +9,48 @@
 
 import SwiftUI
 
+extension ProfileShareSheet {
+    /// The main link on this build's own web origin (the app's link builder), so a staging build shares staging.
+    static func appURL(_ share: ProfileShareDTO) -> URL? {
+        guard let url = share.url else { return nil }
+        return URL(string: InviteLinks.publicPageURLString(path: url.path))
+    }
+
+    /// "pantopus.com/mariakovacs".
+    static func shown(_ url: URL) -> String {
+        (url.host ?? "") + (url.port.map { ":\($0)" } ?? "") + url.path
+    }
+}
+
+/// "Your card" (board 17, P4.4): the printable card of what your main link shows, made on the web; it opens there in
+/// the browser, where "Save as PDF" prints it.
+struct ProfileShareCardRow: View {
+    let share: ProfileShareDTO
+
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        if !share.usernameIsMadeUp, let url = ProfileShareSheet.appURL(share).flatMap(Self.card) {
+            ProfileBlockCard(padded: false) {
+                ProfileTileRow(
+                    tile: ProfileTile(icon: .idCard, tint: .plain),
+                    title: "Your card",
+                    detail: "Your record on one card to hand over, send or print. Only what your link shows. Opens in your browser."
+                ) { openURL(url) }
+            }
+            .accessibilityIdentifier("profileShareYourCard")
+        }
+    }
+
+    /// The main link with `?card=1`.
+    static func card(_ url: URL) -> URL? {
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        let items = parts.queryItems ?? []
+        parts.queryItems = items + [URLQueryItem(name: "card", value: "1")]
+        return parts.url
+    }
+}
+
 extension ProfileShareModel {
     /// "Let people write lines about me" (P3.2).
     func setKnownForEnabled(_ on: Bool) async {
@@ -18,6 +60,11 @@ extension ProfileShareModel {
     /// "Let people leave me a card" (P3.3).
     func setCardsEnabled(_ on: Bool) async {
         await saveSwitch("cards_enabled", ProfilePageEndpoints.setCardsEnabled(on))
+    }
+
+    /// "Let people shake hands with me" (P4.5).
+    func setHandshakesEnabled(_ on: Bool) async {
+        await saveSwitch("handshakes_enabled", ProfilePageEndpoints.setHandshakesEnabled(on))
     }
 }
 
@@ -67,6 +114,17 @@ struct ProfileShareTiesRow: View {
                     : "Off: nobody can leave you a card.",
                 identifier: "profileShareCardsEnabled"
             )) { on in await model.setCardsEnabled(on) }
+        }
+        if let handshakesEnabled = share.handshakesEnabled {
+            row(Switch(
+                key: "handshakes_enabled",
+                on: handshakesEnabled,
+                title: "Let people shake hands with me",
+                detail: handshakesEnabled
+                    ? "Someone with a verified home beside you can confirm you met, on both phones."
+                    : "Off: nobody can shake hands with you, and your handshakes stop showing.",
+                identifier: "profileShareHandshakesEnabled"
+            )) { on in await model.setHandshakesEnabled(on) }
         }
     }
 
