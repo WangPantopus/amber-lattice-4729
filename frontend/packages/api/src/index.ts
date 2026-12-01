@@ -431,7 +431,7 @@ export type {
   ProfileLinkCard, ProfileCredit, ProfileAttachment, ProfilePieceOffer, ProfilePieceFields, ProfileMyPieces,
   ProfileAsk, ProfileSuggestedCredit, ProfileRoleLine, ProfileRoleFields,
   ProfileCircleRead, ProfileCircleGroup, ProfileShelfObject,
-  ProfileMet, ProfileHandshakeThem,
+  ProfileMet, ProfileHandshakeThem, ProfileDistance,
 } from './endpoints/profilePage';
 export type { RecordWatch, RecordWatchEvaluation } from './endpoints/recordWatch';
 

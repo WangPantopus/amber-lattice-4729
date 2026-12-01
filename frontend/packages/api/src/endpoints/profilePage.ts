@@ -24,7 +24,9 @@ export type ProfileInk = 'seen' | 'signed' | 'said';
 export type ProfileLane = 'home' | 'work' | 'others';
 export type ProfileView = 'owner' | 'household' | 'connection' | 'member' | 'link';
 /** Preview as (the owner only): exactly what that viewer gets. `link` is a signed-out visitor. */
-export type ProfilePreviewView = 'link' | 'member' | 'connection';
+/** Phase 5 adds the distances (P5.1): a signed-in person at that distance who isn't connected; `member` is `world`. */
+export type ProfileDistance = 'nearby' | 'town' | 'city' | 'region' | 'country' | 'world';
+export type ProfilePreviewView = 'link' | 'member' | 'connection' | ProfileDistance;
 
 /** What tapping something opens (contract 3.3). An unknown kind: draw it without a tap. */
 export type ProfileLink =
@@ -460,6 +462,8 @@ export interface ProfilePageAction {
   phone?: string | null;
   email?: string | null;
   note?: string | null;
+  /** Phase 4 and 5 (`handshake`, `ask`): the words to draw. */
+  text?: string | null;
 }
 
 export interface ProfilePage {
@@ -515,7 +519,7 @@ export interface ProfileMonthRead {
 // ── Sharing ─────────────────────────────────────────────────
 
 /** Who a part reaches: anyone with the link, people signed in, or connections (and household). */
-export type ProfilePartSetting = 'anyone' | 'members' | 'connections';
+export type ProfilePartSetting = 'anyone' | 'members' | 'connections' | ProfileDistance;
 
 /** The switches on board 21, in its order. Portrait, name, headline and rings are always shown. */
 export type ProfileSharePartKey =
@@ -527,6 +531,8 @@ export interface ProfileSharePart {
   setting: ProfilePartSetting | string;
   /** Whether the part has anything to show today (a part with nothing may leave out its switch). */
   has_content: boolean;
+  /** Phase 5, to an app that names `distances`: the settings it may take, closest first (board 15). */
+  choices?: Array<ProfilePartSetting | string> | null;
 }
 
 export interface ProfileShare {
