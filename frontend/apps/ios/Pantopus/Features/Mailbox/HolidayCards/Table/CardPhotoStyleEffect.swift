@@ -92,7 +92,8 @@ struct CardPhotoStyleTableFront: View {
 
 extension CardPhotoStyleTableFront {
     /// A style's front on the card table: veiled while covered; its effects move only while the moods move (not with
-    /// Reduce Motion or Low Power Mode), the card is out and its front faces up; its foil follows the table's light.
+    /// Reduce Motion or Low Power Mode), the card is out, its front faces up and it isn't being sealed (the reader's table
+    /// and "Open it the way they will" only); its foil follows the table's light.
     @MainActor
     init(
         style: CardPhotoStyle,
@@ -110,7 +111,8 @@ extension CardPhotoStyleTableFront {
             year: content.year,
             paperGrain: paperGrain,
             veil: model.photoFrontVeiled ? "Tap to view \(content.firstName)’s photo" : nil,
-            live: model.moodMoves && model.isReady && (pose.spread > 0 || cos(pose.cardAngle * .pi / 180) >= 0),
+            live: model.moodMoves && model.isReady && model
+                .sendingSetup == nil && (pose.spread > 0 || cos(pose.cardAngle * .pi / 180) >= 0),
             foil: min(1, max(0, 0.5 + pose.lightX * 0.45))
         )
     }
