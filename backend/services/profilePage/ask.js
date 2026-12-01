@@ -73,8 +73,9 @@ const SCHEMA = {
   },
 };
 
-// Words that judge a person: a summary that uses them is replaced by a plain count (the lines still show).
+// Words that judge a person: a topic that uses them becomes PLAIN_TOPIC, a summary a plain count (the lines still show).
 const JUDGING = /\b(trustworth\w*|untrustworth\w*|recommend\w*|reliable|unreliable|honest|dishonest|safe to|good person|bad person|nice person|i think|i believe|you should|you can trust|seems)\b/i;
+const PLAIN_TOPIC = 'About your question';
 
 /** Every line the composed page shows this viewer, once each (ink, text, how), in page order. */
 function linesOfPage(page) {
@@ -211,9 +212,11 @@ async function ask(req, lookup, body, loadAndCompose) {
   }
 
   // Only lines that were sent, each exactly as the page shows it; a topic that names none is "nothing on record".
+  // A topic in judging words reads PLAIN_TOPIC; two "nothing" sections that then read the same show once.
   const byId = new Map(numbered.map((l, i) => [l.id, usable[i]]));
   const sections = (Array.isArray(parsed?.sections) ? parsed.sections : []).slice(0, 3).map((s) => {
-    const topic = String(s?.topic || '').replace(/[:.\s]+$/, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    let topic = String(s?.topic || '').replace(/[:.\s]+$/, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (JUDGING.test(topic)) topic = PLAIN_TOPIC;
     const lines = [...new Set(Array.isArray(s?.line_ids) ? s.line_ids.map(String) : [])].map((id) => byId.get(id)).filter(Boolean).slice(0, 6)
       .map((l) => ({ ink: l.ink, text: l.text, how: l.how, lane: l.lane, link: l.link }));
     if (!topic) return null;
@@ -221,7 +224,7 @@ async function ask(req, lookup, body, loadAndCompose) {
     let summary = String(s.summary || '').replace(/\s+/g, ' ').trim().slice(0, 120);
     if (!summary || JUDGING.test(summary)) summary = `${lines.length} ${lines.length === 1 ? 'line' : 'lines'} on record`;
     return { found: true, text: sentence(`${topic}: ${summary}`), lines };
-  }).filter(Boolean);
+  }).filter((sec, i, all) => sec && (sec.found || all.findIndex((o) => o && o.text === sec.text) === i));
   const left = Math.max(0, A_DAY - used - 1);
   if (!sections.some((s) => s.found)) return nothing(left);
   return {
