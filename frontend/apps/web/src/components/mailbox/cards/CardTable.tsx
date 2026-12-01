@@ -19,6 +19,7 @@ import { playCardSound, preloadCardSounds } from './cardSounds';
 import type { CardPhoto, CardSignature, CardVoice, CardTravel } from '@pantopus/api';
 import CardPrint, { useCardMediaUrl, type PrintSource } from './CardPrint';
 import { PhotoFrontContext, type PhotoFront } from './PhotoCardFront';
+import { usePhotoStyles } from './photoStyles';
 import { CardStripContext, cardKindName, cardKindTitle, isThankYouCard } from './cardKind';
 import CardGreeting, { spokenLength } from './CardGreeting';
 import { PaperBack, PaperFront, PaperLeaf, useNoteLeaves } from './CardPaper';
@@ -75,8 +76,8 @@ export type TableCard = {
   voice?: CardVoice | null;
   /** A card that travels (server key card_travel): the postmarks of the towns on the way, and how far it came. */
   travel?: Pick<CardTravel, 'postmarks' | 'miles' | 'towns'> | null;
-  /** A photo card (Wave 4.2): its `photo` is its front, in this frame. Null while sealed. */
-  front?: { frame: 'heirloom' | 'midnight' | 'arch'; caption: string | null } | null;
+  /** A photo card (Wave 4.2): its `photo` is its front, in this frame (or decorated `style`). Null while sealed. */
+  front?: { frame: 'heirloom' | 'midnight' | 'arch'; style?: string | null; caption: string | null } | null;
   /** A thank-you card (Wave 5): what to call it, what it prints under its picture, its cream envelope. */
   kind?: 'thank_you';
   name?: string;
@@ -310,11 +311,13 @@ export default function CardTable({
   const frontSource = frontPhoto && mediaFrom && (!frontPhoto.covered || frontUncovered) ? mediaFrom(frontPhoto.file_id) : null;
   const { url: frontUrl } = useCardMediaUrl(frontSource);
   const pageFront = useContext(PhotoFrontContext);
+  const { kit: styleKit } = usePhotoStyles(Boolean(card.front?.style));
   const pageStrip = useContext(CardStripContext);
   const frontCoverRef = useRef<(() => void) | null>(null);
   const tableFront: PhotoFront | null = frontPhoto && card.front && mediaFrom ? {
     design: card.design,
     frame: card.front.frame,
+    style: card.front.style ?? null,
     caption: card.front.caption,
     aspect: frontPhoto.width && frontPhoto.height ? frontPhoto.width / frontPhoto.height : null,
     src: frontUrl,
@@ -689,7 +692,9 @@ export default function CardTable({
   const sendButton = !sendMoment || send === 'ready' || send === 'in' || send === 'seal';
 
   // Read aloud as one sentence, as today's card is. The envelope reads as what it is.
-  const caption = card.caption || 'A Christmas picture';
+  // A decorated photo card is said as itself: "A photo card, Red Linen: Merry Christmas, The Huber Family".
+  const decorated = styleKit && card.front?.style ? styleKit.styleOf(card.front.style) : null;
+  const caption = decorated && styleKit ? styleKit.spokenFront(decorated, card.front?.caption) : card.caption || 'A Christmas picture';
   const captionSentence = /[.!?]$/.test(caption) ? caption : `${caption}.`;
   // What lies with it, said once it's turned over (the photo and the greeting are on the table, not in the card).
   const mediaSentence = photo || voice

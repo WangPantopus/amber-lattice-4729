@@ -12,6 +12,7 @@ import type { CSSProperties } from 'react';
 import type { MailItemV2 } from '@/types/mailbox';
 import { PaperFront } from './CardPaper';
 import { CardThumbFace, cardOwnCaption, shownThumb } from './CardFrontThumb';
+import { usePhotoStyles } from './photoStyles';
 import { firstNameOf, seededRandom, TABLE_ART } from './cardArt';
 import styles from './MailMantel.module.css';
 
@@ -51,6 +52,8 @@ function turnOf(number: number | null | undefined): number {
 
 export default function MailMantel({ items, onOpen }: { items: MailItemV2[]; onOpen: (item: MailItemV2) => void }) {
   const cards = mantelCards(items);
+  // A decorated photo card is said as itself (the styles' lazy chunk, which its face loads anyway).
+  const { kit } = usePhotoStyles(cards.some((item) => shownThumb(item.card)?.style));
   if (!cards.length) return null;
   const rowWidth = FIRST_LEFT + cards.length * CARD_W + (cards.length - 1) * GAP + AFTER;
   return (
@@ -72,7 +75,7 @@ export default function MailMantel({ items, onOpen }: { items: MailItemV2[]; onO
                   type="button"
                   className={styles.card}
                   style={{ left, '--rz': `${turnOf(card.number).toFixed(2)}deg` } as CSSProperties}
-                  aria-label={`Card from ${firstNameOf(item.sender_display) || 'someone'}: ${cardOwnCaption(card) || 'A Christmas card'}`}
+                  aria-label={`Card from ${firstNameOf(item.sender_display) || 'someone'}: ${(thumb && kit && kit.styleOf(thumb.style) ? kit.spokenFront(kit.styleOf(thumb.style)!, thumb.caption) : cardOwnCaption(card)) || 'A Christmas card'}`}
                   data-testid="mailMantelCard"
                   onClick={() => onOpen(item)}
                 >

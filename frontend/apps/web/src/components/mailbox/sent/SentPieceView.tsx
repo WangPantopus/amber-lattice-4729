@@ -134,7 +134,7 @@ export default function SentPieceView({ id }: { id: string }) {
   const card = piece.card;
   // A photo card (Wave 4.2): its photo, in its frame, is the card's front here, and isn't shown again beside it.
   const photoFront: PhotoFront | null = card.design && card.front && card.photo ? {
-    design: card.design, frame: card.front.frame, caption: card.front.caption, alt: card.photo.alt,
+    design: card.design, frame: card.front.frame, style: card.front.style ?? null, caption: card.front.caption, alt: card.photo.alt,
     aspect: card.photo.width && card.photo.height ? card.photo.width / card.photo.height : null, src: frontUrl,
   } : null;
   const front = card.design ? (

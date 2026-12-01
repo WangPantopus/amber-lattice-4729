@@ -51,6 +51,7 @@ import TownSheet from './TownSheet';
 import travelStyles from './CardTravel.module.css';
 import wideStyles from './SendFlowWide.module.css';
 import { useWindowMatches, WIDE_FLOW } from './wideFlow';
+import { usePhotoStyles } from './photoStyles';
 import { useHideFloatingChat } from '@/components/chat/floatingChatHidden';
 import { cardMood, cardPicture, clockTime, emailGoesAt, firstNameOf, SERIF, shortDay, tableTint, WAX, WAX_BUTTON } from './cardArt';
 
@@ -2259,7 +2260,9 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
   const [designId, setDesignId] = useState<string | null>(chosenDesign);
   // A photo card (Wave 4.2): the studio, and the front it made (frame, caption, the photo's shape).
   const [studioOpen, setStudioOpen] = useState(false);
-  const [front, setFront] = useState<{ frame: CardFrame; caption: string; aspect: number } | null>(null);
+  const [front, setFront] = useState<{ frame: CardFrame; style?: string | null; caption: string; aspect: number } | null>(null);
+  // A decorated style's table mood (styles.json): the sealing table knows it before any read does.
+  const { kit: styleKit } = usePhotoStyles(Boolean(front?.style));
   // Send this card to someone else (Part 6): the picture is already chosen, so Who it's for goes on to Write on the back.
   const [keepPicture, setKeepPicture] = useState(Boolean(sendAgain && chosenDesign && launchFeatures.cardTable));
   const [message, setMessage] = useState('');
@@ -2665,9 +2668,11 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
   // a reload its upload, read back from the sender's own route.
   const { url: ownFrontUrl } = useCardMediaUrl(isPhotoCard && front && !photo?.localUrl && photo?.ref ? { own: photo.ref.file_id } : null);
   const flowFront: PhotoFront | null = isPhotoCard && front && photoCard
-    ? { design: photoCard.design, frame: front.frame, caption: front.caption || null, aspect: front.aspect, src: photo?.localUrl ?? ownFrontUrl }
+    ? { design: photoCard.design, frame: front.frame, style: front.style ?? null, caption: front.caption || null, aspect: front.aspect, src: photo?.localUrl ?? ownFrontUrl }
     : null;
-  const frontToSend = isPhotoCard && front ? { front: { frame: front.frame, ...(front.caption ? { caption: front.caption } : {}) } } : {};
+  // A decorated style goes with its fallback frame: a server without styles makes the card in that frame (contract 4).
+  const frontToSend = isPhotoCard && front
+    ? { front: { frame: front.frame, ...(front.style ? { style: front.style } : {}), ...(front.caption ? { caption: front.caption } : {}) } } : {};
 
   const uploadVoice = (blob: Blob) => {
     setVoice((before) => {
@@ -2730,7 +2735,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
     if (!photoCard) return;
     leavePick();
     setDesignId(photoCard.design);
-    setFront({ frame: made.frame, caption: made.caption, aspect: made.aspect });
+    setFront({ frame: made.frame, style: made.style, caption: made.caption, aspect: made.aspect });
     setPhotoAlt('');
     uploadPhoto(made.file);
     setStudioOpen(false);
@@ -3001,7 +3006,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
     const piece = checked !== undefined ? checked : to.kind === 'list' ? listLook?.piece : look?.piece;
     const card: TableCard | null = piece?.card ?? (design ? {
       design: design.id, number: design.number, caption: design.caption, paper: design.paper, table: design.table ?? null,
-      mood: design.mood ?? null, year: data.year, sealed: false, signature,
+      mood: (isPhotoCard && styleKit?.styleOf(front?.style)?.mood) || (design.mood ?? null), year: data.year, sealed: false, signature,
       // A thank-you card (Wave 5): its name, strip and cream envelope, as the server's look gives them.
       ...(isThankYou && thankYou ? { kind: 'thank_you' as const, name: thankYou.name, strip: thankYou.strip, envelope: thankYou.envelope } : {}),
     } : null);

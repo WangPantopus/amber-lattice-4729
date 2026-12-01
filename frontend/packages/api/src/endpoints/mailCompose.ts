@@ -76,7 +76,7 @@ export interface GuestOpenCardResponse {
     voice?: CardVoice | null;
     travel?: Pick<CardTravel, 'postmarks' | 'miles' | 'towns'> | null;
     /** A photo card's front (Wave 4.2): its `photo` in this frame. */
-    front?: { frame: 'heirloom' | 'midnight' | 'arch'; caption: string | null } | null;
+    front?: { frame: 'heirloom' | 'midnight' | 'arch'; style?: string; caption: string | null } | null;
     /** A thank-you card (Wave 5): what to call it, what prints under its picture, its envelope. */
     kind?: 'thank_you'; name?: string; strip?: string; envelope?: 'cream';
   };

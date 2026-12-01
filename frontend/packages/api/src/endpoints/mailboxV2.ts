@@ -180,7 +180,7 @@ export interface MailCard {
    * Wave 4.2: a photo card's front, its `photo` drawn in this frame with this caption. Null while sealed; absent on a
    * stock card and on list reads (they draw the design's stock picture).
    */
-  front?: { frame: 'heirloom' | 'midnight' | 'arch'; caption: string | null } | null;
+  front?: { frame: 'heirloom' | 'midnight' | 'arch'; style?: string; caption: string | null } | null;
   /**
    * A photo card's own photo, small, for its row and its place on the mantel (only while the card round is on). Absent:
    * the stock picture, as before (a sealed card, a catalog card, the round off).
@@ -195,8 +195,8 @@ export interface MailCard {
  * caption only.
  */
 export type CardFrontThumb =
-  | { frame: 'heirloom' | 'midnight' | 'arch'; caption: string | null; covered: false; file_id: string; width: number; height: number; url: string }
-  | { frame: 'heirloom' | 'midnight' | 'arch'; caption: string | null; covered: true };
+  | { frame: 'heirloom' | 'midnight' | 'arch'; style?: string; caption: string | null; covered: false; file_id: string; width: number; height: number; url: string }
+  | { frame: 'heirloom' | 'midnight' | 'arch'; style?: string; caption: string | null; covered: true };
 
 /** A postmark on a travelling card's envelope: the town it left and the day it left it (by the sender's clock). */
 export interface CardTravelPostmark {
