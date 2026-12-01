@@ -2816,15 +2816,15 @@
       "layers": {
         "portrait": {
           "back": "plaid-back-portrait",
-          "over": "plaid-over-portrait"
+          "over": "plaid-over-portrait-v2"
         },
         "square": {
           "back": "plaid-back-square",
-          "over": "plaid-over-square"
+          "over": "plaid-over-square-v2"
         },
         "landscape": {
           "back": "plaid-back-landscape",
-          "over": "plaid-over-landscape"
+          "over": "plaid-over-landscape-v2"
         }
       },
       "words": [
@@ -2892,8 +2892,8 @@
             ]
           },
           "fit": {
-            "width": 42.5,
-            "min": 0.3
+            "width": 46,
+            "min": 0.35
           }
         },
         {
