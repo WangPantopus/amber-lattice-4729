@@ -28,12 +28,26 @@ async function signedOutPage(username: string) {
   }
 }
 
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+/** `?card=1`: the person's card (board 17), a page of its own. */
+async function cardRequested(searchParams: SearchParams | undefined): Promise<boolean> {
+  try {
+    return (await searchParams)?.card === '1';
+  } catch {
+    return false;
+  }
+}
+
 export async function generateMetadata({
   params,
+  searchParams,
 }: {
   params: Promise<{ username: string }>;
+  searchParams?: SearchParams;
 }): Promise<Metadata> {
   const { username } = await params;
+  const card = await cardRequested(searchParams);
   const normalizedUsername = normalizePublicProfileIdentifier(username);
   const [result, page] = await Promise.all([fetchPublicUser(normalizedUsername), signedOutPage(normalizedUsername)]);
   const profile = result.data;
@@ -66,7 +80,8 @@ export async function generateMetadata({
         // The portrait in its rings, the name, and Says only while it reaches anyone (/api/og/profile).
         images: [`/api/og/profile?u=${encodeURIComponent(page.header.username || normalizedUsername)}&v=${pictureVersion(page)}`],
       }),
-      robots: page.listed === true ? undefined : { index: false, follow: false },
+      // The card is the same page on two faces: never listed on its own.
+      robots: page.listed === true && !card ? undefined : { index: false, follow: false },
     };
   }
 
@@ -88,17 +103,20 @@ export async function generateMetadata({
 
 export default async function PublicProfilePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ username: string }>;
+  searchParams?: SearchParams;
 }) {
   const { username } = await params;
+  const card = await cardRequested(searchParams);
   const normalizedUsername = normalizePublicProfileIdentifier(username);
   const [result, page] = await Promise.all([fetchPublicUser(normalizedUsername), signedOutPage(normalizedUsername)]);
   // With the page, the signed-out copy carries only what the page always shows (who it is), so nothing a part keeps
   // off rides along in the page's source.
   const initialProfile = page && result.data ? signedOutCopy(result.data) : result.data;
   const isListedPersonal =
-    Boolean(page && page.listed === true && result.data) &&
+    !card && Boolean(page && page.listed === true && result.data) &&
     (result.data.accountType ?? result.data.account_type) !== 'business';
   const listedLd = isListedPersonal && page
     ? (() => {
@@ -123,7 +141,7 @@ export default async function PublicProfilePage({
     : null;
 
   if (!listedLd) {
-    return <PublicProfileClient username={normalizedUsername} initialProfile={initialProfile} initialPage={page} />;
+    return <PublicProfileClient username={normalizedUsername} initialProfile={initialProfile} initialPage={page} cardView={card} />;
   }
 
   return (

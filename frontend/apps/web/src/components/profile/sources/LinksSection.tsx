@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useState, type ReactNode } from 'react';
-import { ChevronRight, Copy, ExternalLink, Plus } from 'lucide-react';
+import { ChevronRight, Copy, ExternalLink, IdCard, Plus } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { ProfileShare, ProfileShareLink, ProfileSharePartKey } from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
@@ -186,6 +186,10 @@ function LinkEditor({ open, link, share, onClose, onSaved, onDeleted }: {
               </button>
               <a href={linkPath(link.url)} target="_blank" rel="noopener noreferrer" aria-disabled={!link.live || undefined} className={`${button} border border-app-strong bg-surface text-app hover-bg-app ${link.live ? '' : 'pointer-events-none opacity-60'}`}>
                 <ExternalLink aria-hidden="true" className="w-4 h-4" />Open it
+              </a>
+              {/* Its card (board 17): the code on it opens this link. */}
+              <a href={`${linkPath(link.url)}?card=1`} target="_blank" rel="noopener noreferrer" aria-disabled={!link.live || undefined} className={`${button} border border-app-strong bg-surface text-app hover-bg-app ${link.live ? '' : 'pointer-events-none opacity-60'}`}>
+                <IdCard aria-hidden="true" className="w-4 h-4" />Its card
               </a>
             </div>
           </div>

@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Camera, ChevronDown, ChevronLeft, Ellipsis, Eye, HandHeart, Lock, MessageSquareQuote, Pencil, PenLine, Pin, Share, UserPlus } from 'lucide-react';
 import * as api from '@pantopus/api';
-import { buildUserProfileShareUrl, chosenUsername } from '@pantopus/utils';
+import { APP_WEB_URL, buildUserProfileShareUrl, chosenUsername } from '@pantopus/utils';
 import type { UserProfile, User, GigListItem, Review, Post } from '@pantopus/types';
 import type { ProfilePage, ProfilePreviewView } from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
@@ -38,6 +38,7 @@ import { removeUserFromFeedCaches } from '@/hooks/useFeedData';
 import SourcesProfile from '@/components/profile/sources/SourcesProfile';
 import { isProfilePage } from '@/components/profile/sources/contract';
 import ShareSheet from '@/components/profile/sources/ShareSheet';
+import ProfileCardPage from '@/components/profile/sources/ProfileCard';
 import Cabinet from '@/components/reinvented/cabinet/Cabinet';
 
 type RelationshipState = 'none' | 'pending_sent' | 'pending_received' | 'connected' | 'blocked';
@@ -112,12 +113,14 @@ interface PublicProfileClientProps {
   initialPage?: ProfilePage | null;
   /** /app/profile: your own profile as a place of its own in the app (no Back). */
   ownerHome?: boolean;
+  /** `?card=1`: the person's card (board 17) in place of the page. */
+  cardView?: boolean;
 }
 
-export default function PublicProfileClient({ username, initialProfile, initialPage = null, ownerHome = false }: PublicProfileClientProps) {
+export default function PublicProfileClient({ username, initialProfile, initialPage = null, ownerHome = false, cardView = false }: PublicProfileClientProps) {
   // Next reuses this route's component. A different person must get fresh tab,
   // review, portfolio and dialog state, including while their requests are pending.
-  return <ProfileContent key={normalizeProfileIdentifier(username)} username={username} initialProfile={initialProfile} initialPage={initialPage} ownerHome={ownerHome} />;
+  return <ProfileContent key={normalizeProfileIdentifier(username)} username={username} initialProfile={initialProfile} initialPage={initialPage} ownerHome={ownerHome} cardView={cardView} />;
 }
 
 /** The name a profile read gives, as the header shows it. */
@@ -127,7 +130,7 @@ function readName(person: PublicProfileData | null | undefined): string | null {
   return person.firstName && person.lastName ? `${person.firstName} ${person.lastName}` : person.name || handle || null;
 }
 
-function ProfileContent({ username, initialProfile, initialPage = null, ownerHome = false }: PublicProfileClientProps) {
+function ProfileContent({ username, initialProfile, initialPage = null, ownerHome = false, cardView = false }: PublicProfileClientProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const tabsId = useId();
@@ -682,6 +685,28 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
     // Not cleared on the re-render this flag change causes: the page has a moment to finish drawing, then prints.
     window.setTimeout(() => window.print(), 300);
   }, [printWhenReady, visitorPageShown]);
+
+  // The owner's card (`?card=1`, board 17) is made to be handed out, and its code opens the main link: it shows what
+  // anyone with the link sees (`as=link`), as "Save as PDF" does. A profile kept to people on Pantopus shows what someone
+  // signed in sees instead (`as=member`); a private one has no card to give (`page: null`). Read again after a save.
+  // `page: null`: no card to give (a private profile), or, with `failed`, the read didn't come back.
+  const [ownerCard, setOwnerCard] = useState<{ round: number; page: ProfilePage | null; failed: boolean } | null>(null);
+  const [ownerCardRound, setOwnerCardRound] = useState(0);
+  useEffect(() => {
+    if (!cardView || !ownerId || !withSources) return;
+    const current = captureAction();
+    const round = ownerCardRound;
+    let live = true;
+    const read = (as: ProfilePreviewView) => Promise.resolve().then(() => api.profilePage.getPage(ownerId, { as }))
+      .then((page) => (isProfilePage(page) ? page : null));
+    read('link')
+      .catch((err: { statusCode?: number } | null) => (err?.statusCode === 403 ? read('member') : Promise.reject(err)))
+      .then(
+        (page) => { if (live && current()) setOwnerCard({ round, page, failed: !page }); },
+        (err: { statusCode?: number } | null) => { if (live && current()) setOwnerCard({ round, page: null, failed: err?.statusCode !== 403 }); },
+      );
+    return () => { live = false; };
+  }, [cardView, ownerId, withSources, ownerCardRound, captureAction]);
 
 
   // ── Action handlers ──
@@ -1279,9 +1304,92 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
     );
   }
 
+  // ── The card (board 17, `?card=1`) ──
+
+  if (cardView && withSources && shownSources) {
+    // Yours is what anyone with your link sees (the page a signed-out visit drew first, until your own read of it
+    // arrives); anyone else's is the page they get. Either way the code opens the main link.
+    const ownCard = isOwnProfile ? (ownerCard ?? (isProfilePage(initialPage) ? { round: -1, page: initialPage, failed: false } : null)) : null;
+    const cardPage = isOwnProfile ? ownCard?.page ?? null : shownSources;
+    const handle = cardPage?.header.username || shownSources.header.username || profileIdentifier;
+    const shareUrl = (shownSources.actions || []).find((action) => action.kind === 'share' && action.url)?.url;
+    const codeUrl = shareUrl || `${APP_WEB_URL}/${encodeURIComponent(handle)}`;
+    const cardFirst = cardPage?.header.first_name?.trim() || firstName;
+    const back = { href: `/${encodeURIComponent(profileIdentifier)}`, label: isOwnProfile ? 'Your profile' : `${cardFirst}'s profile` };
+    const changeIt = (
+      <button type="button" onClick={() => setShareSheetOpen(true)} className="font-semibold text-app-link hover:underline">
+        Change what it shows
+      </button>
+    );
+    let body;
+    if (cardPage) {
+      const keptToMembers = isOwnProfile && cardPage.preview_as === 'member';
+      body = (
+        <ProfileCardPage
+          page={cardPage}
+          codeUrl={codeUrl}
+          back={back}
+          title={isOwnProfile ? 'Your card' : `${cardFirst}'s card`}
+          note={isOwnProfile ? (
+            <p>
+              {keptToMembers
+                ? 'Your profile is for people on Pantopus, so your card shows what someone signed in sees. Whoever reads the code signs in first. '
+                : 'Your card shows what anyone with your link sees. Hand it over, send the link, or print and mail it. '}
+              {changeIt}
+            </p>
+          ) : null}
+        />
+      );
+    } else if (isOwnProfile && !ownCard) {
+      body = (
+        <div className="py-16 text-center" role="status">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mx-auto" aria-hidden="true" />
+          <p className="mt-4 text-app-secondary">Loading your card…</p>
+        </div>
+      );
+    } else if (ownCard?.failed) {
+      body = (
+        <div className="mt-6 rounded-2xl border border-app bg-surface px-5 py-6 text-center" role="alert">
+          <h1 className="text-[1.0625rem] leading-[1.375rem] font-semibold text-app">Couldn&apos;t load your card</h1>
+          <p className="mt-1.5 text-[0.9375rem] leading-5 text-app-muted">Check your connection and try again.</p>
+          <button type="button" onClick={() => setOwnerCardRound((n) => n + 1)} className={`mt-4 ${secondaryButton}`}>Try again</button>
+        </div>
+      );
+    } else {
+      // A private profile: the main link opens for nobody else, so a card's code would open nothing.
+      body = (
+        <div className="mt-6 mx-auto max-w-[28rem] rounded-2xl border border-app bg-surface px-5 py-6 text-center">
+          <h1 className="text-[1.0625rem] leading-[1.375rem] font-semibold text-app">Your profile is private</h1>
+          <p className="mt-1.5 text-[0.9375rem] leading-5 text-app-muted">
+            A card&apos;s code would open nothing for anyone else. A link for one purpose still opens for anyone who has it: make one in Share your profile, then open its card.
+          </p>
+          <button type="button" onClick={() => setShareSheetOpen(true)} className={`mt-4 ${secondaryButton}`}>Share your profile</button>
+        </div>
+      );
+    }
+    return (
+      <div className="bg-app min-h-screen">
+        <div className="mx-auto w-full max-w-2xl lg:max-w-6xl px-5 lg:px-8 pt-4 pb-10">{body}</div>
+        {isOwnProfile ? (
+          <ShareSheet
+            open={shareSheetOpen}
+            onClose={() => setShareSheetOpen(false)}
+            name={shownSources.header.name}
+            seed={String(profile.id)}
+            photoUrl={shownSources.header.portrait_url}
+            rings={shownSources.header.rings}
+            onSeeAsVisitor={() => { setShareSheetOpen(false); router.push(`/${encodeURIComponent(profileIdentifier)}?preview=anyone`); }}
+            onSaveAsPdf={() => { setShareSheetOpen(false); window.setTimeout(() => window.print(), 300); }}
+            onSaved={() => setOwnerCardRound((n) => n + 1)}
+          />
+        ) : null}
+      </div>
+    );
+  }
+
   // ── Pieces ──
 
-  const iconButton = 'w-11 h-11 rounded-full flex items-center justify-center text-app hover-bg-app transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[color:var(--color-link)]';
+  const iconButton ='w-11 h-11 rounded-full flex items-center justify-center text-app hover-bg-app transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[color:var(--color-link)]';
 
   const moreMenuItems = [
     { key: 'share', label: shareCopied ? 'Link copied' : 'Share profile', onSelect: handleShare },
@@ -1753,6 +1861,7 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
           rings={shownSources.header.rings}
           onSeeAsVisitor={() => { setShareSheetOpen(false); startPreview('anyone'); }}
           onSaveAsPdf={() => { setShareSheetOpen(false); setPrintWhenReady(true); startPreview('anyone'); }}
+          cardHref={`/${encodeURIComponent(shownSources.header.username || profileIdentifier)}?card=1`}
         />
       ) : null}
 
