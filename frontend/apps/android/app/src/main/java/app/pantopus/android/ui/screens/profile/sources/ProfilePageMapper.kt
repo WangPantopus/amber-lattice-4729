@@ -144,6 +144,8 @@ internal fun mapLink(map: Map<String, Any?>?): ProfilePageLink? {
         "tab" -> map.str("tab")?.let { ProfilePageLink.Tab(it) }
         "record" -> ProfilePageLink.Record
         "circle" -> ProfilePageLink.Circle
+        "known_for" -> ProfilePageLink.KnownFor
+        "known_for_write" -> ProfilePageLink.KnownForWrite
         "month" -> map.str("month")?.let { ProfilePageLink.Month(it) }
         "piece" -> map.str("id")?.let { ProfilePageLink.Piece(it, map.str("user_id")) }
         "business" -> map.str("username")?.let { ProfilePageLink.Business(it) }
@@ -199,6 +201,31 @@ private fun mapRole(map: Map<String, Any?>): ProfileRole? {
         status = map.str("status"),
         mineShowNameOnLinks = map.obj("mine")?.get("show_name_on_links") as? Boolean,
     )
+}
+
+/** A Known-for line (P3.2): the line, who wrote it (by name where this view may), when, what it is tied to. */
+internal fun mapKnownForLine(line: Map<String, Any?>): KnownForLine? {
+    val base = mapLine(line) ?: return null
+    val who = line.obj("who")
+    return KnownForLine(
+        line = base,
+        whoName = who?.str("name"),
+        whoPortrait = who?.str("portrait_url"),
+        whoDid = who?.str("did"),
+        whoUserId = who?.str("user_id"),
+        whenText = line.str("when"),
+        id = line.str("id"),
+        tiedTo = line.obj("tied_to")?.str("text"),
+        mine = line.obj("mine")?.get("take_back") == true,
+        status = line.str("status"),
+        onTop = line["on_top"] == true,
+    )
+}
+
+/** "Write a line about Maria" (P3.2 Write, or the `known_for_write` block itself). */
+private fun mapKnownForWrite(map: Map<String, Any?>?): KnownForWrite? {
+    val text = map?.str("text") ?: return null
+    return KnownForWrite(text, map.int("left_this_year"), map.int("of"))
 }
 
 /** The work circle's groups and "Hired by" (the `circle` block and `GET …/circle`, P2.6, p2.8). */
@@ -277,19 +304,16 @@ private fun mapBlock(
         "known_for" ->
             map
                 .objs("lines")
-                .mapNotNull { line ->
-                    val base = mapLine(line) ?: return@mapNotNull null
-                    val who = line.obj("who")
-                    KnownForLine(
-                        line = base,
-                        whoName = who?.str("name"),
-                        whoPortrait = who?.str("portrait_url"),
-                        whoDid = who?.str("did"),
-                        whoUserId = who?.str("user_id"),
-                        whenText = line.str("when"),
-                    )
-                }.takeIf { it.isNotEmpty() }
-                ?.let { ProfileBlock.KnownFor(id, title, it, mapMore(map.obj("more"))) }
+                .mapNotNull(::mapKnownForLine)
+                .takeIf { it.isNotEmpty() }
+                ?.let { ProfileBlock.KnownFor(id, title, it, mapMore(map.obj("more")), mapKnownForWrite(map.obj("write"))) }
+        "known_for_write" -> mapKnownForWrite(map)?.let { ProfileBlock.KnownForWriteOnly(id, title, it) }
+        "lines_for_you" ->
+            map
+                .objs("lines")
+                .mapNotNull(::mapKnownForLine)
+                .takeIf { it.isNotEmpty() }
+                ?.let { ProfileBlock.LinesForYou(id, title, it) }
         "in_common" -> inCommon(map)?.takeIf { it.hasAnything() }?.let { ProfileBlock.InCommon(id, title, it) }
         "doors" -> {
             val doors =
@@ -623,7 +647,7 @@ private fun mapWorkRings(
 }
 
 private const val YEAR_CHARS = 4
-private val NOT_IN_THIS_RELEASE = setOf("known_for", "doors", "shelf", "lines_for_you", "cards_for_you")
+private val NOT_IN_THIS_RELEASE = setOf("doors", "shelf", "cards_for_you")
 private val PIECE_FILTERS = setOf("all", "did", "built", "owns")
 
 private fun mapRecordChart(

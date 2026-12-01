@@ -36,6 +36,12 @@ sealed interface ProfilePageLink {
     /** The whole work circle (board 9; p2.6 `GET …/circle`). */
     data object Circle : ProfilePageLink
 
+    /** Every Known-for line this viewer may read ("All 6 lines", P3.2 `GET …/known-for`). */
+    data object KnownFor : ProfilePageLink
+
+    /** The writer's sheet (P3.2 `GET …/known-for/write`). */
+    data object KnownForWrite : ProfilePageLink
+
     data class Month(
         val month: String,
     ) : ProfilePageLink
@@ -149,6 +155,22 @@ data class KnownForLine(
     val whoDid: String?,
     val whoUserId: String?,
     val whenText: String?,
+    /** P3.2: the line's id (the writer takes it back by it; the person shows, hides or puts it on top by it). */
+    val id: String? = null,
+    /** What it is tied to ("Tied to the piece Rebuilt a 1912 porch"); never a job's title. */
+    val tiedTo: String? = null,
+    /** The writer's own line (`mine.take_back`): they can take it back. Never says whether it is shown. */
+    val mine: Boolean = false,
+    /** The person's own view only: waiting | shown | hidden. */
+    val status: String? = null,
+    val onTop: Boolean = false,
+)
+
+/** "Write a line about Maria" (P3.2 Write): only for someone who shares a record with the person. */
+data class KnownForWrite(
+    val text: String,
+    val leftThisYear: Int?,
+    val of: Int?,
 )
 
 /** A door (contract §3.5). */
@@ -411,6 +433,21 @@ sealed interface ProfileBlock {
         override val title: String?,
         val lines: List<KnownForLine>,
         val more: ProfileMore?,
+        val write: KnownForWrite? = null,
+    ) : ProfileBlock
+
+    /** Known for with no shown line yet, for a viewer who may write one (`known_for_write`, p3.1). */
+    data class KnownForWriteOnly(
+        override val id: String,
+        override val title: String?,
+        val write: KnownForWrite,
+    ) : ProfileBlock
+
+    /** The person's own page: lines waiting for them to show or keep hidden (`lines_for_you`). */
+    data class LinesForYou(
+        override val id: String,
+        override val title: String?,
+        val lines: List<KnownForLine>,
     ) : ProfileBlock
 
     data class InCommon(

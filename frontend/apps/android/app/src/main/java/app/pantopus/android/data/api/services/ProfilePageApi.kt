@@ -176,6 +176,49 @@ interface ProfilePageApi {
         @Query("as") audience: String? = null,
     ): Map<String, Any?>
 
+    /** `GET …/id/:id/known-for` (P3.2): every Known-for line this viewer may read, the "on top" ones first. */
+    @GET("api/profile-page/id/{id}/known-for")
+    suspend fun knownFor(
+        @Path("id") id: String,
+        @Query("as") audience: String? = null,
+    ): Map<String, Any?>
+
+    /** `GET …/:username/known-for/write` (P3.2): the writer's sheet (reasons, lines left); 404 for anyone who may not. */
+    @GET("api/profile-page/{username}/known-for/write")
+    suspend fun knownForWrite(
+        @Path("username") username: String,
+    ): Map<String, Any?>
+
+    /** `POST …/:username/known-for` (P3.2): write a line `{ text, reason, show_name_on_links }`. */
+    @POST("api/profile-page/{username}/known-for")
+    suspend fun writeKnownFor(
+        @Path("username") username: String,
+        @Body body: RequestBody,
+    ): Map<String, Any?>
+
+    /** `DELETE /me/lines-written/:id` (P3.2): the writer takes their line back; it leaves everywhere at once. */
+    @DELETE("api/profile-page/me/lines-written/{id}")
+    suspend fun takeBackLine(
+        @Path("id") id: String,
+    ): Map<String, Any?>
+
+    /** `GET /me/known-for` (P3.2): every line about the person, with its status, and the "on top" ids. */
+    @GET("api/profile-page/me/known-for")
+    suspend fun myKnownFor(): Map<String, Any?>
+
+    /** `POST /me/known-for/:id/show` · `/hide` (P3.2). */
+    @POST("api/profile-page/me/known-for/{id}/{choice}")
+    suspend fun setKnownForShown(
+        @Path("id") id: String,
+        @Path("choice") choice: String,
+    ): Map<String, Any?>
+
+    /** `PUT /me/known-for/on-top` (P3.2): up to two shown lines first. */
+    @PUT("api/profile-page/me/known-for/on-top")
+    suspend fun setKnownForOnTop(
+        @Body body: RequestBody,
+    ): Map<String, Any?>
+
     /** `GET /api/profile-page/me/share`: the main link's parts, the link, and the page a visitor would see. */
     @GET("api/profile-page/me/share")
     suspend fun share(): ProfileShareDto
