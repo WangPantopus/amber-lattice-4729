@@ -30,6 +30,22 @@ const NEAR = [-1, 0, 1];
 // eslint-disable-next-line global-require
 const momentStore = () => require('../moments/momentStore');
 
+// Every row of a read, a page at a time, oldest first: one read stops at the database's row cap (1,000), and asked for
+// more with no order it left the rest out, whichever they were. `build()` answers the read, without its order or limit.
+const PAGE = 1000;
+const MAX_PAGES = 10;
+async function allRows(build, what) {
+  const rows = [];
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const { data, error } = await build().order('created_at', { ascending: true }).order('id', { ascending: true })
+      .range(page * PAGE, (page + 1) * PAGE - 1);
+    if (error) throw new Error(`Failed to load ${what}: ${error.message}`);
+    rows.push(...(data || []));
+    if ((data || []).length < PAGE) break;
+  }
+  return rows;
+}
+
 function fail(status, code, message) {
   return Object.assign(new Error(message), { status, code });
 }
@@ -78,11 +94,10 @@ async function bandOf(row) {
 
 async function recentCaptures(now) {
   const store = momentStore();
-  const { data, error } = await supabaseAdmin.from('Post').select(store.MOMENT_SELECT).eq('is_story', true)
+  const data = await allRows(() => supabaseAdmin.from('Post').select(store.MOMENT_SELECT).eq('is_story', true)
     .gte('created_at', new Date(now - LOOK_MS - WINDOW_MS).toISOString()).lte('created_at', new Date(now).toISOString())
-    .eq('post_metadata->moment->>kind', 'photo').is('archived_at', null).eq('moderation_state', 'live').limit(2000);
-  if (error) throw new Error(`Failed to load recent captures: ${error.message}`);
-  const rows = (data || []).filter(liveCapture);
+    .eq('post_metadata->moment->>kind', 'photo').is('archived_at', null).eq('moderation_state', 'live'), 'recent captures');
+  const rows = data.filter(liveCapture);
   const authors = [...new Set(rows.map((r) => String(r.user_id)))];
   const on = new Set((await Promise.all(authors.map(async (id) => ((await store.reinventedOn(id)) ? id : null)))).filter(Boolean));
   return rows.filter((r) => on.has(String(r.user_id)));
@@ -195,11 +210,10 @@ async function near(viewerId, body) {
   }
   const cells = NEAR.flatMap((dy) => NEAR.map((dx) => `${cellIndex(latitude) + dy}:${cellIndex(longitude) + dx}`));
   const store = momentStore();
-  const { data, error } = await supabaseAdmin.from('Post').select(store.MOMENT_SELECT).eq('is_story', true)
-    .in('post_metadata->moment->convergence->>cell', cells).gte('created_at', new Date(Date.now() - DAY_MS - LOOK_MS).toISOString())
-    .limit(2000);
-  if (error) throw new Error(`Failed to load convergences: ${error.message}`);
-  const rows = await visible(data || [], viewerId);
+  const since = new Date(Date.now() - DAY_MS - LOOK_MS).toISOString();
+  const data = await allRows(() => supabaseAdmin.from('Post').select(store.MOMENT_SELECT).eq('is_story', true)
+    .in('post_metadata->moment->convergence->>cell', cells).gte('created_at', since), 'convergences');
+  const rows = await visible(data, viewerId);
   const byId = new Map();
   for (const row of rows) {
     const c = store.meta(row).convergence;

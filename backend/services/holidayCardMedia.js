@@ -551,13 +551,8 @@ async function noteUncovered(mail, readerId, file) {
   if (!holidayCards.isPhotoCardDesign(mail?.mail_extracted?.card?.design)) return;
   try {
     if (!(await photoCovered(readerId, mail.sender_user_id))) return;
-    const { data, error } = await supabaseAdmin.from('Mail').select('mail_extracted').eq('id', mail.id).maybeSingle();
-    if (error) throw new Error(error.message);
-    const card = data?.mail_extracted?.card;
-    if (!card || card.photo_uncovered === true) return;
-    const { error: writeError } = await supabaseAdmin.from('Mail')
-      .update({ mail_extracted: { ...data.mail_extracted, card: { ...card, photo_uncovered: true } } }).eq('id', mail.id);
-    if (writeError) throw new Error(writeError.message);
+    // Only this key is written (holidayCards.setCardKeys), so a change to the card at the same moment is kept.
+    await holidayCards.setCardKeys(mail.id, { set: { photo_uncovered: true } });
   } catch (error) {
     logger.warn('Card photo uncover not kept', { mailId: mail?.id, error: error.message });
   }

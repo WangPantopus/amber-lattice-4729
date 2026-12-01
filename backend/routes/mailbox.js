@@ -4280,12 +4280,9 @@ router.put('/cards/:id/public', verifyToken, async (req, res) => {
     const current = card.public?.id || null;
     const next = req.body.public ? (current || crypto.randomUUID()) : null;
     if (next !== current) {
-      const { public: _was, ...rest } = card;
-      const nextCard = next ? { ...rest, public: { id: next, at: new Date().toISOString() } } : rest;
-      const { error: updateError } = await supabaseAdmin.from('Mail')
-        .update({ mail_extracted: { ...mail.mail_extracted, card: nextCard } })
-        .eq('id', id).eq('sender_user_id', senderId);
-      if (updateError) throw new Error(updateError.message);
+      // Only this key is written, against the row as it is now (holidayCards.setCardKeys): the whole value written back
+      // undid a change made meanwhile, such as the card's email being marked sent.
+      await holidayCards.setCardKeys(id, next ? { set: { public: { id: next, at: new Date().toISOString() } } } : { unset: ['public'] });
       logger.info('Christmas card public link changed', { mailId: id, senderId, public: Boolean(next) });
     }
     return res.json({ public_id: next });
@@ -5644,6 +5641,9 @@ router.get('/claim/:mailId', async (req, res) => {
 const CARD_GUEST_OPEN_LIMIT = { error: 'Too many tries right now. Try again in a few minutes.', code: 'CARD_GUEST_LIMIT' };
 const cardGuestOpenNetworkLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30, keyGenerator: clientIpKey, message: CARD_GUEST_OPEN_LIMIT });
 const cardGuestOpenCardLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 30, keyGenerator: (req) => `guest-open:${req.params.mailId}`, message: CARD_GUEST_OPEN_LIMIT });
+// A card's photo, Live Photo clip and voice are counted apart from its opens: each open reads up to three of them, and
+// counted together a link several people opened (a family's group chat) stopped opening after the seventh.
+const cardGuestMediaCardLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 120, keyGenerator: (req) => `guest-media:${req.params.mailId}`, message: CARD_GUEST_OPEN_LIMIT });
 const cardGuestOpenSchema = Joi.object({
   token: Joi.string().max(256).required(),
 });
@@ -5753,7 +5753,7 @@ router.post('/claim/:mailId/open', whileCardRoundOn, cardGuestOpenNetworkLimiter
  * Public (token in X-Card-Claim-Token header, never in URL): streams a pending, unsealed Christmas card's photo,
  * Live Photo clip or voice greeting for a guest viewing the card on the browser table. Private and no-store.
  */
-router.get('/claim/:mailId/card-media/:fileId', whileCardRoundOn, cardGuestOpenNetworkLimiter, cardGuestOpenCardLimiter, async (req, res) => {
+router.get('/claim/:mailId/card-media/:fileId', whileCardRoundOn, cardGuestOpenNetworkLimiter, cardGuestMediaCardLimiter, async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   res.set('Referrer-Policy', 'no-referrer');
   if (!cardTableOn() || !cardGuestOpenEnabled() || !cardMedia.memoriesOn()) return cardMedia.notFound(res);
