@@ -29,6 +29,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -169,6 +170,9 @@ internal fun BoxScope.WindowPageFrame(
                 .clip(shape)
                 .background(if (pictured) PantopusColors.momentStage else PantopusColors.appBg)
                 .windowKeys(rememberWindowFocus(seq), onNext = step?.let { go -> { go(1) } }, onPrevious = step?.let { go -> { go(-1) } })
+                // A touch anywhere on the window stays with it: one on a part with no control of its own (beside Repost and
+                // Pass it on, say) would otherwise reach the dim under it, which closes the window.
+                .pointerInput(Unit) {}
                 .testTag(if (board) "reinventedPulse.window.board" else "reinventedPulse.window.post"),
     ) {
         WindowTopBar(
