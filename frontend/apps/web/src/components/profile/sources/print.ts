@@ -14,13 +14,16 @@ export const PRINT_LIGHT_VARS = `
 
 /**
  * Prints only the element with class `name` (and what is inside it): everything else on the page is not printed,
- * and the element's ancestors become plain blocks, so no bar, menu, sheet or frame of the app comes along.
+ * and the element's ancestors become plain blocks, so no bar, menu, sheet or frame of the app comes along. A copy
+ * inside a hidden container (a server-rendered stream React never revealed, a page kept for Back) stays hidden, so
+ * the page prints once.
  */
 export function printOnly(name: string): string {
   return `
   html, body { background: #fff !important; }
   body *:not(:has(.${name})):not(.${name}):not(.${name} *) { display: none !important; }
-  body *:has(.${name}) {
+  body [hidden], body [hidden] * { display: none !important; }
+  body *:has(.${name}):not([hidden]):not([hidden] *) {
     display: block !important; position: static !important; margin: 0 !important; padding: 0 !important;
     width: auto !important; max-width: none !important; min-height: 0 !important; height: auto !important;
     overflow: visible !important; border: 0 !important; box-shadow: none !important; background: #fff !important;
