@@ -325,6 +325,16 @@ async function getPiece(req, lookup, pieceId, { keyed = null } = {}) {
   return ctx.preview ? { ...answer, preview_as: ctx.preview } : answer;
 }
 
+// ---------- Ask the record (CONTRACT P5.3) ----------
+
+/** The page this viewer gets, composed as GET …/:username composes it, for Ask the record (ask.js). */
+async function loadAndCompose(req, lookup) {
+  const loaded = await loadPage(req, lookup, { inCommon: false });
+  return { ctx: loaded.ctx, page: composePage(loaded.ctx, loaded.sources, loaded.extras) };
+}
+const askBox = (req, lookup) => require('./ask').askBox(req, lookup, loadAndCompose);
+const askRecord = (req, lookup) => require('./ask').ask(req, lookup, req.body, loadAndCompose);
+
 // ---------- Known for (CONTRACT P3.2) ----------
 
 /** GET …/known-for: every shown line this viewer may see (the writer's own too), on top first. */
@@ -432,6 +442,7 @@ async function shareBody(req) {
     ...(profileKnownForEnabled() ? { known_for_enabled: readShare(loaded.rows.share).known_for_enabled } : {}),
     cards_enabled: readShare(loaded.rows.share).cards_enabled,
     handshakes_enabled: readShare(loaded.rows.share).handshakes_enabled,
+    ask_enabled: readShare(loaded.rows.share).ask_enabled,
     ...linkFields,
   };
 }
@@ -545,6 +556,6 @@ async function openByKey(req, username, key, what = 'page', arg = null) {
 }
 
 module.exports = {
-  getPage, getMonth, getPiece, getCircle, getKnownFor, personIdFor, shareBody, putShare, readShareColumn, PageRefusal, cityLimit,
+  getPage, getMonth, getPiece, getCircle, getKnownFor, askBox, askRecord, personIdFor, shareBody, putShare, readShareColumn, PageRefusal, cityLimit,
   makeLink, changeLink, removeLink, openByKey, LinkRefusal: links.LinkRefusal,
 };
