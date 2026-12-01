@@ -34,7 +34,7 @@ import CardPrint, { useCardMediaUrl } from './CardPrint';
 import PhotoCardStudio, { type PhotoCardMade } from './PhotoCardStudio';
 import { PhotoFrontContext, type PhotoFront } from './PhotoCardFront';
 import { CardStripContext, CardStripOfContext } from './cardKind';
-import { canRecordGreeting, GreetingObject, greetingLength, recordingClock, useGreetingPlayer, useGreetingRecorder } from './CardGreeting';
+import { canRecordGreeting, GreetingObject, greetingLength, preferPageEncoder, recordingClock, useGreetingPlayer, useGreetingRecorder } from './CardGreeting';
 import { ON_CLOTH_BUTTON, ON_CLOTH_MUTED, Slip, StepsAtTable } from './AtTheTable';
 import CardFlip from './CardFlip';
 import { CardNoteHelpPanel, CardNoteHelpRow, useCardNoteHelp } from './CardNoteHelp';
@@ -2693,8 +2693,11 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
     const mine = (draft: VoiceDraft | null) => Boolean(draft && draft.blob === blob);
     mailbox.uploadHolidayCardMedia('voice', blob)
       .then(({ media }) => setVoice((d) => (mine(d) ? { ...d!, status: 'ready', ref: media } : d)))
-      .catch((error: unknown) => setVoice((d) => (mine(d)
-        ? { ...d!, status: 'failed', error: cardUploadFailure(error, 'voice') } : d)));
+      .catch((error: unknown) => {
+        // The server couldn't read what this browser's recorder made: the next take is encoded in the page.
+        if ((error as { data?: { code?: unknown } })?.data?.code === 'CARD_VOICE_UNREADABLE') preferPageEncoder();
+        setVoice((d) => (mine(d) ? { ...d!, status: 'failed', error: cardUploadFailure(error, 'voice') } : d));
+      });
   };
   const removeVoice = () => setVoice((before) => { if (before?.localUrl) URL.revokeObjectURL(before.localUrl); return null; });
   const voiceReady = voice?.status === 'ready' && voice.ref ? voice.ref : null;

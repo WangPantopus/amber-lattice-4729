@@ -7,8 +7,12 @@
  * through the card's reader-checked routes (never a storage link), into an object URL dropped when it goes. The length
  * shown is the server's (`duration_ms`), never the player's guess.
  *
- * Recording (web): only where the browser makes AAC in MP4 (`audio/mp4;codecs=mp4a.40.2`: Chrome, Edge, Safari; Firefox
- * plays only), one `start()` with no timeslice, stopped at 60 seconds, the microphone asked for only on the tap.
+ * Recording (web): the microphone is asked for only on the tap, and the take stops at 60 seconds. Where the browser's own
+ * recorder makes AAC in MP4 (`audio/mp4;codecs=mp4a.40.2`: Chrome and Edge on Mac and Windows, Safari) it records with
+ * one `start()` and no timeslice. Elsewhere (Firefox, Chrome on Linux), and after the browser's recorder gave nothing
+ * usable, Mediabunny makes the same AAC-LC in MP4 in the page: with the browser's WebCodecs encoder where it has one,
+ * else FFmpeg's AAC encoder in WebAssembly (@mediabunny/aac-encoder). Both load only then. The server takes either file
+ * as it is (no converter).
  */
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { mailbox } from '@pantopus/api';
@@ -41,10 +45,135 @@ export function spokenLength(ms: number | null | undefined): string {
   return `1 minute${rest ? ` ${rest} second${rest === 1 ? '' : 's'}` : ''}`;
 }
 
-/** This browser can record a greeting the server takes. */
-export function canRecordGreeting(): boolean {
-  if (typeof window === 'undefined' || typeof MediaRecorder === 'undefined' || !navigator.mediaDevices?.getUserMedia) return false;
+/** The browser's own recorder makes the AAC in MP4 the server takes. */
+function recorderMakesAac(): boolean {
+  if (typeof MediaRecorder === 'undefined') return false;
   try { return MediaRecorder.isTypeSupported(GREETING_MIME); } catch { return false; }
+}
+
+/** The page can make that file itself (Web Audio, WebAssembly and a worker for the encoder). */
+function pageCanEncode(): boolean {
+  const audio = window as unknown as { AudioContext?: unknown; webkitAudioContext?: unknown };
+  return typeof WebAssembly !== 'undefined' && typeof Worker !== 'undefined' && Boolean(audio.AudioContext || audio.webkitAudioContext);
+}
+
+/** This browser can record a greeting the server takes: with its own recorder, or by encoding it in the page. */
+export function canRecordGreeting(): boolean {
+  if (typeof window === 'undefined' || !navigator.mediaDevices?.getUserMedia) return false;
+  return recorderMakesAac() || pageCanEncode();
+}
+
+// Once the browser's own recorder has given nothing usable (no bytes, an error, or a file the server couldn't read),
+// the next takes on this page are encoded in the page instead.
+let encodeInPage = false;
+
+/** The server couldn't read a greeting this browser's recorder made: record the next one in the page. */
+export function preferPageEncoder() {
+  if (typeof window !== 'undefined' && pageCanEncode()) encodeInPage = true;
+}
+
+type Mediabunny = typeof import('mediabunny');
+let encoderLoad: Promise<Mediabunny> | null = null;
+
+/** Mediabunny, with an AAC encoder: the browser's own (WebCodecs) where it has one, else the WebAssembly one. */
+function loadEncoder(): Promise<Mediabunny> {
+  if (!encoderLoad) {
+    encoderLoad = (async () => {
+      const mb = await import('mediabunny');
+      if (!(await mb.canEncodeAudio('aac', { quality: new mb.Quality(64_000) }))) {
+        const { registerAacEncoder } = await import('@mediabunny/aac-encoder');
+        registerAacEncoder();
+      }
+      return mb;
+    })();
+    // A download that failed is tried again on the next press.
+    encoderLoad.catch(() => { encoderLoad = null; });
+  }
+  return encoderLoad;
+}
+
+/** One recording under way: `stop` ends it with its file, or null when nothing usable came out; `drop` throws it away. */
+interface Take {
+  stop: () => Promise<Blob | null>;
+  drop: () => void;
+}
+
+/** A take with the browser's own recorder: one piece, no timeslice (the server reads the file whole). */
+function recorderTake(mic: MediaStream, failed: () => void): Take {
+  const made = new MediaRecorder(mic, { mimeType: GREETING_MIME, audioBitsPerSecond: 64_000 });
+  const chunks: Blob[] = [];
+  let ended: (blob: Blob | null) => void = () => {};
+  const stopped = new Promise<Blob | null>((resolve) => { ended = resolve; });
+  made.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
+  made.onstop = () => ended(chunks.length ? new Blob(chunks, { type: 'audio/mp4' }) : null);
+  made.onerror = failed;
+  made.start();
+  return {
+    stop: () => {
+      if (made.state !== 'inactive') made.stop();
+      // A recorder that never says it stopped has given nothing.
+      return Promise.race([stopped, new Promise<null>((resolve) => { window.setTimeout(() => resolve(null), 5_000); })]);
+    },
+    drop: () => {
+      made.ondataavailable = null;
+      made.onstop = null;
+      made.onerror = null;
+      if (made.state !== 'inactive') made.stop();
+    },
+  };
+}
+
+/** A take encoded in the page (Mediabunny): AAC-LC in an ordinary MP4. */
+async function encoderTake(mb: Mediabunny, mic: MediaStream, failed: () => void): Promise<Take> {
+  const [track] = mic.getAudioTracks();
+  const target = new mb.BufferTarget();
+  const output = new mb.Output({ format: new mb.Mp4OutputFormat({ fastStart: 'in-memory' }), target });
+  const source = new mb.MediaStreamAudioTrackSource(track, { codec: 'aac', quality: new mb.Quality(64_000) });
+  source.errorPromise.catch(failed);
+  output.addAudioTrack(source);
+  await output.start();
+  return {
+    stop: async () => {
+      try { await output.finalize(); } catch { return null; }
+      return target.buffer ? new Blob([target.buffer], { type: 'audio/mp4' }) : null;
+    },
+    drop: () => { void output.cancel().catch(() => {}); },
+  };
+}
+
+/** The file starts like an MP4 (its first box is `ftyp`), as the server needs. */
+async function looksLikeMp4(blob: Blob): Promise<boolean> {
+  if (blob.size < 64) return false;
+  try {
+    return new TextDecoder('latin1').decode(await blob.slice(4, 8).arrayBuffer()) === 'ftyp';
+  } catch {
+    return false;
+  }
+}
+
+/** The microphone, asked for on the tap; a device that refuses the voice settings is asked again plainly. */
+async function askForMicrophone(): Promise<MediaStream> {
+  try {
+    return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  } catch (error) {
+    if ((error as { name?: string })?.name !== 'OverconstrainedError') throw error;
+    return navigator.mediaDevices.getUserMedia({ audio: true });
+  }
+}
+
+/** Why there's no microphone, in words. A browser asks for permission only when it finds a microphone. */
+function microphoneRefusal(error: unknown): string {
+  const { name = '', message = '' } = (error ?? {}) as { name?: string; message?: string };
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') {
+    return 'No microphone is connected, so your browser had nothing to ask for. Connect one (AirPods, a headset or a USB microphone) and press Record a greeting again. You can still send the card with your note.';
+  }
+  if (name === 'NotReadableError' || name === 'TrackStartError') {
+    return 'The microphone didn’t start. Another app may be using it. Close that app and press Record a greeting again, or send the card with your note.';
+  }
+  if (name === 'NotAllowedError' && /system/i.test(message)) {
+    return 'This computer’s settings don’t let your browser use the microphone. Turn it on for your browser (on a Mac: System Settings › Privacy & Security › Microphone) and press Record a greeting again. You can still send the card with your note.';
+  }
+  return 'Your browser didn’t let Pantopus use the microphone. You can still send the card with your note, or allow the microphone and try again.';
 }
 
 /**
@@ -100,12 +229,17 @@ export function useGreetingPlayer(source: PrintSource | null, localUrl: string |
   return { state, playing: state === 'playing', toggle, stop: () => audio.current?.pause() };
 }
 
-/** Records one greeting: the microphone is asked for on `start`, and let go the moment it stops. */
+/**
+ * Records one greeting: the microphone is asked for on `start`, and let go the moment it stops. A take the browser's
+ * own recorder spoils (no bytes, an error, not an MP4) is refused in words, and the next take is encoded in the page.
+ */
 export function useGreetingRecorder(onRecorded: (blob: Blob) => void) {
-  const recorder = useRef<MediaRecorder | null>(null);
+  const take = useRef<Take | null>(null);
   const stream = useRef<MediaStream | null>(null);
   const timer = useRef(0);
   const ticker = useRef(0);
+  const busy = useRef(false);
+  const gone = useRef(false);
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [refused, setRefused] = useState<string | null>(null);
@@ -118,50 +252,88 @@ export function useGreetingRecorder(onRecorded: (blob: Blob) => void) {
     stream.current?.getTracks().forEach((track) => track.stop());
     stream.current = null;
   }, []);
-  useEffect(() => () => {
-    if (recorder.current && recorder.current.state !== 'inactive') { recorder.current.ondataavailable = null; recorder.current.onstop = null; recorder.current.stop(); }
-    release();
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      take.current?.drop();
+      take.current = null;
+      release();
+    };
   }, [release]);
 
-  const stop = () => { if (recorder.current?.state === 'recording') recorder.current.stop(); };
+  // Ends the take now under way: hands on its file, or says it didn't come through.
+  const finish = async (ending: Take, broken = false) => {
+    if (take.current !== ending) return;
+    take.current = null;
+    window.clearTimeout(timer.current);
+    window.clearInterval(ticker.current);
+    let blob: Blob | null = null;
+    if (broken) ending.drop();
+    else blob = await ending.stop();
+    release();
+    if (gone.current) return;
+    setRecording(false);
+    if (blob && await looksLikeMp4(blob)) {
+      done.current(blob);
+      return;
+    }
+    preferPageEncoder();
+    setRefused('That recording didn’t come through. Press Record a greeting again. You can still send the card with your note.');
+  };
+
+  const stop = () => { if (take.current) void finish(take.current); };
 
   const start = async () => {
+    if (busy.current || take.current) return;
+    busy.current = true;
     setRefused(null);
-    let mic: MediaStream;
     try {
-      mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-    } catch (error) {
-      const name = (error as { name?: string })?.name;
-      setRefused(name === 'NotFoundError' || name === 'OverconstrainedError'
-        ? 'No microphone was found. You can still send the card with your note.'
-        : 'Your browser didn’t let Pantopus use the microphone. You can still send the card with your note, or allow the microphone and try again.');
-      return;
+      let inPage = encodeInPage || !recorderMakesAac();
+      // Fetched while the browser asks for the microphone.
+      const encoder = inPage ? loadEncoder() : null;
+      let mic: MediaStream;
+      try {
+        mic = await askForMicrophone();
+      } catch (error) {
+        if (!gone.current) setRefused(microphoneRefusal(error));
+        return;
+      }
+      if (gone.current) { mic.getTracks().forEach((track) => track.stop()); return; }
+      stream.current = mic;
+      let made: Take | null = null;
+      const failed = () => { if (made) void finish(made, true); };
+      if (!inPage) {
+        try {
+          made = recorderTake(mic, failed);
+        } catch {
+          // The browser says it records AAC but won't: encode this take in the page.
+          if (pageCanEncode()) { encodeInPage = true; inPage = true; }
+        }
+      }
+      if (!made && inPage) {
+        try {
+          made = await encoderTake(await (encoder ?? loadEncoder()), mic, failed);
+        } catch {
+          made = null;
+        }
+      }
+      if (gone.current) { made?.drop(); release(); return; }
+      if (!made) {
+        release();
+        setRefused('This browser couldn’t record a greeting just now. Check your connection and try again, or send the card with your note.');
+        return;
+      }
+      take.current = made;
+      const recorded = made;
+      const began = Date.now();
+      setElapsed(0);
+      setRecording(true);
+      ticker.current = window.setInterval(() => setElapsed(Date.now() - began), 250);
+      timer.current = window.setTimeout(() => { void finish(recorded); }, LONGEST_MS);
+    } finally {
+      busy.current = false;
     }
-    stream.current = mic;
-    const chunks: Blob[] = [];
-    let made: MediaRecorder;
-    try {
-      made = new MediaRecorder(mic, { mimeType: GREETING_MIME, audioBitsPerSecond: 64_000 });
-    } catch {
-      release();
-      setRefused('This browser can’t record a greeting the card can carry. You can still send the card with your note.');
-      return;
-    }
-    recorder.current = made;
-    made.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
-    made.onstop = () => {
-      release();
-      setRecording(false);
-      recorder.current = null;
-      if (chunks.length) done.current(new Blob(chunks, { type: 'audio/mp4' }));
-    };
-    const began = Date.now();
-    // One piece, no timeslice: the server reads the file whole.
-    made.start();
-    setElapsed(0);
-    setRecording(true);
-    ticker.current = window.setInterval(() => setElapsed(Date.now() - began), 250);
-    timer.current = window.setTimeout(() => { if (made.state === 'recording') made.stop(); }, LONGEST_MS);
   };
 
   return { recording, elapsed, refused, start, stop, clearRefused: () => setRefused(null) };
