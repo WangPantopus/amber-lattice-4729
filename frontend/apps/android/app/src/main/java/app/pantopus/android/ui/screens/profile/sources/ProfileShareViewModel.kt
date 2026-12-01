@@ -63,6 +63,8 @@ data class ProfileShareState(
     val workPieces: Pair<Int, Int>? = null,
     /** P2.5: "Let people name me on their work"; null where credits aren't served (no row). */
     val tiesEnabled: Boolean? = null,
+    /** P3.2: "Let people write lines about me"; null where Known for isn't served (no row). */
+    val knownForEnabled: Boolean? = null,
 )
 
 /** A link's page as its visitor gets it, or why it isn't there. */
@@ -192,6 +194,15 @@ class ProfileShareViewModel
             val before = loaded.share
             _state.value = loaded.copy(share = before.copy(tiesEnabled = on), saving = loaded.saving + TIES)
             save(ProfileShareUpdateBody(tiesEnabled = on), TIES, before)
+        }
+
+        /** "Let people write lines about me": off, nobody can write, and shown lines stop showing. */
+        fun setKnownForEnabled(on: Boolean) {
+            val loaded = _state.value as? ProfileShareUiState.Loaded ?: return
+            if (KNOWN_FOR in loaded.saving) return
+            val before = loaded.share
+            _state.value = loaded.copy(share = before.copy(knownForEnabled = on), saving = loaded.saving + KNOWN_FOR)
+            save(ProfileShareUpdateBody(knownForEnabled = on), KNOWN_FOR, before)
         }
 
         fun setLinksEnabled(on: Boolean) {
@@ -328,6 +339,7 @@ class ProfileShareViewModel
                 linksNote = dto.linksNote?.takeIf { it.isNotBlank() },
                 links = dto.links.orEmpty().mapNotNull(::mapLink),
                 tiesEnabled = dto.tiesEnabled,
+                knownForEnabled = dto.knownForEnabled,
                 workPieces =
                     dto.workPieces?.let { counts ->
                         val total = counts.total ?: return@let null
@@ -354,6 +366,7 @@ class ProfileShareViewModel
             const val SEARCH = "search_engines"
             const val LINKS = "links_enabled"
             const val TIES = "ties_enabled"
+            const val KNOWN_FOR = "known_for_enabled"
             const val DAY_CHARS = 10
         }
     }

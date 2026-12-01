@@ -138,6 +138,8 @@ data class ProfileShareDto(
     @Json(name = "work_pieces") val workPieces: ProfileWorkPiecesDto? = null,
     /** p2.5: "Let people name me on their work"; absent where credits aren't served. */
     @Json(name = "ties_enabled") val tiesEnabled: Boolean? = null,
+    /** P3.2: "Let people write lines about me". */
+    @Json(name = "known_for_enabled") val knownForEnabled: Boolean? = null,
 )
 
 /** `GET /me/share`'s `work_pieces` (P2.5): pieces a link shows, of the pieces on Work. */
@@ -187,6 +189,8 @@ data class ProfileShareUpdateBody(
     @Json(name = "links_enabled") val linksEnabled: Boolean? = null,
     /** p2.5: "Let people name me on their work" (the person's own choice, not a switch). */
     @Json(name = "ties_enabled") val tiesEnabled: Boolean? = null,
+    /** P3.2: "Let people write lines about me". */
+    @Json(name = "known_for_enabled") val knownForEnabled: Boolean? = null,
 )
 
 /** `GET /api/profile-page/marks?ids=…` (contract §7): the outer ring for avatars (board 6). */

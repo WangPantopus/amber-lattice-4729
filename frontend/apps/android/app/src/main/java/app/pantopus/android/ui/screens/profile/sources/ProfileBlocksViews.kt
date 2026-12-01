@@ -68,6 +68,8 @@ internal class SourcesBlockActions(
     val onEditRole: ((ProfileRole?) -> Unit)? = null,
     /** A business's owner reading a role their business signed (p2.11); null where nobody signed in can act. */
     val roleSignature: RoleSignatureActions? = null,
+    /** Known for (P3.2): write a line, take one's own back, and the person's show or keep hidden. */
+    val knownFor: KnownForActions? = null,
 )
 
 /** A notice (something waiting on pantopus.com): its words in a row that opens the page in the browser. */
@@ -130,7 +132,13 @@ internal fun SourcesBlock(
             }
         is ProfileBlock.Circle -> CircleCard(block, open(ProfilePageLink.Circle))
         is ProfileBlock.Says -> CardColumn { SaysContent(block) }
-        is ProfileBlock.KnownFor -> CardColumn { KnownForContent(block, open) }
+        is ProfileBlock.KnownFor -> CardColumn { KnownForContent(block, open, actions.knownFor?.takeIf { actions.interactive }) }
+        is ProfileBlock.KnownForWriteOnly ->
+            CardColumn {
+                BlockTitle(title = block.title ?: "Known for")
+                WriteLineRow(block.write, actions.knownFor?.takeIf { actions.interactive }?.onWrite)
+            }
+        is ProfileBlock.LinesForYou -> LinesForYouCard(block, actions.knownFor?.takeIf { actions.interactive })
         is ProfileBlock.InCommon -> InCommonCard(block, page, actions)
         is ProfileBlock.Doors -> DoorsCard(block, actions, open)
         is ProfileBlock.Shelf -> ShelfCard(block)
@@ -312,20 +320,11 @@ private fun SaysContent(block: ProfileBlock.Says) {
 private fun KnownForContent(
     block: ProfileBlock.KnownFor,
     open: (ProfilePageLink?) -> (() -> Unit)?,
+    actions: KnownForActions?,
 ) {
     BlockTitle(title = block.title, more = block.more, onMore = open(block.more?.link))
-    block.lines.forEach { item ->
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.semantics(mergeDescendants = true) { }) {
-            Text(text = item.line.text, style = SourcesType.body)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (item.whoName != null || item.whoPortrait != null) {
-                    ProfileAvatar(name = item.whoName.orEmpty(), photoUrl = item.whoPortrait, seed = item.whoUserId, size = 22.dp)
-                }
-                val who = listOfNotNull(item.whoName, item.whoDid, item.whenText).joinToString(" · ")
-                Text(text = listOf(item.line.ink.word, who).filter { it.isNotEmpty() }.joinToString(" · "), style = SourcesType.caption)
-            }
-        }
-    }
+    block.lines.forEach { item -> KnownForLineView(item, onTakeBack = actions?.let { a -> { a.onTakeBack(item) } }) }
+    block.write?.let { WriteLineRow(it, actions?.onWrite) }
 }
 
 /** Says and Known for in one card with a rule between them, as board 1 draws them. */
@@ -339,7 +338,7 @@ internal fun SaysAndKnownForCard(
     CardColumn {
         SaysContent(says)
         SourcesDivider()
-        KnownForContent(knownFor, open)
+        KnownForContent(knownFor, open, actions.knownFor?.takeIf { actions.interactive })
     }
 }
 
