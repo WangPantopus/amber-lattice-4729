@@ -8,11 +8,11 @@
 
 import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
 import { SITE_URL } from '@/lib/site/jsonLd';
 import { tableEdge } from '@/components/mailbox/cards/cardArt';
 import { PublicCardPage, PublicCardsTrouble } from '@/components/mailbox/cards/PublicCards';
-import { cardsStoreLink, fetchPublicCardDesigns, fetchPublicSharedCard, getStoreDownloadCta, openThankYou, publicShelvesOn, shareRefFrom, storePlatform } from '@/lib/publicShare';
+import { cardsStoreLink, fetchPublicCardDesigns, fetchPublicSharedCard, getStoreDownloadCta, openThankYou, publicShelvesOn, retiredDesign, shareRefFrom, storePlatform } from '@/lib/publicShare';
 import type { PublicCardsStore } from '@/components/mailbox/cards/PublicCards';
 import { cardDescription, cardLd, cardTrailLd, cardsJsonLd, collectionOf, hasTwin } from '../_lib/structuredData';
 
@@ -49,20 +49,24 @@ async function designFor(slug: string) {
   const twin = data && design && !thanked ? hasTwin(design, data.designs) : false;
   // A thank-you collection has its own page whenever it is open (no shelves switch).
   const shelves = thanked ? true : data ? publicShelvesOn(data) : false;
-  return { design, collection, twin, shelves, year: data?.year ?? new Date().getFullYear(), status };
+  // A picture taken out of Pantopus (founder, 2026-11-30): only a card someone sent with it still shows here.
+  const retired = design ? null : retiredDesign(data, slug);
+  return { design, retired, collection, twin, shelves, year: data?.year ?? new Date().getFullYear(), status };
 }
 
 export async function generateMetadata({ params, searchParams }: CardPageProps): Promise<Metadata> {
   const { slug } = await params;
-  const { design, collection, twin } = await designFor(slug);
+  const { design: listed, retired, collection, twin } = await designFor(slug);
+  const shared = listed || retired ? await sharedCardFor(slug, searchParams) : null;
+  // A retired picture's page is only ever a card someone sent with it (the page sends any other visit to /cards).
+  const design = listed ?? (shared ? retired : null);
   if (!design) return { metadataBase: new URL(SITE_URL), title: 'Christmas cards on Pantopus', robots: { index: false, follow: true } };
-  const shared = await sharedCardFor(slug, searchParams);
   // A caption ends with a full stop, or a question mark; the First Christmas ones end with their verse's reference.
   const sentence = /[.!?]$/.test(design.caption) ? design.caption : `${design.caption}.`;
-  const kind = design.kind === 'thank_you' ? 'thank-you card' : 'Christmas card';
+  const kind = listed?.kind === 'thank_you' ? 'thank-you card' : 'Christmas card';
   // A public card's link names its sender (first name only) and is never indexed: it is one person's card.
   const title = shared?.from ? `A ${kind} from ${shared.from}` : `${sentence} A ${kind} on Pantopus${twin ? ` (card ${design.number})` : ''}`;
-  const description = cardDescription(design, collection, twin);
+  const description = listed ? cardDescription(listed, collection, twin) : `“${design.caption}” A Christmas card sent on Pantopus.`;
   const url = `/cards/${design.slug}`;
   const image = { url: `/holiday-cards/share/${design.id}-link.jpg`, width: 1200, height: 630, alt: `A ${kind}: ${design.caption}` };
   return {
@@ -78,20 +82,30 @@ export async function generateMetadata({ params, searchParams }: CardPageProps):
 
 export async function generateViewport({ params }: CardPageProps): Promise<Viewport> {
   const { slug } = await params;
-  const { design } = await designFor(slug);
-  return { width: 'device-width', initialScale: 1, themeColor: tableEdge(design?.table) };
+  const { design, retired } = await designFor(slug);
+  return { width: 'device-width', initialScale: 1, themeColor: tableEdge((design ?? retired)?.table) };
 }
 
 export default async function OneCardPage({ params, searchParams }: CardPageProps) {
   const { slug } = await params;
-  const { design, collection, twin, shelves, year, status } = await designFor(slug);
+  const { design: listed, retired, collection, twin, shelves, year, status } = await designFor(slug);
+  const inviteCode = shareRefFrom((await searchParams).ref);
+  const shared = listed || retired ? await sharedCardFor(slug, searchParams) : null;
+  if (retired && !shared) {
+    // A picture taken out of Pantopus (founder, 2026-11-30): its old page goes to all the cards, keeping the invite.
+    permanentRedirect(inviteCode ? `/cards?ref=${encodeURIComponent(inviteCode)}` : '/cards');
+  }
+  if (retired) {
+    // A card someone sent with a retired picture and made public: it shows as it is, with nothing offering its picture.
+    const store = await phoneStore('/app/mailbox/cards', inviteCode);
+    return <PublicCardPage design={retired} year={year} inviteCode={inviteCode} store={store} shared={shared} sendable={false} />;
+  }
+  const design = listed;
   if (!design) {
     // Not one of the cards, or the feature is off (the server says 404). Anything else: the server didn't answer.
     if (status === 200 || status === 404) notFound();
     return <PublicCardsTrouble />;
   }
-  const inviteCode = shareRefFrom((await searchParams).ref);
-  const shared = await sharedCardFor(slug, searchParams);
   const store = await phoneStore(`/app/mailbox/cards?design=${encodeURIComponent(design.id)}`, inviteCode);
   return (
     <>

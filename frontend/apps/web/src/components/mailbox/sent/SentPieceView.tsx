@@ -92,6 +92,10 @@ export default function SentPieceView({ id }: { id: string }) {
   const canSendAgain = Boolean(holidayCards?.open) && launchFeatures.cardTable && (holidayCards?.postage_enabled
     ? (holidayCards?.stamps?.available ?? 0) > 0
     : !(holidayCards?.today && holidayCards.today.status !== 'withdrawn'));
+  // …and only with a picture Pick a card has now (a thank-you one while its days are open, the photo card while it's
+  // offered): never one taken out of Pantopus (founder, 2026-11-30), which would open an empty Write on the back.
+  const pictureOffered = (design: string) => Boolean(holidayCards && (holidayCards.designs.some((d) => d.id === design)
+    || holidayCards.thank_you?.designs.some((d) => d.id === design) || holidayCards.photo_card?.design === design));
 
   if (isLoading) {
     return (
@@ -371,7 +375,7 @@ export default function SentPieceView({ id }: { id: string }) {
                           {firstNameOf(pair.reply.from_name)} wrote back
                         </button>
                       ) : null}
-                      {canSendAgain && card.design ? (
+                      {canSendAgain && card.design && pictureOffered(card.design) ? (
                         <button
                           type="button"
                           data-testid="mailSentSendAgain"

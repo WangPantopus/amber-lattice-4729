@@ -96,20 +96,23 @@ function Foot({ className = '' }: { className?: string }) {
 }
 
 /** Signed in, straight to the sending flow with this picture chosen; otherwise through sign-up, which keeps whoever shared the link. */
-function SendThisCard({ designId, inviteCode, asLink = false }: { designId: string; inviteCode: string | null; asLink?: boolean }) {
-  const flow = `/app/mailbox/cards?design=${encodeURIComponent(designId)}`;
+function SendThisCard({ designId, inviteCode, asLink = false }: { designId: string | null; inviteCode: string | null; asLink?: boolean }) {
+  // No design: a picture no longer offered (`sendable` false below), so Pick a card opens with nothing chosen.
+  const flow = designId ? `/app/mailbox/cards?design=${encodeURIComponent(designId)}` : '/app/mailbox/cards';
   const [signedIn, setSignedIn] = useState(false);
   useEffect(() => { setSignedIn(api.hasActiveSession()); }, []);
   const href = signedIn ? flow : authPageHref('/register', flow, inviteCode ? { invite_code: inviteCode } : {});
   return asLink
-    ? <Link href={href} className={styles.link} data-testid="publicCardSend">Or send it on the web</Link>
-    : <Link href={href} className={styles.primary} data-testid="publicCardSend">Send this card to someone</Link>;
+    ? <Link href={href} className={styles.link} data-testid="publicCardSend">{designId ? 'Or send it on the web' : 'Or send one on the web'}</Link>
+    : <Link href={href} className={styles.primary} data-testid="publicCardSend">{designId ? 'Send this card to someone' : 'Send a Christmas card'}</Link>;
 }
 
-export function PublicCardPage({ design, year, inviteCode, store = null, shared = null }: {
+export function PublicCardPage({ design, year, inviteCode, store = null, shared = null, sendable = true }: {
   design: PublicDesign; year: number; inviteCode: string | null; store?: PublicCardsStore | null;
   /** A card its sender made public: its words and their first name, shown beside the picture. */
   shared?: { note: string; from: string | null } | null;
+  /** False for a picture taken out of Pantopus (founder, 2026-11-30), shown only as a card someone sent: no "Send this card". */
+  sendable?: boolean;
 }) {
   // A thank-you card (Wave 5): the cream linen envelope, "THANK YOU" under its picture (one page serves every year it
   // is open, so no year), and its own words.
@@ -147,17 +150,17 @@ export function PublicCardPage({ design, year, inviteCode, store = null, shared 
               {shared.from ? <p className={`${styles.sharedFrom} ${cardHand.className}`}>— {shared.from}</p> : null}
             </div>
           ) : null}
-          <p className={styles.line}>{thanks ? 'A thank-you card you can send on Pantopus' : 'A Christmas card you can send on Pantopus'}</p>
+          <p className={styles.line}>{!sendable ? 'A Christmas card sent on Pantopus' : thanks ? 'A thank-you card you can send on Pantopus' : 'A Christmas card you can send on Pantopus'}</p>
         </div>
         <div className={styles.actions}>
           {store ? (
             <>
-              <GetTheApp store={store} label="Send this card with the Pantopus app" testId="publicCardGetApp" />
-              <SendThisCard designId={design.id} inviteCode={inviteCode} asLink />
+              <GetTheApp store={store} label={sendable ? 'Send this card with the Pantopus app' : 'Send a card with the Pantopus app'} testId="publicCardGetApp" />
+              <SendThisCard designId={sendable ? design.id : null} inviteCode={inviteCode} asLink />
             </>
           ) : (
             <>
-              <SendThisCard designId={design.id} inviteCode={inviteCode} />
+              <SendThisCard designId={sendable ? design.id : null} inviteCode={inviteCode} />
               <p className={styles.small}>It arrives with their morning mail, and they open it like real mail.</p>
             </>
           )}

@@ -75,7 +75,7 @@ function linkFor(screen, id = null, extra = {}) {
   if (template.includes('{id}') && !okId(id)) return null;
   if (template.includes('{home}') && !isUuid(extra.home)) return null;
   if (template.includes('{section}') && !SECTION_SLUGS.includes(extra.section)) return null;
-  if (template.includes('{design}') && !holidayCards.designById(extra.design)) return null;
+  if (template.includes('{design}') && !holidayCards.pickableDesign(extra.design)) return null;
   return template
     .replace('{design}', extra.design || '')
     .replace('{id}', id || '')
@@ -163,7 +163,7 @@ function parseButtonLine(line) {
       if (!asked.id) asked.id = part.text;
       else asked.home_id = asked.home_id || part.text;
     } else if (SECTION_SLUGS.includes(part.text.toLowerCase())) asked.section = part.text.toLowerCase();
-    else if (holidayCards.designById(part.text.toLowerCase())) asked.design = part.text.toLowerCase();
+    else if (holidayCards.pickableDesign(part.text.toLowerCase())) asked.design = part.text.toLowerCase();
     else asked.label = asked.label || part.text;
   }
   return asked;
