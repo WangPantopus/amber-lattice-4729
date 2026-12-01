@@ -37,7 +37,20 @@ const STATE_TZ = (() => {
 
 // ---------- small helpers ----------
 
+/**
+ * The month of a value as YYYY-MM, for words, links and month pages. A calendar date ("2026-11" or "2026-11-30") is
+ * its own month; a moment is read in Pacific, as the server's day words are (8 PM on November 30 is November).
+ */
 function monthOf(value) {
+  if (!value) return null;
+  if (typeof value === 'string' && /^\d{4}-\d{2}(-\d{2})?$/.test(value)) return value.slice(0, 7);
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return localDate(date, PACIFIC).slice(0, 7);
+}
+
+/** The UTC month, only for what is stored and matched in SQL by `date_trunc('month', …)` (a Known-for line's month). */
+function monthOfUtc(value) {
   if (!value) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
@@ -922,10 +935,10 @@ function composePage(ctx, sources, extras, { now = new Date() } = {}) {
     // `known_for` is a v1 block kind that released apps may draw: it is sent only with lines in it. With none, a
     // writer's offer comes as its own new kind, `known_for_write`, which older apps skip (design session, 2026-11-25).
     if (kLines.length) {
-      person.push({
-        kind: 'known_for', id: 'known_for', title: 'Known for', lines: kLines.slice(0, 2),
-        more: kLines.length > 2 ? { text: `All ${kLines.length} lines`, link: { kind: 'known_for' } } : null, write,
-      });
+      // The owner can always open the full list to hide a line, however few are shown.
+      const more = kLines.length > 2 ? { text: `All ${kLines.length} lines`, link: { kind: 'known_for' } }
+        : view === 'owner' ? { text: 'Show or hide lines', link: { kind: 'known_for' } } : null;
+      person.push({ kind: 'known_for', id: 'known_for', title: 'Known for', lines: kLines.slice(0, 2), more, write });
     } else if (write) {
       person.push({ kind: 'known_for_write', id: 'known_for_write', title: 'Known for', ...write });
     }
@@ -1330,6 +1343,6 @@ function dayLabel(at) {
 }
 
 module.exports = {
-  metHow, pieceOf, cardOf, provable, creditsFor, creditOf, roleOf, knownForLineOf, knownForLines, KNOWN_FOR_YEAR, knownForWaiting, buildRecord, composeCircle, composeCirclePieces, composePage, composeMonth, composePiece, partContent, ringsFor, monthOf, monthLabel, localDate, firstWord,
+  metHow, pieceOf, cardOf, provable, creditsFor, creditOf, roleOf, knownForLineOf, knownForLines, KNOWN_FOR_YEAR, knownForWaiting, buildRecord, composeCircle, composeCirclePieces, composePage, composeMonth, composePiece, partContent, ringsFor, monthOf, monthOfUtc, monthLabel, localDate, firstWord,
   PACIFIC,
 };
