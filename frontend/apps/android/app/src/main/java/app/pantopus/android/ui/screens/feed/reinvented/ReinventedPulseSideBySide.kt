@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.ui.screens.feed.reinvented.window.WindowOriginHost
 import app.pantopus.android.ui.theme.PantopusColors
 
 /*
@@ -164,7 +165,7 @@ internal fun BoxScope.ReinventedPanelLayout(
     val drawn = DpRect(shown.x, shown.y, shown.x + window, shown.y + shownHeight)
     var card by remember { mutableStateOf<DpRect?>(null) }
     val edges = rememberReinventedWideEdges(size, open, drawn, filters, card, { onHeight(ReinventedHeight.Middle) }) { putAway(false) }
-    Box(Modifier.matchParentSize().then(edges)) {
+    WindowOriginHost(Modifier.matchParentSize().then(edges)) {
         // The edge observer and the map share the same touch path for pans and pinches.
         parts.map(PaddingValues(start = band.left, top = band.top, end = width - band.right, bottom = full - band.bottom))
         val shape = RoundedCornerShape(20.dp)
