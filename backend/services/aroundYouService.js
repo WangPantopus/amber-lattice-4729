@@ -53,8 +53,9 @@ const {
 const { recordFunnelEvent } = require('./funnelEvents');
 const { clusterSections } = require('./aroundYou/clusterer');
 const {
-  editionFor, magazineFor, editionPostIds, frontIds, mutedFrom, listStories, readStory, topLocal,
+  editionFor, magazineFor, editionPostIds, frontIds, mutedFrom, listStories, readStory, topLocal, eagerCandidates,
 } = require('./aroundYou/magazine');
+const { ensureBrief, onBriefSaved, writerReady, budget } = require('./aroundYou/briefGenerator');
 const { storyCard } = require('./aroundYou/storyDto');
 const { resolveAround, markRegionsOpened } = require('./aroundYou/geoResolver');
 
@@ -108,7 +109,7 @@ async function activeRegions() {
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabaseAdmin
       .from('seeder_config')
-      .select('region, lat, lng, radius_meters, display_name, curator_user_id, timezone, state, county_name, provisioned_by, geo_tier, geo_key')
+      .select('region, lat, lng, radius_meters, display_name, curator_user_id, timezone, state, county_name, provisioned_by, geo_tier, geo_key, last_opened_at')
       .eq('active', true)
       .order('region', { ascending: true })
       .range(from, from + 999);
@@ -664,7 +665,8 @@ function listQuery(input) {
  * The history kept whole (the worker's hourly job, jobs/aroundYouFeeds.js): a post for every story the fetcher saw
  * in the last `sinceHours` in every active region, whether or not anyone opened Around you there while the story was
  * on the first page, and the region and topics on the posts made before the lists. Only stories: an alert, a road
- * project or an event is made when a page shows it. Returns how many regions and stories it looked at.
+ * project or an event is made when a page shows it. Then the items' stories (the clusterer) and, for places read in
+ * the last week, their briefs ahead of time (eagerBriefs). Returns how many regions and stories it looked at.
  */
 async function archivePass({ sinceHours = 3 } = {}) {
   if (!aroundYouEnabled()) return { skipped: 'off' };
@@ -720,7 +722,12 @@ async function archivePass({ sinceHours = 3 } = {}) {
       logger.warn('Around you history could not be kept for a region', { region: region.region, error: err.message });
     }
   }
-  return { regions: byRegion.size, stories };
+  // Briefs ahead of time for the places people read (AYM): after the history, so new items are already in stories.
+  const briefs = await eagerBriefs().catch((err) => {
+    logger.warn('Around you briefs ahead of time failed', { error: err.message });
+    return null;
+  });
+  return { regions: byRegion.size, stories, briefs };
 }
 
 /**
@@ -734,6 +741,58 @@ async function storyDetail(key, viewerId, { waitMs = 0 } = {}) {
   });
 }
 
+// A brief saved (written, or the facts-only one) shows on the next read of the pages that list its story, not five
+// minutes later: those pages are dropped from the cache (a state story's are every page in the cache).
+onBriefSaved((story) => {
+  for (const key of [...pageCache.keys()]) {
+    if (story.geo_tier === 'state' || !story.region || key.split('#')[0].split('|').includes(story.region)) pageCache.delete(key);
+  }
+});
+
+const EAGER_OPENED_MS = 7 * 24 * HOUR_MS;
+// Two briefs at a time: the batch never floods the API, and stops at the day's token cap.
+const EAGER_PARALLEL = 2;
+
+/**
+ * Briefs ahead of time (the hourly job, after the history pass): for every region someone read in the last week
+ * (seeder_config.last_opened_at), its front page's top stories and its several-outlet stories get their briefs written
+ * now, so they open at once. Stops at AROUND_YOU_BRIEF_DAILY_TOKEN_CAP. Returns { regions, written, skipped }.
+ */
+async function eagerBriefs({ now = Date.now() } = {}) {
+  if (!aroundYouEnabled()) return { skipped: 'off' };
+  if (!writerReady()) return { skipped: 'no writer or over the cap', ...budget() };
+  const regions = (await activeRegions())
+    .filter((region) => Date.parse(region.last_opened_at) >= now - EAGER_OPENED_MS);
+  const seen = new Set();
+  const queue = [];
+  for (const region of regions) {
+    const candidates = await eagerCandidates(region, now).catch((err) => {
+      logger.warn('Around you: brief candidates could not be read', { region: region.region, error: err.message });
+      return [];
+    });
+    for (const candidate of candidates) {
+      if (seen.has(candidate.story.id)) continue;
+      seen.add(candidate.story.id);
+      queue.push({ ...candidate, timeZone: region.timezone || null });
+    }
+  }
+  let written = 0;
+  let stopped = false;
+  const worker = async () => {
+    while (queue.length && !stopped) {
+      if (!writerReady()) {
+        stopped = true;
+        break;
+      }
+      const { story, sources, timeZone } = queue.shift();
+      const result = await ensureBrief(story, sources, { eager: true, timeZone }).catch(() => null);
+      if (result?.brief_status === 'ready' && result.brief_json?.model !== 'facts-only') written += 1;
+    }
+  };
+  await Promise.all(Array.from({ length: EAGER_PARALLEL }, worker));
+  return { regions: regions.length, written, left: queue.length, ...budget() };
+}
+
 function resetAroundYouCache() {
   regionsCache = { rows: null, expires: 0 };
   pageCache.clear();
@@ -742,5 +801,5 @@ function resetAroundYouCache() {
 
 module.exports = {
   aroundYou, archivePass, listQuery, resetAroundYouCache, buildSections, coveringRegions, postIdFor, pictures, EMPTY,
-  storyDetail, readPosts, localBriefs,
+  storyDetail, readPosts, localBriefs, eagerBriefs,
 };
