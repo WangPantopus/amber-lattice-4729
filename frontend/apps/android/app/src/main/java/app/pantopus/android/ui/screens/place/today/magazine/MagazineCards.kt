@@ -119,6 +119,9 @@ internal fun countsOf(
 
 private const val DEFAULT_REACTION = "👍"
 
+/** Geo tiers wider than the person's town and county: their stories say where they are from. */
+private val WIDER_TIERS = setOf("metro", "state")
+
 /** From this distance the tile shows whole miles ("12 mi"). */
 private const val WHOLE_MILES_FROM = 10.0
 
@@ -344,6 +347,8 @@ private fun StoryMetaLine(
 ) {
     val parts =
         listOfNotNull(
+            // A metro or state story names its place, so an Oregon county never reads as the person's own (CONTRACT §4).
+            story.placeLabel.takeIf { it.isNotBlank() && story.geoTier in WIDER_TIERS },
             story.sourceCount.takeIf { it > 0 }?.let { if (it == 1) "1 source" else "$it sources" },
             extra,
         )
