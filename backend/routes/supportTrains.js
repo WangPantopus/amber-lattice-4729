@@ -1,7 +1,7 @@
 const { timezoneFromCoordinates, validTimezone } = require('../utils/timezone');
 const { homeTimezone, resolveTrainTimezone, todayIn, trainToday } = require('../services/supportTrainZone');
 const express = require('express');
-const { createHash } = require('node:crypto');
+const { createHash, createHmac, randomBytes } = require('node:crypto');
 const Joi = require('joi');
 const router = express.Router();
 
@@ -176,6 +176,32 @@ async function hasSupportTrainAddressGrant(supportTrainId, granteeUserId) {
 
 function normalizeEmail(email) {
   return typeof email === 'string' ? email.trim().toLowerCase() : '';
+}
+
+// A guest's email address goes only to the people who run the train. Anyone else who is sent a guest's signup (the
+// person the train is for, their delegate) gets this stand-in in its place: the same for every signup by that address
+// on this train, so a guest with several dates still counts and groups once, different on every other train, and keyed
+// with a server secret so it can't be turned back into the address.
+const GUEST_STAND_IN_KEY =
+  process.env.SUPPORT_TRAIN_LINK_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY || randomBytes(32).toString('hex');
+function guestEmailStandIn(supportTrainId, guestEmail) {
+  const email = normalizeEmail(guestEmail);
+  if (!email) return null;
+  const ref = createHmac('sha256', `pantopus:st-guest-stand-in:v1:${GUEST_STAND_IN_KEY}`)
+    .update(`${String(supportTrainId).toLowerCase()}:${email}`)
+    .digest('hex')
+    .slice(0, 10);
+  return `Email kept private (${ref})`;
+}
+
+/** A signup as sent to someone who doesn't run the train: no organizer-only details, and a guest's stand-in email. */
+function signupForNonOrganizer(supportTrainId, row) {
+  const shown = { ...row, guest_email: guestEmailStandIn(supportTrainId, row.guest_email) };
+  delete shown.private_note_to_organizer;
+  delete shown.guest_address_shared_by;
+  delete shown.guest_email_confirmed_at;
+  delete shown.guest_confirm_token_hash;
+  return shown;
 }
 
 function formatSupportTrainSlotDate(raw) {
@@ -4396,6 +4422,8 @@ router.post(
     // Only recipient or organizer can confirm
     const isRecipient = st.recipient_user_id === userId;
     let isOrganizer = st.organizer_user_id === userId;
+    // The recipient and their delegate confirm too, and are sent the signup as their list shows it.
+    let runsTrain = isOrganizer;
     if (!isOrganizer) {
       const { data: orgRow } = await supabaseAdmin
         .from('SupportTrainOrganizer')
@@ -4404,7 +4432,9 @@ router.post(
         .eq('user_id', userId)
         .single();
       if (orgRow) isOrganizer = true;
+      runsTrain = orgRow?.role === 'primary' || orgRow?.role === 'co_organizer';
     }
+    const shown = (row) => (runsTrain ? row : signupForNonOrganizer(st.id, row));
 
     if (!isRecipient && !isOrganizer) {
       return res.status(403).json({
@@ -4415,7 +4445,7 @@ router.post(
 
     // A lost success reply must remain recoverable through the same command.
     if (reservation.status === 'confirmed') {
-      return res.json(reservation);
+      return res.json(shown(reservation));
     }
 
     if (reservation.status !== 'delivered') {
@@ -4464,7 +4494,7 @@ router.post(
     // TODO: Background job to auto-complete SupportTrain when all slots are
     //       confirmed/canceled AND end_date has passed.
 
-    res.json(updated);
+    res.json(shown(updated));
   })
 );
 
@@ -4596,7 +4626,8 @@ router.get(
         updated_at: r.updated_at,
         canceled_at: r.canceled_at,
         guest_name: r.guest_name,
-        guest_email: r.guest_email || null,
+        // Organizers email the exact address to it; everyone else gets the guest's stand-in.
+        guest_email: role === 'organizer' ? r.guest_email || null : guestEmailStandIn(st.id, r.guest_email),
         guest_address_shared_at: r.guest_address_shared_at || null,
         guest_address_share_count: r.guest_address_share_count || 0,
         exact_address_shared: r.user_id
