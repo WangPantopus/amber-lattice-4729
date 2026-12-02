@@ -97,7 +97,8 @@ private const val BACK_MS = 600
 /**
  * The one map (PHASE-1 §2 piece 7, flat first: board B4): a ring is a Moment (today's ring pin), a mark on the ground is
  * a post that stays (a kept Moment too), a ticket is a plan. A Heads-up is red, pulsing and always on top. A tap on a
- * pin opens it ([onOpen]). [padding] is the part of the map the list covers: the map keeps its middle clear of it.
+ * pin opens it ([onOpen], with the pins it stands for: a group's, its lead first). [padding] is the part of the map the
+ * list covers: the map keeps its middle clear of it.
  */
 @Composable
 internal fun ReinventedPulseMap(
@@ -106,7 +107,7 @@ internal fun ReinventedPulseMap(
     focused: String?,
     padding: PaddingValues,
     onMoved: (ReinventedBox) -> Unit,
-    onOpen: (ReinventedMapItem) -> Unit,
+    onOpen: (ReinventedMapItem, List<ReinventedMapItem>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -206,7 +207,7 @@ private fun ReinventedMapPins(
     focused: String?,
     camera: CameraPositionState,
     light: LivingLight,
-    onOpen: (ReinventedMapItem) -> Unit,
+    onOpen: (ReinventedMapItem, List<ReinventedMapItem>) -> Unit,
 ) {
     val density = LocalDensity.current
     val origin = LocalWindowOrigin.current
@@ -227,11 +228,12 @@ private fun ReinventedMapPins(
     val scope = rememberCoroutineScope()
     val tap = { group: ReinventedPinGroup ->
         val zoom = camera.position.zoom
-        // Pins at one spot never part however close the map comes: their newest opens (after it, the next unseen leads).
+        // Pins at one spot never part however close the map comes, and at the closest zoom a group no longer opens up: they
+        // open together, their lead first (2026-12-01: the circle said 3 and the viewer had 1), so the viewer has them all.
         val oneSpot = group.members.all { abs(it.latitude - group.lead.latitude) + abs(it.longitude - group.lead.longitude) < ONE_SPOT }
         if (group.count == 1 || oneSpot || zoom >= GROUP_MAX_ZOOM) {
             tappedStack = group.lead.id.takeIf { group.count > 1 }
-            onOpen(group.lead)
+            onOpen(group.lead, group.inOrder)
         } else {
             // A group opens up: the map comes closer around it.
             val at = LatLng(group.lead.latitude, group.lead.longitude)
@@ -325,7 +327,7 @@ private const val PIN_FLING_MS = 360
 /** Pins closer than this on screen stand as one group. */
 private val GROUP_RADIUS = 48.dp
 
-/** Past this zoom a group no longer opens up: a tap opens its newest. */
+/** Past this zoom a group no longer opens up: a tap opens it, its lead first. */
 private const val GROUP_MAX_ZOOM = 19f
 private const val GROUP_ZOOM_STEP = 2f
 

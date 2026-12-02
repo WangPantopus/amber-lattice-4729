@@ -56,7 +56,7 @@ struct ReinventedPulseView: View {
         GeometryReader { geo in
             let sideBySide = ReinventedPulseColumns.fits(width: geo.size.width)
             ZStack(alignment: .top) {
-                ReinventedPulseMap(model: map) { open($0, half: openArea(in: geo, sideBySide: sideBySide, rest: .half)) }
+                ReinventedPulseMap(model: map) { open($0, group: $1, half: openArea(in: geo, sideBySide: sideBySide, rest: .half)) }
                     .ignoresSafeArea()
                     .reinventedPostWindowTaps(postWindow)
                 ReinventedPostWindowDim(model: postWindow)
@@ -233,7 +233,7 @@ struct ReinventedPulseView: View {
         watch(MomentsWatchRequest(rings: [ring], start: 0, newOnly: false))
     }
 
-    /// "Tonight in <town>" (8k): the film's Moments, oldest first, as one run in the viewer.
+    /// Rings as one run in the viewer: "Tonight in <town>" (8k), the film's Moments oldest first; a map group at one spot.
     private func playRun(_ rings: [MomentRingDTO]) {
         watch(MomentsWatchRequest(rings: rings, start: 0, newOnly: false))
     }
@@ -262,10 +262,10 @@ struct ReinventedPulseView: View {
         }
     }
 
-    /// A pin or a card on the map: a ring plays its Moments, a mark opens its post, a ticket its plan in Plans. While the
-    /// list follows the map (PHASE-6 B), a first tap lights the pin and scrolls the list to its row (raising the sheet
-    /// from its peek); a tap on the lit pin opens it.
-    private func open(_ item: ReinventedMapModel.Item, half: ReinventedMapBox?) {
+    /// A pin or a card on the map: a ring plays its Moments, a mark opens its post, a ticket its plan in Plans, a group at
+    /// one spot its Moments as one run (`ReinventedPinGroup.run`). While the list follows the map (PHASE-6 B), a first tap
+    /// lights the pin and scrolls the list to its row (raising the sheet from its peek); a tap on the lit pin opens it.
+    private func open(_ item: ReinventedMapModel.Item, group: [ReinventedMapModel.Item], half: ReinventedMapBox?) {
         postWindow.noteTap() // the same tap reaches the map: it never closes the post's window (PHASE-6 §8 O)
         if model.box != nil, map.focused != item.id, let row = rowId(of: item) {
             map.focused = item.id
@@ -273,6 +273,7 @@ struct ReinventedPulseView: View {
             if height == .peek { raise(for: item, row: row, into: half) }
             return
         }
+        if !inAtlas, let run = ReinventedPinGroup.run(of: group, isMine: { model.isMine($0) }) { return playRun(run) }
         switch item {
         case let .ring(ring):
             watch(ring)

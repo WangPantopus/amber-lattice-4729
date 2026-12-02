@@ -66,56 +66,38 @@ them after every change merged to `dev`, and on demand; it replaces the folder's
 whole, so change the script, not the rules in Grafana. Alerts are grouped by rule and environment
 and repeat every four hours while firing.
 
-## Your steps
+## What is set up (December 1–2, 2026)
 
-Done December 1: the stack, on the free plan; the `cloudwatch` data source (Connections → Data
-sources → cloudwatch: Grafana Assume Role, `us-west-2`; Grafana's account `008923505280`, external
-ID `1947609`, both already in `pantopus-seeder/deploy/samconfig.toml`); and the two uptime checks
-(Testing & synthetics → Synthetics: `pantopus-api-production` on `https://api.pantopus.com/health`
-and `pantopus-api-staging` on `https://staging-api.pantopus.com/health`, once a minute from Ohio,
-with the checks' own alerts off because the rules below cover them).
+- **Grafana Cloud:** stack `fondlake475` on the free plan. The `cloudwatch` data source (Connections →
+  Data sources) uses Grafana Assume Role in `us-west-2` with the production seeder stack's
+  `GrafanaCloudWatchReadRole`; Grafana's account `008923505280` and external ID `1947609` are in
+  `pantopus-seeder/deploy/samconfig.toml`. The uptime checks `pantopus-api-production` and
+  `pantopus-api-staging` (Testing & synthetics → Synthetics) run once a minute from Ohio, with their
+  own alerts off because the rules above cover them.
+- **Keys:** access policies `pantopus-hosts` (logs and metrics write) and `pantopus-lambdas` (metrics
+  write), and the service account `pantopus-alerts` (Admin). Their tokens are in
+  `~/pantopus/grafana-cloud.env` on both hosts, in the `GRAFANA_METRICS_*` keys of
+  `pantopus/seeder/staging` and `pantopus/seeder/production`, and in the `GRAFANA_ALERTS_TOKEN`
+  GitHub secret (with the `PANTOPUS_ALERT_EMAIL` secret and the `GRAFANA_URL` variable).
+- **Production seeder stack:** deployed from `dev` on December 2, which also shipped the seeder
+  changes on `master` since November 3 (curator posting off, as decided November 14). The staging
+  seeder stack still runs its October 7 template with every schedule off, so staging jobs send
+  nothing; deploying it with `samconfig.toml`'s staging line would switch seven job groups on.
+- **The week side by side** started when the Grafana Alerts workflow first applied the rules.
 
-1. **The read-only role.** Deploy the production seeder stack as usual
-   (`sam build && sam deploy --config-env prod`); the change set adds `GrafanaCloudWatchReadRole`.
-   Copy the stack output `GrafanaCloudWatchRoleArn` into the data source's **Assume Role ARN**,
-   then **Save & test**.
-2. **The hosts' key.** At grafana.com → your organization → **Access Policies**, create a policy
-   `pantopus-hosts` for the `fondlake475` stack with **logs: write** and **metrics: write**, then
-   **Add token** and copy it. On the staging host:
+## Rotating a key
 
-   ```bash
-   umask 077 && nano ~/pantopus/grafana-cloud.env
-   ```
+Create a new token for the policy (or service account) in Grafana, then run
+`scripts/grafana/install-keys.sh` on a Mac with the hosts' SSH keys, AWS credentials and `gh`. It asks
+for all three tokens at hidden prompts and puts each where it belongs; the shippers restart with the
+new key, and a Lambda that Grafana turns away reads the secret again on its next run. Delete the old
+token in Grafana afterwards.
 
-   ```text
-   GRAFANA_CLOUD_LOGS_URL=https://logs-prod-021.grafana.net/loki/api/v1/push
-   GRAFANA_CLOUD_LOGS_USER=1905382
-   GRAFANA_CLOUD_METRICS_URL=https://prometheus-prod-67-prod-us-west-0.grafana.net/api/prom/push
-   GRAFANA_CLOUD_METRICS_USER=3819429
-   GRAFANA_CLOUD_TOKEN=<the token>
-   ```
+## Phone pushes
 
-   The next release starts the shipper; to start it now, run **Rollback Backend** with the running
-   digest. Check Grafana → Explore → Logs: `{environment="staging"}`. Then the production host.
-3. **The Lambdas' key.** Another policy, `pantopus-lambdas`, with **metrics: write** only, and a
-   token for it. In AWS Secrets Manager, add three keys to `pantopus/seeder/staging` and
-   `pantopus/seeder/production`: `GRAFANA_METRICS_URL` =
-   `https://prometheus-prod-67-prod-us-west-0.grafana.net`, `GRAFANA_METRICS_USER` = `3819429`,
-   `GRAFANA_METRICS_TOKEN` = the token. Then deploy both seeder stacks so the Lambdas run this code.
-4. **The alerts' key.** In Grafana: Administration → Users and access → Service accounts → **Add
-   service account** `pantopus-alerts`, role **Admin**, then **Add service account token**. In
-   GitHub (repository → Settings → Secrets and variables → Actions): secrets `GRAFANA_ALERTS_TOKEN`
-   (the token) and `PANTOPUS_ALERT_EMAIL` (where alarm emails go today), and the variable
-   `GRAFANA_URL` = `https://fondlake475.grafana.net`. Then Actions → **Grafana Alerts** → Run
-   workflow on `dev`. Do this after steps 2 and 3, or the "host silent" rules fire at once.
-5. **Phone pushes.** Install the Grafana IRM app and sign in to `fondlake475`. In Grafana: Alerts &
-   IRM → IRM → Integrations → **New integration** → Grafana Alerting, connected to the **Pantopus**
-   contact point, with an escalation that notifies you.
-6. **A week side by side.** Both CloudWatch and Grafana alert during that week. Then one pull
-   request removes the CloudWatch alarms, the SNS topics, the RunFailures metric and the custom
-   metrics, and their permissions; Lambda log groups and the read-only role stay. The EC2 system
-   status alarm also starts EC2's automatic host recovery: t3 hosts recover by default, which that
-   pull request confirms before removing it.
+Install the Grafana IRM app and sign in to `fondlake475`. The "Pantopus" contact point sends email and
+the Grafana IRM integration; IRM's escalation chain notifies you by your default method (push once the
+app is connected).
 
 ## Turning it off
 

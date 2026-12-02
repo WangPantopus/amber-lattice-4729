@@ -110,6 +110,18 @@ interface Back {
   searched?: FoundPlace | null;
   searchBox?: Box | null;
 }
+/**
+ * What a map pin opens in the viewer as part of a group's run (openPin): a person's Moments from their first unseen, someone's
+ * kept Moment while it is live, an Explore Moment. Null for a pin that opens elsewhere.
+ */
+function runOf(pin: Pin): { start: string; ids: string[] } | null {
+  if (pin.type === 'ring') {
+    const ids = pin.ring.moments.map((m) => m.id);
+    return ids.length ? { start: pin.ring.moments.find((m) => !m.seen)?.id || ids[0], ids } : null;
+  }
+  const m = pin.type === 'explore' || (pin.type === 'kept' && pin.others) ? pin.moment : null;
+  return m && m.state === 'live' && Date.parse(m.expires_at) > Date.now() ? { start: m.id, ids: [m.id] } : null;
+}
 function readBack(account: string | null): Back | null {
   try {
     const b = JSON.parse(window.sessionStorage.getItem(BACK_KEY) || 'null') as Back | null;
@@ -1119,7 +1131,17 @@ export default function ReinventedPulse() {
 
   // ── The map's pins and the peek deck ──
   const openPin = useCallback(
-    (pin: Pin) => {
+    (pin: Pin, group?: Pin[]) => {
+      // A group at one spot opens as one run (2026-12-01: its circle said 3, the viewer had 1, and Next only paused): the lead's
+      // Moments, then the rest of the group's in the order it shows them. Pins that open elsewhere (a post, a plan, the
+      // reader's own kept Moment, someone's that has ended) stay out of the run, and a lead of those opens as before.
+      if (group && group.length > 1) {
+        const lead = runOf(pin);
+        if (lead) {
+          setViewing({ id: lead.start, ids: [...new Set(group.flatMap((p) => runOf(p)?.ids ?? []))] });
+          return;
+        }
+      }
       // Someone's kept Moment on the map opens in the viewer; the reader's own (My Atlas) in Atlas's own card.
       if (pin.type === 'kept') {
         if (pin.others) {
@@ -1157,9 +1179,10 @@ export default function ReinventedPulse() {
   // A pin tapped on the map: while the list follows the map, the list scrolls to its row (a second tap opens it); otherwise,
   // or when it has no row here, it opens.
   const onPick = useCallback(
-    (key: string) => {
+    (key: string, group?: string[]) => {
       const pin = pins.find((p) => p.key === key);
       if (!pin) return;
+      const members = group?.flatMap((k) => pins.filter((p) => p.key === k));
       const row = following
         ? shown.find((it) =>
             pin.type === 'mark'
@@ -1172,7 +1195,7 @@ export default function ReinventedPulse() {
                   : false,
           )
         : undefined;
-      if (!row || selected === key) return openPin(pin);
+      if (!row || selected === key) return openPin(pin, members);
       setSelected(key);
       setSelectedRow(rowKey(row));
       if (!wide && rest === 'peek') setRest('half');
@@ -1773,7 +1796,11 @@ export default function ReinventedPulse() {
     if (read?.moment?.author?.id) return read.moment.author.id;
     const it = shown.find((x) => x.type === 'moment' && x.id === id);
     if (it?.type === 'moment') return it.moment.author?.id ?? null;
-    for (const p of pins) if (p.type === 'ring' && p.ring.moments.some((m) => m.id === id)) return p.ring.author?.id ?? null;
+    for (const p of pins) {
+      if (p.type === 'ring' && p.ring.moments.some((m) => m.id === id)) return p.ring.author?.id ?? null;
+      // A kept or Explore Moment's pin, which a group's run can hold (openPin).
+      if ((p.type === 'kept' || p.type === 'explore') && p.moment.id === id) return p.moment.author?.id ?? null;
+    }
     return exploreMoments.find((m) => m.id === id)?.author?.id ?? null;
   };
   /** Another person's Moment (unknown counts as the same: a deck's steps and runs this page cannot place move on as before). */
