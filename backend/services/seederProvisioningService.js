@@ -229,7 +229,9 @@ async function checkTierFeed({ name, feed, kind, stateCode }) {
   const candidate = { kind, name, home_page: '', feed_url: feed, why: 'Turned on by rule' };
   const place = { city: null, county: null, state: stateCode || null, stateName: stateCode ? stateName(stateCode) : null };
   const result = await checkCandidate(candidate, place, robotsReader(), now);
-  return { ok: result.status === 'proposed', result, note: noteFor(result, candidate, now, { rule: 'tier_a' }) };
+  const ok = result.status === 'proposed';
+  // The same note the source finder writes, with the tier and the rule that decided (shown on /app/admin/sources).
+  return { ok, result, note: noteFor(result, candidate, now, { tier: ok ? 'A' : 'none', gates: { rule: kind } }) };
 }
 
 function parsedNote(text) {

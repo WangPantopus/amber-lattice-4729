@@ -9,11 +9,14 @@
  *   3. tests every address itself through the fetch guard (guardedFetch.js), never trusting what the model said: does
  *      it parse, how many items in the last 7 days, how many name the city or county, does a story page ask for a
  *      subscription, does the site's robots.txt or its answer refuse automated readers;
- *   4. writes what it found as inactive seeder_sources rows for a person to review on /app/admin/sources:
- *      `review_state` 'proposed' for a feed or calendar that reads, 'rejected' with the reason for one that does not
- *      (a site that refuses automated readers is noted, not proposed, and never worked around). `check_note` holds
- *      the numbers and three sample titles as JSON.
- * Nothing it finds shows to anyone until a reviewer approves it: the fetcher and the feeds job read active rows only.
+ *   4. sorts what reads into tiers (sourceTiers.js, four tiers since December 2, 2026): a government's own site is
+ *      turned on at once (Tier A); an outlet that passes every gate — 3+ items in 14 days (a calendar: 2+ events in
+ *      30), 40%+ of items naming the place, no subscription sign, and a short Claude screen saying it is a genuine
+ *      local source — is turned on too (Tier B, auto_approved); the rest wait as 'proposed' for a person on
+ *      /app/admin/sources (Tier C), and an address that does not read, or names the place in under 15% of its
+ *      items, is 'rejected' with the reason (a site that refuses automated readers is noted and never worked around).
+ *      Television and radio stations go to the county's metro region, which they serve. `check_note` holds the
+ *      numbers, the gates and three sample titles as JSON.
  *
  * Text the model returns is data: names and lines are cut to length and shown as text, and an address is only ever
  * an address to test. Google News, Facebook and Reddit (and the other social sites) are never proposed.
@@ -36,20 +39,30 @@ const { stateName, resolveUsState } = require('../../utils/usState');
 const { guardedFetch, checkedUrl, siteOf } = require('./guardedFetch');
 const { stateOutlet } = require('./stateOutlets');
 const { placeName } = require('./feeds/place');
+const {
+  decideTier, localWords, localPattern, screenCandidates,
+} = require('./sourceTiers');
+const { townsIn } = require('./governments');
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 
-// The Claude call. Opus 5.5 unless AROUND_YOU_SOURCE_FINDER_MODEL names another Claude model.
-const FINDER_MODEL = 'claude-opus-5-5';
+// The Claude call: Claude Sonnet 5.5 (the Around you build plan's model for the finder at 100 counties a day) unless
+// AROUND_YOU_SOURCE_FINDER_MODEL names another Claude model. A refusal is answered by the API's server-side fallback.
+const FINDER_MODEL = 'claude-sonnet-5-5';
+const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 const MAX_SEARCHES = 8; // web searches a request may make
 const MAX_CONTINUATIONS = 2; // a server-side loop that pauses is resumed at most twice
 const MAX_TOKENS = 16_000; // thinking and the answer, a request
 const MAX_RUN_TOKENS = 400_000; // input and output across the run's requests; past it the run stops
 const CLAUDE_DEADLINE_MS = 240_000;
 const MAX_CANDIDATES = 12;
-// The feeds job hands at most this many regions a day.
-const RUNS_PER_DAY = 20;
+// The feeds job hands at most this many regions a day (AROUND_YOU_SOURCE_FINDER_RUNS_PER_DAY, 1-1000; default 100).
+function runsPerDay() {
+  const configured = Number.parseInt(process.env.AROUND_YOU_SOURCE_FINDER_RUNS_PER_DAY || '', 10);
+  return Number.isFinite(configured) && configured >= 1 && configured <= 1000 ? configured : 100;
+}
+const RUNS_PER_DAY = runsPerDay();
 // Addresses tested at once.
 const PARALLEL_CHECKS = 4;
 
@@ -188,7 +201,15 @@ function placeOf(region) {
   const city = placeName(region);
   // A county region (four tiers, December 2026) is named for its county ("Travis County, TX"): it has no one city.
   const noCity = city === 'here' || (county && city.toLowerCase() === county.toLowerCase());
-  return { city: noCity ? null : city, county, state, stateName: state ? stateName(state) : null };
+  return {
+    city: noCity ? null : city,
+    county,
+    state,
+    stateName: state ? stateName(state) : null,
+    // The names an item carries to count as local (the county, its towns; for a metro, its cities and counties).
+    words: localWords(region),
+    towns: region.county_fips ? townsIn(region.county_fips, 6).map((town) => town.name) : [],
+  };
 }
 
 // Whether the state's own region (four tiers) reads its capitol outlet, so a county region need not read it again.
@@ -202,8 +223,10 @@ async function stateRegionReads(state) {
   return Boolean(feed);
 }
 
-// Whole words: the city, the county's full name ("Chelan County"), and a hyphenated county name alone ("Miami-Dade").
+// Whole words: the place's local words (sourceTiers.localWords) when it has them; else the city, the county's full name
+// ("Chelan County"), and a hyphenated county name alone ("Miami-Dade").
 function placePattern(place) {
+  if (place.words?.length) return localPattern(place.words);
   const names = [place.city, place.county];
   const base = place.county ? place.county.replace(/\s+(County|Parish|Borough|Census Area|Municipality)$/i, '') : null;
   if (base && /-/.test(base)) names.push(base);
@@ -212,6 +235,10 @@ function placePattern(place) {
 }
 
 function placeWords(place) {
+  if (place.words?.length) {
+    return place.words.length > 4 ? `${place.words.slice(0, 4).join(', ')} or ${place.words.length - 4} other names`
+      : place.words.join(' or ');
+  }
   return [place.city, place.county].filter(Boolean).join(' or ');
 }
 
@@ -383,9 +410,11 @@ function calendarNumbers(text, place, now) {
   const events = parseIcal(text);
   if (!events.length && !/BEGIN:VCALENDAR/.test(text)) return null;
   const pattern = placePattern(place);
-  const until = new Date(now.getTime() + 7 * DAY_MS);
+  const week = new Date(now.getTime() + 7 * DAY_MS);
+  // Tier B counts the next 30 days: a calendar of monthly meetings is as local as a daily one.
+  const month = new Date(now.getTime() + 30 * DAY_MS);
   const upcoming = events
-    .map((event) => ({ event, at: nextStart(event, now, until) }))
+    .map((event) => ({ event, at: nextStart(event, now, month) }))
     .filter(({ at }) => at)
     .sort((a, b) => a.at - b.at);
   const naming = pattern
@@ -394,9 +423,12 @@ function calendarNumbers(text, place, now) {
   return {
     format: 'ical',
     items: events.length,
-    recent: upcoming.length,
+    recent: upcoming.filter(({ at }) => at < week).length,
+    upcoming_30d: upcoming.length,
     naming,
     samples: upcoming.slice(0, 3).map(({ event, at }) => `${event.summary || 'Event'} · ${weekday(at)}`),
+    titles: upcoming.slice(0, 10).map(({ event }) => event.summary || 'Event'),
+    newest_at: null,
   };
 }
 
@@ -412,6 +444,7 @@ function feedNumbers(text, place, now) {
   const items = feed.items.filter((item) => item.title);
   const dated = items.filter((item) => item.pubDate instanceof Date && Number.isFinite(item.pubDate.getTime()));
   const recent = dated.filter((item) => now - item.pubDate <= 7 * DAY_MS && item.pubDate - now < DAY_MS);
+  const recent14 = dated.filter((item) => now - item.pubDate <= 14 * DAY_MS && item.pubDate - now < DAY_MS);
   // The content fetcher keeps a story for 48 hours after the outlet published it (FRESHNESS_HOURS in the seeder), so a
   // weekly shows the days after each issue only.
   const fresh = dated.filter((item) => now - item.pubDate <= 2 * DAY_MS && item.pubDate - now < DAY_MS);
@@ -425,10 +458,12 @@ function feedNumbers(text, place, now) {
     items: items.length,
     dated: dated.length,
     recent: dated.length ? recent.length : null,
+    recent_14d: dated.length ? recent14.length : null,
     fresh: dated.length ? fresh.length : null,
     naming,
     newest_at: newest?.pubDate instanceof Date ? newest.pubDate.toISOString() : null,
     samples: items.slice(0, 3).map((item) => plainText(item.title, 140)),
+    titles: items.slice(0, 10).map((item) => plainText(item.title, 160)),
     stories: [newest, ...items].map((item) => item?.link).filter(Boolean).filter((link, i, all) => all.indexOf(link) === i).slice(0, 3),
   };
 }
@@ -611,6 +646,7 @@ function question(place, known) {
   const where = [
     place.city ? `Place: ${place.city}` : null,
     place.county ? `County: ${place.county}` : 'County: not known',
+    place.towns?.length ? `Largest towns in the county: ${place.towns.join(', ')}` : null,
     place.stateName ? `State: ${place.stateName}` : null,
   ].filter(Boolean).join('\n');
   const read = known.length
@@ -655,9 +691,11 @@ async function askClaude(place, known) {
   let message = null;
   try {
     for (let turn = 0; turn <= MAX_CONTINUATIONS; turn += 1) {
-      message = await client.messages.create({
+      message = await client.beta.messages.create({
         model,
         max_tokens: MAX_TOKENS,
+        betas: [FALLBACK_BETA],
+        fallbacks: 'default',
         // The conversation so far is cached, so a resumed turn reads the search results back at a tenth of the price.
         cache_control: { type: 'ephemeral' },
         system: systemBlocks(SYSTEM_PROMPT),
@@ -690,7 +728,7 @@ async function askClaude(place, known) {
 
 // ── Writing proposals ───────────────────────────────────────────────────────
 
-function noteOf(result, candidate, now) {
+function noteOf(result, candidate, now, decision = null) {
   const n = result.numbers || {};
   return {
     v: 1,
@@ -704,6 +742,8 @@ function noteOf(result, candidate, now) {
     feed_title: n.title || null,
     items: n.items ?? null,
     recent_7d: n.recent ?? null,
+    recent_14d: n.recent_14d ?? null,
+    upcoming_30d: n.upcoming_30d ?? null,
     recent_2d: n.fresh ?? null,
     names_place: n.naming ?? null,
     place_words: candidate.placeWords || null,
@@ -711,6 +751,13 @@ function noteOf(result, candidate, now) {
     samples: n.samples || [],
     subscription: result.subscription || null,
     tried: result.tried || [],
+    // Four tiers (sourceTiers.js): which tier it landed in, the gates and why it waits.
+    ...(decision ? {
+      tier: decision.tier,
+      gates: decision.gates || {},
+      tier_reason: decision.reason || null,
+      screen: decision.screen || null,
+    } : {}),
   };
 }
 
@@ -743,7 +790,7 @@ function finderOwned(row) {
     && (row.review_state === 'proposed' || row.review_state === 'rejected');
 }
 
-async function writeResult(regionId, rows, candidate, result, now, { proposedBy = 'finder', sourceId = null } = {}) {
+async function writeResult(regionId, rows, candidate, result, now, { proposedBy = 'finder', sourceId = null, decision = null } = {}) {
   if (result.status === 'dropped') return 'dropped';
   const url = result.url || candidate.home_page;
   if (!url) return 'dropped';
@@ -757,6 +804,7 @@ async function writeResult(regionId, rows, candidate, result, now, { proposedBy 
   else if (category === 'event' && !/event|calendar/i.test(url)) category = 'community_resource';
   let id = same?.source_id || sourceId || `${type}:${slugify(candidate.name)}`;
   if (!same && rows.some((row) => row.source_id === id)) id = `${id}_${slugify(key).slice(-6)}`;
+  const asked = result.subscription?.asked;
   const record = {
     source_id: id,
     source_type: type,
@@ -764,17 +812,24 @@ async function writeResult(regionId, rows, candidate, result, now, { proposedBy 
     category,
     display_name: candidate.name,
     region: regionId,
-    active: false,
+    active: Boolean(decision?.active),
     priority: 3,
-    review_state: result.status === 'proposed' ? 'proposed' : 'rejected',
+    review_state: decision?.review_state || (result.status === 'proposed' ? 'proposed' : 'rejected'),
     proposed_by: proposedBy,
-    check_note: JSON.stringify(noteOf(result, candidate, now)),
+    check_note: JSON.stringify(noteOf(result, candidate, now, decision)),
+    // Four tiers: turned on by rule (A) or by every gate (B); public record or brief-only.
+    auto_approved: Boolean(decision?.active),
+    ...(decision?.rights_tier ? { rights_tier: decision.rights_tier } : {}),
+    ...(asked === true ? { access: 'subscription' } : asked === false ? { access: 'free' } : {}),
+    ...(result.numbers?.newest_at ? { last_item_at: result.numbers.newest_at } : {}),
   };
   const { data, error } = await supabaseAdmin.from('seeder_sources').upsert(record, { onConflict: 'source_id,region' })
     .select('id, source_id, source_type, url, display_name, active, review_state, proposed_by, check_note').single();
   if (error) throw error;
   const index = rows.findIndex((row) => row.source_id === id);
   if (index >= 0) rows[index] = data; else rows.push(data);
+  if (decision?.active) return 'approved';
+  if (decision) return decision.review_state === 'proposed' ? 'proposed' : 'noted';
   return result.status === 'proposed' ? 'proposed' : 'noted';
 }
 
@@ -800,12 +855,32 @@ const SPENDING_OUTCOMES = new Set(['over_budget', 'unfinished']);
 const MAX_SPENDING_RETRIES = 2;
 const spendingRetries = new Map(); // region -> tries that spent tokens, in this process
 
-const REGION_SELECT = 'region, display_name, state, county_fips, county_name, provisioned_by, sources_checked_at, active';
+const REGION_SELECT = 'region, display_name, state, county_fips, county_name, provisioned_by, sources_checked_at, active, '
+  + 'geo_tier, geo_key, metro_code';
 
 async function loadRegion(regionId) {
   const { data, error } = await supabaseAdmin.from('seeder_config').select(REGION_SELECT).eq('region', regionId).maybeSingle();
   if (error) throw error;
   return data;
+}
+
+/**
+ * What a run checks addresses against: the region's place, and for a county in a metro, the metro's region (its
+ * television and radio stations serve the whole metro, so they go there) and the metro's names added to the place's.
+ */
+async function regionContext(region) {
+  const place = placeOf(region);
+  const metroRegion = region.geo_tier === 'county' && region.metro_code
+    ? await require('../seederProvisioningService').ensureMetroRegion(region.metro_code).catch(() => null)
+    : null;
+  const checkPlace = metroRegion
+    ? { ...place, words: [...new Set([...place.words, ...localWords(metroRegion)])].slice(0, 32) }
+    : place;
+  return { place, metroRegion, checkPlace, placeWordsText: placeWords(checkPlace) };
+}
+
+function routedToMetro(metroRegion, candidate) {
+  return Boolean(metroRegion) && (candidate.kind === 'radio' || candidate.kind === 'television');
 }
 
 /**
@@ -817,31 +892,40 @@ async function findSources(regionId, { trigger = 'button' } = {}) {
   if (!region) throw Object.assign(new Error('No such region'), { status: 404 });
   const started = Date.now();
   const now = new Date();
-  const place = placeOf(region);
-  const placeWordsText = placeWords(place);
+  const { place, metroRegion, checkPlace, placeWordsText } = await regionContext(region);
   const summary = {
     place: { city: place.city, county: place.county, state: place.state },
     claude: null,
+    approved: 0,
     proposed: 0,
     noted: 0,
     known: 0,
     dropped: [],
     results: [],
   };
+
   // Checked now, so the job never hands this region twice, even if the run fails part way.
   const { error: markError } = await supabaseAdmin.from('seeder_config')
     .update({ sources_checked_at: now.toISOString() }).eq('region', regionId);
   if (markError) throw markError;
   const rows = await regionSources(regionId);
+  const metroRows = metroRegion ? await regionSources(metroRegion.region) : null;
   const robotsFor = robotsReader();
 
-  const record = async (candidate, result, options) => {
-    const outcome = await writeResult(regionId, rows, { ...candidate, placeWords: placeWordsText }, result, now, options);
-    if (outcome === 'proposed') summary.proposed += 1;
+  const record = async (candidate, result, options = {}) => {
+    const toMetro = routedToMetro(metroRegion, candidate);
+    const target = toMetro ? metroRegion.region : regionId;
+    const outcome = await writeResult(target, toMetro ? metroRows : rows, { ...candidate, placeWords: placeWordsText },
+      result, now, options);
+    if (outcome === 'approved') summary.approved += 1;
+    else if (outcome === 'proposed') summary.proposed += 1;
     else if (outcome === 'noted') summary.noted += 1;
     else if (outcome === 'known') summary.known += 1;
     else summary.dropped.push({ name: candidate.name, reason: result.reason || 'not written' });
-    summary.results.push({ name: candidate.name, kind: candidate.kind, status: result.status, outcome, url: result.url || null, reason: result.reason || null });
+    summary.results.push({
+      name: candidate.name, kind: candidate.kind, status: result.status, outcome, region: target,
+      tier: options.decision?.tier || null, url: result.url || null, reason: options.decision?.reason || result.reason || null,
+    });
   };
 
   // 1. The state's capitol outlet, unless the state's own region already reads it for everyone in the state.
@@ -850,7 +934,10 @@ async function findSources(regionId, { trigger = 'button' } = {}) {
     && !(await stateRegionReads(place.state))) {
     const candidate = { kind: 'state_outlet', name: outlet.name, home_page: null, feed_url: outlet.feed, why: `${place.stateName}'s capitol outlet (States Newsroom list)` };
     const result = await checkCandidate(candidate, place, robotsFor, now);
-    await record(candidate, result, { sourceId: `rss:state_${place.state.toLowerCase()}` });
+    // Tier A by rule: the States Newsroom list (free republication with credit).
+    const decision = { ...decideTier({ result, rule: 'state_outlet' }) };
+    if (decision.tier === 'A') decision.rights_tier = 'open_license';
+    await record(candidate, result, { sourceId: `rss:state_${place.state.toLowerCase()}`, decision });
   }
 
   // 2. Claude, only while the switch is on.
@@ -859,11 +946,28 @@ async function findSources(regionId, { trigger = 'button' } = {}) {
     const known = rows.filter((row) => row.url && (row.active || row.review_state !== 'rejected' || parsedNote(row)?.reviewed_at));
     const answer = await askClaude(place, known);
     summary.claude = { outcome: answer.outcome, candidates: answer.candidates.length, ...answer.usage };
-    // 3 and 4. Test every address, then write.
+    // 3. Test every address.
     const checked = await inBatches(answer.candidates, PARALLEL_CHECKS, async (candidate) => ({
-      candidate, result: await checkCandidate(candidate, place, robotsFor, now),
+      candidate, result: await checkCandidate(candidate, checkPlace, robotsFor, now),
     }));
-    for (const { candidate, result } of checked) await record(candidate, result);
+    // 4. Tiers: one short Claude screen for the outlets that pass every other gate, then write.
+    const passing = { local: true, content_farm: false, wire_or_aggregator: false };
+    const toScreen = checked.filter(({ result }) => decideTier({ result, screen: passing }).tier === 'B'
+      && decideTier({ result }).tier !== 'A');
+    const screen = await screenCandidates(
+      checkPlace,
+      toScreen.map(({ candidate, result }, i) => ({
+        id: String(i + 1), name: candidate.name, url: result.url, kind: KINDS[candidate.kind]?.label || candidate.kind,
+        titles: result.numbers?.titles || result.numbers?.samples || [],
+      })),
+      { model: resolveModel(process.env.AROUND_YOU_SOURCE_FINDER_MODEL, FINDER_MODEL) },
+    );
+    summary.screen = { outcome: screen.outcome, screened: toScreen.length, ...screen.usage };
+    for (const { candidate, result } of checked) {
+      const at = toScreen.findIndex((entry) => entry.candidate === candidate);
+      const verdict = at >= 0 ? screen.verdicts.get(String(at + 1)) || null : null;
+      await record(candidate, result, { decision: { ...decideTier({ result, screen: verdict }), screen: verdict } });
+    }
   } else {
     summary.claude = { outcome: 'off' };
   }
@@ -897,12 +1001,17 @@ async function findSources(regionId, { trigger = 'button' } = {}) {
     cache_read_tokens: summary.claude?.cache_read ?? 0,
     searches: summary.claude?.searches ?? 0,
     candidates: summary.claude?.candidates ?? 0,
+    approved: summary.approved,
     proposed: summary.proposed,
     noted: summary.noted,
     known: summary.known,
     dropped: summary.dropped.length,
+    screen: summary.screen?.outcome || null,
+    screen_input_tokens: summary.screen?.input ?? 0,
+    screen_output_tokens: summary.screen?.output ?? 0,
     ms: summary.ms,
   });
+  if (summary.approved) require('./geoResolver').resetRegionCache();
   return summary;
 }
 
@@ -942,7 +1051,7 @@ async function runNextRegion() {
   const { count, error: countError } = await supabaseAdmin.from('seeder_config')
     .select('region', { count: 'exact', head: true }).gte('sources_checked_at', since);
   if (countError) throw countError;
-  if ((count || 0) >= RUNS_PER_DAY) return null;
+  if ((count || 0) >= runsPerDay()) return null;
   const { data, error } = await supabaseAdmin.from('seeder_config')
     .select('region')
     .eq('active', true)
@@ -978,12 +1087,24 @@ async function addByHand(regionId, { kind, name, url }) {
   if (!region) throw Object.assign(new Error('No such region'), { status: 404 });
   const candidate = cleanCandidate({ kind, name, home_page: '', feed_url: url, why: 'Added by hand' });
   if (!candidate) throw Object.assign(new Error('Unusable kind or name'), { status: 400 });
-  const place = placeOf(region);
+  const { metroRegion, checkPlace, placeWordsText } = await regionContext(region);
   const now = new Date();
-  const rows = await regionSources(regionId);
-  const result = await checkCandidate(candidate, place, robotsReader(), now);
-  const outcome = await writeResult(regionId, rows, { ...candidate, placeWords: placeWords(place) }, result, now, { proposedBy: 'hand' });
-  return { outcome, result: { status: result.status, url: result.url || null, reason: result.reason || null } };
+  // A television or radio station added to a county in a metro is the metro's source.
+  const target = routedToMetro(metroRegion, candidate) ? metroRegion.region : regionId;
+  const rows = await regionSources(target);
+  const result = await checkCandidate(candidate, checkPlace, robotsReader(), now);
+  // A reviewer added it, so a reviewer turns it on: the gates are shown, nothing is turned on by rule.
+  const gates = decideTier({ result });
+  const decision = result.status === 'proposed'
+    ? { ...gates, active: false, review_state: 'proposed' }
+    : { ...gates, active: false, review_state: 'rejected' };
+  const outcome = await writeResult(target, rows, { ...candidate, placeWords: placeWordsText }, result, now,
+    { proposedBy: 'hand', decision });
+  return {
+    outcome,
+    region: target,
+    result: { status: result.status, url: result.url || null, reason: decision.reason || result.reason || null },
+  };
 }
 
 module.exports = {
@@ -997,6 +1118,8 @@ module.exports = {
   placeOf,
   KINDS,
   RUNS_PER_DAY,
+  runsPerDay,
+  FINDER_MODEL,
   // The parts the checks by hand drive directly.
   checkCandidate,
   robotsReader,

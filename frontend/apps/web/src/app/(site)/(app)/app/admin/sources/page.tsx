@@ -72,6 +72,42 @@ function whyLine(source: Source) {
   return source.proposed_by === 'finder' && source.note?.kind !== 'state_outlet' ? `Claude's note: ${why}` : why;
 }
 
+const RIGHTS: Record<string, string> = {
+  civic_full: 'Public record',
+  open_license: 'Open licence',
+  commercial_brief: 'Brief only',
+  partner_full: 'Partner',
+};
+
+/** "Health 80 · 1 failed read · last item Dec 1, 9:15 AM" */
+function healthLine(source: Source) {
+  if (source.health_score === null || source.health_score === undefined) return null;
+  const parts = [`Health ${source.health_score}`];
+  if (source.consecutive_failures) parts.push(`${source.consecutive_failures} failed ${source.consecutive_failures === 1 ? 'read' : 'reads'} in a row`);
+  if (source.last_item_at) parts.push(`last item ${when(source.last_item_at)}`);
+  if (source.note?.health?.checked_at) parts.push(`read ${when(source.note.health.checked_at)}`);
+  if (source.user_flag_count) parts.push(`${source.user_flag_count} reader ${source.user_flag_count === 1 ? 'report' : 'reports'}`);
+  return parts.join(' · ');
+}
+
+/** Why a source is on (or waits): "Tier A · government site", "Tier B · passed every check and Claude's screen". */
+function tierLine(source: Source) {
+  const note = source.note;
+  // A person's decision outranks the check's tier.
+  if (!source.auto_approved && source.review_state === 'approved' && note?.reviewed_at) return `Approved by a reviewer ${when(note.reviewed_at)}`;
+  if (note?.tier === 'A') {
+    const rule = note.gates?.rule;
+    const why = rule === 'government_site' ? 'a government site'
+      : rule === 'state_outlet' ? 'the state capitol outlet'
+        : rule?.startsWith('directory:') ? `listed in ${rule.slice('directory:'.length)}` : 'a rule';
+    return `Tier A · turned on by rule: ${why}`;
+  }
+  if (note?.tier === 'B') return 'Tier B · turned on: passed every check and Claude\u2019s screen';
+  if (note?.tier === 'C') return `Tier C · waits for review${note.tier_reason ? `: ${note.tier_reason}` : ''}`;
+  if (source.auto_approved) return 'Turned on by rule';
+  return null;
+}
+
 function kindLabel(kinds: Kind[], id: string | null | undefined) {
   return kinds.find((k) => k.id === id)?.label || 'Source';
 }
@@ -126,6 +162,7 @@ function Proposal({ source, kinds, onDone }: { source: Source; kinds: Kind[]; on
       </div>
       <SourceLink url={source.url} />
       {whyLine(source) && <p className="text-sm text-app-text-secondary">{whyLine(source)}</p>}
+      {tierLine(source) && <p className="text-xs text-app-text-secondary" data-testid="admin-sources-tier">{tierLine(source)}</p>}
       {numbers && <p className="text-sm text-app-text" data-testid="admin-sources-numbers">{numbers}</p>}
       {subscription && <p className="text-xs text-app-text-secondary">{subscription}</p>}
       {!!source.note?.samples?.length && (
@@ -173,6 +210,87 @@ function Proposal({ source, kinds, onDone }: { source: Source; kinds: Kind[]; on
           Reject
         </button>
       </div>
+    </li>
+  );
+}
+
+/** A source the health monitor paused or readers' reports quarantined: resume it (approve) or turn it off for good. */
+function Attention({ source, onDone }: { source: Source; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const health = source.note?.health;
+  const why = source.review_state === 'quarantined'
+    ? `Quarantined: ${health?.quarantine_reason || `${num(source.user_flag_count)} reader reports`}`
+    : `Paused: ${health?.paused_reason || 'by the health monitor'}`;
+  const act = async (resume: boolean) => {
+    setBusy(true);
+    try {
+      if (resume) {
+        await api.admin.approveAroundSource(source.id, { access: source.access || 'free', keep_hours: source.keep_hours, topic: source.topic ?? null });
+        toast.success(`${source.display_name} is read again from the next run`);
+      } else {
+        await api.admin.rejectAroundSource(source.id);
+        toast.success(`${source.display_name} turned off`);
+      }
+      onDone();
+    } catch (err) {
+      toast.error(errorText(err, resume ? 'Could not resume' : 'Could not turn it off'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <li className="rounded-lg border border-amber-300 dark:border-amber-700 p-3 space-y-1" data-testid={`admin-sources-attention.${source.source_id}`}>
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <span className="font-semibold text-app-text">{source.display_name}</span>
+        <span className="text-xs text-amber-800 dark:text-amber-200">{why}</span>
+      </div>
+      <SourceLink url={source.url} />
+      {healthLine(source) && <p className="text-xs text-app-text-secondary">{healthLine(source)}</p>}
+      {health?.error && <p className="text-xs text-app-text-secondary">Last read: {health.error}</p>}
+      <div className="flex gap-2 pt-1">
+        <button type="button" disabled={busy} onClick={() => act(true)}
+          className="px-3 py-1.5 rounded-lg text-sm font-medium bg-violet-600 text-white hover:bg-violet-700 disabled:opacity-50 transition">
+          Resume
+        </button>
+        <button type="button" disabled={busy} onClick={() => act(false)}
+          className="px-3 py-1.5 rounded-lg text-sm font-medium border border-app-border text-app-text hover:bg-app-hover disabled:opacity-50 transition">
+          Turn off
+        </button>
+      </div>
+    </li>
+  );
+}
+
+/** One source that is read: its access, rights, topic and health, with a way to turn off one a rule turned on. */
+function ReadRow({ source, onDone }: { source: Source; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const off = async () => {
+    setBusy(true);
+    try {
+      await api.admin.rejectAroundSource(source.id);
+      toast.success(`${source.display_name} turned off`);
+      onDone();
+    } catch (err) {
+      toast.error(errorText(err, 'Could not turn it off'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const details = [source.access, source.rights_tier ? RIGHTS[source.rights_tier] : null, source.keep_hours ? `stays ${source.keep_hours} h` : null,
+    topicLabel(source.topic)].filter(Boolean).join(' · ');
+  return (
+    <li className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5" data-testid={`admin-sources-read.${source.source_id}`}>
+      <span className="text-app-text">{source.display_name}</span>
+      {details && <span className="text-xs text-app-text-muted">{details}</span>}
+      <SourceLink url={source.url} />
+      {(tierLine(source) || healthLine(source)) && (
+        <span className="basis-full text-xs text-app-text-secondary">{[tierLine(source), healthLine(source)].filter(Boolean).join(' · ')}</span>
+      )}
+      {source.auto_approved && (
+        <button type="button" disabled={busy} onClick={off} className="text-xs text-red-700 dark:text-red-300 hover:underline disabled:opacity-50">
+          Turn off
+        </button>
+      )}
     </li>
   );
 }
@@ -241,9 +359,11 @@ function RunLine({ region }: { region: Region }) {
   const claudeText = !claude ? '' : claude.outcome === 'off'
     ? ' · Claude search is off (AROUND_YOU_SOURCE_FINDER)'
     : ` · Claude ${claude.outcome}: ${num(claude.candidates ?? 0)} found, ${num(claude.searches ?? 0)} searches, ${num(claude.input ?? 0)} in / ${num(claude.output ?? 0)} out tokens`;
+  const screen = s?.screen;
+  const screenText = screen && screen.screened ? ` · screen ${screen.outcome} for ${num(screen.screened)}` : '';
   return (
     <span>
-      Last run {when(run.finished_at)}: {num(s?.proposed)} proposed, {num(s?.noted)} noted, {num(s?.known)} already here{claudeText}
+      Last run {when(run.finished_at)}: {num(s?.approved ?? 0)} turned on, {num(s?.proposed)} proposed, {num(s?.noted)} noted, {num(s?.known)} already here{claudeText}{screenText}
       {s?.retry ? ' · the feeds job will try this place again' : ''}
     </span>
   );
@@ -252,10 +372,13 @@ function RunLine({ region }: { region: Region }) {
 function RegionCard({ region, kinds, onChanged }: { region: Region; kinds: Kind[]; onChanged: () => void }) {
   const [starting, setStarting] = useState(false);
   const proposals = region.sources.filter((s) => s.review_state === 'proposed');
-  const approved = region.sources.filter((s) => s.review_state === 'approved');
+  const attention = region.sources.filter((s) => s.review_state === 'paused' || s.review_state === 'quarantined');
+  const byRule = region.sources.filter((s) => s.auto_approved && s.active);
+  const approved = region.sources.filter((s) => s.review_state === 'approved' && !byRule.includes(s));
   const noted = region.sources.filter((s) => s.review_state === 'rejected' && s.note && s.note.status !== 'proposed' && !s.note.reviewed_at);
   const rejected = region.sources.filter((s) => s.review_state === 'rejected' && !noted.includes(s));
-  const reading = region.sources.filter((s) => !s.proposed_by && s.active);
+  const reading = region.sources.filter((s) => !s.proposed_by && s.active && !byRule.includes(s) && s.review_state !== 'approved');
+  const tier = region.geo_tier ? TIER_LABELS[region.geo_tier] : null;
   const running = region.run?.state === 'running';
 
   const find = async () => {
@@ -272,24 +395,33 @@ function RegionCard({ region, kinds, onChanged }: { region: Region; kinds: Kind[
   };
 
   return (
-    <details open={proposals.length > 0 || running} className="rounded-xl border border-app-border bg-app-surface" data-testid={`admin-sources-region.${region.region}`}>
+    <details open={proposals.length + attention.length > 0 || running} className="rounded-xl border border-app-border bg-app-surface" data-testid={`admin-sources-region.${region.region}`}>
       <summary className="cursor-pointer list-none p-4 flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="text-base font-semibold text-app-text">{region.display_name || region.region}</span>
         <span className="text-xs text-app-text-muted">
-          {[region.county_name, region.state].filter(Boolean).join(', ') || 'county not known yet'} · {region.provisioned_by}
+          {[tier, region.geo_tier === 'county' || !region.geo_tier ? [region.county_name, region.state].filter(Boolean).join(', ') || 'county not known yet' : region.state]
+            .filter(Boolean).join(' · ')} · {region.provisioned_by}
         </span>
         {proposals.length > 0 && (
           <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200">
             {proposals.length} to review
           </span>
         )}
+        {attention.length > 0 && (
+          <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100">
+            {attention.length} paused
+          </span>
+        )}
       </summary>
       <div className="px-4 pb-4 space-y-4">
         <div className="flex flex-wrap items-center gap-3 text-xs text-app-text-secondary">
-          <button type="button" onClick={find} disabled={starting || running}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium border border-app-border text-app-text hover:bg-app-hover disabled:opacity-50 transition">
-            <Search className="w-4 h-4" /> Find sources
-          </button>
+          {/* A whole state reads its capitol outlet by rule; the finder looks for a county's or a metro's own. */}
+          {region.geo_tier !== 'state' && (
+            <button type="button" onClick={find} disabled={starting || running}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium border border-app-border text-app-text hover:bg-app-hover disabled:opacity-50 transition">
+              <Search className="w-4 h-4" /> Find sources
+            </button>
+          )}
           <RunLine region={region} />
         </div>
 
@@ -300,32 +432,31 @@ function RegionCard({ region, kinds, onChanged }: { region: Region; kinds: Kind[
           </section>
         )}
 
+        {attention.length > 0 && (
+          <section>
+            <h3 className="text-sm font-semibold text-app-text mb-2">Paused or quarantined</h3>
+            <ul className="space-y-2">{attention.map((s) => <Attention key={s.id} source={s} onDone={onChanged} />)}</ul>
+          </section>
+        )}
+
+        {byRule.length > 0 && (
+          <section>
+            <h3 className="text-sm font-semibold text-app-text mb-1">Turned on by rule</h3>
+            <ul className="space-y-1.5 text-sm">{byRule.map((s) => <ReadRow key={s.id} source={s} onDone={onChanged} />)}</ul>
+          </section>
+        )}
+
         {approved.length > 0 && (
           <section>
             <h3 className="text-sm font-semibold text-app-text mb-1">Approved</h3>
-            <ul className="space-y-1 text-sm">
-              {approved.map((s) => (
-                <li key={s.id} className="flex flex-wrap items-baseline gap-x-2">
-                  <span className="text-app-text">{s.display_name}</span>
-                  <span className="text-xs text-app-text-muted">{s.access || 'access not set'}{s.keep_hours ? ` · stays ${s.keep_hours} h` : ''}{topicLabel(s.topic) ? ` · ${topicLabel(s.topic)}` : ''}</span>
-                  <SourceLink url={s.url} />
-                </li>
-              ))}
-            </ul>
+            <ul className="space-y-1.5 text-sm">{approved.map((s) => <ReadRow key={s.id} source={s} onDone={onChanged} />)}</ul>
           </section>
         )}
 
         {reading.length > 0 && (
           <section>
             <h3 className="text-sm font-semibold text-app-text mb-1">Already read (set up by hand)</h3>
-            <ul className="space-y-1 text-sm">
-              {reading.map((s) => (
-                <li key={s.id} className="flex flex-wrap items-baseline gap-x-2">
-                  <span className="text-app-text">{s.display_name}</span>
-                  <SourceLink url={s.url} />
-                </li>
-              ))}
-            </ul>
+            <ul className="space-y-1.5 text-sm">{reading.map((s) => <ReadRow key={s.id} source={s} onDone={onChanged} />)}</ul>
           </section>
         )}
 
@@ -368,11 +499,23 @@ function RegionCard({ region, kinds, onChanged }: { region: Region; kinds: Kind[
   );
 }
 
-// Sources for a new county (Around you): the finder's proposals with the server's own numbers, approved or rejected one
-// by one. Nothing here shows on Around you until it is approved.
+const TIER_LABELS: Record<string, string> = { place: 'Place', county: 'County', metro: 'Metro', state: 'State' };
+const VIEWS: { id: string; label: string }[] = [
+  { id: 'review', label: 'Needs review' },
+  { id: 'all', label: 'All' },
+  { id: 'county', label: 'Counties' },
+  { id: 'metro', label: 'Metros' },
+  { id: 'state', label: 'States' },
+];
+const needsReview = (r: Region) => r.sources.some((s) => s.review_state === 'proposed' || s.review_state === 'paused' || s.review_state === 'quarantined');
+
+// Around you's sources for every place, in four tiers: what a rule turned on, what waits for a person (the finder's
+// proposals with the server's own numbers, sources the health monitor paused or readers' reports quarantined), and
+// what is read. Nothing a person must review shows on Around you until it is approved.
 export default function AdminSourcesPage() {
   const router = useRouter();
-  const [data, setData] = useState<{ finder_on: boolean; kinds: Kind[]; regions: Region[] } | null>(null);
+  const [data, setData] = useState<{ finder_on: boolean; runs_per_day?: number; kinds: Kind[]; regions: Region[] } | null>(null);
+  const [view, setView] = useState('review');
   const [loading, setLoading] = useState(true);
   const [denied, setDenied] = useState(false);
   const [off, setOff] = useState(false);
@@ -405,9 +548,11 @@ export default function AdminSourcesPage() {
   }, [data, load]);
 
   const words = filter.trim().toLowerCase();
-  const regions = (data?.regions || []).filter((r) => !words
-    || [r.display_name, r.region, r.county_name, r.state].some((v) => v?.toLowerCase().includes(words)));
+  const regions = (data?.regions || [])
+    .filter((r) => (view === 'all' ? true : view === 'review' ? needsReview(r) : (r.geo_tier || 'county') === view))
+    .filter((r) => !words || [r.display_name, r.region, r.county_name, r.state, r.geo_key].some((v) => v?.toLowerCase().includes(words)));
   const waiting = (data?.regions || []).reduce((n, r) => n + r.sources.filter((s) => s.review_state === 'proposed').length, 0);
+  const paused = (data?.regions || []).reduce((n, r) => n + r.sources.filter((s) => s.review_state === 'paused' || s.review_state === 'quarantined').length, 0);
 
   return (
     <div className="min-h-screen bg-app-surface">
@@ -441,18 +586,36 @@ export default function AdminSourcesPage() {
         ) : data ? (
           <>
             <p className="text-sm text-app-text-secondary">
-              Around you&rsquo;s own sources for each place. When the first home is added in a new county, the finder
-              proposes its state&rsquo;s capitol outlet and asks Claude, with web search, for the county&rsquo;s and the
-              city&rsquo;s own sources; the server then reads each address itself and counts what it holds. Nothing here
-              shows to anyone until it is approved; an approved feed is read from the content fetcher&rsquo;s next run,
-              an approved calendar from the feeds job&rsquo;s.
+              Around you reads every place in four tiers: its county, its metro and its state (and a city with sources
+              of its own). Every state&rsquo;s capitol outlet and every government&rsquo;s own site is turned on by rule
+              (Tier A). When the first person sets a place in a new county, the finder asks Claude, with web search,
+              for the county&rsquo;s own sources; the server reads each address itself, and an outlet with 3+ items in
+              two weeks, mostly about the place, free to read and passed by Claude&rsquo;s short screen is turned on
+              (Tier B). Everything else waits here (Tier C). A source that keeps failing or goes 30 days without a new
+              item is paused, and one readers report as not local or low quality is quarantined, until you resume it.
               {!data.finder_on && ' Claude search is off on this server (AROUND_YOU_SOURCE_FINDER): Find sources checks the state outlet only.'}
+              {data.finder_on && data.runs_per_day ? ` The feeds job hands the finder up to ${data.runs_per_day} new places a day.` : ''}
             </p>
             <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap gap-1" role="tablist" aria-label="Which places">
+                {VIEWS.map((v) => (
+                  <button key={v.id} type="button" role="tab" aria-selected={view === v.id} onClick={() => setView(v.id)}
+                    data-testid={`admin-sources-view.${v.id}`}
+                    className={`px-3 py-1.5 rounded-full text-xs font-medium border transition ${view === v.id
+                      ? 'bg-violet-600 border-violet-600 text-white' : 'border-app-border text-app-text hover:bg-app-hover'}`}>
+                    {v.label}
+                  </button>
+                ))}
+              </div>
               <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Find a place"
                 className="px-3 py-1.5 rounded-lg border border-app-border bg-app-surface text-sm text-app-text w-64" />
-              <span className="text-xs text-app-text-muted">{regions.length} places · {waiting} proposals to review</span>
+              <span className="text-xs text-app-text-muted">{regions.length} places · {waiting} proposals · {paused} paused or quarantined</span>
             </div>
+            {regions.length === 0 && (
+              <p className="text-sm text-app-text-secondary py-8 text-center" data-testid="admin-sources-empty">
+                {view === 'review' ? 'Nothing waits for review.' : 'No places here.'}
+              </p>
+            )}
             <div className="space-y-3">
               {regions.map((r) => <RegionCard key={r.region} region={r} kinds={data.kinds} onChanged={load} />)}
             </div>
