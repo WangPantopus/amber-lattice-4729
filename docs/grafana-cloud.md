@@ -102,13 +102,26 @@ still raised; a timeout sends nothing, which the missed-run alert catches.
 
 ## The alerts
 
-[`scripts/grafana/apply-grafana.mjs`](../scripts/grafana/apply-grafana.mjs) holds all 41 rules, in
+[`scripts/grafana/apply-grafana.mjs`](../scripts/grafana/apply-grafana.mjs) holds all 46 rules, in
 the Grafana folder "Pantopus": backend health (8), hosts (6), jobs (24: failed and stopped running,
-for each of the 12 Lambdas) and uptime (3: each API from outside AWS, and certificates expiring within 14 days). Each CloudWatch alarm that `pantopus-seeder/deploy/template.yaml` had
-until December 2 has its rule here. The **Grafana Alerts** workflow applies
-them after every change merged to `dev`, and on demand; it replaces the folder's rule groups as a
-whole, so change the script, not the rules in Grafana. Alerts are grouped by rule and environment
-and repeat every four hours while firing.
+for each of the 12 Lambdas), uptime (3: each API from outside AWS, and certificates expiring within
+14 days), database (2) and containers (3). Each CloudWatch alarm that
+`pantopus-seeder/deploy/template.yaml` had until December 2 has its rule here. The **Grafana
+Alerts** workflow applies them after every change merged to `dev`, and on demand; it replaces the
+folder's rule groups as a whole, so change the script, not the rules in Grafana. Alerts are grouped
+by rule and environment and repeat every four hours while firing.
+
+The database and container rules (added December 2) read what the shipper sends:
+
+| Rule | Fires when | No data |
+|---|---|---|
+| Database connections near the limit | open Postgres connections over 80% of `max_connections` for 10 minutes | OK: the next rule covers it |
+| Database numbers missing | no successful read of Supabase's metrics endpoint for 15 minutes | OK: a silent host has its own alert |
+| Container restarted | Docker restarted a `pantopus-*` container (same container ID, new start time) in the last 10 minutes; releases start new containers and do not count | OK |
+| Container unhealthy | the API's or worker's Docker health check has not passed for 5 minutes | OK |
+| Out-of-memory kill | the host's kernel killed a process for memory in the last 10 minutes | OK |
+
+Restart and out-of-memory alerts clear by themselves ten minutes later.
 
 ## The dashboards
 
