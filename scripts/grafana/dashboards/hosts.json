@@ -360,7 +360,8 @@
         "y": 1
       },
       "type": "stat",
-      "title": "Up for",
+      "title": "API running for",
+      "description": "Since the live API container started: the last release, or a restart.",
       "datasource": {
         "type": "prometheus",
         "uid": "grafanacloud-prom"
@@ -372,7 +373,7 @@
             "type": "prometheus",
             "uid": "grafanacloud-prom"
           },
-          "expr": "time() - max(node_boot_time_seconds{job=\"integrations/unix\",environment=\"$environment\"})",
+          "expr": "time() - max(container_start_time_seconds{job=\"integrations/cadvisor\",environment=\"$environment\",service=\"api\"})",
           "legendFormat": "",
           "range": true,
           "instant": false
@@ -910,7 +911,7 @@
             "type": "prometheus",
             "uid": "grafanacloud-prom"
           },
-          "expr": "sum by (state) (node_tcp_connection_states{job=\"integrations/unix\",environment=\"$environment\"})",
+          "expr": "sum by (state) (node_tcp_connection_states{job=\"integrations/unix\",environment=\"$environment\",state!~\".*_bytes\"})",
           "legendFormat": "{{state}}",
           "range": true
         }
@@ -1374,7 +1375,7 @@
             "type": "prometheus",
             "uid": "grafanacloud-prom"
           },
-          "expr": "sum(rate(container_cpu_cfs_throttled_periods_total{job=\"integrations/cadvisor\",environment=\"$environment\",container=\"pantopus-log-shipper\"}[5m])) / sum(rate(container_cpu_cfs_periods_total{job=\"integrations/cadvisor\",environment=\"$environment\",container=\"pantopus-log-shipper\"}[5m]))",
+          "expr": "clamp_max(sum(rate(container_cpu_cfs_throttled_periods_total{job=\"integrations/cadvisor\",environment=\"$environment\",container=\"pantopus-log-shipper\"}[5m])) / sum(rate(container_cpu_cfs_periods_total{job=\"integrations/cadvisor\",environment=\"$environment\",container=\"pantopus-log-shipper\"}[5m])), 1)",
           "legendFormat": "throttled",
           "range": true
         }
@@ -1382,6 +1383,8 @@
       "fieldConfig": {
         "defaults": {
           "unit": "percentunit",
+          "min": 0,
+          "max": 1,
           "custom": {
             "drawStyle": "line",
             "lineWidth": 1,

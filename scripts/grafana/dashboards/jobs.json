@@ -96,7 +96,7 @@
             "type": "prometheus",
             "uid": "grafanacloud-prom"
           },
-          "expr": "time() - max by (function) (pantopus_job_last_run_timestamp_seconds{environment=\"$environment\"})",
+          "expr": "time() - max by (function) (max_over_time(pantopus_job_last_run_timestamp_seconds{environment=\"$environment\"}[7d]))",
           "legendFormat": "",
           "instant": true,
           "range": false,
