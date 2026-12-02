@@ -303,7 +303,7 @@ router.post('/', async (req, res) => {
         break;
 
       case 'customer.subscription.deleted':
-        await handlePersonaSubscriptionDeleted(event.data.object);
+        await handlePersonaSubscriptionDeleted(event.data.object, event.account);
         break;
 
       case 'invoice.paid':
@@ -1965,6 +1965,47 @@ async function isPersonaFanBlocked(personaId, fanUserId) {
   return !!result.data;
 }
 
+// What customer.subscription.created decides about a persona subscription:
+// `bound` when its metadata names a fan and a tier of the Beacon it names
+// and, coming from a connected account, it sits on that Beacon owner's
+// account; `blocked` when the Beacon has blocked that fan. A membership is
+// recorded only for a bound subscription of a fan who isn't blocked.
+async function personaSubscriptionBinding(subscription, stripeAccountId, operation) {
+  const meta = subscription?.metadata || {};
+  if (!meta.persona_id || !meta.persona_tier_id || !meta.fan_user_id) {
+    return { bound: false, blocked: false };
+  }
+  const [tierResult, ownerAccountId, blocked] = await Promise.all([
+    supabaseAdmin.from('PersonaTier').select('persona_id').eq('id', meta.persona_tier_id).maybeSingle(),
+    stripeAccountId ? personaOwnerStripeAccountId(meta.persona_id) : Promise.resolve(null),
+    isPersonaFanBlocked(meta.persona_id, meta.fan_user_id),
+  ]);
+  assertSupabaseOk(tierResult, `${operation}.tier_lookup_error`, {
+    subscriptionId: subscription.id,
+    personaId: meta.persona_id,
+  });
+  const bound = tierResult.data?.persona_id === meta.persona_id
+    && (!stripeAccountId || stripeAccountId === ownerAccountId);
+  return { bound, blocked };
+}
+
+// Later events find a persona subscription's membership by its id. When no
+// membership has it, the event is acknowledged without a write only if
+// customer.subscription.created never records one for this subscription
+// (the fan is blocked, or the subscription isn't bound to the Beacon it
+// names). Otherwise it throws as before, so Stripe redelivers the event
+// after the created event has written the membership.
+async function acknowledgeUnrecordedPersonaSubscription(subscription, stripeAccountId, operation, metadata) {
+  const { bound, blocked } = await personaSubscriptionBinding(subscription, stripeAccountId, operation);
+  if (bound && !blocked) {
+    logger.error(operation, { ...metadata, error: 'no rows affected' });
+    throw new Error(`${operation}: no rows affected`);
+  }
+  logger.info('persona.subscription.no_membership', {
+    ...metadata, operation, reason: blocked ? 'blocked_fan' : 'not_bound',
+  });
+}
+
 function subscriptionPriceId(subscription) {
   const price = subscription?.items?.data?.[0]?.price;
   return (typeof price === 'string' ? price : price?.id) || null;
@@ -2135,17 +2176,10 @@ async function handlePersonaSubscriptionCreated(subscription, stripeAccountId = 
 
   // The subscription must name a tier of the Beacon it names and, when it
   // comes from a connected account, sit on that Beacon owner's account.
-  const [tierResult, ownerAccountId, blocked] = await Promise.all([
-    supabaseAdmin.from('PersonaTier').select('persona_id').eq('id', meta.persona_tier_id).maybeSingle(),
-    stripeAccountId ? personaOwnerStripeAccountId(meta.persona_id) : Promise.resolve(null),
-    isPersonaFanBlocked(meta.persona_id, meta.fan_user_id),
-  ]);
-  assertSupabaseOk(tierResult, 'persona.subscription.created.tier_lookup_error', {
-    subscriptionId: subscription.id,
-    personaId: meta.persona_id,
-  });
-  if (tierResult.data?.persona_id !== meta.persona_id
-    || (stripeAccountId && stripeAccountId !== ownerAccountId)) {
+  const { bound, blocked } = await personaSubscriptionBinding(
+    subscription, stripeAccountId, 'persona.subscription.created',
+  );
+  if (!bound) {
     logger.warn('persona.subscription.created.binding_mismatch', {
       subscriptionId: subscription.id,
       personaId: meta.persona_id,
@@ -2271,11 +2305,16 @@ async function handlePersonaSubscriptionUpdated(subscription, stripeAccountId = 
     .from('PersonaMembership')
     .select('id, persona_id, user_id, tier_id, scheduled_tier_change_id')
     .eq('stripe_subscription_id', subscription.id);
-  assertSupabaseRows(membershipResult, 'persona.subscription.updated.update_error', {
+  assertSupabaseOk(membershipResult, 'persona.subscription.updated.update_error', {
     subscriptionId: subscription.id,
   });
   const membership = (Array.isArray(membershipResult.data)
     ? membershipResult.data : [membershipResult.data])[0];
+  if (!membership) {
+    await acknowledgeUnrecordedPersonaSubscription(subscription, stripeAccountId,
+      'persona.subscription.updated.update_error', { subscriptionId: subscription.id });
+    return;
+  }
 
   const status = mapSubscriptionStatus(subscription.status);
   const updates = {
@@ -2344,7 +2383,7 @@ async function handlePersonaSubscriptionUpdated(subscription, stripeAccountId = 
 // this when the period actually elapses; we mark canceled. Otherwise
 // the subscription was hard-deleted (refund, dunning exhaustion) and
 // we mark expired.
-async function handlePersonaSubscriptionDeleted(subscription) {
+async function handlePersonaSubscriptionDeleted(subscription, stripeAccountId = null) {
   const meta = subscription?.metadata || {};
   if (!meta.persona_id) return;
 
@@ -2352,7 +2391,7 @@ async function handlePersonaSubscriptionDeleted(subscription) {
   const periodEndIso = subscription.current_period_end
     ? tsToIso(subscription.current_period_end)
     : null;
-  const deletedResult = assertSupabaseRows(await supabaseAdmin
+  const deletedResult = assertSupabaseOk(await supabaseAdmin
     .from('PersonaMembership')
     .update({
       status,
@@ -2367,7 +2406,12 @@ async function handlePersonaSubscriptionDeleted(subscription) {
     subscriptionId: subscription.id,
   });
   // The email goes to the fan the stored membership belongs to.
-  const stored = (Array.isArray(deletedResult.data) ? deletedResult.data : [deletedResult.data])[0] || {};
+  const stored = (Array.isArray(deletedResult.data) ? deletedResult.data : [deletedResult.data])[0];
+  if (!stored) {
+    await acknowledgeUnrecordedPersonaSubscription(subscription, stripeAccountId,
+      'persona.subscription.deleted.update_error', { subscriptionId: subscription.id });
+    return;
+  }
 
   logger.info('persona.subscription.deleted', {
     subscriptionId: subscription.id, status,
@@ -2515,7 +2559,7 @@ async function handlePersonaChargeRefunded(charge, stripeAccountId = null) {
   }
   if (!subscription?.metadata?.persona_id) return;
 
-  assertSupabaseRows(await supabaseAdmin
+  const refundedResult = assertSupabaseOk(await supabaseAdmin
     .from('PersonaMembership')
     .update({
       status: 'expired',
@@ -2528,6 +2572,13 @@ async function handlePersonaChargeRefunded(charge, stripeAccountId = null) {
     chargeId: charge.id,
     subscriptionId: subscription.id,
   });
+  const refundedRows = Array.isArray(refundedResult.data)
+    ? refundedResult.data : refundedResult.data ? [refundedResult.data] : [];
+  if (refundedRows.length === 0) {
+    await acknowledgeUnrecordedPersonaSubscription(subscription, stripeAccountId,
+      'persona.charge_refunded.update_error', { chargeId: charge.id, subscriptionId: subscription.id });
+    return;
+  }
 
   logger.info('persona.charge_refunded', {
     chargeId: charge.id, subscriptionId: subscription.id,
@@ -2573,7 +2624,7 @@ async function handlePersonaChargeDisputeCreated(dispute, stripeAccountId = null
   let fanUserId = subscription?.metadata?.fan_user_id;
   if (!personaId || !fanUserId) return;
 
-  const membershipUpdate = assertSupabaseRows(await supabaseAdmin
+  const membershipUpdate = assertSupabaseOk(await supabaseAdmin
     .from('PersonaMembership')
     .update({
       status: 'expired',
@@ -2586,6 +2637,15 @@ async function handlePersonaChargeDisputeCreated(dispute, stripeAccountId = null
     disputeId: dispute.id,
     subscriptionId: subscription.id,
   });
+  const disputedRows = Array.isArray(membershipUpdate.data)
+    ? membershipUpdate.data : membershipUpdate.data ? [membershipUpdate.data] : [];
+  if (disputedRows.length === 0) {
+    // A subscription with no membership is one of a fan already blocked, or
+    // one whose metadata doesn't bind to a Beacon and so names no fan to block.
+    await acknowledgeUnrecordedPersonaSubscription(subscription, stripeAccountId,
+      'persona.dispute.membership_update_error', { disputeId: dispute.id, subscriptionId: subscription.id });
+    return;
+  }
   // The block names the Beacon and fan of the stored membership, which the
   // verified subscription.created event wrote; metadata can change later.
   const disputedMembership = (Array.isArray(membershipUpdate?.data)

@@ -377,6 +377,7 @@ describe('handlePersonaSubscriptionUpdated', () => {
   });
 
   test('throws when the persona subscription row is missing so Stripe can retry', async () => {
+    seedPersonaTier();
     seedTable('PersonaMembership', []);
     await expect(
       personaWebhookHandlers.handlePersonaSubscriptionUpdated(

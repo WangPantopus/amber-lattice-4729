@@ -315,24 +315,46 @@ async function getReplyPolicyStatus(threadId) {
 
   const { data: thread } = await supabaseAdmin
     .from('PersonaDmThread')
-    .select('id, created_at, initiated_by_role, membership_id')
+    .select('id, created_at, initiated_by_role, membership_id, persona_id')
     .eq('id', threadId)
     .maybeSingle();
   if (!thread) return null;
   if (thread.initiated_by_role !== 'fan') return null;
 
-  const { data: membership } = await supabaseAdmin
-    .from('PersonaMembership')
-    .select('id, tier_id')
-    .eq('id', thread.membership_id)
-    .maybeSingle();
+  // The thread is held to the reply promise of the tier the fan was on when
+  // they opened it. The first upgrade after that is recorded with the tier
+  // it left, which is that tier; with no later upgrade it is the
+  // membership's tier now. A later upgrade never adds a promise to it.
+  const [{ data: membership }, upgradeResult] = await Promise.all([
+    supabaseAdmin
+      .from('PersonaMembership')
+      .select('id, tier_id')
+      .eq('id', thread.membership_id)
+      .maybeSingle(),
+    supabaseAdmin
+      .from('IdentityAuditLog')
+      .select('metadata')
+      .eq('persona_id', thread.persona_id)
+      .eq('action', 'persona_membership.upgrade')
+      .eq('target_type', 'PersonaMembership')
+      .eq('target_id', String(thread.membership_id))
+      .gt('created_at', thread.created_at)
+      .order('created_at', { ascending: true })
+      .limit(1),
+  ]);
   if (!membership?.tier_id) return null;
+  if (upgradeResult?.error) return null;
+  const upgradeAfterOpen = (upgradeResult?.data || [])[0];
 
-  const { data: tier } = await supabaseAdmin
-    .from('PersonaTier')
-    .select('reply_policy')
-    .eq('id', membership.tier_id)
-    .maybeSingle();
+  let tierQuery = supabaseAdmin.from('PersonaTier').select('reply_policy');
+  if (upgradeAfterOpen) {
+    const openedOnRank = Number(upgradeAfterOpen.metadata?.from_tier_rank);
+    if (!Number.isInteger(openedOnRank)) return null;
+    tierQuery = tierQuery.eq('persona_id', thread.persona_id).eq('rank', openedOnRank);
+  } else {
+    tierQuery = tierQuery.eq('id', membership.tier_id);
+  }
+  const { data: tier } = await tierQuery.maybeSingle();
   const policy = tier?.reply_policy;
   if (!policy || policy === 'discretion') return null;
 
