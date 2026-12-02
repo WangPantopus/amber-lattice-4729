@@ -66,11 +66,27 @@ failure there never holds back or undoes a release.
   into `~/pantopus/log-shipper/database/` (folder 700, files 600) on every run; the key is read from
   that file at each scrape, never put in the shipper's environment or printed. Without both values
   the database numbers are off.
+- The API's and worker's own numbers (`job="pantopus-app"`): the shipper reads
+  `http://<container's bridge address>:9464/metrics` of the live `pantopus-backend` and
+  `pantopus-worker` containers (and their `-staging` forms) once a minute: request time by Express
+  route pattern and status class, database calls, Socket.IO connections, the pg-boss queue, cron runs
+  and Node.js. The port is never published on the host. Labels: `service` (api or worker),
+  `container`, and `instance` set to the container name, so a release keeps the same series.
+- Traces: `scripts/deploy/backend.sh` starts the API and worker with
+  `OTEL_EXPORTER_OTLP_ENDPOINT=http://172.17.0.1:4318`, Docker's bridge address, where the shipper
+  receives OTLP over HTTP (it listens on no other address). Before Tempo it drops `/health` spans
+  and strips personal details as it does for logs: query strings, client addresses, `enduser.*`,
+  sign-in and cookie headers, and email addresses, JWTs and bearer tokens in any attribute, event or
+  span name. It sends them to the stack's Tempo (`tempo-prod-40-prod-us-west-0.grafana.net:443`, user
+  `1899677`; `GRAFANA_CLOUD_TRACES_URL` and `_USER` in the key file override them) with the same
+  token, whose `pantopus-hosts` policy has had `traces:write` since December 2. The app samples a
+  quarter of requests; the free plan allows 50 GB of traces a month.
 
 The shipper runs as the host user in Docker's group, with a read-only file system, no Linux
 capabilities, no published ports, 256 MB of memory and half a CPU at most. It shares the host's
-network (so the network numbers are the host's; its web page listens on the host's `127.0.0.1:12345`
-only) and the host's cgroup tree (for the container numbers), and reads Docker's small,
+network (so the network numbers are the host's and it reaches the containers' bridge addresses; its
+web page listens on the host's `127.0.0.1:12345` and its trace receiver on `172.17.0.1:4318` only)
+and the host's cgroup tree (for the container numbers), and reads Docker's small,
 world-readable `image/overlay2/layerdb/mounts` files, which cAdvisor needs to recognize a container;
 the rest of Docker's directory stays closed to it. Through Docker's socket it could control the
 host, which is why it is pinned to one image digest like the release image.
@@ -124,7 +140,7 @@ replaced host needs its new ID there and in the CPU-credit alert.
   `pantopus-seeder/deploy/samconfig.toml`. The uptime checks `pantopus-api-production` and
   `pantopus-api-staging` (Testing & synthetics → Synthetics) run once a minute from Ohio, with their
   own alerts off because the rules above cover them.
-- **Keys:** access policies `pantopus-hosts` (logs and metrics write) and `pantopus-lambdas` (metrics
+- **Keys:** access policies `pantopus-hosts` (logs, metrics and traces write) and `pantopus-lambdas` (metrics
   write), and the service account `pantopus-alerts` (Admin). Their tokens are in
   `~/pantopus/grafana-cloud.env` on both hosts, in the `GRAFANA_METRICS_*` keys of
   `pantopus/seeder/staging` and `pantopus/seeder/production`, and in the `GRAFANA_ALERTS_TOKEN`

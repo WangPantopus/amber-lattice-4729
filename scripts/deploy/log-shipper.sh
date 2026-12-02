@@ -5,7 +5,9 @@
 #   - the API, worker and proxy logs on this host;
 #   - the host's CPU, memory, disk, network and pressure numbers;
 #   - each Pantopus container's CPU, memory, health and restarts;
-#   - the database's numbers from Supabase's metrics endpoint.
+#   - the database's numbers from Supabase's metrics endpoint;
+#   - the API's and worker's own numbers (port 9464 on their bridge address);
+#   - the API's and worker's traces, received on Docker's bridge address only.
 # Without the key file it removes any shipper and changes nothing else.
 # Releases never wait on it: remote.sh ignores a failure.
 set -Eeuo pipefail
@@ -24,6 +26,9 @@ dir=$base/log-shipper
 database_dir=$dir/database
 name=pantopus-log-shipper
 socket=/var/run/docker.sock
+# The API and worker send traces here (OTEL_EXPORTER_OTLP_ENDPOINT in backend.sh):
+# Docker's default bridge address, which only the host and its containers reach.
+traces_address=172.17.0.1:4318
 # Pinned like the release image: Grafana Alloy v1.22.0 (amd64 and arm64).
 image=grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
 
@@ -77,11 +82,20 @@ else
   echo "Database numbers are off: $backend_env has no https SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY."
 fi
 
+# Traces are received only on Docker's bridge address, the one backend.sh gives the API.
+traces=false
+if [[ "$(docker network inspect bridge --format '{{range .IPAM.Config}}{{.Gateway}}{{end}}' 2>/dev/null)" == "${traces_address%:*}" ]]; then
+  traces=true
+else
+  echo "Traces are off: Docker's bridge address is not ${traces_address%:*}."
+fi
+
 cat > "$dir/config.alloy.new" <<'ALLOY'
 // Written by scripts/deploy/log-shipper.sh on each release.
-// Ships the Pantopus API, worker and proxy logs on this host, and the host's, its
-// Pantopus containers' and the database's numbers, to Grafana Cloud. The shipper
-// shares the host's network, so the host's interfaces are its own.
+// Ships the Pantopus API, worker and proxy logs on this host; the host's, its
+// Pantopus containers', the database's and the API's and worker's own numbers; and
+// the API's and worker's traces, to Grafana Cloud. The shipper shares the host's
+// network, so the host's interfaces are its own.
 
 discovery.docker "pantopus" {
   host             = "unix:///var/run/docker.sock"
@@ -325,6 +339,59 @@ prometheus.relabel "containers" {
   }
 }
 
+// The API's and worker's own numbers (request times, database pool, job
+// queue, Node.js), served on port 9464 of each container's bridge address and
+// never published on the host. Only the live containers, by their fixed names.
+discovery.relabel "app" {
+  targets = discovery.docker.pantopus.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(pantopus-(backend|worker)(-staging)?)"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+
+  rule {
+    source_labels = ["container"]
+    target_label  = "instance"
+  }
+
+  rule {
+    source_labels = ["container"]
+    regex         = "pantopus-backend.*"
+    target_label  = "service"
+    replacement   = "api"
+  }
+
+  rule {
+    source_labels = ["container"]
+    regex         = "pantopus-worker.*"
+    target_label  = "service"
+    replacement   = "worker"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_network_ip"]
+    regex         = "(.+)"
+    target_label  = "__address__"
+    replacement   = "$1:9464"
+  }
+}
+
+prometheus.scrape "app" {
+  targets         = discovery.relabel.app.output
+  job_name        = "pantopus-app"
+  scrape_interval = "60s"
+  scrape_timeout  = "10s"
+  forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
 prometheus.remote_write "grafana_cloud" {
   external_labels = {
     environment = sys.env("PANTOPUS_ENVIRONMENT"),
@@ -378,12 +445,111 @@ prometheus.relabel "database" {
 ALLOY
 fi
 
+if [[ "$traces" == true ]]; then
+  cat >> "$dir/config.alloy.new" <<'ALLOY'
+
+// Traces from the API and worker (OTEL_EXPORTER_OTLP_ENDPOINT, set by backend.sh),
+// received on Docker's bridge address only, cleaned of personal details like the
+// logs, and sent to Grafana Cloud Tempo.
+otelcol.receiver.otlp "app" {
+  http {
+    endpoint = "172.17.0.1:4318"
+  }
+
+  output {
+    traces = [otelcol.processor.memory_limiter.app.input]
+  }
+}
+
+otelcol.processor.memory_limiter "app" {
+  check_interval = "1s"
+  limit          = "180MiB"
+  spike_limit    = "40MiB"
+
+  output {
+    traces = [otelcol.processor.filter.app.input]
+  }
+}
+
+// Docker's health check calls /health every five seconds.
+otelcol.processor.filter "app" {
+  error_mode = "ignore"
+
+  traces {
+    span = [
+      `attributes["http.route"] == "/health"`,
+      `attributes["url.path"] == "/health"`,
+      `attributes["http.target"] == "/health"`,
+    ]
+  }
+
+  output {
+    traces = [otelcol.processor.transform.app.input]
+  }
+}
+
+// No query strings, client addresses, sign-in headers, email addresses or
+// tokens leave the host.
+otelcol.processor.transform "app" {
+  error_mode = "ignore"
+
+  trace_statements {
+    context    = "span"
+    statements = [
+      `replace_pattern(attributes["url.full"], "[?#].*$", "")`,
+      `replace_pattern(attributes["http.url"], "[?#].*$", "")`,
+      `replace_pattern(attributes["http.target"], "[?#].*$", "")`,
+      `delete_key(attributes, "url.query")`,
+      `delete_matching_keys(attributes, "^(client\\.address|client\\.port|http\\.client_ip|net\\.peer\\.ip|net\\.sock\\.peer\\.addr|network\\.peer\\.address|source\\.address|enduser\\..+)$")`,
+      `delete_matching_keys(attributes, "^http\\.(request|response)\\.header\\..*(authorization|cookie|api[-_]?key|token).*$")`,
+      `replace_all_patterns(attributes, "value", "[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}", "[email]")`,
+      `replace_all_patterns(attributes, "value", "eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+", "[jwt]")`,
+      `replace_all_patterns(attributes, "value", "(?i)bearer\\s+[A-Za-z0-9._~+/=-]+", "Bearer [redacted]")`,
+      `replace_pattern(name, "[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}", "[email]")`,
+    ]
+  }
+
+  trace_statements {
+    context    = "spanevent"
+    statements = [
+      `replace_all_patterns(attributes, "value", "[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}", "[email]")`,
+      `replace_all_patterns(attributes, "value", "eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+", "[jwt]")`,
+      `replace_all_patterns(attributes, "value", "(?i)bearer\\s+[A-Za-z0-9._~+/=-]+", "Bearer [redacted]")`,
+    ]
+  }
+
+  output {
+    traces = [otelcol.processor.batch.app.input]
+  }
+}
+
+otelcol.processor.batch "app" {
+  output {
+    traces = [otelcol.exporter.otlp.grafana_cloud.input]
+  }
+}
+
+// The stack's Tempo (grafana.com → fondlake475 → Tempo → Details); the key
+// file may name another.
+otelcol.auth.basic "grafana_cloud" {
+  username = coalesce(sys.env("GRAFANA_CLOUD_TRACES_USER"), "1899677")
+  password = sys.env("GRAFANA_CLOUD_TOKEN")
+}
+
+otelcol.exporter.otlp "grafana_cloud" {
+  client {
+    endpoint = coalesce(sys.env("GRAFANA_CLOUD_TRACES_URL"), "tempo-prod-40-prod-us-west-0.grafana.net:443")
+    auth     = otelcol.auth.basic.grafana_cloud.handler
+  }
+}
+ALLOY
+fi
 chmod 644 "$dir/config.alloy.new" && mv "$dir/config.alloy.new" "$dir/config.alloy"
 
 # The shipper runs as this user in the Docker socket's group, so it can read
 # container logs and write its own position files, and nothing else on the host.
-# It shares the host's network (to see the host's interfaces) and cgroup tree (to
-# see each container's CPU and memory).
+# It shares the host's network (to see the host's interfaces, reach the containers'
+# bridge addresses and receive traces on the bridge address) and cgroup tree.
 user="$(id -u):$(stat -c %g "$socket")"
 run_options=(
   --restart unless-stopped --user "$user"
