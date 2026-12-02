@@ -71,7 +71,7 @@ class AuthInterceptorsTest {
             .Builder()
             .addInterceptor(DeviceIdentityInterceptor(identity, ApiOrigin(server.url("/"))))
             .addInterceptor(AuthInterceptor(storage, lazyRepo, ApiOrigin(server.url("/"))))
-            .addNetworkInterceptor(AuthenticatedDispatchGuardInterceptor(storage))
+            .addNetworkInterceptor(AuthenticatedDispatchGuardInterceptor(storage, ApiOrigin(server.url("/"))))
             .addInterceptor(StepUpInterceptor(registry))
             .build()
 

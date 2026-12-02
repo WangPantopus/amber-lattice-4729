@@ -310,8 +310,8 @@ object NetworkModule {
             .addInterceptor(retryInterceptor)
             .addInterceptor(logging)
             .addInterceptor(SentryOkHttpInterceptor(app.pantopus.android.data.observability.scrubbedHttpSpan))
-            // An https request never follows a redirect to plain http (nor http to https).
-            .followSslRedirects(false)
+            // Images keep following http -> https redirects. Plain http goes nowhere but local dev hosts
+            // (network_security_config), and a hop off the API's scheme, host or port carries no credential.
             .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .readTimeout(READ_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .writeTimeout(READ_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
