@@ -127,15 +127,14 @@ function safeAttributes(span, supabase) {
     out['url.full'] = target.full;
     if (target.path) out['url.path'] = target.path;
     name = `${methodOf(source)} ${target.label}`;
+  } else if (source['express.type']) {
+    // A route handler: its request span above carries the route. (With routers skipped, the instrumentation's own
+    // names repeat the mount path, as in "/api/homes/api/homes/...".)
+    name = 'request handler';
   } else {
-    // Express handler and router spans ("request handler - /api/homes/:id"), job runs ("cron weather-alerts"),
-    // direct SQL reads ("SQL pulse_list"): named in code. Their patterns pass through safePattern all the same.
-    const route = safePattern(source['http.route']);
-    if (route) out['http.route'] = route;
-    const expressName = safePattern(source['express.name']);
-    if (expressName) out['express.name'] = expressName;
-    const [prefix, ...rest] = String(span.name || '').split(' - ');
-    name = rest.length ? `${prefix.slice(0, 40)} - ${safePattern(rest.join(' - ')) || ''}` : String(span.name || '').slice(0, MAX_TEXT);
+    // Job runs ("cron weather-alerts", "pgboss mail-interrupt-notification") and direct SQL reads ("SQL profile"):
+    // named in code.
+    name = String(span.name || '').slice(0, MAX_TEXT);
   }
   return { name, attributes: out };
 }
@@ -257,6 +256,7 @@ function start(serviceName) {
           }
         },
       }),
+      // Only route handlers: app-wide middleware and the many routers mounted on one path would add a span each.
       new ExpressInstrumentation({ ignoreLayersType: [ExpressLayerType.MIDDLEWARE, ExpressLayerType.ROUTER] }),
       new UndiciInstrumentation({ requireParentforSpans: true }),
     ],
