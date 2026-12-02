@@ -25,6 +25,7 @@ const { localDisplayNames } = require('../utils/identityProfiles');
 const penName = require('./penName');
 const { reactionSummary, shownReaction, signalSummary, shownSignal } = require('../utils/postReaction');
 const { taggedPlaceKind } = require('../utils/postPlaceTag');
+const { membershipReadRank } = require('./personaTierService');
 const {
   SAFE_CREATOR_SELECT,
   serializeAudienceProfileForViewer,
@@ -1436,7 +1437,7 @@ async function withoutUnreadablePrivatePosts(rows, userId) {
 async function loadFollowedPersonaMemberships(userId) {
   const { data: memberships, error } = await supabaseAdmin
     .from('PersonaMembership')
-    .select('persona_id, tier_id, relationship_type')
+    .select('persona_id, tier_id')
     .eq('user_id', userId)
     .in('status', ['active', 'past_due']);
 
@@ -1463,12 +1464,11 @@ async function loadFollowedPersonaMemberships(userId) {
     }
   }
 
+  // Only a paid tier reads above rank 1; a free follow is a Follower whatever
+  // relationship label the Beacon gives it. A tier read failure reads as rank 1.
   return rows.map(m => ({
     personaId: m.persona_id,
-    rank: Math.max(
-      Number(rankByTierId.get(m.tier_id) || 0),
-      m.relationship_type === 'subscriber' ? 2 : 1,
-    ),
+    rank: membershipReadRank(rankByTierId.get(m.tier_id)),
   }));
 }
 

@@ -135,20 +135,6 @@ function viewerCanReadBroadcast(message, persona, viewerRank, viewerId) {
   return false;
 }
 
-// Backwards-compat shim — old callers pass a `follow` object. Some
-// existing tests (broadcastChannels.read endpoint) rely on the old
-// (message, persona, follow, viewerId) signature; map it through the
-// new viewerRank-based logic.
-function canReadBroadcastMessage(message, persona, follow, viewerId) {
-  let viewerRank = 0;
-  if (persona && persona.user_id === viewerId) {
-    viewerRank = 4;
-  } else if (follow?.status === 'active') {
-    viewerRank = follow.relationship_type === 'subscriber' ? 2 : 1;
-  }
-  return viewerCanReadBroadcast(message, persona, viewerRank, viewerId);
-}
-
 function mediaUrlsFromBroadcastMedia(media) {
   return broadcastMediaItemsFromPayload(media).map((item) => item.url);
 }

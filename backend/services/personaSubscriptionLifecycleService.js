@@ -105,6 +105,32 @@ function isPaymentDeclined(err) {
   return err?.type === 'StripeCardError' || err?.statusCode === 402;
 }
 
+function scheduleIdOf(subscription) {
+  const schedule = subscription?.schedule;
+  return (typeof schedule === 'string' ? schedule : schedule?.id) || null;
+}
+
+// Releases a subscription schedule, leaving the subscription as it is now.
+// Tried twice; a schedule already released or canceled counts as released.
+// Returns false, after logging, when it couldn't be released.
+async function releaseSchedule(scheduleId, opts, membershipId) {
+  const stripe = getStripeClient();
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      await stripe.subscriptionSchedules.release(scheduleId, {}, opts);
+      return true;
+    } catch (err) {
+      if (/released|canceled|completed/i.test(String(err?.message || ''))) return true;
+      if (attempt === 2) {
+        logger.error('persona_lifecycle.upgrade_schedule_release_failed', {
+          membershipId, scheduleId, error: err.message,
+        });
+      }
+    }
+  }
+  return false;
+}
+
 // Mid-period upgrade. Audience-profile §7.3:
 //   * Stripe subscription_update with proration_behavior=always_invoice and
 //     payment_behavior=error_if_incomplete: the difference for the rest of
@@ -158,8 +184,9 @@ async function upgrade(membership, newTier) {
     metadata: { persona_tier_id: newTier.id },
   };
   if (resume) update.cancel_at_period_end = false;
+  let updated;
   try {
-    await stripe.subscriptions.update(membership.stripe_subscription_id, update, opts);
+    updated = await stripe.subscriptions.update(membership.stripe_subscription_id, update, opts);
   } catch (err) {
     if (isPaymentDeclined(err)) {
       logger.info('persona_lifecycle.upgrade_payment_declined', {
@@ -173,14 +200,25 @@ async function upgrade(membership, newTier) {
     throw err;
   }
 
+  // A downgrade the fan scheduled earlier rides on a subscription schedule
+  // whose next phase would move the price back down at period end and
+  // undo this upgrade; the upgrade replaces it, so the schedule is
+  // released. The upgrade stands even if that fails: the pending change
+  // then stays on the membership, so the fan still sees the downgrade the
+  // bill will make (the tier always follows the price Stripe bills).
+  const scheduleId = scheduleIdOf(updated) || scheduleIdOf(subscription);
+  const scheduleReleased = scheduleId
+    ? await releaseSchedule(scheduleId, opts, membership.id)
+    : true;
+
   // Stripe has charged the difference and moved the subscription. Record
   // the new tier now so the fan sees it at once; the
   // customer.subscription.updated webhook writes the same tier.
   const local = {
     tier_id: newTier.id,
-    scheduled_tier_change_id: null,
     updated_at: new Date().toISOString(),
   };
+  if (scheduleReleased) local.scheduled_tier_change_id = null;
   if (resume) local.cancel_at_period_end = false;
   await supabaseAdmin
     .from('PersonaMembership')
@@ -336,7 +374,23 @@ async function cancelAtPeriodEnd(membership) {
   return { immediate: false, scheduledFor: membership.current_period_end };
 }
 
-// Issue a refund against the latest invoice's charge. amountCents is
+// The invoice that paid for the current period: the subscription's first
+// invoice or its latest renewal. An upgrade's proration invoice
+// (billing_reason subscription_update) is newer but pays only the
+// difference, so it is passed over for the period's own invoice.
+const PERIOD_INVOICE_REASONS = new Set(['subscription_create', 'subscription_cycle']);
+async function periodInvoice(stripe, subscription, opts) {
+  const latestId = typeof subscription.latest_invoice === 'string'
+    ? subscription.latest_invoice : subscription.latest_invoice?.id;
+  const latest = await stripe.invoices.retrieve(latestId, opts);
+  if (!latest?.billing_reason || PERIOD_INVOICE_REASONS.has(latest.billing_reason)) return latest;
+  const { data: invoices } = await stripe.invoices.list({
+    subscription: subscription.id, status: 'paid', limit: 20,
+  }, opts);
+  return (invoices || []).find((inv) => PERIOD_INVOICE_REASONS.has(inv.billing_reason)) || null;
+}
+
+// Issue a refund against the current period's invoice charge. amountCents is
 // optional — Stripe defaults to a full refund if not provided.
 // Returns the Stripe refund object or null when there's no chargeable
 // invoice (shouldn't happen in practice, defensive guard).
@@ -359,7 +413,7 @@ async function issueRefund(membership, { amountCents, reason } = {}) {
   );
   if (!subscription?.latest_invoice) return null;
 
-  const invoice = await stripe.invoices.retrieve(subscription.latest_invoice, opts);
+  const invoice = await periodInvoice(stripe, subscription, opts);
   if (!invoice?.charge) return null;
 
   const refundPayload = {

@@ -2304,10 +2304,20 @@ async function handlePersonaSubscriptionUpdated(subscription, stripeAccountId = 
   const keepBlocked = blocked && ['active', 'past_due'].includes(status);
   if (!keepBlocked) {
     updates.status = status;
+    // Access never runs ahead of the bill: the tier follows the billed
+    // price even when no change was scheduled here (an upgrade whose
+    // release of the old downgrade schedule failed keeps that change on
+    // the membership, so the fan was shown it).
     const tier = tierResult.data;
     if (tier) {
       updates.tier_id = tier.id;
-      if (membership.scheduled_tier_change_id === tier.id) updates.scheduled_tier_change_id = null;
+      if (membership.scheduled_tier_change_id === tier.id) {
+        updates.scheduled_tier_change_id = null;
+      } else if (tier.id !== membership.tier_id) {
+        logger.info('persona.subscription.updated.unscheduled_tier_change', {
+          subscriptionId: subscription.id, fromTierId: membership.tier_id, toTierId: tier.id,
+        });
+      }
     }
   }
 
