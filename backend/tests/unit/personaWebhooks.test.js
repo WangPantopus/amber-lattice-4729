@@ -239,6 +239,9 @@ describe('createCheckoutSession', () => {
 // 3 + 4. handlePersonaSubscriptionCreated — write + idempotency.
 // ---------------------------------------------------------------------------
 describe('handlePersonaSubscriptionCreated', () => {
+  // The subscription's tier must belong to the Beacon its metadata names.
+  beforeEach(() => seedPersonaTier());
+
   test('inserts a PersonaMembership with metadata fan_handle and active status', async () => {
     seedTable('PersonaMembership', []);
     await personaWebhookHandlers.handlePersonaSubscriptionCreated(

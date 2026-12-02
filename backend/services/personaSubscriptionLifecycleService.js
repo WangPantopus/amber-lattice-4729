@@ -3,8 +3,8 @@
 // Audience Profile design v2 §7.3 (period mechanics) + §11.6 (fan
 // cancel/downgrade UX). Drives:
 //   * Mid-period upgrades — Stripe subscriptions.update with
-//     proration_behavior: 'create_prorations'. New tier capabilities
-//     take effect immediately.
+//     proration_behavior: 'always_invoice'. The difference is charged
+//     at once; new tier capabilities take effect when it succeeds.
 //   * Mid-period downgrades — Stripe subscriptionSchedules with two
 //     phases. Fan retains current tier through current_period_end,
 //     then drops to the new tier. PersonaMembership.scheduled_tier_
@@ -92,9 +92,27 @@ async function getStripeAccountId(personaUserId) {
 // Lifecycle operations
 // ---------------------------------------------------------------------------
 
+function lifecycleError(message, code, status) {
+  const err = new Error(message);
+  err.code = code;
+  err.status = status;
+  return err;
+}
+
+// Stripe answers 402 (a card error) when it can't collect the upgrade's
+// charge: declined, or the bank wants the fan to confirm it.
+function isPaymentDeclined(err) {
+  return err?.type === 'StripeCardError' || err?.statusCode === 402;
+}
+
 // Mid-period upgrade. Audience-profile §7.3:
-//   * Stripe subscription_update with proration_behavior=create_prorations.
-//   * New tier's capabilities take effect immediately.
+//   * Stripe subscription_update with proration_behavior=always_invoice and
+//     payment_behavior=error_if_incomplete: the difference for the rest of
+//     the period is charged now, and a declined card leaves the
+//     subscription (and the membership) on the old tier.
+//   * Only an active membership upgrades. One that is set to cancel at
+//     period end is resumed by the upgrade.
+//   * New tier's capabilities take effect once the charge succeeds.
 //   * Quota for the new tier is granted at full amount for the
 //     remainder of the current period (we don't pro-rate quotas).
 async function upgrade(membership, newTier) {
@@ -108,6 +126,12 @@ async function upgrade(membership, newTier) {
   }
   if (!newTier.stripe_price_id) {
     throw new Error('Target tier has no Stripe Price configured');
+  }
+  if (membership.status !== 'active') {
+    throw lifecycleError(
+      'Your membership needs a successful payment before it can change tier.',
+      'membership_not_active', 409,
+    );
   }
 
   const stripeAccountId = await getStripeAccountId(membership.persona?.user_id);
@@ -126,22 +150,41 @@ async function upgrade(membership, newTier) {
     throw new Error('Stripe subscription has no line item to update');
   }
 
-  await stripe.subscriptions.update(membership.stripe_subscription_id, {
+  const resume = !!subscription.cancel_at_period_end;
+  const update = {
     items: [{ id: itemId, price: newTier.stripe_price_id }],
-    proration_behavior: 'create_prorations',
+    proration_behavior: 'always_invoice',
+    payment_behavior: 'error_if_incomplete',
     metadata: { persona_tier_id: newTier.id },
-  }, opts);
+  };
+  if (resume) update.cancel_at_period_end = false;
+  try {
+    await stripe.subscriptions.update(membership.stripe_subscription_id, update, opts);
+  } catch (err) {
+    if (isPaymentDeclined(err)) {
+      logger.info('persona_lifecycle.upgrade_payment_declined', {
+        membershipId: membership.id, code: err.code || err.type,
+      });
+      throw lifecycleError(
+        "Your card was declined, so your tier hasn't changed.",
+        'upgrade_payment_declined', 402,
+      );
+    }
+    throw err;
+  }
 
-  // Optimistic local update — the customer.subscription.updated
-  // webhook will overwrite this once it lands, but the fan sees the
-  // new tier label immediately.
+  // Stripe has charged the difference and moved the subscription. Record
+  // the new tier now so the fan sees it at once; the
+  // customer.subscription.updated webhook writes the same tier.
+  const local = {
+    tier_id: newTier.id,
+    scheduled_tier_change_id: null,
+    updated_at: new Date().toISOString(),
+  };
+  if (resume) local.cancel_at_period_end = false;
   await supabaseAdmin
     .from('PersonaMembership')
-    .update({
-      tier_id: newTier.id,
-      scheduled_tier_change_id: null,
-      updated_at: new Date().toISOString(),
-    })
+    .update(local)
     .eq('id', membership.id);
 
   logger.info('persona_lifecycle.upgrade', {
@@ -325,9 +368,17 @@ async function issueRefund(membership, { amountCents, reason } = {}) {
     metadata: { pantopus_reason: reason || 'fan_request' },
   };
   if (amountCents != null) {
-    refundPayload.amount = Math.round(amountCents);
+    // Never more than the fan paid on that invoice.
+    let amount = Math.round(amountCents);
+    if (Number.isFinite(invoice.amount_paid)) amount = Math.min(amount, invoice.amount_paid);
+    if (amount <= 0) return null;
+    refundPayload.amount = amount;
   }
-  const idempotencyKey = `persona-sub-refund:${membership.id}:${invoice.charge}:${refundPayload.amount ?? 'full'}:${refundPayload.metadata.pantopus_reason}`;
+  // One refund per membership, charge and reason. The amount stays out of the
+  // key: it shrinks as the period runs, so two requests a moment apart ask for
+  // different amounts, and Stripe answers the second with the first refund or
+  // an idempotency error, never a second refund.
+  const idempotencyKey = `persona-sub-refund:${membership.id}:${invoice.charge}:${refundPayload.metadata.pantopus_reason}`;
   const refund = await stripe.refunds.create(refundPayload, { ...opts, idempotencyKey });
 
   logger.info('persona_lifecycle.refund_issued', {
