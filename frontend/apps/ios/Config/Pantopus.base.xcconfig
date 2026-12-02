@@ -18,8 +18,3 @@ SENTRY_DSN =
 // feature hidden. Read through Info.plist `PantopusLaunchFeatures`.
 PANTOPUS_LAUNCH_FEATURES =
 PANTOPUS_META_APP_ID =
-
-// App Transport Security's local-network exception (Info.plist
-// NSAllowsLocalNetworking): NO here, so Staging and Release don't ask for it;
-// Pantopus.Debug.xcconfig turns it on for the dev server on the LAN.
-PANTOPUS_ALLOWS_LOCAL_NETWORKING = NO
