@@ -432,6 +432,9 @@ import app.pantopus.android.ui.screens.place.privacy.PlacePrivacyMirrorScreen
 import app.pantopus.android.ui.screens.place.pulse.PLACE_PULSE_HOME_ID_KEY
 import app.pantopus.android.ui.screens.place.pulse.PlacePulseScreen
 import app.pantopus.android.ui.screens.place.today.TodayTabScreen
+import app.pantopus.android.ui.screens.place.today.magazine.reader.StoryReaderScreen
+import app.pantopus.android.ui.screens.place.today.magazine.reader.StoryReaderPane
+import app.pantopus.android.ui.screens.place.today.magazine.STORY_READER_KEY
 import app.pantopus.android.ui.screens.place.verify.BillVerifiedScreen
 import app.pantopus.android.ui.screens.place.verify.LocationCheckScreen
 import app.pantopus.android.ui.screens.place.verify.PLACE_VERIFY_ADDRESS_KEY
@@ -1122,6 +1125,11 @@ private object ChildRoutes {
     ): String = "business/$businessId/page/${Uri.encode(pageSlug)}"
 
     const val PULSE_POST = "posts/{$PULSE_POST_DETAIL_ID_KEY}?reply={$PULSE_POST_REPLY_KEY}"
+
+    /** Around you's Story Reader over Today (`CONTRACT.md` §3.6): a story's id, its post's id or its slug. */
+    const val AROUND_STORY = "today/around/{$STORY_READER_KEY}"
+
+    fun aroundStory(key: String): String = "today/around/${Uri.encode(key)}"
 
     const val INVITE_OWNER =
         "homes/{$INVITE_OWNER_HOME_ID_KEY}/invite?email={$INVITE_OWNER_CURRENT_EMAIL_KEY}"
@@ -2564,7 +2572,8 @@ private val TAB_BAR_STAYS_ROUTES = setOf(ChildRoutes.MAILBOX_ITEM_DETAIL, Pantop
  * sending a Christmas card, all five steps and the card sent (founder, 2026-11-09), and the Moments viewer and camera
  * (boards V1 to P4). Back returns to the screen underneath, where the bar is.
  */
-private val NO_TAB_BAR_ROUTES = setOf(ChildRoutes.CHAT_CONVERSATION, ChildRoutes.MAILBOX_CARDS) + MomentsRoutes.fullScreen
+private val NO_TAB_BAR_ROUTES =
+    setOf(ChildRoutes.CHAT_CONVERSATION, ChildRoutes.MAILBOX_CARDS, ChildRoutes.AROUND_STORY) + MomentsRoutes.fullScreen
 
 /** Where the first-run notices may show: nothing else is asking there. */
 private val NOTICE_ROUTES = setOf(PantopusRoute.Place.path, PantopusRoute.Today.path)
@@ -3361,9 +3370,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 navController.navigateToRootTab(PantopusRoute.Today)
                 DeepLinkRouter.consume()
             }
-            // An Around you story (a briefing's "Top local briefs", a notice, a /news page tapped in the app): Today.
+            // An Around you story (a briefing's "Top local briefs", a notice, a /news page tapped in the app): the Story
+            // Reader over Today, so Back lands on Today.
             is DeepLinkRouter.Destination.AroundStory -> {
                 navController.navigateToRootTab(PantopusRoute.Today)
+                navController.navigate(ChildRoutes.aroundStory(pending.key))
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.HubToday -> {
@@ -3642,6 +3653,18 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onReplyPost = { postId -> navController.navigate(ChildRoutes.pulsePostReply(postId)) },
                         // "Repost with your words" on an Around you post: the Pulse composer with the headline quoted.
                         onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
+                        // A magazine story on a phone: the Story Reader, pushed over Today.
+                        onOpenStory = { storyId -> navController.navigate(ChildRoutes.aroundStory(storyId)) },
+                        // Tablets and unfolded foldables: the live reader beside the magazine.
+                        storyPane = { storyId, onOpen, onMuted, paneModifier ->
+                            StoryReaderPane(
+                                storyKey = storyId,
+                                onOpenStory = onOpen,
+                                onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
+                                onMutedTopic = onMuted,
+                                modifier = paneModifier,
+                            )
+                        },
                         scrollToTop = todayReselects,
                         radonHomeId = radonHomeId,
                         onRadonShown = { radonHomeId = null },
@@ -6160,6 +6183,15 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         ),
                 ) {
                     BusinessPageBlocksScreen(onBack = { navController.popBackStack() })
+                }
+                composable(
+                    route = ChildRoutes.AROUND_STORY,
+                    arguments = listOf(navArgument(STORY_READER_KEY) { type = NavType.StringType }),
+                ) {
+                    StoryReaderScreen(
+                        onBack = { navController.popBackStack() },
+                        onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
+                    )
                 }
                 composable(
                     route = ChildRoutes.PULSE_POST,
