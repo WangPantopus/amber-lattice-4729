@@ -88,13 +88,14 @@ function frontScore(story, sources, now) {
  * `alertSections` the first page's (the alert strip shows what the first page does), `storyOfItem` item id → story id,
  * `sourceRows` source id → seeder_sources row (for which sources are topic feeds). Throws when it can't be read.
  */
-async function editionFor({ regions, sections, alertSections = null, storyOfItem, sourceRows, talked = false, now = Date.now() }) {
+async function editionFor({ regions, geo = null, sections, alertSections = null, storyOfItem, sourceRows, talked = false, now = Date.now() }) {
   const nearest = regions[0];
-  const localRegions = regions.filter((region) => region.geo_tier !== 'state');
+  const tierOf = (region) => region.tier || region.geo_tier;
+  const localRegions = regions.filter((region) => tierOf(region) !== 'state');
   // A region's stories before it had a geo_key were filed under 'region:<id>'; both are its own.
   const localKeys = [...new Set(localRegions.flatMap((region) => [bucketOfRegion(region).geo_key, `region:${region.region}`]))];
-  const stateRegion = regions.find((region) => region.geo_tier === 'state');
-  const stateCode = String(nearest?.state || stateRegion?.state || '').toUpperCase() || null;
+  const stateRegion = regions.find((region) => tierOf(region) === 'state');
+  const stateCode = String(geo?.state?.code || nearest?.state || stateRegion?.state || '').toUpperCase() || null;
   const stateKey = stateCode ? stateBucket(stateCode).geo_key : null;
   const since = new Date(now - FRONT_WINDOW_MS).toISOString();
   const recent = (keys, from = since) => supabaseAdmin.from('around_you_stories').select(STORY_COLUMNS)
@@ -143,16 +144,26 @@ async function editionFor({ regions, sections, alertSections = null, storyOfItem
   upcoming.sort((a, b) => Date.parse(a.action.starts_at) - Date.parse(b.action.starts_at));
   const coming = calendarMix(upcoming, sources);
   const topics = new Set((topicRows.data || []).flatMap((row) => row.topics || []));
+  // "Edition sources active": each tier that feeds this edition, named as people say it — the town, the county, the
+  // metro area ("Portland area"), the state.
   const coverage = [];
+  const covered = (tier, label) => {
+    if (label && !coverage.some((entry) => entry.tier === tier)) coverage.push({ tier, label });
+  };
   for (const region of localRegions) {
-    const bucket = bucketOfRegion(region);
-    if (!coverage.some((tier) => tier.tier === bucket.geo_tier && tier.label === bucket.place_label)) {
-      coverage.push({ tier: bucket.geo_tier, label: bucket.place_label });
-    }
+    const tier = ['place', 'county', 'metro'].includes(tierOf(region)) ? tierOf(region) : bucketOfRegion(region).geo_tier;
+    if (tier === 'county') covered('county', geo?.county?.label || placeOf(region));
+    else if (tier === 'metro') covered('metro', geo?.metro?.label || placeOf(region));
+    else covered(tier, placeOf(region));
   }
-  if (stateCode && ((state.data || []).length || stateRegion)) coverage.push({ tier: 'state', label: stateName(stateCode) || stateCode });
+  if (stateCode && ((state.data || []).length || stateRegion)) covered('state', stateName(stateCode) || stateCode);
+  const placeRegion = localRegions.find((region) => tierOf(region) === 'place');
+  const countyLabel = geo?.county?.label || null;
   return {
-    placeLabel: placeOf(nearest),
+    // Named for the point's own town when a town region covers it, else its county (the person's own town, when the
+    // route knows it, names it per read: magazineFor).
+    placeLabel: placeRegion ? placeOf(placeRegion) : (countyLabel || placeOf(nearest)),
+    countyLabel,
     stateCode,
     stateLabel: stateCode ? (stateName(stateCode) || stateCode) : null,
     timeZone: nearest?.timezone || 'America/Los_Angeles',
@@ -262,9 +273,27 @@ function topicChips(edition, muted) {
 }
 
 /** The ids of the posts the edition's cards carry for a person with these mutes (to read with the page's posts). */
-function editionPostIds(edition, muted) {
+// The person's own town as a whole word ("Camas" of "Camas, WA").
+function townWord(town) {
+  const name = String(town || '').split(',')[0].trim();
+  if (name.length < 3) return null;
+  return new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+}
+
+// The front page's local stories in order for this person: the edition's ranking, with stories about their own town
+// moved up (a story's rank only moves within reach: it is a lift, not a sort key).
+function localOrder(edition, muted, town, shown = (story) => visible(story, muted)) {
+  const list = edition.local.filter((story) => edition.eligible.has(story.id) && shown(story));
+  const word = townWord(town);
+  if (!word) return list;
+  const lift = (story) => (word.test(`${story.headline} ${story.dek || ''}`) ? 3 : 0);
+  return list.map((story, index) => ({ story, at: index - lift(story) }))
+    .sort((a, b) => a.at - b.at).map(({ story }) => story);
+}
+
+function editionPostIds(edition, muted, town = null) {
   if (!edition) return [];
-  const local = edition.local.filter((story) => edition.eligible.has(story.id) && visible(story, muted)).slice(0, FRONT_STORIES + 1);
+  const local = localOrder(edition, muted, town).slice(0, FRONT_STORIES + 1);
   const state = edition.state.filter((story) => visible(story, muted)).slice(0, ACROSS_STATE);
   return [...local, ...state, ...edition.upcoming.slice(0, UPCOMING).map(({ story }) => story)]
     .map((story) => story.post_id).filter(Boolean);
@@ -275,12 +304,14 @@ function editionPostIds(edition, muted) {
  * as they see them (a story whose post they can't see — hidden, removed — is left out; with `postsOk` false nothing
  * is left out and cards carry no post), `viewerPoint` where they read from (for a map's distance).
  */
-function magazineFor(edition, { muted = new Set(), postsById = new Map(), postsOk = true, viewerPoint = null, now = Date.now() }) {
+function magazineFor(edition, { muted = new Set(), postsById = new Map(), postsOk = true, viewerPoint = null, town = null, now = Date.now() }) {
   const card = (story) => storyCard(story, edition.sources.get(story.id) || [], {
     post: postsById.get(story.post_id) || null, viewerPoint, timeZone: edition.timeZone,
   });
   const shown = (story) => visible(story, muted) && (!postsOk || postsById.has(story.post_id));
-  const local = edition.local.filter((story) => edition.eligible.has(story.id) && shown(story));
+  const local = localOrder(edition, muted, town, shown);
+  // The person's own town names the edition ("Camas, WA Edition"); without one, the edition's place does.
+  const placeLabel = town || edition.placeLabel;
   const lead = local[0] || null;
   const rows = local.slice(1, FRONT_STORIES + 1);
   const across = edition.state.filter(shown).slice(0, ACROSS_STATE);
@@ -301,8 +332,8 @@ function magazineFor(edition, { muted = new Set(), postsById = new Map(), postsO
   const total = edition.local.filter((story) => visible(story, muted)).length + edition.state.filter((story) => visible(story, muted)).length;
   const onFront = (lead ? 1 : 0) + rows.length + across.length;
   return {
-    edition_label: `${edition.placeLabel} Edition`,
-    place_label: edition.placeLabel,
+    edition_label: `${placeLabel} Edition`,
+    place_label: placeLabel,
     date_label: dateLabel(now, edition.timeZone),
     state_code: edition.stateCode,
     state_label: edition.stateLabel,
@@ -319,9 +350,9 @@ function magazineFor(edition, { muted = new Set(), postsById = new Map(), postsO
 }
 
 /** The ids of the stories on the front page for these mutes (Earlier leaves them out). */
-function frontIds(edition, muted, postsById = null) {
+function frontIds(edition, muted, postsById = null, town = null) {
   const shown = (story) => visible(story, muted) && (!postsById || postsById.has(story.post_id));
-  const local = edition.local.filter((story) => edition.eligible.has(story.id) && shown(story)).slice(0, FRONT_STORIES + 1);
+  const local = localOrder(edition, muted, town, shown).slice(0, FRONT_STORIES + 1);
   const across = edition.state.filter(shown).slice(0, ACROSS_STATE);
   return new Set([...local, ...across].map((story) => story.id));
 }

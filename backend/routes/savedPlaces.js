@@ -119,7 +119,7 @@ router.get('/:id/around', verifyToken, async (req, res) => {
   try {
     const { data: place, error } = await supabaseAdmin
       .from('SavedPlace')
-      .select('id, latitude, longitude')
+      .select('id, latitude, longitude, city, state')
       .eq('id', req.params.id)
       .eq('user_id', req.user.id)
       .maybeSingle();
@@ -127,7 +127,11 @@ router.get('/:id/around', verifyToken, async (req, res) => {
     if (!place) return res.status(404).json({ error: 'Saved place not found' });
     res.setHeader('Cache-Control', 'private, no-store');
     const { aroundYou, listQuery } = require('../services/aroundYouService');
-    return res.json(await aroundYou({ ...place, userId: req.user.id, ...listQuery(req.query) }));
+    // The saved address's own town names the Around you edition ("Camas, WA Edition").
+    const town = place.city && place.state ? `${place.city}, ${place.state}` : null;
+    return res.json(await aroundYou({
+      latitude: place.latitude, longitude: place.longitude, town, userId: req.user.id, ...listQuery(req.query),
+    }));
   } catch (err) {
     logger.error('Failed to load Around you for a saved place:', { error: err.message });
     return res.status(500).json({ error: 'Failed to load what is around this saved place' });

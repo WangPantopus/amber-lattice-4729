@@ -56,6 +56,7 @@ const {
   editionFor, magazineFor, editionPostIds, frontIds, mutedFrom, listStories, readStory,
 } = require('./aroundYou/magazine');
 const { storyCard } = require('./aroundYou/storyDto');
+const { resolveAround, markRegionsOpened } = require('./aroundYou/geoResolver');
 
 const HOUR_MS = 3_600_000;
 const CACHE_TTL_MS = 300_000;
@@ -102,12 +103,20 @@ const lastCounted = new Map(); // user id -> when their open was last counted
 async function activeRegions() {
   const now = Date.now();
   if (regionsCache.rows && now < regionsCache.expires) return regionsCache.rows;
-  const { data, error } = await supabaseAdmin
-    .from('seeder_config')
-    .select('region, lat, lng, radius_meters, display_name, curator_user_id, timezone, state, county_name, provisioned_by, geo_tier, geo_key')
-    .eq('active', true);
-  if (error) throw error;
-  regionsCache = { rows: data || [], expires: now + CACHE_TTL_MS };
+  // A page at a time: with a region for every state and metro there are more than PostgREST's 1,000 rows a read.
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabaseAdmin
+      .from('seeder_config')
+      .select('region, lat, lng, radius_meters, display_name, curator_user_id, timezone, state, county_name, provisioned_by, geo_tier, geo_key')
+      .eq('active', true)
+      .order('region', { ascending: true })
+      .range(from, from + 999);
+    if (error) throw error;
+    rows.push(...(data || []));
+    if ((data || []).length < 1000) break;
+  }
+  regionsCache = { rows, expires: now + CACHE_TTL_MS };
   return regionsCache.rows;
 }
 
@@ -295,25 +304,28 @@ function sourcesById(rows, regionIds) {
   return kept;
 }
 
-async function readPage(regions) {
+async function readPage(regions, geo = null) {
   const regionIds = regions.map((region) => region.region);
   const since = new Date(Date.now() - LONGEST_HOURS * HOUR_MS).toISOString();
   const columns = await sourceColumns();
-  const [queue, sources, checked] = await Promise.all([
-    supabaseAdmin
+  // Each region's newest rows: a state's or a metro's busy feeds never crowd a county's own out of the page.
+  const [queues, sources, checked] = await Promise.all([
+    Promise.all(regionIds.map((regionId) => supabaseAdmin
       .from('seeder_content_queue')
       .select(QUEUE_COLUMNS)
-      .in('region', regionIds)
+      .eq('region', regionId)
       .in('category', CATEGORIES)
       .eq('scope', 'local')
       .or(SHOWN_STATUSES)
       .gte('fetched_at', since)
       .order('fetched_at', { ascending: false })
-      .limit(MAX_ROWS),
+      .limit(MAX_ROWS))),
     supabaseAdmin.from('seeder_sources').select(columns).in('region', regionIds),
     readChecked(),
   ]);
-  if (queue.error) throw queue.error;
+  const failedQueue = queues.find((answer) => answer.error);
+  if (failedQueue) throw failedQueue.error;
+  const queue = { data: queues.flatMap((answer) => answer.data || []) };
   if (sources.error) logger.warn('Around you sources could not be read', { error: sources.error.message });
   // A source's name, keep window, access and topic are niceties: without the table's answer an item is named for
   // its site.
@@ -373,7 +385,7 @@ async function readPage(regions) {
     })
     : new Map(rows.filter((row) => row.story_id).map((row) => [row.id, row.story_id]));
   const edition = await editionFor({
-    regions, sections: all, alertSections: sections, storyOfItem, sourceRows, talked: facts.talked, now,
+    regions, geo, sections: all, alertSections: sections, storyOfItem, sourceRows, talked: facts.talked, now,
   }).catch((err) => {
     logger.warn('Around you edition could not be read', { error: err.message });
     return null;
@@ -399,12 +411,13 @@ async function readPage(regions) {
 }
 
 // The page for these regions, from the cache or read once however many ask at the same time.
-function regionPage(regions) {
-  const key = regions.map((region) => region.region).join('|');
+function regionPage(regions, geo = null) {
+  // The edition names the point's own county and metro, so two counties read through the same regions keep two pages.
+  const key = `${regions.map((region) => region.region).join('|')}#${geo?.county?.fips || ''}`;
   const kept = pageCache.get(key);
   if (kept && Date.now() < kept.expires) return Promise.resolve(kept.page);
   if (pageBuilds.has(key)) return pageBuilds.get(key);
-  const build = readPage(regions).then((page) => {
+  const build = readPage(regions, geo).then((page) => {
     if (pageCache.size > 500) pageCache.clear();
     const ttl = page.available && !page.postsReady ? RETRY_TTL_MS : CACHE_TTL_MS;
     pageCache.set(key, { page, expires: Date.now() + ttl });
@@ -419,7 +432,9 @@ function regionPage(regions) {
 function rowsOnly(page, viewer = {}) {
   const answer = { available: true, area: page.area, sections: page.sections };
   if (page.edition) {
-    answer.magazine = magazineFor(page.edition, { muted: viewer.muted || new Set(), postsOk: false, viewerPoint: viewer.point });
+    answer.magazine = magazineFor(page.edition, {
+      muted: viewer.muted || new Set(), postsOk: false, viewerPoint: viewer.point, town: viewer.town,
+    });
   }
   return answer;
 }
@@ -459,12 +474,12 @@ async function readPosts(ids, viewerId, knownFilters = undefined) {
 
 // The first page with each section's posts, the lists the chips offer, and the magazine (AYM): its cards' posts are
 // read with the sections' in one read.
-async function withPosts(page, viewerId, viewerPoint = null) {
+async function withPosts(page, viewerId, viewerPoint = null, town = null) {
   const filters = await viewerFilters(viewerId);
   const muted = mutedFrom(filters);
-  if (!page.postsReady) return rowsOnly(page, { muted, point: viewerPoint });
+  if (!page.postsReady) return rowsOnly(page, { muted, point: viewerPoint, town });
   try {
-    const magazineIds = editionPostIds(page.edition, muted);
+    const magazineIds = editionPostIds(page.edition, muted, town);
     const byId = await readPosts([...new Set([...page.shownIds, ...magazineIds])], viewerId, filters);
     const answer = {
       available: true,
@@ -475,23 +490,23 @@ async function withPosts(page, viewerId, viewerPoint = null) {
       })),
       lists: page.lists,
     };
-    if (page.edition) answer.magazine = magazineFor(page.edition, { muted, postsById: byId, viewerPoint });
+    if (page.edition) answer.magazine = magazineFor(page.edition, { muted, postsById: byId, viewerPoint, town });
     return answer;
   } catch (err) {
     logger.warn('Around you posts could not be read', { error: err.message });
-    return rowsOnly(page, { muted, point: viewerPoint });
+    return rowsOnly(page, { muted, point: viewerPoint, town });
   }
 }
 
 // One page of a list behind the first page: { available, area, lists, list, posts, next }. `next` continues it
 // (null at its end). Earlier ('all') is every story that is not on the first page, newest first; a topic's list is
 // its stories, newest first (Events: what is coming, soonest first); 'talked' is what people replied or reacted to.
-async function listPage(page, { list, before, viewerId, viewerPoint = null }) {
+async function listPage(page, { list, before, viewerId, viewerPoint = null, town = null }) {
   const answer = { available: true, area: page.area, lists: page.lists || [], list, posts: [], next: null };
   if (page.edition) {
     answer.stories = [];
     if (!page.postsReady) return answer;
-    return storyListPage(page, answer, { list, before, viewerId, viewerPoint });
+    return storyListPage(page, answer, { list, before, viewerId, viewerPoint, town });
   }
   if (!page.postsReady) return answer;
   let ids = [];
@@ -519,12 +534,12 @@ async function listPage(page, { list, before, viewerId, viewerPoint = null }) {
 
 // A list as stories (AYM): `stories` are the list's stories and `posts` their posts, in the same order, so the apps
 // from before the magazine keep reading `posts`. Muted topics are left out; Earlier leaves out the front page.
-async function storyListPage(page, answer, { list, before, viewerId, viewerPoint }) {
+async function storyListPage(page, answer, { list, before, viewerId, viewerPoint, town }) {
   const filters = await viewerFilters(viewerId);
   const muted = mutedFrom(filters);
   const storyList = LISTS.includes(list) || STORY_LISTS.includes(list) ? list : ALL;
   const talkedPostIds = storyList === TALKED ? await talkedIds({ regionIds: page.regionIds }) : [];
-  const excludeIds = storyList === ALL ? frontIds(page.edition, muted) : new Set();
+  const excludeIds = storyList === ALL ? frontIds(page.edition, muted, null, town) : new Set();
   const found = await listStories(page.edition, { list: storyList, before, muted, excludeIds, talkedPostIds });
   const byId = await readPosts(found.stories.map((story) => story.post_id).filter(Boolean), viewerId, filters);
   const shown = found.stories.filter((story) => byId.has(story.post_id));
@@ -566,7 +581,7 @@ function countOpen(userId, page) {
  * feature is off, where no content region covers the point, and when the region has nothing to show. A failed read
  * answers the same way: Today's first half never waits on this.
  */
-async function aroundYou({ latitude, longitude, userId = null, list = null, before = null }) {
+async function aroundYou({ latitude, longitude, userId = null, list = null, before = null, town = null }) {
   // A list's answer keeps its shape when there is nothing to give (off, no region, a failed read): no posts, no next.
   const nothing = list ? { ...EMPTY, lists: [], list, posts: [], next: null } : EMPTY;
   if (!aroundYouEnabled()) return nothing;
@@ -574,19 +589,29 @@ async function aroundYou({ latitude, longitude, userId = null, list = null, befo
   const lng = Number(longitude);
   if (!hasUsableCoordinates(lat, lng)) return nothing;
   try {
-    const regions = coveringRegions(await activeRegions(), lat, lng);
+    // The point's place, county, metro and state regions (services/aroundYou/geoResolver.js); a failure there reads the
+    // circles that hold the point, as before the tiers.
+    const around = await resolveAround({ latitude: lat, longitude: lng }).catch(async (err) => {
+      logger.warn('Around you tiers could not be resolved', { error: err.message });
+      return { geo: null, regions: coveringRegions(await activeRegions(), lat, lng) };
+    });
+    const { regions } = around;
     if (!regions.length) return nothing;
-    const page = await regionPage(regions);
+    const page = await regionPage(regions, around.geo);
     if (!page.available) return nothing;
     // Where the person reads from, for a mapped story's distance (rounded, never kept or logged).
     const viewerPoint = { latitude: Math.round(lat * 100) / 100, longitude: Math.round(lng * 100) / 100 };
+    // The person's own town ("Camas, WA": their Home's or saved place's), for the edition's name; never logged.
+    const ownTown = typeof town === 'string' && town.trim().length >= 2 && town.length <= 80 ? town.trim() : null;
     if (list) {
       return await listPage(page, {
-        list: STORY_LISTS.includes(list) ? list : ALL, before, viewerId: userId, viewerPoint,
+        list: STORY_LISTS.includes(list) ? list : ALL, before, viewerId: userId, viewerPoint, town: ownTown,
       });
     }
     countOpen(userId, page);
-    return await withPosts(page, userId, viewerPoint);
+    // How recently each place was read decides which places get briefs ahead of time (last_opened_at, hourly at most).
+    markRegionsOpened(page.regionIds).catch(() => {});
+    return await withPosts(page, userId, viewerPoint, ownTown);
   } catch (err) {
     // The point stays out of the log.
     logger.warn('Around you could not be read', { error: err.message });
