@@ -1,0 +1,494 @@
+package app.pantopus.android.ui.screens.place.today.magazine
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.pantopus.android.data.api.models.aroundyou.AroundYouMagazineDto
+import app.pantopus.android.data.api.models.aroundyou.MagazineAlertDto
+import app.pantopus.android.data.api.models.aroundyou.MagazineTopicDto
+import app.pantopus.android.data.api.models.aroundyou.MagazineUpcomingDto
+import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
+import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
+import app.pantopus.android.ui.screens.place.today.AroundYouLists
+import app.pantopus.android.ui.screens.place.today.AroundYouListsUi
+import app.pantopus.android.ui.screens.root.ScrollAwayHeaderPage
+import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.PantopusIconImage
+import app.pantopus.android.ui.theme.Radii
+import app.pantopus.android.ui.theme.Spacing
+
+/*
+ * Around you as a local magazine (founder, 2026-12-02; `CONTRACT.md` §4): under Today's big At home | Around you
+ * switch, the topic chips, the alert strip, the lead story, the "Around <Town> & <County>" rows, the Coming up and Across
+ * <State> shelves, the coverage footer, then Earlier by day for as long as there are stories. A chip shows its own list;
+ * a tap on a story opens the Story Reader (pushed on a phone, on the right of the 2-pane split on a tablet or an unfolded
+ * foldable). Twins: iOS `AroundYouMagazineView.swift`, web `AroundYouMagazine.tsx`.
+ */
+
+/** What the magazine's taps do. */
+internal data class MagazineActions(
+    /** A story, and the list it was opened from (the reader moves through it in this order). */
+    val onOpenStory: (StoryCardDto, List<StoryCardDto>) -> Unit,
+    val onOpenAlert: (MagazineAlertDto) -> Unit,
+    val onOpenUpcoming: (MagazineUpcomingDto) -> Unit,
+    val onAddToCalendar: (MagazineUpcomingDto) -> Unit,
+    val menu: StoryMenuActions,
+)
+
+// More is asked for when this many rows, or fewer, are left under the last one showing.
+private const val ROWS_BEFORE_END = 4
+
+/** A run of a list's stories under one day ("" for a list without days). */
+private data class StoryDay(
+    val day: String,
+    val stories: List<StoryCardDto>,
+)
+
+@Composable
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
+internal fun AroundYouMagazine(
+    magazine: AroundYouMagazineDto,
+    top: Dp,
+    nowMs: Long,
+    cards: List<PulsePostCardContent>,
+    lists: AroundYouListsUi?,
+    /** The topics muted a moment ago (shown at once while the server saves them); null: the magazine's own. */
+    pendingMuted: Set<String>?,
+    /** The story the 2-pane reader shows (its row is highlighted); null on a phone. */
+    selectedStoryId: String?,
+    actions: MagazineActions,
+    modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState(),
+) {
+    ScrollAwayHeaderPage(listState)
+    val muted = pendingMuted ?: magazine.mutedTopics.toSet()
+    val visible: (StoryCardDto) -> Boolean = { story -> story.topic !in muted }
+    val chips = remember(magazine.topics, muted) { magazine.topics.filter { !it.muted && it.id !in muted } }
+    val state = lists?.state ?: AroundYouLists.State()
+    val offered = chips.any { it.id == state.id }
+    val selected = if (offered) state.id else AroundYouLists.ALL
+    // A chip the place no longer offers (a muted topic, another place) falls back to All.
+    LaunchedEffect(offered, state.id) {
+        if (!offered && state.id != AroundYouLists.ALL) lists?.onSelect?.invoke(AroundYouLists.ALL)
+    }
+    val all = selected == AroundYouLists.ALL
+    // Another chip is another list: it starts at its top, under the chips.
+    var showing by remember { mutableStateOf(selected) }
+    LaunchedEffect(selected) {
+        if (showing != selected) {
+            showing = selected
+            listState.scrollToItem(0)
+        }
+    }
+    val byPost = remember(cards) { cards.associateBy { it.id } }
+    val counts: (StoryCardDto) -> StoryCounts = { story -> countsOf(story, byPost[story.postId ?: story.post?.id]) }
+    val lead = magazine.lead?.takeIf(visible)
+    val rows = remember(magazine.stories, muted) { magazine.stories.filter(visible) }
+    val stateStories = remember(magazine.acrossState, muted) { magazine.acrossState.filter(visible) }
+    val shownIds = remember(lead, rows, stateStories) { (listOfNotNull(lead) + rows + stateStories).map { it.id }.toSet() }
+    val dated = selected != AroundYouLists.EVENTS && selected != AroundYouLists.TALKED
+    val days =
+        remember(state.stories, shownIds, selected, muted, nowMs / DAY_MS) {
+            val out = mutableListOf<StoryDay>()
+            for (story in state.stories.filter { visible(it) && !(all && it.id in shownIds) }) {
+                val day = if (dated) dayHeading(story.publishedAt, nowMs) else ""
+                val last = out.lastOrNull()
+                if (last != null && last.day == day) out[out.lastIndex] = last.copy(stories = last.stories + story) else out += StoryDay(day, listOf(story))
+            }
+            out.toList()
+        }
+    val listed = days.sumOf { it.stories.size }
+    // The order the reader moves through: what this list shows, top to bottom.
+    val order =
+        remember(lead, rows, stateStories, days, all) {
+            (if (all) listOfNotNull(lead) + rows + stateStories else emptyList()) + days.flatMap { it.stories }
+        }
+    val open: (StoryCardDto) -> Unit = { story -> actions.onOpenStory(story, order) }
+    val canAsk = chips.isNotEmpty() && lists != null
+    val nearEnd by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            (info.visibleItemsInfo.lastOrNull()?.index ?: -1) >= info.totalItemsCount - 1 - ROWS_BEFORE_END
+        }
+    }
+    LaunchedEffect(nearEnd, selected, state.pages, state.canReadMore, canAsk) {
+        if (canAsk && nearEnd && state.canReadMore) lists?.onMore?.invoke()
+    }
+    val town = magazine.placeLabel.substringBefore(',').trim()
+    val county = magazine.coverage.firstOrNull { it.tier == "county" }?.label?.takeIf { !it.equals(town, ignoreCase = true) }
+    val narrow = LocalConfiguration.current.screenWidthDp < SHELF_FULL_WIDTH_DP
+    LazyColumn(
+        state = listState,
+        modifier = modifier.fillMaxSize().background(PantopusColors.appBg).testTag("aroundYouMagazine"),
+        contentPadding = PaddingValues(top = top, bottom = 48.dp),
+    ) {
+        if (chips.size > 1) {
+            item(key = "chips") { MagazineChips(chips, selected) { id -> lists?.onSelect?.invoke(id) } }
+        }
+        if (all) {
+            magazine.alert?.let { alert ->
+                item(key = "alert") {
+                    val opens = alert.storyId != null || !alert.url.isNullOrBlank()
+                    MagazineAlertStrip(alert, onOpen = { actions.onOpenAlert(alert) }.takeIf { opens }, modifier = Modifier.padding(top = Spacing.s4))
+                }
+            }
+            if (lead != null) {
+                item(key = "leadHeading") {
+                    MagazineSectionHeading(
+                        title = "Lead story · ${lead.placeLabel.ifBlank { magazine.placeLabel }}",
+                        trailing = lead.updatedLabel(nowMs),
+                        trailingColor = PantopusColors.primary600,
+                        modifier = Modifier.padding(top = Spacing.s5, bottom = Spacing.s2),
+                    )
+                }
+                item(key = "lead_${lead.id}") {
+                    MagazineLeadCard(lead, counts(lead), selected = lead.id == selectedStoryId, onOpen = { open(lead) }, menu = actions.menu)
+                }
+            }
+            if (rows.isNotEmpty()) {
+                item(key = "rowsHeading") {
+                    MagazineSectionHeading(
+                        title = if (county != null) "Around $town & $county" else "Around ${town.ifBlank { "you" }}",
+                        modifier = Modifier.padding(top = Spacing.s6, bottom = Spacing.s2),
+                    )
+                }
+                storyRows("rows", rows, nowMs, counts, selectedStoryId, open, actions.menu)
+            }
+            if (magazine.upcoming.isNotEmpty()) {
+                item(key = "upcoming") {
+                    Column(modifier = Modifier.padding(top = Spacing.s6), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                        MagazineSectionHeading(title = "Coming up around ${town.ifBlank { "you" }}", trailing = "Local calendars")
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = Spacing.s4),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+                            modifier = Modifier.testTag("aroundYouUpcoming"),
+                        ) {
+                            items(magazine.upcoming, key = { it.id }) { item ->
+                                MagazineUpcomingCard(
+                                    item = item,
+                                    onOpen = { actions.onOpenUpcoming(item) }.takeIf { item.storyId != null || !item.url.isNullOrBlank() },
+                                    onAddToCalendar = { actions.onAddToCalendar(item) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (stateStories.isNotEmpty()) {
+                item(key = "acrossState") {
+                    Column(modifier = Modifier.padding(top = Spacing.s6), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                        MagazineSectionHeading(title = "Across ${magazine.stateLabel?.takeIf { it.isNotBlank() } ?: "the state"}")
+                        if (stateStories.size == 1 || !narrow) {
+                            Column(modifier = Modifier.padding(horizontal = Spacing.s4), verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
+                                stateStories.forEach { story ->
+                                    MagazineStateCard(story, selected = story.id == selectedStoryId, onOpen = { open(story) }, modifier = Modifier.fillMaxWidth())
+                                }
+                            }
+                        } else {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = Spacing.s4),
+                                horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+                                modifier = Modifier.testTag("aroundYouAcrossState"),
+                            ) {
+                                items(stateStories, key = { it.id }) { story ->
+                                    MagazineStateCard(story, selected = story.id == selectedStoryId, onOpen = { open(story) }, modifier = Modifier.width(300.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (lead == null && rows.isEmpty() && stateStories.isEmpty() && magazine.upcoming.isEmpty() && listed == 0) {
+                item(key = "empty") {
+                    MagazineEmpty(
+                        title = if (muted.isNotEmpty()) "Nothing new outside your muted topics" else "Nothing new around ${town.ifBlank { "you" }} yet",
+                        body =
+                            if (muted.isNotEmpty()) {
+                                "Muted topics stay hidden here and in your Morning and Evening Briefings. Change them in Topics."
+                            } else {
+                                "Local stories show here as outlets and public agencies publish them. Pull down to check again."
+                            },
+                    )
+                }
+            }
+            if (magazine.coverage.isNotEmpty()) {
+                item(key = "coverage") { MagazineCoverageFooter(magazine.coverage, modifier = Modifier.padding(top = Spacing.s6)) }
+            }
+        }
+        days.forEachIndexed { index, day ->
+            val heading =
+                when {
+                    all && day.day.isNotEmpty() -> "Earlier · ${day.day}"
+                    all -> "Earlier"
+                    else -> day.day
+                }
+            if (heading.isNotEmpty()) {
+                item(key = "day_${selected}_$index") {
+                    MagazineSectionHeading(heading, modifier = Modifier.padding(top = Spacing.s6, bottom = Spacing.s2).testTag("aroundYouDay_$index"))
+                }
+            } else if (index == 0) {
+                item(key = "top_$selected") { Box(Modifier.height(Spacing.s4)) }
+            }
+            storyRows("day_${selected}_$index", day.stories, nowMs, counts, selectedStoryId, open, actions.menu)
+        }
+        if (canAsk) magazineFoot(selected, chips, state, listed, onRetry = { lists?.onMore?.invoke() })
+    }
+}
+
+/** A day's (or a section's) rows in one rounded card, a hairline between rows. */
+private fun LazyListScope.storyRows(
+    group: String,
+    stories: List<StoryCardDto>,
+    nowMs: Long,
+    counts: (StoryCardDto) -> StoryCounts,
+    selectedStoryId: String?,
+    open: (StoryCardDto) -> Unit,
+    menu: StoryMenuActions,
+) {
+    stories.forEachIndexed { index, story ->
+        item(key = "${group}_${story.id}") {
+            val first = index == 0
+            val last = index == stories.lastIndex
+            val shape =
+                RoundedCornerShape(
+                    topStart = if (first) Radii.xl2 else 0.dp,
+                    topEnd = if (first) Radii.xl2 else 0.dp,
+                    bottomStart = if (last) Radii.xl2 else 0.dp,
+                    bottomEnd = if (last) Radii.xl2 else 0.dp,
+                )
+            Column(
+                modifier =
+                    Modifier
+                        .padding(horizontal = Spacing.s4)
+                        .clip(shape)
+                        .background(PantopusColors.appSurface)
+                        .border(1.dp, PantopusColors.appBorder, shape),
+            ) {
+                MagazineStoryRow(story, counts(story), nowMs, selected = story.id == selectedStoryId, onOpen = { open(story) }, menu = menu)
+                if (!last) Box(Modifier.fillMaxWidth().padding(horizontal = Spacing.s4).height(1.dp).background(PantopusColors.appBorderSubtle))
+            }
+        }
+    }
+}
+
+/** What follows a list: that it is being read, that a read failed, that it is empty, or that it has ended. */
+private fun LazyListScope.magazineFoot(
+    selected: String,
+    chips: List<MagazineTopicDto>,
+    state: AroundYouLists.State,
+    listed: Int,
+    onRetry: () -> Unit,
+) {
+    val all = selected == AroundYouLists.ALL
+    when {
+        state.failed ->
+            // Under All a failed read of the earlier stories says nothing until there are some: the page is whole.
+            if (!all || listed > 0) {
+                item(key = "foot_failed") {
+                    FootNote(
+                        if (listed > 0) "Couldn’t load more. Try again" else "Couldn’t load this list. Try again",
+                        Modifier.clickable(role = Role.Button, onClick = onRetry).testTag("aroundYouRetry"),
+                    )
+                }
+            }
+        state.loading ->
+            if (!all && listed == 0) {
+                item(key = "foot_loading_rows") { LoadingRows() }
+            } else if (listed > 0) {
+                item(key = "foot_loading") { FootNote("Loading…", Modifier.testTag("aroundYouLoading")) }
+            }
+        !all && state.pages > 0 && listed == 0 -> {
+            val label = chips.firstOrNull { it.id == selected }?.label.orEmpty()
+            item(key = "foot_empty") {
+                MagazineEmpty(
+                    title =
+                        when (selected) {
+                            AroundYouLists.TALKED -> "No one has replied yet"
+                            AroundYouLists.EVENTS -> "No events on the calendars this week"
+                            else -> "Nothing in ${label.ifBlank { "this topic" }} right now"
+                        },
+                    body =
+                        when (selected) {
+                            AroundYouLists.TALKED -> "Open a story and be the first to add a helpful local note."
+                            else -> "Try All, or check back later."
+                        },
+                    modifier = Modifier.testTag("aroundYouListEmpty"),
+                )
+            }
+        }
+        !state.hasMore && state.pages > 1 && listed > 0 ->
+            item(key = "foot_end") { FootNote("That’s everything so far.", Modifier.testTag("aroundYouEnd")) }
+    }
+}
+
+/** The chips over the magazine: which list shows (only those the server sends, muted ones left out). */
+@Composable
+private fun MagazineChips(
+    chips: List<MagazineTopicDto>,
+    selected: String,
+    onSelect: (String) -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(top = Spacing.s2)
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = Spacing.s4)
+                .selectableGroup()
+                .testTag("aroundYouLists"),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        chips.forEach { chip ->
+            val active = chip.id == selected
+            val shape = RoundedCornerShape(Radii.pill)
+            Text(
+                text = chip.label,
+                fontSize = 14.sp,
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (active) PantopusColors.appTextInverse else PantopusColors.appTextStrong,
+                maxLines = 1,
+                modifier =
+                    Modifier
+                        .clip(shape)
+                        .background(if (active) PantopusColors.primary600 else PantopusColors.appSurface)
+                        .border(1.dp, if (active) PantopusColors.primary600 else PantopusColors.appBorder, shape)
+                        .testTag("aroundYouList_${chip.id}")
+                        .selectable(selected = active, role = Role.RadioButton) { onSelect(chip.id) }
+                        .clearAndSetSemantics { contentDescription = chip.label }
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+            )
+        }
+    }
+}
+
+/** The calm empty state: a title and a line, in a card. */
+@Composable
+private fun MagazineEmpty(
+    title: String,
+    body: String,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(Radii.xl2)
+    Column(
+        modifier =
+            modifier
+                .padding(horizontal = Spacing.s4)
+                .padding(top = Spacing.s5)
+                .fillMaxWidth()
+                .clip(shape)
+                .background(PantopusColors.appSurface)
+                .border(1.dp, PantopusColors.appBorder, shape)
+                .padding(horizontal = Spacing.s5, vertical = Spacing.s8)
+                .semantics(mergeDescendants = true) {},
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        PantopusIconImage(icon = PantopusIcon.FileText, contentDescription = null, size = 28.dp, tint = PantopusColors.primary600)
+        Text(
+            title,
+            fontFamily = EditorialSerif,
+            fontSize = 20.sp,
+            lineHeight = 26.sp,
+            color = PantopusColors.appText,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(body, fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun FootNote(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = text,
+        fontSize = 13.sp,
+        color = PantopusColors.appTextSecondary,
+        textAlign = TextAlign.Center,
+        modifier = modifier.fillMaxWidth().padding(horizontal = Spacing.s5, vertical = Spacing.s4),
+    )
+}
+
+/** Rows that shimmer while a chip's first page is read, the shape of what comes. */
+@Composable
+private fun LoadingRows() {
+    val shape = RoundedCornerShape(Radii.xl2)
+    Column(
+        modifier =
+            Modifier
+                .padding(horizontal = Spacing.s4)
+                .padding(top = Spacing.s4)
+                .fillMaxWidth()
+                .clip(shape)
+                .background(PantopusColors.appSurface)
+                .border(1.dp, PantopusColors.appBorder, shape)
+                .padding(Spacing.s4)
+                .semantics { contentDescription = "Loading stories" }
+                .testTag("aroundYouLoadingRows"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s5),
+    ) {
+        repeat(LOADING_ROWS) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                Shimmer(width = 140.dp, height = 12.dp)
+                Shimmer(width = 280.dp, height = 18.dp)
+                Shimmer(width = 220.dp, height = 18.dp)
+                Shimmer(width = 180.dp, height = 12.dp)
+            }
+        }
+    }
+}
+
+private const val LOADING_ROWS = 3
+private const val DAY_MS = 86_400_000L
+
+/** Below this width the Across <State> cards scroll sideways; above it they stack. */
+private const val SHELF_FULL_WIDTH_DP = 600

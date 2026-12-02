@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -24,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,16 +42,24 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
 import app.pantopus.android.data.api.models.saved_places.AroundYouDto
 import app.pantopus.android.data.api.models.saved_places.AroundYouItemDto
 import app.pantopus.android.data.api.models.saved_places.AroundYouSectionDto
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.rememberShareTextWithCompletion
+import app.pantopus.android.ui.components.shareText
 import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
 import app.pantopus.android.ui.screens.feed.pulse.PulseRepostChooserSheet
 import app.pantopus.android.ui.screens.place.components.placeCard
+import app.pantopus.android.ui.screens.place.today.magazine.AroundYouMagazine
+import app.pantopus.android.ui.screens.place.today.magazine.MagazineActions
+import app.pantopus.android.ui.screens.place.today.magazine.MagazineTopicsSheet
+import app.pantopus.android.ui.screens.place.today.magazine.StoryMenuActions
+import app.pantopus.android.ui.screens.place.today.magazine.addToCalendar
+import app.pantopus.android.ui.screens.place.today.magazine.openOutside
 import app.pantopus.android.ui.screens.profile.ProfilePostCardActions
 import app.pantopus.android.ui.screens.profile.ProfilePostCards
 import app.pantopus.android.ui.screens.profile.ProfilePostOptionsSheet
@@ -131,14 +142,29 @@ private val noCards: StateFlow<List<PulsePostCardContent>> = MutableStateFlow(em
 private val noPost: StateFlow<String?> = MutableStateFlow(null)
 private val noList: StateFlow<AroundYouLists.State> = MutableStateFlow(AroundYouLists.State())
 
+/** What the magazine needs from Today beyond the page: the 2-pane selection, mutes, Topics and opening a story. */
+internal data class MagazineHostUi(
+    /** The story the 2-pane reader shows (its row is highlighted); null on a phone. */
+    val selectedStoryId: String? = null,
+    /** The topics just muted or unmuted, shown at once; null: the magazine's own. */
+    val pendingMuted: Set<String>? = null,
+    /** A story: its id, its card when the tap had one, and the list it was opened from. */
+    val onOpenStory: (storyId: String, story: StoryCardDto?, order: List<StoryCardDto>) -> Unit = { _, _, _ -> },
+    /** Topics' On / Muted (and "Mute <topic>" on a story): the muted topics to save. */
+    val onSetMutedTopics: (Set<String>) -> Unit = {},
+    val topicsOpen: Boolean = false,
+    val onDismissTopics: () -> Unit = {},
+)
+
 /**
- * Around you on the Today tab: the page, its posts' "Post options" (Share…, Report post) and report reasons as on a
- * profile, the Repost chooser as in Pulse, and the feedback a tap leaves. [controller] holds the cards and what the
- * viewer's taps did to them; a tap on a card opens its post page ([onOpenPost]); "Repost with your words" opens the
- * Pulse composer with the headline quoted ([onQuotePost]; null leaves that row out).
+ * Around you on the Today tab: the magazine (or, from a server before it, the page of posts), its posts' "Post options"
+ * (Share…, Report post) and report reasons as on a profile, the Repost chooser as in Pulse, Topics, and the feedback a
+ * tap leaves. [controller] holds the cards and what the viewer's taps did to them; a tap on a magazine story opens the
+ * Story Reader ([magazineUi]); a tap on an older page's card opens its post page ([onOpenPost]); "Repost with your
+ * words" opens the Pulse composer with the headline quoted ([onQuotePost]; null leaves that row out).
  */
 @Composable
-@Suppress("LongParameterList")
+@Suppress("LongParameterList", "LongMethod")
 internal fun TodayAroundYouHost(
     page: AroundYouDto,
     top: Dp,
@@ -152,6 +178,10 @@ internal fun TodayAroundYouHost(
     lists: AroundYouLists? = null,
     /** "Reply" and the reply preview on a card: its post page with the reply box ready to type in. */
     onReplyPost: (String) -> Unit = onOpenPost,
+    magazineUi: MagazineHostUi = MagazineHostUi(),
+    /** A note to show (a calendar app missing, a story with nothing to share). */
+    onToast: (String) -> Unit = {},
+    magazineListState: LazyListState = rememberLazyListState(),
 ) {
     val cards by (controller?.cards ?: noCards).collectAsStateWithLifecycle()
     val listState by (lists?.state ?: noList).collectAsStateWithLifecycle()
@@ -159,32 +189,89 @@ internal fun TodayAroundYouHost(
     val reportingId by (controller?.reportingPostId ?: noPost).collectAsStateWithLifecycle()
     val shareText = rememberShareTextWithCompletion()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val context = LocalContext.current
     LaunchedEffect(toast) {
         if (toast != null) {
             delay(toastDurationMillis(toast, minimumMillis = 2_000))
             onDismissToast()
         }
     }
+    val magazine = page.magazine
     Box(modifier = Modifier.fillMaxSize()) {
-        TodayAroundYouPage(
-            page = page,
-            top = top,
-            nowMs = nowMs,
-            cards = cards,
-            actions =
-                controller?.let { posts ->
-                    ProfilePostCardActions(
-                        onOpen = onOpenPost,
-                        onReact = posts::tapReaction,
-                        onChooseReaction = posts::chooseReaction,
-                        onOptions = posts::openOptions,
-                        onToggleSave = posts::toggleSave,
-                        // ↻ opens the Repost chooser, as on a Pulse card (Repost / Repost with your words).
-                        onToggleRepost = posts::openRepostChooser,
-                    )
-                } ?: ProfilePostCardActions(onOpen = onOpenPost),
-            lists = lists?.let { AroundYouListsUi(listState, onSelect = it::select, onMore = it::loadMore, onReply = onReplyPost) },
-        )
+        if (magazine != null) {
+            val muted = magazineUi.pendingMuted ?: magazine.mutedTopics.toSet()
+            val mutable = remember(magazine.topics) { magazine.mutableTopics.map { it.id }.toSet() }
+            AroundYouMagazine(
+                magazine = magazine,
+                top = top,
+                nowMs = nowMs,
+                cards = cards,
+                lists = lists?.let { AroundYouListsUi(listState, onSelect = it::select, onMore = it::loadMore, onReply = onReplyPost) },
+                pendingMuted = magazineUi.pendingMuted,
+                selectedStoryId = magazineUi.selectedStoryId,
+                listState = magazineListState,
+                actions =
+                    MagazineActions(
+                        onOpenStory = { story, order -> magazineUi.onOpenStory(story.id, story, order) },
+                        onOpenAlert = { alert ->
+                            val id = alert.storyId
+                            if (id != null) {
+                                magazineUi.onOpenStory(id, magazine.allStories.firstOrNull { it.id == id }, emptyList())
+                            } else {
+                                openOutside(context, alert.url)
+                            }
+                        },
+                        onOpenUpcoming = { item ->
+                            val id = item.storyId
+                            if (id != null) {
+                                magazineUi.onOpenStory(id, magazine.allStories.firstOrNull { it.id == id }, emptyList())
+                            } else {
+                                openOutside(context, item.url)
+                            }
+                        },
+                        onAddToCalendar = { item -> if (!addToCalendar(context, item)) onToast("No calendar app on this phone.") },
+                        menu =
+                            StoryMenuActions(
+                                onToggleSave = { story -> story.postKey?.let { controller?.toggleSave(it) } },
+                                onRepost = { story -> story.postKey?.let { controller?.openRepostChooser(it) } },
+                                onShare = { story ->
+                                    val url = story.shareUrl
+                                    val postId = story.postKey
+                                    when {
+                                        url != null -> context.shareText("${story.headline}\n$url")
+                                        postId != null && controller != null ->
+                                            controller.shareExternally(postId) { link, onCompleted ->
+                                                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && shareText(link, onCompleted)
+                                            }
+                                        else -> onToast("This story can’t be shared yet.")
+                                    }
+                                },
+                                onMute = { story -> magazineUi.onSetMutedTopics(muted + story.topic) },
+                                canMute = { story -> story.topic in mutable },
+                            ),
+                    ),
+            )
+        } else {
+            TodayAroundYouPage(
+                page = page,
+                top = top,
+                nowMs = nowMs,
+                cards = cards,
+                actions =
+                    controller?.let { posts ->
+                        ProfilePostCardActions(
+                            onOpen = onOpenPost,
+                            onReact = posts::tapReaction,
+                            onChooseReaction = posts::chooseReaction,
+                            onOptions = posts::openOptions,
+                            onToggleSave = posts::toggleSave,
+                            // ↻ opens the Repost chooser, as on a Pulse card (Repost / Repost with your words).
+                            onToggleRepost = posts::openRepostChooser,
+                        )
+                    } ?: ProfilePostCardActions(onOpen = onOpenPost),
+                lists = lists?.let { AroundYouListsUi(listState, onSelect = it::select, onMore = it::loadMore, onReply = onReplyPost) },
+            )
+        }
         toast?.let { message ->
             Toast(
                 text = message,
@@ -197,6 +284,14 @@ internal fun TodayAroundYouHost(
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 100.dp),
             )
         }
+    }
+    if (magazine != null && magazineUi.topicsOpen) {
+        MagazineTopicsSheet(
+            topics = magazine.mutableTopics,
+            muted = magazineUi.pendingMuted ?: magazine.mutedTopics.toSet(),
+            onSetMuted = magazineUi.onSetMutedTopics,
+            onDismiss = magazineUi.onDismissTopics,
+        )
     }
     if (controller == null) return
     optionsId?.let { id ->
@@ -219,6 +314,9 @@ internal fun TodayAroundYouHost(
         ProfilePostReportDialog(onReport = { reason -> controller.report(id, reason) }, onDismiss = { controller.cancelReport() })
     }
 }
+
+/** The id of the post a story's reactions, saves and reposts act on. */
+private val StoryCardDto.postKey: String? get() = postId ?: post?.id
 
 /** ↻ on an Around you card: Repost (or Undo repost) and Repost with your words, as on a Pulse card. */
 @Composable

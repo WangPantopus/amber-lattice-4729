@@ -1,5 +1,6 @@
 package app.pantopus.android.ui.screens.place.today
 
+import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
 import app.pantopus.android.data.api.models.feed.FeedConversation
 import app.pantopus.android.data.api.models.feed.FeedConversationPerson
 import app.pantopus.android.data.api.models.feed.FeedConversationReply
@@ -36,6 +37,8 @@ internal class AroundYouLists(
     data class State(
         val id: String = ALL,
         val posts: List<FeedPost> = emptyList(),
+        /** The same page's stories as magazine cards (`CONTRACT.md` §3.2), in the order of [posts]; empty from older servers. */
+        val stories: List<StoryCardDto> = emptyList(),
         /** Where the list continues; null at its end (or before its first page). */
         val next: String? = null,
         val loading: Boolean = false,
@@ -61,15 +64,17 @@ internal class AroundYouLists(
 
     private fun revision(): Int = cards()?.actionRevision ?: 0
 
-    /** The first page's posts, then the list's, as cards. */
+    /** The first page's posts, then the list's (its stories' posts too), as cards. */
     fun showCards(readRevision: Int) {
-        cards()?.show(pagePosts() + _state.value.posts, readRevision)
+        val now = _state.value
+        cards()?.show(pagePosts() + now.posts + now.stories.mapNotNull { it.post }, readRevision)
     }
 
     /** A card was tapped: its post (the first page's or the list's), to open its page from at once. */
     fun opened(postId: String): FeedPost? {
         openedPostId = postId
-        return (pagePosts() + _state.value.posts).firstOrNull { it.id == postId }
+        val now = _state.value
+        return (pagePosts() + now.posts + now.stories.mapNotNull { it.post }).firstOrNull { it.id == postId }
     }
 
     /**
@@ -79,7 +84,8 @@ internal class AroundYouLists(
     fun backFromPost() {
         val postId = openedPostId ?: return
         openedPostId = null
-        if (_state.value.posts.none { it.id == postId }) return
+        val now = _state.value
+        if (now.posts.none { it.id == postId } && now.stories.none { it.post?.id == postId }) return
         scope.launch { postsRepository.detailStored(postId, force = true).data?.post?.let(::take) }
     }
 
@@ -118,6 +124,7 @@ internal class AroundYouLists(
                         before.copy(
                             // A story that arrived between two reads can come back on the next page: each shows once.
                             posts = (before.posts + result.data.posts).distinctBy { it.id },
+                            stories = (before.stories + result.data.stories).distinctBy { it.id },
                             next = result.data.next,
                             loading = false,
                             pages = before.pages + 1,
@@ -143,7 +150,8 @@ internal class AroundYouLists(
             if (mine != generation) return@launch
             _state.value =
                 when (result) {
-                    is NetworkResult.Success -> State(id = now.id, posts = result.data.posts, next = result.data.next, pages = 1)
+                    is NetworkResult.Success ->
+                        State(id = now.id, posts = result.data.posts, stories = result.data.stories, next = result.data.next, pages = 1)
                     is NetworkResult.Failure -> _state.value.copy(loading = false, failed = true)
                 }
             if (result is NetworkResult.Success) showCards(startedAt)
@@ -153,8 +161,12 @@ internal class AroundYouLists(
     /** A post of the list as its own page now has it (its counts, the viewer's reaction, the latest reply). */
     private fun take(post: PostDetailDto) {
         val now = _state.value
-        if (now.posts.none { it.id == post.id }) return
-        _state.value = now.copy(posts = now.posts.map { if (it.id == post.id) it.after(post) else it })
+        if (now.posts.none { it.id == post.id } && now.stories.none { it.post?.id == post.id }) return
+        _state.value =
+            now.copy(
+                posts = now.posts.map { if (it.id == post.id) it.after(post) else it },
+                stories = now.stories.map { story -> story.post?.takeIf { it.id == post.id }?.let { story.copy(post = it.after(post)) } ?: story },
+            )
         showCards(revision())
     }
 

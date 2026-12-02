@@ -123,6 +123,10 @@ data class AroundYouDto(
 
     /** Every section's posts, in page order. */
     val posts: List<FeedPost> get() = sections.flatMap { it.posts.orEmpty() }
+
+    /** Every post the page's cards act on: the sections' and the magazine's stories', each once. */
+    val cardPosts: List<FeedPost>
+        get() = (posts + magazine?.allStories?.mapNotNull { it.post }.orEmpty()).distinctBy { it.id }
 }
 
 /** A list Around you offers as a chip: `all`, `talked` (what people replied or reacted to) or a topic. */

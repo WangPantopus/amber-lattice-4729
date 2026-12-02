@@ -4,17 +4,24 @@ import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -33,6 +40,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,6 +55,7 @@ import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.core.perf.ReportContentShown
 import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.ai.AIScreenContext
+import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
 import app.pantopus.android.data.api.models.homes.OwnershipClaimDto
 import app.pantopus.android.data.api.models.place.PlaceAddressRef
 import app.pantopus.android.ui.components.ErrorState
@@ -149,6 +160,13 @@ fun TodayTabScreen(
     onQuotePost: ((postId: String) -> Unit)? = null,
     /** "Reply" on an Around you card: its post page with the reply box ready to type in. */
     onReplyPost: (postId: String) -> Unit = onOpenPost,
+    /** A magazine story on a phone (or a narrow window): the Story Reader, pushed over Today. */
+    onOpenStory: (storyId: String) -> Unit = {},
+    /**
+     * The live Story Reader on the right of the 2-pane split (tablets, unfolded foldables; `CONTRACT.md` §4): the story,
+     * what Prev / Next opens, and what a mute from the reader does. Null: no split, stories open pushed.
+     */
+    storyPane: (@Composable (storyId: String, onOpenStory: (String) -> Unit, onMutedTopic: () -> Unit, modifier: Modifier) -> Unit)? = null,
     viewModel: TodayTabViewModel = hiltViewModel(),
     needsYou: NeedsYouViewModel = hiltViewModel(),
     christmasCards: ChristmasCardDoorsViewModel = hiltViewModel(),
@@ -196,6 +214,12 @@ fun TodayTabScreen(
     val keptAround = remember(aroundPlace) { viewModel.keptAround(aroundPlace) }
     val aroundPage = (around ?: keptAround)?.takeIf { it.showsSwitch && aroundPlace != null }
     val showsAround = half == TodayHalf.Around && aroundPage != null
+    // The magazine (2026-12-02): Topics, the 2-pane selection and mutes shown at once.
+    val magazine = aroundPage?.magazine?.takeIf { showsAround }
+    var topicsOpen by rememberSaveable { mutableStateOf(false) }
+    val selectedStory by viewModel.selectedStory.collectAsStateWithLifecycle()
+    val pendingMuted by viewModel.pendingMutedTopics.collectAsStateWithLifecycle()
+    val magazineList = rememberLazyListState()
     // The Today tab (the side menu marks it), for the guidance cards: card 3, its third line only with the switch.
     if (onOpenMenu != null) {
         GuidanceSpot(GuidanceSpotFacts(GuidanceScreen.Today, ready = state != TodayTabUiState.Loading, showsAroundYou = aroundPage != null))
@@ -261,162 +285,224 @@ fun TodayTabScreen(
     val nowMs = placeNow.toInstant().toEpochMilli()
     // The day scrolls under the title, which slides away while it scrolls down and comes back near the top (founder
     // request 2026-11-07, as on iPhone).
-    ScrollAwayHeaderLayout(
-        header = { TodayHeader(placeNow, state, onOpenMenu, half.takeIf { aroundPage != null }) { half = it } },
-        modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag("todayTab"),
-    ) { top ->
-        PullToRefreshUnderHeader(
-            isRefreshing = pulled && refreshing,
-            onRefresh = {
-                pulled = true
-                pullAll()
-            },
-            top = top,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            // With no sky to sit under (no place, a claim in review, Today couldn't load), Needs you comes first.
-            val needsYouFirst: @Composable () -> Unit = {
-                NeedsYouCard(
-                    needsYouItems,
-                    onOpen = onOpenLink,
-                    modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
-                    topGap = 0.dp,
-                )
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg)) {
+        // Tablets and unfolded foldables read the magazine and a story side by side (the newspaper split).
+        val twoPane = magazine != null && storyPane != null && maxWidth >= TWO_PANE_MIN_WIDTH
+        val listWidth = (maxWidth * LIST_SHARE).coerceIn(LIST_MIN_WIDTH, LIST_MAX_WIDTH)
+        // The story on the right: the row tapped last, else the lead (or the first story).
+        val paneStory = selectedStory ?: magazine?.let { it.lead ?: it.stories.firstOrNull() ?: it.acrossState.firstOrNull() }?.id
+        // Folding (or a narrower window) while reading a story there keeps reading it, pushed.
+        var wasTwoPane by rememberSaveable { mutableStateOf(twoPane) }
+        LaunchedEffect(twoPane) {
+            if (wasTwoPane && !twoPane && showsAround) selectedStory?.let(onOpenStory)
+            wasTwoPane = twoPane
+        }
+        val openStory: (String, StoryCardDto?, List<StoryCardDto>) -> Unit =
+            { id, card, order ->
+                viewModel.openStory(id, card, order)
+                if (!twoPane) onOpenStory(id)
             }
-            if (showsAround && aroundPage != null) {
-                TodayAroundYouHost(
-                    page = aroundPage,
+        Row(modifier = Modifier.fillMaxSize()) {
+            ScrollAwayHeaderLayout(
+                header = {
+                    TodayHeader(
+                        placeNow,
+                        state,
+                        onOpenMenu,
+                        half.takeIf { aroundPage != null },
+                        onHalf = { half = it },
+                        edition =
+                            magazine?.let { m ->
+                                TodayEditionUi(
+                                    line =
+                                        listOf(m.placeLabel.ifBlank { aroundPage?.area.orEmpty() }, m.dateLabel)
+                                            .filter { it.isNotBlank() }
+                                            .joinToString(" · "),
+                                    mutedCount = (pendingMuted ?: m.mutedTopics.toSet()).size,
+                                    onTopics = { topicsOpen = true },
+                                )
+                            },
+                    )
+                },
+                modifier =
+                    (if (twoPane) Modifier.width(listWidth).fillMaxHeight() else Modifier.fillMaxSize())
+                        .background(PantopusColors.appBg)
+                        .testTag("todayTab"),
+            ) { top ->
+                PullToRefreshUnderHeader(
+                    isRefreshing = pulled && refreshing,
+                    onRefresh = {
+                        pulled = true
+                        pullAll()
+                    },
                     top = top,
-                    nowMs = nowMs,
-                    controller = viewModel.aroundCards,
-                    toast = aroundToast,
-                    onDismissToast = viewModel::dismissAroundToast,
-                    onOpenPost = { postId ->
-                        viewModel.seedAroundPost(postId)
-                        onOpenPost(postId)
-                    },
-                    onQuotePost = onQuotePost,
-                    lists = viewModel.aroundLists,
-                    onReplyPost = { postId ->
-                        viewModel.seedAroundPost(postId)
-                        onReplyPost(postId)
-                    },
-                )
-                return@PullToRefreshUnderHeader
-            }
-            when (val current = state) {
-                TodayTabUiState.Loading -> TodayPlaceholders(Modifier.padding(top = top))
-                TodayTabUiState.NoPlace -> {
-                    ScrollAwayHeaderPage(scroll)
-                    Column(modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(top = top)) {
-                        needsYouFirst()
-                        // No address yet and no city kept: Today starts where they are.
-                        TodayAreaStartCard(
-                            locating = locating,
-                            refused = locationRefused,
-                            onUseLocation = useMyLocation,
-                            onTypeAddress = onTypeAddress,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    // With no sky to sit under (no place, a claim in review, Today couldn't load), Needs you comes first.
+                    val needsYouFirst: @Composable () -> Unit = {
+                        NeedsYouCard(
+                            needsYouItems,
+                            onOpen = onOpenLink,
+                            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
+                            topGap = 0.dp,
                         )
                     }
-                }
-                is TodayTabUiState.ClaimInReview -> {
-                    ScrollAwayHeaderPage(scroll)
-                    Column(modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(top = top)) {
-                        needsYouFirst()
-                        ClaimInReviewCard(current.claim) { onCheckClaim(current.claim.homeId) }
+                    if (showsAround && aroundPage != null) {
+                        TodayAroundYouHost(
+                            page = aroundPage,
+                            top = top,
+                            nowMs = nowMs,
+                            controller = viewModel.aroundCards,
+                            toast = aroundToast,
+                            onDismissToast = viewModel::dismissAroundToast,
+                            onOpenPost = { postId ->
+                                viewModel.seedAroundPost(postId)
+                                onOpenPost(postId)
+                            },
+                            onQuotePost = onQuotePost,
+                            lists = viewModel.aroundLists,
+                            onReplyPost = { postId ->
+                                viewModel.seedAroundPost(postId)
+                                onReplyPost(postId)
+                            },
+                            magazineUi =
+                                MagazineHostUi(
+                                    selectedStoryId = paneStory.takeIf { twoPane },
+                                    pendingMuted = pendingMuted,
+                                    onOpenStory = openStory,
+                                    onSetMutedTopics = viewModel::setMutedTopics,
+                                    topicsOpen = topicsOpen,
+                                    onDismissTopics = { topicsOpen = false },
+                                ),
+                            onToast = viewModel::showAroundToast,
+                            magazineListState = magazineList,
+                        )
+                        return@PullToRefreshUnderHeader
                     }
-                }
-                is TodayTabUiState.Error ->
-                    Column(modifier = Modifier.fillMaxSize().padding(top = top)) {
-                        needsYouFirst()
-                        ErrorState(message = current.message, onRetry = pullAll, modifier = Modifier.weight(1f))
-                    }
-                is TodayTabUiState.Loaded -> {
-                    ScrollAwayHeaderPage(scroll)
-                    Column(
-                        modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(top = top).padding(horizontal = 16.dp),
-                    ) {
-                        val age = nowMs - current.fetchedAt
-                        if (current.showsRefreshFailure(pullFailed, age)) {
-                            RefreshFailedLine(RefreshNotice(current.fetchedAt, viewModel::pull), Modifier.padding(bottom = 10.dp))
+                    when (val current = state) {
+                        TodayTabUiState.Loading -> TodayPlaceholders(Modifier.padding(top = top))
+                        TodayTabUiState.NoPlace -> {
+                            ScrollAwayHeaderPage(scroll)
+                            Column(modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(top = top)) {
+                                needsYouFirst()
+                                // No address yet and no city kept: Today starts where they are.
+                                TodayAreaStartCard(
+                                    locating = locating,
+                                    refused = locationRefused,
+                                    onUseLocation = useMyLocation,
+                                    onTypeAddress = onTypeAddress,
+                                )
+                            }
                         }
-                        if (current.savedAnchorMatches) {
-                            StatusChip("Saved place · Only you", modifier = Modifier.padding(bottom = 12.dp))
+                        is TodayTabUiState.ClaimInReview -> {
+                            ScrollAwayHeaderPage(scroll)
+                            Column(modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(top = top)) {
+                                needsYouFirst()
+                                ClaimInReviewCard(current.claim) { onCheckClaim(current.claim.homeId) }
+                            }
                         }
-                        TodayClaimBanner(current.claim, onCheckClaim)
-                        val homeId = current.calendarHomeId
-                        val tab =
-                            TodayTabParts(
-                                tasks = agendaTasks.takeIf { homeId != null }.orEmpty(),
-                                plans = plansUi?.takeIf { it.on }?.upcoming.orEmpty(),
-                                actions =
-                                    AgendaActions(
-                                        onOpenTask = homeId?.let { home -> { task -> onOpenTask(home, task) } },
-                                        onOpenPlan = plans?.onOpenPlan,
-                                    ),
-                                // Nearby Plans (A1, A2, A5): today's plan and the day-after cards, in "Coming up at home".
-                                plansBlock =
-                                    plans?.let { actions ->
-                                        plansViewModel?.let { vm ->
-                                            {
-                                                PlansTodayCards(
-                                                    actions = actions,
-                                                    title = "Your plans today",
-                                                    modifier = Modifier.padding(top = 12.dp),
-                                                    viewModel = vm,
-                                                )
-                                            }
-                                        }
-                                    },
-                                onAddHome = onClaim.takeIf { current.savedPlace != null },
-                                onAsk = onAsk?.let { ask -> { ask(AIScreenContext.today(viewModel.shownHomeId)) } },
-                                radonRequested = homeId != null && radonHomeId == homeId,
-                                onRadonShown = onRadonShown,
-                                needsYou = { agendaTaskIds -> NeedsYouCard(needsYouItems, onOpenLink, agendaTaskIds = agendaTaskIds) },
-                                skyShare = skyShare,
-                                christmas = christmasCountdown(cardsOpen, onSendChristmasCard),
-                                // The city's day before an address: the rest needs the street, last on the page.
-                                last = current.area?.let { { TodayAreaAddAddressCard(onAdd = onTypeAddress) } },
-                                pickup =
-                                    PickupJourney(
-                                        litRequested = homeId != null && pickupHomeId == homeId && pickupRead,
-                                        onLitShown = onPickupShown,
-                                    ),
-                                // For a person whose Today shows a home or a saved address.
-                                house =
-                                    if (houseOn && (homeId != null || current.savedPlace != null)) {
-                                        TodayHouse(
-                                            mailbox = LaunchFeatures.mailbox,
-                                            unopenedMail = unopenedMail,
-                                            onOpenMail = onOpenMail,
-                                            needsYou = needsYouItems,
-                                            onOpenLink = onOpenLink,
-                                            plan = firstPlanCard(plansUi, plans),
-                                            card = { page ->
-                                                TodayHouseNeedsYouCard(needsYouItems, onOpenLink, unopenedMail, onOpenMail, page)
+                        is TodayTabUiState.Error ->
+                            Column(modifier = Modifier.fillMaxSize().padding(top = top)) {
+                                needsYouFirst()
+                                ErrorState(message = current.message, onRetry = pullAll, modifier = Modifier.weight(1f))
+                            }
+                        is TodayTabUiState.Loaded -> {
+                            ScrollAwayHeaderPage(scroll)
+                            Column(
+                                modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(top = top).padding(horizontal = 16.dp),
+                            ) {
+                                val age = nowMs - current.fetchedAt
+                                if (current.showsRefreshFailure(pullFailed, age)) {
+                                    RefreshFailedLine(RefreshNotice(current.fetchedAt, viewModel::pull), Modifier.padding(bottom = 10.dp))
+                                }
+                                if (current.savedAnchorMatches) {
+                                    StatusChip("Saved place · Only you", modifier = Modifier.padding(bottom = 12.dp))
+                                }
+                                TodayClaimBanner(current.claim, onCheckClaim)
+                                val homeId = current.calendarHomeId
+                                val tab =
+                                    TodayTabParts(
+                                        tasks = agendaTasks.takeIf { homeId != null }.orEmpty(),
+                                        plans = plansUi?.takeIf { it.on }?.upcoming.orEmpty(),
+                                        actions =
+                                            AgendaActions(
+                                                onOpenTask = homeId?.let { home -> { task -> onOpenTask(home, task) } },
+                                                onOpenPlan = plans?.onOpenPlan,
+                                            ),
+                                        // Nearby Plans (A1, A2, A5): today's plan and the day-after cards, in "Coming up at home".
+                                        plansBlock =
+                                            plans?.let { actions ->
+                                                plansViewModel?.let { vm ->
+                                                    {
+                                                        PlansTodayCards(
+                                                            actions = actions,
+                                                            title = "Your plans today",
+                                                            modifier = Modifier.padding(top = 12.dp),
+                                                            viewModel = vm,
+                                                        )
+                                                    }
+                                                }
                                             },
-                                        )
-                                    } else {
-                                        null
-                                    },
-                            )
-                        CompositionLocalProvider(LocalPlaceDetailRetry provides viewModel::pull) {
-                            PlaceTodayDetailContent(
-                                current.intelligence,
-                                viewModel.takeIf { current.calendarHomeId != null },
-                                radonFactory = viewModel.radonFactory.takeIf { current.calendarHomeId != null },
-                                pilotEvents = viewModel.pilotEvents,
-                                radonContext = viewModel.radonContext,
-                                onOpenBallot = onOpenPlace?.let { open -> { viewModel.shownHomeId?.let(open) } },
-                                alertsCheck = alertsCheck(age, refreshing, current.refreshFailed),
-                                radonMemory = viewModel.radonMemory,
-                                tab = tab,
-                            )
+                                        onAddHome = onClaim.takeIf { current.savedPlace != null },
+                                        onAsk = onAsk?.let { ask -> { ask(AIScreenContext.today(viewModel.shownHomeId)) } },
+                                        radonRequested = homeId != null && radonHomeId == homeId,
+                                        onRadonShown = onRadonShown,
+                                        needsYou = { agendaTaskIds -> NeedsYouCard(needsYouItems, onOpenLink, agendaTaskIds = agendaTaskIds) },
+                                        skyShare = skyShare,
+                                        christmas = christmasCountdown(cardsOpen, onSendChristmasCard),
+                                        // The city's day before an address: the rest needs the street, last on the page.
+                                        last = current.area?.let { { TodayAreaAddAddressCard(onAdd = onTypeAddress) } },
+                                        pickup =
+                                            PickupJourney(
+                                                litRequested = homeId != null && pickupHomeId == homeId && pickupRead,
+                                                onLitShown = onPickupShown,
+                                            ),
+                                        // For a person whose Today shows a home or a saved address.
+                                        house =
+                                            if (houseOn && (homeId != null || current.savedPlace != null)) {
+                                                TodayHouse(
+                                                    mailbox = LaunchFeatures.mailbox,
+                                                    unopenedMail = unopenedMail,
+                                                    onOpenMail = onOpenMail,
+                                                    needsYou = needsYouItems,
+                                                    onOpenLink = onOpenLink,
+                                                    plan = firstPlanCard(plansUi, plans),
+                                                    card = { page ->
+                                                        TodayHouseNeedsYouCard(needsYouItems, onOpenLink, unopenedMail, onOpenMail, page)
+                                                    },
+                                                )
+                                            } else {
+                                                null
+                                            },
+                                    )
+                                CompositionLocalProvider(LocalPlaceDetailRetry provides viewModel::pull) {
+                                    PlaceTodayDetailContent(
+                                        current.intelligence,
+                                        viewModel.takeIf { current.calendarHomeId != null },
+                                        radonFactory = viewModel.radonFactory.takeIf { current.calendarHomeId != null },
+                                        pilotEvents = viewModel.pilotEvents,
+                                        radonContext = viewModel.radonContext,
+                                        onOpenBallot = onOpenPlace?.let { open -> { viewModel.shownHomeId?.let(open) } },
+                                        alertsCheck = alertsCheck(age, refreshing, current.refreshFailed),
+                                        radonMemory = viewModel.radonMemory,
+                                        tab = tab,
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(96.dp))
+                            }
                         }
-                        Spacer(modifier = Modifier.height(96.dp))
                     }
                 }
             }
+        if (twoPane && paneStory != null && storyPane != null) {
+            Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(PantopusColors.appBorder))
+            storyPane(
+                paneStory,
+                { id -> viewModel.selectStory(id) },
+                { viewModel.readAround(aroundPlace) },
+                Modifier.weight(1f).fillMaxHeight().testTag("todayStoryPane"),
+            )
+        }
         }
     }
 }
@@ -445,6 +531,15 @@ private fun christmasCountdown(
     return { ChristmasCountdownCard(days = days, onSend = onSend, modifier = Modifier.padding(top = 12.dp)) }
 }
 
+/** Around you's edition line under Today's title, and its Topics button (`CONTRACT.md` §4). */
+internal data class TodayEditionUi(
+    /** "Vancouver, WA · Tue, Dec 2". */
+    val line: String,
+    /** Muted topics: the button says "N muted" instead of "Topics". */
+    val mutedCount: Int,
+    val onTopics: () -> Unit,
+)
+
 /** The title, date and address, with the side menu at the end of the title line. */
 @Composable
 private fun TodayHeader(
@@ -454,9 +549,11 @@ private fun TodayHeader(
     /** At home | Around you, only where there is something around to show (null: no switch). */
     half: TodayHalf? = null,
     onHalf: (TodayHalf) -> Unit = {},
+    /** Around you's magazine is showing: its edition line and Topics take the date and address's place. */
+    edition: TodayEditionUi? = null,
 ) {
     Column(modifier = Modifier.padding(top = 10.dp, bottom = 10.dp)) {
-        TodayTitleRow(placeNow, state, onOpenMenu)
+        TodayTitleRow(placeNow, state, onOpenMenu, edition)
         if (half != null) {
             TodayHalfSwitch(half, onHalf, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
         }
@@ -468,6 +565,7 @@ private fun TodayTitleRow(
     placeNow: ZonedDateTime,
     state: TodayTabUiState,
     onOpenMenu: (() -> Unit)?,
+    edition: TodayEditionUi? = null,
 ) {
     // ☰ first, the chat button last (founder decisions 2026-10-20 and 2026-11-08).
     Row(modifier = Modifier.padding(start = 4.dp, end = 6.dp)) {
@@ -475,35 +573,87 @@ private fun TodayTitleRow(
         Column(modifier = Modifier.weight(1f).padding(start = if (onOpenMenu != null) 2.dp else 14.dp)) {
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Today", fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp, color = PantopusColors.appText)
-                // The date beside the title (the f1-today-tab design); it turns over at midnight.
-                Text(
-                    placeNow.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = PantopusColors.appTextMuted,
-                    modifier = Modifier.padding(bottom = 3.dp),
-                )
+                // The date beside the title (the f1-today-tab design); it turns over at midnight. The magazine's edition
+                // line carries the date instead.
+                if (edition == null) {
+                    Text(
+                        placeNow.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PantopusColors.appTextMuted,
+                        modifier = Modifier.padding(bottom = 3.dp),
+                    )
+                }
             }
-            (state as? TodayTabUiState.Loaded)?.let { loaded ->
-                // A city kept before an address shows its name ("Vancouver, WA") where an address would.
-                val area = loaded.area
-                if (area != null) {
-                    TodayAddressText(area.label ?: loaded.intelligence.place.label)
-                } else {
-                    TodayAddressLine(loaded.intelligence.place)
+            if (edition != null) {
+                TodayAddressText(edition.line, Modifier.testTag("aroundYouEdition"))
+            } else {
+                (state as? TodayTabUiState.Loaded)?.let { loaded ->
+                    // A city kept before an address shows its name ("Vancouver, WA") where an address would.
+                    val area = loaded.area
+                    if (area != null) {
+                        TodayAddressText(area.label ?: loaded.intelligence.place.label)
+                    } else {
+                        TodayAddressLine(loaded.intelligence.place)
+                    }
                 }
             }
         }
+        edition?.let { TopicsButton(it, Modifier.offset(y = (-2).dp)) }
         if (onOpenMenu != null) MessagesButton(testTag = "today.chat", modifier = Modifier.offset(y = (-10).dp))
     }
 }
+
+/** "Topics ⚙" (or "2 muted"): the magazine's Topics sheet. */
+@Composable
+private fun TopicsButton(
+    edition: TodayEditionUi,
+    modifier: Modifier = Modifier,
+) {
+    val label = if (edition.mutedCount > 0) "${edition.mutedCount} muted" else "Topics"
+    val shape = RoundedCornerShape(50)
+    Row(
+        modifier =
+            modifier
+                .heightIn(min = 48.dp)
+                .clip(shape)
+                .clickable(role = Role.Button, onClickLabel = "Choose Around you topics", onClick = edition.onTopics)
+                .padding(horizontal = 4.dp, vertical = 6.dp)
+                .testTag("aroundYouTopics")
+                .semantics(mergeDescendants = true) { contentDescription = "Topics. $label" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .clip(shape)
+                    .background(PantopusColors.appSurface)
+                    .border(1.dp, PantopusColors.appBorder, shape)
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appTextStrong, maxLines = 1)
+            PantopusIconImage(icon = PantopusIcon.Settings, contentDescription = null, size = 14.dp, tint = PantopusColors.appTextMuted)
+        }
+    }
+}
+
+/** The 2-pane split starts at this width (tablets, unfolded foldables, a wide window); narrower, stories open pushed. */
+private val TWO_PANE_MIN_WIDTH = 640.dp
+private val LIST_MIN_WIDTH = 300.dp
+private val LIST_MAX_WIDTH = 410.dp
+private const val LIST_SHARE = 0.42f
 
 /** "1421 SE Oak St · Portland", as iOS's Today and the Place pages show it. */
 @Composable
 private fun TodayAddressLine(place: PlaceAddressRef) = TodayAddressText(placeDetailAddress(place))
 
 @Composable
-private fun TodayAddressText(text: String) {
+private fun TodayAddressText(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
     Text(
         text,
         fontSize = 13.sp,
@@ -511,6 +661,7 @@ private fun TodayAddressText(text: String) {
         color = PantopusColors.appTextMuted,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
     )
 }
 

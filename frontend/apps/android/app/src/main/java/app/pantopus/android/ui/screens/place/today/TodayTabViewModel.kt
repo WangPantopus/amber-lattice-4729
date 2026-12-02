@@ -11,6 +11,7 @@ import app.pantopus.android.data.ai.PickupFlyerReading
 import app.pantopus.android.data.ai.RadonReportReader
 import app.pantopus.android.data.ai.RadonReportReading
 import app.pantopus.android.data.analytics.PilotEvents
+import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
 import app.pantopus.android.data.api.models.homes.HomeTaskDto
 import app.pantopus.android.data.api.models.homes.MyHomesResponse
 import app.pantopus.android.data.api.models.homes.OwnershipClaimDto
@@ -124,6 +125,11 @@ class TodayTabViewModel
             _aroundToast.value = null
         }
 
+        /** A note from the magazine itself ("No calendar app on this phone."). */
+        fun showAroundToast(message: String) {
+            _aroundToast.value = message
+        }
+
         /**
          * Around you's headlines as Pulse cards (each is a post by the Pantopus curator account), with what the viewer's
          * taps did to them: the profile's card controller, so the same taps, endpoints and menus. Null without Hilt.
@@ -139,7 +145,7 @@ class TodayTabViewModel
          */
         internal val aroundLists: AroundYouLists? by lazy {
             if (!::aroundYou.isInitialized || !::postsRepository.isInitialized) return@lazy null
-            AroundYouLists(viewModelScope, aroundYou, postsRepository, { aroundCards }) { _around.value?.posts.orEmpty() }
+            AroundYouLists(viewModelScope, aroundYou, postsRepository, { aroundCards }) { _around.value?.cardPosts.orEmpty() }
         }
 
         private val _locating = MutableStateFlow(false)
@@ -192,7 +198,7 @@ class TodayTabViewModel
                 // Another place starts at All, with no list read.
                 aroundLists?.show(place)
                 // A copy never undoes a tap (-1 is no read's revision).
-                kept?.let { aroundLists?.showCards(-1) ?: aroundCards?.show(it.posts, readRevision = -1) }
+                kept?.let { aroundLists?.showCards(-1) ?: aroundCards?.show(it.cardPosts, readRevision = -1) }
             }
             if (place == null || !::aroundYou.isInitialized) return
             // Back from a post's page: its card in the open list takes what was done there.
@@ -203,7 +209,7 @@ class TodayTabViewModel
                 val result = aroundYou.read(place)
                 if (result is NetworkResult.Success && aroundPlace == place) {
                     _around.value = result.data
-                    aroundLists?.showCards(revision) ?: aroundCards?.show(result.data.posts, readRevision = revision)
+                    aroundLists?.showCards(revision) ?: aroundCards?.show(result.data.cardPosts, readRevision = revision)
                 }
             }
         }
@@ -211,7 +217,68 @@ class TodayTabViewModel
         /** An Around you card was tapped: its post page opens at once from the card's copy (as from Pulse). */
         fun seedAroundPost(postId: String) {
             if (!::postsRepository.isInitialized) return
-            (aroundLists?.opened(postId) ?: _around.value?.posts?.firstOrNull { it.id == postId })?.let(postsRepository::seedDetail)
+            (aroundLists?.opened(postId) ?: _around.value?.cardPosts?.firstOrNull { it.id == postId })?.let(postsRepository::seedDetail)
+        }
+
+        private val _selectedStory = MutableStateFlow<String?>(null)
+
+        /**
+         * The story the 2-pane split shows on the right (tablets, unfolded foldables): the row tapped last, kept across
+         * rotation and fold; null shows the lead story.
+         */
+        val selectedStory: StateFlow<String?> = _selectedStory.asStateFlow()
+
+        /**
+         * A magazine story was opened ([story] is its card, when the tap had one): [order] (the list it was opened from)
+         * becomes the order the Story Reader moves through, and in the 2-pane split the story shows on the right.
+         */
+        fun openStory(
+            storyId: String,
+            story: StoryCardDto?,
+            order: List<StoryCardDto>,
+        ) {
+            if (::aroundYou.isInitialized) aroundYou.rememberEdition(order.ifEmpty { listOfNotNull(story) })
+            _selectedStory.value = storyId
+            story?.post?.let { post -> if (::postsRepository.isInitialized) postsRepository.seedDetail(post) }
+        }
+
+        /** The 2-pane reader moved on (Prev / Next): the row it shows is highlighted. */
+        fun selectStory(storyId: String) {
+            _selectedStory.value = storyId
+        }
+
+        private val _mutedTopics = MutableStateFlow<Set<String>?>(null)
+
+        /**
+         * The topics just muted or unmuted in Topics, shown at once while the server saves them and Around you is read
+         * again; null once a read carries them.
+         */
+        val pendingMutedTopics: StateFlow<Set<String>?> = _mutedTopics.asStateFlow()
+
+        /** Topics' On / Muted: mutes exactly [topics] (Around you and the Morning and Evening Briefings), then reads again. */
+        fun setMutedTopics(topics: Set<String>) {
+            if (!::aroundYou.isInitialized) return
+            _mutedTopics.value = topics
+            viewModelScope.launch {
+                when (aroundYou.setMutedTopics(topics.toList())) {
+                    is NetworkResult.Success -> {
+                        val place = aroundPlace
+                        if (place != null) {
+                            val result = aroundYou.read(place)
+                            if (result is NetworkResult.Success && aroundPlace == place) {
+                                _around.value = result.data
+                                aroundLists?.refresh()
+                                aroundLists?.showCards(aroundCards?.actionRevision ?: 0)
+                            }
+                        }
+                        if (_mutedTopics.value == topics) _mutedTopics.value = null
+                    }
+                    is NetworkResult.Failure -> {
+                        if (_mutedTopics.value == topics) _mutedTopics.value = null
+                        _aroundToast.value = "Couldn’t change your topics. Try again."
+                    }
+                }
+            }
         }
 
         /** The home this tab shows, once resolved. */
