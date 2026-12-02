@@ -50,7 +50,8 @@ interface Props {
   selected: string | null;
   /** The box in view (the map's own reads) and the box of the part left open by the top line and the list (the list's). */
   onBox(box: Box, open: Box): void;
-  onPick(key: string): void;
+  /** A pin tapped. A group's tap that opens (one spot, or the closest zoom) also gives the group's pins, its lead first. */
+  onPick(key: string, group?: string[]): void;
   /** Heights and floating are on for this reader (the read's `heights_on` and `float_on`). */
   float?: boolean;
   /** Live beams in the box (CONTRACT 9h). */
@@ -326,6 +327,8 @@ const timeOf = (p: Pin) =>
     p.type === 'ring' ? p.ring.newest_at : p.type === 'mark' ? String(p.mark.post.created_at || '') : p.type === 'ticket' ? '' : p.moment.created_at,
   ) || 0;
 const unseenPin = (p: Pin) => p.type === 'ring' && p.ring.unseen_count > 0;
+/** A group's pins in the order it shows them: the unseen first, then the newest; the first is the one drawn. */
+const leadFirst = (members: Pin[]) => [...members].sort((a, b) => Number(unseenPin(b)) - Number(unseenPin(a)) || timeOf(b) - timeOf(a));
 /** Rings, kept and Explore Moments and plain posts gather into groups; Heads-ups and plans' tickets always stand alone. */
 const groupable = (p: Pin) => p.type === 'ring' || p.type === 'kept' || p.type === 'explore' || (p.type === 'mark' && !p.mark.heads_up);
 
@@ -334,7 +337,7 @@ const groupable = (p: Pin) => p.type === 'ring' || p.type === 'kept' || p.type =
  * the bottom left and the count at the top right.
  */
 function groupElement(members: Pin[], now: number, sky: Sky, pictured: boolean): { el: HTMLElement; lead: Pin } {
-  const lead = [...members].sort((a, b) => Number(unseenPin(b)) - Number(unseenPin(a)) || timeOf(b) - timeOf(a))[0];
+  const lead = leadFirst(members)[0];
   let { el } = pinElement(lead, now, sky, pictured);
   if (!el.classList.contains('rp-ring')) {
     // A post with no picture leads: the group is a circle in its kind's colour.
@@ -744,7 +747,8 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, mo
           const lats = unit.map((u) => u.point.latitude),
             lngs = unit.map((u) => u.point.longitude);
           const oneSpot = Math.max(...lats) - Math.min(...lats) < ONE_SPOT && Math.max(...lngs) - Math.min(...lngs) < ONE_SPOT;
-          if (oneSpot || map.zoom() >= 17) return latest.current.onPick(pin.key);
+          // The whole group goes with it, so the viewer can go through all of it (the count it showed), not only the lead.
+          if (oneSpot || map.zoom() >= 17) return latest.current.onPick(pin.key, leadFirst(unit).map((u) => u.key));
           const cover = coveredInsets(ref.current);
           map.fit(
             unit.map((u) => u.point),
