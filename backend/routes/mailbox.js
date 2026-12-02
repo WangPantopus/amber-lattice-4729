@@ -28,6 +28,7 @@ const { checkHomePermission } = require('../utils/homePermissions');
 const { getBusinessIdsWithPermissions } = require('../utils/businessPermissions');
 const { VERIFICATION_RANK } = require('../utils/businessConstants');
 const mailObjects = require('../services/mailObjectStorage');
+const mailPrivateMedia = require('../services/mailPrivateMedia');
 const notificationService = require('../services/notificationService');
 const emailService = require('../services/emailService');
 const smsService = require('../services/smsService');
@@ -4949,6 +4950,7 @@ router.get('/:id/object', verifyToken, async (req, res) => {
     if (!objectData) {
       return res.status(404).json({ error: 'Mail object not found' });
     }
+    await mailPrivateMedia.signLetterVoice(objectData.payload);
 
     // A letter sent as a business: see presentMailSender.
     const hideSender = sentAsBusiness(mail) && String(mail.sender_user_id) !== String(userId);
@@ -4971,10 +4973,26 @@ router.post('/send', verifyToken, validate(sendMailSchema), async (req, res) => 
     const senderId = req.user.id;
     let normalizedPayload;
 
+    // A voice postscript the sender keeps privately goes into the letter as its reference, signed again for each reader
+    // (services/mailPrivateMedia); an older public address is kept as sent.
+    const voice = req.body?.object?.payload?.voicePostscriptUri;
+    if (voice) {
+      try {
+        const reference = await mailPrivateMedia.referenceFor(voice, senderId, 'voice_postscript');
+        if (reference) req.body.object.payload.voicePostscriptUri = reference;
+      } catch (voiceErr) {
+        return res.status(voiceErr.status || 503).json({ error: voiceErr.message, code: voiceErr.status === 400 ? 'MAIL_SEND_INVALID' : 'MAIL_UNAVAILABLE' });
+      }
+    }
+
     try {
       normalizedPayload = normalizeSendMailPayload(req.body, senderId);
     } catch (normalizeErr) {
       return res.status(400).json({ error: normalizeErr.message || "This mail can't be sent as it is. Check it and try again.", code: 'MAIL_SEND_INVALID' });
+    }
+    // The row's quick-access copy (mail_extracted) never carries the private reference: lists answer that copy unsigned.
+    if (mailPrivateMedia.isReference(normalizedPayload.extractedData?.voicePostscriptUri)) {
+      delete normalizedPayload.extractedData.voicePostscriptUri;
     }
 
     const {

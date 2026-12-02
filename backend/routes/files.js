@@ -12,6 +12,7 @@ const { clientIpKey } = require('../utils/clientIpKey');
 const { checkHomePermission } = require('../utils/homePermissions');
 const s3 = require('../services/s3Service');
 const businessVerificationStorage = require('../services/businessVerificationStorage');
+const mailPrivateMedia = require('../services/mailPrivateMedia');
 // Photos are stored without their metadata (location, camera, time taken), or refused.
 const { removeUploadedMediaMetadata } = require('../services/photoMetadata');
 const { createDiskUpload, readFileBuffer, fileUploadBody, hashUploadedFile } = require('../services/diskUploadStorage');
@@ -957,11 +958,18 @@ router.post('/upload', verifyToken, filesUploadLimiter, upload.single('file'), v
     // Verification documents (licenses, EIN letters, utility bills) go to private storage with no
     // public URL; admins review them through short-lived links.
     const verificationDoc = purpose === 'business_verification';
+    // A voice postscript or a parcel's condition photo goes to private storage too, answered with a signed link; the
+    // letter or parcel keeps its reference (services/mailPrivateMedia). With no private bucket it is stored as before.
+    const mailMedia = mailPrivateMedia.keptPrivately(purpose, file.mimetype)
+      ? await mailPrivateMedia.store({ buffer: await readFileBuffer(file), originalname: file.originalname, mimetype: file.mimetype }, purpose)
+      : null;
     let fileUrl;
     let s3Key;
     let metadata;
     if (verificationDoc) {
       ({ url: fileUrl, key: s3Key, metadata } = await businessVerificationStorage.store(userId, file));
+    } else if (mailMedia) {
+      ({ url: fileUrl, key: s3Key, metadata } = mailMedia);
     } else {
       const uploadBody = fileCategory === 'VIDEO'
         ? fileUploadBody(file, req._uploadAbortSignal)
@@ -982,18 +990,20 @@ router.post('/upload', verifyToken, filesUploadLimiter, upload.single('file'), v
     const { data: savedFile, error: dbError } = await supabaseAdmin
       .from('File')
       .insert({
+        ...(mailMedia ? { id: mailMedia.id } : {}),
         user_id: userId,
         filename: path.basename(s3Key),
         original_filename: file.originalname,
         file_path: s3Key,
-        file_url: fileUrl,
+        // A private file's row keeps its reference, never a link that expires.
+        file_url: mailMedia ? mailMedia.reference : fileUrl,
         file_size: file.size,
         mime_type: file.mimetype,
         file_extension: ext,
         file_type: fileType,
         ...(purpose ? { file_context: purpose } : {}),
         ...(metadata ? { metadata } : {}),
-        visibility: verificationDoc ? 'private' : visibility,
+        visibility: verificationDoc || mailMedia ? 'private' : visibility,
         processing_status: 'completed',
       })
       .select()
@@ -1001,6 +1011,7 @@ router.post('/upload', verifyToken, filesUploadLimiter, upload.single('file'), v
 
     if (dbError) {
       if (verificationDoc) await businessVerificationStorage.remove(metadata.storage_bucket, s3Key);
+      else if (mailMedia) await mailPrivateMedia.remove(metadata.storage_bucket, s3Key);
       else await s3.deleteFromS3(s3Key);
       logger.error('Database insert error (upload)', { error: dbError.message, userId });
       return res.status(500).json({ error: 'Failed to save file record' });
