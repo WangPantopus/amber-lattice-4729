@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import calendar
 from datetime import datetime, timezone
 
@@ -11,6 +10,9 @@ import httpx
 
 from src.config.constants import FRESHNESS_HOURS
 from src.sources.base import ContentSource, RawContentItem
+from src.utils import guarded_fetch
+from src.utils.guarded_fetch import FetchRefused as FeedRefused
+from src.utils.guarded_fetch import web_link
 from src.utils.media import canonicalize_media_url
 
 _FETCH_TIMEOUT = 15  # seconds for the whole fetch: connecting, redirects, headers and body
@@ -18,8 +20,6 @@ _MAX_FEED_BYTES = 5 * 1024 * 1024  # the largest feed we read is about 0.6 MB
 _MAX_REDIRECTS = 3
 # Hosts any feed may redirect to besides its own site (its host, with or without "www.").
 _REDIRECT_HOSTS: frozenset[str] = frozenset()
-# The kept body is already decoded, so a copy of the response drops these.
-_BODY_HEADERS = frozenset({"content-encoding", "content-length", "transfer-encoding"})
 _MAX_ITEMS = 20
 _MAX_MEDIA_PER_ITEM = 4
 _USER_AGENT = "Pantopus-Seeder/1.0"
@@ -34,14 +34,6 @@ _IMAGE_MIMES = ("image/jpeg", "image/png", "image/gif", "image/webp", "image/avi
 _VIDEO_MIMES = ("video/mp4", "video/webm", "video/quicktime")
 
 
-class FeedRefused(Exception):
-    """A feed answer this source won't read: too large, or a redirect off the feed's site."""
-
-    def __init__(self, reason: str) -> None:
-        super().__init__(reason)
-        self.reason = reason
-
-
 def _site(host: str) -> str:
     return host[4:] if host.startswith("www.") else host
 
@@ -52,32 +44,13 @@ def _may_redirect(feed: httpx.URL, target: httpx.URL) -> bool:
     )
 
 
-async def _download(url: str, headers: dict[str, str]) -> httpx.Response:
-    feed = target = httpx.URL(url)
-    async with httpx.AsyncClient(headers=headers, timeout=_FETCH_TIMEOUT) as client:
-        for _ in range(_MAX_REDIRECTS + 1):
-            async with client.stream("GET", target) as response:
-                if response.is_redirect:
-                    target = response.url.join(response.headers["location"])
-                    if not _may_redirect(feed, target):
-                        raise FeedRefused("redirect_off_site")
-                    continue
-                body = bytearray()
-                if response.is_success:
-                    async for chunk in response.aiter_bytes():
-                        body += chunk
-                        if len(body) > _MAX_FEED_BYTES:
-                            raise FeedRefused("too_large")
-                kept = [(k, v) for k, v in response.headers.multi_items() if k.lower() not in _BODY_HEADERS]
-                return httpx.Response(
-                    response.status_code, headers=kept, content=bytes(body), request=response.request,
-                )
-    raise FeedRefused("too_many_redirects")
-
-
 def _fetch_feed(url: str, *, headers: dict[str, str]) -> httpx.Response:
-    """GET a feed: one deadline for the whole fetch, at most _MAX_FEED_BYTES, https redirects within its site."""
-    return asyncio.run(asyncio.wait_for(_download(url, headers), _FETCH_TIMEOUT))
+    """GET a feed: one deadline for the whole fetch, public addresses only, at most _MAX_FEED_BYTES, https
+    redirects within its site (src/utils/guarded_fetch.py)."""
+    return guarded_fetch.fetch(
+        url, headers=headers, timeout=_FETCH_TIMEOUT, max_bytes=_MAX_FEED_BYTES,
+        max_redirects=_MAX_REDIRECTS, may_redirect=_may_redirect,
+    )
 
 
 class RssSource(ContentSource):
@@ -145,7 +118,7 @@ class RssSource(ContentSource):
                     continue
 
             body = entry.get("summary") or entry.get("description")
-            source_url = entry.get("link") or None
+            source_url = web_link(entry.get("link"))
 
             media_urls, media_types = self._extract_media(entry)
 
@@ -177,7 +150,7 @@ class RssSource(ContentSource):
         def _add(url: str, mime: str | None, medium: str | None) -> None:
             if len(urls) >= _MAX_MEDIA_PER_ITEM:
                 return
-            url = (url or "").strip()
+            url = web_link(url)
             if not url:
                 return
             canonical = canonicalize_media_url(url)

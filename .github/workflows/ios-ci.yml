@@ -28,6 +28,12 @@ jobs:
       # Keep these in sync with the versions used locally.
       SWIFTLINT_VERSION: "0.63.3"
       SWIFTFORMAT_VERSION: "0.61.1"
+      # SHA-256 of each version's release zip (the release page lists it) and of the tool inside it
+      # (`shasum -a 256`). A version change replaces both of its hashes.
+      SWIFTLINT_ZIP_SHA256: fb045e85e7cb3374f42a4840b6b85a0106302afa69035c0c6f29af4a44c810b6
+      SWIFTLINT_SHA256: a7d9c3861a2c252aa645203a7a14c5c8035c685625b3b988449056189cf16ae2
+      SWIFTFORMAT_ZIP_SHA256: b990400779aceb7d7020796eb9ba814d4480543f671d38fc0ff48cb72f04c584
+      SWIFTFORMAT_SHA256: d14c7131931da8c37c670c73b9c58f5bb09ef0f99d73e6630b1d98d5e321b1ce
     steps:
       - uses: actions/checkout@v5
 
@@ -69,9 +75,11 @@ jobs:
           }
           mkdir -p "$RUNNER_TEMP/pinned-tools"
           fetch realm/SwiftLint "$SWIFTLINT_VERSION" portable_swiftlint.zip "$RUNNER_TEMP/swiftlint.zip"
+          echo "$SWIFTLINT_ZIP_SHA256  $RUNNER_TEMP/swiftlint.zip" | shasum -a 256 -c -
           unzip -o -q "$RUNNER_TEMP/swiftlint.zip" -d "$RUNNER_TEMP/swiftlint-bin"
           install "$RUNNER_TEMP/swiftlint-bin/swiftlint" "$RUNNER_TEMP/pinned-tools/swiftlint"
           fetch nicklockwood/SwiftFormat "$SWIFTFORMAT_VERSION" swiftformat.zip "$RUNNER_TEMP/swiftformat.zip"
+          echo "$SWIFTFORMAT_ZIP_SHA256  $RUNNER_TEMP/swiftformat.zip" | shasum -a 256 -c -
           unzip -o -q "$RUNNER_TEMP/swiftformat.zip" -d "$RUNNER_TEMP/swiftformat-bin"
           install "$RUNNER_TEMP/swiftformat-bin/swiftformat" "$RUNNER_TEMP/pinned-tools/swiftformat"
 
@@ -86,8 +94,10 @@ jobs:
 
       - name: Put the pinned tools first on PATH
         # So any swiftlint preinstalled on the runner can't shadow them in the
-        # SwiftLint/SwiftFormat steps.
+        # SwiftLint/SwiftFormat steps. A restored copy is checked like a download.
         run: |
+          printf '%s  %s\n' "$SWIFTLINT_SHA256" "$RUNNER_TEMP/pinned-tools/swiftlint" \
+            "$SWIFTFORMAT_SHA256" "$RUNNER_TEMP/pinned-tools/swiftformat" | shasum -a 256 -c -
           echo "$RUNNER_TEMP/pinned-tools" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/pinned-tools/swiftlint" version
           "$RUNNER_TEMP/pinned-tools/swiftformat" --version
@@ -137,7 +147,22 @@ jobs:
         run: xcodebuild -version
 
       - name: Install XcodeGen + xcbeautify
-        run: brew install xcodegen xcbeautify
+        # XcodeGen is the release Homebrew installed here until December 2026 (2.48.0), from its release zip
+        # checked by SHA-256 (the release page lists it), so a runner update can't change it.
+        env:
+          XCODEGEN_VERSION: "2.48.0"
+          XCODEGEN_ZIP_SHA256: 620c9f0dc10849f94728ab5df52d225ebab8187439dd6fee1925e59e80dff892
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download "$XCODEGEN_VERSION" --repo yonaskolb/XcodeGen --pattern xcodegen.zip \
+            --output "$RUNNER_TEMP/xcodegen.zip" --clobber ||
+            curl -fsSL --retry 3 --retry-all-errors --connect-timeout 30 --max-time 120 \
+              "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip" -o "$RUNNER_TEMP/xcodegen.zip"
+          echo "$XCODEGEN_ZIP_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -o -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+          brew install xcbeautify
 
       - name: Generate project
         run: xcodegen generate

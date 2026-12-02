@@ -17,11 +17,19 @@ printf '%s\n' "$EC2_SSH_KEY" > "$key_dir/key"
 printf '%s\n' "$EC2_KNOWN_HOSTS" > "$key_dir/known_hosts"
 chmod 600 "$key_dir/key" "$key_dir/known_hosts"
 ssh_options=(-i "$key_dir/key" -o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$key_dir/known_hosts")
-# Credentials go through stdin, never into remote command arguments or files.
-printf '%s' "$DOCKERHUB_TOKEN" | ssh "${ssh_options[@]}" "$EC2_USERNAME@$EC2_HOST" \
-  "docker login docker.io -u $DOCKERHUB_USERNAME --password-stdin"
-ssh "${ssh_options[@]}" "$EC2_USERNAME@$EC2_HOST" \
-  "bash -s -- $DEPLOY_TARGET $DEPLOY_IMAGE $api_bind" < scripts/deploy/backend.sh
+# Each host script runs in one SSH session that is logged in to the registry for that session only:
+# Docker's settings, the login included, live in a new private directory the session deletes when it
+# ends, so the token never stays in the host account's ~/.docker. Credentials go through stdin (the line
+# before the script), never into remote command arguments or files that outlast the session.
+registry_session='set -eu; DOCKER_CONFIG=$(mktemp -d); export DOCKER_CONFIG; trap "rm -rf \"\$DOCKER_CONFIG\"" EXIT; '\
+'IFS= read -r token; printf %s "$token" | docker login docker.io -u '"$DOCKERHUB_USERNAME"' --password-stdin; '\
+'unset token; bash -s -- "$@"'
+run_on_host() { # <script> <arguments...>
+  local script=$1; shift
+  ssh "${ssh_options[@]}" "$EC2_USERNAME@$EC2_HOST" "bash -c '$registry_session' pantopus-deploy $*" \
+    < <(printf '%s\n' "$DOCKERHUB_TOKEN"; cat "$script")
+}
+run_on_host scripts/deploy/backend.sh "$DEPLOY_TARGET" "$DEPLOY_IMAGE" "$api_bind"
 # Log shipping never holds back or undoes a release.
-ssh "${ssh_options[@]}" "$EC2_USERNAME@$EC2_HOST" "bash -s -- $DEPLOY_TARGET" < scripts/deploy/log-shipper.sh ||
+run_on_host scripts/deploy/log-shipper.sh "$DEPLOY_TARGET" ||
   echo '::warning::The release succeeded, but log shipping on the host was not updated (see the lines above).'
