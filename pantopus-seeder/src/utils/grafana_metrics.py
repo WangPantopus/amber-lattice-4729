@@ -101,8 +101,8 @@ def send(measurement: str, fields: dict[str, float], **tags: str) -> None:
         log.warning("Grafana metrics push failed")
 
 
-def put_metric_data(cloudwatch, *, Namespace: str, MetricData: list[dict]) -> None:  # noqa: N803 - boto3's names
-    """Send CloudWatch custom metrics to Grafana too, then to CloudWatch as before.
+def put_metric_data(*, Namespace: str, MetricData: list[dict]) -> None:  # noqa: N803 - CloudWatch's names
+    """Send metrics given the way CloudWatch's PutMetricData took them.
 
     ``Pantopus/Briefing/production`` + ``BriefingSent`` becomes
     ``pantopus_briefing_briefing_sent`` in Grafana; dimensions become labels.
@@ -114,4 +114,3 @@ def put_metric_data(cloudwatch, *, Namespace: str, MetricData: list[dict]) -> No
         lines.setdefault(tags, {})[snake_case(item["MetricName"])] = item["Value"]
     for tags, fields in lines.items():
         send(measurement, fields, **dict(tags))
-    cloudwatch.put_metric_data(Namespace=Namespace, MetricData=MetricData)

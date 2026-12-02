@@ -1,13 +1,11 @@
 """Report each scheduled job's runs without changing delivery/retry semantics.
 
-CloudWatch gets the RunFailures EMF metric (until its alarms are retired);
 Grafana gets ``pantopus_job_failed`` and ``pantopus_job_last_run_timestamp_seconds``
 for every finished run, labeled by function and environment, so it can alert on
 a failed run and on a job that stopped running (docs/grafana-cloud.md).
 """
 
 import functools
-import json
 import os
 import time
 
@@ -27,28 +25,15 @@ def _send_run(failed: bool) -> None:
 
 
 def publish_run_outcome(result: dict, *error_counters: str) -> None:
-    """Emit one low-cardinality CloudWatch EMF metric through Lambda logs.
+    """Report a run that finished with a caught or partial failure as failed.
 
-    Quiet days are successful runs. Caught/partial failures still need an alarm,
+    Quiet days are successful runs. Caught/partial failures still need an alert,
     but raising after publishing content could retry and publish another item.
     Do not include result data, user identifiers or exception text in metrics.
     """
-    function_name = os.environ.get("AWS_LAMBDA_FUNCTION_NAME")
-    if not function_name:
+    if not os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
         return
     failed = bool(result.get("error")) or any(result.get(key, 0) > 0 for key in error_counters)
-    print(json.dumps({
-        "_aws": {
-            "Timestamp": int(time.time() * 1000),
-            "CloudWatchMetrics": [{
-                "Namespace": f"Pantopus/ScheduledJobs/{os.environ.get('ENVIRONMENT', 'dev')}",
-                "Dimensions": [["FunctionName"]],
-                "Metrics": [{"Name": "RunFailures", "Unit": "Count"}],
-            }],
-        },
-        "FunctionName": function_name,
-        "RunFailures": int(failed),
-    }), flush=True)
     _send_run(failed)
 
 

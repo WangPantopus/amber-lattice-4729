@@ -22,6 +22,7 @@ from typing import Any
 import httpx
 
 from src.config.secrets import get_briefing_secrets, BriefingSecrets
+from src.utils.grafana_metrics import put_metric_data
 from src.utils.run_metrics import publish_run_outcome, report_run
 from src.utils.supabase_errors import (
     is_missing_table_error,
@@ -436,13 +437,11 @@ def _send_nudge(
 
 def _publish_metrics(stats: dict, start_ms: int) -> None:
     if not os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
-        return  # Local runs never write to CloudWatch.
+        return  # Local runs never send metrics.
     elapsed_ms = time.monotonic_ns() // 1_000_000 - start_ms
     try:
-        import boto3
         env = os.environ.get("ENVIRONMENT", "production")
-        cw = boto3.client("cloudwatch")
-        cw.put_metric_data(
+        put_metric_data(
             Namespace=f"Pantopus/NoBidNudge/{env}",
             MetricData=[
                 {"MetricName": "GigsChecked", "Value": stats.get("gigs_checked", 0), "Unit": "Count"},

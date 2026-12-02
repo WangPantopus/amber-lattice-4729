@@ -1,4 +1,4 @@
-# Grafana Cloud: retiring CloudWatch
+# Grafana Cloud: monitoring and alerts (CloudWatch retired)
 
 On December 1, 2026 the founder decided to retire CloudWatch and use Grafana Cloud's free plan
 instead: stack `fondlake475` at https://fondlake475.grafana.net (US West, AWS `us-west-2`, Cloud
@@ -7,17 +7,21 @@ Free, no card). The founder's choices that day:
 1. Lambda logs stay in CloudWatch Logs (Lambda writes them there itself) and are read from Grafana.
 2. Grafana also checks `/health` from outside AWS every minute.
 3. Alerts arrive by email and as Grafana IRM phone pushes.
-4. Grafana's alerts run beside the CloudWatch alarms for a week; then one last pull request removes
-   the alarms, the SNS topic and the custom CloudWatch metrics.
+4. Grafana's alerts were to run beside the CloudWatch alarms for a week. On December 2 the founder
+   asked to remove the alarms as soon as everything was set up, so they went that day, once every
+   check below had passed.
 
-## What replaces what
+CloudWatch now holds only the Lambda log groups (and the EC2 numbers AWS records anyway, of which
+Grafana reads CPU credits). It has no alarms, no SNS topics and no custom metrics.
 
-| CloudWatch today | Grafana |
+## What replaced what
+
+| CloudWatch (until December 2) | Grafana |
 |---|---|
-| 8 alarms on the health Lambda's numbers | The health Lambda also sends its numbers to Grafana (`pantopus_backend_*`), and Grafana's uptime checks call `/health` from outside AWS. |
+| 8 alarms on the health Lambda's numbers | The health Lambda sends its numbers to Grafana (`pantopus_backend_*`), and Grafana's uptime checks call `/health` from outside AWS. |
 | 5 EC2 alarms (CPU, CPU credits, 3 status checks) | The shipper on each host sends CPU, memory, disk and pressure numbers. "Host silent" replaces the status checks; CPU credits exist only in CloudWatch, so Grafana reads that one number from it. |
 | 24 job alarms (errors and missed runs, 12 Lambdas) | Every finished run sends `pantopus_job_failed` and `pantopus_job_last_run_timestamp_seconds`; Grafana alerts on a failed run and on a job that stops finishing runs. |
-| Custom metrics (briefings, reminders, mail, jobs, seeder queue) | Sent to Grafana as well, named `pantopus_<namespace>_<metric>` (`Pantopus/Briefing` + `BriefingSent` → `pantopus_briefing_briefing_sent`). |
+| Custom metrics (briefings, reminders, mail, alerts, no-bid nudges, jobs, seeder queue) | Sent to Grafana instead, named `pantopus_<namespace>_<metric>` (`Pantopus/Briefing` + `BriefingSent` → `pantopus_briefing_briefing_sent`). |
 | SNS alarm emails | Grafana's "Pantopus" contact point: email, plus the IRM phone app. |
 | 31 Lambda log groups | Stay; read in Grafana through the `cloudwatch` data source (Explore → cloudwatch → Logs). |
 
@@ -60,8 +64,8 @@ still raised; a timeout sends nothing, which the missed-run alert catches.
 
 [`scripts/grafana/apply-alerts.mjs`](../scripts/grafana/apply-alerts.mjs) holds all 41 rules, in
 the Grafana folder "Pantopus": backend health (8), hosts (6), jobs (24: failed and stopped running,
-for each of the 12 Lambdas) and uptime (3: each API from outside AWS, and certificates expiring within 14 days). Each matches a CloudWatch alarm in
-`pantopus-seeder/deploy/template.yaml` where one exists. The **Grafana Alerts** workflow applies
+for each of the 12 Lambdas) and uptime (3: each API from outside AWS, and certificates expiring within 14 days). Each CloudWatch alarm that `pantopus-seeder/deploy/template.yaml` had
+until December 2 has its rule here. The **Grafana Alerts** workflow applies
 them after every change merged to `dev`, and on demand; it replaces the folder's rule groups as a
 whole, so change the script, not the rules in Grafana. Alerts are grouped by rule and environment
 and repeat every four hours while firing.
@@ -89,8 +93,14 @@ and repeat every four hours while firing.
   changes on `master` since November 3 (curator posting off, as decided November 14). The staging
   seeder stack still runs its October 7 template with every schedule off, so staging jobs send
   nothing; deploying it with `samconfig.toml`'s staging line would switch seven job groups on.
-- **The week side by side** started with the alerts on December 2, so the pull request that
-  removes the CloudWatch alarms is due from December 9.
+- **CloudWatch alarms retired** December 2, the same day, at the founder's word ("let's do remove it
+  now actually if everything is set up, only move if everything is set up"). Checked first: all 41
+  rules evaluating with none firing; a test notification delivered by email and through IRM (the
+  escalation chain emailed the founder); the only CloudWatch alarms in ALARM were three with
+  actions off for switched-off jobs; both hosts have EC2's default automatic recovery, which the
+  system-status alarm's recover action duplicated. Production jobs that are switched on count as
+  having run at 05:00 UTC December 2 in the missed-run rules, so the two daily jobs that had not yet
+  reported were covered from the start.
 
 ## Rotating a key
 

@@ -91,16 +91,12 @@ def _safe_response_json(response: httpx.Response) -> dict[str, Any]:
 
 
 def _publish_metric(job_name: str, status: str) -> None:
-    """Publish a CloudWatch metric for job execution status."""
+    """Send a Grafana metric for job execution status."""
     if not os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
-        return  # Local runs never write to CloudWatch.
+        return  # Local runs never send metrics.
     try:
-        import boto3
-
         env = os.environ.get("ENVIRONMENT", "production")
-        cw = boto3.client("cloudwatch")
         put_metric_data(
-            cw,
             Namespace=f"Pantopus/Jobs/{env}",
             MetricData=[
                 {

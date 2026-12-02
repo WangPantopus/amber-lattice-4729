@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Puts Pantopus's alert rules into Grafana Cloud (docs/grafana-cloud.md). Each rule
-// matches one CloudWatch alarm in pantopus-seeder/deploy/template.yaml, plus the
-// host and uptime checks CloudWatch never had. Rules live in the "Pantopus"
-// folder and are replaced as a whole on every run, so this file is the record.
+// Puts Pantopus's alert rules into Grafana Cloud (docs/grafana-cloud.md). They replaced
+// the CloudWatch alarms on December 2, 2026 (one rule per alarm, plus host, uptime and
+// certificate checks CloudWatch never had). Rules live in the "Pantopus" folder and
+// are replaced as a whole on every run, so this file is the record.
 //
 //   GRAFANA_URL=https://fondlake475.grafana.net GRAFANA_TOKEN=... \
 //   PANTOPUS_ALERT_EMAIL=you@example.com node scripts/grafana/apply-alerts.mjs
@@ -19,27 +19,33 @@ const grafanaUrl = (process.env.GRAFANA_URL || 'https://fondlake475.grafana.net'
 const token = process.env.GRAFANA_TOKEN;
 const folderUid = 'pantopus';
 const contactPoint = 'Pantopus';
-// The production EC2 host, as in pantopus-seeder/deploy/samconfig.toml (BackendInstanceId).
+// The production EC2 host (Pantopus-backend, 52.40.196.166).
 const productionInstanceId = 'i-0e2c5c6441718bc4c';
+// Production jobs that are switched on count as having finished a run at this moment
+// (the December 2 deploy that made them report), so one that never reports, or stays
+// silent past the 7-day window, still alerts.
+const productionBaseline = Date.UTC(2026, 11, 2, 5, 0) / 1000;
 
 const minutes = (n) => n * 60;
 const hours = (n) => n * 3600;
 
-// Each scheduled Lambda: what it does, and how long without a finished run is too long
-// (the CloudWatch missed-run window plus five minutes of grace).
+// Each scheduled Lambda: what it does, how long without a finished run is too long (the
+// old CloudWatch missed-run window plus five minutes of grace), and whether its schedule is
+// on in production (the prod line of pantopus-seeder/deploy/samconfig.toml). Change the last
+// column when a production switch changes, or the rule will say a stopped job is missing.
 const jobs = [
-  ['briefing-scheduler', 'morning and evening briefings, including the night-before pickup push', minutes(20)],
-  ['home-reminders', 'due-day task reminders', minutes(65)],
-  ['mail-notifications', 'urgent mail and the daily mail summary', minutes(20)],
-  ['alert-checker', 'weather and safety alerts', minutes(35)],
-  ['briefing-cleanup', 'daily briefing housekeeping', hours(48) + minutes(5)],
-  ['job-trigger', 'payment and maintenance jobs', hours(3) + minutes(5)],
-  ['seeder-fetcher', 'local news fetching for Around you', hours(6) + minutes(5)],
-  ['seeder-poster', 'curator posting', hours(3) + minutes(5)],
-  ['seeder-discovery', 'news source discovery', hours(48) + minutes(5)],
-  ['no-bid-nudge', 'no-bid gig nudges', hours(12) + minutes(5)],
-  ['seeder-sports-national-fetcher', 'national sports news fetching', hours(6) + minutes(5)],
-  ['seeder-sports-poster', 'national sports posting', hours(24) + minutes(5)],
+  ['briefing-scheduler', 'morning and evening briefings, including the night-before pickup push', minutes(20), true],
+  ['home-reminders', 'due-day task reminders', minutes(65), true],
+  ['mail-notifications', 'urgent mail and the daily mail summary', minutes(20), true],
+  ['alert-checker', 'weather and safety alerts', minutes(35), true],
+  ['briefing-cleanup', 'daily briefing housekeeping', hours(48) + minutes(5), true],
+  ['job-trigger', 'payment and maintenance jobs', hours(3) + minutes(5), true],
+  ['seeder-fetcher', 'local news fetching for Around you', hours(6) + minutes(5), true],
+  ['seeder-poster', 'curator posting', hours(3) + minutes(5), false],
+  ['seeder-discovery', 'news source discovery', hours(48) + minutes(5), true],
+  ['no-bid-nudge', 'no-bid gig nudges', hours(12) + minutes(5), false],
+  ['seeder-sports-national-fetcher', 'national sports news fetching', hours(6) + minutes(5), false],
+  ['seeder-sports-poster', 'national sports posting', hours(24) + minutes(5), false],
 ];
 
 const logsHint = 'Logs: Grafana → Explore → cloudwatch → Logs, log group /aws/lambda/pantopus-<name>-<environment>.';
@@ -137,7 +143,7 @@ const groups = {
   ],
 
   // Every finished run of a scheduled Lambda (src/utils/run_metrics.py).
-  jobs: jobs.flatMap(([fn, what, missedAfter]) => [
+  jobs: jobs.flatMap(([fn, what, missedAfter, onInProduction]) => [
     promRule({ uid: `failed-${fn}`, title: `${fn} failed`,
       expr: fn === 'alert-checker'
         // Two runs in a row: a failure in each of the last two ten-minute windows.
@@ -146,9 +152,10 @@ const groups = {
       op: 'gt', threshold: 0, range: 1800, summary: `pantopus-${fn} failed`,
       description: `A run of pantopus-${fn} crashed or reported a caught failure: ${what}. Quiet days are successful runs. ${logsHint}` }),
     promRule({ uid: `missed-${fn}`, title: `${fn} stopped running`,
-      expr: `time() - max by (environment) (max_over_time(pantopus_job_last_run_timestamp_seconds{function="${fn}"}[7d]))`,
+      expr: `time() - max by (environment) (max_over_time(pantopus_job_last_run_timestamp_seconds{function="${fn}"}[7d])${
+        onInProduction ? ` or label_replace(vector(${productionBaseline}), "environment", "production", "", "")` : ''})`,
       op: 'gt', threshold: missedAfter, range: hours(24 * 7), summary: `pantopus-${fn} has not finished a run`,
-      description: `No finished run of pantopus-${fn} (${what}) for longer than its schedule allows. Check its schedule, invocation permissions, throttles, timeouts and logs. A job switched off stops alerting after seven days. ${logsHint}` }),
+      description: `No finished run of pantopus-${fn} (${what}) for longer than its schedule allows. Check its schedule, invocation permissions, throttles, timeouts and logs. In staging, and for jobs switched off in production, it stops alerting after seven days. ${logsHint}` }),
   ]),
 
   // Grafana uptime checks (Testing & synthetics → Synthetics), once a minute from Ohio.
