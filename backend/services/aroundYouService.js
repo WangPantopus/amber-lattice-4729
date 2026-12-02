@@ -753,6 +753,8 @@ onBriefSaved((story) => {
 });
 
 const EAGER_OPENED_MS = 7 * 24 * HOUR_MS;
+// The lead and the first six rows of every read edition come first in the batch.
+const EAGER_FIRST = 7;
 // Two briefs at a time: the batch never floods the API, and stops at the day's token cap.
 const EAGER_PARALLEL = 2;
 
@@ -779,6 +781,8 @@ async function eagerBriefs({ now = Date.now() } = {}) {
       queue.push({ ...candidate, timeZone: region.timezone || null });
     }
   }
+  // Every read edition's lead and first six rows before anyone's later rows: what people see first is written first.
+  queue.sort((a, b) => (Math.min(a.rank, EAGER_FIRST) - Math.min(b.rank, EAGER_FIRST)) || (a.rank - b.rank));
   let written = 0;
   let stopped = false;
   const worker = async () => {

@@ -457,6 +457,8 @@ app.use('/api/public', require('./routes/schedulingPublic'));
 
 // County pages' answers (public, the same for everyone; their own limiter), before the generic public router.
 app.use('/api/public/county-guide', require('./routes/countyGuide'));
+// Around you's public news pages (public, the same for everyone; their own limiter), before the generic public router.
+app.use('/api/public/news', require('./routes/publicNews'));
 
 // Public preview endpoints (no auth, rate-limited by IP)
 app.use('/api/public', previewLimiter, require('./routes/public'));

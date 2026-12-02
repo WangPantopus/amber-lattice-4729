@@ -363,7 +363,9 @@ Cite every bullet and every paragraph: end it with the [n] markers of the source
 
 Tone for crime, crashes, fires and other harm: calm and plain. No graphic detail. Never name victims or minors. Keep attributions ("police said", "charged with"); never imply guilt.
 
-Never write "neighbor" or "neighborhood". Say locals, residents, people nearby, or the place's name.
+Never write "neighbor" or "neighborhood". Say locals, residents, people nearby, the area, or the place's name.
+
+Never write how far anything is from the reader ("2 miles from you"): the brief is the same for everyone.
 
 Shape:
 - headline: at most 12 words. dek: one sentence, at most 28 words.
@@ -378,6 +380,24 @@ Shape:
 - timeline: one entry per source, by its number, saying in at most 15 words what that report added.
 
 Keep to the word limit the request gives for the whole brief (bullets and paragraphs together).`;
+
+// Pantopus's own words never say "neighbor" or "neighborhood" (founder rule): "area", "nearby", "people nearby".
+const NEIGHBOR_WORDS = /\bneighbou?r(s|hood|hoods|ing)?\b/i;
+const NEIGHBOR_SWAPS = [
+  [/\bneighbou?rhoods\b/gi, 'areas'],
+  [/\bneighbou?rhood\b/gi, 'area'],
+  [/\bneighbou?ring\b/gi, 'nearby'],
+  [/\bneighbou?rs\b/gi, 'people nearby'],
+  [/\bneighbou?r\b/gi, 'local'],
+];
+function withoutNeighbor(text) {
+  let out = String(text || '');
+  for (const [pattern, word] of NEIGHBOR_SWAPS) {
+    // "Neighbors can comment" → "People nearby can comment": a capital stays a capital.
+    out = out.replace(pattern, (match) => (match[0] === match[0].toUpperCase() ? word[0].toUpperCase() + word.slice(1) : word));
+  }
+  return out;
+}
 
 function wordCount(text) {
   return String(text || '').replace(/\[\d+\]/g, ' ').split(/\s+/).filter(Boolean).length;
@@ -487,6 +507,10 @@ function guard(reply, story, material, { limit, trim = false }) {
   const headline = cleanString(reply?.headline, 160);
   const dek = cleanString(reply?.dek, 280);
   if (!headline) problems.push('the headline is missing');
+  const wordRule = [headline, dek, ...(reply?.in_15_seconds || []),
+    ...(reply?.sections || []).flatMap((section) => [section?.heading, ...(section?.paragraphs || [])])]
+    .some((text) => NEIGHBOR_WORDS.test(String(text || '')));
+  if (wordRule) problems.push('it says "neighbor" or "neighborhood"; say area, nearby, residents or the place\'s name');
   const headlineOk = copyCheck(headline, 'The headline');
   const dekOk = copyCheck(dek, 'The dek');
   const bullets = [];
@@ -529,16 +553,18 @@ function guard(reply, story, material, { limit, trim = false }) {
     .map((fact) => ({ label: cleanString(fact?.label, 40), value: cleanString(fact?.value, 80) }))
     .filter((fact) => fact.label && fact.value && !copiedIn(fact.value, runs));
   const brief = {
-    in_15_seconds: bullets.slice(0, MAX_BULLETS),
-    sections,
-    key_facts: keyFacts,
+    in_15_seconds: bullets.slice(0, MAX_BULLETS).map(withoutNeighbor),
+    sections: sections.map((section) => ({
+      heading: withoutNeighbor(section.heading), paragraphs: section.paragraphs.map(withoutNeighbor),
+    })),
+    key_facts: keyFacts.map((fact) => ({ label: withoutNeighbor(fact.label), value: withoutNeighbor(fact.value) })),
     action_item: actionOf(reply?.action_item, story),
     read_minutes: Math.max(1, Math.round(words / 200)),
   };
   return {
     brief,
-    headline: headlineOk ? headline : null,
-    dek: dekOk && dek ? dek : null,
+    headline: headlineOk && headline ? withoutNeighbor(headline) : null,
+    dek: dekOk && dek ? withoutNeighbor(dek) : null,
     topics: capTopics((Array.isArray(reply?.topics) ? reply.topics : []).filter((topic) => STORY_TOPIC_IDS.includes(topic))),
     isSensitive: reply?.is_sensitive === true,
     location: reply?.location && typeof reply.location === 'object' ? reply.location : null,
@@ -613,7 +639,7 @@ async function pinFor(location, story, centre) {
     kind: 'map',
     lat: Math.round(point.lat * 1e5) / 1e5,
     lng: Math.round(point.lng * 1e5) / 1e5,
-    label: cleanString(location.label, 80) || cleanString(found.primary_text, 80) || story.place_label,
+    label: withoutNeighbor(cleanString(location.label, 80) || cleanString(found.primary_text, 80) || story.place_label),
     radius_m: ['neighborhood', 'locality'].includes(found.kind) ? 900 : 250,
   };
 }
@@ -624,10 +650,14 @@ function statHero(raw, story) {
   if (!value) return null;
   return {
     kind: 'stat',
-    eyebrow: cleanString(raw.eyebrow, 60).toUpperCase() || (storyTopicLabel(primaryTopic(story.topics)) || 'Local news').toUpperCase(),
+    eyebrow: withoutNeighbor(cleanString(raw.eyebrow, 60)).toUpperCase() || (storyTopicLabel(primaryTopic(story.topics)) || 'Local news').toUpperCase(),
     value,
-    sub_value: cleanString(raw.sub_value, 120) || null,
-    chips: (Array.isArray(raw.chips) ? raw.chips : []).map((chip) => cleanString(chip, 40)).filter(Boolean).slice(0, 3),
+    sub_value: withoutNeighbor(cleanString(raw.sub_value, 120)) || null,
+    // A chip never says how far the reader is ("3.8 mi from your area"): the story is the same for everyone (a map
+    // hero's distance is added per read, never stored), and public pages have no reader.
+    chips: (Array.isArray(raw.chips) ? raw.chips : []).map((chip) => withoutNeighbor(cleanString(chip, 40)))
+      .filter((chip) => chip && !/\b(mi|miles?|km|minutes?|min) (from|away)\b|\byour (area|home|place)\b|\bfrom you\b/i.test(chip))
+      .slice(0, 3),
     tile_value: cleanString(raw.tile_value, 8) || value.split(' ')[0].slice(0, 8),
     tile_caption: cleanString(raw.tile_caption, 14) || '',
   };
@@ -708,7 +738,7 @@ async function writeBrief(story, sources, { timeZone = null, eager = false } = {
     const n = Number(entry?.citation_index);
     const summary = cleanString(entry?.summary, 160);
     if (Number.isFinite(n) && summary && !copiedIn(summary, runs) && !said.has(n)) {
-      said.set(n, { label: cleanString(entry?.label, 40), summary });
+      said.set(n, { label: withoutNeighbor(cleanString(entry?.label, 40)), summary: withoutNeighbor(summary) });
     }
   }
   const timeline = (Array.isArray(story.timeline_json) ? story.timeline_json : []).map((entry, index) => {

@@ -76,14 +76,31 @@ function latestActivity(story, sources = []) {
     ...sources.map((source) => Date.parse(source.published_at || source.added_at) || 0));
 }
 
+// What a story does to people's days: a closure, a safety incident, a vote or a decision, schools, money.
+const IMPACT = /\b(clos(ed|es|ing)|closures?|reopen\w*|detours?|lanes?|evacuat\w*|crash(es)?|fires?|shootings?|police|arrest\w*|votes?|voted|approv(e|ed|es)|rejects?|decides?|budgets?|tax(es)?|levy|levies|bond|rates?|fees?|strike|tentative (deal|agreement)|layoffs?|outages?|boil water|recalls?|sinkhole|school (closures?|boundar\w*)|lawsuit|settle\w*|charged|sentenced|wildfires?|floods?|storms?)\b/i;
+// Notices, calls and features: they belong in the edition, not at its top.
+const NOTICE = /\b(seeks? (applicants|volunteers|nominations|input|comments?|members)|applications? (open|due|accepted)|apply (now|by)|accepting applications|reserve a table|call for (volunteers|entries|artists|applicants)|register now|sign[- ]?ups?|volunteers? needed|now hiring|meet the|tips? for|how to|things to do|what to do|get busy|guide to|recipes?|in pictures|column|letters?|opinion|readers? respond|q&a|podcast|newsletter)\b/i;
+
 // The front page's order: how much a story matters (outlets, an official source, its own town, a living timeline),
-// lifted by how fresh it is, and a little by a ready brief (it opens at once).
+// lifted by how fresh it is, by what it changes for people (a closure, a vote, money, safety) and by a written brief
+// (it opens at once); a notice or a call for volunteers sinks below the news.
 function frontScore(story, sources, now) {
   const hours = Math.max(0, (now - latestActivity(story, sources)) / HOUR_MS);
   const fresh = hours < 6 ? 2 : hours < 24 ? 1.2 : hours < 48 ? 0.6 : Math.max(0, 0.2 * ((72 - hours) / 24));
   // The nearer tier first: a town's own story over its county's, a county's over the metro area's.
   const tier = { place: 2.5, county: 2, metro: 0 }[story.geo_tier] || 0;
-  return (Number(story.importance_score) || 0) + fresh + tier + (story.brief_status === 'ready' ? 0.3 : 0);
+  const text = `${story.headline || ''} ${story.dek || ''}`;
+  const impact = IMPACT.test(story.headline || '') ? 1 : 0;
+  const notice = NOTICE.test(text) ? -1.5 : 0;
+  const brief = story.brief_status === 'ready' ? (story.brief_json?.model === 'facts-only' ? 0.3 : 1) : 0;
+  return (Number(story.importance_score) || 0) + fresh + tier + impact + notice + brief;
+}
+
+// The lead: the front page's first story with a written brief among its first five (it opens at once), else its first.
+function withLead(list) {
+  const index = list.slice(0, 5).findIndex((story) => story.brief_status === 'ready' && story.brief_json?.model !== 'facts-only');
+  if (index <= 0) return list;
+  return [list[index], ...list.slice(0, index), ...list.slice(index + 1)];
 }
 
 /**
@@ -263,11 +280,11 @@ function alertOf(sections, region) {
   const pick = alerts[0] || roads[0];
   if (!pick) return null;
   const kind = pick._kind === 'roadwork' ? 'roadwork'
-    : pick._kind === 'wildfire' ? 'wildfire' : pick._kind === 'fema' ? 'fema' : 'weather';
-  const tone = kind === 'roadwork' ? 'amber' : (kind === 'wildfire' ? 'red' : 'amber');
+    : pick._kind === 'wildfire' ? 'wildfire' : pick._kind === 'fema' ? 'fema' : pick._kind === 'recalls' ? 'recall' : 'weather';
+  const tone = kind === 'roadwork' || kind === 'recall' ? 'amber' : (kind === 'wildfire' ? 'red' : 'amber');
   let title = String(pick.title || '');
   let eyebrow = kind === 'roadwork' ? 'Roadwork' : kind === 'wildfire' ? 'Wildfire nearby'
-    : kind === 'fema' ? 'Federal disaster notice' : 'Alert';
+    : kind === 'fema' ? 'Federal disaster notice' : kind === 'recall' ? 'Recall' : 'Alert';
   if (kind === 'roadwork') {
     // "014: Contract - XE3708 Cape Horn area" → "SR 14: Cape Horn area", "205: Contract - XE3747" → "I-205 roadwork";
     // its dates go in the eyebrow.
@@ -321,10 +338,10 @@ function townWord(town) {
 function localOrder(edition, muted, town, shown = (story) => visible(story, muted)) {
   const list = edition.local.filter((story) => edition.eligible.has(story.id) && shown(story));
   const word = townWord(town);
-  if (!word) return list;
+  if (!word) return withLead(list);
   const lift = (story) => (word.test(`${story.headline} ${story.dek || ''}`) ? 3 : 0);
-  return list.map((story, index) => ({ story, at: index - lift(story) }))
-    .sort((a, b) => a.at - b.at).map(({ story }) => story);
+  return withLead(list.map((story, index) => ({ story, at: index - lift(story) }))
+    .sort((a, b) => a.at - b.at).map(({ story }) => story));
 }
 
 /**
@@ -669,54 +686,32 @@ async function eagerCandidates(region, now = Date.now()) {
     .limit(150);
   if (error) throw error;
   const stories = data || [];
-  const sources = await sourcesOf(stories.map((story) => story.id));
-  const ranked = stories
+  const [sources, feeds] = await Promise.all([
+    sourcesOf(stories.map((story) => story.id)),
+    supabaseAdmin.from('seeder_sources').select('source_id, topic, source_type').eq('region', region.region),
+  ]);
+  // The front page leaves out stories only a topic feed carried; so does its batch.
+  const topicFeeds = new Set((feeds.data || []).filter((row) => row.topic && String(row.source_type || 'rss') === 'rss')
+    .map((row) => row.source_id));
+  const eligible = (story) => (sources.get(story.id) || []).some((source) => !topicFeeds.has(source.source_id));
+  const ranked = withLead(stories.filter(eligible)
     .map((story) => ({ story, score: frontScore(story, sources.get(story.id) || [], now) }))
     .sort((a, b) => b.score - a.score)
-    .map(({ story }) => story);
+    .map(({ story }) => story));
   const unwritten = (story) => story.brief_status !== 'ready' || story.brief_json?.model === 'facts-only';
   const chosen = new Map();
-  for (const story of ranked.slice(0, EAGER_TOP)) if (unwritten(story)) chosen.set(story.id, story);
-  for (const story of ranked) if (Number(story.source_count) >= 2 && unwritten(story)) chosen.set(story.id, story);
-  return [...chosen.values()].map((story) => ({ story, sources: sources.get(story.id) || [] }));
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Source feedback
-// ---------------------------------------------------------------------------------------------------------------
-
-/**
- * A person's "Not local / Low quality / Broken link" on a story's source: one more on the source's user_flag_count
- * (seeder_sources, AYM-SOURCES' column; its health job pauses or quarantines a source past its threshold). Nothing
- * is kept about who flagged it. Before that column exists, the report is only logged.
- */
-async function flagSource({ sourceId, region, reason }) {
-  let query = supabaseAdmin.from('seeder_sources').select('id, user_flag_count').eq('source_id', sourceId);
-  if (region) query = query.eq('region', region);
-  const { data, error } = await query.limit(5);
-  if (error) {
-    if (/user_flag_count/.test(error.message || '')) {
-      logger.info('Around you source feedback (no flag count yet)', { source: sourceId, reason });
-      return false;
-    }
-    throw error;
-  }
-  for (const row of data || []) {
-    const count = Number(row.user_flag_count) || 0;
-    // Only if no one else's report landed in between; a lost race loses one count, never adds two.
-    const { error: failed } = await supabaseAdmin.from('seeder_sources').update({ user_flag_count: count + 1 })
-      .eq('id', row.id).eq('user_flag_count', count);
-    if (failed) throw failed;
-  }
-  logger.info('Around you source feedback', { source: sourceId, reason });
-  return true;
+  // In front-page order: the lead and the first rows first, so what people see first is written first.
+  ranked.slice(0, EAGER_TOP).forEach((story, rank) => { if (unwritten(story)) chosen.set(story.id, { story, rank }); });
+  stories.forEach((story) => {
+    if (Number(story.source_count) >= 2 && unwritten(story) && !chosen.has(story.id)) chosen.set(story.id, { story, rank: EAGER_TOP });
+  });
+  return [...chosen.values()].map(({ story, rank }) => ({ story, rank, sources: sources.get(story.id) || [] }));
 }
 
 module.exports = {
   topLocal,
   roadworkWhen,
   eagerCandidates,
-  flagSource,
   SURFACE,
   CURSOR_PREFIX,
   editionFor,
