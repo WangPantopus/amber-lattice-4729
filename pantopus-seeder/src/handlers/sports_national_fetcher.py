@@ -26,6 +26,7 @@ from src.sources.base import ContentSource
 from src.sources.google_news import GoogleNewsSource
 from src.sources.rss import RssSource
 from src.sports.events_defaults import ensure_default_sports_events
+from src.utils.run_metrics import report_run
 
 # Configure logging for Lambda (root logger must be set to INFO)
 logging.basicConfig(level=logging.INFO, force=True)
@@ -163,6 +164,7 @@ _GLOBAL_EVENT_SITE_QUERIES: list[tuple[str, str, str, tuple[str, ...]]] = [
 ]
 
 
+@report_run
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     """Sports national fetcher entry point."""
     try:

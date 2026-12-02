@@ -74,19 +74,23 @@ persisted while the database was unavailable.
 Production's independent `HealthMonitoringEnabled` switch creates
 `pantopus-backend-health-production` in the existing seeder stack. Once a minute,
 it checks public `/health`, performs the same one-row HEAD database query
-directly through Supabase, and reads the provider metrics endpoint. It writes
-only numeric CloudWatch metrics under `Pantopus/Backend/production`, with 30-day
-Lambda log retention. The direct database probe bypasses the API host but still
+directly through Supabase, and reads the provider metrics endpoint. It sends
+only numbers to Grafana Cloud (`pantopus_backend_*`, see [the Grafana Cloud
+guide](grafana-cloud.md)), with 30-day Lambda log retention. The direct database probe bypasses the API host but still
 depends on Supabase's REST gateway. Existing business schedule switches are
 independent and must be preserved on deployment.
 
-API/database alarms fire on two bad or missing minutes out of three; missing
-resource telemetry alarms after three minutes. Available RAM below 10% or I/O
-wait above 25% in three of five minutes also alarms. All use the existing job
-alarm SNS topic and report recovery. CPU and swap rates require consecutive
+After the API and worker, each release and rollback also refreshes the host's log shipper
+(`scripts/deploy/log-shipper.sh`), which sends their logs and the host's numbers to Grafana Cloud once the founder has put
+its key on the host; see [the Grafana Cloud guide](grafana-cloud.md). It never fails a release.
+
+Grafana's API/database alerts fire on two bad or missing minutes out of three;
+missing resource telemetry alerts after three minutes. Available RAM below 10% or
+I/O wait above 25% in three of five minutes also alerts (the CloudWatch alarms
+that did this were retired on December 2, 2026). CPU and swap rates require consecutive
 samples from a warm monitor; cold starts and counter resets leave rates absent,
-not zero. Inspect `MemoryAvailablePercent`, `SwapInPagesPerSecond`,
-`SwapOutPagesPerSecond`, `IoWaitPercent`, `IoStallPercent`, latency and load
+not zero. Inspect `pantopus_backend_memory_available_percent`, the swap-in and swap-out rates,
+`pantopus_backend_io_wait_percent`, `pantopus_backend_io_stall_percent`, latency and load
 together when deciding compute size. Swap occupancy alone does not establish
 memory exhaustion, and the provider's disk-credit balance is not exposed by
 this scrape endpoint.

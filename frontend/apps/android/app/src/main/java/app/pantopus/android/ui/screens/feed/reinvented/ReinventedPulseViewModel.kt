@@ -213,6 +213,11 @@ class ReinventedPulseViewModel
             moments.playback = MomentsPlayback(rings = listOf(ring), startIndex = 0, newOnly = false)
         }
 
+        /** A map group at one spot: its rings play one after another in today's viewer, each from its first new Moment. */
+        fun watchRings(rings: List<MomentRingDto>) {
+            moments.playback = MomentsPlayback(rings = rings, startIndex = 0, newOnly = false)
+        }
+
         private suspend fun read(cursor: String?) {
             val start = _state.value
             if (cursor == null && start.items.isEmpty()) _state.update { it.copy(load = ReinventedPulseState.Load.Loading) }

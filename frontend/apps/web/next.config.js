@@ -42,6 +42,36 @@ function shareRootLayoutModules(config) {
   };
 }
 
+// Grafana Faro (src/lib/faro.ts) reports from the two sites people use: production (pantopus-web's production
+// deployment, NEXT_PUBLIC_APP_ENV=production) and staging (the dev branch, NEXT_PUBLIC_APP_ENV=staging). Previews,
+// other branches and local builds send nothing. NEXT_PUBLIC_FARO_ENV=local turns it on for a local check only,
+// sending to NEXT_PUBLIC_FARO_URL.
+function faroEnvironment() {
+  if (process.env.NEXT_PUBLIC_FARO_ENV === 'local') return 'local';
+  const appEnvironment = (process.env.NEXT_PUBLIC_APP_ENV || '').toLowerCase();
+  if (process.env.VERCEL_ENV === 'production' && ['production', 'prod'].includes(appEnvironment)) return 'production';
+  if (appEnvironment === 'staging' && process.env.VERCEL_GIT_COMMIT_REF === 'dev') return 'staging';
+  return '';
+}
+
+// Every fixed word in a page address (the folders under src/app that aren't [params], (groups), _private or
+// @slots). Faro keeps these and turns every other segment of an address into ":id", so a link's code, an id or a
+// username never leaves the browser (src/lib/faroRedact.ts).
+function routeWords() {
+  const fs = require('fs');
+  const path = require('path');
+  const words = new Set();
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      if (!/^[[(_@]/.test(entry.name)) words.add(entry.name);
+      walk(path.join(dir, entry.name));
+    }
+  };
+  walk(path.join(__dirname, 'src/app'));
+  return [...words].sort().join(' ');
+}
+
 /** @type {import('next').NextConfig} */
 const createNextConfig = (phase) => ({
   // Keep local dev output separate from production build output. Next build
@@ -106,6 +136,9 @@ const createNextConfig = (phase) => ({
     NEXT_PUBLIC_API_URL: defaultApiUrl,
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL || 'https://www.pantopus.com',
     NEXT_PUBLIC_BUILD_SHA: (process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0, 10),
+    NEXT_PUBLIC_FARO_ENV: faroEnvironment(),
+    NEXT_PUBLIC_FARO_URL: process.env.NEXT_PUBLIC_FARO_ENV === 'local' ? process.env.NEXT_PUBLIC_FARO_URL || '' : '',
+    NEXT_PUBLIC_ROUTE_WORDS: routeWords(),
   },
   // Serve .well-known files with correct Content-Type for Universal Links / App Links.
   // Deploy this app on BOTH https://www.pantopus.com and https://pantopus.com (or ensure

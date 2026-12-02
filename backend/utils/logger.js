@@ -1,12 +1,17 @@
 const os = require('node:os');
 const path = require('node:path');
 const winston = require('winston');
-const { redactLogMeta, redactBearerPath } = require('./redactLogMeta');
+const { redactLogMeta, redactBearerPath, redactEmails } = require('./redactLogMeta');
+const { currentTraceId } = require('./tracing');
 
 const redactFormat = winston.format((info) => {
   const { timestamp, level, message, stack, ...meta } = info;
   // The request log line's message is "<METHOD> <path>".
-  if (typeof message === 'string') info.message = redactBearerPath(message);
+  if (typeof message === 'string') info.message = redactEmails(redactBearerPath(message));
+  if (typeof stack === 'string') info.stack = redactEmails(stack);
+  // A line written inside a sampled trace names it, so Grafana can open the trace from the log (utils/tracing.js).
+  const traceId = currentTraceId();
+  if (traceId) info.trace_id = traceId;
   return Object.assign(info, redactLogMeta(meta));
 });
 

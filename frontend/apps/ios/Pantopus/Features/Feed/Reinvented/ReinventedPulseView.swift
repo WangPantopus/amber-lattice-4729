@@ -56,7 +56,7 @@ struct ReinventedPulseView: View {
         GeometryReader { geo in
             let sideBySide = ReinventedPulseColumns.fits(width: geo.size.width)
             ZStack(alignment: .top) {
-                ReinventedPulseMap(model: map) { open($0, half: openArea(in: geo, sideBySide: sideBySide, rest: .half)) }
+                ReinventedPulseMap(model: map) { open($0, group: $1, half: openArea(in: geo, sideBySide: sideBySide, rest: .half)) }
                     .ignoresSafeArea()
                     .reinventedPostWindowTaps(postWindow)
                 ReinventedPostWindowDim(model: postWindow)
@@ -224,23 +224,21 @@ struct ReinventedPulseView: View {
 
     /// The viewer opens from the Pulse tab's root (`ReinventedStudioCover`), outside the tab's navigation stack; 700 pt
     /// wide or more, in its own window over the map (PHASE-6 §8 O).
+    private func watch(_ request: MomentsWatchRequest) {
+        let session = MomentsWatchSession(request: request) { [model] watched in model.markSeen(watched) }
+        if !postWindow.open(session) { ReinventedViewerPresenter.shared.watching = session }
+    }
+
     private func watch(_ ring: MomentRingDTO) {
-        let request = MomentsWatchRequest(rings: [ring], start: 0, newOnly: false)
-        play(MomentsWatchSession(request: request) { _ in })
+        watch(MomentsWatchRequest(rings: [ring], start: 0, newOnly: false))
     }
 
-    /// "Tonight in <town>" (8k): the film's Moments, oldest first, as one run in the viewer.
+    /// Rings as one run in the viewer: "Tonight in <town>" (8k), the film's Moments oldest first; a map group at one spot.
     private func playRun(_ rings: [MomentRingDTO]) {
-        let request = MomentsWatchRequest(rings: rings, start: 0, newOnly: false)
-        play(MomentsWatchSession(request: request) { _ in })
+        watch(MomentsWatchRequest(rings: rings, start: 0, newOnly: false))
     }
 
-    private func play(_ session: MomentsWatchSession) {
-        if postWindow.open(session) { return }
-        ReinventedViewerPresenter.shared.watching = session
-    }
-
-    private func open(_ moment: MomentDTO) {
+    private func open(_ moment: MomentDTO, alone: Bool = false) {
         // Following the map, a row's Moment is flown to on the map behind it too (PHASE-6 B).
         if model.box != nil, map.light(map.pin(ofMoment: moment.id), in: model.box) { model.flying(toRow: "moment-\(moment.id)") }
         if RetakePrompt.shared.opens(moment) { return }
@@ -251,24 +249,23 @@ struct ReinventedPulseView: View {
             if !postWindow.open(kept: moment) { keptItem = moment }
             return
         }
-        let ring = MomentRingDTO(moment: moment, mine: model.isMine(moment))
-        watch(ring)
+        watch(ReinventedPulseStream.request(startingAt: moment, in: model, alone: alone))
     }
 
-    /// The Moment a link named: it plays at once; ended, or not one this person may see, a line says so.
+    /// The Moment a link named: it plays at once, on its own; ended, or not one this person may see, a line says so.
     private func playLinked() {
         guard let id = MomentsNavigator.shared.pending else { return }
         MomentsNavigator.shared.pending = nil
         Task {
             let linked = await ReinventedLinkedMoment.read(id)
-            if let moment = linked.moment { open(moment) } else { linkNote = linked.note }
+            if let moment = linked.moment { open(moment, alone: true) } else { linkNote = linked.note }
         }
     }
 
-    /// A pin or a card on the map: a ring plays its Moments, a mark opens its post, a ticket its plan in Plans. While the
-    /// list follows the map (PHASE-6 B), a first tap lights the pin and scrolls the list to its row (raising the sheet
-    /// from its peek); a tap on the lit pin opens it.
-    private func open(_ item: ReinventedMapModel.Item, half: ReinventedMapBox?) {
+    /// A pin or a card on the map: a ring plays its Moments, a mark opens its post, a ticket its plan in Plans, a group at
+    /// one spot its Moments as one run (`ReinventedPinGroup.run`). While the list follows the map (PHASE-6 B), a first tap
+    /// lights the pin and scrolls the list to its row (raising the sheet from its peek); a tap on the lit pin opens it.
+    private func open(_ item: ReinventedMapModel.Item, group: [ReinventedMapModel.Item], half: ReinventedMapBox?) {
         postWindow.noteTap() // the same tap reaches the map: it never closes the post's window (PHASE-6 §8 O)
         if model.box != nil, map.focused != item.id, let row = rowId(of: item) {
             map.focused = item.id
@@ -276,6 +273,7 @@ struct ReinventedPulseView: View {
             if height == .peek { raise(for: item, row: row, into: half) }
             return
         }
+        if !inAtlas, let run = ReinventedPinGroup.run(of: group, isMine: { model.isMine($0) }) { return playRun(run) }
         switch item {
         case let .ring(ring):
             watch(ring)
@@ -446,9 +444,9 @@ extension ReinventedPulseView {
                 model: model,
                 strip: strip.strip,
                 onOpenPost: openPost,
-                onOpenMoment: open,
-                // A strip card plays at once (§8 O); the pin's first-tap path would scroll the list away instead.
-                onOpenRing: { ring in watch(ring) },
+                onOpenMoment: { open($0) },
+                // A strip card plays at once (§8 O); swipes smoothly through every person alive right now.
+                onOpenRing: { ring in watch(ReinventedPulseStream.stripRequest(startingAt: ring, in: strip.strip)) },
                 onRefreshStrip: { await strip.read() },
                 onOpenRun: playRun,
                 onClearFilters: clearFilters,

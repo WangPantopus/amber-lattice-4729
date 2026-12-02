@@ -46,6 +46,9 @@ log_options=(--log-driver local --log-opt max-size=20m --log-opt max-file=5)
 # 8000 and write only under /tmp. This holds for an earlier release image too, whose process is root:
 # without capabilities it still reads its own files and writes /tmp. The proxy already runs this way.
 confine_options=(--cap-drop ALL --security-opt no-new-privileges)
+# Both processes send traces to the host's Grafana shipper (scripts/deploy/log-shipper.sh), which
+# receives them on Docker's bridge address only; without the shipper they are dropped.
+trace_options=(-e OTEL_EXPORTER_OTLP_ENDPOINT=http://172.17.0.1:4318)
 health_attempts=${PANTOPUS_HEALTH_ATTEMPTS:-40}
 health_interval=${PANTOPUS_HEALTH_INTERVAL:-3}
 lock_dir=${PANTOPUS_LOCK_DIR:-$HOME/pantopus}
@@ -262,7 +265,7 @@ docker rm -f "$next" >/dev/null 2>&1 || true
 # while binding its port. Recovery must remove that partial container too.
 next_created=true
 docker run -d --name "$next" --env-file "$env_file" "${log_options[@]}" "${confine_options[@]}" \
-  -e NODE_ENV=production -e APP_ENV="$target" \
+  -e NODE_ENV=production -e APP_ENV="$target" "${trace_options[@]}" \
   -e PGBOSS_ENABLED=false -e CRON_ENABLED=false \
   -p "127.0.0.1:$new_port:8000" --restart unless-stopped \
   --health-cmd='node scripts/healthcheck.js' --health-interval=5s --health-start-period=20s \
@@ -289,7 +292,7 @@ if exists "$worker"; then
 fi
 worker_created=true
 docker run -d --name "$worker" --env-file "$env_file" "${log_options[@]}" "${confine_options[@]}" \
-  -e NODE_ENV=production -e APP_ENV="$target" \
+  -e NODE_ENV=production -e APP_ENV="$target" "${trace_options[@]}" \
   -e PGBOSS_ENABLED=true -e CRON_ENABLED=true --restart unless-stopped \
   --health-cmd='node scripts/worker-healthcheck.js' --health-interval=5s --health-start-period=30s \
   "$image" node worker.js >/dev/null

@@ -103,6 +103,8 @@ async function initPgBoss() {
   });
 
   await boss.start();
+  // Each queue's queued, active and deferred jobs, for pantopus_pgboss_queue_size (utils/metrics.js).
+  require('../utils/metrics').watchPgbossQueues(() => boss.getQueues());
   // pg-boss creates this queue during start(). These are scheduler handoffs,
   // not application jobs; retain a short diagnostic window after completion.
   // updateQueue is required because createQueue leaves existing queues alone.

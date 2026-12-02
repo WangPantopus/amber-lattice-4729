@@ -19,7 +19,7 @@ from src.config.secrets import get_secrets
 from src.pipeline.humanizer import humanize
 from src.pipeline.poster import authenticate_curator, curator_auth_client, post_to_pantopus
 from src.tapering.density_checker import allowed_categories, check_density, should_post_in_slot
-from src.utils.run_metrics import publish_run_outcome
+from src.utils.run_metrics import publish_run_outcome, report_run
 
 # Configure logging for Lambda (root logger must be set to INFO)
 logging.basicConfig(level=logging.INFO, force=True)
@@ -34,6 +34,7 @@ MAX_HUMANIZER_ATTEMPTS_PER_REGION = 5
 
 
 
+@report_run
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     """Poster Lambda entry point. Triggered hourly; each region posts at its own local cadence times."""
     try:

@@ -1,5 +1,7 @@
 const logger = require('../utils/logger');
 const dbTiming = require('../utils/dbTiming');
+const metrics = require('../utils/metrics');
+const tracing = require('../utils/tracing');
 const householdClaimConfig = require('../config/householdClaims');
 
 // Import existing job functions (no changes to them)
@@ -85,11 +87,13 @@ async function registerPgBossJobs(boss) {
       const ledger = dbTiming.open();
       logger.info(`[pg-boss] Starting: ${job.name}`, { jobId: pgJob.id });
       try {
-        await dbTiming.run(ledger, job.fn);
+        await tracing.inRootSpan(`pgboss ${job.name}`, { 'pantopus.queue': job.name }, () => dbTiming.run(ledger, job.fn));
         const elapsed = Date.now() - start;
+        metrics.countPgbossJob(job.name, 'completed', elapsed / 1000);
         logger.info(`[pg-boss] Completed: ${job.name}`, { elapsed_ms: elapsed, jobId: pgJob.id, ...dbTiming.fields(ledger) });
       } catch (err) {
         const elapsed = Date.now() - start;
+        metrics.countPgbossJob(job.name, 'failed', elapsed / 1000);
         logger.error(`[pg-boss] Failed: ${job.name}`, {
           error: err.message,
           stack: err.stack,

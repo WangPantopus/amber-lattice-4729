@@ -61,17 +61,21 @@ Parameters:
     Default: 'false'
     AllowedValues: ['true', 'false']
     Description: Independently probe API and database health every minute; does not enable any business jobs.
-  CapacityMonitoringEnabled:
-    Type: String
-    Default: 'false'
-    AllowedValues: ['true', 'false']
-    Description: Add API/database probe latency and EC2 capacity alarms using existing metrics. Requires HealthMonitoringEnabled; does not resize compute or enable business jobs.
-  BackendInstanceId:
+  GrafanaAccountId:
     Type: String
     Default: ''
-    AllowedPattern: '^$|^i-[0-9a-f]{8}([0-9a-f]{9})?$'
-    ConstraintDescription: Leave empty to omit EC2 alarms, or specify the environment's existing EC2 instance ID.
-    Description: Existing backend host in this region. Empty omits host alarms; CPU credit and attached EBS alarms target the current T3/Nitro hosts.
+    AllowedPattern: '^$|^[0-9]{12}$'
+    ConstraintDescription: Leave empty, or copy the AWS account ID shown on Grafana Cloud's CloudWatch data source page.
+    Description: >-
+      Grafana Cloud's AWS account, from the CloudWatch data source's Grafana Assume Role instructions.
+      With GrafanaExternalId, creates a read-only role Grafana uses to chart CloudWatch metrics and
+      Pantopus Lambda logs. Empty creates nothing. Set it on one stack only (docs/grafana-cloud.md).
+  GrafanaExternalId:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[A-Za-z0-9+=,.@:/-]{2,1224}$'
+    ConstraintDescription: Leave empty, or copy the external ID shown on Grafana Cloud's CloudWatch data source page.
+    Description: The external ID from the same Grafana page; only a request carrying it may use the role.
   SecretName:
     Type: String
     Default: ''
@@ -86,21 +90,8 @@ Parameters:
       the Lambda also checks open gigs created before this timestamp. Clear it
       after the backfill is complete.
 
-Rules:
-  CapacityMonitoringRequiresHealth:
-    RuleCondition: !Equals [!Ref CapacityMonitoringEnabled, 'true']
-    Assertions:
-      - Assert: !Equals [!Ref HealthMonitoringEnabled, 'true']
-        AssertDescription: Enable HealthMonitoringEnabled before capacity monitoring so probe metrics and missing-probe alarms exist.
-
 Conditions:
   RunHealthMonitoring: !Equals [!Ref HealthMonitoringEnabled, 'true']
-  RunCapacityMonitoring: !And
-    - !Condition RunHealthMonitoring
-    - !Equals [!Ref CapacityMonitoringEnabled, 'true']
-  RunHostMonitoring: !And
-    - !Condition RunCapacityMonitoring
-    - !Not [!Equals [!Ref BackendInstanceId, '']]
   RunSchedules: !Equals [!Ref SchedulesEnabled, 'true']
   RunBriefings: !Or
     - !Equals [!Ref SchedulesEnabled, 'true']
@@ -126,10 +117,10 @@ Conditions:
   RunPaymentJobs: !Or
     - !Equals [!Ref SchedulesEnabled, 'true']
     - !Equals [!Ref PaymentJobsEnabled, 'true']
-  RunJobs: !Or
-    - !Condition RunMaintenanceJobs
-    - !Condition RunPaymentJobs
   UseDefaultSecretName: !Equals [!Ref SecretName, '']
+  GrantGrafanaRead: !And
+    - !Not [!Equals [!Ref GrafanaAccountId, '']]
+    - !Not [!Equals [!Ref GrafanaExternalId, '']]
 
 Globals:
   Function:
@@ -186,259 +177,6 @@ Resources:
       LogGroupName: !Sub /aws/lambda/pantopus-backend-health-${Environment}
       RetentionInDays: 30
 
-  ApiHealthAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Condition: RunHealthMonitoring
-    Properties:
-      AlarmName: !Sub pantopus-api-health-${Environment}
-      AlarmDescription: 'Public API /health failed or monitoring stopped for two of three minutes. Check the direct database alarm to distinguish API-host and database failures.'
-      Namespace: !Sub Pantopus/Backend/${Environment}
-      MetricName: ApiHealthy
-      Statistic: Minimum
-      Period: 60
-      EvaluationPeriods: 3
-      DatapointsToAlarm: 2
-      Threshold: 1
-      ComparisonOperator: LessThanThreshold
-      TreatMissingData: breaching
-      AlarmActions: [!Ref JobAlarmTopic]
-      OKActions: [!Ref JobAlarmTopic]
-
-  PropertyIndexHealthAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Condition: RunHealthMonitoring
-    Properties:
-      AlarmName: !Sub pantopus-property-index-health-${Environment}
-      AlarmDescription: 'The API could not read its property index for three of five minutes, or a live county is missing from its state file. Homes keep their stored copies; new addresses say Looking up. Check the API log for property_records.storage_paused or live_county_missing.'
-      Namespace: !Sub Pantopus/Backend/${Environment}
-      MetricName: PropertyIndexHealthy
-      Statistic: Minimum
-      Period: 60
-      EvaluationPeriods: 5
-      DatapointsToAlarm: 3
-      Threshold: 1
-      ComparisonOperator: LessThanThreshold
-      # No reading where the index is off.
-      TreatMissingData: notBreaching
-      AlarmActions: [!Ref JobAlarmTopic]
-      OKActions: [!Ref JobAlarmTopic]
-
-  DatabaseHealthAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Condition: RunHealthMonitoring
-    Properties:
-      AlarmName: !Sub pantopus-database-health-${Environment}
-      AlarmDescription: 'Direct Supabase database HEAD query failed or monitoring stopped for two of three minutes. Independent of the backend host; no user rows returned.'
-      Namespace: !Sub Pantopus/Backend/${Environment}
-      MetricName: DatabaseHealthy
-      Statistic: Minimum
-      Period: 60
-      EvaluationPeriods: 3
-      DatapointsToAlarm: 2
-      Threshold: 1
-      ComparisonOperator: LessThanThreshold
-      TreatMissingData: breaching
-      AlarmActions: [!Ref JobAlarmTopic]
-      OKActions: [!Ref JobAlarmTopic]
-
-  DatabaseTelemetryAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Condition: RunHealthMonitoring
-    Properties:
-      AlarmName: !Sub pantopus-database-telemetry-${Environment}
-      AlarmDescription: 'Database resource telemetry failed or the monitor stopped for three minutes. Do not interpret missing resource samples as healthy.'
-      Namespace: !Sub Pantopus/Backend/${Environment}
-      MetricName: TelemetryHealthy
-      Statistic: Minimum
-      Period: 60
-      EvaluationPeriods: 3
-      Threshold: 1
-      ComparisonOperator: LessThanThreshold
-      TreatMissingData: breaching
-      AlarmActions: [!Ref JobAlarmTopic]
-      OKActions: [!Ref JobAlarmTopic]
-
-  DatabaseMemoryAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Condition: RunHealthMonitoring
-    Properties:
-      AlarmName: !Sub pantopus-database-memory-${Environment}
-      AlarmDescription: 'Available database VM memory below 10 percent in three of five minutes. Review swap rates, I/O wait and queue load before sizing compute.'
-      Namespace: !Sub Pantopus/Backend/${Environment}
-      MetricName: MemoryAvailablePercent
-      Statistic: Minimum
-      Period: 60
-      EvaluationPeriods: 5
-      DatapointsToAlarm: 3
-      Threshold: 10
-      ComparisonOperator: LessThanThreshold
-      TreatMissingData: notBreaching
-      AlarmActions: [!Ref JobAlarmTopic]
-      OKActions: [!Ref JobAlarmTopic]
-
-  DatabaseIoWaitAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Condition: RunHealthMonitoring
-    Properties:
-      AlarmName: !Sub pantopus-database-io-wait-${Environment}
-      AlarmDescription: 'Database CPU spent over 25 percent waiting for I/O in three of five minutes. Rates are absent on cold start or exporter counter reset; telemetry availability has its own alarm.'
-      Namespace: !Sub Pantopus/Backend/${Environment}
-      MetricName: IoWaitPercent
-      Statistic: Maximum
-      Period: 60
-      EvaluationPeriods: 5
-      DatapointsToAlarm: 3
-      Threshold: 25
-      ComparisonOperator: GreaterThanThreshold
-      TreatMissingData: notBreaching
-      AlarmActions: [!Ref JobAlarmTopic]
-      OKActions: [!Ref JobAlarmTopic]
-
-  # Opt-in alarms reuse the existing probes and EC2 basic monitoring. No extra
-  # collectors, custom metrics, IAM permissions or detailed monitoring charges.
-  # These are probe latency alarms, not authenticated application-route p95.
-  ApiLatencyAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Condition: RunCapacityMonitoring
-    Properties:
-      AlarmName: !Sub pantopus-api-latency-${Environment}
-      AlarmDescription: 'API readiness probe took over 1 second in three of five minutes. Compare the direct database probe; this is not user-request p95. Availability and missing probes have separate health alarms.'
-      Namespace: !Sub Pantopus/Backend/${Environment}
-      MetricName: ApiLatencyMs
-      Statistic: Maximum
-      Period: 60
-      EvaluationPeriods: 5
-      DatapointsToAlarm: 3
-      Threshold: 1000
-      ComparisonOperator: GreaterThanThreshold
-      TreatMissingData: notBreaching
-      AlarmActions: [!Ref JobAlarmTopic]
-      OKActions: [!Ref JobAlarmTopic]
-
-  DatabaseLatencyAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Condition: RunCapacityMonitoring
-    Properties:
-      AlarmName: !Sub pantopus-database-latency-${Environment}
-      AlarmDescription: 'Direct database HEAD probe took over 1 second in three of five minutes. Review repeated queries, connections, memory and I/O before resizing. Availability and missing probes have separate health alarms.'
-      Namespace: !Sub Pantopus/Backend/${Environment}
-      MetricName: DatabaseLatencyMs
-      Statistic: Maximum
-      Period: 60
-      EvaluationPeriods: 5
-      DatapointsToAlarm: 3
-      Threshold: 1000
-      ComparisonOperator: GreaterThanThreshold
-      TreatMissingData: notBreaching
-      AlarmActions: [!Ref JobAlarmTopic]
-      OKActions: [!Ref JobAlarmTopic]
-
-  BackendCpuAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Condition: RunHostMonitoring
-    Properties:
-      AlarmName: !Sub pantopus-backend-cpu-${Environment}
-      AlarmDescription: 'Backend host CPU averaged over 80 percent in three of four five-minute periods. Compare API latency and worker activity before changing capacity.'
-      Namespace: AWS/EC2
-      MetricName: CPUUtilization
-      Dimensions:
-        - Name: InstanceId
-          Value: !Ref BackendInstanceId
-      Statistic: Average
-      Period: 300
-      EvaluationPeriods: 4
-      DatapointsToAlarm: 3
-      Threshold: 80
-      ComparisonOperator: GreaterThanThreshold
-      TreatMissingData: missing
-      AlarmActions: [!Ref JobAlarmTopic]
-      OKActions: [!Ref JobAlarmTopic]
-
-  BackendCpuCreditsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Condition: RunHostMonitoring
-    Properties:
-      AlarmName: !Sub pantopus-backend-cpu-credits-${Environment}
-      AlarmDescription: 'Burstable backend host has fewer than 24 CPU credits for three five-minute periods. Check credit mode and surplus-credit charges; a low balance alone does not establish throttling.'
-      Namespace: AWS/EC2
-      MetricName: CPUCreditBalance
-      Dimensions:
-        - Name: InstanceId
-          Value: !Ref BackendInstanceId
-      Statistic: Minimum
-      Period: 300
-      EvaluationPeriods: 3
-      Threshold: 24
-      ComparisonOperator: LessThanThreshold
-      TreatMissingData: missing
-      AlarmActions: [!Ref JobAlarmTopic]
-      OKActions: [!Ref JobAlarmTopic]
-
-  BackendStatusAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Condition: RunHostMonitoring
-    Properties:
-      AlarmName: !Sub pantopus-backend-status-${Environment}
-      AlarmDescription: 'Backend EC2 system status check failed in two of three minutes. Triggers automatic EC2 host recovery and notifies the alarm topic. API health separately detects missing service.'
-      Namespace: AWS/EC2
-      MetricName: StatusCheckFailed_System
-      Dimensions:
-        - Name: InstanceId
-          Value: !Ref BackendInstanceId
-      Statistic: Maximum
-      Period: 60
-      EvaluationPeriods: 3
-      DatapointsToAlarm: 2
-      Threshold: 0
-      ComparisonOperator: GreaterThanThreshold
-      TreatMissingData: missing
-      AlarmActions:
-        - !Ref JobAlarmTopic
-        - !Sub arn:aws:automate:${AWS::Region}:ec2:recover
-      OKActions: [!Ref JobAlarmTopic]
-
-  BackendInstanceStatusAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Condition: RunHostMonitoring
-    Properties:
-      AlarmName: !Sub pantopus-backend-instance-status-${Environment}
-      AlarmDescription: 'Backend EC2 instance status check failed in two of three minutes (OS/guest issue). Notification only; system hardware failures are recovered by BackendStatusAlarm.'
-      Namespace: AWS/EC2
-      MetricName: StatusCheckFailed_Instance
-      Dimensions:
-        - Name: InstanceId
-          Value: !Ref BackendInstanceId
-      Statistic: Maximum
-      Period: 60
-      EvaluationPeriods: 3
-      DatapointsToAlarm: 2
-      Threshold: 0
-      ComparisonOperator: GreaterThanThreshold
-      TreatMissingData: missing
-      AlarmActions: [!Ref JobAlarmTopic]
-      OKActions: [!Ref JobAlarmTopic]
-
-  BackendAttachedEbsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Condition: RunHostMonitoring
-    Properties:
-      AlarmName: !Sub pantopus-backend-attached-ebs-${Environment}
-      AlarmDescription: 'Backend attached EBS reachability/I/O status check failed in two of three minutes. This does not measure filesystem free space. Notification only; no automatic host or volume changes.'
-      Namespace: AWS/EC2
-      MetricName: StatusCheckFailed_AttachedEBS
-      Dimensions:
-        - Name: InstanceId
-          Value: !Ref BackendInstanceId
-      Statistic: Maximum
-      Period: 60
-      EvaluationPeriods: 3
-      DatapointsToAlarm: 2
-      Threshold: 0
-      ComparisonOperator: GreaterThanThreshold
-      TreatMissingData: missing
-      AlarmActions: [!Ref JobAlarmTopic]
-      OKActions: [!Ref JobAlarmTopic]
-
   # The functions below have no AWS::Logs::LogGroup here: Lambda made each one's
   # /aws/lambda/<function name> group on its first run, and CloudFormation can't
   # adopt a group that already exists (the create fails and the update rolls back).
@@ -470,14 +208,6 @@ Resources:
               Action:
                 - secretsmanager:GetSecretValue
               Resource: !Ref SeederSecret
-        - Statement:
-            - Effect: Allow
-              Action:
-                - cloudwatch:PutMetricData
-              Resource: '*'
-              Condition:
-                StringEquals:
-                  cloudwatch:namespace: !Sub Pantopus/Seeder/${Environment}
 
   # ---------------------------------------------------------------------------
   # Poster Lambda — humanizes and posts content from the queue
@@ -537,14 +267,6 @@ Resources:
               Action:
                 - secretsmanager:GetSecretValue
               Resource: !Ref SeederSecret
-        - Statement:
-            - Effect: Allow
-              Action:
-                - cloudwatch:PutMetricData
-              Resource: '*'
-              Condition:
-                StringEquals:
-                  cloudwatch:namespace: !Sub Pantopus/SportsSeeder/${Environment}
 
   # ---------------------------------------------------------------------------
   # Sports Poster Lambda — posts national Sports topic threads during major events
@@ -591,14 +313,6 @@ Resources:
               Action:
                 - secretsmanager:GetSecretValue
               Resource: !Ref SeederSecret
-        - Statement:
-            - Effect: Allow
-              Action:
-                - cloudwatch:PutMetricData
-              Resource: '*'
-              Condition:
-                StringEquals:
-                  cloudwatch:namespace: !Sub Pantopus/SportsSeeder/${Environment}
 
   # ---------------------------------------------------------------------------
   # Discovery Lambda — detects user clusters and provisions new regions
@@ -654,14 +368,6 @@ Resources:
               Action:
                 - secretsmanager:GetSecretValue
               Resource: !Ref SeederSecret
-        - Statement:
-            - Effect: Allow
-              Action:
-                - cloudwatch:PutMetricData
-              Resource: '*'
-              Condition:
-                StringEquals:
-                  cloudwatch:namespace: !Sub Pantopus/Briefing/${Environment}
 
   # ---------------------------------------------------------------------------
   # Briefing Cleanup Lambda — purges old delivery logs and resets stale attempts
@@ -716,14 +422,6 @@ Resources:
               Action:
                 - secretsmanager:GetSecretValue
               Resource: !Ref SeederSecret
-        - Statement:
-            - Effect: Allow
-              Action:
-                - cloudwatch:PutMetricData
-              Resource: '*'
-              Condition:
-                StringEquals:
-                  cloudwatch:namespace: !Sub Pantopus/Alerts/${Environment}
 
   # ---------------------------------------------------------------------------
   # Home Reminders Lambda — bill/task/calendar push notifications
@@ -756,14 +454,6 @@ Resources:
               Action:
                 - secretsmanager:GetSecretValue
               Resource: !Ref SeederSecret
-        - Statement:
-            - Effect: Allow
-              Action:
-                - cloudwatch:PutMetricData
-              Resource: '*'
-              Condition:
-                StringEquals:
-                  cloudwatch:namespace: !Sub Pantopus/Reminders/${Environment}
 
   # ---------------------------------------------------------------------------
   # Mail Notifications Lambda — urgent mail + daily summary push
@@ -791,14 +481,6 @@ Resources:
               Action:
                 - secretsmanager:GetSecretValue
               Resource: !Ref SeederSecret
-        - Statement:
-            - Effect: Allow
-              Action:
-                - cloudwatch:PutMetricData
-              Resource: '*'
-              Condition:
-                StringEquals:
-                  cloudwatch:namespace: !Sub Pantopus/MailNotifications/${Environment}
 
   # ---------------------------------------------------------------------------
   # No-Bid Nudge Lambda — sends nudges to gig posters without bids
@@ -829,14 +511,6 @@ Resources:
               Action:
                 - secretsmanager:GetSecretValue
               Resource: !Ref SeederSecret
-        - Statement:
-            - Effect: Allow
-              Action:
-                - cloudwatch:PutMetricData
-              Resource: '*'
-              Condition:
-                StringEquals:
-                  cloudwatch:namespace: !Sub Pantopus/NoBidNudge/${Environment}
 
   # ---------------------------------------------------------------------------
   # Job Trigger Lambda — generic cron job trigger via EventBridge
@@ -945,596 +619,6 @@ Resources:
               Action:
                 - secretsmanager:GetSecretValue
               Resource: !Ref SeederSecret
-        - Statement:
-            - Effect: Allow
-              Action:
-                - cloudwatch:PutMetricData
-              Resource: '*'
-              Condition:
-                StringEquals:
-                  cloudwatch:namespace: !Sub Pantopus/Jobs/${Environment}
-
-  # ---------------------------------------------------------------------------
-  # Job-failure alarms — a failed run of a reminder or job function (secrets,
-  # database or backend unreachable, a failed delivery) notifies the topic.
-  # Subscribe an inbox once after deploying (docs/release/prod-config-checklist.md, S8).
-  # ---------------------------------------------------------------------------
-  JobAlarmTopic:
-    Type: AWS::SNS::Topic
-    Properties:
-      TopicName: !Sub pantopus-job-alarms-${Environment}
-
-  BriefingSchedulerErrorsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub pantopus-briefing-scheduler-errors-${Environment}
-      AlarmDescription: !Sub 'pantopus-briefing-scheduler-${Environment} failed: morning and evening briefings, including the night-before pickup push. Check its CloudWatch logs.'
-      Namespace: AWS/Lambda
-      MetricName: Errors
-      Dimensions:
-        - Name: FunctionName
-          Value: !Ref BriefingSchedulerFunction
-      Statistic: Sum
-      Period: 900
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: GreaterThanOrEqualToThreshold
-      TreatMissingData: notBreaching
-      AlarmActions:
-        - !Ref JobAlarmTopic
-
-  HomeRemindersErrorsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub pantopus-home-reminders-errors-${Environment}
-      AlarmDescription: !Sub 'pantopus-home-reminders-${Environment} failed: due-day task reminders. Check its CloudWatch logs.'
-      Namespace: AWS/Lambda
-      MetricName: Errors
-      Dimensions:
-        - Name: FunctionName
-          Value: !Ref HomeRemindersFunction
-      Statistic: Sum
-      Period: 900
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: GreaterThanOrEqualToThreshold
-      TreatMissingData: notBreaching
-      AlarmActions:
-        - !Ref JobAlarmTopic
-
-  MailNotificationsErrorsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub pantopus-mail-notifications-errors-${Environment}
-      AlarmDescription: !Sub 'pantopus-mail-notifications-${Environment} failed: urgent mail and the daily mail summary. Check its CloudWatch logs.'
-      Namespace: AWS/Lambda
-      MetricName: Errors
-      Dimensions:
-        - Name: FunctionName
-          Value: !Ref MailNotificationsFunction
-      Statistic: Sum
-      Period: 900
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: GreaterThanOrEqualToThreshold
-      TreatMissingData: notBreaching
-      AlarmActions:
-        - !Ref JobAlarmTopic
-
-  # One window per 10-minute run. The next run tries a failed weather or AirNow
-  # fetch again (AirNow blips most evenings), so only two failed runs in a row notify.
-  AlertCheckerErrorsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub pantopus-alert-checker-errors-${Environment}
-      AlarmDescription: 'Two scheduled runs in a row crashed or reported a caught/partial failure. Check CloudWatch logs; quiet days are successful.'
-      Metrics:
-        - Id: failures
-          Expression: crashes + outcomes
-          ReturnData: true
-        - Id: crashes
-          ReturnData: false
-          MetricStat:
-            Metric:
-              Namespace: AWS/Lambda
-              MetricName: Errors
-              Dimensions:
-                - Name: FunctionName
-                  Value: !Ref AlertCheckerFunction
-            Period: 600
-            Stat: Sum
-        - Id: outcomes
-          ReturnData: false
-          MetricStat:
-            Metric:
-              Namespace: !Sub Pantopus/ScheduledJobs/${Environment}
-              MetricName: RunFailures
-              Dimensions:
-                - Name: FunctionName
-                  Value: !Ref AlertCheckerFunction
-            Period: 600
-            Stat: Sum
-      EvaluationPeriods: 2
-      DatapointsToAlarm: 2
-      Threshold: 1
-      ComparisonOperator: GreaterThanOrEqualToThreshold
-      TreatMissingData: notBreaching
-      AlarmActions:
-        - !Ref JobAlarmTopic
-
-  BriefingCleanupErrorsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub pantopus-briefing-cleanup-errors-${Environment}
-      AlarmDescription: !Sub 'pantopus-briefing-cleanup-${Environment} failed: daily briefing housekeeping. Check its CloudWatch logs.'
-      Namespace: AWS/Lambda
-      MetricName: Errors
-      Dimensions:
-        - Name: FunctionName
-          Value: !Ref BriefingCleanupFunction
-      Statistic: Sum
-      Period: 900
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: GreaterThanOrEqualToThreshold
-      TreatMissingData: notBreaching
-      AlarmActions:
-        - !Ref JobAlarmTopic
-
-  JobTriggerErrorsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub pantopus-job-trigger-errors-${Environment}
-      AlarmDescription: !Sub 'pantopus-job-trigger-${Environment} failed: payment and maintenance jobs. Check its CloudWatch logs.'
-      Namespace: AWS/Lambda
-      MetricName: Errors
-      Dimensions:
-        - Name: FunctionName
-          Value: !Ref JobTriggerFunction
-      Statistic: Sum
-      Period: 900
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: GreaterThanOrEqualToThreshold
-      TreatMissingData: notBreaching
-      AlarmActions:
-        - !Ref JobAlarmTopic
-
-  # Local jobs report partial failures without retrying already published content.
-  SeederFetcherErrorsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub pantopus-seeder-fetcher-errors-${Environment}
-      AlarmDescription: 'A scheduled run crashed or reported a caught/partial failure. Check CloudWatch logs; quiet days are successful.'
-      Metrics:
-        - Id: failures
-          Expression: crashes + outcomes
-          ReturnData: true
-        - Id: crashes
-          ReturnData: false
-          MetricStat:
-            Metric:
-              Namespace: AWS/Lambda
-              MetricName: Errors
-              Dimensions:
-                - Name: FunctionName
-                  Value: !Ref SeederFetcherFunction
-            Period: 900
-            Stat: Sum
-        - Id: outcomes
-          ReturnData: false
-          MetricStat:
-            Metric:
-              Namespace: !Sub Pantopus/ScheduledJobs/${Environment}
-              MetricName: RunFailures
-              Dimensions:
-                - Name: FunctionName
-                  Value: !Ref SeederFetcherFunction
-            Period: 900
-            Stat: Sum
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: GreaterThanOrEqualToThreshold
-      TreatMissingData: notBreaching
-      AlarmActions:
-        - !Ref JobAlarmTopic
-
-  SeederPosterErrorsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub pantopus-seeder-poster-errors-${Environment}
-      AlarmDescription: 'A scheduled run crashed or reported a caught/partial failure. Check CloudWatch logs; quiet days are successful.'
-      Metrics:
-        - Id: failures
-          Expression: crashes + outcomes
-          ReturnData: true
-        - Id: crashes
-          ReturnData: false
-          MetricStat:
-            Metric:
-              Namespace: AWS/Lambda
-              MetricName: Errors
-              Dimensions:
-                - Name: FunctionName
-                  Value: !Ref SeederPosterFunction
-            Period: 900
-            Stat: Sum
-        - Id: outcomes
-          ReturnData: false
-          MetricStat:
-            Metric:
-              Namespace: !Sub Pantopus/ScheduledJobs/${Environment}
-              MetricName: RunFailures
-              Dimensions:
-                - Name: FunctionName
-                  Value: !Ref SeederPosterFunction
-            Period: 900
-            Stat: Sum
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: GreaterThanOrEqualToThreshold
-      TreatMissingData: notBreaching
-      AlarmActions:
-        - !Ref JobAlarmTopic
-
-  SeederDiscoveryErrorsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub pantopus-seeder-discovery-errors-${Environment}
-      AlarmDescription: 'A scheduled run crashed or reported a caught/partial failure. Check CloudWatch logs; quiet days are successful.'
-      Metrics:
-        - Id: failures
-          Expression: crashes + outcomes
-          ReturnData: true
-        - Id: crashes
-          ReturnData: false
-          MetricStat:
-            Metric:
-              Namespace: AWS/Lambda
-              MetricName: Errors
-              Dimensions:
-                - Name: FunctionName
-                  Value: !Ref SeederDiscoveryFunction
-            Period: 900
-            Stat: Sum
-        - Id: outcomes
-          ReturnData: false
-          MetricStat:
-            Metric:
-              Namespace: !Sub Pantopus/ScheduledJobs/${Environment}
-              MetricName: RunFailures
-              Dimensions:
-                - Name: FunctionName
-                  Value: !Ref SeederDiscoveryFunction
-            Period: 900
-            Stat: Sum
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: GreaterThanOrEqualToThreshold
-      TreatMissingData: notBreaching
-      AlarmActions:
-        - !Ref JobAlarmTopic
-
-  NoBidNudgeErrorsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub pantopus-no-bid-nudge-errors-${Environment}
-      AlarmDescription: 'A scheduled no-bid nudge run crashed or reported a caught/partial failure. Check CloudWatch logs.'
-      ActionsEnabled: !If [RunSchedules, true, false]
-      Metrics:
-        - Id: failures
-          Expression: FILL(crashes, 0) + FILL(outcomes, 0)
-          ReturnData: true
-        - Id: crashes
-          ReturnData: false
-          MetricStat:
-            Metric:
-              Namespace: AWS/Lambda
-              MetricName: Errors
-              Dimensions:
-                - Name: FunctionName
-                  Value: !Ref NoBidNudgeFunction
-            Period: 900
-            Stat: Sum
-        - Id: outcomes
-          ReturnData: false
-          MetricStat:
-            Metric:
-              Namespace: !Sub Pantopus/ScheduledJobs/${Environment}
-              MetricName: RunFailures
-              Dimensions:
-                - Name: FunctionName
-                  Value: !Ref NoBidNudgeFunction
-            Period: 900
-            Stat: Sum
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: GreaterThanOrEqualToThreshold
-      TreatMissingData: notBreaching
-      AlarmActions:
-        - !Ref JobAlarmTopic
-
-  SeederSportsNationalFetcherErrorsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub pantopus-seeder-sports-national-fetcher-errors-${Environment}
-      AlarmDescription: !Sub 'pantopus-seeder-sports-national-fetcher-${Environment} failed: national sports news fetching. Check its CloudWatch logs.'
-      ActionsEnabled: !If [RunSchedules, true, false]
-      Namespace: AWS/Lambda
-      MetricName: Errors
-      Dimensions:
-        - Name: FunctionName
-          Value: !Ref SeederSportsNationalFetcherFunction
-      Statistic: Sum
-      Period: 900
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: GreaterThanOrEqualToThreshold
-      TreatMissingData: notBreaching
-      AlarmActions:
-        - !Ref JobAlarmTopic
-
-  SeederSportsPosterErrorsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub pantopus-seeder-sports-poster-errors-${Environment}
-      AlarmDescription: !Sub 'pantopus-seeder-sports-poster-${Environment} failed: national sports posting. Check its CloudWatch logs.'
-      ActionsEnabled: !If [RunSchedules, true, false]
-      Namespace: AWS/Lambda
-      MetricName: Errors
-      Dimensions:
-        - Name: FunctionName
-          Value: !Ref SeederSportsPosterFunction
-      Statistic: Sum
-      Period: 900
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: GreaterThanOrEqualToThreshold
-      TreatMissingData: notBreaching
-      AlarmActions:
-        - !Ref JobAlarmTopic
-
-  # Missing invocations detect stopped schedules, regardless of eligible recipients.
-  # Actions follow the same switches as the schedules; intentional pauses are silent.
-  FetcherMissingRunsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub pantopus-seeder-fetcher-missing-runs-${Environment}
-      AlarmDescription: 'No scheduled invocation in the expected window. Check schedule state, invocation permissions, throttles and Lambda logs.'
-      ActionsEnabled: !If [RunSeeder, true, false]
-      Namespace: AWS/Lambda
-      MetricName: Invocations
-      Dimensions:
-        - Name: FunctionName
-          Value: !Ref SeederFetcherFunction
-      Statistic: Sum
-      Period: 21600
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: LessThanThreshold
-      TreatMissingData: breaching
-      AlarmActions:
-        - !Ref JobAlarmTopic
-
-  PosterMissingRunsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub pantopus-seeder-poster-missing-runs-${Environment}
-      AlarmDescription: 'No scheduled invocation in the expected window. Check schedule state, invocation permissions, throttles and Lambda logs.'
-      ActionsEnabled: !If [RunSeederPosting, true, false]
-      Namespace: AWS/Lambda
-      MetricName: Invocations
-      Dimensions:
-        - Name: FunctionName
-          Value: !Ref SeederPosterFunction
-      Statistic: Sum
-      Period: 10800
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: LessThanThreshold
-      TreatMissingData: breaching
-      AlarmActions:
-        - !Ref JobAlarmTopic
-
-  DiscoveryMissingRunsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub pantopus-seeder-discovery-missing-runs-${Environment}
-      AlarmDescription: 'No scheduled invocation in the expected window. Check schedule state, invocation permissions, throttles and Lambda logs.'
-      ActionsEnabled: !If [RunSeeder, true, false]
-      Namespace: AWS/Lambda
-      MetricName: Invocations
-      Dimensions:
-        - Name: FunctionName
-          Value: !Ref SeederDiscoveryFunction
-      Statistic: Sum
-      Period: 86400
-      EvaluationPeriods: 2
-      Threshold: 1
-      ComparisonOperator: LessThanThreshold
-      TreatMissingData: breaching
-      AlarmActions:
-        - !Ref JobAlarmTopic
-
-  BriefingMissingRunsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub pantopus-briefing-scheduler-missing-runs-${Environment}
-      AlarmDescription: 'No scheduled invocation in the expected window. Check schedule state, invocation permissions, throttles and Lambda logs.'
-      ActionsEnabled: !If [RunBriefings, true, false]
-      Namespace: AWS/Lambda
-      MetricName: Invocations
-      Dimensions:
-        - Name: FunctionName
-          Value: !Ref BriefingSchedulerFunction
-      Statistic: Sum
-      Period: 900
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: LessThanThreshold
-      TreatMissingData: breaching
-      AlarmActions:
-        - !Ref JobAlarmTopic
-
-  CleanupMissingRunsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub pantopus-briefing-cleanup-missing-runs-${Environment}
-      AlarmDescription: 'No scheduled invocation in the expected window. Check schedule state, invocation permissions, throttles and Lambda logs.'
-      ActionsEnabled: !If [RunBriefings, true, false]
-      Namespace: AWS/Lambda
-      MetricName: Invocations
-      Dimensions:
-        - Name: FunctionName
-          Value: !Ref BriefingCleanupFunction
-      Statistic: Sum
-      Period: 86400
-      EvaluationPeriods: 2
-      Threshold: 1
-      ComparisonOperator: LessThanThreshold
-      TreatMissingData: breaching
-      AlarmActions:
-        - !Ref JobAlarmTopic
-
-  HomeMissingRunsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub pantopus-home-reminders-missing-runs-${Environment}
-      AlarmDescription: 'No scheduled invocation in the expected window. Check schedule state, invocation permissions, throttles and Lambda logs.'
-      ActionsEnabled: !If [RunHomeReminders, true, false]
-      Namespace: AWS/Lambda
-      MetricName: Invocations
-      Dimensions:
-        - Name: FunctionName
-          Value: !Ref HomeRemindersFunction
-      Statistic: Sum
-      Period: 3600
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: LessThanThreshold
-      TreatMissingData: breaching
-      AlarmActions:
-        - !Ref JobAlarmTopic
-
-  AlertsMissingRunsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub pantopus-alert-checker-missing-runs-${Environment}
-      AlarmDescription: 'No scheduled invocation in the expected window. Check schedule state, invocation permissions, throttles and Lambda logs.'
-      ActionsEnabled: !If [RunAlerts, true, false]
-      Namespace: AWS/Lambda
-      MetricName: Invocations
-      Dimensions:
-        - Name: FunctionName
-          Value: !Ref AlertCheckerFunction
-      Statistic: Sum
-      Period: 1800
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: LessThanThreshold
-      TreatMissingData: breaching
-      AlarmActions:
-        - !Ref JobAlarmTopic
-
-  JobsMissingRunsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub pantopus-job-trigger-missing-runs-${Environment}
-      AlarmDescription: 'No scheduled invocation in the expected window. Check schedule state, invocation permissions, throttles and Lambda logs.'
-      ActionsEnabled: !If [RunJobs, true, false]
-      Namespace: AWS/Lambda
-      MetricName: Invocations
-      Dimensions:
-        - Name: FunctionName
-          Value: !Ref JobTriggerFunction
-      Statistic: Sum
-      Period: 10800
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: LessThanThreshold
-      TreatMissingData: breaching
-      AlarmActions:
-        - !Ref JobAlarmTopic
-
-  MailMissingRunsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub pantopus-mail-notifications-missing-runs-${Environment}
-      AlarmDescription: 'No scheduled invocation in the expected window. Check schedule state, invocation permissions, throttles and Lambda logs.'
-      ActionsEnabled: !If [RunMail, true, false]
-      Namespace: AWS/Lambda
-      MetricName: Invocations
-      Dimensions:
-        - Name: FunctionName
-          Value: !Ref MailNotificationsFunction
-      Statistic: Sum
-      Period: 900
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: LessThanThreshold
-      TreatMissingData: breaching
-      AlarmActions:
-        - !Ref JobAlarmTopic
-
-  NoBidNudgeMissingRunsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub pantopus-no-bid-nudge-missing-runs-${Environment}
-      AlarmDescription: 'No scheduled invocation in the expected window. Check schedule state, invocation permissions, throttles and Lambda logs.'
-      ActionsEnabled: !If [RunSchedules, true, false]
-      Namespace: AWS/Lambda
-      MetricName: Invocations
-      Dimensions:
-        - Name: FunctionName
-          Value: !Ref NoBidNudgeFunction
-      Statistic: Sum
-      Period: 21600
-      EvaluationPeriods: 2
-      Threshold: 1
-      ComparisonOperator: LessThanThreshold
-      TreatMissingData: breaching
-      AlarmActions:
-        - !Ref JobAlarmTopic
-
-  SportsNationalFetcherMissingRunsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub pantopus-seeder-sports-national-fetcher-missing-runs-${Environment}
-      AlarmDescription: 'No scheduled invocation in the expected window. Check schedule state, invocation permissions, throttles and Lambda logs.'
-      ActionsEnabled: !If [RunSchedules, true, false]
-      Namespace: AWS/Lambda
-      MetricName: Invocations
-      Dimensions:
-        - Name: FunctionName
-          Value: !Ref SeederSportsNationalFetcherFunction
-      Statistic: Sum
-      Period: 21600
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: LessThanThreshold
-      TreatMissingData: breaching
-      AlarmActions:
-        - !Ref JobAlarmTopic
-
-  SportsPosterMissingRunsAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub pantopus-seeder-sports-poster-missing-runs-${Environment}
-      AlarmDescription: 'No scheduled invocation in the expected window. Check schedule state, invocation permissions, throttles and Lambda logs.'
-      ActionsEnabled: !If [RunSchedules, true, false]
-      Namespace: AWS/Lambda
-      MetricName: Invocations
-      Dimensions:
-        - Name: FunctionName
-          Value: !Ref SeederSportsPosterFunction
-      Statistic: Sum
-      Period: 86400
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: LessThanThreshold
-      TreatMissingData: breaching
-      AlarmActions:
-        - !Ref JobAlarmTopic
 
   # ---------------------------------------------------------------------------
   # Secrets Manager secret — populate manually after first deployment
@@ -1552,6 +636,67 @@ Resources:
         Configuration for the Pantopus content seeder (${Environment}).
         Secret contents are managed outside CloudFormation so deploys do not
         overwrite live credentials.
+
+  # Read-only access for Grafana Cloud's CloudWatch data source (docs/grafana-cloud.md).
+  # Grafana assumes it with the external ID; there are no access keys to keep.
+  GrafanaCloudWatchReadRole:
+    Type: AWS::IAM::Role
+    Condition: GrantGrafanaRead
+    Properties:
+      Description: Lets Grafana Cloud read CloudWatch metrics, alarms and Pantopus Lambda logs.
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub arn:aws:iam::${GrafanaAccountId}:root
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref GrafanaExternalId
+      Policies:
+        - PolicyName: grafana-cloudwatch-read
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: Metrics
+                Effect: Allow
+                Action:
+                  - cloudwatch:DescribeAlarmsForMetric
+                  - cloudwatch:DescribeAlarmHistory
+                  - cloudwatch:DescribeAlarms
+                  - cloudwatch:ListMetrics
+                  - cloudwatch:GetMetricData
+                  - cloudwatch:GetInsightRuleReport
+                Resource: '*'
+              # The query editor lists log groups and fetches query results account-wide;
+              # it can query and read only the Pantopus Lambdas' logs.
+              - Sid: ListLogsAndQueryResults
+                Effect: Allow
+                Action:
+                  - logs:DescribeLogGroups
+                  - logs:ListAggregateLogGroupSummaries
+                  - logs:GetQueryResults
+                  - logs:StopQuery
+                Resource: '*'
+              - Sid: PantopusLambdaLogs
+                Effect: Allow
+                Action:
+                  - logs:GetLogGroupFields
+                  - logs:StartQuery
+                  - logs:GetLogEvents
+                Resource:
+                  - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/pantopus-*
+                  - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/pantopus-*:log-stream:*
+              # Lets dashboards pick the EC2 host and regions by name.
+              - Sid: Lookups
+                Effect: Allow
+                Action:
+                  - ec2:DescribeTags
+                  - ec2:DescribeInstances
+                  - ec2:DescribeRegions
+                  - tag:GetResources
+                Resource: '*'
 
 Outputs:
   FetcherFunctionArn:
@@ -1626,9 +771,6 @@ Outputs:
   JobTriggerFunctionName:
     Description: Name of the job trigger Lambda function
     Value: !Ref JobTriggerFunction
-  JobAlarmTopicArn:
-    Description: SNS topic that receives the job-failure alarms
-    Value: !Ref JobAlarmTopic
   SecretArn:
     Description: ARN of the Secrets Manager secret
     Value: !Ref SeederSecret
@@ -1641,3 +783,7 @@ Outputs:
   Environment:
     Description: Deployment environment
     Value: !Ref Environment
+  GrafanaCloudWatchRoleArn:
+    Condition: GrantGrafanaRead
+    Description: Paste into Assume Role ARN on Grafana Cloud's CloudWatch data source
+    Value: !GetAtt GrafanaCloudWatchReadRole.Arn

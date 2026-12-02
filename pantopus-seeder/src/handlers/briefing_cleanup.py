@@ -11,6 +11,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from src.config.secrets import get_briefing_secrets
+from src.utils.run_metrics import report_run
 
 # Configure logging for Lambda (root logger must be set to INFO)
 logging.basicConfig(level=logging.INFO, force=True)
@@ -22,6 +23,7 @@ log = logging.getLogger("seeder.handlers.briefing_cleanup")
 DELIVERY_RETENTION_DAYS = 30
 
 
+@report_run
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     """Briefing cleanup Lambda entry point. Triggered daily by EventBridge."""
     try:

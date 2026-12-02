@@ -71,8 +71,9 @@ for (const workflow of ['deploy-backend.yml', 'rollback-backend.yml']) {
 test('remote rollout forwards the validated staging bind and pins the host key', () => {
   const result = invoke('127.0.0.1:18001');
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.calls.length, 2);
+  assert.equal(result.calls.length, 3);
   assert.equal(result.calls[1].at(-1), `bash -s -- staging ${image} 127.0.0.1:18001`);
+  assert.equal(result.calls[2].at(-1), 'bash -s -- staging');
   for (const args of result.calls) assert.ok(args.includes('StrictHostKeyChecking=yes'));
 });
 

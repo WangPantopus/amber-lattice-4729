@@ -15,6 +15,8 @@ from typing import Any
 import httpx
 
 from ..config.secrets import get_briefing_secrets
+from ..utils.grafana_metrics import put_metric_data
+from ..utils.run_metrics import report_run
 
 log = logging.getLogger("seeder.handlers.job_trigger")
 log.setLevel(logging.INFO)
@@ -23,6 +25,7 @@ SEND_TIMEOUT_S = 115  # Just under the 120s Lambda function timeout. Jobs that
 # run longer still complete server-side under the job lock; only the metric is lost.
 
 
+@report_run
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     """Handler entry point. Triggered by EventBridge."""
     try:
@@ -88,15 +91,12 @@ def _safe_response_json(response: httpx.Response) -> dict[str, Any]:
 
 
 def _publish_metric(job_name: str, status: str) -> None:
-    """Publish a CloudWatch metric for job execution status."""
+    """Send a Grafana metric for job execution status."""
     if not os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
-        return  # Local runs never write to CloudWatch.
+        return  # Local runs never send metrics.
     try:
-        import boto3
-
         env = os.environ.get("ENVIRONMENT", "production")
-        cw = boto3.client("cloudwatch")
-        cw.put_metric_data(
+        put_metric_data(
             Namespace=f"Pantopus/Jobs/{env}",
             MetricData=[
                 {

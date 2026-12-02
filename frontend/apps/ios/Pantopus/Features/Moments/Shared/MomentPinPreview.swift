@@ -16,6 +16,7 @@
 //  viewer's are, and each is loaded once however often the map is read.
 //
 
+import ImageIO
 import SwiftUI
 import UIKit
 
@@ -26,6 +27,8 @@ final class MomentPinPictures {
 
     /// The map shows at most a few hundred rings; older pictures go first.
     private static let limit = 300
+    /// 180 px covers a 64 pt map pin at 3x while keeping decoded pin memory tiny across hundreds of pins.
+    private static let maxPixelSize = 180
     /// A picture that didn't load isn't asked for again this soon (the next map read carries a fresh link).
     private static let retryAfter: TimeInterval = 60
 
@@ -34,8 +37,20 @@ final class MomentPinPictures {
     private var order: [String] = []
     private var loading: [String: Task<UIImage?, Never>] = [:]
     private var failedAt: [String: Date] = [:]
+    private var warned: (any NSObjectProtocol)?
 
-    private init() {}
+    private init() {
+        warned = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.images = [:]
+                self?.order = []
+            }
+        }
+    }
 
     func held(_ momentId: String) -> UIImage? {
         images[momentId]
@@ -48,10 +63,11 @@ final class MomentPinPictures {
         guard let url = preview.thumbURL else { return nil }
         if let failed = failedAt[id], Date().timeIntervalSince(failed) < Self.retryAfter { return nil }
         if let running = loading[id] { return await running.value }
-        let task = Task { [session] () -> UIImage? in
+        let maxPixels = Self.maxPixelSize
+        let task = Task.detached(priority: .utility) { [session] () -> UIImage? in
             guard let (data, response) = try? await session.data(from: url),
                   (response as? HTTPURLResponse)?.statusCode ?? 200 < 400 else { return nil }
-            return UIImage(data: data)
+            return Self.downsample(data: data, maxPixelSize: maxPixels)
         }
         loading[id] = task
         let image = await task.value
@@ -62,6 +78,24 @@ final class MomentPinPictures {
             failedAt[id] = Date()
         }
         return image
+    }
+
+    private nonisolated static func downsample(data: Data, maxPixelSize: Int) -> UIImage? {
+        let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions as CFDictionary) else {
+            return UIImage(data: data)?.preparingForDisplay()
+        }
+        let thumbOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary) else {
+            return UIImage(data: data)?.preparingForDisplay()
+        }
+        let image = UIImage(cgImage: cgImage)
+        return image.preparingForDisplay() ?? image
     }
 
     /// Signed out: the next person on this phone starts with none.
@@ -87,6 +121,8 @@ final class MomentPinPictures {
 /// What fills a pin's ring, in the pin's own 64 pt box: the preview with the face as a badge, or the face.
 struct MomentPinInside: View {
     let ring: MomentRingDTO
+    /// False on multi-item map clusters so a single person's initials aren't stamped onto a group bubble.
+    var showAuthorBadge = true
     /// The picture loaded for the preview showing, and which Moment it is of.
     @State private var loaded: LoadedPicture?
 
@@ -130,12 +166,12 @@ struct MomentPinInside: View {
         if let shown, shown.kind == .text {
             ZStack(alignment: .topLeading) {
                 card(shown.background).offset(x: 7, y: 7)
-                badge
+                if showAuthorBadge { badge }
             }
         } else if let picture {
             ZStack(alignment: .topLeading) {
                 thumbnail(picture).offset(x: 7, y: 7)
-                badge
+                if showAuthorBadge { badge }
             }
         } else {
             MomentAvatar(author: ring.author, size: Self.size).offset(x: 7, y: 7)

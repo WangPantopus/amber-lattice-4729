@@ -52,7 +52,7 @@ final class ReinventedMapModel {
     private(set) var atlas = false
     private(set) var items: [Item] = []
     var position: MapCameraPosition = .userLocation(fallback: .automatic)
-    /// The card the deck shows, and the pin it lights (drawn on its own, never inside a group).
+    /// The card the deck shows, and the pin it lights (drawn on its own, never inside a group, but for `stack`'s lead).
     var focused: String? {
         didSet { if focused != oldValue { regroup() } }
     }
@@ -61,6 +61,8 @@ final class ReinventedMapModel {
     private(set) var groups: [ReinventedPinGroup] = []
     /// The groups whose pins draw their pictures: the 40 nearest the map's middle; the rest show faces.
     private(set) var picturing: Set<String> = []
+    /// A group tapped where it no longer zooms in, by its lead: lit, it stays one group, so the next tap opens all of it.
+    @ObservationIgnored var stack: String?
     /// The map's size on screen, to know how far apart pins must be not to overlap.
     @ObservationIgnored var mapSize: CGSize = .zero {
         didSet { if mapSize != oldValue { regroup() } }
@@ -229,12 +231,7 @@ final class ReinventedMapModel {
 
     /// My Atlas on the map: every kept Moment of the person's in the box, as their own pins.
     private func readAtlas(_ box: ReinventedMapBox) async {
-        let endpoint = ReinventedEndpoints.atlasBox(
-            south: box.south,
-            west: box.west,
-            north: box.north,
-            east: box.east
-        )
+        let endpoint = ReinventedEndpoints.atlasBox(south: box.south, west: box.west, north: box.north, east: box.east)
         guard let page: ReinventedAtlasPage = try? await api.request(endpoint), !Task.isCancelled, atlas else { return }
         items = page.moments.filter { !$0.noLocation }.map { moment in
             .kept(ReinventedKeptDTO(id: moment.id, latitude: moment.latitude, longitude: moment.longitude, moment: moment))
@@ -243,17 +240,14 @@ final class ReinventedMapModel {
         regroup()
     }
 
-    /// PHASE-6 L: pins nearer than about 56 points on screen (a ring pin is 64 wide) become one group; Heads-ups are
-    /// drawn last, on top; the 40 nearest the map's middle draw their pictures. Called only at rest (a read, a move ended,
-    /// a pin lit).
+    /// PHASE-6 L: pins nearer than 76 points on screen become one group so 64 pt rings and count badges never collide;
+    /// Heads-ups stay on top; the 40 nearest the map's middle draw pictures. Runs only at rest.
     private func regroup() {
         let made: [ReinventedPinGroup]
         if let region, mapSize.width > 0, mapSize.height > 0 {
-            let apart = (
-                latitude: region.span.latitudeDelta * 56 / Double(mapSize.height),
-                longitude: region.span.longitudeDelta * 56 / Double(mapSize.width)
-            )
-            made = ReinventedPinGroup.make(items, apart: apart, alone: focused)
+            let apart = (region.span.latitudeDelta * 76 / Double(mapSize.height), region.span.longitudeDelta * 76 / Double(mapSize.width))
+            let alone = focused == stack ? nil : focused
+            made = ReinventedPinGroup.make(items, apart: apart, alone: alone, closeZoom: region.span.latitudeDelta < 0.08)
         } else {
             made = items.map { ReinventedPinGroup(lead: $0, members: [$0]) }
         }
@@ -271,22 +265,24 @@ final class ReinventedMapModel {
 
     private static let pictured = 40
 
-    /// A tap on a group: the map zooms in on it until its pins part. False when it is already that close (they share one
-    /// spot): the group's first pin opens instead.
+    /// A tap on a group: the map zooms in until its pins part. False at one spot, or once the map shows the group's region
+    /// along either side (a zoom is fitted to the screen, so the other side never comes closer): it opens, all of it (`stack`).
     func zoom(into group: ReinventedPinGroup) -> Bool {
-        let target = group.region
-        if let span = region?.span, target.span.latitudeDelta >= span.latitudeDelta * 0.8 { return false }
-        withAnimation(.easeInOut(duration: 0.6)) {
-            position = .region(target)
+        let target = group.region.span, now = region?.span ?? MKCoordinateSpan(latitudeDelta: .infinity, longitudeDelta: .infinity)
+        let close = target.latitudeDelta >= now.latitudeDelta * 0.8 || target.longitudeDelta >= now.longitudeDelta * 0.8
+        if group.oneSpot || close {
+            stack = group.id
+            return false
         }
+        withAnimation(.easeInOut(duration: 0.6)) { position = .region(group.region) }
         return true
     }
 }
 
-/// The map: its pins, and a tap on one opens it.
+/// The map: its pins, and a tap on one opens it, with the pins it stands for (a group's, its lead first).
 struct ReinventedPulseMap: View {
     let model: ReinventedMapModel
-    let onOpen: (ReinventedMapModel.Item) -> Void
+    let onOpen: (ReinventedMapModel.Item, [ReinventedMapModel.Item]) -> Void
     /// Zoomed far out, the satellite globe you can turn, as today's Pulse and Moments maps (`MapGlobe`; founder,
     /// 2026-11-28: the globe stays everywhere). Close in, the map's own look and its living layers are unchanged.
     @State private var globe = MapGlobe()
@@ -329,15 +325,16 @@ struct ReinventedPulseMap: View {
         let drawn = ReinventedMapPin(lead: group, focused: model.focused == group.id, pictures: model.picturing.contains(group.id))
         if group.count > 1 {
             drawn
-                .overlay(alignment: .topTrailing) { ReinventedPinCount(count: group.count).offset(x: 6, y: -6) }
-                .onTapGesture { if !model.zoom(into: group) { onOpen(group.lead) } }
+                .scaleEffect(group.clusterScale, anchor: .bottom)
+                .overlay(alignment: .topTrailing) { ReinventedPinCount(count: group.count).offset(x: 4, y: -4) }
+                .onTapGesture { if !model.zoom(into: group) { onOpen(group.lead, group.members) } }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(group.count) here")
                 .accessibilityHint("Zooms in")
                 .accessibilityAddTraits(.isButton)
                 .accessibilityIdentifier("reinventedPulse.group.\(group.id)")
         } else {
-            drawn.onTapGesture { onOpen(group.lead) }
+            drawn.onTapGesture { onOpen(group.lead, group.members) }
         }
     }
 }
@@ -349,18 +346,20 @@ struct ReinventedMapPin: View {
     /// PHASE-6 L: false beyond the 40 pins nearest the map's middle (a post's or kept Moment's face only).
     var pictures = true
     var litAs: String? // its group's pin that matches what the map was asked (`ReinventedPinGroup.litAs`)
+    var clustered = false
+    var showElevation = true
 
     var body: some View {
         Group {
             switch item {
             case let .ring(ring):
-                ReinventedLivingRing(ring: ring) // phase 4: today's ring pin unless rings float
+                ReinventedLivingRing(ring: ring, clustered: clustered, showElevation: showElevation)
                     .accessibilityLabel("\(ring.author.shortName)'s Moment")
             case let .mark(mark):
-                ReinventedPicturePin(item: item, pictures: pictures)
+                ReinventedPicturePin(item: item, pictures: pictures, clustered: clustered)
                     .accessibilityLabel(mark.headsUp ? "Heads-up" : "A post that stays")
             case .kept:
-                ReinventedPicturePin(item: item, pictures: pictures)
+                ReinventedPicturePin(item: item, pictures: pictures, clustered: clustered)
                     .accessibilityLabel("A kept Moment")
             case let .ticket(ticket):
                 ticketPin(ticket).reinventedBeacon(ticket) // phase 4: glows while rings float

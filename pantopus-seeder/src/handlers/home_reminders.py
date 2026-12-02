@@ -23,6 +23,8 @@ from src.utils.supabase_errors import (
     log_missing_table_once,
 )
 from src.discovery.timezone import timezone_for_home, valid_timezone
+from src.utils.grafana_metrics import put_metric_data
+from src.utils.run_metrics import report_run
 
 logging.basicConfig(level=logging.INFO, force=True)
 # httpx logs every request URL at INFO, and Supabase filters carry full user
@@ -38,6 +40,7 @@ IN_BATCH_SIZE = 100
 DEDUP_BATCH_SIZE = 30
 
 
+@report_run
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     """Home reminders Lambda entry point."""
     try:
@@ -743,12 +746,10 @@ def _send_reminder(
 
 def _publish_metrics(stats: dict) -> None:
     if not os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
-        return  # Local runs never write to CloudWatch.
+        return  # Local runs never send metrics.
     try:
-        import boto3
         env = os.environ.get("ENVIRONMENT", "production")
-        cw = boto3.client("cloudwatch")
-        cw.put_metric_data(
+        put_metric_data(
             Namespace=f"Pantopus/Reminders/{env}",
             MetricData=[
                 {"MetricName": "BillsNotified", "Value": stats.get("bills_notified", 0), "Unit": "Count"},

@@ -4,7 +4,6 @@ Runs outside the API host. Emits only numeric metrics, never response bodies,
 credentials, query text or people data. A failed probe does not retry immediately.
 """
 
-import json
 import math
 import os
 import re
@@ -14,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 import httpx
 
 from ..config.secrets import get_briefing_secrets
+from ..utils import grafana_metrics
 
 _previous_sample = None
 _TIMEOUT = httpx.Timeout(4.0, connect=3.0)
@@ -144,23 +144,5 @@ def handler(event, context):
                                         (_probe_api, _probe_database, _resource_metrics)))
         metrics = {key: value for result in results for key, value in result.items()}
     if os.environ.get('AWS_LAMBDA_FUNCTION_NAME'):
-        def unit(name):
-            if name.endswith('Percent'):
-                return 'Percent'
-            if name.endswith('Ms'):
-                return 'Milliseconds'
-            if name.endswith('Bytes'):
-                return 'Bytes'
-            return 'None'
-        print(json.dumps({
-            '_aws': {
-                'Timestamp': int(time.time() * 1000),
-                'CloudWatchMetrics': [{
-                    'Namespace': f"Pantopus/Backend/{os.environ.get('ENVIRONMENT', 'dev')}",
-                    'Dimensions': [[]],
-                    'Metrics': [{'Name': name, 'Unit': unit(name)} for name in metrics],
-                }],
-            },
-            **metrics,
-        }), flush=True)
+        grafana_metrics.send('pantopus_backend', {grafana_metrics.snake_case(k): v for k, v in metrics.items()})
     return metrics

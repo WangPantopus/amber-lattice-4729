@@ -23,6 +23,7 @@ from src.config.secrets import get_secrets
 from src.pipeline.humanizer import humanize
 from src.pipeline.poster import authenticate_curator, curator_auth_client, post_to_pantopus
 from src.sports.events_defaults import ensure_default_sports_events
+from src.utils.run_metrics import report_run
 
 # Configure logging for Lambda (root logger must be set to INFO)
 logging.basicConfig(level=logging.INFO, force=True)
@@ -76,6 +77,7 @@ _DEFAULT_FEATURED_MATCHUPS_BY_EVENT: dict[str, list[dict[str, Any]]] = {
 }
 
 
+@report_run
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     """Sports national poster entry point."""
     try:

@@ -56,7 +56,8 @@ import java.time.Instant
 
 /*
  * The new Pulse's list draws a Moment that fades as a tile (the founder's design of November 29, 2026): a bare 3:4
- * picture with its time left, and its words on the sheet under it, two tiles to a row. A run of fading Moments with an
+ * picture, and its words on the sheet under it, two tiles to a row. No time left on the picture: it shows once the Moment
+ * is open (founder, 2026-12-01: the small view doesn't show it; TalkBack still reads it). A run of fading Moments with an
  * odd count closes with one row of the same picture and its words beside it; one Moment alone is drawn that way. The odd
  * one is the last, never the first, so a page that comes while scrolling changes only the bottom row. A picture with no
  * border fades; a card with a border stays (`ReinventedPulseList`).
@@ -207,15 +208,6 @@ private fun TileAuthor(
 
 private fun MomentDto.who(): String = author.firstName ?: author.name ?: "Someone"
 
-/** Minutes until the Moment ends; null when its end can't be read. */
-private fun minutesLeft(
-    moment: MomentDto,
-    nowMs: Long,
-): Long? {
-    val end = moment.expiresAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: return null
-    return ((end - nowMs) / MINUTE_MS).coerceAtLeast(0)
-}
-
 /** "380 ft away": from where the phone is to the Moment's point; none for an area, no place, or an unknown phone place. */
 internal fun momentDistance(
     moment: MomentDto,
@@ -245,14 +237,13 @@ private fun spoken(
 // The picture
 
 /**
- * A Moment's picture (or its card) in the list: 3:4, nothing on it but its time left and, when true, a video mark and
- * "Live". A kept Moment shows no time left.
+ * A Moment's picture (or its card) in the list: 3:4, nothing on it but, when true, a video mark and "Live". No time
+ * left: the viewer shows it.
  */
 @Composable
 private fun TilePicture(
     moment: MomentDto,
     nowMs: Long,
-    kept: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(Radii.xl)
@@ -287,14 +278,6 @@ private fun TilePicture(
                     Box(Modifier.size(7.dp).background(PantopusColors.momentLiveOnStage, CircleShape))
                     MarkWords("Live")
                 }
-            }
-        }
-        val minutes = if (kept) null else minutesLeft(moment, nowMs)
-        if (minutes != null) {
-            // Its last hour reads in amber.
-            val fill = if (minutes < MINUTES_IN_HOUR) PantopusColors.momentCardAmberTop else MARK_FILL
-            PictureMark(fill, Modifier.align(Alignment.TopEnd).padding(Spacing.s2)) {
-                MarkWords(momentTimeLeft(moment.expiresAt, nowMs))
             }
         }
     }
@@ -388,7 +371,7 @@ internal fun ReinventedMomentTile(
                     .testTag("reinventedPulse.moment.${moment.id}"),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            TilePicture(moment, hooks.nowMs, kept = false, modifier = Modifier.fillMaxWidth())
+            TilePicture(moment, hooks.nowMs, modifier = Modifier.fillMaxWidth())
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TileAuthor(moment, hooks, 6.dp) {
                     TileFace(moment, 16.dp)
@@ -460,7 +443,7 @@ internal fun ReinventedMomentLead(
                     .testTag("reinventedPulse.moment.${moment.id}"),
             horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
         ) {
-            TilePicture(moment, hooks.nowMs, kept, Modifier.weight(1f))
+            TilePicture(moment, hooks.nowMs, Modifier.weight(1f))
             LeadWords(moment, distance, hooks, Modifier.weight(1f).padding(start = Spacing.s1, top = Spacing.s1))
         }
         cell.why?.let { WhyLine(it, Modifier) }
@@ -553,6 +536,4 @@ internal fun ReinventedTilesSkeleton(modifier: Modifier = Modifier) {
 
 /** Width over height. */
 private const val TILE_SHAPE = 3f / 4f
-private const val MINUTE_MS = 60_000L
-private const val MINUTES_IN_HOUR = 60L
 private val MARK_FILL = Color.Black.copy(alpha = 0.5f)

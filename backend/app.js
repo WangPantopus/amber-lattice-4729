@@ -1,3 +1,11 @@
+const fs = require('fs');
+const dotenvPath = fs.existsSync('.env') ? '.env' : '.env.dev';
+require('dotenv').config({ path: dotenvPath });
+require('./config/stagingRuntime').validateStagingRuntime();
+// Traces (where OTEL_EXPORTER_OTLP_ENDPOINT is set) start before http and Express load, so both are instrumented.
+const tracing = require('./utils/tracing');
+tracing.start('pantopus-api');
+
 const express = require('express');
 const http = require('http');
 const socketIo = require('socket.io');
@@ -6,10 +14,6 @@ const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
 const compression = require('compression');
 const crypto = require('crypto');
-const fs = require('fs');
-const dotenvPath = fs.existsSync('.env') ? '.env' : '.env.dev';
-require('dotenv').config({ path: dotenvPath });
-require('./config/stagingRuntime').validateStagingRuntime();
 
 // Import routes
 const userRoutes = require('./routes/users');
@@ -190,6 +194,7 @@ const io = socketIo(server, {
     credentials: true
   }
 });
+require('./utils/metrics').watchSocketServer(io);
 
 // ============ MIDDLEWARE ============
 
@@ -672,6 +677,9 @@ require('./config/addressVerification').validate();
 // Notes event-loop lag each second, for the slow-request line (utils/dbTiming.js).
 dbTiming.startLagMonitor();
 
+// Prometheus metrics on :9464 inside the container, for the host's Alloy (utils/metrics.js).
+require('./utils/metrics').startServer();
+
 // Every call to a paid data vendor is counted, for the daily report.
 require('./services/vendorCalls').install();
 require('./services/propertyRecords/counts').start('api');
@@ -785,7 +793,7 @@ const gracefulShutdown = async (signal) => {
     // closed before, a request still running would open a new pool and a new connection to Apple.
     require('./services/push/apnsClient').close();
     require('./services/push/fcmClient').close();
-    require('./config/directDb').close().finally(() => {
+    require('./config/directDb').close().then(() => tracing.flush()).finally(() => {
       clearTimeout(forceTimer);
       process.exit(0);
     });
