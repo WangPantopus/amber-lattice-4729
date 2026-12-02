@@ -1,14 +1,16 @@
 name: Grafana Alerts
 
-# Puts the alert rules in scripts/grafana/apply-alerts.mjs into Grafana Cloud
-# (docs/grafana-cloud.md). One Grafana stack serves staging and production, so
-# the rules follow `dev`. Without the GRAFANA_ALERTS_TOKEN secret it changes nothing.
+# Puts the alert rules in scripts/grafana/apply-grafana.mjs and the dashboards in
+# scripts/grafana/dashboards/ into Grafana Cloud (docs/grafana-cloud.md). One Grafana
+# stack serves staging and production, so they follow `dev`. Without the
+# GRAFANA_ALERTS_TOKEN secret it changes nothing.
 on:
   workflow_dispatch:
   push:
     branches: [dev]
     paths:
-      - scripts/grafana/apply-alerts.mjs
+      - scripts/grafana/apply-grafana.mjs
+      - scripts/grafana/dashboards/**
       - .github/workflows/grafana-alerts.yml
 
 permissions:
@@ -20,7 +22,7 @@ concurrency:
 
 jobs:
   apply:
-    name: Apply alert rules
+    name: Apply alert rules and dashboards
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -29,9 +31,9 @@ jobs:
           node-version: "22"
           # The script needs only Node; the repository's pnpm setting would make setup-node look for pnpm.
           package-manager-cache: false
-      - name: Apply alert rules
+      - name: Apply alert rules and dashboards
         env:
           GRAFANA_URL: ${{ vars.GRAFANA_URL }}
           GRAFANA_TOKEN: ${{ secrets.GRAFANA_ALERTS_TOKEN }}
           PANTOPUS_ALERT_EMAIL: ${{ secrets.PANTOPUS_ALERT_EMAIL }}
-        run: node scripts/grafana/apply-alerts.mjs
+        run: node scripts/grafana/apply-grafana.mjs

@@ -86,13 +86,35 @@ still raised; a timeout sends nothing, which the missed-run alert catches.
 
 ## The alerts
 
-[`scripts/grafana/apply-alerts.mjs`](../scripts/grafana/apply-alerts.mjs) holds all 41 rules, in
+[`scripts/grafana/apply-grafana.mjs`](../scripts/grafana/apply-grafana.mjs) holds all 41 rules, in
 the Grafana folder "Pantopus": backend health (8), hosts (6), jobs (24: failed and stopped running,
 for each of the 12 Lambdas) and uptime (3: each API from outside AWS, and certificates expiring within 14 days). Each CloudWatch alarm that `pantopus-seeder/deploy/template.yaml` had
 until December 2 has its rule here. The **Grafana Alerts** workflow applies
 them after every change merged to `dev`, and on demand; it replaces the folder's rule groups as a
 whole, so change the script, not the rules in Grafana. Alerts are grouped by rule and environment
 and repeat every four hours while firing.
+
+## The dashboards
+
+Five dashboards in the "Pantopus" folder, each with an Environment picker (production or staging)
+and links to the others. They are the JSON files in
+[`scripts/grafana/dashboards/`](../scripts/grafana/dashboards), which the same workflow uploads
+(replacing the dashboard of the same UID) after every change to them merged to `dev`:
+
+| Dashboard | What it answers |
+|---|---|
+| Pantopus · Overview (`pantopus-overview`) | Is it up (uptime check, 7-day uptime), the golden signals (requests, 5xx share, p95 request time, saturation), failed jobs, restarts, out-of-memory kills, the alerts firing, and error log lines. |
+| Pantopus · API (`pantopus-api`) | Requests, errors and p95 by Express route, a table of every route over the time range, database calls by kind, Socket.IO connections, the Node.js processes (event loop, CPU, memory, GC), failed or slow request traces, and API error logs. |
+| Pantopus · Database (`pantopus-database`) | Connections against `max_connections` and by role, the poolers and PostgREST's pool, transactions, rows, cache hit ratio, long transactions, deadlocks, size, WAL and wraparound, the database VM, and Supabase Auth. |
+| Pantopus · Hosts and containers (`pantopus-hosts`) | The EC2 host (CPU, memory, disk, pressure, network, TCP), each container's CPU, memory, health and restarts, the shipper's own throttling and memory, and CPU credits, CPU and EBS burst balance from CloudWatch. |
+| Pantopus · Jobs (`pantopus-jobs`) | Each scheduled Lambda's last run and failures, briefings, reminders, mail notices and alerts sent, the worker's pg-boss queue and cron runs, failed job traces and worker error logs. |
+
+To change a dashboard, edit it in Grafana, then Share → Export → Save to file (keep "Export for
+sharing externally" off, so the data source UIDs stay as they are), and replace its JSON file here.
+The panels use the data sources by UID: `grafanacloud-prom`, `grafanacloud-logs`,
+`grafanacloud-traces` and the `cloudwatch` source (`fg60nyq70gyrka`). The CloudWatch panels name
+both hosts' instance IDs (production `i-0e2c5c6441718bc4c`, staging `i-098be25e875daf170`); a
+replaced host needs its new ID there and in the CPU-credit alert.
 
 ## What is set up (December 1–2, 2026)
 

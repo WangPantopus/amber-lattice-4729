@@ -1,18 +1,27 @@
 #!/usr/bin/env node
-// Puts Pantopus's alert rules into Grafana Cloud (docs/grafana-cloud.md). They replaced
-// the CloudWatch alarms on December 2, 2026 (one rule per alarm, plus host, uptime and
-// certificate checks CloudWatch never had). Rules live in the "Pantopus" folder and
-// are replaced as a whole on every run, so this file is the record.
+// Puts Pantopus's alert rules and dashboards into Grafana Cloud (docs/grafana-cloud.md).
+// The rules replaced the CloudWatch alarms on December 2, 2026 (one rule per alarm, plus
+// host, uptime and certificate checks CloudWatch never had); the dashboards are the JSON
+// files in scripts/grafana/dashboards/. Both live in the "Pantopus" folder and are
+// replaced on every run, so these files are the record: change them, not Grafana.
 //
 //   GRAFANA_URL=https://fondlake475.grafana.net GRAFANA_TOKEN=... \
-//   PANTOPUS_ALERT_EMAIL=you@example.com node scripts/grafana/apply-alerts.mjs
+//   PANTOPUS_ALERT_EMAIL=you@example.com node scripts/grafana/apply-grafana.mjs
 //
 // GRAFANA_TOKEN is a Grafana service account token (Admin). PANTOPUS_ALERT_EMAIL
 // is used only when the "Pantopus" contact point doesn't exist yet, and must be
 // the email of a member of the Grafana organization (Grafana Cloud emails only
 // members). An existing contact point, with the IRM integration that Grafana IRM
 // added to it, is left alone.
-// --dry-run prints the rule groups without calling Grafana.
+// --dry-run prints the rule groups and dashboard titles without calling Grafana.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const dashboardDir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'dashboards');
+const dashboards = fs.readdirSync(dashboardDir).filter((f) => f.endsWith('.json')).sort()
+  .map((f) => JSON.parse(fs.readFileSync(path.join(dashboardDir, f), 'utf8')));
 
 const dryRun = process.argv.includes('--dry-run');
 const grafanaUrl = (process.env.GRAFANA_URL || 'https://fondlake475.grafana.net').replace(/\/$/, '');
@@ -190,10 +199,11 @@ function fill(value, uids) {
 async function main() {
   if (dryRun) {
     console.log(JSON.stringify(groups, null, 2));
+    console.log(dashboards.map((d) => `dashboard ${d.uid}: ${d.title} (${d.panels.length} panels)`).join('\n'));
     return;
   }
   if (!token) {
-    console.log('::notice::GRAFANA_TOKEN is not set; no alert rules were changed.');
+    console.log('::notice::GRAFANA_TOKEN is not set; no alert rules or dashboards were changed.');
     return;
   }
   const { json: sources } = await grafana('GET', '/api/datasources');
@@ -226,6 +236,18 @@ async function main() {
       rules: fill(rules, uids).map((rule) => ({ ...rule, folderUID: folderUid, ruleGroup: group })),
     });
     console.log(`${group}: ${rules.length} rules`);
+  }
+
+  // Dashboards name their data sources by UID (grafanacloud-prom, grafanacloud-logs,
+  // grafanacloud-traces and the cloudwatch source), so the JSON imports anywhere in this stack.
+  for (const dashboard of dashboards) {
+    await grafana('POST', '/api/dashboards/db', {
+      dashboard: { ...dashboard, id: null },
+      folderUid,
+      overwrite: true,
+      message: 'scripts/grafana/dashboards',
+    });
+    console.log(`dashboard ${dashboard.uid}: ${dashboard.title}`);
   }
 }
 
