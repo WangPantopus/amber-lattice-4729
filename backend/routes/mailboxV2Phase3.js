@@ -300,8 +300,8 @@ router.get('/records/assets', verifyToken, async (req, res) => {
     const homeIds = homeId && isUuid(homeId) ? accessible.filter((id) => id === homeId) : accessible;
     if (!homeIds.length) return res.json({ assets: [], rooms: [] });
 
-    // A Home's records (serial numbers, prices, warranties) and their photos are listed only where the caller has
-    // assets.view, as GET /api/homes/:id/assets requires.
+    // Every mail reader sees the Home's records by name, room and linked mail; their details (maker, model, purchase
+    // date, warranty) and photos only where the caller has assets.view, as GET /api/homes/:id/assets requires.
     const [{ data: homeAssets, error }, viewHomes] = await Promise.all([
       supabaseAdmin
         .from('HomeAsset')
@@ -312,7 +312,7 @@ router.get('/records/assets', verifyToken, async (req, res) => {
     ]);
 
     if (error) throw error;
-    const assets = (homeAssets || []).filter((a) => viewHomes.has(a.home_id));
+    const assets = homeAssets || [];
 
     // Get link counts
     const assetIds = (assets || []).map(a => a.id);
@@ -352,7 +352,7 @@ router.get('/records/assets', verifyToken, async (req, res) => {
       name: a.name,
       category: a.category || 'other',
       room: a.room,
-      ...assetRecordFields(a),
+      ...(viewHomes.has(a.home_id) ? assetRecordFields(a) : {}),
       linked_mail_count: linkCounts[a.id] || 0,
       linked_gig_count: gigCounts[a.id] || 0,
       photo_url: photosByAsset[a.id]?.[0]?.url || null,
