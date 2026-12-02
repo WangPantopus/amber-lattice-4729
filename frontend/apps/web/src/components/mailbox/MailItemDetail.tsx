@@ -17,6 +17,7 @@ import UrgencyIndicator from './UrgencyIndicator';
 import DrawerBadge from './DrawerBadge';
 import AIElfStrip from './AIElfStrip';
 import { launchFeatures } from '@/lib/featureFlags';
+import { safeHttpUrl } from '@/lib/safeHttpUrl';
 
 // Launch cuts: mail actions of hidden features are not offered — a package's
 // task post (#4 + #7), bill payment (#7), certified signing, translation, RSVP
@@ -215,13 +216,10 @@ function TrackingBlockView({ block }: { block: InsideBlock & { type: 'tracking' 
 }
 
 function DocumentBlockView({ block }: { block: InsideBlock & { type: 'document' } }) {
-  return (
-    <a
-      href={block.document_url}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="my-3 flex items-center gap-3 p-3 rounded-lg border border-app-border hover:bg-app-hover dark:hover:bg-gray-800 transition-colors"
-    >
+  // Only a web address (or a path on this site) opens; anything else shows the document without a link.
+  const href = safeHttpUrl(block.document_url, { sitePath: true });
+  const details = (
+    <>
       <svg className="w-8 h-8 text-app-text-muted flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
       </svg>
@@ -233,6 +231,19 @@ function DocumentBlockView({ block }: { block: InsideBlock & { type: 'document' 
           {block.file_size_bytes ? formatBytes(block.file_size_bytes) : ''}
         </p>
       </div>
+    </>
+  );
+  if (!href) {
+    return <div className="my-3 flex items-center gap-3 p-3 rounded-lg border border-app-border">{details}</div>;
+  }
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="my-3 flex items-center gap-3 p-3 rounded-lg border border-app-border hover:bg-app-hover dark:hover:bg-gray-800 transition-colors"
+    >
+      {details}
       <svg className="w-4 h-4 text-app-text-muted flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
       </svg>
