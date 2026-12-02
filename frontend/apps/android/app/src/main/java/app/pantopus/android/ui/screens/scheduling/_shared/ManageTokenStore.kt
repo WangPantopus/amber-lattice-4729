@@ -56,8 +56,7 @@ class ManageTokenStore
         private var opened: SharedPreferences? = null
 
         /** Observe the stored manage token for [bookingId] (null if none). */
-        fun manageToken(bookingId: String): Flow<String?> =
-            revision.map { prefs().getString(key(bookingId), null) }.flowOn(Dispatchers.IO)
+        fun manageToken(bookingId: String): Flow<String?> = revision.map { prefs().getString(key(bookingId), null) }.flowOn(Dispatchers.IO)
 
         /** Persist the one-time manage token for [bookingId]. */
         suspend fun save(

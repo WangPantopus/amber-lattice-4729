@@ -35,8 +35,8 @@ class DPoPReplayGuard
 
         override fun intercept(chain: Interceptor.Chain): Response {
             val request = chain.request()
-            if (!apiOrigin.matches(request.url)) return chain.proceed(request)
-            val proof = request.header(HEADER) ?: return chain.proceed(request)
+            // Only the API's own requests carry a proof worth re-minting.
+            val proof = request.header(HEADER)?.takeIf { apiOrigin.matches(request.url) } ?: return chain.proceed(request)
             val alreadySent = synchronized(sent) { sent.put(proof, true) != null }
             if (!alreadySent) return chain.proceed(request)
             val fresh =
