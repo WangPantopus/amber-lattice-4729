@@ -21,6 +21,9 @@ const logger = require('../utils/logger');
 const verificationAge = require('../utils/verificationAge');
 const parsePostGISPoint = require('../utils/parsePostGISPoint');
 const { VERIFICATION_MULTIPLIERS } = require('../utils/businessConstants');
+const { checkBusinessPermission, getActiveMembership } = require('../utils/businessPermissions');
+const { getSeatForUser } = require('../utils/seatPermissions');
+const { resolveHomeRole, NON_RESIDENT_ROLES } = require('../utils/homeAccessPolicy');
 const {
   isNewBusiness,
   computeCompositeScore,
@@ -189,6 +192,32 @@ async function getViewerHome(homeId) {
 }
 
 /**
+ * Whether the business is there for this caller: a business account whose profile is published, or one the caller
+ * is on the team of (as GET /api/businesses/:businessId treats a business that isn't published). Throws when a read
+ * fails.
+ */
+async function isVisibleBusiness(businessUserId, userId) {
+  const [{ data: businessUser, error: userErr }, { data: profile, error: profileErr }] = await Promise.all([
+    supabaseAdmin
+      .from('User')
+      .select('id, account_type')
+      .eq('id', businessUserId)
+      .eq('account_type', 'business')
+      .maybeSingle(),
+    supabaseAdmin
+      .from('BusinessProfile')
+      .select('is_published')
+      .eq('business_user_id', businessUserId)
+      .maybeSingle(),
+  ]);
+  if (userErr || profileErr) throw userErr || profileErr;
+  if (!businessUser) return false;
+  if (profile?.is_published === true) return true;
+  const team = await checkBusinessPermission(businessUserId, userId, null, { throwOnError: true });
+  return team.hasAccess;
+}
+
+/**
  * Determine if a business is "New on Pantopus" based on completed gigs and age.
  * Used for individual lookups. For search results, use inline fields from SQL.
  */
@@ -248,10 +277,12 @@ function buildCountLabel(count, radiusMiles, isBuildingLevel) {
 }
 
 /**
- * Format a search result row into the API response shape.
+ * Format a search result row into the API response shape. A nearby count below kThreshold reads 0, as
+ * neighbor-count shows none below its threshold.
  */
-function formatSearchResult(row) {
-  const nc = parseInt(row.neighbor_count, 10) || 0;
+function formatSearchResult(row, kThreshold) {
+  const count = parseInt(row.neighbor_count, 10) || 0;
+  const nc = count >= kThreshold ? count : 0;
   const isNew = isNewBusiness(row.completed_gigs, row.profile_created_at);
   const distMiles = Math.round(((parseInt(row.distance_meters, 10) || 0) / MILES_TO_METERS) * 10) / 10;
 
@@ -484,6 +515,10 @@ router.get('/search', verifyToken, async (req, res) => {
 
     const foundingOnly = req.query.founding_only === 'true';
 
+    // Nearby counts in results follow neighbor-count's k-anonymity threshold for the category asked about. The
+    // search has no home density for the area, so the default threshold applies, never the lower one for dense areas.
+    const searchKThreshold = calculateKThreshold(0, (categories || []).find((c) => SENSITIVE_CATEGORIES.has(c)) || null);
+
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const pageSize = Math.min(Math.max(parseInt(req.query.page_size, 10) || DEFAULT_PAGE_SIZE, 1), MAX_PAGE_SIZE);
 
@@ -552,7 +587,7 @@ router.get('/search', verifyToken, async (req, res) => {
       results = results.filter(r => r.is_open_now === true);
     }
     if (workedNearby) {
-      results = results.filter(r => (parseInt(r.neighbor_count, 10) || 0) > 0);
+      results = results.filter(r => (parseInt(r.neighbor_count, 10) || 0) >= searchKThreshold);
     }
     if (acceptsGigs) {
       results = results.filter(r => r.accepts_gigs === true);
@@ -633,7 +668,7 @@ router.get('/search', verifyToken, async (req, res) => {
     const pageResults = results.slice(startIdx, startIdx + pageSize);
 
     // 8. Format response
-    const formattedResults = pageResults.map(formatSearchResult);
+    const formattedResults = pageResults.map((row) => formatSearchResult(row, searchKThreshold));
 
     // 9. Fetch top 2 catalog items for each result (batch)
     const businessIds = pageResults.map(r => r.business_user_id);
@@ -701,7 +736,8 @@ router.get('/search', verifyToken, async (req, res) => {
         if (endorseRows) {
           const endorseMap = {};
           for (const row of (Array.isArray(endorseRows) ? endorseRows : [])) {
-            endorseMap[row.business_user_id] = parseInt(row.endorsement_count, 10) || 0;
+            const endorsements = parseInt(row.endorsement_count, 10) || 0;
+            endorseMap[row.business_user_id] = endorsements >= searchKThreshold ? endorsements : 0;
           }
           for (const result of formattedResults) {
             result.endorsement_count = endorseMap[result.business_user_id] || 0;
@@ -777,14 +813,7 @@ router.get('/:businessId/neighbor-count', verifyToken, async (req, res) => {
       });
     }
 
-    const { data: businessUser } = await supabaseAdmin
-      .from('User')
-      .select('id, account_type')
-      .eq('id', businessId)
-      .eq('account_type', 'business')
-      .maybeSingle();
-
-    if (!businessUser) {
+    if (!(await isVisibleBusiness(businessId, userId))) {
       return res.status(404).json({ error: 'Business not found' });
     }
 
@@ -891,14 +920,7 @@ router.get('/:businessId/combined-trust', verifyToken, async (req, res) => {
       });
     }
 
-    const { data: businessUser } = await supabaseAdmin
-      .from('User')
-      .select('id, account_type')
-      .eq('id', businessId)
-      .eq('account_type', 'business')
-      .maybeSingle();
-
-    if (!businessUser) {
+    if (!(await isVisibleBusiness(businessId, userId))) {
       return res.status(404).json({ error: 'Business not found' });
     }
 
@@ -915,7 +937,10 @@ router.get('/:businessId/combined-trust', verifyToken, async (req, res) => {
     }
 
     const row = Array.isArray(trustResult) ? trustResult[0] : trustResult;
-    const transactionCount = parseInt(row?.neighbor_count, 10) || 0;
+    // Both counts follow neighbor-count's k-anonymity threshold for this area: below it, a count reads 0.
+    const kThreshold = calculateKThreshold(parseInt(row?.home_density, 10) || 0, null);
+    const hiredCount = parseInt(row?.neighbor_count, 10) || 0;
+    const transactionCount = hiredCount >= kThreshold ? hiredCount : 0;
 
     // Fetch real endorsement count (Phase 7)
     let endorsementCount = 0;
@@ -931,7 +956,8 @@ router.get('/:businessId/combined-trust', verifyToken, async (req, res) => {
       );
       if (!endorseErr) {
         const eRow = Array.isArray(endorseResult) ? endorseResult[0] : endorseResult;
-        endorsementCount = parseInt(eRow?.endorsement_count, 10) || 0;
+        const endorsed = parseInt(eRow?.endorsement_count, 10) || 0;
+        endorsementCount = endorsed >= kThreshold ? endorsed : 0;
       }
     } catch (endorseEx) {
       logger.warn('Endorsement count failed in combined-trust', { error: endorseEx.message });
@@ -1044,33 +1070,48 @@ router.post('/:businessId/endorsements', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'category is required' });
     }
 
-    // Verify the business exists
-    const { data: businessUser } = await supabaseAdmin
-      .from('User')
-      .select('id, account_type')
-      .eq('id', businessId)
-      .eq('account_type', 'business')
-      .maybeSingle();
+    // The business, the caller's place on its team (a team row or a seat) and the endorser's active home (verified
+    // address, non-guest), read side by side.
+    let businessUser;
+    let onTeam;
+    let occupancy;
+    let occErr;
+    try {
+      const [userRead, membership, seat, occupancyRead] = await Promise.all([
+        supabaseAdmin
+          .from('User')
+          .select('id, account_type')
+          .eq('id', businessId)
+          .eq('account_type', 'business')
+          .maybeSingle(),
+        getActiveMembership(businessId, userId, { throwOnError: true }),
+        getSeatForUser(businessId, userId),
+        supabaseAdmin
+          .from('HomeOccupancy')
+          .select('home_id, role_base, verified_at')
+          .eq('user_id', userId)
+          .eq('is_active', true)
+          .eq('verification_status', 'verified')
+          .order('created_at', { ascending: true })
+          .limit(1)
+          .maybeSingle(),
+      ]);
+      businessUser = userRead.data;
+      onTeam = Boolean(membership || seat);
+      ({ data: occupancy, error: occErr } = occupancyRead);
+    } catch (readErr) {
+      logger.warn('create endorsement: team check unavailable', { error: readErr.message });
+      return res.status(503).json({ error: 'Could not check this endorsement right now. Please try again.' });
+    }
 
     if (!businessUser) {
       return res.status(404).json({ error: 'Business not found' });
     }
 
-    // Cannot endorse yourself
-    if (businessId === userId) {
+    // Cannot endorse yourself: the business's own account, or anyone on its team
+    if (businessId === userId || onTeam) {
       return res.status(400).json({ error: 'Cannot endorse your own business' });
     }
-
-    // Get endorser's active home (verified address, non-guest)
-    const { data: occupancy, error: occErr } = await supabaseAdmin
-      .from('HomeOccupancy')
-      .select('home_id, role_base, verified_at')
-      .eq('user_id', userId)
-      .eq('is_active', true)
-      .eq('verification_status', 'verified')
-      .order('created_at', { ascending: true })
-      .limit(1)
-      .maybeSingle();
 
     if (occErr || !occupancy) {
       return res.status(403).json({
@@ -1139,15 +1180,15 @@ router.delete('/:businessId/endorsements/:category', verifyToken, async (req, re
     const { businessId, category } = req.params;
     const userId = req.user.id;
 
-    // Find the endorser's home
-    const { data: occupancy } = await supabaseAdmin
+    // Find the endorser's home: the first one they are part of the household of. A guest or service provider
+    // there doesn't speak for the household, so their access never removes its endorsement.
+    const { data: occupancies } = await supabaseAdmin
       .from('HomeOccupancy')
-      .select('home_id')
+      .select('home_id, role, role_base')
       .eq('user_id', userId)
       .eq('is_active', true)
-      .order('created_at', { ascending: true })
-      .limit(1)
-      .maybeSingle();
+      .order('created_at', { ascending: true });
+    const occupancy = (occupancies || []).find((occ) => !NON_RESIDENT_ROLES.has(resolveHomeRole(occ)));
 
     if (!occupancy) {
       return res.status(404).json({ error: 'No active home found' });

@@ -162,7 +162,17 @@ const addressValidationLimiter = rateLimit({
 });
 
 
+// A value placed in an .or() filter goes in double quotes with `\` and `"` escaped, so a comma, parenthesis, quote or
+// period in what someone typed stays part of the value instead of ending the filter.
+function quotedFilterValue(value) {
+  return `"${String(value).replace(/[\\"]/g, (ch) => `\\${ch}`)}"`;
+}
+
 // ============ VALIDATION SCHEMAS ============
+
+// A business's website is a web address: only http and https links are saved (pages show it as a link). Values saved
+// before this read as they are.
+const websiteUrl = () => Joi.string().uri().pattern(/^https?:\/\//i);
 
 const createBusinessSchema = Joi.object({
   username: Joi.string().pattern(/^[a-z0-9_]+$/).min(3).max(30).required()
@@ -173,7 +183,7 @@ const createBusinessSchema = Joi.object({
   categories: Joi.array().items(Joi.string().max(50)).max(10).optional(),
   description: Joi.string().max(5000).optional().allow('', null),
   public_phone: Joi.string().max(20).optional().allow('', null),
-  website: Joi.string().uri().max(500).optional().allow('', null),
+  website: websiteUrl().max(500).optional().allow('', null),
 });
 
 const updateBusinessSchema = Joi.object({
@@ -183,7 +193,7 @@ const updateBusinessSchema = Joi.object({
   description: Joi.string().max(5000).allow('', null),
   public_email: Joi.string().email().allow('', null),
   public_phone: Joi.string().max(20).allow('', null),
-  website: Joi.string().uri().max(500).allow('', null),
+  website: websiteUrl().max(500).allow('', null),
   social_links: Joi.object(),
   founded_year: Joi.number().integer().min(1800).max(2100).allow(null),
   employee_count: Joi.string().max(30).allow('', null),
@@ -739,7 +749,7 @@ const createBusinessFullSchema = Joi.object({
   categories: Joi.array().items(Joi.string().max(50)).max(10).optional(),
   description: Joi.string().max(2000).allow('', null).optional(),
   public_phone: Joi.string().max(30).allow('', null).optional(),
-  website: Joi.string().max(200).allow('', null).optional(),
+  website: websiteUrl().max(200).allow('', null).optional(),
   // Optional location
   location: Joi.object({
     label: Joi.string().max(100).optional(),
@@ -1110,8 +1120,8 @@ router.get('/discover', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'Query must be at least 2 characters' });
     }
 
-    const fullSearchTerm = `%${escapeIlike(queryText)}%`;
-    const broadSearchTerm = `%${escapeIlike(primaryToken)}%`;
+    const fullSearchTerm = quotedFilterValue(`%${escapeIlike(queryText)}%`);
+    const broadSearchTerm = quotedFilterValue(`%${escapeIlike(primaryToken)}%`);
     const candidateLimit = Math.min(Math.max((safeOffset + safeLimit) * 8, 80), 400);
 
     // 1) Candidate business users
@@ -2982,7 +2992,8 @@ router.post('/:businessId/catalog/items/reorder', verifyToken, async (req, res) 
 
 /**
  * POST /:businessId/catalog/:itemId/donate — Create a donation payment intent
- * Body: { amount_cents: number, donor_user_id?: string }
+ * Body: { amount_cents: number }. The donor is always the signed-in person; a donor_user_id that older clients send
+ * is accepted and not used.
  */
 const donateSchema = Joi.object({
   amount_cents: Joi.number().integer().min(100).required()
@@ -3004,7 +3015,7 @@ router.post('/:businessId/catalog/:itemId/donate', verifyToken, validate(donateS
     if (!CATALOG_CHECKOUT_ENABLED) return refuseCatalogCheckout(res);
     const { businessId, itemId } = req.params;
     const userId = req.user.id;
-    const { amount_cents, donor_user_id } = req.body;
+    const { amount_cents } = req.body;
 
     // Fetch catalog item and confirm it's a donation kind
     const { data: item, error: itemErr } = await supabaseAdmin
@@ -3028,7 +3039,7 @@ router.post('/:businessId/catalog/:itemId/donate', verifyToken, validate(donateS
 
     // Create payment intent
     const result = await stripeService.createPaymentIntentForGig({
-      payerId: donor_user_id || userId,
+      payerId: userId,
       payeeId: businessId,
       gigId: null,
       amount: amount_cents,
@@ -3408,15 +3419,22 @@ router.delete('/:businessId/pages/:pageId', verifyToken, async (req, res) => {
       return res.status(403).json({ error: 'No permission to manage pages' });
     }
 
-    // Don't delete default page
-    const { data: page } = await supabaseAdmin
+    // Only this business's page, and never its default page
+    const { data: page, error: pageErr } = await supabaseAdmin
       .from('BusinessPage')
       .select('is_default')
       .eq('id', pageId)
       .eq('business_user_id', businessId)
-      .single();
+      .maybeSingle();
 
-    if (page?.is_default) {
+    if (pageErr) {
+      logger.error('Error reading page to delete', { error: pageErr.message });
+      return res.status(500).json({ error: 'Failed to delete page' });
+    }
+    if (!page) {
+      return res.status(404).json({ error: 'Page not found' });
+    }
+    if (page.is_default) {
       return res.status(400).json({ error: 'Cannot delete the default page' });
     }
 
@@ -3700,18 +3718,31 @@ router.get('/:businessId/pages/:pageId/revisions', verifyToken, async (req, res)
       return res.status(403).json({ error: 'No access' });
     }
 
-    const { data: revisions, error } = await supabaseAdmin
-      .from('BusinessPageRevision')
-      .select(`
-        id, page_id, revision, published_at, notes,
-        publisher:published_by (id, username, name, profile_picture_url)
-      `)
-      .eq('page_id', pageId)
-      .order('revision', { ascending: false });
+    // Only this business's page: the page and its revisions are read side by side, and nothing is answered
+    // unless the page is the business's.
+    const [{ data: page, error: pageErr }, { data: revisions, error }] = await Promise.all([
+      supabaseAdmin
+        .from('BusinessPage')
+        .select('id')
+        .eq('id', pageId)
+        .eq('business_user_id', businessId)
+        .maybeSingle(),
+      supabaseAdmin
+        .from('BusinessPageRevision')
+        .select(`
+          id, page_id, revision, published_at, notes,
+          publisher:published_by (id, username, name, profile_picture_url)
+        `)
+        .eq('page_id', pageId)
+        .order('revision', { ascending: false }),
+    ]);
 
-    if (error) {
-      logger.error('Error fetching revisions', { error: error.message });
+    if (pageErr || error) {
+      logger.error('Error fetching revisions', { error: (pageErr || error).message });
       return res.status(500).json({ error: 'Failed to fetch revisions' });
+    }
+    if (!page) {
+      return res.status(404).json({ error: 'Page not found' });
     }
 
     // The teammate who published goes by their Local Profile, as the team list names them.
@@ -3739,28 +3770,28 @@ router.post('/:businessId/pages/:pageId/revisions/:rev/restore', verifyToken, as
       return res.status(403).json({ error: 'No permission to edit pages' });
     }
 
-    // Get the revision snapshot
-    const { data: revision, error: revErr } = await supabaseAdmin
-      .from('BusinessPageRevision')
-      .select('blocks_snapshot')
-      .eq('page_id', pageId)
-      .eq('revision', revisionNum)
-      .single();
-
-    if (revErr || !revision) {
-      return res.status(404).json({ error: 'Revision not found' });
-    }
-
-    // Get current page state
-    const { data: page } = await supabaseAdmin
-      .from('BusinessPage')
-      .select('draft_revision, published_revision')
-      .eq('id', pageId)
-      .eq('business_user_id', businessId)
-      .single();
+    // The current page state (only this business's page) and the revision snapshot, read side by side; the page
+    // is checked first, so another business's revision is never used.
+    const [{ data: page }, { data: revision, error: revErr }] = await Promise.all([
+      supabaseAdmin
+        .from('BusinessPage')
+        .select('draft_revision, published_revision')
+        .eq('id', pageId)
+        .eq('business_user_id', businessId)
+        .single(),
+      supabaseAdmin
+        .from('BusinessPageRevision')
+        .select('blocks_snapshot')
+        .eq('page_id', pageId)
+        .eq('revision', revisionNum)
+        .single(),
+    ]);
 
     if (!page) {
       return res.status(404).json({ error: 'Page not found' });
+    }
+    if (revErr || !revision) {
+      return res.status(404).json({ error: 'Revision not found' });
     }
 
     // Bump draft revision to avoid overwriting published blocks
@@ -5313,7 +5344,7 @@ router.post('/invoices/:invoiceId/confirm', verifyToken, async (req, res) => {
 
     const { data: invoice, error: fetchErr } = await supabaseAdmin
       .from('BusinessInvoice')
-      .select('id, status, recipient_user_id, stripe_payment_intent_id, payment_id')
+      .select('id, status, recipient_user_id, stripe_payment_intent_id, payment_id, plan_post_id')
       .eq('id', invoiceId)
       .maybeSingle();
 
@@ -5330,6 +5361,10 @@ router.post('/invoices/:invoiceId/confirm', verifyToken, async (req, res) => {
     }
     if (invoice.status === 'paid') {
       return res.json({ invoice }); // Idempotent
+    }
+    // A voided invoice is never paid: its payment is not captured (as Pay refuses it).
+    if (invoice.status === 'void') {
+      return res.status(400).json({ error: 'This invoice has been voided', code: 'INVOICE_VOID' });
     }
     if (!invoice.stripe_payment_intent_id || !invoice.payment_id) {
       return res.status(400).json({ error: 'No payment initiated for this invoice', code: 'NO_PAYMENT' });
@@ -5677,15 +5712,25 @@ router.get('/:businessId/statement', verifyToken, async (req, res) => {
   }
 });
 
+// A business's invoices (its customers and what they owe) are read by those who handle its money (finance.view) and
+// by those who send and void them (profile.edit, as the create and void routes require); other roles are refused.
+const INVOICE_READ_PERMISSIONS = ['finance.view', 'profile.edit'];
+async function invoiceReadAccess(businessId, userId) {
+  const access = await getUserAccess(businessId, userId);
+  return {
+    member: access.hasAccess,
+    allowed: access.hasAccess && INVOICE_READ_PERMISSIONS.some((perm) => access.permissions.includes(perm)),
+  };
+}
+function invoiceReadRefusal(res, access) {
+  if (!access.member) return res.status(403).json({ error: 'No access to this business' });
+  return res.status(403).json({ error: "You can't see this business's invoices.", code: 'FORBIDDEN' });
+}
+
 router.get('/:businessId/invoices', verifyToken, async (req, res) => {
   try {
     const { businessId } = req.params;
     const userId = req.user.id;
-
-    const access = await checkBusinessPermission(businessId, userId);
-    if (!access.hasAccess) {
-      return res.status(403).json({ error: 'No access to this business' });
-    }
 
     const page = Math.max(1, parseInt(req.query.page) || 1);
     const pageSize = Math.min(50, Math.max(1, parseInt(req.query.page_size) || 20));
@@ -5704,7 +5749,9 @@ router.get('/:businessId/invoices', verifyToken, async (req, res) => {
       query = query.eq('status', statusFilter);
     }
 
-    const { data: invoices, error, count } = await query;
+    // The caller's access and the page are read side by side; nothing is answered without access.
+    const [access, { data: invoices, error, count }] = await Promise.all([invoiceReadAccess(businessId, userId), query]);
+    if (!access.allowed) return invoiceReadRefusal(res, access);
 
     if (error) {
       logger.error('List invoices error', { error: error.message });
@@ -5719,6 +5766,7 @@ router.get('/:businessId/invoices', verifyToken, async (req, res) => {
     });
   } catch (err) {
     logger.error('List invoices error', { error: err.message });
+    if (err.code === 'AUTHORIZATION_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
     res.status(500).json({ error: 'Failed to fetch invoices', code: 'INTERNAL_ERROR' });
   }
 });
@@ -5731,17 +5779,16 @@ router.get('/:businessId/invoices/:invoiceId', verifyToken, async (req, res) => 
     const { businessId, invoiceId } = req.params;
     const userId = req.user.id;
 
-    const access = await checkBusinessPermission(businessId, userId);
-    if (!access.hasAccess) {
-      return res.status(403).json({ error: 'No access to this business' });
-    }
-
-    const { data: invoice, error } = await supabaseAdmin
-      .from('BusinessInvoice')
-      .select('*, recipient:recipient_user_id(id, name, username, profile_picture_url)')
-      .eq('id', invoiceId)
-      .eq('business_user_id', businessId)
-      .maybeSingle();
+    const [access, { data: invoice, error }] = await Promise.all([
+      invoiceReadAccess(businessId, userId),
+      supabaseAdmin
+        .from('BusinessInvoice')
+        .select('*, recipient:recipient_user_id(id, name, username, profile_picture_url)')
+        .eq('id', invoiceId)
+        .eq('business_user_id', businessId)
+        .maybeSingle(),
+    ]);
+    if (!access.allowed) return invoiceReadRefusal(res, access);
 
     if (error || !invoice) {
       return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
@@ -5751,6 +5798,7 @@ router.get('/:businessId/invoices/:invoiceId', verifyToken, async (req, res) => 
     res.json({ invoice: { ...invoice, recipient: chatPersonRow(invoice.recipient, people) } });
   } catch (err) {
     logger.error('Get invoice error', { error: err.message });
+    if (err.code === 'AUTHORIZATION_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
     res.status(500).json({ error: 'Failed to fetch invoice', code: 'INTERNAL_ERROR' });
   }
 });
@@ -5775,7 +5823,7 @@ router.patch('/:businessId/invoices/:invoiceId', verifyToken, async (req, res) =
 
     const { data: invoice, error: fetchErr } = await supabaseAdmin
       .from('BusinessInvoice')
-      .select('id, status')
+      .select('id, status, payment_id')
       .eq('id', invoiceId)
       .eq('business_user_id', businessId)
       .maybeSingle();
@@ -5790,18 +5838,33 @@ router.patch('/:businessId/invoices/:invoiceId', verifyToken, async (req, res) =
       return res.status(400).json({ error: 'Invoice is already voided', code: 'ALREADY_VOID' });
     }
 
-    const { data: updated, error: updateErr } = await supabaseAdmin
+    // Conditional on the invoice still being unpaid: a payment confirmed meanwhile keeps it paid.
+    const { data: updatedRows, error: updateErr } = await supabaseAdmin
       .from('BusinessInvoice')
       .update({ status: 'void' })
       .eq('id', invoiceId)
-      .select()
-      .single();
+      .eq('business_user_id', businessId)
+      .neq('status', 'paid')
+      .neq('status', 'void')
+      .select();
 
     if (updateErr) {
       return res.status(500).json({ error: 'Failed to void invoice' });
     }
+    const updated = updatedRows?.[0];
+    if (!updated) {
+      return res.status(409).json({ error: 'This invoice just changed. Reload to see its status.', code: 'INVOICE_CHANGED' });
+    }
     // Its bill in the payer's Mail shows Void, leaves the Counter and stays readable (Mail tab, SRV-7).
     void invoiceBills.onInvoiceVoid(invoiceId);
+    // A payment the recipient started is let go, so their card isn't held for an invoice that can't be paid. It never
+    // holds up or fails the void: a hold that can't be let go here (already captured, or not yet placed) is left as it
+    // is and runs out on its own.
+    if (invoice.payment_id) {
+      stripeService.cancelAuthorization(invoice.payment_id).catch((err) => {
+        logger.warn('Void invoice: payment hold not released', { invoiceId, error: err.message });
+      });
+    }
 
     res.json({ invoice: updated });
   } catch (err) {

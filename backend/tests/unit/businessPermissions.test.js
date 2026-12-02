@@ -107,7 +107,12 @@ describe('assertCanGrantPermission', () => {
       { role_base: 'editor', permission: 'catalog.edit', allowed: true },
       { role_base: 'staff', permission: 'catalog.view', allowed: true },
     ]);
+    // The granting actors, on the business's team with these roles (no overrides)
+    seedTable('BusinessTeam', ['admin', 'editor', 'staff'].map((role) => ({
+      id: `tm-${role}`, business_user_id: 'biz-1', user_id: `${role}-user`, role_base: role, is_active: true,
+    })));
   });
+  const actor = (role) => ({ businessUserId: 'biz-1', actorUserId: `${role}-user` });
 
   test('admin cannot grant finance.manage (not in their role set)', async () => {
     const result = await assertCanGrantPermission('admin', 'finance.manage');
@@ -126,7 +131,7 @@ describe('assertCanGrantPermission', () => {
   });
 
   test('admin can grant team.manage (in their role set)', async () => {
-    const result = await assertCanGrantPermission('admin', 'team.manage');
+    const result = await assertCanGrantPermission('admin', 'team.manage', actor('admin'));
     expect(result.allowed).toBe(true);
   });
 
@@ -136,7 +141,7 @@ describe('assertCanGrantPermission', () => {
   });
 
   test('editor can grant catalog.edit (in their role set)', async () => {
-    const result = await assertCanGrantPermission('editor', 'catalog.edit');
+    const result = await assertCanGrantPermission('editor', 'catalog.edit', actor('editor'));
     expect(result.allowed).toBe(true);
   });
 
@@ -146,7 +151,7 @@ describe('assertCanGrantPermission', () => {
   });
 
   test('staff can grant catalog.view (in their role set)', async () => {
-    const result = await assertCanGrantPermission('staff', 'catalog.view');
+    const result = await assertCanGrantPermission('staff', 'catalog.view', actor('staff'));
     expect(result.allowed).toBe(true);
   });
 });
