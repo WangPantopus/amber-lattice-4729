@@ -53,7 +53,7 @@ const {
 const { recordFunnelEvent } = require('./funnelEvents');
 const { clusterSections } = require('./aroundYou/clusterer');
 const {
-  editionFor, magazineFor, editionPostIds, frontIds, mutedFrom, listStories, readStory,
+  editionFor, magazineFor, editionPostIds, frontIds, mutedFrom, listStories, readStory, topLocal,
 } = require('./aroundYou/magazine');
 const { storyCard } = require('./aroundYou/storyDto');
 const { resolveAround, markRegionsOpened } = require('./aroundYou/geoResolver');
@@ -620,6 +620,37 @@ async function aroundYou({ latitude, longitude, userId = null, list = null, befo
 }
 
 /**
+ * Today's "Top local briefs around you" (CONTRACT §3.5): the first one or two stories of the person's Around you
+ * edition for a point, without their muted topics or hidden posts: [{ story_id, post_id, headline, topic_label,
+ * source_count, link }]. Read from the same cached page as Around you (no posts are read, no Claude call); [] whenever
+ * Around you has nothing for the point or can't be read.
+ */
+async function localBriefs({ latitude, longitude, userId = null, town = null, count = 2 }) {
+  if (!aroundYouEnabled()) return [];
+  const lat = Number(latitude);
+  const lng = Number(longitude);
+  if (!hasUsableCoordinates(lat, lng)) return [];
+  try {
+    const around = await resolveAround({ latitude: lat, longitude: lng }).catch(async () => ({
+      geo: null, regions: coveringRegions(await activeRegions(), lat, lng),
+    }));
+    if (!around.regions.length) return [];
+    const page = await regionPage(around.regions, around.geo);
+    if (!page.available || !page.edition) return [];
+    const filters = await viewerFilters(userId);
+    return topLocal(page.edition, {
+      muted: mutedFrom(filters),
+      town: typeof town === 'string' ? town : null,
+      hiddenPostIds: filters?.hiddenPostIds || new Set(),
+      count,
+    });
+  } catch (err) {
+    logger.warn('Around you local briefs could not be read', { error: err.message });
+    return [];
+  }
+}
+
+/**
  * What a route passes on from its request: which list (`list`) and where it continues (`before`), from the query of
  * a GET or the body of the area's POST. Anything else is the first page.
  */
@@ -711,5 +742,5 @@ function resetAroundYouCache() {
 
 module.exports = {
   aroundYou, archivePass, listQuery, resetAroundYouCache, buildSections, coveringRegions, postIdFor, pictures, EMPTY,
-  storyDetail, readPosts,
+  storyDetail, readPosts, localBriefs,
 };

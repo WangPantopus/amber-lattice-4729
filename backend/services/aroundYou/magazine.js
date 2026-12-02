@@ -13,7 +13,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { stateName } = require('../../utils/usState');
 const {
-  STORY_TOPICS, STORY_TOPIC_IDS, MUTABLE_TOPICS, LIST_TOPICS, ALL, TALKED, storyTopicLabel,
+  STORY_TOPICS, STORY_TOPIC_IDS, MUTABLE_TOPICS, LIST_TOPICS, ALL, TALKED, storyTopicLabel, primaryTopic,
 } = require('./topics');
 const {
   bucketOfRegion, stateBucket, storyCard, sourceDto, isEventStory, placeOf,
@@ -204,6 +204,38 @@ function calendarMix(upcoming, sources) {
   return chosen.sort((a, b) => Date.parse(a.action.starts_at) - Date.parse(b.action.starts_at));
 }
 
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+// A road project's dates as the strip says them, short enough for one line: "Roadwork · Nov 30 – Dec 2", "Roadwork ·
+// ends today", "Roadwork tonight · 9 PM – 5 AM" when the feed gives the hours. No year unless it isn't this year's.
+function roadworkWhen(summary, timeZone, now = Date.now()) {
+  const text = String(summary || '');
+  const zone = timeZone || 'America/Los_Angeles';
+  const hours = /\b(\d{1,2}(?::\d{2})?\s?[AP]M)\s*(?:-|–|to)\s*(\d{1,2}(?::\d{2})?\s?[AP]M)\b/i.exec(text);
+  const nowParts = new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric', month: 'numeric', day: 'numeric' })
+    .formatToParts(new Date(now)).reduce((acc, part) => ({ ...acc, [part.type]: Number(part.value) }), {});
+  const day = (month, date, year) => {
+    const index = MONTHS.indexOf(String(month).slice(0, 3).toLowerCase());
+    return index < 0 ? null : { month: index + 1, date: Number(date), year: Number(year) || null };
+  };
+  const startMatch = /\bstart(?:s|ed)?\s+([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:,\s*(\d{4}))?/i.exec(text);
+  const endMatch = /\bends?\s+([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:,\s*(\d{4}))?/i.exec(text);
+  const start = startMatch ? day(startMatch[1], startMatch[2], startMatch[3]) : null;
+  const end = endMatch ? day(endMatch[1], endMatch[2], endMatch[3]) : null;
+  const isToday = (d) => d && d.month === nowParts.month && d.date === nowParts.day && (!d.year || d.year === nowParts.year);
+  const label = (d) => `${MONTHS[d.month - 1][0].toUpperCase()}${MONTHS[d.month - 1].slice(1)} ${d.date}${d.year && d.year !== nowParts.year ? `, ${d.year}` : ''}`;
+  if (hours) {
+    const tonight = /PM$/i.test(hours[1].trim()) && /AM$/i.test(hours[2].trim());
+    return `Roadwork ${tonight ? 'tonight' : 'today'} · ${hours[1].toUpperCase()} – ${hours[2].toUpperCase()}`;
+  }
+  if (end && isToday(end)) return 'Roadwork · ends today';
+  if (start && isToday(start) && !end) return 'Roadwork · starts today';
+  if (start && end) return `Roadwork · ${label(start)} – ${label(end)}`;
+  if (end) return `Roadwork · until ${label(end)}`;
+  if (start) return `Roadwork · from ${label(start)}`;
+  return 'Roadwork';
+}
+
 // A state road project's route as people say it: interstates as I-5, US highways as US 101, the rest as the state's own
 // (SR 14 in Washington, OR 217 in Oregon, Route 9 elsewhere).
 const INTERSTATES = new Set(['5', '8', '10', '15', '25', '29', '35', '40', '44', '55', '64', '65', '70', '75', '80', '81',
@@ -237,7 +269,7 @@ function alertOf(sections, region) {
     // its dates go in the eyebrow.
     const road = /^0*(\d{1,3}[A-Z]?):\s*(?:contract\s*-\s*\S+\s*)?(.*)$/i.exec(title);
     if (road) title = `${routeName(road[1], region?.state)}${road[2] ? `: ${road[2]}` : ' roadwork'}`;
-    if (pick.summary) eyebrow = `Roadwork · ${pick.summary.replace(/\.$/, '')}`;
+    if (pick.summary) eyebrow = roadworkWhen(pick.summary, region?.timezone);
   } else if (pick.summary) {
     eyebrow = `${eyebrow} · ${pick.summary.split(/[.;]/)[0].slice(0, 60)}`;
   }
@@ -289,6 +321,25 @@ function localOrder(edition, muted, town, shown = (story) => visible(story, mute
   const lift = (story) => (word.test(`${story.headline} ${story.dek || ''}`) ? 3 : 0);
   return list.map((story, index) => ({ story, at: index - lift(story) }))
     .sort((a, b) => a.at - b.at).map(({ story }) => story);
+}
+
+/**
+ * The edition's top local stories for Today's briefing rows ("Top local briefs around you", CONTRACT §3.5): the front
+ * page's first `count`, without muted topics or posts the person hid. [{ story_id, post_id, headline, topic_label,
+ * source_count, link }]
+ */
+function topLocal(edition, { muted = new Set(), town = null, hiddenPostIds = new Set(), count = 2 } = {}) {
+  if (!edition) return [];
+  return localOrder(edition, muted, town, (story) => visible(story, muted) && !hiddenPostIds.has(story.post_id))
+    .slice(0, count)
+    .map((story) => ({
+      story_id: story.id,
+      post_id: story.post_id || null,
+      headline: story.headline,
+      topic_label: storyTopicLabel(primaryTopic(story.topics || [])) || 'Local news',
+      source_count: Math.max(Number(story.source_count) || 0, (edition.sources.get(story.id) || []).length, 1),
+      link: `/app/today/around/${story.id}`,
+    }));
 }
 
 function editionPostIds(edition, muted, town = null) {
@@ -622,6 +673,8 @@ async function flagSource({ sourceId, region, reason }) {
 }
 
 module.exports = {
+  topLocal,
+  roadworkWhen,
   flagSource,
   SURFACE,
   CURSOR_PREFIX,
