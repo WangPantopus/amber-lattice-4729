@@ -815,7 +815,8 @@ module.exports = (io) => {
         }
 
         // Verify user is an active participant of the room. The room and its other members are read alongside: in a
-        // direct chat, a block either way stops reactions as it stops messages (as POST /api/chat/messages/:id/react).
+        // direct chat, a block either way stops reactions as it stops messages, whether or not the other person is
+        // still active in it (as POST /api/chat/messages/:id/react).
         const [{ data: participant }, { data: room, error: roomError }, { data: others, error: othersError }] = await Promise.all([
           supabaseAdmin
             .from('ChatParticipant')
@@ -826,7 +827,7 @@ module.exports = (io) => {
             .maybeSingle(),
           supabaseAdmin.from('ChatRoom').select('type, is_active').eq('id', message.room_id).maybeSingle(),
           supabaseAdmin.from('ChatParticipant').select('user_id')
-            .eq('room_id', message.room_id).neq('user_id', userId).eq('is_active', true).limit(2),
+            .eq('room_id', message.room_id).neq('user_id', userId).limit(2),
         ]);
 
         if (!participant) {
