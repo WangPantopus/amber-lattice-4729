@@ -2,7 +2,9 @@
  * Local events from calendar files: each active seeder_sources row of type 'ical' in a region (a library's, a city's,
  * a chamber's). Kept: events starting in the next 7 days, at most 10 per calendar, soonest first (the page's Events
  * section shows five between all calendars; the Events list shows them all). Title: "<event> ·
- * <weekday, month day, time>" in the region's time zone. Link: the event's own page, else the calendar's site.
+ * <weekday, month day, time>" in the region's time zone. Body: "At <the event's LOCATION>. From <calendar>." (the
+ * "At" part only when the event names a place; Around you's "Coming up" cards read it as the event's place). Link: the
+ * event's own page, else the calendar's site.
  */
 
 const { DateTime } = require('luxon');
@@ -12,6 +14,7 @@ const { guardedFetch } = require('../guardedFetch');
 const AHEAD_MS = 7 * 24 * 3_600_000;
 const MAX_PER_CALENDAR = 10;
 const MAX_TITLE = 140;
+const MAX_PLACE = 120;
 
 // Lines folded with a leading space or tab are one line (RFC 5545 3.1).
 function unfold(text) {
@@ -80,6 +83,7 @@ function parseCalendar(text) {
     if (prop.name === 'SUMMARY') event.summary = unescape(prop.value);
     else if (prop.name === 'DTSTART') event.start = prop;
     else if (prop.name === 'URL') event.url = prop.value.trim();
+    else if (prop.name === 'LOCATION') event.location = unescape(prop.value);
     else if (prop.name === 'UID') event.uid = prop.value.trim();
     else if (prop.name === 'STATUS') event.status = prop.value.trim().toUpperCase();
     else if (prop.name === 'RRULE') event.rrule = prop.value.trim();
@@ -147,6 +151,26 @@ function secureLink(value) {
 }
 
 // The rows for one calendar source row.
+// "At Camas Public Library, 625 NE 4th Ave. From Camas Public Library." A place that is only a link (an online event)
+// is left out; a trailing period is dropped so the sentence reads once.
+function placeOf(event) {
+  const text = String(event.location || '')
+    // CivicPlus writes "<venue> - <address>", with "- <address>" when the venue is blank.
+    .replace(/^[\s\-–—,:;]+/, '')
+    // The country adds nothing on a local card.
+    .replace(/,?\s*(US|USA|United States)\.?$/i, '')
+    .replace(/[.\s]+$/, '')
+    .trim();
+  if (!text || /^https?:\/\//i.test(text)) return null;
+  return text.length > MAX_PLACE ? `${text.slice(0, MAX_PLACE - 1).trimEnd()}…` : text;
+}
+
+function bodyOf(event, source) {
+  const place = placeOf(event);
+  const parts = [place ? `At ${place}.` : null, source.display_name ? `From ${source.display_name}.` : null].filter(Boolean);
+  return parts.length ? parts.join(' ') : null;
+}
+
 function calendarRows(region, source, text, now = Date.now()) {
   const zone = region.timezone || 'America/Los_Angeles';
   const calendar = parseCalendar(text);
@@ -188,7 +212,7 @@ function calendarRows(region, source, text, now = Date.now()) {
         rank: at,
         startsAt: at,
         title: `${name} · ${whenLabel(at, allDay, allDay ? eventZone : zone)}`,
-        body: source.display_name ? `From ${source.display_name}.` : null,
+        body: bodyOf(event, source),
         url: secureLink(event.url) || site,
       };
     })

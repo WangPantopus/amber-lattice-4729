@@ -17,6 +17,11 @@
  * region reading its capitol outlet (services/seederProvisioningService.js ensureStateRegions). Wildfires, disaster
  * declarations and road work are about what is near, so they are read for place and county regions (and the regions
  * from before the tiers), never for a whole state or a metro made by the tiers.
+ *
+ * Source health (services/aroundYou/sourceHealth.js): every calendar read is recorded on its source, a slice of the
+ * active feeds is read each run (each about every six hours), and a source that fails 5 reads in a row, has had no
+ * new item for 30 days or now refuses automated readers is paused for a person on /app/admin/sources (and turned
+ * back on when it reads again). Sources on a government's own site are marked public record.
  */
 
 const supabaseAdmin = require('../config/supabaseAdmin');
@@ -33,11 +38,14 @@ const { runNextRegion } = require('../services/aroundYou/sourceFinder');
 const outletTags = require('../services/aroundYou/feeds/outletTags');
 const { archivePass } = require('../services/aroundYouService');
 const { ensureStateRegions } = require('../services/seederProvisioningService');
+const sourceHealth = require('../services/aroundYou/sourceHealth');
 
 let running = false;
 // State regions are checked once a day per process (the first run after a start, then daily).
 const STATES_EVERY_MS = 24 * 3_600_000;
 let statesCheckedAt = 0;
+// The rights of every source are checked once per process (a new release, a restart); new ones as they are read.
+let rightsChecked = false;
 const PAGE = 1000;
 // The history pass looks back a month the first time this process runs it (a new release, a restart), then only
 // over what the fetcher added since.
@@ -77,9 +85,11 @@ async function calendarSources(regionIds) {
   if (!regionIds.length) return [];
   const { data, error } = await supabaseAdmin
     .from('seeder_sources')
-    .select('id, source_id, url, display_name, region')
+    .select('id, source_id, url, display_name, region, active, review_state, auto_approved, rights_tier, '
+      + 'consecutive_failures, health_score, last_item_at, user_flag_count, check_note, created_at')
     .eq('source_type', 'ical')
-    .eq('active', true)
+    // A calendar the health monitor paused is still read, so it is turned back on once it has events again.
+    .or('active.eq.true,review_state.eq.paused')
     .in('region', regionIds);
   if (error) throw error;
   return data || [];
@@ -140,11 +150,21 @@ async function run() {
   for (const source of sources) {
     const region = regionById.get(source.region);
     if (!region) continue;
+    let pausedByMonitor = false;
+    try { pausedByMonitor = JSON.parse(source.check_note || '{}')?.health?.paused_by === 'monitor'; } catch { /* no note */ }
+    if (!source.active && !pausedByMonitor) continue;
+    let read;
     try {
-      add(region, ical.calendarRows(region, source, await ical.readCalendar(source)));
+      const rows = ical.calendarRows(region, source, await ical.readCalendar(source));
+      if (source.active) add(region, rows);
+      // A calendar's "last item" is the last time it had an event coming up.
+      read = { ok: true, items: rows.length, newestAt: rows.length ? new Date().toISOString() : null };
     } catch (err) {
       failed(`calendar ${hostOf(source.url)}`, err);
+      read = { ok: false, error: err.message };
     }
+    await sourceHealth.recordRead(source, read)
+      .catch((err) => logger.warn('Around you feeds: calendar health not recorded', { source: source.source_id, error: err.message }));
   }
 
   // What was really checked for each region, for the On watch card (services/aroundYou/checked.js).
@@ -186,6 +206,16 @@ async function run() {
     return null;
   });
   stats.state_regions = await checkStateRegions();
+  // Source health: this hour's slice of the feeds, and (once per process) every source's rights.
+  stats.health = await sourceHealth.probeSources().catch((err) => {
+    logger.warn('Around you feeds: source health not checked', { error: err.message });
+    return null;
+  });
+  if (!rightsChecked) {
+    stats.civic_marked = await sourceHealth.rightsPass()
+      .then((changed) => { rightsChecked = true; return changed; })
+      .catch((err) => { logger.warn('Around you feeds: source rights not checked', { error: err.message }); return null; });
+  }
   return stats;
 }
 

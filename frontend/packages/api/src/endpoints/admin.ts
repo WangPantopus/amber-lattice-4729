@@ -400,6 +400,10 @@ export interface AroundSourceNote {
   items: number | null;
   /** Items from the last 7 days (a calendar: events in the next 7 days). */
   recent_7d: number | null;
+  /** Items from the last 14 days (Tier B wants 3+). */
+  recent_14d?: number | null;
+  /** A calendar's events in the next 30 days (Tier B wants 2+). */
+  upcoming_30d?: number | null;
   /** Items from the last 2 days: what the content fetcher keeps today (it reads a story for 48 hours). */
   recent_2d?: number | null;
   /** Items naming the city or county (the words are in place_words). */
@@ -410,23 +414,53 @@ export interface AroundSourceNote {
   subscription: { asked: boolean | null; sign: string } | null;
   tried: string[];
   reviewed_at?: string;
+  /** Four tiers: A turned on by rule, B turned on by every check and Claude's screen, C waiting on a person. */
+  tier?: 'A' | 'B' | 'C' | 'none';
+  gates?: { rule?: string; recent?: boolean; local?: boolean; free?: boolean; screen?: boolean | null };
+  /** Why it waits (Tier C) or was noted. */
+  tier_reason?: string | null;
+  screen?: { local: boolean; content_farm: boolean; wire_or_aggregator: boolean; reason: string } | null;
+  /** The health monitor's last read, and why it paused or quarantined the source. */
+  health?: {
+    checked_at?: string;
+    ok?: boolean;
+    items?: number | null;
+    newest_at?: string | null;
+    error?: string | null;
+    paused_at?: string | null;
+    paused_by?: 'monitor' | null;
+    paused_reason?: string | null;
+    quarantined_at?: string | null;
+    quarantine_reason?: string | null;
+  };
 }
 
 export interface AroundSource {
   id: string;
   source_id: string;
-  source_type: 'rss' | 'ical';
+  source_type: 'rss' | 'ical' | 'civic_plus' | 'legistar' | 'federal_recalls' | 'gdelt';
   url: string | null;
   display_name: string;
   category: string;
   active: boolean;
-  review_state: 'proposed' | 'approved' | 'rejected' | null;
+  /** paused: the health monitor turned it off; quarantined: readers' reports did. Both wait for a person. */
+  review_state: 'proposed' | 'approved' | 'rejected' | 'paused' | 'quarantined' | null;
   proposed_by: 'finder' | 'hand' | null;
   access: 'free' | 'subscription' | null;
   keep_hours: number | null;
   /** An Around you topic id when the source is about one thing; null or absent: general news. */
   topic?: string | null;
   note: AroundSourceNote | null;
+  /** Turned on by a rule (Tier A or B), not a person. */
+  auto_approved?: boolean;
+  /** How much of its reporting a Pantopus Brief may carry. */
+  rights_tier?: 'civic_full' | 'open_license' | 'commercial_brief' | 'partner_full' | null;
+  /** 100 healthy; lower for failed reads in a row and days without a new item. */
+  health_score?: number | null;
+  consecutive_failures?: number | null;
+  last_item_at?: string | null;
+  /** Readers' "Not local" / "Low quality" reports since its last review. */
+  user_flag_count?: number | null;
 }
 
 export interface AroundSourceRun {
@@ -437,6 +471,10 @@ export interface AroundSourceRun {
   error: string | null;
   summary: {
     claude: { outcome: string; candidates?: number; input?: number; output?: number; cache_read?: number; searches?: number; requests?: number } | null;
+    /** Claude's screen of the outlets that passed every other check. */
+    screen?: { outcome: string; screened?: number; input?: number; output?: number } | null;
+    /** Turned on by Tier A or B in this run. */
+    approved?: number;
     proposed: number;
     noted: number;
     known: number;
@@ -454,11 +492,20 @@ export interface AroundSourceRegion {
   county_name: string | null;
   provisioned_by: string;
   sources_checked_at: string | null;
+  /** Four tiers: which kind of region it is, and its key (county:53011, metro:38900, state:WA). */
+  geo_tier?: 'place' | 'county' | 'metro' | 'state' | null;
+  geo_key?: string | null;
   run: AroundSourceRun | null;
   sources: AroundSource[];
 }
 
-export async function getAroundSources(): Promise<{ finder_on: boolean; kinds: { id: string; label: string }[]; regions: AroundSourceRegion[] }> {
+export async function getAroundSources(): Promise<{
+  finder_on: boolean;
+  /** How many new places the feeds job hands the finder a day. */
+  runs_per_day?: number;
+  kinds: { id: string; label: string }[];
+  regions: AroundSourceRegion[];
+}> {
   return get('/api/admin/around-sources');
 }
 
