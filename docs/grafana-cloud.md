@@ -25,9 +25,10 @@ Grafana reads CPU credits). It has no alarms, no SNS topics and no custom metric
 | SNS alarm emails | Grafana's "Pantopus" contact point: email, plus the IRM phone app. |
 | 31 Lambda log groups | Stay; read in Grafana through the `cloudwatch` data source (Explore → cloudwatch → Logs). |
 
-Free-plan use stays well inside its limits: each host sends about 300 series (of 10,000), the
-Lambdas about 100, the two uptime checks about 87,000 runs a month (of 100,000), and logs a small
-part of 50 GB. Grafana reading CPU credits and Lambda logs from CloudWatch costs cents a month.
+Free-plan use stays well inside its limits: each host sends about 700 series (of 10,000: about
+280 for the host, 40 for its containers and 400 for its environment's database), the Lambdas about
+100, the two uptime checks about 87,000 runs a month (of 100,000), and logs a small part of 50 GB.
+Grafana reading CPU credits and Lambda logs from CloudWatch costs cents a month.
 
 ## The hosts
 
@@ -43,13 +44,36 @@ failure there never holds back or undoes a release.
 - Stripped before sending: email addresses, `phone`/`phoneNumber`/`dateOfBirth` values, JWTs and
   bearer tokens become `[email]`, `[redacted]` or `[jwt]`; IPv4 addresses lose their last number
   (`203.0.113.0`), and an IPv6 address in a log line's `ip` field keeps only its first three groups.
-- Host numbers: CPU, memory, disk space and disk activity, load, pressure and swap, from the host's
-  `/proc`, `/sys` and file systems mounted read-only, labeled `environment` and `instance` (the
-  host name).
+- Host numbers (`job="integrations/unix"`): CPU, memory, disk space and disk activity, load,
+  pressure, swap and out-of-memory kills (`node_vmstat_oom_kill`), and the EC2 network card's
+  traffic, TCP and UDP counters and TCP connection states, from the host's `/proc`, `/sys` and file
+  systems mounted read-only, labeled `environment` and `instance` (the host name).
+- Container numbers (`job="integrations/cadvisor"`, from cAdvisor inside the shipper): each
+  `pantopus-*` container's CPU, memory, Docker health check (`container_health_state`: 1 healthy,
+  0 unhealthy or starting, -1 none) and start time (a change means Docker restarted it), labeled
+  `container`, `service` (api, worker, proxy or shipper) and `container_id`. cAdvisor keeps the name
+  a container started with, so the live API, started as `pantopus-backend-next`, is labeled
+  `pantopus-backend`. The kernel log cAdvisor reads out-of-memory kills from is closed to the
+  shipper; the host's `node_vmstat_oom_kill` counts them instead (the API and worker have no memory
+  limit of their own, so a kill is the host running out).
+- Database numbers (`job="supabase"`): each host reads its own environment's Supabase metrics
+  endpoint (`<SUPABASE_URL>/customer/v1/privileged/metrics`) once a minute: Postgres (connections,
+  `max_connections_connection_count`, transactions, cache hits, deadlocks, database size,
+  replication), the PgBouncer and Supavisor poolers, PostgREST's pool, Auth's request counts and the
+  database VM's CPU, memory, disk and network. Histogram buckets, Go runtime internals and request
+  body sizes stay behind (about 1,100 series a scrape, 400 kept). The shipper copies only
+  `SUPABASE_URL` (as its host name) and `SUPABASE_SERVICE_ROLE_KEY` from the host's backend env file
+  into `~/pantopus/log-shipper/database/` (folder 700, files 600) on every run; the key is read from
+  that file at each scrape, never put in the shipper's environment or printed. Without both values
+  the database numbers are off.
 
 The shipper runs as the host user in Docker's group, with a read-only file system, no Linux
-capabilities, no published ports, 256 MB of memory and half a CPU at most. Through Docker's socket
-it could control the host, which is why it is pinned to one image digest like the release image.
+capabilities, no published ports, 256 MB of memory and half a CPU at most. It shares the host's
+network (so the network numbers are the host's; its web page listens on the host's `127.0.0.1:12345`
+only) and the host's cgroup tree (for the container numbers), and reads Docker's small,
+world-readable `image/overlay2/layerdb/mounts` files, which cAdvisor needs to recognize a container;
+the rest of Docker's directory stays closed to it. Through Docker's socket it could control the
+host, which is why it is pinned to one image digest like the release image.
 
 ## The Lambdas
 

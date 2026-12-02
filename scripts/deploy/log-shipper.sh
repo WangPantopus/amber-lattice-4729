@@ -1,18 +1,27 @@
 #!/usr/bin/env bash
 # Runs on the EC2 host after each release and rollback (scripts/deploy/remote.sh).
-# Sends the API, worker and proxy logs on this host, and the host's CPU, memory,
-# disk and disk-wait numbers, to Grafana Cloud with Grafana Alloy, once the
-# founder has put the Grafana Cloud key on the host (docs/grafana-cloud.md).
+# Sends to Grafana Cloud, with Grafana Alloy, once the founder has put the Grafana
+# Cloud key on the host (docs/grafana-cloud.md):
+#   - the API, worker and proxy logs on this host;
+#   - the host's CPU, memory, disk, network and pressure numbers;
+#   - each Pantopus container's CPU, memory, health and restarts;
+#   - the database's numbers from Supabase's metrics endpoint.
 # Without the key file it removes any shipper and changes nothing else.
 # Releases never wait on it: remote.sh ignores a failure.
 set -Eeuo pipefail
 
 target=${1:?Usage: log-shipper.sh staging|production}
-[[ "$target" == production || "$target" == staging ]] || { echo 'Invalid environment' >&2; exit 2; }
+case "$target" in
+  production) suffix=prod ;;
+  staging) suffix=staging ;;
+  *) echo 'Invalid environment' >&2; exit 2 ;;
+esac
 
 base=${PANTOPUS_LOG_SHIPPER_HOME:-$HOME/pantopus}
 key_file=$base/grafana-cloud.env
+backend_env=$base/.env.$suffix
 dir=$base/log-shipper
+database_dir=$dir/database
 name=pantopus-log-shipper
 socket=/var/run/docker.sock
 # Pinned like the release image: Grafana Alloy v1.22.0 (amd64 and arm64).
@@ -22,6 +31,7 @@ exec 9>"$base/log-shipper.lock"
 flock -w 120 9 || { echo 'Another log-shipper update holds the lock' >&2; exit 1; }
 
 if [[ ! -f "$key_file" ]]; then
+  rm -rf "$database_dir"
   if docker container inspect "$name" >/dev/null 2>&1; then
     docker rm -f "$name" >/dev/null
     echo "Log shipping stopped: $key_file is gone."
@@ -44,10 +54,34 @@ grep -Eq '^GRAFANA_CLOUD_METRICS_URL=https://[A-Za-z0-9.-]+/api/prom/push$' "$ke
 }
 
 mkdir -p "$dir/data"
+
+# The database's numbers need only the Supabase URL and service-role key from the
+# backend's env file. They go into files only this user can read, never into the
+# shipper's environment or this script's output.
+env_value() { grep -E "^$1=" "$backend_env" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '\r'; }
+supabase_url=$(env_value SUPABASE_URL) || supabase_url=
+database=false
+if [[ "$supabase_url" =~ ^https://([A-Za-z0-9.-]+)/?$ ]] && grep -Eq '^SUPABASE_SERVICE_ROLE_KEY=.+' "$backend_env"; then
+  database=true
+  (
+    umask 077
+    mkdir -p "$database_dir"
+    chmod 700 "$database_dir"
+    printf 'SUPABASE_METRICS_HOST=%s\n' "${BASH_REMATCH[1]}" > "$database_dir/env.new"
+    env_value SUPABASE_SERVICE_ROLE_KEY | tr -d '\n' > "$database_dir/service-role-key.new"
+    mv "$database_dir/env.new" "$database_dir/env"
+    mv "$database_dir/service-role-key.new" "$database_dir/service-role-key"
+  )
+else
+  rm -rf "$database_dir"
+  echo "Database numbers are off: $backend_env has no https SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY."
+fi
+
 cat > "$dir/config.alloy.new" <<'ALLOY'
 // Written by scripts/deploy/log-shipper.sh on each release.
-// Ships the Pantopus API, worker and proxy logs on this host, and the host's
-// own CPU, memory, disk and pressure numbers, to Grafana Cloud.
+// Ships the Pantopus API, worker and proxy logs on this host, and the host's, its
+// Pantopus containers' and the database's numbers, to Grafana Cloud. The shipper
+// shares the host's network, so the host's interfaces are its own.
 
 discovery.docker "pantopus" {
   host             = "unix:///var/run/docker.sock"
@@ -184,7 +218,7 @@ prometheus.exporter.unix "host" {
   procfs_path    = "/host/proc"
   sysfs_path     = "/host/sys"
   rootfs_path    = "/host/root"
-  set_collectors = ["cpu", "diskstats", "filesystem", "loadavg", "meminfo", "pressure", "uname", "vmstat"]
+  set_collectors = ["cpu", "diskstats", "filesystem", "loadavg", "meminfo", "netdev", "netstat", "pressure", "tcpstat", "uname", "vmstat"]
 
   filesystem {
     mount_points_exclude = "^/(dev|proc|run|sys|var/lib/docker/.+)($|/)"
@@ -194,6 +228,12 @@ prometheus.exporter.unix "host" {
   disk {
     device_exclude = "^(loop|ram)\\d+$"
   }
+
+  // The EC2 network card only: Docker's bridge and each container's veth pair
+  // would add series on every release.
+  netdev {
+    device_include = "^(ens|eth|enp)[0-9a-z]+$"
+  }
 }
 
 prometheus.scrape "host" {
@@ -201,6 +241,88 @@ prometheus.scrape "host" {
   job_name        = "pantopus-host"
   scrape_interval = "60s"
   forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
+// Each container's CPU, memory, Docker health check and start time (a change
+// means Docker restarted it). Out-of-memory kills come from the host's
+// node_vmstat_oom_kill: the kernel log cAdvisor would read is closed to the shipper.
+prometheus.exporter.cadvisor "containers" {
+  docker_host               = "unix:///var/run/docker.sock"
+  docker_only               = true
+  store_container_labels    = false
+  enabled_metrics           = ["cpu", "memory"]
+  disable_root_cgroup_stats = true
+}
+
+prometheus.scrape "containers" {
+  targets         = prometheus.exporter.cadvisor.containers.targets
+  job_name        = "pantopus-containers"
+  scrape_interval = "60s"
+  forward_to      = [prometheus.relabel.containers.receiver]
+}
+
+prometheus.relabel "containers" {
+  forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+
+  rule {
+    source_labels = ["name"]
+    regex         = "pantopus-.+"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__name__"]
+    regex         = "container_(cpu_(usage|user|system)_seconds_total|cpu_cfs_(throttled_)?periods_total|memory_(working_set_bytes|rss|cache|usage_bytes)|spec_memory_limit_bytes|start_time_seconds|health_state)"
+    action        = "keep"
+  }
+
+  // cAdvisor keeps the name a container had when it started: the release
+  // candidate pantopus-backend-next goes on as the live API after its rename.
+  rule {
+    source_labels = ["name"]
+    regex         = "(.+?)(-next)?"
+    target_label  = "container"
+  }
+
+  rule {
+    source_labels = ["container"]
+    regex         = "pantopus-backend(-staging)?"
+    target_label  = "service"
+    replacement   = "api"
+  }
+
+  rule {
+    source_labels = ["container"]
+    regex         = "pantopus-worker(-staging)?"
+    target_label  = "service"
+    replacement   = "worker"
+  }
+
+  rule {
+    source_labels = ["container"]
+    regex         = "pantopus-backend(-staging)?-proxy"
+    target_label  = "service"
+    replacement   = "proxy"
+  }
+
+  rule {
+    source_labels = ["container"]
+    regex         = "pantopus-log-shipper"
+    target_label  = "service"
+    replacement   = "shipper"
+  }
+
+  // Tells two containers of one name apart (a release overlaps the old API).
+  rule {
+    source_labels = ["id"]
+    regex         = ".*docker[-/]([0-9a-f]{12})[0-9a-f]*(\\.scope)?"
+    target_label  = "container_id"
+  }
+
+  rule {
+    regex  = "id|name|image"
+    action = "labeldrop"
+  }
 }
 
 prometheus.remote_write "grafana_cloud" {
@@ -218,27 +340,78 @@ prometheus.remote_write "grafana_cloud" {
   }
 }
 ALLOY
+
+if [[ "$database" == true ]]; then
+  cat >> "$dir/config.alloy.new" <<'ALLOY'
+
+// The database's numbers from Supabase's metrics endpoint (Postgres, its
+// connection poolers, PostgREST, Auth and the database VM). Families that would
+// cost thousands of series (histogram buckets, Go runtime internals) stay behind.
+prometheus.scrape "database" {
+  targets = [{
+    __address__      = sys.env("SUPABASE_METRICS_HOST"),
+    __scheme__       = "https",
+    __metrics_path__ = "/customer/v1/privileged/metrics",
+    instance         = "supabase",
+  }]
+  job_name        = "supabase"
+  scrape_interval = "60s"
+  scrape_timeout  = "30s"
+
+  basic_auth {
+    username      = "service_role"
+    password_file = "/etc/alloy/database/service-role-key"
+  }
+
+  forward_to = [prometheus.relabel.database.receiver]
+}
+
+prometheus.relabel "database" {
+  forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+
+  rule {
+    source_labels = ["__name__"]
+    regex         = ".+_bucket|go_.+|process_runtime_go_.+|promhttp_.+|otel_scope_info|target_info|http_server_(request|response)_body_size_bytes_.+|(node|pg)_scrape_collector_.+|node_time_clocksource_.+|node_memory_(Cma|DirectMap|HugePages_|Hugepagesize|NFS|Percpu|ShmemHugePages|ShmemPmdMapped|Vmalloc|WritebackTmp|Bounce|HardwareCorrupted|Mlocked|Unevictable|KernelStack|PageTables).*"
+    action        = "drop"
+  }
+}
+ALLOY
+fi
+
 chmod 644 "$dir/config.alloy.new" && mv "$dir/config.alloy.new" "$dir/config.alloy"
 
 # The shipper runs as this user in the Docker socket's group, so it can read
 # container logs and write its own position files, and nothing else on the host.
+# It shares the host's network (to see the host's interfaces) and cgroup tree (to
+# see each container's CPU and memory).
 user="$(id -u):$(stat -c %g "$socket")"
 run_options=(
   --restart unless-stopped --user "$user"
   --log-driver local --log-opt max-size=10m --log-opt max-file=3
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges
   --memory 256m --cpus 0.5 --env-file "$key_file" -e "PANTOPUS_ENVIRONMENT=$target"
-  --hostname "$(hostname -s)"
+  --network host --cgroupns host --hostname "$(hostname -s)"
   -v "$socket:$socket"
   -v /proc:/host/proc:ro -v /sys:/host/sys:ro -v /:/host/root:ro
   -v "$dir/config.alloy:/etc/alloy/config.alloy:ro"
   -v "$dir/data:/alloy-data"
 )
+# cAdvisor finds each container's layer through these small world-readable files;
+# the rest of Docker's directory stays closed to the shipper.
+if [[ "$(docker info --format '{{.Driver}}')" == overlay2 ]]; then
+  layers="$(docker info --format '{{.DockerRootDir}}')/image/overlay2/layerdb/mounts"
+  run_options+=(-v "$layers:$layers:ro")
+fi
+if [[ "$database" == true ]]; then
+  run_options+=(--env-file "$database_dir/env" -v "$database_dir:/etc/alloy/database:ro")
+fi
 # The image's own /var/lib/alloy admits only its alloy user, so the data lives elsewhere.
+# Its web page stays on the host's loopback.
 alloy_args=(run /etc/alloy/config.alloy --storage.path=/alloy-data
   --server.http.listen-addr=127.0.0.1:12345 --disable-reporting)
 # Restart only when something changed, so the shipper keeps its place in the logs.
-fingerprint=$(cat "$dir/config.alloy" "$key_file" <(printf '%s\n' "$image" "${run_options[@]}" "${alloy_args[@]}") |
+fingerprint=$(cat "$dir/config.alloy" "$key_file" <(printf '%s\n' "$image" "${run_options[@]}" "${alloy_args[@]}") \
+  $([[ "$database" == true ]] && echo "$database_dir/env" "$database_dir/service-role-key") |
   sha256sum | cut -c1-64)
 current=$(docker inspect --format '{{.State.Running}} {{index .Config.Labels "pantopus.fingerprint"}}' "$name" 2>/dev/null) || current=
 if [[ "$current" == "true $fingerprint" ]]; then
