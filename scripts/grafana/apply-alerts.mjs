@@ -7,9 +7,11 @@
 //   GRAFANA_URL=https://fondlake475.grafana.net GRAFANA_TOKEN=... \
 //   PANTOPUS_ALERT_EMAIL=you@example.com node scripts/grafana/apply-alerts.mjs
 //
-// GRAFANA_TOKEN is a Grafana service account token (Editor). PANTOPUS_ALERT_EMAIL
-// is used only when the "Pantopus" contact point doesn't exist yet; an existing
-// contact point (with the phone-app integration added in Grafana) is left alone.
+// GRAFANA_TOKEN is a Grafana service account token (Admin). PANTOPUS_ALERT_EMAIL
+// is used only when the "Pantopus" contact point doesn't exist yet, and must be
+// the email of a member of the Grafana organization (Grafana Cloud emails only
+// members). An existing contact point, with the IRM integration that Grafana IRM
+// added to it, is left alone.
 // --dry-run prints the rule groups without calling Grafana.
 
 const dryRun = process.argv.includes('--dry-run');
