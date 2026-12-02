@@ -1,4 +1,4 @@
-@file:Suppress("MagicNumber", "TooManyFunctions")
+@file:Suppress("MagicNumber", "TooManyFunctions", "LongMethod")
 
 package app.pantopus.android.ui.screens.place.today.magazine.reader
 
@@ -409,50 +409,61 @@ internal fun LivingTimeline(
         }
         if (open) {
             entries.forEachIndexed { index, entry ->
-                val latest = index == entries.lastIndex
-                Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                    Column(
-                        modifier = Modifier.width(Spacing.s4).fillMaxHeight(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Box(
-                            Modifier
-                                .padding(top = 6.dp)
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(if (latest) colors.primary else colors.border),
-                        )
-                        if (!latest) {
-                            Box(Modifier.width(2.dp).weight(1f).background(colors.borderSubtle))
-                        }
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f).padding(start = Spacing.s2, end = Spacing.s2, bottom = Spacing.s3),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        val title = listOfNotNull(timelineWhen(entry.at, nowMs), entry.label.takeIf { it.isNotBlank() }).joinToString(" · ")
-                        Text(
-                            text = title,
-                            fontSize = 14.sp,
-                            lineHeight = 19.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (latest) colors.primary else colors.inkStrong,
-                        )
-                        if (entry.summary.isNotBlank()) {
-                            Text(text = entry.summary, fontSize = 14.sp, lineHeight = 20.sp, color = colors.inkSecondary)
-                        }
-                        val cited = entry.citationIndexes.filter { it in outlets }
-                        if (cited.isNotEmpty()) {
-                            FlowRow(
-                                modifier = Modifier.padding(top = 2.dp),
-                                horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
-                                verticalArrangement = Arrangement.spacedBy(Spacing.s1),
-                            ) {
-                                cited.forEach { index ->
-                                    StandaloneCitationChip(index = index, outlet = outlets[index].orEmpty(), onCite = onCite)
-                                }
-                            }
-                        }
+                TimelineEntryRow(entry = entry, latest = index == entries.lastIndex, nowMs = nowMs, outlets = outlets, onCite = onCite)
+            }
+        }
+    }
+}
+
+/** One step of the timeline: the rail with its dot, when and what, the summary and its citations. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TimelineEntryRow(
+    entry: StoryTimelineEntryDto,
+    latest: Boolean,
+    nowMs: Long,
+    outlets: Map<Int, String>,
+    onCite: (Int) -> Unit,
+) {
+    val colors = paper
+    Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+        Column(
+            modifier = Modifier.width(Spacing.s4).fillMaxHeight(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                Modifier
+                    .padding(top = 6.dp)
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(if (latest) colors.primary else colors.border),
+            )
+            if (!latest) Box(Modifier.width(2.dp).weight(1f).background(colors.borderSubtle))
+        }
+        Column(
+            modifier = Modifier.weight(1f).padding(start = Spacing.s2, end = Spacing.s2, bottom = Spacing.s3),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            val title = listOfNotNull(timelineWhen(entry.at, nowMs), entry.label.takeIf { it.isNotBlank() }).joinToString(" · ")
+            Text(
+                text = title,
+                fontSize = 14.sp,
+                lineHeight = 19.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (latest) colors.primary else colors.inkStrong,
+            )
+            if (entry.summary.isNotBlank()) {
+                Text(text = entry.summary, fontSize = 14.sp, lineHeight = 20.sp, color = colors.inkSecondary)
+            }
+            val cited = entry.citationIndexes.filter { it in outlets }
+            if (cited.isNotEmpty()) {
+                FlowRow(
+                    modifier = Modifier.padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.s1),
+                ) {
+                    cited.forEach { citation ->
+                        StandaloneCitationChip(index = citation, outlet = outlets[citation].orEmpty(), onCite = onCite)
                     }
                 }
             }

@@ -1,4 +1,4 @@
-@file:Suppress("MagicNumber", "TooManyFunctions")
+@file:Suppress("MagicNumber", "TooManyFunctions", "LongMethod")
 
 package app.pantopus.android.ui.screens.place.today.magazine.reader
 
@@ -267,7 +267,12 @@ internal fun LocalsThread(
         when {
             thread.failed ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(text = "Couldn’t load the replies.", fontSize = 14.sp, color = colors.inkSecondary, modifier = Modifier.weight(1f))
+                    Text(
+                        text = "Couldn’t load the replies.",
+                        fontSize = 14.sp,
+                        color = colors.inkSecondary,
+                        modifier = Modifier.weight(1f),
+                    )
                     ReaderTextButton(text = "Try again", testTag = "storyReader.repliesRetry", onClick = onRetry)
                 }
             !thread.loaded -> ReaderLoadingLines(listOf(0.6f, 0.85f))
@@ -374,7 +379,13 @@ private fun ReplyBody(
             }
             agoLabel(reply.createdAt, nowMs)?.let { Text(text = it, fontSize = 12.sp, color = colors.inkMuted, maxLines = 1) }
         }
-        Text(text = reply.text, fontSize = 15.sp, lineHeight = 21.sp, color = colors.inkStrong, modifier = Modifier.padding(end = Spacing.s3))
+        Text(
+            text = reply.text,
+            fontSize = 15.sp,
+            lineHeight = 21.sp,
+            color = colors.inkStrong,
+            modifier = Modifier.padding(end = Spacing.s3),
+        )
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier =

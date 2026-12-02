@@ -1,4 +1,4 @@
-@file:Suppress("MagicNumber")
+@file:Suppress("MagicNumber", "LongMethod")
 
 package app.pantopus.android.ui.screens.place.today.magazine.reader
 

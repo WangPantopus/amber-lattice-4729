@@ -1,4 +1,4 @@
-@file:Suppress("MagicNumber", "TooManyFunctions")
+@file:Suppress("MagicNumber", "TooManyFunctions", "LongMethod")
 
 package app.pantopus.android.ui.screens.place.today.magazine.reader
 
@@ -104,16 +104,16 @@ internal fun StoryHero(
     wide: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val lat = hero?.lat
-    val lng = hero?.lng
+    val point = hero?.mapPoint()
+    val callout = hero?.callout
     when {
-        hero?.kind == StoryHeroDto.KIND_MAP && lat != null && lng != null -> MapHero(hero, lat, lng, wide, modifier)
-        hero?.kind == StoryHeroDto.KIND_STAT && !hero.value.isNullOrBlank() -> StatHero(hero, modifier)
-        hero?.kind == StoryHeroDto.KIND_MEDIA && hero.items.isNotEmpty() -> MediaHero(hero, wide, modifier)
-        hero?.kind == StoryHeroDto.KIND_TYPOGRAPHY && !hero.callout.isNullOrBlank() ->
+        hero != null && point != null -> MapHero(hero, point.first, point.second, wide, modifier)
+        hero != null && hero.kind == StoryHeroDto.KIND_STAT && !hero.value.isNullOrBlank() -> StatHero(hero, modifier)
+        hero != null && hero.kind == StoryHeroDto.KIND_MEDIA && hero.items.isNotEmpty() -> MediaHero(hero, wide, modifier)
+        hero != null && hero.kind == StoryHeroDto.KIND_TYPOGRAPHY && !callout.isNullOrBlank() ->
             Masthead(
                 eyebrow = hero.eyebrow.orEmpty(),
-                callout = hero.callout,
+                callout = callout,
                 caption = hero.caption,
                 modifier = modifier,
             )
@@ -125,6 +125,13 @@ internal fun StoryHero(
                 modifier = modifier,
             )
     }
+}
+
+/** A map hero's spot (latitude, longitude); null for another kind, or a map without both. */
+private fun StoryHeroDto.mapPoint(): Pair<Double, Double>? {
+    val latitude = lat ?: return null
+    val longitude = lng ?: return null
+    return if (kind == StoryHeroDto.KIND_MAP) latitude to longitude else null
 }
 
 /** The read's hero, with the distance the edition's card carried (the story read leaves the viewer's distance out). */
@@ -312,7 +319,8 @@ private fun PinOverlay(
         ringDp?.takeIf { it in 6f..900f }?.let { dp ->
             val radius = with(density) { dp.dp.toPx() }
             drawCircle(color = tone.copy(alpha = 0.16f), radius = radius, center = centre)
-            drawCircle(color = tone.copy(alpha = 0.55f), radius = radius, center = centre, style = Stroke(width = with(density) { 1.5.dp.toPx() }))
+            val edge = Stroke(width = with(density) { 1.5.dp.toPx() })
+            drawCircle(color = tone.copy(alpha = 0.55f), radius = radius, center = centre, style = edge)
         }
         val halo = with(density) { 15.dp.toPx() }
         val dot = with(density) { 8.dp.toPx() }

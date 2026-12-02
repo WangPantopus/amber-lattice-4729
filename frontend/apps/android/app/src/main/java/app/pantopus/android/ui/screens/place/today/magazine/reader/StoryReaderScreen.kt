@@ -1,4 +1,4 @@
-@file:Suppress("MagicNumber")
+@file:Suppress("MagicNumber", "LongMethod")
 
 package app.pantopus.android.ui.screens.place.today.magazine.reader
 
@@ -109,7 +109,7 @@ fun StoryReaderScreen(
             return@ReaderTheme
         }
         val pager =
-            rememberPagerState(initialPage = if (paged) order.indexOf(viewModel.openedId).coerceAtLeast(0) else 0) { keys.size }
+            rememberPagerState(initialPage = if (paged) viewModel.openedId?.let(order::indexOf)?.coerceAtLeast(0) ?: 0 else 0) { keys.size }
         val scope = rememberCoroutineScope()
         LaunchedEffect(pager, keys) {
             // The story that settles is read (and waited for); the next one is read once ahead of the swipe.

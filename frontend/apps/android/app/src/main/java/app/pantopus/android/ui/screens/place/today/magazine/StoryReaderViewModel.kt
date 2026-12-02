@@ -161,7 +161,8 @@ class StoryReaderViewModel
 
         /** A story's headline for "Next: …": as read, or as the edition's card has it; null when neither knows it. */
         fun headlineOf(id: String): String? =
-            stories[id]?.value?.story?.headline?.takeIf { it.isNotBlank() } ?: aroundYou.editionCard(id)?.headline?.takeIf { it.isNotBlank() }
+            stories[id]?.value?.story?.headline?.takeIf { it.isNotBlank() }
+                ?: aroundYou.editionCard(id)?.headline?.takeIf { it.isNotBlank() }
 
         /** Reactions, saves and reposts on the stories' posts, as a Pulse card does them. */
         val cards: ProfilePostCards = aroundYouCards(viewModelScope, posts, auth) { _toast.value = it }
@@ -233,7 +234,9 @@ class StoryReaderViewModel
                             }
                             is NetworkResult.Success -> {
                                 val detail = answer.data
-                                flow.update { StoryReaderStory(key, card = it.card ?: detail.story, detail = detail, phase = phaseOf(detail)) }
+                                flow.update {
+                                    StoryReaderStory(key, card = it.card ?: detail.story, detail = detail, phase = phaseOf(detail))
+                                }
                                 showPost(detail.story.post, revision)
                                 if (phaseOf(detail) != StoryPhase.Pending || !waitForBrief) return@launch
                                 if (waits >= MAX_WAITS) {
@@ -308,7 +311,11 @@ class StoryReaderViewModel
                 val result =
                     posts.createComment(
                         postId,
-                        PostCommentRequest(comment = text, parentCommentId = now.replyingTo?.id, clientRequestId = UUID.randomUUID().toString()),
+                        PostCommentRequest(
+                            comment = text,
+                            parentCommentId = now.replyingTo?.id,
+                            clientRequestId = UUID.randomUUID().toString(),
+                        ),
                     )
                 when (result) {
                     is NetworkResult.Success -> {
@@ -317,7 +324,9 @@ class StoryReaderViewModel
                     }
                     is NetworkResult.Failure -> {
                         flow.update { it.copy(sending = false) }
-                        _toast.value = result.error.message.takeIf { result.error is NetworkError.ClientError } ?: "Couldn’t send your reply. Try again."
+                        _toast.value =
+                            result.error.message.takeIf { result.error is NetworkError.ClientError }
+                                ?: "Couldn’t send your reply. Try again."
                     }
                 }
             }

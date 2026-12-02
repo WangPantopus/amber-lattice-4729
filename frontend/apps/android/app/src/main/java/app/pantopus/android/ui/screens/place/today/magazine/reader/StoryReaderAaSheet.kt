@@ -76,13 +76,23 @@ internal fun StoryReaderAaSheet(
             ReaderEyebrow(text = "Paper", color = colors.inkSecondary, modifier = Modifier.padding(top = Spacing.s1))
             Row(modifier = Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 ReaderPaper.entries.forEach { option ->
-                    PaperOption(option = option, selected = option == settings.paper, onClick = { onPaper(option) }, modifier = Modifier.weight(1f))
+                    PaperOption(
+                        option = option,
+                        selected = option == settings.paper,
+                        onClick = { onPaper(option) },
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
             ReaderEyebrow(text = "Size", color = colors.inkSecondary, modifier = Modifier.padding(top = Spacing.s1))
             Row(modifier = Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 ReaderTextSize.entries.forEach { option ->
-                    SizeOption(option = option, selected = option == settings.size, onClick = { onSize(option) }, modifier = Modifier.weight(1f))
+                    SizeOption(
+                        option = option,
+                        selected = option == settings.size,
+                        onClick = { onSize(option) },
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
             Text(

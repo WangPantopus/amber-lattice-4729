@@ -1,4 +1,4 @@
-@file:Suppress("MagicNumber", "TooManyFunctions")
+@file:Suppress("MagicNumber", "TooManyFunctions", "LongMethod")
 
 package app.pantopus.android.ui.screens.place.today.magazine.reader
 
@@ -34,7 +34,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -284,12 +283,12 @@ internal fun StoryReaderPage(
     var reporting by remember { mutableStateOf<StoryReply?>(null) }
     var deleting by remember { mutableStateOf<StoryReply?>(null) }
     val scope = rememberCoroutineScope()
-    val lift = with(LocalDensity.current) { 20.dp.roundToPx() }
     val onCite: (Int) -> Unit = { citation ->
         val index = blocks.indexOfFirst { it is Block.Source && it.source.citationIndex == citation }
         if (index >= 0) {
             scope.launch {
-                listState.animateScrollToItem(index, scrollOffset = -lift)
+                // The source's own gap above it keeps the card clear of the chrome.
+                listState.animateScrollToItem(index)
                 flash = SourceFlash(citation, (flash?.nonce ?: 0) + 1)
             }
         }
@@ -420,7 +419,13 @@ private fun BlockView(
                     onRetry = { viewModel.load(state.key, force = true) },
                 )
             }
-        is Block.Note -> PhaseNote(block.phase, hasStory = story != null, onRetry = { viewModel.load(state.key, force = true) }, onBack = actions.onBack)
+        is Block.Note ->
+            PhaseNote(
+                phase = block.phase,
+                hasStory = story != null,
+                onRetry = { viewModel.load(state.key, force = true) },
+                onBack = actions.onBack,
+            )
         Block.InFifteen -> InFifteenSeconds(lines = brief?.in15Seconds.orEmpty(), outlets = outlets, onCite = onCite)
         Block.KeyFacts -> KeyFactsGrid(facts = brief?.keyFacts.orEmpty(), columns = if (wide) 4 else 2)
         Block.Timeline ->
