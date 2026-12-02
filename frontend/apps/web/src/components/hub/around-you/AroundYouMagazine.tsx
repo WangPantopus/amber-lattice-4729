@@ -52,11 +52,26 @@ function Counts({ card, lead = false }: { card: StoryCard; lead?: boolean }) {
   return parts.length ? <>{parts}</> : null;
 }
 
-/** The line over a row: topic (amber on sensitive stories) · N sources · updated ago. */
+/**
+ * A story from the metro area or the state carries its place on its line ("Politics & gov · Portland area · …"), so
+ * nobody reads another county's story as their own; the town's and county's own stories don't need it.
+ */
+function widerPlace(card: StoryCard): string | null {
+  return (card.geo_tier === 'metro' || card.geo_tier === 'state') && card.place_label ? card.place_label : null;
+}
+
+/** The line over a row: topic (amber on sensitive stories) · the metro or state's place · N sources · updated ago. */
 function RowMeta({ card, now }: { card: StoryCard; now: number | null }) {
+  const place = widerPlace(card);
   return (
     <div className="mb-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] font-semibold">
       <span className={card.is_sensitive ? 'text-amber-700' : 'text-primary-600'}>{card.topic_label}</span>
+      {place ? (
+        <>
+          <span className="text-app-text-muted" aria-hidden="true">·</span>
+          <span className="text-app-text-secondary" data-testid="aroundYouStoryPlace">{place}</span>
+        </>
+      ) : null}
       <span className="text-app-text-muted" aria-hidden="true">·</span>
       <span className="text-app-text-secondary">{sourcesLabel(card.source_count)}</span>
       {now !== null ? (
@@ -138,6 +153,12 @@ function LeadCard({ card, now, selected, onOpen }: {
         <div className="p-4">
           <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold text-app-text-secondary">
             <span className={card.is_sensitive ? 'text-amber-700' : 'text-primary-600'}>{card.topic_label}</span>
+            {widerPlace(card) ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span data-testid="aroundYouStoryPlace">{widerPlace(card)}</span>
+              </>
+            ) : null}
             <span aria-hidden="true">·</span>
             <span>{sourcesLabel(card.source_count)}</span>
             {card.timeline_count > 1 ? (
