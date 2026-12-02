@@ -4,7 +4,7 @@
 //
 //  "Pulse, reinvented": the new Pulse's list as drawn, from what `ReinventedPulseModel` holds (its file is at its length
 //  limit). Each band's line where the band changes, Explore's two headings, one row for a Retake, sky piece or pinboard,
-//  and same-author burst stacking into 2-column Moment Mosaic lines.
+//  and a person's Moments side by side stacked into one tile of the 2-column Moment Mosaic.
 //
 
 import Foundation
@@ -183,24 +183,28 @@ enum ReinventedPulseLine: Identifiable {
         return lines
     }
 
-    /// Collapses multiple fading Moments by the same author within one contiguous band run into a single stacked tile.
+    /// Folds a person's fading Moments that stand next to each other in one run (one band) into a single stacked tile, as
+    /// the web does (`stackFadingBursts`). Only neighbours fold, so the list keeps its order (nearest first) and a page that
+    /// comes while scrolling can only add to the last tile, in the bottom row. A step deck, a Retake, a sky piece and a
+    /// pinboard never fold.
     private static func collapse(_ run: [Entry], seenIds: Set<String>) -> [ReinventedMomentCell] {
         var buckets: [[Entry]] = []
-        var indexByAuthor: [String: Int] = [:]
+        var lastAuthor: String?
         for entry in run {
             let m = entry.moment
             let stackable = entry.why == nil
                 && !m.author.id.isEmpty
                 && m.author.kind != .pantopus
+                && m.layers.deck == nil
                 && m.together.retake == nil
                 && m.together.convergence == nil
                 && m.together.pinboard == nil
-            if stackable, let existing = indexByAuthor[m.author.id] {
-                buckets[existing].append(entry)
+            if stackable, m.author.id == lastAuthor, !buckets.isEmpty {
+                buckets[buckets.count - 1].append(entry)
             } else {
-                if stackable { indexByAuthor[m.author.id] = buckets.count }
                 buckets.append([entry])
             }
+            lastAuthor = stackable ? m.author.id : nil
         }
         return buckets.map { entries in
             let isSeen: (MomentDTO) -> Bool = { $0.seen || seenIds.contains($0.id) }

@@ -27,11 +27,14 @@ extension MomentRingDTO {
 
 /// Builds a bounded, continuous swipeable `MomentsWatchRequest` from the current Pulse list so 1 tap on any grid tile
 /// flows across that author's stacked Moments and right on through the rest of the grid (matching Web's `momentIds`).
+/// The Moment tapped always opens first; `alone` (a link) plays only it, as before.
 enum ReinventedPulseStream {
     private static let maxRings = 60
 
     @MainActor
-    static func request(startingAt tapped: MomentDTO, in model: ReinventedPulseModel) -> MomentsWatchRequest {
+    static func request(startingAt tapped: MomentDTO, in model: ReinventedPulseModel, alone: Bool = false) -> MomentsWatchRequest {
+        let one = MomentsWatchRequest(rings: [MomentRingDTO(moment: tapped, mine: model.isMine(tapped))], start: 0, newOnly: false)
+        if alone { return one }
         let now = Date()
         let cells = ReinventedPulseLine.stackedCells(of: model.rows, seenIds: model.seenIds)
         var rings: [MomentRingDTO] = []
@@ -42,20 +45,17 @@ enum ReinventedPulseStream {
             guard !playable.isEmpty else { continue }
             let containsTapped = playable.contains { $0.id == tapped.id }
             let ordered = containsTapped ? Self.prioritizing(tapped.id, in: playable) : playable
-            guard let ring = MomentRingDTO(moments: ordered, mine: model.isMine(ordered[0])) else { continue }
+            guard var ring = MomentRingDTO(moments: ordered, mine: model.isMine(ordered[0])) else { continue }
             if containsTapped, startIndex == nil {
                 startIndex = rings.count
+                // The viewer opens a ring at its first Moment not watched yet: the one tapped, first here, opens even when
+                // it was watched and the stack holds one that wasn't.
+                ring.moments[0].seen = false
             }
             rings.append(ring)
         }
 
-        guard let start = startIndex, !rings.isEmpty else {
-            return MomentsWatchRequest(
-                rings: [MomentRingDTO(moment: tapped, mine: model.isMine(tapped))],
-                start: 0,
-                newOnly: false
-            )
-        }
+        guard let start = startIndex, !rings.isEmpty else { return one }
 
         // Keep memory & viewer read-ahead bounded on deep scroll sessions while preserving backwards & forwards swipe.
         if rings.count > maxRings {
@@ -112,7 +112,8 @@ struct ReinventedTileCue: Equatable {
         }
         if !moment.layers.dots.isEmpty {
             let hasThing = moment.layers.dots.contains { $0.kind == .thing }
-            return Self(icon: .sparkles, label: hasThing ? "Field card" : "\(moment.layers.dots.count) notes")
+            let count = moment.layers.dots.count
+            return Self(icon: .sparkles, label: hasThing ? "Field card" : "\(count) \(count == 1 ? "note" : "notes")")
         }
         if let deck = moment.layers.deck, deck.count > 1 {
             return Self(icon: .layers, label: "\(deck.count) steps")

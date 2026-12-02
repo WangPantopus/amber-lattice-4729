@@ -1576,8 +1576,8 @@
   font-size: 13px;
 }
 
-/* ── A Moment that fades: a bare 3:4 picture with its time left, its words under it (a tile) or beside it (a row to
-   itself). No border: it fades. ── */
+/* ── A Moment that fades: a bare 3:4 picture (no time left: it shows once the Moment is open), its words under it (a tile)
+   or beside it (a row to itself). No border: it fades. ── */
 .rp-moment {
   display: grid;
   gap: 6px;
@@ -1592,13 +1592,11 @@
 .rp-moment-frame {
   position: relative;
 }
-.rp-moment[data-stack] .rp-moment-frame {
-  padding-top: 4px;
-}
+/* A stack's card edge peeks 4 px above its picture, into the gap over the row, so the pictures of a row stay level. */
 .rp-moment[data-stack] .rp-moment-frame::before {
   content: '';
   position: absolute;
-  top: 0;
+  top: -4px;
   left: 10px;
   right: 10px;
   height: 18px;
@@ -1689,17 +1687,6 @@
   align-items: center;
   gap: 4px;
   pointer-events: none;
-}
-.rp-moment-left {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  pointer-events: none;
-}
-/* Its last hour reads in amber. */
-.rp-moment-mark.rp-soon,
-.rp-moment-left.rp-soon {
-  background: #b45309;
 }
 .rp-moment-stack-badge {
   gap: 3px;

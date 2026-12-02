@@ -238,7 +238,7 @@ struct ReinventedPulseView: View {
         watch(MomentsWatchRequest(rings: rings, start: 0, newOnly: false))
     }
 
-    private func open(_ moment: MomentDTO) {
+    private func open(_ moment: MomentDTO, alone: Bool = false) {
         // Following the map, a row's Moment is flown to on the map behind it too (PHASE-6 B).
         if model.box != nil, map.light(map.pin(ofMoment: moment.id), in: model.box) { model.flying(toRow: "moment-\(moment.id)") }
         if RetakePrompt.shared.opens(moment) { return }
@@ -249,16 +249,16 @@ struct ReinventedPulseView: View {
             if !postWindow.open(kept: moment) { keptItem = moment }
             return
         }
-        watch(ReinventedPulseStream.request(startingAt: moment, in: model))
+        watch(ReinventedPulseStream.request(startingAt: moment, in: model, alone: alone))
     }
 
-    /// The Moment a link named: it plays at once; ended, or not one this person may see, a line says so.
+    /// The Moment a link named: it plays at once, on its own; ended, or not one this person may see, a line says so.
     private func playLinked() {
         guard let id = MomentsNavigator.shared.pending else { return }
         MomentsNavigator.shared.pending = nil
         Task {
             let linked = await ReinventedLinkedMoment.read(id)
-            if let moment = linked.moment { open(moment) } else { linkNote = linked.note }
+            if let moment = linked.moment { open(moment, alone: true) } else { linkNote = linked.note }
         }
     }
 
@@ -444,7 +444,7 @@ extension ReinventedPulseView {
                 model: model,
                 strip: strip.strip,
                 onOpenPost: openPost,
-                onOpenMoment: open,
+                onOpenMoment: { open($0) },
                 // A strip card plays at once (§8 O); swipes smoothly through every person alive right now.
                 onOpenRing: { ring in watch(ReinventedPulseStream.stripRequest(startingAt: ring, in: strip.strip)) },
                 onRefreshStrip: { await strip.read() },

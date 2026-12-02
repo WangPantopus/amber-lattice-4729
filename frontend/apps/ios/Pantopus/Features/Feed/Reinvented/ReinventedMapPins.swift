@@ -235,7 +235,7 @@ struct ReinventedPinGroup: Identifiable {
                 continue
             }
             let here = lead.item.coordinate
-            var members = [lead.item]
+            var joined: [Int] = []
             for dx in -1...1 {
                 for dy in -1...1 {
                     guard let bucket = grid[GridCell(x: lead.cell.x + dx, y: lead.cell.y + dy)] else { continue }
@@ -245,11 +245,13 @@ struct ReinventedPinGroup: Identifiable {
                         let dLng = (there.longitude - here.longitude) / stepLng
                         if dLat * dLat + dLng * dLng < 1.0 {
                             taken[idx] = true
-                            members.append(ranked[idx].item)
+                            joined.append(idx)
                         }
                     }
                 }
             }
+            // In rank order (a picture, then unseen, then newest), as before the grid: a group's run plays them so (`run`).
+            let members = [lead.item] + joined.sorted().map { ranked[$0].item }
             groups.append(ReinventedPinGroup(lead: lead.item, members: members, closeZoom: closeZoom))
         }
         return groups

@@ -948,8 +948,8 @@ export default function ReinventedPulse() {
 
   // ── Moments ──
   // A step deck (§7g) is one row, its first step in the list, and the viewer goes through all its steps from there.
-  // A Retake (CONTRACT 8e) is one row too: its first frame in the list opens the whole Retake. Same-author fading
-  // bursts inside a band collapse into one stacked tile so high-volume days stay clean.
+  // A Retake (CONTRACT 8e) is one row too: its first frame in the list opens the whole Retake. A person's fading Moments
+  // side by side fold into one stacked tile so busy days stay clean (tileLooks.stackFadingBursts).
   const { items: shown, bursts: burstIds } = useMemo(() => {
     const seen = new Set<string>();
     const deduped = items.filter((it) => {

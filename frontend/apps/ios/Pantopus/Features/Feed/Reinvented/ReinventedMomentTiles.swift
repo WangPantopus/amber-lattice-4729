@@ -3,10 +3,10 @@
 //  Pantopus
 //
 //  The new Pulse's list draws a Moment that fades as a tile (the founder's design of November 29, 2026): a bare 3:4
-//  picture with clean urgency and interactive tap cues, and its words on the sheet under it, two tiles to a row. Same-
-//  author bursts within a band collapse into one stacked tile so high-volume days stay clean; tapping opens the stack
-//  and continues seamlessly across the grid. A run with an odd count closes with one row of the same picture and its
-//  words beside it. A picture with no border fades; a card with a border stays (`ReinventedPulseList`).
+//  picture with its tap cues, and its words on the sheet under it, two tiles to a row. No time left on the picture: it
+//  shows once the Moment is open (founder, 2026-12-01). A person's Moments side by side fold into one stacked tile;
+//  tapping opens the stack and goes on across the grid. A run with an odd count closes with one row of the same picture
+//  and its words beside it. A picture with no border fades; a card with a border stays (`ReinventedPulseList`).
 //
 
 import CoreLocation
@@ -15,18 +15,10 @@ import SwiftUI
 // MARK: - Words
 
 enum ReinventedMomentWords {
-    /// "5h left", "40m left", and whether it is in its last hour.
+    /// "5h left", "40m left" (VoiceOver only: the list's pictures show no time left), and whether it is in its last hour.
     static func timeLeft(_ moment: MomentDTO, now: Date = Date()) -> (words: String, soon: Bool) {
         guard let end = MomentTime.parse(moment.expiresAt) else { return ("", false) }
         let minutes = max(Int(end.timeIntervalSince(now) / 60), 0)
-        return (minutes >= 60 ? "\(minutes / 60)h left" : "\(minutes)m left", minutes < 60)
-    }
-
-    /// Visual countdown badge: shown only in the final 3 hours so expiration creates real urgency instead of "47h left" clutter.
-    static func urgentTimeLeft(_ moment: MomentDTO, now: Date = Date()) -> (words: String, soon: Bool)? {
-        guard let end = MomentTime.parse(moment.expiresAt) else { return nil }
-        let minutes = max(Int(end.timeIntervalSince(now) / 60), 0)
-        guard minutes < 180 else { return nil }
         return (minutes >= 60 ? "\(minutes / 60)h left" : "\(minutes)m left", minutes < 60)
     }
 
@@ -72,11 +64,10 @@ enum ReinventedMomentWords {
 
 // MARK: - The picture
 
-/// A Moment's picture (or its card) in the list: 3:4, clean imagery with urgency-only countdown, stack cue, and
-/// interactive tap affordances (voice, play, Field Cards, replies).
+/// A Moment's picture (or its card) in the list: 3:4, with no time left (the viewer shows it), its stack's count, and
+/// what a tap opens (voice, play, Field Cards, replies).
 struct ReinventedMomentPicture: View {
     let moment: MomentDTO
-    var kept = false
     var stackCount = 1
 
     /// Width over height.
@@ -94,6 +85,7 @@ struct ReinventedMomentPicture: View {
                     .overlay(outline.strokeBorder(Theme.Color.appText.opacity(0.1), lineWidth: 1))
                     .padding(.horizontal, 10)
                     .frame(height: 18)
+                    // Above the picture, in the gap over the row: the pictures of a row stay level.
                     .offset(y: -4)
             }
             Color.clear
@@ -119,7 +111,6 @@ struct ReinventedMomentPicture: View {
                     .padding(Spacing.s2)
                 }
         }
-        .padding(.top, stackCount > 1 ? 4 : 0)
     }
 
     @ViewBuilder private var picture: some View {
@@ -150,21 +141,12 @@ struct ReinventedMomentPicture: View {
     }
 
     @ViewBuilder private var topTrailingMarks: some View {
-        let urgent = kept ? nil : ReinventedMomentWords.urgentTimeLeft(moment)
-        if urgent != nil || stackCount > 1 {
-            HStack(spacing: 4) {
-                if let urgent {
-                    Text(urgent.words)
-                        .modifier(ReinventedPictureMark(fill: urgent.soon ? MomentsPalette.card("amber").top : Color.black.opacity(0.58)))
-                }
-                if stackCount > 1 {
-                    HStack(spacing: 3) {
-                        Icon(.layers, size: 11, strokeWidth: 2.2, color: .white)
-                        Text("\(stackCount)")
-                    }
-                    .modifier(ReinventedPictureMark(fill: Color.black.opacity(0.62)))
-                }
+        if stackCount > 1 {
+            HStack(spacing: 3) {
+                Icon(.layers, size: 11, strokeWidth: 2.2, color: .white)
+                Text("\(stackCount)")
             }
+            .modifier(ReinventedPictureMark(fill: Color.black.opacity(0.62)))
         }
     }
 
@@ -350,7 +332,7 @@ struct ReinventedMomentLead: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             HStack(alignment: .top, spacing: Spacing.s2) {
                 Button(action: onOpen) {
-                    ReinventedMomentPicture(moment: moment, kept: kept, stackCount: kept ? 1 : cell.count)
+                    ReinventedMomentPicture(moment: moment, stackCount: kept ? 1 : cell.count)
                         .frame(maxWidth: .infinity)
                         .contentShape(Rectangle())
                 }

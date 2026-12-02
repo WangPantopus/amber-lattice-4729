@@ -1,9 +1,10 @@
 'use client';
 
-// A Moment that fades, in the one Pulse list (the founder's design of November 29, 2026): a bare 3:4 picture with clean
-// urgency and interactive tap cues, and its words under it (a tile, two to a row) or beside it (the odd one of a run,
-// one Moment alone, and a kept Moment inside its card). A picture with no border fades; a card with a border stays. The
-// picture is cut around its stamps, so the stamps its author placed stay on the part one sees.
+// A Moment that fades, in the one Pulse list (the founder's design of November 29, 2026): a bare 3:4 picture with its tap
+// cues, and its words under it (a tile, two to a row) or beside it (the odd one of a run, one Moment alone, and a kept
+// Moment inside its card). No time left on the picture: it shows once the Moment is open (founder, 2026-12-01). A picture
+// with no border fades; a card with a border stays. The picture is cut around its stamps, so the stamps its author placed
+// stay on the part one sees.
 
 import { useState, type KeyboardEvent } from 'react';
 import { useRouter } from 'next/navigation';
@@ -19,7 +20,7 @@ import { repliesOf } from '../replies/Replies';
 import type { StampKind } from '../stamps/stampTypes';
 import { isSignal, SIGNAL_WORDS, SignalIcon } from '../viewer/signals';
 import { isLiveHere, timeLeft, type ListMoment, type Point } from './listApi';
-import { distinctCaption, urgentTimeLeft } from './tileLooks';
+import { distinctCaption } from './tileLooks';
 
 interface Props {
   moment: ListMoment;
@@ -83,7 +84,7 @@ function interactiveCue(m: LayeredMoment): { kind: CueKind; label: string } | nu
   }
   if (m.dots?.length) {
     const hasThing = m.dots.some((d) => d.kind === 'thing');
-    return { kind: 'dots', label: hasThing ? 'Field card' : `${m.dots.length} notes` };
+    return { kind: 'dots', label: hasThing ? 'Field card' : `${m.dots.length} ${m.dots.length === 1 ? 'note' : 'notes'}` };
   }
   if (m.guess) return { kind: 'guess_spot', label: 'Guess spot' };
   return null;
@@ -154,9 +155,8 @@ export default function MomentRow({
   }
   const values = new Map<StampKind, unknown>(stamps.map((s) => [s.kind, s.value]));
   const live = isLiveHere(m, now);
+  // Said to a screen reader only: the picture shows no time left (the viewer does).
   const spokenLeft = kept ? null : timeLeft(m.expires_at, now);
-  // Visual badge only when expiring within 3 hours; amber in the final hour.
-  const urgent = kept ? null : urgentTimeLeft(m.expires_at, now);
   const point = !m.no_location && m.latitude != null && m.longitude != null ? { latitude: m.latitude, longitude: m.longitude } : null;
   const distance = look === 'lead' && from && point && !m.show_area ? away(from, point) : null;
   const picture = m.kind === 'video' ? m.poster_url : m.media_url;
@@ -260,15 +260,12 @@ export default function MomentRow({
               )}
             </span>
           )}
-          {(urgent || stacked) && (
+          {stacked && (
             <span className="rp-moment-top-right">
-              {urgent && <span className={`rp-moment-mark${urgent.soon ? ' rp-soon' : ''}`}>{urgent.words}</span>}
-              {stacked && (
-                <span className="rp-moment-mark rp-moment-stack-badge" aria-hidden>
-                  <Layers size={11} />
-                  {stackCount}
-                </span>
-              )}
+              <span className="rp-moment-mark rp-moment-stack-badge" aria-hidden>
+                <Layers size={11} />
+                {stackCount}
+              </span>
             </span>
           )}
           {(tag || (steps && steps > 1) || cue || (look === 'tile' && replyCount > 0)) && (
