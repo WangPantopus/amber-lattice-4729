@@ -11,6 +11,7 @@ import app.pantopus.android.data.ai.PickupFlyerReading
 import app.pantopus.android.data.ai.RadonReportReader
 import app.pantopus.android.data.ai.RadonReportReading
 import app.pantopus.android.data.analytics.PilotEvents
+import app.pantopus.android.data.api.models.aroundyou.LocalBriefDto
 import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
 import app.pantopus.android.data.api.models.homes.HomeTaskDto
 import app.pantopus.android.data.api.models.homes.MyHomesResponse
@@ -258,6 +259,36 @@ class TodayTabViewModel
             _selectedStory.value = storyId
         }
 
+        private val _localBriefs = MutableStateFlow<List<LocalBriefDto>>(emptyList())
+
+        /** "Top local briefs around you" for At home (`GET /api/hub/today`'s `local_briefs`; muted topics left out). */
+        val localBriefs: StateFlow<List<LocalBriefDto>> = _localBriefs.asStateFlow()
+
+        /** Reads the local briefs again; a failed read keeps what shows. */
+        fun readLocalBriefs() {
+            viewModelScope.launch {
+                (hubRepository.todayDetail() as? NetworkResult.Success)?.data?.let { _localBriefs.value = it.localBriefs.take(2) }
+            }
+        }
+
+        private val _showAround = MutableStateFlow(false)
+
+        /** Today should show its Around you half (a reader handed its story to the 2-pane split); the screen clears it. */
+        val showAround: StateFlow<Boolean> = _showAround.asStateFlow()
+
+        /**
+         * A pushed Story Reader became wide (a foldable unfolded, a window widened): [storyId] moves to the right of
+         * Today's split, with Around you showing.
+         */
+        fun handOverStory(storyId: String) {
+            _selectedStory.value = storyId
+            _showAround.value = true
+        }
+
+        fun aroundShown() {
+            _showAround.value = false
+        }
+
         private val _mutedTopics = MutableStateFlow<Set<String>?>(null)
 
         /**
@@ -283,6 +314,8 @@ class TodayTabViewModel
                             }
                         }
                         if (_mutedTopics.value == topics) _mutedTopics.value = null
+                        // The At home briefs leave muted topics out too.
+                        readLocalBriefs()
                     }
                     is NetworkResult.Failure -> {
                         if (_mutedTopics.value == topics) _mutedTopics.value = null

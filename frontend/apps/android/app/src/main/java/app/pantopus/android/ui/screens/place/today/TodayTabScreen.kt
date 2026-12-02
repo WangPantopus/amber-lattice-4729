@@ -89,6 +89,8 @@ import app.pantopus.android.ui.screens.place.detail.TodayHouse
 import app.pantopus.android.ui.screens.place.detail.TodayTabParts
 import app.pantopus.android.ui.screens.place.detail.placeDetailAddress
 import app.pantopus.android.ui.screens.place.detail.rememberMinuteClock
+import app.pantopus.android.ui.screens.place.today.magazine.TodayLocalBriefsCard
+import app.pantopus.android.ui.screens.place.today.magazine.readerLink
 import app.pantopus.android.ui.screens.plans.today.PlansTodayActions
 import app.pantopus.android.ui.screens.plans.today.PlansTodayCards
 import app.pantopus.android.ui.screens.plans.today.PlansTodayUi
@@ -207,8 +209,11 @@ fun TodayTabScreen(
     // Read again each time Today shows, so coming back from a post's page shows its replies and reactions.
     LifecycleResumeEffect(aroundPlace) {
         viewModel.readAround(aroundPlace)
+        // At home's "Top local briefs around you".
+        viewModel.readLocalBriefs()
         onPauseOrDispose {}
     }
+    val localBriefs by viewModel.localBriefs.collectAsStateWithLifecycle()
     var half by rememberSaveable { mutableStateOf(TodayHalf.Home) }
     // The answer kept for this place draws the switch in Today's first frame, before the read above has started.
     val keptAround = remember(aroundPlace) { viewModel.keptAround(aroundPlace) }
@@ -220,6 +225,14 @@ fun TodayTabScreen(
     val selectedStory by viewModel.selectedStory.collectAsStateWithLifecycle()
     val pendingMuted by viewModel.pendingMutedTopics.collectAsStateWithLifecycle()
     val magazineList = rememberLazyListState()
+    // A reader handed its story back to the split (see TodayTabViewModel.handOverStory): Around you shows it.
+    val showAround by viewModel.showAround.collectAsStateWithLifecycle()
+    LaunchedEffect(showAround) {
+        if (showAround) {
+            half = TodayHalf.Around
+            viewModel.aroundShown()
+        }
+    }
     // The Today tab (the side menu marks it), for the guidance cards: card 3, its third line only with the switch.
     if (onOpenMenu != null) {
         GuidanceSpot(GuidanceSpotFacts(GuidanceScreen.Today, ready = state != TodayTabUiState.Loading, showsAroundYou = aroundPage != null))
@@ -274,6 +287,7 @@ fun TodayTabScreen(
         viewModel.pull()
         needsYou.pull()
         viewModel.readAround(aroundPlace)
+        viewModel.readLocalBriefs()
         // The open Around you list (a chip's, or the earlier stories) is read again with it.
         viewModel.aroundLists?.refresh()
     }
@@ -287,7 +301,8 @@ fun TodayTabScreen(
     // request 2026-11-07, as on iPhone).
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg)) {
         // Tablets and unfolded foldables read the magazine and a story side by side (the newspaper split).
-        val twoPane = magazine != null && storyPane != null && maxWidth >= TWO_PANE_MIN_WIDTH
+        // A phone on its side is wide but short: it keeps pushing stories, as an iPhone does.
+        val twoPane = magazine != null && storyPane != null && maxWidth >= TWO_PANE_MIN_WIDTH && maxHeight >= TWO_PANE_MIN_HEIGHT
         val listWidth = (maxWidth * LIST_SHARE).coerceIn(LIST_MIN_WIDTH, LIST_MAX_WIDTH)
         // The story on the right: the row tapped last, else the lead (or the first story).
         val paneStory = selectedStory ?: magazine?.let { it.lead ?: it.stories.firstOrNull() ?: it.acrossState.firstOrNull() }?.id
@@ -461,6 +476,18 @@ fun TodayTabScreen(
                                                 litRequested = homeId != null && pickupHomeId == homeId && pickupRead,
                                                 onLitShown = onPickupShown,
                                             ),
+                                        localBriefs =
+                                            localBriefs.takeIf { it.isNotEmpty() }?.let { briefs ->
+                                                {
+                                                    TodayLocalBriefsCard(
+                                                        briefs = briefs,
+                                                        onOpen = { brief ->
+                                                            if (DeepLinkRouter.canRoute(brief.readerLink)) DeepLinkRouter.handle(brief.readerLink)
+                                                        },
+                                                        modifier = Modifier.padding(horizontal = 16.dp).padding(top = 12.dp),
+                                                    )
+                                                }
+                                            },
                                         // For a person whose Today shows a home or a saved address.
                                         house =
                                             if (houseOn && (homeId != null || current.savedPlace != null)) {
@@ -644,7 +671,10 @@ private fun TopicsButton(
 }
 
 /** The 2-pane split starts at this width (tablets, unfolded foldables, a wide window); narrower, stories open pushed. */
-private val TWO_PANE_MIN_WIDTH = 640.dp
+internal val TWO_PANE_MIN_WIDTH = 640.dp
+
+/** …and this height (a phone in landscape stays single-pane). */
+internal val TWO_PANE_MIN_HEIGHT = 480.dp
 private val LIST_MIN_WIDTH = 300.dp
 private val LIST_MAX_WIDTH = 410.dp
 private const val LIST_SHARE = 0.42f
