@@ -103,7 +103,14 @@ internal data class ReinventedPinGroup(
     val picture: Boolean,
 ) {
     val count: Int get() = members.size
+
+    /** The members in the order the group shows them: [lead] first, then the unseen, then the newest. */
+    val inOrder: List<ReinventedMapItem> get() = listOf(lead) + members.filter { it !== lead }.sortedWith(LEAD_ORDER)
 }
+
+/** A group's order: the unseen first, then the newest (ISO times compare as text). */
+private val LEAD_ORDER =
+    compareByDescending<ReinventedMapItem> { it.look()?.unseen == true }.thenByDescending { it.look()?.at.orEmpty() }
 
 /** Pictures load for at most this many pins, the nearest the map's middle; faces beyond until the map rests nearer. */
 internal const val REINVENTED_PICTURE_PINS = 40
