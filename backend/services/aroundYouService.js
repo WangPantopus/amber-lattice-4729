@@ -46,11 +46,16 @@ const {
   CATEGORIES, LONGEST_HOURS, buildSections, onWatch, publicItem, webLink,
 } = require('./aroundYou/sections');
 const { readChecked } = require('./aroundYou/checked');
-const { TOPICS, ALL, TALKED, LISTS } = require('./aroundYou/topics');
+const { TOPICS, ALL, TALKED, LISTS, STORY_LISTS } = require('./aroundYou/topics');
 const {
   PAGE_SIZE, chunks, decodeCursor, archiveIds, talkedIds, listFacts, conversations,
 } = require('./aroundYou/lists');
 const { recordFunnelEvent } = require('./funnelEvents');
+const { clusterSections } = require('./aroundYou/clusterer');
+const {
+  editionFor, magazineFor, editionPostIds, frontIds, mutedFrom, listStories, readStory,
+} = require('./aroundYou/magazine');
+const { storyCard } = require('./aroundYou/storyDto');
 
 const HOUR_MS = 3_600_000;
 const CACHE_TTL_MS = 300_000;
@@ -62,8 +67,19 @@ const MAX_REGIONS = 2;
 const MAX_ROWS = 400;
 // The hourly history pass reads this many of the fetcher's rows at most, newest first.
 const MAX_ARCHIVE_ROWS = 5000;
-const QUEUE_COLUMNS = 'id, source, source_url, raw_title, raw_body, region, category, fetched_at, created_at, scheduled_for, media_urls, media_types, outlet_tags';
+const QUEUE_COLUMNS = 'id, source, source_url, raw_title, raw_body, region, category, fetched_at, created_at, scheduled_for, media_urls, media_types, outlet_tags, published_at, story_id';
 const SOURCE_COLUMNS = 'source_id, source_type, display_name, region, active, keep_hours, access, topic';
+// AYM-SOURCES' seeder_sources.rights_tier (what Pantopus may show of a source), read once it exists.
+const RIGHTS_PROBE_MS = 600_000;
+let rightsProbe = { columns: null, expires: 0 };
+
+async function sourceColumns() {
+  if (rightsProbe.columns && Date.now() < rightsProbe.expires) return rightsProbe.columns;
+  const { error } = await supabaseAdmin.from('seeder_sources').select('rights_tier, url').limit(1);
+  const columns = error ? `${SOURCE_COLUMNS}, url` : `${SOURCE_COLUMNS}, url, rights_tier`;
+  rightsProbe = { columns, expires: Date.now() + RIGHTS_PROBE_MS };
+  return columns;
+}
 // What the fetcher's filter let through. An item the poster set aside for another reason than age stays out.
 const SHOWN_STATUSES = 'status.in.(queued,humanized,posted,failed),and(status.eq.skipped,failure_reason.eq.stale)';
 // The fetcher keeps at most four pictures for a story; a link longer than this is not one a card should load.
@@ -88,7 +104,7 @@ async function activeRegions() {
   if (regionsCache.rows && now < regionsCache.expires) return regionsCache.rows;
   const { data, error } = await supabaseAdmin
     .from('seeder_config')
-    .select('region, lat, lng, radius_meters, display_name, curator_user_id, timezone, state, county_name, provisioned_by')
+    .select('region, lat, lng, radius_meters, display_name, curator_user_id, timezone, state, county_name, provisioned_by, geo_tier, geo_key')
     .eq('active', true);
   if (error) throw error;
   regionsCache = { rows: data || [], expires: now + CACHE_TTL_MS };
@@ -282,6 +298,7 @@ function sourcesById(rows, regionIds) {
 async function readPage(regions) {
   const regionIds = regions.map((region) => region.region);
   const since = new Date(Date.now() - LONGEST_HOURS * HOUR_MS).toISOString();
+  const columns = await sourceColumns();
   const [queue, sources, checked] = await Promise.all([
     supabaseAdmin
       .from('seeder_content_queue')
@@ -293,7 +310,7 @@ async function readPage(regions) {
       .gte('fetched_at', since)
       .order('fetched_at', { ascending: false })
       .limit(MAX_ROWS),
-    supabaseAdmin.from('seeder_sources').select(SOURCE_COLUMNS).in('region', regionIds),
+    supabaseAdmin.from('seeder_sources').select(columns).in('region', regionIds),
     readChecked(),
   ]);
   if (queue.error) throw queue.error;
@@ -344,6 +361,23 @@ async function readPage(regions) {
     : { topics: new Set(), talked: false };
   const topicsNow = new Set([...facts.topics, ...all.flatMap((section) => section.items
     .flatMap((item) => (item._region === 0 || section.id === 'events' ? item._topics || [] : [])))]);
+  // The Magazine (AYM): the items in stories (once their posts are made), and the edition they make. A failure leaves
+  // the page as it was; the apps from before the magazine never read it.
+  const rowsById = new Map(rows.map((row) => [row.id, row]));
+  const echoes = postsReady
+    ? withPostIds(buildSections(rows, sourceRows, regions, now, { everything: true, echoes: true })) : [];
+  const storyOfItem = postsReady
+    ? await clusterSections({ sections: echoes, rowsById, regionOfItem, regions, sourceRows, now }).catch((err) => {
+      logger.warn('Around you stories could not be clustered', { error: err.message });
+      return new Map(rows.filter((row) => row.story_id).map((row) => [row.id, row.story_id]));
+    })
+    : new Map(rows.filter((row) => row.story_id).map((row) => [row.id, row.story_id]));
+  const edition = await editionFor({
+    regions, sections: all, alertSections: sections, storyOfItem, sourceRows, talked: facts.talked, now,
+  }).catch((err) => {
+    logger.warn('Around you edition could not be read', { error: err.message });
+    return null;
+  });
   return {
     available: true,
     area: regions[0].display_name || null,
@@ -355,6 +389,7 @@ async function readPage(regions) {
     // The posts on the first page (Earlier leaves them out) and the coming events, soonest first.
     shownIds: sections.flatMap((section) => section.items.map((item) => item.post_id)),
     eventIds: (all.find((section) => section.id === 'events')?.items || []).map((item) => item.post_id),
+    edition,
     lists: [
       { id: ALL, title: 'All' },
       ...(facts.talked ? [{ id: TALKED, title: 'Talked about' }] : []),
@@ -379,19 +414,29 @@ function regionPage(regions) {
   return build;
 }
 
-// Without its posts the page is the first build's rows, which every app still draws.
-function rowsOnly(page) {
-  return { available: true, area: page.area, sections: page.sections };
+// Without its posts the page is the first build's rows, which every app still draws; the magazine's cards then carry
+// no post.
+function rowsOnly(page, viewer = {}) {
+  const answer = { available: true, area: page.area, sections: page.sections };
+  if (page.edition) {
+    answer.magazine = magazineFor(page.edition, { muted: viewer.muted || new Set(), postsOk: false, viewerPoint: viewer.point });
+  }
+  return answer;
+}
+
+// The viewer's filters (mutes, hides, blocks), read once a request for the page's posts and their Around you mutes.
+async function viewerFilters(viewerId) {
+  return viewerId ? getMuteAndHideFilters(viewerId).catch(() => null) : null;
 }
 
 // These posts in the feed's shape, as `viewerId` sees them, by id: their own reaction and saves, the counts as they
 // are now, the reply preview, and none they hid or whose author they blocked. A post removed by moderation is left out.
-async function readPosts(ids, viewerId) {
+async function readPosts(ids, viewerId, knownFilters = undefined) {
   if (!ids.length) return new Map();
   const [answers, filters] = await Promise.all([
     Promise.all(chunks(ids).map((batch) => supabaseAdmin.from('Post').select(FEED_POST_SELECT).in('id', batch)
       .eq('moderation_state', 'live').is('archived_at', null).not('is_story', 'is', true))),
-    viewerId ? getMuteAndHideFilters(viewerId).catch(() => null) : null,
+    knownFilters !== undefined ? knownFilters : (viewerId ? getMuteAndHideFilters(viewerId).catch(() => null) : null),
   ]);
   const failed = answers.find((answer) => answer.error);
   if (failed) throw failed.error;
@@ -412,12 +457,16 @@ async function readPosts(ids, viewerId) {
   return new Map(posts.map((post) => [post.id, talk.has(post.id) ? { ...post, conversation: talk.get(post.id) } : post]));
 }
 
-// The first page with each section's posts, and the lists the chips offer.
-async function withPosts(page, viewerId) {
-  if (!page.postsReady) return rowsOnly(page);
+// The first page with each section's posts, the lists the chips offer, and the magazine (AYM): its cards' posts are
+// read with the sections' in one read.
+async function withPosts(page, viewerId, viewerPoint = null) {
+  const filters = await viewerFilters(viewerId);
+  const muted = mutedFrom(filters);
+  if (!page.postsReady) return rowsOnly(page, { muted, point: viewerPoint });
   try {
-    const byId = await readPosts(page.shownIds, viewerId);
-    return {
+    const magazineIds = editionPostIds(page.edition, muted);
+    const byId = await readPosts([...new Set([...page.shownIds, ...magazineIds])], viewerId, filters);
+    const answer = {
       available: true,
       area: page.area,
       sections: page.sections.map((section) => ({
@@ -426,17 +475,24 @@ async function withPosts(page, viewerId) {
       })),
       lists: page.lists,
     };
+    if (page.edition) answer.magazine = magazineFor(page.edition, { muted, postsById: byId, viewerPoint });
+    return answer;
   } catch (err) {
     logger.warn('Around you posts could not be read', { error: err.message });
-    return rowsOnly(page);
+    return rowsOnly(page, { muted, point: viewerPoint });
   }
 }
 
 // One page of a list behind the first page: { available, area, lists, list, posts, next }. `next` continues it
 // (null at its end). Earlier ('all') is every story that is not on the first page, newest first; a topic's list is
 // its stories, newest first (Events: what is coming, soonest first); 'talked' is what people replied or reacted to.
-async function listPage(page, { list, before, viewerId }) {
+async function listPage(page, { list, before, viewerId, viewerPoint = null }) {
   const answer = { available: true, area: page.area, lists: page.lists || [], list, posts: [], next: null };
+  if (page.edition) {
+    answer.stories = [];
+    if (!page.postsReady) return answer;
+    return storyListPage(page, answer, { list, before, viewerId, viewerPoint });
+  }
   if (!page.postsReady) return answer;
   let ids = [];
   if (list === 'events') {
@@ -458,6 +514,25 @@ async function listPage(page, { list, before, viewerId }) {
   }
   const byId = await readPosts(ids, viewerId);
   answer.posts = ids.map((id) => byId.get(id)).filter(Boolean);
+  return answer;
+}
+
+// A list as stories (AYM): `stories` are the list's stories and `posts` their posts, in the same order, so the apps
+// from before the magazine keep reading `posts`. Muted topics are left out; Earlier leaves out the front page.
+async function storyListPage(page, answer, { list, before, viewerId, viewerPoint }) {
+  const filters = await viewerFilters(viewerId);
+  const muted = mutedFrom(filters);
+  const storyList = LISTS.includes(list) || STORY_LISTS.includes(list) ? list : ALL;
+  const talkedPostIds = storyList === TALKED ? await talkedIds({ regionIds: page.regionIds }) : [];
+  const excludeIds = storyList === ALL ? frontIds(page.edition, muted) : new Set();
+  const found = await listStories(page.edition, { list: storyList, before, muted, excludeIds, talkedPostIds });
+  const byId = await readPosts(found.stories.map((story) => story.post_id).filter(Boolean), viewerId, filters);
+  const shown = found.stories.filter((story) => byId.has(story.post_id));
+  answer.posts = shown.map((story) => byId.get(story.post_id));
+  answer.stories = shown.map((story) => storyCard(story, found.sources.get(story.id) || [], {
+    post: byId.get(story.post_id), viewerPoint, timeZone: page.edition.timeZone,
+  }));
+  answer.next = found.next;
   return answer;
 }
 
@@ -503,9 +578,15 @@ async function aroundYou({ latitude, longitude, userId = null, list = null, befo
     if (!regions.length) return nothing;
     const page = await regionPage(regions);
     if (!page.available) return nothing;
-    if (list) return await listPage(page, { list: LISTS.includes(list) ? list : ALL, before, viewerId: userId });
+    // Where the person reads from, for a mapped story's distance (rounded, never kept or logged).
+    const viewerPoint = { latitude: Math.round(lat * 100) / 100, longitude: Math.round(lng * 100) / 100 };
+    if (list) {
+      return await listPage(page, {
+        list: STORY_LISTS.includes(list) ? list : ALL, before, viewerId: userId, viewerPoint,
+      });
+    }
     countOpen(userId, page);
-    return await withPosts(page, userId);
+    return await withPosts(page, userId, viewerPoint);
   } catch (err) {
     // The point stays out of the log.
     logger.warn('Around you could not be read', { error: err.message });
@@ -518,8 +599,8 @@ async function aroundYou({ latitude, longitude, userId = null, list = null, befo
  * a GET or the body of the area's POST. Anything else is the first page.
  */
 function listQuery(input) {
-  const list = typeof input?.list === 'string' && LISTS.includes(input.list) ? input.list : null;
-  const before = typeof input?.before === 'string' && input.before.length <= 200 ? input.before : null;
+  const list = typeof input?.list === 'string' && STORY_LISTS.includes(input.list) ? input.list : null;
+  const before = typeof input?.before === 'string' && input.before.length <= 240 ? input.before : null;
   return list ? { list, before } : {};
 }
 
@@ -557,8 +638,9 @@ async function archivePass({ sinceHours = 3 } = {}) {
     byRegion.get(row.region).push(row);
   }
   // The sources of the regions that have stories, a hundred regions a read (a place made for one home has a handful).
+  const columns = await sourceColumns();
   const sourceAnswers = await Promise.all(chunks([...byRegion.keys()])
-    .map((batch) => supabaseAdmin.from('seeder_sources').select(SOURCE_COLUMNS).in('region', batch).limit(5000)));
+    .map((batch) => supabaseAdmin.from('seeder_sources').select(columns).in('region', batch).limit(5000)));
   const sourcesFailed = sourceAnswers.find((answer) => answer.error);
   if (sourcesFailed) throw sourcesFailed.error;
   const sources = sourceAnswers.flatMap((answer) => answer.data || []);
@@ -570,13 +652,30 @@ async function archivePass({ sinceHours = 3 } = {}) {
     const sections = withPostIds(buildSections(regionRows, sourceRows, [region], Date.now(), { everything: true, anyAge: true }));
     stories += sections.reduce((count, section) => count + section.items.length, 0);
     try {
-      await makePosts(sections, new Map(regionRows.map((row) => [row.id, row.region])), [region],
-        new Map(regionRows.map((row) => [row.id, pictures(row)])));
+      const regionOfItem = new Map(regionRows.map((row) => [row.id, row.region]));
+      await makePosts(sections, regionOfItem, [region], new Map(regionRows.map((row) => [row.id, pictures(row)])));
+      // The stories these items make (AYM), whether or not anyone opened the place.
+      await clusterSections({
+        sections: withPostIds(buildSections(regionRows, sourceRows, [region], Date.now(),
+          { everything: true, anyAge: true, echoes: true })),
+        rowsById: new Map(regionRows.map((row) => [row.id, row])), regionOfItem, regions: [region], sourceRows,
+      });
     } catch (err) {
       logger.warn('Around you history could not be kept for a region', { region: region.region, error: err.message });
     }
   }
   return { regions: byRegion.size, stories };
+}
+
+/**
+ * One story for the Story Reader (GET /api/around-you/stories/:key): { story, brief, timeline, sources, prev_story,
+ * next_story }, or null. `key` is a story id, its post's id (or another outlet's post in it) or its slug.
+ */
+async function storyDetail(key, viewerId, { waitMs = 0 } = {}) {
+  return readStory(key, {
+    waitMs,
+    readPost: async (postId) => (await readPosts([postId], viewerId)).get(postId) || null,
+  });
 }
 
 function resetAroundYouCache() {
@@ -587,4 +686,5 @@ function resetAroundYouCache() {
 
 module.exports = {
   aroundYou, archivePass, listQuery, resetAroundYouCache, buildSections, coveringRegions, postIdFor, pictures, EMPTY,
+  storyDetail, readPosts,
 };

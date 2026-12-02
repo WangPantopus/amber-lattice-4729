@@ -1,0 +1,379 @@
+/**
+ * Around you's stories as the apps receive them (AYM, December 2, 2026; CONTRACT.md §3.1): the StoryCard of a story
+ * row and its sources, and the pieces a card is made of that are worked out rather than stored: the place a story is
+ * filed under, its rights (what Pantopus may show of it, and the badge that says so), its hero when it has none of its
+ * own, the reactions it offers and its public link. Pure: the reads are in services/aroundYou/magazine.js.
+ */
+
+const { createHash } = require('crypto');
+const { stateName } = require('../../utils/usState');
+const { haversineM } = require('../seederProvisioningService');
+const { storyTopicLabel, primaryTopic } = require('./topics');
+
+const MILE_M = 1609.344;
+// The public site a story's link opens (its /news page). A staging or local backend sets PUBLIC_WEB_URL.
+const PUBLIC_SITE = () => String(process.env.PUBLIC_WEB_URL || 'https://pantopus.com').trim().replace(/\/+$/, '');
+
+// Reactions are the post's own emoji (utils/postReaction.js); the magazine names them, and a sensitive story offers
+// only the calm ones.
+const REACTIONS = Object.freeze([
+  { emoji: '👍', label: 'Helpful' },
+  { emoji: '🎉', label: 'Great news' },
+  { emoji: '😮', label: 'Surprising' },
+  { emoji: '❤️', label: 'Love this' },
+]);
+const SENSITIVE_REACTIONS = Object.freeze([
+  { emoji: '🙏', label: 'Care' },
+  { emoji: '👍', label: 'Helpful' },
+  { emoji: '😢', label: 'Sad' },
+]);
+
+// The brief a calendar listing or a fact sheet makes without Claude: a story's reader works, but its public page waits
+// for a written brief.
+const UNWRITTEN_MODELS = new Set(['facts-only', 'calendar']);
+
+const ACCENTS = { roads: 'amber', crime: 'red', politics: 'primary', business: 'emerald', kids: 'emerald',
+  sports: 'primary', events: 'primary', local: 'primary' };
+
+/** A uuid made from a text: the same story id on every server for the same place and cluster. */
+function uuidFrom(text) {
+  const hex = createHash('sha256').update(text).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${(8 + (parseInt(hex[16], 16) % 4)).toString(16)}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+function slugify(text, max = 70) {
+  const slug = String(text || '')
+    .normalize('NFKD').replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[’'`]/g, '')
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  if (slug.length <= max) return slug;
+  return slug.slice(0, max).replace(/-[^-]*$/, '') || slug.slice(0, max);
+}
+
+/** "Clark County, WA", "Portland, OR" ("Portland Metro" in seeder_config), "Washington" for a state region. */
+function placeOf(region) {
+  const state = String(region?.state || '').toUpperCase();
+  if (region?.geo_tier === 'state') return stateName(state) || state || 'Statewide';
+  const name = String(region?.display_name || '').trim();
+  if (!name) return stateName(state) || '';
+  if (name.includes(',')) return name;
+  const town = name.replace(/\s+metro(politan)?( area)?$/i, '').trim() || name;
+  return state ? `${town}, ${state}` : town;
+}
+
+/** The place a region's stories are filed under: { geo_tier, geo_key, state_code, city_slug, place_label }. */
+function bucketOfRegion(region) {
+  const state = String(region?.state || '').toUpperCase() || null;
+  if (region?.geo_tier === 'state') {
+    return { geo_tier: 'state', geo_key: region.geo_key || `state:${state}`, state_code: state, city_slug: 'statewide',
+      place_label: placeOf(region) };
+  }
+  const tier = ['place', 'county', 'metro'].includes(region?.geo_tier) ? region.geo_tier
+    : (/\bmetro\b/i.test(String(region?.display_name || '')) ? 'metro' : 'county');
+  const label = placeOf(region);
+  return {
+    geo_tier: tier,
+    geo_key: region?.geo_key || `region:${region?.region}`,
+    state_code: state,
+    city_slug: slugify(label.split(',')[0]) || slugify(region?.region) || null,
+    place_label: label,
+  };
+}
+
+/** A state's bucket: where a state outlet's stories (rss:state_xx) are filed, whichever region read them. */
+function stateBucket(state) {
+  const code = String(state || '').toUpperCase();
+  return { geo_tier: 'state', geo_key: `state:${code}`, state_code: code, city_slug: 'statewide',
+    place_label: stateName(code) || code };
+}
+
+function hostOf(link) {
+  try {
+    return new URL(String(link)).hostname.replace(/^www\./, '').toLowerCase() || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What Pantopus may show of a source's stories: seeder_sources.rights_tier when the column is there (AYM-SOURCES),
+ * otherwise an official site (.gov, a locality's .xx.us, a k12 district) is 'civic_full' and anything else
+ * 'commercial_brief'.
+ */
+function rightsOfSource(sourceRow, link) {
+  const stored = sourceRow?.rights_tier;
+  if (['civic_full', 'open_license', 'commercial_brief', 'partner_full'].includes(stored)) return stored;
+  const host = hostOf(sourceRow?.url) || hostOf(link) || '';
+  // A .gov, a locality's .xx.us (ci.camas.wa.us) or a school district's k12 site; a plain .us anyone can register.
+  if (/\.gov$/.test(host) || /\.[a-z]{2}\.us$/.test(host) || /(^|\.)k12\./.test(host)) return 'civic_full';
+  return 'commercial_brief';
+}
+
+/** A source card's badge: Official for a civic source, Subscription for a metered outlet, else Free. */
+function accessOf(sourceRow, rights) {
+  if (rights === 'civic_full') return 'official';
+  return String(sourceRow?.access || '').toLowerCase() === 'subscription' ? 'subscription' : 'free';
+}
+
+/** A story's rights from its sources': civic only when every source is official, and so on down. */
+function storyRights(tiers) {
+  const list = (tiers || []).filter(Boolean);
+  if (!list.length) return 'commercial_brief';
+  if (list.every((tier) => tier === 'civic_full')) return 'civic_full';
+  if (list.every((tier) => tier === 'partner_full')) return 'partner_full';
+  if (list.every((tier) => ['civic_full', 'open_license'].includes(tier))) return 'open_license';
+  return 'commercial_brief';
+}
+
+function joinNames(names) {
+  const list = [...new Set(names.filter(Boolean))];
+  if (list.length <= 1) return list[0] || '';
+  if (list.length === 2) return `${list[0]} & ${list[1]}`;
+  return `${list.slice(0, -1).join(', ')} & ${list[list.length - 1]}`;
+}
+
+/** "Pantopus Local Brief · 3 sources", "Official Civic Brief · WSDOT & C-TRAN", "Full Story · Oregon Capital Chronicle (Free)". */
+function rightsBadge(story, sources) {
+  const outlets = [...new Set(sources.map((source) => source.outlet_name).filter(Boolean))];
+  const count = Math.max(Number(story.source_count) || 0, sources.length, 1);
+  if (isEventStory(story)) return `Event listing · ${outlets[0] || 'Local calendar'}`;
+  if (story.rights_tier === 'civic_full') return `Official Civic Brief · ${joinNames(outlets.slice(0, 2)) || 'Official source'}`;
+  if ((story.rights_tier === 'open_license' || story.rights_tier === 'partner_full') && outlets.length === 1) {
+    const access = sources[0]?.access === 'subscription' ? 'Subscription' : 'Free';
+    return `Full Story · ${outlets[0]} (${access})`;
+  }
+  return `Pantopus Local Brief · ${count} ${count === 1 ? 'source' : 'sources'}`;
+}
+
+function isEventStory(story) {
+  return String(story?.cluster_key || '').startsWith('event:');
+}
+
+function reactionPalette(isSensitive) {
+  return (isSensitive ? SENSITIVE_REACTIONS : REACTIONS).map((reaction) => ({ ...reaction }));
+}
+
+function briefIsWritten(story) {
+  return story?.brief_status === 'ready' && story?.brief_json && !UNWRITTEN_MODELS.has(story.brief_json.model);
+}
+
+/** The public page's path, "/news/wa/clark-county/<slug>", once there is a written brief to show there. */
+function publicPath(story) {
+  if (!briefIsWritten(story) || !story.slug || !story.city_slug || !story.state_code) return null;
+  return `/news/${String(story.state_code).toLowerCase()}/${story.city_slug}/${story.slug}`;
+}
+
+function shareUrl(story) {
+  const path = publicPath(story);
+  return path ? `${PUBLIC_SITE()}${path}` : null;
+}
+
+const MONEY = /\$\s?\d[\d,]*(?:\.\d+)?\s*(?:billion|million|thousand|[BMK])?\b/i;
+const ROAD = /\b(?:I|SR|US|Hwy|Highway|State Route|Interstate)[\s-]*(\d{1,3})\b/;
+const VOTE = /\b(\d{1,2})\s?[-–]\s?(\d{1,2})\s+vote\b/i;
+const PERCENT = /\b\d{1,3}(?:\.\d+)?\s?%/;
+
+function shortMoney(text) {
+  const match = MONEY.exec(text);
+  if (!match) return null;
+  return match[0].replace(/\s+/g, ' ').replace(/\s?(billion)\b/i, 'B').replace(/\s?(million)\b/i, 'M')
+    .replace(/\s?(thousand)\b/i, 'K').replace(/\$\s/, '$').trim();
+}
+
+function roadLabel(text) {
+  const match = ROAD.exec(text);
+  if (!match) return null;
+  const prefix = /^(I|Interstate)\b/i.test(match[0]) ? 'I' : (/^US\b/.test(match[0]) ? 'US' : 'SR');
+  return `${prefix}-${match[1]}`;
+}
+
+function shortLine(text, max = 64) {
+  const plain = String(text || '').replace(/\s+/g, ' ').trim();
+  if (plain.length <= max) return plain;
+  const cut = plain.slice(0, max - 1);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 30)).replace(/[\s,;:.–—-]+$/, '')}…`;
+}
+
+function dateParts(at, timeZone) {
+  const date = new Date(at);
+  const zone = timeZone || 'America/Los_Angeles';
+  try {
+    return {
+      day: new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', month: 'short', day: 'numeric' }).format(date),
+      short: new Intl.DateTimeFormat('en-US', { timeZone: zone, month: 'short', day: 'numeric' }).format(date),
+      time: new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' }).format(date)
+        .replace(':00', ''),
+    };
+  } catch {
+    const iso = date.toISOString();
+    return { day: iso.slice(0, 10), short: iso.slice(5, 10), time: iso.slice(11, 16) };
+  }
+}
+
+/**
+ * A story's hero when it has none of its own (hero_json is written by the brief, which may find a place to map): a
+ * stat card when its headline carries a figure (a dollar amount, a road, a vote, a share), a calendar card for an
+ * event, otherwise the typographic masthead. Never a picture: an outlet's photo is shown only on its own source card.
+ */
+function defaultHero(story, sources = [], timeZone = null) {
+  const topic = primaryTopic(story.topics || []);
+  const label = storyTopicLabel(topic) || 'Local news';
+  const place = String(story.place_label || '').split(',')[0];
+  const eyebrow = `${label}${place ? ` · ${place}` : ''}`.toUpperCase();
+  const accent = story.is_sensitive ? 'red' : (ACCENTS[topic] || 'primary');
+  const outlets = joinNames(sources.map((source) => source.outlet_name).slice(0, 3));
+  const action = story.brief_json?.action_item;
+  if (isEventStory(story) && action?.starts_at) {
+    const when = dateParts(action.starts_at, action.timezone || timeZone);
+    return {
+      kind: 'stat',
+      eyebrow: `EVENT${place ? ` · ${place.toUpperCase()}` : ''}`,
+      value: action.all_day ? when.day : `${when.day} · ${when.time}`,
+      sub_value: outlets || null,
+      accent: 'primary',
+      chips: [action.all_day ? 'All day' : when.time, action.place_label].filter(Boolean),
+      tile_value: when.short,
+      tile_caption: action.all_day ? 'All day' : when.time,
+    };
+  }
+  const text = `${story.headline || ''}`;
+  const money = shortMoney(text);
+  const road = roadLabel(text);
+  const vote = VOTE.exec(text);
+  const percent = PERCENT.exec(text);
+  const value = money || road || (vote ? `${vote[1]}–${vote[2]} vote` : null) || (percent ? percent[0].replace(/\s/g, '') : null);
+  const count = Math.max(Number(story.source_count) || 0, sources.length, 1);
+  if (value) {
+    return {
+      kind: 'stat',
+      eyebrow,
+      value,
+      sub_value: shortLine(story.headline, 80),
+      accent,
+      chips: [`${count} ${count === 1 ? 'source' : 'sources'}`, outlets].filter(Boolean),
+      tile_value: value.length > 8 ? value.split(' ')[0] : value,
+      tile_caption: road ? 'Roadwork' : label,
+    };
+  }
+  return {
+    kind: 'typography',
+    eyebrow,
+    callout: shortLine(story.headline, 72),
+    caption: outlets ? `Reported by ${outlets}` : label,
+  };
+}
+
+/** The story's hero as stored (a map pin, a stat the brief found, licensed media) or its default; a map gets the
+ * viewer's distance when the read knows where they are. */
+function heroOf(story, sources, { viewerPoint = null, timeZone = null } = {}) {
+  const stored = story.hero_json && typeof story.hero_json === 'object' ? story.hero_json : null;
+  if (!stored || !['map', 'stat', 'licensed_media', 'typography'].includes(stored.kind)) {
+    return defaultHero(story, sources, timeZone);
+  }
+  const hero = { ...stored };
+  if (hero.kind === 'map') {
+    delete hero.distance_miles;
+    delete hero.distance_label;
+    const lat = Number(hero.lat);
+    const lng = Number(hero.lng);
+    if (viewerPoint && Number.isFinite(lat) && Number.isFinite(lng)) {
+      const meters = haversineM(Number(viewerPoint.latitude), Number(viewerPoint.longitude), lat, lng);
+      if (Number.isFinite(meters)) {
+        const miles = Math.round((meters / MILE_M) * 10) / 10;
+        hero.distance_miles = miles;
+        hero.distance_label = miles < 0.2 ? 'In your area' : `${miles} mi from your area`;
+      }
+    }
+  }
+  return hero;
+}
+
+/** A source as the reader lists it. */
+function sourceDto(source) {
+  return {
+    id: source.id,
+    citation_index: Number(source.citation_index) || 1,
+    outlet_name: source.outlet_name,
+    outlet_domain: source.outlet_domain || null,
+    access: source.access || 'free',
+    original_title: source.original_title,
+    original_url: source.original_url,
+    thumbnail_url: source.thumbnail_url || null,
+    published_at: source.published_at || null,
+  };
+}
+
+function latestOf(values) {
+  return values.map((value) => Date.parse(value)).filter(Number.isFinite).reduce((max, at) => Math.max(max, at), 0);
+}
+
+/**
+ * The StoryCard (CONTRACT §3.1) of a story row and its sources (in citation order). `post` is the anchor post in the
+ * feed's shape as the viewer sees it, or null; `viewerPoint` ({ latitude, longitude }) adds a map hero's distance.
+ */
+function storyCard(story, sources = [], { post = null, viewerPoint = null, timeZone = null } = {}) {
+  const ordered = [...sources].sort((a, b) => (a.citation_index - b.citation_index));
+  const topic = primaryTopic(story.topics || []);
+  const ready = story.brief_status === 'ready' && story.brief_json;
+  // Updated: the newest source's time (a story that gains a source moves; a brief written later doesn't).
+  const updated = latestOf([story.published_at, ...ordered.map((source) => source.published_at || source.added_at)]);
+  const timeline = Array.isArray(story.timeline_json) ? story.timeline_json : [];
+  return {
+    id: story.id,
+    post_id: story.post_id || null,
+    slug: story.slug || null,
+    share_url: shareUrl(story),
+    headline: story.headline,
+    dek: story.dek || null,
+    topic,
+    topic_label: storyTopicLabel(topic) || 'Local news',
+    topics: Array.isArray(story.topics) ? story.topics : [],
+    geo_tier: story.geo_tier,
+    place_label: story.place_label || '',
+    rights_tier: story.rights_tier || 'commercial_brief',
+    rights_badge: rightsBadge(story, ordered),
+    brief_status: story.brief_status || 'pending',
+    is_sensitive: Boolean(story.is_sensitive),
+    source_count: Math.max(Number(story.source_count) || 0, ordered.length),
+    sources_preview: ordered.slice(0, 3).map((source) => ({ outlet_name: source.outlet_name, access: source.access || 'free' })),
+    has_official: ordered.some((source) => source.access === 'official'),
+    read_minutes: ready ? (Number(story.brief_json.read_minutes) || 1) : null,
+    timeline_count: timeline.length,
+    published_at: new Date(story.published_at).toISOString(),
+    updated_at: new Date(updated || Date.parse(story.updated_at) || Date.now()).toISOString(),
+    hero: heroOf(story, ordered, { viewerPoint, timeZone }),
+    action_item: ready ? (story.brief_json.action_item || null) : null,
+    reaction_palette: reactionPalette(story.is_sensitive),
+    post,
+  };
+}
+
+module.exports = {
+  REACTIONS,
+  SENSITIVE_REACTIONS,
+  UNWRITTEN_MODELS,
+  uuidFrom,
+  slugify,
+  placeOf,
+  bucketOfRegion,
+  stateBucket,
+  hostOf,
+  rightsOfSource,
+  accessOf,
+  storyRights,
+  rightsBadge,
+  isEventStory,
+  reactionPalette,
+  briefIsWritten,
+  publicPath,
+  shareUrl,
+  defaultHero,
+  heroOf,
+  sourceDto,
+  storyCard,
+  dateParts,
+  joinNames,
+};
