@@ -18,7 +18,7 @@
 // AUTH_LOCAL_JWT=off sends every token to getUser.
 // ============================================================
 
-const { jwtVerify, createRemoteJWKSet, decodeProtectedHeader, errors } = require('jose');
+const { jwtVerify, createRemoteJWKSet, createLocalJWKSet, decodeProtectedHeader, errors } = require('jose');
 const authSessionService = require('./authSessionService');
 const logger = require('../utils/logger');
 
@@ -40,6 +40,60 @@ function projectJwks() {
     _jwksUrl = url;
   }
   return _jwks;
+}
+
+// The project's published keys as verifyLocally last fetched them. Read here, never fetched here.
+let _heldKeys = null;
+let _heldKeysJson = null;
+function heldProjectKeys() {
+  if (!_jwks || _jwksUrl !== `${issuer()}/.well-known/jwks.json`) return null;
+  const jwks = _jwks.jwks();
+  if (!jwks || !Array.isArray(jwks.keys) || jwks.keys.length === 0) return null;
+  const json = JSON.stringify(jwks);
+  if (json !== _heldKeysJson) {
+    _heldKeys = createLocalJWKSet(jwks);
+    _heldKeysJson = json;
+  }
+  return _heldKeys;
+}
+
+/**
+ * Whether `token` was signed by this project's Auth for a signed-in user, decided only with keys this process already
+ * holds (SUPABASE_JWT_SECRET, or the published keys verifyLocally last fetched): no network call and no registry read.
+ * An authentic token past its expiry still counts, as an app is about to refresh it. For budgets, never for access.
+ * @returns {Promise<boolean|null>} null when this process holds no key that could decide (the published keys not
+ *   fetched yet and no shared secret, or AUTH_LOCAL_JWT=off).
+ */
+async function signedWithHeldKeys(token) {
+  if (String(process.env.AUTH_LOCAL_JWT || '').toLowerCase() === 'off') return null;
+  let header;
+  try {
+    header = decodeProtectedHeader(token);
+  } catch {
+    return false;
+  }
+  let key;
+  let algorithms;
+  if (header.alg === 'HS256' && process.env.SUPABASE_JWT_SECRET) {
+    key = new TextEncoder().encode(process.env.SUPABASE_JWT_SECRET);
+    algorithms = ['HS256'];
+  } else if (header.alg === 'HS256' || ASYMMETRIC_ALGS.includes(header.alg)) {
+    // A project that publishes keys signs with them; without them or a shared secret, nothing here can decide.
+    const published = heldProjectKeys();
+    if (!published) return null;
+    if (header.alg === 'HS256') return false;
+    key = published;
+    algorithms = ASYMMETRIC_ALGS;
+  } else {
+    return false;
+  }
+  try {
+    await jwtVerify(token, key, { issuer: issuer(), audience: 'authenticated', algorithms });
+    return true;
+  } catch (err) {
+    // The signature, issuer and audience were checked before the expiry.
+    return err instanceof errors.JWTExpired && err.claim === 'exp';
+  }
 }
 
 // Each reason to ask Supabase is logged once per process, so staging shows why the local check isn't used.
@@ -144,4 +198,4 @@ async function verifyAccessToken(token, { authClient, allowExpiredForRevocation 
   };
 }
 
-module.exports = { verifyAccessToken, verifyLocally };
+module.exports = { verifyAccessToken, verifyLocally, signedWithHeldKeys };

@@ -1860,11 +1860,19 @@ router.get('/rooms/:roomId/pre-bid-status', verifyToken, async (req, res) => {
       return res.json({ is_pre_bid: false, gig_id: null });
     }
 
-    const { data: gig } = await supabaseAdmin
-      .from('Gig')
-      .select('user_id, accepted_by')
-      .eq('id', room.gig_id)
-      .single();
+    const [{ data: gig }, { data: membership, error: membershipError }] = await Promise.all([
+      supabaseAdmin
+        .from('Gig')
+        .select('user_id, accepted_by')
+        .eq('id', room.gig_id)
+        .single(),
+      supabaseAdmin
+        .from('ChatParticipant')
+        .select('id')
+        .eq('room_id', roomId)
+        .eq('user_id', userId)
+        .maybeSingle(),
+    ]);
 
     const ownerCtx = gig
       ? await getGigOwnerMessagingContext(gig.user_id, userId)
@@ -1874,6 +1882,12 @@ router.get('/rooms/:roomId/pre-bid-status', verifyToken, async (req, res) => {
 
     if (isOwner || isAccepted) {
       return res.json({ is_pre_bid: false, gig_id: room.gig_id });
+    }
+    // Only the task's people and the room's members learn which task a room belongs to; anyone else gets the answer
+    // for a room without one.
+    if (membershipError) throw membershipError;
+    if (!membership) {
+      return res.json({ is_pre_bid: false, gig_id: null });
     }
 
     // Check for bid
@@ -3170,18 +3184,25 @@ router.delete('/rooms/:roomId/participants/:participantUserId', verifyToken, par
     }
     
     // Mark participant as inactive
-    const { error } = await supabaseAdmin
+    const { data: removed, error } = await supabaseAdmin
       .from('ChatParticipant')
       .update({
         is_active: false,
         left_at: new Date().toISOString()
       })
       .eq('room_id', roomId)
-      .eq('user_id', participantUserId);
-    
+      .eq('user_id', participantUserId)
+      .eq('is_active', true)
+      .select('id');
+
     if (error) {
       logger.error('Error removing participant', { requestId: req.requestId, userId: req.user?.id, roomId, error: error.message });
       return res.status(500).json({ error: 'Failed to remove participant' });
+    }
+    // Nobody active by that id was in the room (they already left, or never belonged): nothing changed, so nothing
+    // is posted to the room.
+    if (!Array.isArray(removed) || removed.length === 0) {
+      return res.json({ message: 'Participant removed successfully' });
     }
 
     // Their open connections stop receiving the room's live messages now, not at the next reconnect.
@@ -3491,14 +3512,20 @@ router.post('/messages/:messageId/react', verifyToken, reactionLimiter, validate
       return res.status(404).json({ error: 'Message not found' });
     }
 
-    // Verify user is an active participant of the room
-    const { data: participant } = await supabaseAdmin
-      .from('ChatParticipant')
-      .select('id')
-      .eq('room_id', message.room_id)
-      .eq('user_id', userId)
-      .eq('is_active', true)
-      .maybeSingle();
+    // Verify user is an active participant of the room. The room and its other members are read alongside: in a
+    // direct chat, a block either way stops reactions as it stops messages.
+    const [{ data: participant }, { data: room, error: roomError }, { data: others, error: othersError }] = await Promise.all([
+      supabaseAdmin
+        .from('ChatParticipant')
+        .select('id')
+        .eq('room_id', message.room_id)
+        .eq('user_id', userId)
+        .eq('is_active', true)
+        .maybeSingle(),
+      supabaseAdmin.from('ChatRoom').select('type, is_active').eq('id', message.room_id).maybeSingle(),
+      supabaseAdmin.from('ChatParticipant').select('user_id')
+        .eq('room_id', message.room_id).neq('user_id', userId).eq('is_active', true).limit(2),
+    ]);
 
     if (!participant) {
       return res.status(403).json({ error: 'Access denied' });
@@ -3506,8 +3533,17 @@ router.post('/messages/:messageId/react', verifyToken, reactionLimiter, validate
     if (await isGigRoomClosedTo(message.room_id, userId)) {
       return res.status(403).json({ error: 'Access denied' });
     }
-    if (await isRoomClosedForWrites(message.room_id)) {
+    if (roomError) throw blockCheckUnavailable();
+    if (await isRoomClosedForWrites(message.room_id, room)) {
       return res.status(403).json({ error: 'This chat has closed.', code: 'ROOM_INACTIVE' });
+    }
+    if (room?.type === 'direct') {
+      if (othersError || !Array.isArray(others)) throw blockCheckUnavailable();
+      for (const other of others) {
+        if (await isBlocked(userId, other.user_id)) {
+          return res.status(403).json({ error: 'Unable to message this user' });
+        }
+      }
     }
 
     const { data: existing, error: existingError } = await supabaseAdmin
@@ -3550,6 +3586,7 @@ router.post('/messages/:messageId/react', verifyToken, reactionLimiter, validate
 
     res.json({ reactions });
   } catch (err) {
+    if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
     logger.error('React to message error', { requestId: req.requestId, userId: req.user?.id, messageId: req.params.messageId, error: err.message });
     res.status(500).json({ error: 'Failed to toggle reaction' });
   }
@@ -3792,9 +3829,9 @@ router.get('/files/:fileId', tokenFromQuery, verifyToken, async (req, res) => {
 
 /**
  * GET /api/chat/metrics
- * Returns in-memory chat metrics snapshot (counters, histograms, gauges).
+ * Returns in-memory chat metrics snapshot (counters, histograms, gauges). Platform admins only.
  */
-router.get('/metrics', verifyToken, (_req, res) => {
+router.get('/metrics', verifyToken, verifyToken.requireAdmin, (_req, res) => {
   res.json(getSnapshot());
 });
 
