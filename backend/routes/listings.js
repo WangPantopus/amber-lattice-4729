@@ -2567,41 +2567,34 @@ router.post('/:id/reveal-address', verifyToken, async (req, res) => {
     }
 
     if (grantCreated) {
-      // Send system message in the listing-topic chat thread (or first shared room as fallback)
+      // Send system message in the seller and buyer's direct chat (the one only the two of them are in, opened
+      // as a first message would open it), on the listing's topic when there is one.
       try {
         const address = listing.location_address || 'the exact address';
         const u1 = authorId < granteeUserId ? authorId : granteeUserId;
         const u2 = authorId < granteeUserId ? granteeUserId : authorId;
 
         // Prefer the listing topic so the message appears in the right thread
-        const { data: topic } = await supabaseAdmin
-          .from('ConversationTopic')
-          .select('id')
-          .eq('conversation_user_id_1', u1)
-          .eq('conversation_user_id_2', u2)
-          .eq('topic_type', 'listing')
-          .eq('topic_ref_id', listingId)
-          .eq('status', 'active')
-          .maybeSingle();
+        const [{ data: topic }, { data: directRoomId, error: roomErr }] = await Promise.all([
+          supabaseAdmin
+            .from('ConversationTopic')
+            .select('id')
+            .eq('conversation_user_id_1', u1)
+            .eq('conversation_user_id_2', u2)
+            .eq('topic_type', 'listing')
+            .eq('topic_ref_id', listingId)
+            .eq('status', 'active')
+            .maybeSingle(),
+          supabaseAdmin.rpc('get_or_create_direct_chat', {
+            p_user_id_1: authorId,
+            p_user_id_2: granteeUserId,
+          }),
+        ]);
+        if (roomErr) throw roomErr;
 
-        let sharedRoomId = null;
-        const { data: granteeRooms } = await supabaseAdmin
-          .from('ChatParticipant')
-          .select('room_id')
-          .eq('user_id', granteeUserId);
-        if (granteeRooms && granteeRooms.length > 0) {
-          const roomIds = granteeRooms.map(r => r.room_id);
-          const { data: authorRooms } = await supabaseAdmin
-            .from('ChatParticipant')
-            .select('room_id')
-            .eq('user_id', authorId)
-            .in('room_id', roomIds);
-          if (authorRooms && authorRooms.length > 0) sharedRoomId = authorRooms[0].room_id;
-        }
-
-        if (sharedRoomId) {
+        if (directRoomId) {
           await supabaseAdmin.from('ChatMessage').insert({
-            room_id: sharedRoomId,
+            room_id: directRoomId,
             user_id: authorId,
             type: 'system',
             message: `Seller shared their pickup address: ${address}`,

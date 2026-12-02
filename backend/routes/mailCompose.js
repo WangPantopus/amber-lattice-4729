@@ -10,7 +10,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
 const logger = require('../utils/logger');
 const notificationService = require('../services/notificationService');
-const { escapeIlike } = require('../utils/escapeIlike');
+const { ilikeContains } = require('../utils/escapeIlike');
 // Who lives in a Home, for compose, is the household mail rule's: an active occupancy in a trusted
 // verification state. A pending claim (anyone can file one on any Home) is not a household member.
 const { getAccessibleHomeIds, mailReaderIdsOrThrow, hasVerifiedSenderHome, canSendToMailHome, MAIL_TRUSTED_VERIFICATION_STATUSES } = require('../utils/homeMailAccess');
@@ -219,8 +219,7 @@ function buildRecipientResult(user, homeId, homeAddress, homeMediaUrl, rank) {
  * read error.
  */
 async function searchRecipients(senderId, { query, homeId = null, peopleOnly = false }) {
-  const escapedQuery = escapeIlike(query);
-  const searchPattern = `%${escapedQuery}%`;
+  const searchPattern = ilikeContains(query);
 
   const results = [];
   const seenUserIds = new Set();

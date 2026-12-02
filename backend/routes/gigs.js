@@ -35,7 +35,7 @@ const {
 const stripeService = require('../stripe/stripeService');
 const blockService = require('../services/blockService');
 const { canActAsBusiness } = require('../services/chatBusinessAccess');
-const { escapeIlike } = require('../utils/escapeIlike');
+const { ilikeContains } = require('../utils/escapeIlike');
 const { publicPayment, payeePayment, publicGigFee } = require('../stripe/gigPaymentProof');
 const paidGigAcceptance = require('../services/gigPaymentAcceptance');
 const gigStop = require('../services/gigStopService');
@@ -2270,8 +2270,8 @@ router.get('/search', verifyToken, async (req, res) => {
     const tokens = normalizedQuery.split(/\s+/).filter(Boolean).slice(0, 6);
     const primaryToken = tokens[0] || normalizedQuery;
 
-    const fullSearchTerm = `%${escapeIlike(queryText)}%`;
-    const broadSearchTerm = `%${escapeIlike(primaryToken)}%`;
+    const fullSearchTerm = ilikeContains(queryText);
+    const broadSearchTerm = ilikeContains(primaryToken);
     const candidateLimit = Math.min(Math.max((safeOffset + safeLimit) * 8, 80), 400);
 
     // Build base query
@@ -2807,8 +2807,8 @@ router.get('/', optionalAuth, async (req, res) => {
     // Search filter (non-spatial path)
     const searchTerm = (search || '').trim();
     if (searchTerm) {
-      const escapedSearch = escapeIlike(searchTerm);
-      query = query.or(`title.ilike.%${escapedSearch}%,description.ilike.%${escapedSearch}%`);
+      const searchPattern = ilikeContains(searchTerm);
+      query = query.or(`title.ilike.${searchPattern},description.ilike.${searchPattern}`);
     }
 
     // Deadline filter (non-spatial path)
