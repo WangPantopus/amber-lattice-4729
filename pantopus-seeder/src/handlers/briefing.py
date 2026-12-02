@@ -20,6 +20,8 @@ import httpx
 
 from src.config.secrets import get_briefing_secrets, BriefingSecrets
 from src.discovery.timezone import valid_timezone
+from src.utils.grafana_metrics import put_metric_data
+from src.utils.run_metrics import report_run
 
 # Configure logging for Lambda (root logger must be set to INFO)
 logging.basicConfig(level=logging.INFO, force=True)
@@ -99,6 +101,7 @@ class _RestartRetry:
         return post_fn(url, **kwargs)
 
 
+@report_run
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     """Briefing scheduler Lambda entry point. Triggered each minute by EventBridge."""
     try:
@@ -475,7 +478,8 @@ def _publish_metrics(stats: dict[str, int]) -> None:
 
         env = os.environ.get("ENVIRONMENT", "production")
         cw = boto3.client("cloudwatch")
-        cw.put_metric_data(
+        put_metric_data(
+            cw,
             Namespace=f"Pantopus/Briefing/{env}",
             MetricData=[
                 {"MetricName": "BriefingEligibleUsers", "Value": stats.get("eligible", 0), "Unit": "Count"},

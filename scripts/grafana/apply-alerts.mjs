@@ -1,0 +1,226 @@
+#!/usr/bin/env node
+// Puts Pantopus's alert rules into Grafana Cloud (docs/grafana-cloud.md). Each rule
+// matches one CloudWatch alarm in pantopus-seeder/deploy/template.yaml, plus the
+// host and uptime checks CloudWatch never had. Rules live in the "Pantopus"
+// folder and are replaced as a whole on every run, so this file is the record.
+//
+//   GRAFANA_URL=https://fondlake475.grafana.net GRAFANA_TOKEN=... \
+//   PANTOPUS_ALERT_EMAIL=you@example.com node scripts/grafana/apply-alerts.mjs
+//
+// GRAFANA_TOKEN is a Grafana service account token (Editor). PANTOPUS_ALERT_EMAIL
+// is used only when the "Pantopus" contact point doesn't exist yet; an existing
+// contact point (with the phone-app integration added in Grafana) is left alone.
+// --dry-run prints the rule groups without calling Grafana.
+
+const dryRun = process.argv.includes('--dry-run');
+const grafanaUrl = (process.env.GRAFANA_URL || 'https://fondlake475.grafana.net').replace(/\/$/, '');
+const token = process.env.GRAFANA_TOKEN;
+const folderUid = 'pantopus';
+const contactPoint = 'Pantopus';
+// The production EC2 host, as in pantopus-seeder/deploy/samconfig.toml (BackendInstanceId).
+const productionInstanceId = 'i-0e2c5c6441718bc4c';
+
+const minutes = (n) => n * 60;
+const hours = (n) => n * 3600;
+
+// Each scheduled Lambda: what it does, and how long without a finished run is too long
+// (the CloudWatch missed-run window plus five minutes of grace).
+const jobs = [
+  ['briefing-scheduler', 'morning and evening briefings, including the night-before pickup push', minutes(20)],
+  ['home-reminders', 'due-day task reminders', minutes(65)],
+  ['mail-notifications', 'urgent mail and the daily mail summary', minutes(20)],
+  ['alert-checker', 'weather and safety alerts', minutes(35)],
+  ['briefing-cleanup', 'daily briefing housekeeping', hours(48) + minutes(5)],
+  ['job-trigger', 'payment and maintenance jobs', hours(3) + minutes(5)],
+  ['seeder-fetcher', 'local news fetching for Around you', hours(6) + minutes(5)],
+  ['seeder-poster', 'curator posting', hours(3) + minutes(5)],
+  ['seeder-discovery', 'news source discovery', hours(48) + minutes(5)],
+  ['no-bid-nudge', 'no-bid gig nudges', hours(12) + minutes(5)],
+  ['seeder-sports-national-fetcher', 'national sports news fetching', hours(6) + minutes(5)],
+  ['seeder-sports-poster', 'national sports posting', hours(24) + minutes(5)],
+];
+
+const logsHint = 'Logs: Grafana → Explore → cloudwatch → Logs, log group /aws/lambda/pantopus-<name>-<environment>.';
+
+function promRule({ uid, title, expr, op, threshold, noData = 'OK', pendingFor = '0s', summary, description, range = 600 }) {
+  return {
+    uid,
+    title,
+    condition: 'C',
+    data: [
+      { refId: 'A', relativeTimeRange: { from: range, to: 0 }, datasourceUid: '${prometheus}',
+        model: { refId: 'A', expr, instant: true, range: false } },
+      { refId: 'C', datasourceUid: '__expr__',
+        model: { refId: 'C', type: 'threshold', expression: 'A', conditions: [{ evaluator: { type: op, params: [threshold] } }] } },
+    ],
+    noDataState: noData,
+    execErrState: 'Error',
+    for: pendingFor,
+    labels: { pantopus: 'true' },
+    annotations: { summary, description },
+  };
+}
+
+const backend = (name) => `pantopus_backend_${name}{environment="production"}`;
+
+const groups = {
+  // The health Lambda's numbers (production only, once a minute).
+  'backend-health': [
+    promRule({ uid: 'pantopus-api-health', title: 'API down', expr: `sum_over_time(${backend('api_healthy')}[3m])`,
+      op: 'lt', threshold: 2, noData: 'Alerting', summary: 'Production API /health failed or the monitor stopped',
+      description: 'Public API /health failed or monitoring stopped for two of three minutes. Check the database alert to tell an API-host failure from a database failure.' }),
+    promRule({ uid: 'pantopus-database-health', title: 'Database down', expr: `sum_over_time(${backend('database_healthy')}[3m])`,
+      op: 'lt', threshold: 2, noData: 'Alerting', summary: 'Production database probe failed or the monitor stopped',
+      description: 'Direct Supabase database HEAD query failed or monitoring stopped for two of three minutes. Independent of the backend host; no user rows returned.' }),
+    promRule({ uid: 'pantopus-property-index-health', title: 'Property index unreadable',
+      expr: `count_over_time(${backend('property_index_healthy')}[5m]) - sum_over_time(${backend('property_index_healthy')}[5m])`,
+      op: 'gt', threshold: 2, summary: 'The API could not read its property index',
+      description: 'The API could not read its property index for three of five minutes, or a live county is missing from its state file. Homes keep their stored copies; new addresses say Looking up.' }),
+    promRule({ uid: 'pantopus-database-telemetry', title: 'Database telemetry missing',
+      expr: `sum_over_time(${backend('telemetry_healthy')}[3m])`, op: 'lt', threshold: 1, noData: 'Alerting',
+      summary: 'Database resource numbers stopped', description: 'Database resource telemetry failed or the monitor stopped for three minutes. Do not read missing samples as healthy.' }),
+    promRule({ uid: 'pantopus-database-memory', title: 'Database memory low',
+      expr: `quantile_over_time(0.5, ${backend('memory_available_percent')}[5m])`, op: 'lt', threshold: 10,
+      summary: 'Database VM memory below 10%', description: 'Available database VM memory below 10 percent in three of five minutes. Review swap, I/O wait and queue load before sizing compute.' }),
+    promRule({ uid: 'pantopus-database-io-wait', title: 'Database waiting on disk',
+      expr: `quantile_over_time(0.5, ${backend('io_wait_percent')}[5m])`, op: 'gt', threshold: 25,
+      summary: 'Database CPU over 25% waiting for I/O', description: 'Database CPU spent over 25 percent waiting for I/O in three of five minutes.' }),
+    promRule({ uid: 'pantopus-api-latency', title: 'API slow',
+      expr: `quantile_over_time(0.5, ${backend('api_latency_ms')}[5m])`, op: 'gt', threshold: 1000,
+      summary: 'API readiness probe over 1 second', description: 'API readiness probe took over 1 second in three of five minutes. Compare the database probe; this is not user-request p95.' }),
+    promRule({ uid: 'pantopus-database-latency', title: 'Database slow',
+      expr: `quantile_over_time(0.5, ${backend('database_latency_ms')}[5m])`, op: 'gt', threshold: 1000,
+      summary: 'Database probe over 1 second', description: 'Direct database HEAD probe took over 1 second in three of five minutes. Review repeated queries, connections, memory and I/O before resizing.' }),
+  ],
+
+  // The EC2 hosts, from the shipper on each (scripts/deploy/log-shipper.sh).
+  hosts: [
+    promRule({ uid: 'pantopus-host-cpu', title: 'Host CPU high',
+      expr: '100 * (1 - avg by (environment) (rate(node_cpu_seconds_total{job="integrations/unix",mode="idle"}[5m])))',
+      op: 'gt', threshold: 80, pendingFor: '15m', summary: 'Backend host CPU over 80%',
+      description: 'Backend host CPU averaged over 80 percent for 15 minutes. Compare API latency and worker activity before changing capacity.' }),
+    promRule({ uid: 'pantopus-host-memory', title: 'Host memory low',
+      expr: '100 * min by (environment) (node_memory_MemAvailable_bytes{job="integrations/unix"} / node_memory_MemTotal_bytes{job="integrations/unix"})',
+      op: 'lt', threshold: 10, pendingFor: '5m', summary: 'Backend host memory below 10%',
+      description: 'Less than 10 percent of the backend host memory has been available for five minutes.' }),
+    promRule({ uid: 'pantopus-host-disk', title: 'Host disk nearly full',
+      expr: '100 * min by (environment) (node_filesystem_avail_bytes{job="integrations/unix",mountpoint="/"} / node_filesystem_size_bytes{job="integrations/unix",mountpoint="/"})',
+      op: 'lt', threshold: 10, pendingFor: '10m', summary: 'Backend host disk below 10% free',
+      description: 'The backend host root disk has had less than 10 percent free for ten minutes. Releases stop pulling images when the disk is short.' }),
+    ...['production', 'staging'].map((environment) => promRule({
+      uid: `pantopus-host-silent-${environment}`, title: `Host silent (${environment})`,
+      expr: `absent_over_time(node_uname_info{job="integrations/unix",environment="${environment}"}[5m])`,
+      op: 'gt', threshold: 0, summary: `The ${environment} backend host stopped reporting`,
+      description: 'No numbers from the backend host for five minutes: the host, its network or the shipper is down. Replaces the EC2 status checks; check the API alert and the EC2 console.' })),
+    {
+      uid: 'pantopus-host-cpu-credits',
+      title: 'Host CPU credits low',
+      condition: 'C',
+      data: [
+        { refId: 'A', relativeTimeRange: { from: 1800, to: 0 }, datasourceUid: '${cloudwatch}',
+          model: { refId: 'A', region: 'us-west-2', namespace: 'AWS/EC2', metricName: 'CPUCreditBalance',
+            dimensions: { InstanceId: [productionInstanceId] }, statistic: 'Minimum', period: '300',
+            matchExact: true, metricQueryType: 0, metricEditorMode: 0, queryMode: 'Metrics', id: '', expression: '' } },
+        { refId: 'B', datasourceUid: '__expr__', model: { refId: 'B', type: 'reduce', expression: 'A', reducer: 'last' } },
+        { refId: 'C', datasourceUid: '__expr__',
+          model: { refId: 'C', type: 'threshold', expression: 'B', conditions: [{ evaluator: { type: 'lt', params: [24] } }] } },
+      ],
+      noDataState: 'OK',
+      execErrState: 'Error',
+      for: '15m',
+      labels: { pantopus: 'true' },
+      annotations: { summary: 'Production host has fewer than 24 CPU credits',
+        description: 'The burstable production host has had fewer than 24 CPU credits for 15 minutes (read from CloudWatch, the only source). Check credit mode and surplus-credit charges.' },
+    },
+  ],
+
+  // Every finished run of a scheduled Lambda (src/utils/run_metrics.py).
+  jobs: jobs.flatMap(([fn, what, missedAfter]) => [
+    promRule({ uid: `failed-${fn}`, title: `${fn} failed`,
+      expr: fn === 'alert-checker'
+        // Two runs in a row: a failure in each of the last two ten-minute windows.
+        ? `(sum by (environment) (sum_over_time(pantopus_job_failed{function="${fn}"}[10m])) > 0) and (sum by (environment) (sum_over_time(pantopus_job_failed{function="${fn}"}[10m] offset 10m)) > 0)`
+        : `sum by (environment) (sum_over_time(pantopus_job_failed{function="${fn}"}[15m]))`,
+      op: 'gt', threshold: 0, range: 1800, summary: `pantopus-${fn} failed`,
+      description: `A run of pantopus-${fn} crashed or reported a caught failure: ${what}. Quiet days are successful runs. ${logsHint}` }),
+    promRule({ uid: `missed-${fn}`, title: `${fn} stopped running`,
+      expr: `time() - max by (environment) (max_over_time(pantopus_job_last_run_timestamp_seconds{function="${fn}"}[7d]))`,
+      op: 'gt', threshold: missedAfter, range: hours(24 * 7), summary: `pantopus-${fn} has not finished a run`,
+      description: `No finished run of pantopus-${fn} (${what}) for longer than its schedule allows. Check its schedule, invocation permissions, throttles, timeouts and logs. A job switched off stops alerting after seven days. ${logsHint}` }),
+  ]),
+
+  // Grafana uptime checks (Testing & synthetics → Synthetics), once a minute from Ohio.
+  uptime: [
+    ...['production', 'staging'].map((environment) => promRule({
+      uid: `pantopus-uptime-${environment}`, title: `API unreachable from outside AWS (${environment})`,
+      expr: `max_over_time(probe_success{job="pantopus-api-${environment}"}[150s])`,
+      op: 'lt', threshold: 1, noData: 'Alerting', summary: `${environment} /health failed twice in a row from outside AWS`,
+      description: 'Grafana\'s uptime check could not get a healthy /health answer twice in a row. If the inside-AWS API alert is quiet, suspect DNS, TLS or the network path.' })),
+    promRule({ uid: 'pantopus-tls-expiry', title: 'API certificate expiring',
+      expr: '(min by (job) (probe_ssl_earliest_cert_expiry{job=~"pantopus-api-.*"}) - time()) / 86400',
+      op: 'lt', threshold: 14, summary: 'An API TLS certificate expires within 14 days',
+      description: 'The certificate the uptime check saw expires in under 14 days. Check the certificate renewal for that API host.' }),
+  ],
+};
+
+async function grafana(method, path, body) {
+  const response = await fetch(`${grafanaUrl}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'X-Disable-Provenance': 'true' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  if (!response.ok && response.status !== 404) throw new Error(`${method} ${path}: HTTP ${response.status} ${text.slice(0, 300)}`);
+  return { status: response.status, json: text ? JSON.parse(text) : null };
+}
+
+function fill(value, uids) {
+  return JSON.parse(JSON.stringify(value).replaceAll('${prometheus}', uids.prometheus).replaceAll('${cloudwatch}', uids.cloudwatch));
+}
+
+async function main() {
+  if (dryRun) {
+    console.log(JSON.stringify(groups, null, 2));
+    return;
+  }
+  if (!token) {
+    console.log('::notice::GRAFANA_TOKEN is not set; no alert rules were changed.');
+    return;
+  }
+  const { json: sources } = await grafana('GET', '/api/datasources');
+  const prometheus = sources.find((s) => s.type === 'prometheus' && /^grafanacloud-.+-prom$/.test(s.name));
+  const cloudwatch = sources.find((s) => s.type === 'cloudwatch');
+  if (!prometheus || !cloudwatch) throw new Error('Grafana needs its own Prometheus data source and the cloudwatch data source first.');
+  const uids = { prometheus: prometheus.uid, cloudwatch: cloudwatch.uid };
+
+  if ((await grafana('GET', `/api/folders/${folderUid}`)).status === 404) {
+    await grafana('POST', '/api/folders', { uid: folderUid, title: 'Pantopus' });
+  }
+
+  const { json: points } = await grafana('GET', `/api/v1/provisioning/contact-points?name=${encodeURIComponent(contactPoint)}`);
+  if (!points.length) {
+    const email = process.env.PANTOPUS_ALERT_EMAIL;
+    if (!email) throw new Error('Set PANTOPUS_ALERT_EMAIL once, to create the Pantopus contact point.');
+    await grafana('POST', '/api/v1/provisioning/contact-points',
+      { name: contactPoint, type: 'email', settings: { addresses: email, singleEmail: true } });
+  }
+  const { json: policy } = await grafana('GET', '/api/v1/provisioning/policies');
+  if (policy.receiver !== contactPoint) {
+    await grafana('PUT', '/api/v1/provisioning/policies',
+      { ...policy, receiver: contactPoint, group_by: ['alertname', 'environment'], repeat_interval: '4h' });
+  }
+
+  for (const [group, rules] of Object.entries(groups)) {
+    await grafana('PUT', `/api/v1/provisioning/folder/${folderUid}/rule-groups/${group}`, {
+      title: group,
+      interval: 60,
+      rules: fill(rules, uids).map((rule) => ({ ...rule, folderUID: folderUid, ruleGroup: group })),
+    });
+    console.log(`${group}: ${rules.length} rules`);
+  }
+}
+
+main().catch((error) => {
+  console.error(error.message);
+  process.exit(1);
+});

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 from typing import Any
-from src.utils.run_metrics import publish_run_outcome
+from src.utils.run_metrics import publish_run_outcome, report_run
 
 from src.config.region_registry import load_active_regions
 from src.config.secrets import get_secrets
@@ -35,6 +35,7 @@ _MAX_NEW_REGIONS_PER_RUN = 3
 _LOCATION_PAGE_SIZE = 1000
 
 
+@report_run
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     """Discovery Lambda entry point. Triggered daily by EventBridge."""
     try:

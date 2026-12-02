@@ -22,7 +22,8 @@ from src.pipeline.topic_dedup import (
     normalize_title,
 )
 from src.sources.registry import get_sources_from_db
-from src.utils.run_metrics import publish_run_outcome
+from src.utils.grafana_metrics import put_metric_data
+from src.utils.run_metrics import publish_run_outcome, report_run
 from src.utils.supabase_errors import is_unique_violation_error
 
 # Configure logging for Lambda (root logger must be set to INFO)
@@ -35,6 +36,7 @@ log = logging.getLogger("seeder.handlers.fetcher")
 INSERT_BATCH_SIZE = 100
 
 
+@report_run
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     """Fetcher Lambda entry point. Triggered every 2 hours by EventBridge."""
     try:
@@ -366,7 +368,8 @@ def _publish_metric(queue_depth: int) -> None:
 
         env = os.environ.get("ENVIRONMENT", "production")
         cw = boto3.client("cloudwatch")
-        cw.put_metric_data(
+        put_metric_data(
+            cw,
             Namespace=f"Pantopus/Seeder/{env}",
             MetricData=[
                 {

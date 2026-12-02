@@ -20,6 +20,8 @@ from typing import Any
 import httpx
 
 from src.config.secrets import get_briefing_secrets, BriefingSecrets
+from src.utils.grafana_metrics import put_metric_data
+from src.utils.run_metrics import report_run
 
 logging.basicConfig(level=logging.INFO, force=True)
 # httpx logs every request URL at INFO, and Supabase filters carry full user
@@ -30,6 +32,7 @@ log = logging.getLogger("seeder.handlers.mail_notifications")
 SEND_TIMEOUT_S = 15
 
 
+@report_run
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     """Mail notifications Lambda entry point."""
     try:
@@ -104,7 +107,8 @@ def _publish_metrics(stats: dict) -> None:
         import boto3
         env = os.environ.get("ENVIRONMENT", "production")
         cw = boto3.client("cloudwatch")
-        cw.put_metric_data(
+        put_metric_data(
+            cw,
             Namespace=f"Pantopus/MailNotifications/{env}",
             MetricData=[
                 {"MetricName": "SummarySent", "Value": stats.get("summary_sent", 0), "Unit": "Count"},

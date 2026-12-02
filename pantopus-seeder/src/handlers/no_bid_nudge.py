@@ -22,7 +22,7 @@ from typing import Any
 import httpx
 
 from src.config.secrets import get_briefing_secrets, BriefingSecrets
-from src.utils.run_metrics import publish_run_outcome
+from src.utils.run_metrics import publish_run_outcome, report_run
 from src.utils.supabase_errors import (
     is_missing_table_error,
     is_unique_violation_error,
@@ -46,6 +46,7 @@ MAX_AGE_HOURS = 48
 BACKFILL_CUTOFF_ENV = "NO_BID_NUDGE_BACKFILL_BEFORE"
 
 
+@report_run
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     """No-bid gig nudge Lambda entry point."""
     try:
