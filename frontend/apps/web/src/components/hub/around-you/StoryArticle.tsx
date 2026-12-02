@@ -67,15 +67,20 @@ function Cited({ text, storyId, sources }: { text: string; storyId: string; sour
   return <>{parts}</>;
 }
 
+/**
+ * A date the server can draw exactly as the browser will before the page knows its clock ("Dec 2", in UTC), so a page
+ * drawn on the server (the public /news pages) hydrates as drawn; the reader's own time follows once it does.
+ */
+const fixedDay = (at: Date) => at.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+
 /** "Today, 8:15 AM", "Yesterday", "Nov 18": a timeline step's time. */
 function stepTime(iso: string, now: number | null): string {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return '';
-  if (now !== null) {
-    const day = dayLabel(iso, now);
-    if (day === 'Today') return `Today, ${at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
-    if (day === 'Yesterday') return 'Yesterday';
-  }
+  if (now === null) return fixedDay(at);
+  const day = dayLabel(iso, now);
+  if (day === 'Today') return `Today, ${at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
+  if (day === 'Yesterday') return 'Yesterday';
   return at.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
@@ -247,7 +252,7 @@ function Sources({ storyId, sources, now, onFeedback, wide }: {
       <ul className="space-y-2">
         {sources.map((source) => {
           const time = source.published_at
-            ? (now !== null ? shortAgo(source.published_at, now) : new Date(source.published_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))
+            ? (now !== null ? shortAgo(source.published_at, now) : fixedDay(new Date(source.published_at)))
             : null;
           return (
             <li
