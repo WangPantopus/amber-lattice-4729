@@ -86,6 +86,16 @@ async function captureForBooking(paymentId) {
   }
 }
 
+/**
+ * When free cancellation ends for a booking starting at startAtMs: the cancellation window before the start, or the
+ * earlier end the booking kept when its guest moved it after free cancellation had ended (free_cancel_until).
+ */
+function freeCancelUntilMs(policy, startAtMs) {
+  const freeWindowMs = (policy.cancellation_window_min || 0) * 60 * 1000;
+  const kept = Date.parse(policy.free_cancel_until || '');
+  return Number.isFinite(kept) ? Math.min(startAtMs - freeWindowMs, kept) : startAtMs - freeWindowMs;
+}
+
 /** Refund amount (cents) for a cancellation/no-show, per the booking's frozen policy. */
 function computeRefundCents({ policy, amountTotal, startAtMs, nowMs, noShow }) {
   if (noShow) {
@@ -93,8 +103,7 @@ function computeRefundCents({ policy, amountTotal, startAtMs, nowMs, noShow }) {
     const fee = policy.no_show_fee_cents || 0;
     return Math.max(0, amountTotal - fee);
   }
-  const freeWindowMs = (policy.cancellation_window_min || 0) * 60 * 1000;
-  if (nowMs <= startAtMs - freeWindowMs) return amountTotal; // cancelled within the free window
+  if (nowMs <= freeCancelUntilMs(policy, startAtMs)) return amountTotal; // cancelled within the free window
   switch (policy.refund_policy) {
     case 'none':
       return 0;
@@ -220,6 +229,7 @@ module.exports = {
   captureForBooking,
   refundForBooking,
   computeRefundCents,
+  freeCancelUntilMs,
   cancelPaidBooking,
   cancellationPayment,
 };
