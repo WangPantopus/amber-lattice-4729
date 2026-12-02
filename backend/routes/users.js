@@ -1709,9 +1709,9 @@ const findRepeatSignup = async (email, password) => {
 };
 
 /** Sends the sign-up verification email for a generateLink token; true when it went out. */
-const sendSignupVerification = async (req, email, hashedToken) => {
+const sendSignupVerification = async (req, email, hashedToken, userId) => {
   if (!hashedToken) {
-    logger.error('No hashedToken from signup — verification email not sent', { email });
+    logger.error('No hashedToken from signup — verification email not sent', { userId });
     return false;
   }
   try {
@@ -1722,11 +1722,11 @@ const sendSignupVerification = async (req, email, hashedToken) => {
       isResend: false,
     });
     if (!sendResult?.success) {
-      logger.error('Verification email send failed', { email, error: sendResult?.error });
+      logger.error('Verification email send failed', { userId, error: sendResult?.error });
     }
     return sendResult?.success === true;
   } catch (mailErr) {
-    logger.error('Verification email send threw', { email, error: mailErr.message });
+    logger.error('Verification email send threw', { userId, error: mailErr.message });
     return false;
   }
 };
@@ -1915,7 +1915,8 @@ router.post(
       if (!authData || !authData.user || !authData.user.id) {
         logger.error('Invalid auth response structure', {
           email,
-          authData: JSON.stringify(authData),
+          authDataKeys: authData ? Object.keys(authData) : null,
+          userKeys: authData?.user ? Object.keys(authData.user) : null,
         });
         return res.status(500).json({
           error: 'Failed to create account - invalid response from auth service',
@@ -1993,7 +1994,7 @@ router.post(
         if (owner) {
           const repeat = await findRepeatSignup(email, password);
           if (!repeat) return res.status(400).json({ error: 'Email already registered' });
-          if (!(await sendSignupVerification(req, email, authData.hashedToken))) {
+          if (!(await sendSignupVerification(req, email, authData.hashedToken, userId))) {
             return res.status(503).json(VERIFICATION_EMAIL_UNAVAILABLE_REPLY);
           }
           logger.info('Registration repeated at the same moment - answering as the first', { userId });
@@ -2072,7 +2073,7 @@ router.post(
       // ============ SEND VERIFICATION EMAIL ============
       // Sent through our own SMTP (admin.generateLink already returned
       // the hashed token when the auth user was created).
-      if (!(await sendSignupVerification(req, email, authData.hashedToken))) {
+      if (!(await sendSignupVerification(req, email, authData.hashedToken, userId))) {
         // Preserve the account: delivery can fail after SMTP accepts a message.
         // A resend can recover without creating or deleting another identity.
         return res.status(503).json(VERIFICATION_EMAIL_UNAVAILABLE_REPLY);
@@ -2179,14 +2180,14 @@ router.post('/login', signInNetworkLimiters, validate(loginSchema), signInAccoun
     }
 
     if (!authData || !authData.user || !authData.session) {
-      logger.error('Login failed - no session data', { email });
+      logger.error('Login failed - no session data', { userId: authData?.user?.id || null });
       return res.status(401).json({
         error: 'Login failed. Please try again.',
       });
     }
 
     if (!authData.user.email_confirmed_at) {
-      logger.warn('Login blocked - email not verified', { email });
+      logger.warn('Login blocked - email not verified', { userId: authData.user.id });
       await revokeSessionByAccessToken(authData.session.access_token, {
         source: 'login_unverified',
         userId: authData.user.id,
@@ -4708,7 +4709,7 @@ router.post('/resend-verification', resendVerificationLimiters.network, validate
     }
 
     if (await authLinkSentRecently(email)) {
-      logger.info('Resend verification: a link was just sent; not sending another', { email });
+      logger.info('Resend verification: a link was just sent; not sending another', { userId: existingUser.id });
       return res.json({ message: 'If that email needs verification, we will attempt to send a new link.' });
     }
 
@@ -4722,7 +4723,7 @@ router.post('/resend-verification', resendVerificationLimiters.network, validate
 
     if (linkError) {
       // Most common causes: no such user, or user already confirmed. Stay quiet.
-      logger.warn('Resend verification: generateLink failed', { email, error: linkError.message });
+      logger.warn('Resend verification: generateLink failed', { userId: existingUser.id, error: linkError.message });
     } else {
       const hashedToken = linkData?.properties?.hashed_token;
       if (hashedToken) {
@@ -4734,12 +4735,12 @@ router.post('/resend-verification', resendVerificationLimiters.network, validate
           linkExpiresIn: '1 hour',
         });
         if (sendResult?.success) {
-          logger.info('Verification email resent via app SMTP', { email });
+          logger.info('Verification email resent via app SMTP', { userId: existingUser.id });
         } else {
-          logger.error('Resend verification: email send failed', { email, error: sendResult?.error });
+          logger.error('Resend verification: email send failed', { userId: existingUser.id, error: sendResult?.error });
         }
       } else {
-        logger.error('Resend verification: generateLink returned no hashed_token', { email });
+        logger.error('Resend verification: generateLink returned no hashed_token', { userId: existingUser.id });
       }
     }
 
@@ -4759,7 +4760,7 @@ router.post('/verify-email', verifyEmailNetworkLimiter, validate(verifyEmailSche
     const { tokenHash, token, email, type = 'signup' } = req.body;
     logger.info('Email verification attempt', {
       type,
-      email: email || null,
+      hasEmail: Boolean(email),
       hasTokenHash: Boolean(tokenHash),
       hasToken: Boolean(token),
     });
@@ -5053,12 +5054,12 @@ router.post('/forgot-password', forgotPasswordLimiters.network, validate(forgotP
         const resetLink = buildPasswordResetUrl(req, hashedToken, email);
         const result = await emailService.sendPasswordResetEmail({ toEmail: email, resetLink });
         if (result?.success) {
-          logger.info('Password reset email sent via app SMTP', { email });
+          logger.info('Password reset email sent via app SMTP', { userId: linkData?.user?.id || null });
         } else {
-          logger.error('Password reset email send failed', { email, error: result?.error });
+          logger.error('Password reset email send failed', { userId: linkData?.user?.id || null, error: result?.error });
         }
       } else {
-        logger.error('Forgot password: generateLink returned no hashed_token', { email });
+        logger.error('Forgot password: generateLink returned no hashed_token', { userId: linkData?.user?.id || null });
       }
     }
 

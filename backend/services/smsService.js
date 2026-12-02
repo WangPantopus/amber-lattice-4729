@@ -20,7 +20,7 @@ const logger = require('../utils/logger');
  * @returns {Promise<{ success: boolean, messageId?: string }>}
  */
 async function sendSms({ to, body }) {
-  logger.info('📱 [SMS] Would send SMS:', { to, body });
+  logger.info('📱 [SMS] Would send SMS:', { phone: to, body });
   return { success: true, messageId: `sms-placeholder-${Date.now()}` };
 }
 
