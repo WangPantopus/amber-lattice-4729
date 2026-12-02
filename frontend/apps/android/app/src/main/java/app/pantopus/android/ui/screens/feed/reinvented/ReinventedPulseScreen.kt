@@ -56,6 +56,9 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.moments.MomentDto
 import app.pantopus.android.data.api.models.moments.MomentRingDto
+import app.pantopus.android.data.api.models.reinvented.shownConvergence
+import app.pantopus.android.data.api.models.reinvented.shownPinboard
+import app.pantopus.android.data.api.models.reinvented.shownRetake
 import app.pantopus.android.data.pulse.ReinventedBox
 import app.pantopus.android.data.pulse.ReinventedFilterQuery
 import app.pantopus.android.ui.screens.feed.living.LivingAtlasSearch
@@ -201,6 +204,7 @@ fun ReinventedPulseScreen(
         mapModel = mapModel,
         onOpenMoment = watch::moment,
         onOpenRing = watch::ring,
+        onOpenGroup = watch::group,
         atlas = atlasHook,
         list = list,
     )
@@ -396,6 +400,27 @@ private class ReinventedWatch(
     fun ring(ring: MomentRingDto) {
         viewModel.watch(ring)
         onWatch()
+    }
+
+    /**
+     * A map group at one spot, its pins lead first (2026-12-01: the circle said 3 and the viewer had 1): their Moments as
+     * one run, each person's from their first new one, the lead's first. Pins that open elsewhere stay out ([runOf]);
+     * false when the lead is one of them or nothing else joins it: the lead then opens as before.
+     */
+    fun group(pins: List<ReinventedMapItem>): Boolean {
+        if (pins.size < 2) return false
+        val viewer = viewModel.viewer
+        val lead = pins.first().runOf(viewer) ?: return false
+        // A kept Moment that is also in a ring plays once.
+        val played = mutableSetOf<String>()
+        val rings =
+            (listOf(lead) + pins.drop(1).mapNotNull { it.runOf(viewer) }).mapNotNull { ring ->
+                ring.copy(moments = ring.moments.filter { played.add(it.id) }).takeIf { it.moments.isNotEmpty() }
+            }
+        if (rings.size < 2) return false
+        viewModel.watchRings(rings)
+        onWatch()
+        return true
     }
 
     /** The kept card while one is open. */
@@ -627,6 +652,8 @@ private fun ReinventedPulseLayout(
     mapModel: ReinventedMapViewModel,
     onOpenMoment: (MomentDto) -> Unit,
     onOpenRing: (MomentRingDto) -> Unit,
+    // A map group's pins, lead first, as one run in the viewer; false when it plays none (ReinventedWatch.group).
+    onOpenGroup: (List<ReinventedMapItem>) -> Boolean,
     atlas: ReinventedAtlasHook,
     list: @Composable (Modifier, Boolean) -> Unit,
 ) {
@@ -701,14 +728,15 @@ private fun ReinventedPulseLayout(
         val followOn = followable && (height != (if (wide) ReinventedHeight.Map else ReinventedHeight.List) || searched != null)
         LaunchedEffect(followOn) { followModel.follow(followOn) }
         val follow = rememberFollowArea(camera, followModel, followOn)
-        val open = { item: ReinventedMapItem ->
+        val open = { item: ReinventedMapItem, pins: List<ReinventedMapItem> ->
             mapModel.firstLook.moved()
             // Following, a first tap on a pin lights it and the map glides there (its row comes first); a second opens it.
             if (followOn && item !is ReinventedMapItem.Ticket && mapState.focused != item.id) {
                 mapModel.focus(item)
                 if (height == ReinventedHeight.Map) onHeight(ReinventedHeight.Middle)
                 onPinPicked()
-            } else {
+            } else if (atlas.on || !onOpenGroup(pins)) {
+                // A group at one spot plays as one run; a lone pin, or a group whose lead opens elsewhere, as before.
                 openPin(item, atlas, actions, onOpenMoment, onOpenRing)
             }
         }
@@ -952,6 +980,21 @@ private fun openMapItem(
         is ReinventedMapItem.Ticket -> actions.onOpenPlan(item.ticket.id)
     }
 }
+
+/**
+ * What a pin adds to a map group's run in the viewer ([ReinventedWatch.group]): a ring's Moments, or someone's kept
+ * Moment while it is live. Null for a pin that opens elsewhere: a post, a plan, a kept Moment that has ended (its kept
+ * card) or that opens its Retake, sky or board.
+ */
+private fun ReinventedMapItem.runOf(viewer: String?): MomentRingDto? =
+    when (this) {
+        is ReinventedMapItem.Ring -> ring.takeIf { it.moments.isNotEmpty() }
+        is ReinventedMapItem.Kept ->
+            kept.moment
+                .takeUnless { it.endedNow() || it.shownRetake != null || it.shownConvergence != null || it.shownPinboard != null }
+                ?.asRing(viewer)
+        is ReinventedMapItem.Mark, is ReinventedMapItem.Ticket -> null
+    }
 
 private val ADD_SIZE = 58.dp
 private val GUESS_LIFT = 60.dp
