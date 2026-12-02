@@ -1,0 +1,210 @@
+//
+//  AroundYouMagazineStyle.swift
+//  Pantopus
+//
+//  The magazine's shared words and type: how long ago a story was updated,
+//  the counts under a story, its topic's colour, the editorial serif, and
+//  the story selected beside the magazine (iPhone Duo and iPad).
+//
+
+import SwiftUI
+
+enum MagazineTime {
+    @MainActor private static let stamp: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+
+    @MainActor private static let plainStamp = ISO8601DateFormatter()
+
+    @MainActor
+    static func date(_ iso: String?) -> Date? {
+        guard let iso, !iso.isEmpty else { return nil }
+        return stamp.date(from: iso) ?? plainStamp.date(from: iso)
+    }
+
+    /// "Just now", "18m ago", "4h ago", "Yesterday", "3d ago", then the date.
+    @MainActor
+    static func ago(_ iso: String?, now: Date = Date()) -> String? {
+        guard let date = date(iso) else { return nil }
+        let minutes = max(0, Int(now.timeIntervalSince(date) / 60))
+        if minutes < 2 { return "Just now" }
+        if minutes < 60 { return "\(minutes)m ago" }
+        let hours = minutes / 60
+        if hours < 24 { return "\(hours)h ago" }
+        let days = hours / 24
+        if days == 1 { return "Yesterday" }
+        if days < 7 { return "\(days)d ago" }
+        return date.formatted(.dateTime.month(.abbreviated).day())
+    }
+
+    /// "Updated 18m ago", from the later of the story's two times.
+    @MainActor
+    static func updated(_ story: AroundYouStoryCardDTO, now: Date = Date()) -> String? {
+        let iso = story.updatedAt ?? story.publishedAt
+        guard let ago = ago(iso, now: now) else { return nil }
+        // "Updated just now", "Updated yesterday", "Updated 18m ago", "Updated Nov 28".
+        return ago == "Just now" || ago == "Yesterday" ? "Updated \(ago.lowercased())" : "Updated \(ago)"
+    }
+
+    /// "Published 8:15 AM" today, "Published Yesterday", "Published Nov 28".
+    @MainActor
+    static func published(_ iso: String?, now: Date = Date(), calendar: Calendar = .current) -> String? {
+        guard let date = date(iso) else { return nil }
+        if calendar.isDate(date, inSameDayAs: now) {
+            return "Published \(date.formatted(date: .omitted, time: .shortened))"
+        }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
+            return "Published yesterday"
+        }
+        return "Published \(date.formatted(.dateTime.month(.abbreviated).day()))"
+    }
+
+    /// The action's or event's day ("THU · Dec 4") and time ("7:00 PM"), in its own time zone.
+    @MainActor
+    static func dayChip(_ iso: String, timezone: String?) -> String {
+        guard let date = date(iso) else { return "" }
+        let zone = timezone.flatMap(TimeZone.init(identifier:)) ?? .autoupdatingCurrent
+        let weekday = date.formatted(Date.FormatStyle(timeZone: zone).weekday(.abbreviated)).uppercased()
+        let day = date.formatted(Date.FormatStyle(timeZone: zone).month(.abbreviated).day())
+        return "\(weekday) · \(day)"
+    }
+
+    /// "Fri, Dec 18 · 5:00 PM" (an all-day event leaves the time out).
+    @MainActor
+    static func when(_ action: AroundYouActionItemDTO) -> String {
+        guard let start = date(action.startsAt) else { return "" }
+        let zone = action.timezone.flatMap(TimeZone.init(identifier:)) ?? .autoupdatingCurrent
+        let day = start.formatted(Date.FormatStyle(timeZone: zone).weekday(.abbreviated).month(.abbreviated).day())
+        guard !action.allDay else { return day }
+        let time = start.formatted(Date.FormatStyle(timeZone: zone).hour().minute())
+        if let end = date(action.endsAt) {
+            let endTime = end.formatted(Date.FormatStyle(timeZone: zone).hour().minute())
+            return "\(day) · \(time) – \(endTime)"
+        }
+        return "\(day) · \(time)"
+    }
+}
+
+/// A story's counts as a card shows them, from its post.
+struct MagazineCounts {
+    let reactionEmoji: String
+    let reactions: Int
+    let replies: Int
+    let reposts: Int
+
+    init(_ story: AroundYouStoryCardDTO) {
+        let post = story.post
+        let counted = post?.reactions.reduce(0) { $0 + $1.count } ?? 0
+        reactions = max(counted, post?.likeCount ?? 0)
+        // The emoji most used, else the story's first reaction.
+        reactionEmoji = post?.reactions.max { $0.count < $1.count }?.emoji.rawValue
+            ?? story.reactionPalette.first?.emoji
+            ?? "👍"
+        replies = post?.commentCount ?? 0
+        reposts = post?.shareCount ?? 0
+    }
+}
+
+extension AroundYouStoryCardDTO {
+    /// The topic's colour: amber for a sensitive story, primary for every other (an unknown topic included).
+    var topicColor: Color {
+        isSensitive ? Theme.Color.warning : Theme.Color.primaryInk
+    }
+
+    /// "1 source", "3 sources".
+    var sourcesText: String {
+        sourceCount == 1 ? "1 source" : "\(sourceCount) sources"
+    }
+
+    /// The topic's name, else the story's place.
+    var topicText: String {
+        topicLabel.isEmpty ? (placeLabel ?? "Local news") : topicLabel
+    }
+}
+
+/// The open story beside the magazine (iPhone Duo and iPad): its card is drawn selected.
+private struct SelectedStoryKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
+extension EnvironmentValues {
+    var selectedMagazineStoryId: String? {
+        get { self[SelectedStoryKey.self] }
+        set { self[SelectedStoryKey.self] = newValue }
+    }
+}
+
+/// The magazine's small capitals over a section ("LEAD STORY · VANCOUVER, WA").
+struct MagazineSectionHeading: View {
+    let title: String
+    var trailing: String?
+    var trailingColor: Color = Theme.Color.appTextMuted
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+            Text(title.uppercased())
+                .scaledFont(11, weight: .bold, relativeTo: .caption2)
+                .kerning(0.6)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: Spacing.s2)
+            if let trailing {
+                Text(trailing)
+                    .scaledFont(11, weight: .semibold, relativeTo: .caption2)
+                    .foregroundStyle(trailingColor)
+            }
+        }
+        .padding(.horizontal, 2)
+    }
+}
+
+/// Chips that wrap onto as many lines as they need.
+struct MagazineFlow: Layout {
+    var spacing: CGFloat = Spacing.s2
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        let rows = rows(width: proposal.width ?? .infinity, subviews: subviews)
+        let height = rows.reduce(0) { $0 + $1.height } + spacing * CGFloat(max(rows.count - 1, 0))
+        let width = rows.map(\.width).max() ?? 0
+        return CGSize(width: proposal.width ?? width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        var y = bounds.minY
+        for row in rows(width: bounds.width, subviews: subviews) {
+            var x = bounds.minX
+            for index in row.indices {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += row.height + spacing
+        }
+    }
+
+    private struct Row {
+        var indices: [Int] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func rows(width: CGFloat, subviews: Subviews) -> [Row] {
+        var rows: [Row] = []
+        var current = Row()
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(.unspecified)
+            let needed = current.indices.isEmpty ? size.width : current.width + spacing + size.width
+            if needed > width, !current.indices.isEmpty {
+                rows.append(current)
+                current = Row()
+            }
+            current.width = current.indices.isEmpty ? size.width : current.width + spacing + size.width
+            current.height = max(current.height, size.height)
+            current.indices.append(index)
+        }
+        if !current.indices.isEmpty { rows.append(current) }
+        return rows
+    }
+}

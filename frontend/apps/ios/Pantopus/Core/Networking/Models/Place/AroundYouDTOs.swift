@@ -24,9 +24,12 @@ public struct AroundYouDTO: Decodable, Sendable, Hashable {
     /// The chips to offer over the page, "all" first; a topic is listed only where the place has stories for it.
     /// Empty from a server before the lists (and when the posts could not be made): no chips show then.
     public let lists: [AroundYouListDTO]
+    /// The page as a local magazine (December 2, 2026, `AroundYouMagazineDTOs.swift`); nil from a server before it,
+    /// where Today draws the page as before.
+    public let magazine: AroundYouMagazineDTO?
 
     enum CodingKeys: String, CodingKey {
-        case available, area, sections, lists
+        case available, area, sections, lists, magazine
     }
 
     public init(from decoder: any Decoder) throws {
@@ -36,6 +39,8 @@ public struct AroundYouDTO: Decodable, Sendable, Hashable {
         sections = try c.decode([AroundYouSectionDTO].self, forKey: .sections)
         // A list the app can't read leaves only that chip out.
         lists = c.lossyList(AroundYouListDTO.self, forKey: .lists)
+        // A magazine the app can't read leaves the page as it was before the magazine.
+        magazine = available ? c.lenient(AroundYouMagazineDTO.self, forKey: .magazine) : nil
     }
 
     /// The server sent the items as posts (one from before the posts sends only the rows).
@@ -68,16 +73,19 @@ public struct AroundYouListDTO: Decodable, Sendable, Hashable, Identifiable {
 /// page after; nil at the list's end.
 public struct AroundYouListPageDTO: Decodable, Sendable, Hashable {
     public let posts: [FeedPostDTO]
+    /// The same stories as the magazine lists them, in the posts' order (empty from a server before the magazine).
+    public let stories: [AroundYouStoryCardDTO]
     public let next: String?
 
     enum CodingKeys: String, CodingKey {
-        case posts, next
+        case posts, stories, next
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         // One post the app can't read leaves only that post out.
         posts = c.lossyList(FeedPostDTO.self, forKey: .posts)
+        stories = c.lossyList(AroundYouStoryCardDTO.self, forKey: .stories)
         next = c.lenient(String.self, forKey: .next)
     }
 }

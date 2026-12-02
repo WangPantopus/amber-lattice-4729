@@ -43,8 +43,14 @@ struct TodayAroundYouColumns: Equatable {
     let trailingX: CGFloat
     let trailingWidth: CGFloat
 
-    /// Two pages, each on its own side of the hinge where one runs down the screen and leaves both room; else
-    /// halves. Nil where two don't fit.
+    /// The list's page where no hinge decides it (an iPad window): about a phone's width, as the magazine's design
+    /// draws it (~410 pt), the reader taking the rest.
+    static let listWidth: CGFloat = 410
+    /// The reader's page is at least this wide before the list grows past the narrowest page.
+    static let readerRoom: CGFloat = 600
+
+    /// Two pages, each on its own side of the hinge where one runs down the screen and leaves both room; else the
+    /// list at about a phone's width and the open story or post beside it. Nil where two don't fit.
     init?(width: CGFloat, hinge: PlaceHinge?) {
         guard width >= Self.minimumScreenWidth else { return nil }
         if let hinge, hinge.minX >= Self.minimumPage, width - hinge.maxX >= Self.minimumPage {
@@ -52,10 +58,10 @@ struct TodayAroundYouColumns: Equatable {
             trailingX = hinge.maxX
             trailingWidth = width - hinge.maxX
         } else {
-            let half = (width / 2).rounded(.down)
-            leadingWidth = half
-            trailingX = half
-            trailingWidth = width - half
+            let list = min(Self.listWidth, max(Self.minimumPage, width - Self.readerRoom)).rounded(.down)
+            leadingWidth = list
+            trailingX = list
+            trailingWidth = width - list
         }
     }
 }

@@ -55,15 +55,7 @@ struct AddressTodayTabView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Theme.Color.appBg)
             // Around you's open post, the page right of the hinge, the screen's whole height.
-            .overlay(alignment: .topLeading) {
-                // Not while the open post is still on the stack, on its way here (a fold or a turn under way).
-                if let pages, aroundYou.showsPostColumn {
-                    TodayAroundYouPostColumn(model: aroundYou)
-                        .frame(width: pages.trailingWidth)
-                        .frame(maxHeight: .infinity)
-                        .padding(.leading, pages.trailingX)
-                }
-            }
+            .overlay(alignment: .topLeading) { aroundPageBeside(pages) }
             // A post's pictures and its story open over Today, whichever screen the post is on.
             .presentsPosts(aroundYou.presentations)
             .task(id: resolveKey) {
@@ -110,7 +102,8 @@ struct AddressTodayTabView: View {
     /// Around you in two pages: its posts on a screen that holds a list and a post side by side, at the text
     /// sizes that leave a page room (as At home's two columns and Messages do).
     private var aroundPages: TodayAroundYouColumns? {
-        guard showsAround, aroundYou.page?.hasPosts == true, !dynamicTypeSize.isAccessibilitySize else { return nil }
+        guard showsAround, aroundYou.page?.hasPosts == true || aroundYou.page?.magazine != nil,
+              !dynamicTypeSize.isAccessibilitySize else { return nil }
         guard let screenSpace else { return nil }
         return TodayAroundYouColumns(width: screenSpace.width, hinge: screenSpace.hinge)
     }
@@ -211,8 +204,17 @@ struct AddressTodayTabView: View {
                 .allowsHitTesting(!showsAround)
                 .accessibilityHidden(showsAround)
             if showsAround, let page = aroundYou.page {
-                TodayAroundYouPage(page: page, model: aroundYou, postBeside: pages != nil) {
-                    await aroundYou.load(for: detail, viewerId: currentUserID)
+                Group {
+                    // The magazine (December 2, 2026); a server from before it sends the page as it was.
+                    if page.magazine != nil {
+                        AroundYouMagazineView(model: aroundYou.magazine, readerBeside: pages != nil) {
+                            await aroundYou.load(for: detail, viewerId: currentUserID)
+                        }
+                    } else {
+                        TodayAroundYouPage(page: page, model: aroundYou, postBeside: pages != nil) {
+                            await aroundYou.load(for: detail, viewerId: currentUserID)
+                        }
+                    }
                 }
                 .background(Theme.Color.appBg)
                 .frame(width: pages?.leadingWidth)
@@ -392,6 +394,28 @@ struct AddressTodayTabView: View {
         }
         rootTabs.placeBallotHomeId = homeId
         DeepLinkRouter.shared.handle(path: "/place/\(homeId)")
+    }
+}
+
+extension AddressTodayTabView {
+    /// The page right of the list in Around you's two pages: the open story in the reader (the magazine), or the open
+    /// post (a server from before the magazine). Not while it is still on the stack, on its way here (a fold or a turn
+    /// under way).
+    @ViewBuilder
+    private func aroundPageBeside(_ pages: TodayAroundYouColumns?) -> some View {
+        if let pages, aroundYou.page?.magazine != nil {
+            if aroundYou.magazine.showsReaderColumn {
+                StoryReaderColumn(magazine: aroundYou.magazine)
+                    .frame(width: pages.trailingWidth)
+                    .frame(maxHeight: .infinity)
+                    .padding(.leading, pages.trailingX)
+            }
+        } else if let pages, aroundYou.showsPostColumn {
+            TodayAroundYouPostColumn(model: aroundYou)
+                .frame(width: pages.trailingWidth)
+                .frame(maxHeight: .infinity)
+                .padding(.leading, pages.trailingX)
+        }
     }
 }
 
