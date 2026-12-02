@@ -25,7 +25,7 @@ const { localDisplayNames } = require('../utils/identityProfiles');
 const penName = require('./penName');
 const { reactionSummary, shownReaction, signalSummary, shownSignal } = require('../utils/postReaction');
 const { taggedPlaceKind } = require('../utils/postPlaceTag');
-const { membershipReadRank } = require('./personaTierService');
+const { membershipReadRank } = require('../utils/personaReadRank');
 const {
   SAFE_CREATOR_SELECT,
   serializeAudienceProfileForViewer,

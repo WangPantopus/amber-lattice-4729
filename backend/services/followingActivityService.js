@@ -1,6 +1,6 @@
 const { personaPostVisibleToViewer, filterFollowingPosts } = require('../utils/personaPostVisibility');
 const { scopeAccessForHomes } = require('./pulse/readScopes');
-const { membershipReadRank } = require('./personaTierService');
+const { membershipReadRank } = require('../utils/personaReadRank');
 
 // The clients display 25+ at this ceiling. It applies to permitted posts
 // within EACH Beacon, never to a shared pool across the whole follow list.

@@ -1,6 +1,6 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
-const { membershipReadRank } = require('./personaTierService');
+const { membershipReadRank } = require('../utils/personaReadRank');
 
 // Shared by Beacon broadcasts and persona-authored posts. A temporary mute
 // suppresses notifications, not access to updates in the feed or Following.
