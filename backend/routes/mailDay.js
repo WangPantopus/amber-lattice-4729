@@ -602,10 +602,9 @@ async function undoCheck(item, userId) {
   if (mail.recipient_home_id ? !homeIds.includes(mail.recipient_home_id) : mail.recipient_user_id !== userId) {
     return notMember;
   }
-  // Older clients record an open as viewed_at only, so either time at or after the decision counts.
   const openedByRecipient = item.action === 'routed' && mail.routing_method === 'mailday_resolved'
     && mail.recipient_user_id && mail.recipient_user_id !== userId
-    && [mail.opened_at, mail.viewed_at].some((at) => at && Date.parse(at) >= decidedAt);
+    && mail.opened_at && Date.parse(mail.opened_at) >= decidedAt;
   if (openedByRecipient) return { refusal: { status: 409, body: UNDO_CLOSED } };
   return { mail };
 }
