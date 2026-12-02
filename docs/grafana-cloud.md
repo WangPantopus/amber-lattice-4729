@@ -126,7 +126,9 @@ The database, container and app rules (added December 2) read what the shipper s
 
 Restart and out-of-memory alerts clear by themselves ten minutes later. The request thresholds
 suit today's traffic: production served about 6,600 API requests on December 1 (about 45 every ten
-minutes), and its logs showed at most four requests a day over 2 seconds on any one route.
+minutes), and its logs showed at most four requests a day over 2 seconds on any one route. The API
+counts Docker's own `/health` checks (every five seconds) as requests; the app alerts and the
+dashboards' request panels leave that route out, since "API down" and the uptime checks cover it.
 
 ## The dashboards
 

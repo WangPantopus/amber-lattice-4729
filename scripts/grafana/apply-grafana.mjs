@@ -213,15 +213,16 @@ const groups = {
 
   // The API's and worker's own numbers (job="pantopus-app", read by each host's shipper). Each rule
   // needs enough requests to mean something: production serves about 45 a ten-minute window.
+  // Docker's /health checks (every five seconds) are left out: "API down" covers /health.
   app: [
     promRule({ uid: 'pantopus-api-server-errors', title: 'API server errors',
-      expr: `100 * sum by (environment) (rate(${requests}_count{status_class="5xx"}[10m])) / sum by (environment) (rate(${requests}_count[10m]))`
-        + ` and on (environment) sum by (environment) (increase(${requests}_count[10m])) >= 30`,
+      expr: `100 * sum by (environment) (rate(${requests}_count{status_class="5xx",route!="/health"}[10m])) / sum by (environment) (rate(${requests}_count{route!="/health"}[10m]))`
+        + ` and on (environment) sum by (environment) (increase(${requests}_count{route!="/health"}[10m])) >= 30`,
       op: 'gt', threshold: 5, pendingFor: '5m', summary: 'More than 5% of API requests failed with a server error',
       description: 'Over 5 percent of API requests in the last ten minutes answered 5xx, for five minutes, with at least 30 requests in the window. The Pantopus · API dashboard shows which routes; their traces and error logs say why.' }),
     promRule({ uid: 'pantopus-api-route-slow', title: 'API route slow',
-      expr: `histogram_quantile(0.95, sum by (environment, method, route, le) (rate(${requests}_bucket[15m])))`
-        + ` and on (environment, method, route) sum by (environment, method, route) (increase(${requests}_count[15m])) >= 20`,
+      expr: `histogram_quantile(0.95, sum by (environment, method, route, le) (rate(${requests}_bucket{route!="/health"}[15m])))`
+        + ` and on (environment, method, route) sum by (environment, method, route) (increase(${requests}_count{route!="/health"}[15m])) >= 20`,
       op: 'gt', threshold: 2, pendingFor: '15m', summary: 'An API route\'s p95 request time is over 2 seconds',
       description: 'One route\'s 95th-percentile request time has been over 2 seconds for 15 minutes, with at least 20 requests in the window (one alert per route). Buckets end at 1 and 3 seconds, so the value between them is an estimate. Check the route\'s traces and database calls on the Pantopus · API dashboard.' }),
     promRule({ uid: 'pantopus-app-numbers-missing', title: 'App numbers missing',
