@@ -237,6 +237,13 @@ async function counterOffer({ offerId, sellerId, counterAmount, counterMessage }
     throw err;
   }
 
+  // A pending offer is open until its expires_at, whether or not the expiry job has marked it yet.
+  if (offer.expires_at && Date.parse(offer.expires_at) <= Date.now()) {
+    const err = new Error('This offer has expired');
+    err.status = 409;
+    throw err;
+  }
+
   await assertListingInteractionAllowed(sellerId, offer.buyer_id);
 
   const { offer: updated, error: updateErr, refused } = await moveOffer(offerId, 'pending', {
