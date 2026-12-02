@@ -45,6 +45,8 @@ for entry in "${HOSTS[@]}"; do
     'GRAFANA_CLOUD_LOGS_USER=1905382' \
     'GRAFANA_CLOUD_METRICS_URL=https://prometheus-prod-67-prod-us-west-0.grafana.net/api/prom/push' \
     'GRAFANA_CLOUD_METRICS_USER=3819429' \
+    'GRAFANA_CLOUD_TRACES_URL=tempo-prod-40-prod-us-west-0.grafana.net:443' \
+    'GRAFANA_CLOUD_TRACES_USER=1899677' \
     "GRAFANA_CLOUD_TOKEN=$HOSTS_TOKEN" |
     ssh -i "$key" "${SSH_OPTS[@]}" "ec2-user@$host" \
       'umask 077 && cat > ~/pantopus/grafana-cloud.env.new && chmod 600 ~/pantopus/grafana-cloud.env.new && mv ~/pantopus/grafana-cloud.env.new ~/pantopus/grafana-cloud.env'
