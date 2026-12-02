@@ -46,6 +46,9 @@ vm.runInNewContext(fs.readFileSync('/app/jobs/pgBossJobs.js', 'utf8'), {
     if (name === '../config/householdClaims') return { jobs: { dryRun: true } };
     // The job runner's database-time ledger (utils/dbTiming.js) is real; it has no side effects.
     if (name === '../utils/dbTiming') return require('/app/utils/dbTiming');
+    // So are its Prometheus counters, and tracing, which stays off without OTEL_EXPORTER_OTLP_ENDPOINT.
+    if (name === '../utils/metrics') return require('/app/utils/metrics');
+    if (name === '../utils/tracing') return require('/app/utils/tracing');
     assert.match(name, /^\.\//);
     return async () => {
       const count = (calls.get(name) || 0) + 1;
