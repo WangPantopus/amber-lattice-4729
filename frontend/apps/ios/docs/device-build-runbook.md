@@ -124,9 +124,10 @@ SENTRY_DSN=
 That chain is *why editing `.env` alone does nothing* — the value only
 propagates when the project is regenerated (Step 3).
 
-`NSAllowsLocalNetworking: true` is already in the Info.plist; that is what lets
-App Transport Security permit plain `http://` to a private `192.168.x.x`
-address. Without it every request fails with an ATS error.
+Debug builds carry `NSAllowsLocalNetworking` (`PANTOPUS_ALLOWS_LOCAL_NETWORKING
+= YES` in `Config/Pantopus.Debug.xcconfig`); that is what lets App Transport
+Security permit plain `http://` to a private `192.168.x.x` address. Staging and
+Release builds set it to `NO`: they only talk to their https hosts.
 
 **Your Mac's IP will change.** A DHCP renewal silently breaks yesterday's build
 and the symptom is every screen spinning forever. Re-run the command above,

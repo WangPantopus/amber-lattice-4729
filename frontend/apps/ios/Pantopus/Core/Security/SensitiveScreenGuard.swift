@@ -44,8 +44,8 @@ public struct SensitiveScreenGuard<Content: View>: View {
     @State private var hasPassed = false
     /// On screen now. A guard in another tab or under a pushed screen waits to be seen before it asks.
     @State private var isOnScreen = false
-    /// When this screen last went out of sight.
-    @State private var leftAt: Date?
+    /// When this screen last went out of sight (a `MonotonicClock` reading).
+    @State private var leftAt: TimeInterval?
 
     public init(
         reason: String,
@@ -79,7 +79,7 @@ public struct SensitiveScreenGuard<Content: View>: View {
         }
         .onDisappear {
             isOnScreen = false
-            leftAt = Date()
+            leftAt = MonotonicClock.now()
             if phase == .authenticated { manager.noteSensitiveScreenLeft() }
         }
         .task {
@@ -112,7 +112,7 @@ public struct SensitiveScreenGuard<Content: View>: View {
     /// Back on screen (another tab, a pushed screen closed) after the grace ran out.
     private func askAgainIfGoneTooLong() {
         guard let leftAt else { return }
-        askAgain(afterAway: Date().timeIntervalSince(leftAt))
+        askAgain(afterAway: MonotonicClock.elapsed(since: leftAt) ?? .infinity)
     }
 
     /// A cover left up asks again now someone is back; an open screen asks after the grace ran out.

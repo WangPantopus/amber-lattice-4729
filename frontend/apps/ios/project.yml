@@ -131,8 +131,11 @@ targets:
         LSRequiresIPhoneOS: true
         # Phase 6b — active-task Live Activity (PantopusWidgets extension).
         NSSupportsLiveActivities: true
+        # Plain http to the Mac's dev server on the LAN: YES in Debug only
+        # (Config/Pantopus.Debug.xcconfig). Staging and Release reach their
+        # https hosts and carry NO (Config/Pantopus.base.xcconfig).
         NSAppTransportSecurity:
-          NSAllowsLocalNetworking: true
+          NSAllowsLocalNetworking: $(PANTOPUS_ALLOWS_LOCAL_NETWORKING)
         NSLocalNetworkUsageDescription: "Pantopus connects to the local development server on your Mac while testing."
         UILaunchScreen:
           UIColorName: LaunchBackground

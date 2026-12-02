@@ -9,6 +9,8 @@ PANTOPUS_PUBLIC_WEB_URL = http:/$()/localhost:3000
 PANTOPUS_SOCKET_URL = http:/$()/localhost:8000
 STRIPE_PUBLISHABLE_KEY = pk_test_REPLACE_ME
 APS_ENVIRONMENT = development
+// Plain http to the Mac's dev server (localhost, or its LAN address on a phone).
+PANTOPUS_ALLOWS_LOCAL_NETWORKING = YES
 
 // Local overrides (LAN IP for device testing, real test key, Sentry DSN).
 #include? "Secrets.xcconfig"
