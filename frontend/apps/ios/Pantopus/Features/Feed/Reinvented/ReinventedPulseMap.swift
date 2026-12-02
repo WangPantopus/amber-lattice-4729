@@ -268,17 +268,16 @@ final class ReinventedMapModel {
 
     private static let pictured = 40
 
-    /// A tap on a group: the map zooms in on it until its pins part. False when it is already that close (they share one
-    /// spot): the group opens instead, all of it (its `stack`).
+    /// A tap on a group: the map zooms in on it until its pins part. False when they stand at one spot (the region a zoom
+    /// asks for is fitted to the screen, so it never came close enough and each tap zoomed again) or it is already that
+    /// close: the group opens instead, all of it (its `stack`).
     func zoom(into group: ReinventedPinGroup) -> Bool {
         let target = group.region
-        if let span = region?.span, target.span.latitudeDelta >= span.latitudeDelta * 0.8 {
+        if group.oneSpot || target.span.latitudeDelta >= (region?.span.latitudeDelta ?? .infinity) * 0.8 {
             stack = group.id
             return false
         }
-        withAnimation(.easeInOut(duration: 0.6)) {
-            position = .region(target)
-        }
+        withAnimation(.easeInOut(duration: 0.6)) { position = .region(target) }
         return true
     }
 }

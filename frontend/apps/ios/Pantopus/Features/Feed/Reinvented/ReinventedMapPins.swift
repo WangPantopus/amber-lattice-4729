@@ -225,6 +225,12 @@ struct ReinventedPinGroup: Identifiable {
         )
     }
 
+    /// Its pins stand at one spot (within 0.0003° both ways, as on the web): no zoom parts them, so a tap opens it.
+    var oneSpot: Bool {
+        let lats = members.map(\.coordinate.latitude), lngs = members.map(\.coordinate.longitude)
+        return (lats.max() ?? 0) - (lats.min() ?? 0) < 0.0003 && (lngs.max() ?? 0) - (lngs.min() ?? 0) < 0.0003
+    }
+
     /// A group tapped where it no longer zooms in (its pins at one spot), its `members` lead first, as one run in the
     /// viewer (2026-12-01: the circle said 3 and the viewer had 1): each person's Moments from their first new one, the
     /// lead's first. Pins that open elsewhere stay out (`runRing`); nil when the lead is one of them or nothing else joins
