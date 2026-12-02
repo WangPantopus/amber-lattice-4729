@@ -466,20 +466,16 @@ def _process_user(
         return {"outcome": "failed", "error": str(exc)}
 
 
-# ── CloudWatch metrics ───────────────────────────────────────────
+# ── Metrics (Grafana) ───────────────────────────────────────────
 
 
 def _publish_metrics(stats: dict[str, int]) -> None:
-    """Publish briefing metrics to CloudWatch."""
+    """Send briefing metrics to Grafana."""
     if not os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
-        return  # Local runs never write to CloudWatch.
+        return  # Local runs never send metrics.
     try:
-        import boto3
-
         env = os.environ.get("ENVIRONMENT", "production")
-        cw = boto3.client("cloudwatch")
         put_metric_data(
-            cw,
             Namespace=f"Pantopus/Briefing/{env}",
             MetricData=[
                 {"MetricName": "BriefingEligibleUsers", "Value": stats.get("eligible", 0), "Unit": "Count"},
@@ -491,4 +487,4 @@ def _publish_metrics(stats: dict[str, int]) -> None:
             ],
         )
     except Exception:
-        log.warning("Failed to publish CloudWatch briefing metrics", exc_info=True)
+        log.warning("Failed to send briefing metrics", exc_info=True)

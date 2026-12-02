@@ -24,6 +24,7 @@ import jwt
 from src.config.secrets import get_briefing_secrets, BriefingSecrets
 from src.utils.supabase_errors import is_missing_table_error, log_missing_table_once
 from src.utils.coordinates import parse_valid_coordinates
+from src.utils.grafana_metrics import put_metric_data
 from src.utils.run_metrics import publish_run_outcome, report_run
 
 logging.basicConfig(level=logging.INFO, force=True)
@@ -786,17 +787,15 @@ def _cleanup_expired(supabase) -> None:
             log.warning("Failed to purge expired alert history", exc_info=True)
 
 
-# ── CloudWatch metrics ──────────────────────────────────────────
+# ── Metrics (Grafana) ──────────────────────────────────────────
 
 
 def _publish_metrics(stats: dict) -> None:
     if not os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
-        return  # Local runs never write to CloudWatch.
+        return  # Local runs never send metrics.
     try:
-        import boto3
         env = os.environ.get("ENVIRONMENT", "production")
-        cw = boto3.client("cloudwatch")
-        cw.put_metric_data(
+        put_metric_data(
             Namespace=f"Pantopus/Alerts/{env}",
             MetricData=[
                 {"MetricName": "AlertGeohashesChecked", "Value": stats.get("geohashes_checked", 0), "Unit": "Count"},
@@ -808,4 +807,4 @@ def _publish_metrics(stats: dict) -> None:
             ],
         )
     except Exception:
-        log.warning("Failed to publish CloudWatch alert metrics", exc_info=True)
+        log.warning("Failed to send alert metrics", exc_info=True)

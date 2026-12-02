@@ -102,13 +102,10 @@ def _send_morning_notices(secrets: BriefingSecrets, stats: dict) -> None:
 
 def _publish_metrics(stats: dict) -> None:
     if not os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
-        return  # Local runs never write to CloudWatch.
+        return  # Local runs never send metrics.
     try:
-        import boto3
         env = os.environ.get("ENVIRONMENT", "production")
-        cw = boto3.client("cloudwatch")
         put_metric_data(
-            cw,
             Namespace=f"Pantopus/MailNotifications/{env}",
             MetricData=[
                 {"MetricName": "SummarySent", "Value": stats.get("summary_sent", 0), "Unit": "Count"},

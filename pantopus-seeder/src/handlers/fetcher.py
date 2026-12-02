@@ -360,16 +360,12 @@ def _get_queue_depth(supabase) -> int:
 
 
 def _publish_metric(queue_depth: int) -> None:
-    """Publish SeederQueueDepth to CloudWatch."""
+    """Send SeederQueueDepth to Grafana."""
     if not os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
-        return  # Local runs never write to CloudWatch.
+        return  # Local runs never send metrics.
     try:
-        import boto3
-
         env = os.environ.get("ENVIRONMENT", "production")
-        cw = boto3.client("cloudwatch")
         put_metric_data(
-            cw,
             Namespace=f"Pantopus/Seeder/{env}",
             MetricData=[
                 {
@@ -380,4 +376,4 @@ def _publish_metric(queue_depth: int) -> None:
             ],
         )
     except Exception:
-        log.warning("Failed to publish CloudWatch metric", exc_info=True)
+        log.warning("Failed to send the queue depth metric", exc_info=True)
