@@ -1123,6 +1123,11 @@ module.exports = {
   // The parts the checks by hand drive directly.
   checkCandidate,
   robotsReader,
+  // For the civic adapters (feeds/civicPlus.js): the same paced reads, rows and notes as the finder's.
+  pacedFetch,
+  writeResult,
+  regionSources,
+  regionContext,
   robotsRules,
   robotsAllows,
   askClaude,
