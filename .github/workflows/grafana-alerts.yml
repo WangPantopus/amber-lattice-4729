@@ -8,7 +8,7 @@ on:
   push:
     branches: [dev]
     paths:
-      - scripts/grafana/**
+      - scripts/grafana/apply-alerts.mjs
       - .github/workflows/grafana-alerts.yml
 
 permissions:
@@ -27,6 +27,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
+          # The script needs only Node; the repository's pnpm setting would make setup-node look for pnpm.
+          package-manager-cache: false
       - name: Apply alert rules
         env:
           GRAFANA_URL: ${{ vars.GRAFANA_URL }}
