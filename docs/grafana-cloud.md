@@ -79,11 +79,18 @@ and repeat every four hours while firing.
   `~/pantopus/grafana-cloud.env` on both hosts, in the `GRAFANA_METRICS_*` keys of
   `pantopus/seeder/staging` and `pantopus/seeder/production`, and in the `GRAFANA_ALERTS_TOKEN`
   GitHub secret (with the `PANTOPUS_ALERT_EMAIL` secret and the `GRAFANA_URL` variable).
+  `PANTOPUS_ALERT_EMAIL` is the founder's Grafana login: Grafana Cloud emails only members of the
+  organization, so the Gmail address the AWS alarms use was refused. To email another address,
+  invite it to the organization first.
+- **Alerts:** applied December 2 at 05:07 UTC; all 41 evaluated with none firing. The "Pantopus"
+  contact point sends email and the Grafana IRM integration "Pantopus", whose default route
+  triggers the "Pantopus" escalation chain (notify the founder by their default method).
 - **Production seeder stack:** deployed from `dev` on December 2, which also shipped the seeder
   changes on `master` since November 3 (curator posting off, as decided November 14). The staging
   seeder stack still runs its October 7 template with every schedule off, so staging jobs send
   nothing; deploying it with `samconfig.toml`'s staging line would switch seven job groups on.
-- **The week side by side** started when the Grafana Alerts workflow first applied the rules.
+- **The week side by side** started with the alerts on December 2, so the pull request that
+  removes the CloudWatch alarms is due from December 9.
 
 ## Rotating a key
 
