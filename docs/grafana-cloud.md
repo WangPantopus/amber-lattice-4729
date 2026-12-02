@@ -66,17 +66,15 @@ Staging first, then production. Each step says where to click.
 5. **Check it.** In Grafana: **Explore → Logs** data source, query `{environment="staging"}`.
    Lines from `api` and `worker` should appear within a minute. Then repeat steps 3–5 on the
    production host.
-6. **Connect CloudWatch.** In Grafana: **Connections → Add new connection → CloudWatch**. Set
-   **Authentication Provider** to **Grafana Assume Role** and the default region to `us-west-2`.
-   The page shows Grafana's AWS account ID and your external ID; copy both.
-7. **Create the read-only role.** Add both values to the production line in
-   `pantopus-seeder/deploy/samconfig.toml` (`GrafanaAccountId=<12 digits>
-   GrafanaExternalId=<value>`) in a pull request into `dev` (an agent can open it from the two
-   values), so later deploys keep the role. Then deploy the production seeder
-   stack as usual (`sam build && sam deploy --config-env prod`). The change set should add only
+6. **Connect CloudWatch.** Done December 1: the `cloudwatch` data source in Grafana (Connections →
+   Data sources) uses **Grafana Assume Role** with region `us-west-2`. Grafana's AWS account is
+   `008923505280` and the stack's external ID is `1947609`.
+7. **Create the read-only role.** Both values are already on the production line of
+   `pantopus-seeder/deploy/samconfig.toml`, so deploy the production seeder stack as usual
+   (`sam build && sam deploy --config-env prod`). The change set should add only
    `GrafanaCloudWatchReadRole`. Neither value is a secret: only Grafana's AWS account can use the
-   role, and only with that external ID. Leave the staging stack's values empty; one role reads
-   both environments.
+   role, and only with that external ID. The staging stack leaves them empty; one role reads both
+   environments.
 8. **Finish the data source.** Copy the stack output `GrafanaCloudWatchRoleArn` into **Assume Role
    ARN**, then **Save & test**. The data source's **Dashboards** tab imports ready-made EC2 and
    Lambda dashboards.
