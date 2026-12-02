@@ -11,7 +11,7 @@ export default function LocalBriefs({ briefs, onOpen }: { briefs: HubTodayLocalB
   if (!briefs.length) return null;
   return (
     <section className="mx-5 mb-4 space-y-2 border-t border-app-border/50 pt-3" aria-labelledby="today-local-briefs" data-testid="todayLocalBriefs">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
         <h2 id="today-local-briefs" className="text-[11px] font-extrabold uppercase tracking-wider text-app-text-secondary">Top local briefs around you</h2>
         <span className="text-[11px] text-app-text-muted">Leaves out your muted topics</span>
       </div>
@@ -33,7 +33,7 @@ export default function LocalBriefs({ briefs, onOpen }: { briefs: HubTodayLocalB
               <span className="block text-[11px] font-bold text-primary-600">
                 {brief.topic_label} · {brief.source_count} {brief.source_count === 1 ? 'source' : 'sources'}
               </span>
-              <span className="aym-serif mt-0.5 block truncate text-sm font-bold text-app-text">{brief.headline}</span>
+              <span className="aym-serif mt-0.5 line-clamp-2 text-sm font-bold leading-snug text-app-text sm:line-clamp-1">{brief.headline}</span>
             </span>
             <span className="inline-flex flex-shrink-0 items-center text-xs font-bold text-primary-600">
               Open <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />

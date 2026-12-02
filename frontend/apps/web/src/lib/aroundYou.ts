@@ -233,6 +233,27 @@ export function storyPath(storyId: string): string {
   return `/app/today/around/${encodeURIComponent(storyId)}`;
 }
 
+/** Whether this history entry was added for a story (so leaving it goes back rather than adding an entry). */
+function storyEntry(): boolean {
+  return Boolean((window.history.state as { aymStory?: boolean } | null)?.aymStory);
+}
+
+/** Opens a story as a new history entry (Back closes it). */
+export function pushStoryPath(storyId: string): void {
+  window.history.pushState({ aymStory: true }, '', storyPath(storyId));
+}
+
+/** Moves to another story in the same history entry (Prev / Next, another row in two panes). */
+export function replaceStoryPath(storyId: string): void {
+  window.history.replaceState(storyEntry() ? { aymStory: true } : null, '', storyPath(storyId));
+}
+
+/** Leaves the story: back to the entry it was opened from, or (opened from a link) to `basePath` in place. */
+export function leaveStory(basePath: string): void {
+  if (storyEntry() && window.history.length > 1) window.history.back();
+  else window.history.replaceState(null, '', basePath);
+}
+
 /** "Just now", "18m ago", "3h ago", "Yesterday", "Nov 30": how long ago, in a magazine's short words. */
 export function shortAgo(iso: string, now: number): string {
   const at = Date.parse(iso);

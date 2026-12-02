@@ -229,15 +229,16 @@ function SourceMenu({ source, onFeedback }: {
   );
 }
 
-function Sources({ storyId, sources, now, onFeedback }: {
+function Sources({ storyId, sources, now, onFeedback, wide }: {
   storyId: string;
   sources: StorySource[];
   now: number | null;
   onFeedback?: (source: StorySource, reason: SourceFeedbackReason) => Promise<boolean>;
+  wide: boolean;
 }) {
   return (
     <section className="border-t border-[var(--p-border)] pt-4" aria-labelledby={`aym-sources-${storyId}`}>
-      <div className="mb-2.5 flex items-center justify-between gap-2">
+      <div className={`mb-2.5 flex gap-x-2 gap-y-0.5 ${wide ? 'items-center justify-between' : 'flex-col'}`}>
         <h2 id={`aym-sources-${storyId}`} className="m-0 text-xs font-extrabold uppercase tracking-wider text-[var(--p-ink-sec)]">
           Sources &amp; Further Reading ({sources.length})
         </h2>
@@ -429,7 +430,7 @@ export default function StoryArticle({
 
       {action ? <ActionCard item={action} uid={`${story.id}-action`} wide={wide} /> : null}
 
-      {sources.length ? <Sources storyId={story.id} sources={sources} now={now} onFeedback={onSourceFeedback} /> : null}
+      {sources.length ? <Sources storyId={story.id} sources={sources} now={now} onFeedback={onSourceFeedback} wide={wide} /> : null}
     </div>
   );
 }
