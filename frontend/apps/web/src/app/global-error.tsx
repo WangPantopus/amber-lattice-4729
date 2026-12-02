@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { reportCaughtError } from '@/components/FrontendObservability';
 
 function clearWebAppStorage() {
   if (typeof window === 'undefined') return;
@@ -21,6 +22,7 @@ export default function GlobalError({
 }) {
   useEffect(() => {
     console.error('[GlobalError]', error);
+    reportCaughtError(error);
   }, [error]);
 
   return (
