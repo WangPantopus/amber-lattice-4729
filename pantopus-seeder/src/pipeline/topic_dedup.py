@@ -79,8 +79,8 @@ def load_recent_topics(
     region: str,
     *,
     days: int = LOOKBACK_DAYS,
-) -> list[tuple[str, set[str]]]:
-    """Return ``(id, token_set)`` tuples for non-rejected items in the window.
+) -> list[tuple[str, set[str], str | None]]:
+    """Return ``(id, token_set, source)`` tuples for non-rejected items in the window.
 
     Includes items in ``queued``, ``humanized``, and ``posted`` status — all
     the states where the story is either already in front of users or on its
@@ -90,7 +90,7 @@ def load_recent_topics(
     try:
         result = (
             supabase_client.table("seeder_content_queue")
-            .select("id, raw_title, raw_body")
+            .select("id, raw_title, raw_body, source")
             .eq("region", region)
             .in_("status", ["queued", "humanized", "posted"])
             .gte("updated_at", cutoff)
@@ -101,30 +101,42 @@ def load_recent_topics(
         log.warning("Failed to load recent topics for %s", region, exc_info=True)
         return []
 
-    out: list[tuple[str, set[str]]] = []
+    out: list[tuple[str, set[str], str | None]] = []
     for row in result.data or []:
         tokens = normalize_title(
             row.get("raw_title") or "",
             row.get("raw_body"),
         )
         if len(tokens) >= _MIN_TOKENS:
-            out.append((row["id"], tokens))
+            out.append((row["id"], tokens, row.get("source")))
     return out
 
 
 def find_duplicate_topic(
     candidate_title: str,
-    recent_topics: list[tuple[str, set[str]]],
+    recent_topics: list[tuple],
     *,
     candidate_body: str | None = None,
     threshold: float = TOPIC_DUP_THRESHOLD,
+    candidate_source: str | None = None,
+    same_source_only: bool = False,
 ) -> tuple[str, float] | None:
-    """Return ``(posted_id, score)`` for the best match above threshold, else ``None``."""
+    """Return ``(posted_id, score)`` for the best match above threshold, else ``None``.
+
+    ``recent_topics`` holds ``(id, token_set)`` or ``(id, token_set, source)`` tuples. With ``same_source_only`` only
+    the candidate's own outlet's items count: a second outlet's report of the same event is kept, so Around you can
+    put both in one story with both credited (AYM, December 2, 2026); one outlet re-titling its own story is still
+    a duplicate.
+    """
     cand = normalize_title(candidate_title, candidate_body)
     if len(cand) < _MIN_TOKENS:
         return None
     best: tuple[str, float] | None = None
-    for posted_id, tokens in recent_topics:
+    for entry in recent_topics:
+        posted_id, tokens = entry[0], entry[1]
+        source = entry[2] if len(entry) > 2 else None
+        if same_source_only and source != candidate_source:
+            continue
         score = jaccard(cand, tokens)
         if score >= threshold and (best is None or score > best[1]):
             best = (posted_id, score)
