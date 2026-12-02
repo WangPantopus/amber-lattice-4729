@@ -25,10 +25,13 @@ Grafana reads CPU credits). It has no alarms, no SNS topics and no custom metric
 | SNS alarm emails | Grafana's "Pantopus" contact point: email, plus the IRM phone app. |
 | 31 Lambda log groups | Stay; read in Grafana through the `cloudwatch` data source (Explore → cloudwatch → Logs). |
 
-Free-plan use stays well inside its limits: each host sends about 700 series (of 10,000: about
-280 for the host, 40 for its containers and 400 for its environment's database), the Lambdas about
-100, the two uptime checks about 87,000 runs a month (of 100,000), and logs a small part of 50 GB.
-Grafana reading CPU credits and Lambda logs from CloudWatch costs cents a month.
+Free-plan use stays well inside its limits: each host sends about 1,150 series (of 10,000: about
+275 for the host, 40 for its containers, 400 for its environment's database and 430 for the API's
+and worker's own numbers), the Lambdas about 100, the two uptime checks about 87,000 runs a month
+(of 100,000), and logs and traces a small part of 50 GB each (the app traces a quarter of
+requests). On December 2 the stack had about 2,550 active series, with production's app numbers
+still to come at the next promotion. Grafana reading CPU credits, EBS and network numbers and
+Lambda logs from CloudWatch costs cents a month.
 
 ## The hosts
 
