@@ -32,8 +32,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -147,6 +152,7 @@ internal fun MagazineSectionHeading(
 }
 
 /** The strip over the lead story: roadwork tonight, a wildfire, a recall (`MagazineAlertDto`). */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun MagazineAlertStrip(
     alert: MagazineAlertDto,
@@ -253,8 +259,8 @@ internal fun MagazineLeadCard(
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorderSubtle))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s3)) {
-                CountText("${counts.reactionEmoji} ${counts.reactions}")
-                CountText("💬 ${counts.replies} ${if (counts.replies == 1) "local" else "locals"}")
+                if (counts.reactions > 0) CountText("${counts.reactionEmoji} ${counts.reactions}")
+                if (counts.replies > 0) CountText("💬 ${counts.replies} ${if (counts.replies == 1) "local" else "locals"}")
                 if (counts.reposts > 0) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         PantopusIconImage(icon = PantopusIcon.ArrowsRepeat, contentDescription = null, size = 14.dp, tint = PantopusColors.appTextSecondary)
@@ -309,11 +315,14 @@ internal fun MagazineStoryRow(
                 story.dek?.takeIf { it.isNotBlank() }?.let {
                     Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s3)) {
-                    CountText("${counts.reactionEmoji} ${counts.reactions}")
-                    CountText("💬 ${counts.replies} ${if (counts.replies == 1) "reply" else "replies"}")
-                    if (story.isOfficial) {
-                        Text("Official brief", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.success, maxLines = 1)
+                // Counts only once there are some: a row of zeros is noise.
+                if (counts.reactions > 0 || counts.replies > 0 || story.isOfficial) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s3)) {
+                        if (counts.reactions > 0) CountText("${counts.reactionEmoji} ${counts.reactions}")
+                        if (counts.replies > 0) CountText("💬 ${counts.replies} ${if (counts.replies == 1) "reply" else "replies"}")
+                        if (story.isOfficial) {
+                            Text("Official brief", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.success, maxLines = 1)
+                        }
                     }
                 }
             }
@@ -631,7 +640,7 @@ internal fun MagazineUpcomingCard(
                         .combinedClickable(role = Role.Button, onClickLabel = "Add ${item.title} to your calendar", onClick = onAddToCalendar)
                         .heightIn(min = 36.dp)
                         .padding(horizontal = 10.dp, vertical = 8.dp)
-                        .testTag("aroundYouUpcomingCal_${item.id}")
+                        .testTag("aroundYouAddToCalendar_${item.id}")
                         .semantics { contentDescription = "Add ${item.title} to your calendar" },
             )
         }
@@ -660,7 +669,7 @@ internal fun MagazineStateCard(
                 .border(1.dp, if (selected) PantopusColors.primary300 else PantopusColors.appBorder, shape)
                 .combinedClickable(role = Role.Button, onClickLabel = "Read the brief", onClick = onOpen)
                 .padding(Spacing.s4)
-                .testTag("aroundYouState_${story.id}")
+                .testTag("aroundYouStateStory_${story.id}")
                 .semantics(mergeDescendants = true) { this.selected = selected },
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
@@ -776,3 +785,40 @@ private fun Modifier.storySemantics(
             }
         customActions = actions
     }
+
+/**
+ * One piece of a rounded card cut into rows (each row its own list item): the card's fill and one continuous 1 dp
+ * outline, rounded at the top of the [first] piece and the bottom of the [last], so stacked pieces read as one card.
+ */
+internal fun Modifier.groupedPiece(
+    first: Boolean,
+    last: Boolean,
+    radius: Dp = Radii.xl2,
+    line: Color = PantopusColors.appBorder,
+    fill: Color = PantopusColors.appSurface,
+): Modifier {
+    val shape =
+        RoundedCornerShape(
+            topStart = if (first) radius else 0.dp,
+            topEnd = if (first) radius else 0.dp,
+            bottomStart = if (last) radius else 0.dp,
+            bottomEnd = if (last) radius else 0.dp,
+        )
+    return clip(shape)
+        .background(fill)
+        .drawWithContent {
+            drawContent()
+            val stroke = 1.dp.toPx()
+            val corner = radius.toPx()
+            // An outline taller than the piece where the card goes on, so only this piece's own edges show (clipped).
+            val top = if (first) stroke / 2 else -corner * 2
+            val bottom = if (last) size.height - stroke / 2 else size.height + corner * 2
+            drawRoundRect(
+                color = line,
+                topLeft = Offset(stroke / 2, top),
+                size = Size(size.width - stroke, bottom - top),
+                cornerRadius = CornerRadius(corner - stroke / 2),
+                style = Stroke(stroke),
+            )
+        }
+}

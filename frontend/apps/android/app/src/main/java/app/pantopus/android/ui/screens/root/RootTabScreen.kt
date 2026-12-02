@@ -3361,6 +3361,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 navController.navigateToRootTab(PantopusRoute.Today)
                 DeepLinkRouter.consume()
             }
+            // An Around you story (a briefing's "Top local briefs", a notice, a /news page tapped in the app): Today.
+            is DeepLinkRouter.Destination.AroundStory -> {
+                navController.navigateToRootTab(PantopusRoute.Today)
+                DeepLinkRouter.consume()
+            }
             is DeepLinkRouter.Destination.HubToday -> {
                 // Morning/Evening Briefing push → the stored delivery, not just
                 // the live `/api/hub/today` snapshot.

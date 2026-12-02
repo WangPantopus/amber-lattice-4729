@@ -31,8 +31,18 @@ internal class AroundYouLists(
     private val aroundYou: AroundYouRepository,
     private val postsRepository: PostsRepository,
     private val cards: () -> ProfilePostCards?,
+    /**
+     * Where All's earlier stories start (the redesign, `CONTRACT.md` §3.2): the magazine's `next`, so Earlier never
+     * repeats the magazine; a cursor of null means nothing is earlier. Null (no magazine): All reads from its top.
+     */
+    private val earlierFrom: () -> EarlierStart?,
     private val pagePosts: () -> List<FeedPost>,
 ) {
+    /** The magazine's `next` ([value] null: nothing earlier). */
+    data class EarlierStart(
+        val value: String?,
+    )
+
     /** The chosen list, as far as it has been read. */
     data class State(
         val id: String = ALL,
@@ -111,11 +121,17 @@ internal class AroundYouLists(
         val at = place ?: return
         val now = _state.value
         if (now.loading || !now.hasMore) return
+        val start = if (now.id == ALL && now.pages == 0) earlierFrom() else null
+        if (start != null && start.value == null) {
+            // The magazine says nothing is earlier: the list has ended before its first read.
+            _state.value = now.copy(pages = 1, next = null)
+            return
+        }
         val mine = generation
         val startedAt = revision()
         _state.value = now.copy(loading = true, failed = false)
         scope.launch {
-            val result = aroundYou.readList(at, now.id, now.next)
+            val result = aroundYou.readList(at, now.id, if (now.pages == 0) start?.value else now.next)
             if (mine != generation) return@launch
             val before = _state.value
             _state.value =
@@ -141,12 +157,18 @@ internal class AroundYouLists(
         val now = _state.value
         // Earlier stories that were never asked for stay unasked.
         if (now.pages == 0 && now.id == ALL) return
+        val start = if (now.id == ALL) earlierFrom() else null
         generation += 1
+        if (start != null && start.value == null) {
+            _state.value = State(id = now.id, pages = 1)
+            showCards(revision())
+            return
+        }
         val mine = generation
         val startedAt = revision()
         _state.value = now.copy(loading = true, failed = false)
         scope.launch {
-            val result = aroundYou.readList(at, now.id, null)
+            val result = aroundYou.readList(at, now.id, start?.value)
             if (mine != generation) return@launch
             _state.value =
                 when (result) {

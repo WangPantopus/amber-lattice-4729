@@ -145,7 +145,13 @@ class TodayTabViewModel
          */
         internal val aroundLists: AroundYouLists? by lazy {
             if (!::aroundYou.isInitialized || !::postsRepository.isInitialized) return@lazy null
-            AroundYouLists(viewModelScope, aroundYou, postsRepository, { aroundCards }) { _around.value?.cardPosts.orEmpty() }
+            AroundYouLists(
+                scope = viewModelScope,
+                aroundYou = aroundYou,
+                postsRepository = postsRepository,
+                cards = { aroundCards },
+                earlierFrom = { _around.value?.magazine?.let { AroundYouLists.EarlierStart(it.next) } },
+            ) { _around.value?.cardPosts.orEmpty() }
         }
 
         private val _locating = MutableStateFlow(false)
@@ -240,6 +246,11 @@ class TodayTabViewModel
             if (::aroundYou.isInitialized) aroundYou.rememberEdition(order.ifEmpty { listOfNotNull(story) })
             _selectedStory.value = storyId
             story?.post?.let { post -> if (::postsRepository.isInitialized) postsRepository.seedDetail(post) }
+        }
+
+        /** The order the Story Reader moves through, without opening a story (the 2-pane reader's first story). */
+        fun useEdition(order: List<StoryCardDto>) {
+            if (::aroundYou.isInitialized) aroundYou.rememberEdition(order)
         }
 
         /** The 2-pane reader moved on (Prev / Next): the row it shows is highlighted. */

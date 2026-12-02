@@ -101,6 +101,13 @@ object DeepLinkRouter {
 
         data class Post(val id: String) : Destination
 
+        /**
+         * An Around you story in the Story Reader (`CONTRACT.md` §3.6): `/app/today/around/<story id>` (notifications,
+         * the briefings' "Top local briefs", `pantopus:///app/today/around/<id>`) and a public story page
+         * `https://pantopus.com/news/<state>/<city>/<slug>` tapped in the app ([key]: an id or a slug).
+         */
+        data class AroundStory(val key: String) : Destination
+
         data class Gig(val id: String) : Destination
 
         data class Listing(val id: String) : Destination
@@ -980,7 +987,14 @@ object DeepLinkRouter {
             "home" -> Destination.Home
             "nearby" -> if (segments.size == 1) Destination.Nearby else Destination.Unknown(raw)
             "notifications" -> Destination.Notifications
-            "today" -> if (segments.size == 1) Destination.TodayTab else Destination.Unknown(raw)
+            "today" ->
+                when {
+                    segments.size == 1 -> Destination.TodayTab
+                    segments.size == 3 && segments[1] == "around" -> Destination.AroundStory(segments[2])
+                    else -> Destination.Unknown(raw)
+                }
+            // A public story page, `/news/<state>/<city>/<slug>` (`statewide` is a state's own city slug).
+            "news" -> if (segments.size == 4) Destination.AroundStory(segments[3]) else Destination.Unknown(raw)
             "assistant" ->
                 if (segments.size == 1) {
                     Destination.Assistant(

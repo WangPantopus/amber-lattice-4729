@@ -160,8 +160,15 @@ internal fun AroundYouMagazine(
     LaunchedEffect(nearEnd, selected, state.pages, state.canReadMore, canAsk) {
         if (canAsk && nearEnd && state.canReadMore) lists?.onMore?.invoke()
     }
+    // "Around Vancouver & Clark County"; a place that is the county itself ("Clark County, WA") names it once.
     val town = magazine.placeLabel.substringBefore(',').trim()
-    val county = magazine.coverage.firstOrNull { it.tier == "county" }?.label?.takeIf { !it.equals(town, ignoreCase = true) }
+    val county =
+        magazine.coverage
+            .firstOrNull { it.tier == "county" }
+            ?.label
+            ?.substringBefore(',')
+            ?.trim()
+            ?.takeIf { it.isNotBlank() && !it.equals(town, ignoreCase = true) }
     val narrow = LocalConfiguration.current.screenWidthDp < SHELF_FULL_WIDTH_DP
     LazyColumn(
         state = listState,
@@ -207,7 +214,7 @@ internal fun AroundYouMagazine(
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = Spacing.s4),
                             horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
-                            modifier = Modifier.testTag("aroundYouUpcoming"),
+                            modifier = Modifier.testTag("aroundYouComingUp"),
                         ) {
                             items(magazine.upcoming, key = { it.id }) { item ->
                                 MagazineUpcomingCard(
@@ -247,6 +254,7 @@ internal fun AroundYouMagazine(
             if (lead == null && rows.isEmpty() && stateStories.isEmpty() && magazine.upcoming.isEmpty() && listed == 0) {
                 item(key = "empty") {
                     MagazineEmpty(
+                        modifier = Modifier.testTag("aroundYouEmpty"),
                         title = if (muted.isNotEmpty()) "Nothing new outside your muted topics" else "Nothing new around ${town.ifBlank { "you" }} yet",
                         body =
                             if (muted.isNotEmpty()) {
@@ -295,21 +303,7 @@ private fun LazyListScope.storyRows(
         item(key = "${group}_${story.id}") {
             val first = index == 0
             val last = index == stories.lastIndex
-            val shape =
-                RoundedCornerShape(
-                    topStart = if (first) Radii.xl2 else 0.dp,
-                    topEnd = if (first) Radii.xl2 else 0.dp,
-                    bottomStart = if (last) Radii.xl2 else 0.dp,
-                    bottomEnd = if (last) Radii.xl2 else 0.dp,
-                )
-            Column(
-                modifier =
-                    Modifier
-                        .padding(horizontal = Spacing.s4)
-                        .clip(shape)
-                        .background(PantopusColors.appSurface)
-                        .border(1.dp, PantopusColors.appBorder, shape),
-            ) {
+            Column(modifier = Modifier.padding(horizontal = Spacing.s4).groupedPiece(first, last)) {
                 MagazineStoryRow(story, counts(story), nowMs, selected = story.id == selectedStoryId, onOpen = { open(story) }, menu = menu)
                 if (!last) Box(Modifier.fillMaxWidth().padding(horizontal = Spacing.s4).height(1.dp).background(PantopusColors.appBorderSubtle))
             }

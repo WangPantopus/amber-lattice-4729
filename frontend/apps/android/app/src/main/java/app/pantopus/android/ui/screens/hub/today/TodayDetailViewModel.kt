@@ -5,7 +5,7 @@ package app.pantopus.android.ui.screens.hub.today
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.pantopus.android.data.api.models.hub.BriefingDeliveryDto
+import app.pantopus.android.data.api.models.hub.BriefingDeliveryResponse
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.hub.HubRepository
@@ -78,7 +78,8 @@ class TodayDetailViewModel
                 viewModelScope.launch {
                     // Resolve the stored briefing first when the push carried one,
                     // so a briefing that outlives the live Today window still opens.
-                    val briefing = fetchBriefing()
+                    val delivery = fetchBriefing()
+                    val briefing = delivery?.briefing
                     if (generation != readGeneration) return@launch
                     (briefing?.briefingKind ?: requestedKind)?.let { _headerTitle.value = titleForKind(it) }
                     val result = repository.todayDetail()
@@ -91,7 +92,7 @@ class TodayDetailViewModel
                                 if (!payload.isRenderable && !hasStoredSummary) {
                                     TodayDetailUiState.Error("Today's briefing isn't available right now.")
                                 } else {
-                                    val content = TodayDetailMapper.fromPayload(payload, briefing)
+                                    val content = TodayDetailMapper.fromPayload(payload, briefing, storedLocalBriefs = delivery?.localBriefs)
                                     if (content.isAlert) {
                                         TodayDetailUiState.Alert(content)
                                     } else {
@@ -104,7 +105,9 @@ class TodayDetailViewModel
                             // falls back the same way.
                             _state.value =
                                 if (!briefing?.summaryText.isNullOrEmpty()) {
-                                    TodayDetailUiState.Populated(TodayDetailMapper.fromPayload(null, briefing))
+                                    TodayDetailUiState.Populated(
+                                        TodayDetailMapper.fromPayload(null, briefing, storedLocalBriefs = delivery?.localBriefs),
+                                    )
                                 } else {
                                     TodayDetailUiState.Error(result.error.displayMessage("Couldn't load Today."))
                                 }
@@ -117,9 +120,9 @@ class TodayDetailViewModel
          * `GET /api/hub/briefings/:id`. A missing / expired delivery degrades to
          * the live Today payload rather than failing the screen.
          */
-        private suspend fun fetchBriefing(): BriefingDeliveryDto? {
+        private suspend fun fetchBriefing(): BriefingDeliveryResponse? {
             val id = briefingDeliveryId ?: return null
-            return (repository.briefingDelivery(id) as? NetworkResult.Success)?.data?.briefing
+            return (repository.briefingDelivery(id) as? NetworkResult.Success)?.data
         }
 
         fun refresh() = load()

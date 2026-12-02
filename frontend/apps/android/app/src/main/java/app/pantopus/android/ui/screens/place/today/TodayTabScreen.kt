@@ -291,6 +291,10 @@ fun TodayTabScreen(
         val listWidth = (maxWidth * LIST_SHARE).coerceIn(LIST_MIN_WIDTH, LIST_MAX_WIDTH)
         // The story on the right: the row tapped last, else the lead (or the first story).
         val paneStory = selectedStory ?: magazine?.let { it.lead ?: it.stories.firstOrNull() ?: it.acrossState.firstOrNull() }?.id
+        // Before a tap the reader on the right moves through the whole edition, top to bottom.
+        LaunchedEffect(twoPane, magazine) {
+            if (twoPane && magazine != null && selectedStory == null) viewModel.useEdition(magazine.allStories)
+        }
         // Folding (or a narrower window) while reading a story there keeps reading it, pushed.
         var wasTwoPane by rememberSaveable { mutableStateOf(twoPane) }
         LaunchedEffect(twoPane) {
@@ -619,7 +623,7 @@ private fun TopicsButton(
                 .clip(shape)
                 .clickable(role = Role.Button, onClickLabel = "Choose Around you topics", onClick = edition.onTopics)
                 .padding(horizontal = 4.dp, vertical = 6.dp)
-                .testTag("aroundYouTopics")
+                .testTag("aroundYouTopicsButton")
                 .semantics(mergeDescendants = true) { contentDescription = "Topics. $label" },
         verticalAlignment = Alignment.CenterVertically,
     ) {

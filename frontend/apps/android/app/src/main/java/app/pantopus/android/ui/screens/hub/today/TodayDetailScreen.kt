@@ -46,11 +46,13 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.routing.DeepLinkRouter
+import app.pantopus.android.data.api.models.aroundyou.LocalBriefDto
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusElevations
@@ -252,6 +254,12 @@ internal fun TodayBriefing(
             modifier = Modifier.testTag("todayDetailSignals"),
         ) {
             SignalsList(content.signals, onOpenRoute = { route -> if (DeepLinkRouter.canRoute(route)) DeepLinkRouter.handle(route) })
+        }
+
+        if (content.localBriefs.isNotEmpty()) {
+            TodaySectionCard(title = "Top local briefs around you", modifier = Modifier.testTag("todayDetailLocalBriefs")) {
+                LocalBriefRows(content.localBriefs)
+            }
         }
 
         if (content.around.isNotEmpty()) {
@@ -633,6 +641,58 @@ private fun AroundList(items: List<TodayAroundItem>) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 Dot(item.tone.foreground(), 6.dp)
                 Text(item.text, style = PantopusTextStyle.caption, color = PantopusColors.appTextStrong)
+            }
+        }
+    }
+}
+
+// MARK: - Top local briefs around you
+
+/**
+ * The briefing's top 1–2 local stories (`CONTRACT.md` §3.5): topic and sources, the headline, and Open, which opens the
+ * Story Reader (`/app/today/around/<id>`). Muted topics never reach this list.
+ */
+@Composable
+private fun LocalBriefRows(briefs: List<LocalBriefDto>) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(start = Spacing.s3, end = Spacing.s3, bottom = Spacing.s3),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        Text("Respects your muted topics", style = PantopusTextStyle.caption, color = PantopusColors.appTextMuted)
+        briefs.forEach { brief ->
+            val link = brief.link?.takeIf { it.isNotBlank() } ?: "/app/today/around/${brief.storyId}"
+            val meta =
+                listOfNotNull(
+                    brief.topicLabel.takeIf { it.isNotBlank() },
+                    brief.sourceCount.takeIf { it > 0 }?.let { if (it == 1) "1 source" else "$it sources" },
+                ).joinToString(" · ")
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(Radii.lg))
+                        .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
+                        .clickable(onClickLabel = "Open the brief") { if (DeepLinkRouter.canRoute(link)) DeepLinkRouter.handle(link) }
+                        .padding(horizontal = Spacing.s3, vertical = Spacing.s3)
+                        .testTag("todayDetailLocalBrief_${brief.storyId}")
+                        .semantics(mergeDescendants = true) {},
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (meta.isNotEmpty()) {
+                        Text(meta, style = PantopusTextStyle.caption.copy(fontWeight = FontWeight.SemiBold), color = PantopusColors.primary600)
+                    }
+                    Text(
+                        brief.headline,
+                        style = PantopusTextStyle.small.copy(fontWeight = FontWeight.SemiBold),
+                        color = PantopusColors.appText,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text("Open", style = PantopusTextStyle.small.copy(fontWeight = FontWeight.Bold), color = PantopusColors.primary600)
+                PantopusIconImage(icon = PantopusIcon.ArrowRight, contentDescription = null, size = 16.dp, tint = PantopusColors.primary600)
             }
         }
     }

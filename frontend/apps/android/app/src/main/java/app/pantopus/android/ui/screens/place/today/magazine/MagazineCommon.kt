@@ -95,8 +95,11 @@ fun agoLabel(
     }
 }
 
-/** "Updated 18m ago" for a card: its update, or its publication when it has none. */
-fun StoryCardDto.updatedLabel(nowMs: Long): String? = agoLabel(updatedAt ?: publishedAt, nowMs)?.let { "Updated $it" }
+/** "Updated 18m ago", "Updated yesterday" for a card: its update, or its publication when it has none. */
+fun StoryCardDto.updatedLabel(nowMs: Long): String? = agoLabel(updatedAt ?: publishedAt, nowMs)?.let { "Updated ${it.midSentence()}" }
+
+/** "Just now" and "Yesterday" read in lower case after a word ("Updated yesterday"); dates and counts stay. */
+fun String.midSentence(): String = if (this == "Just now" || this == "Yesterday") replaceFirstChar { it.lowercase() } else this
 
 /** "8:15 AM" (today), "Yesterday 6:40 AM" or "Mon, Nov 30 7:00 AM": when [iso] was, for the reader's meta line. */
 fun clockLabel(
