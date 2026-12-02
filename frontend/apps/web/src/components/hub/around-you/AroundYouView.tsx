@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { QueryKey } from '@tanstack/react-query';
 import type { AroundYou, AroundYouMagazine as Magazine, StoryCard, StoryTopicId } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
-import { storyPath } from '@/lib/aroundYou';
+import { leaveStory, pushStoryPath, replaceStoryPath, storyPath } from '@/lib/aroundYou';
 import AroundYouMagazine from './AroundYouMagazine';
 import StoryReader, { type StoryStep } from './StoryReader';
 import { mutableTopics, useTopicMutes } from './TopicsButton';
@@ -50,7 +50,6 @@ export default function AroundYouView({
   const magazine = data.magazine;
   // The list a story was opened from (Prev / Next) and the card itself (drawn at once, with its distance).
   const [opened, setOpened] = useState<{ card: StoryCard | null; list: StoryCard[] } | null>(null);
-  const pushed = useRef(false);
   const listScroll = useRef(0);
 
   const front = useMemo(() => [
@@ -68,14 +67,12 @@ export default function AroundYouView({
   const next = index >= 0 ? step(list[index + 1]) : null;
 
   const go = useCallback((id: string, mode: 'push' | 'replace') => {
-    const path = storyPath(id);
-    if (window.location.pathname === path) return;
+    if (window.location.pathname === storyPath(id)) return;
     if (mode === 'push') {
       listScroll.current = window.scrollY;
-      pushed.current = true;
-      window.history.pushState(null, '', path);
+      pushStoryPath(id);
     } else {
-      window.history.replaceState(null, '', path);
+      replaceStoryPath(id);
     }
   }, []);
 
@@ -96,14 +93,7 @@ export default function AroundYouView({
     go(id, wide || storyId ? 'replace' : 'push');
   }, [front, go, wide, storyId]);
 
-  const back = useCallback(() => {
-    if (pushed.current && window.history.length > 1) {
-      pushed.current = false;
-      window.history.back();
-    } else {
-      window.history.replaceState(null, '', basePath);
-    }
-  }, [basePath]);
+  const back = useCallback(() => leaveStory(basePath), [basePath]);
 
   // Back on a phone: the list comes back where it was.
   const hadStory = useRef(Boolean(storyId));
