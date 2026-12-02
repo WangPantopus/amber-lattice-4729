@@ -179,6 +179,35 @@ const groups = {
       op: 'lt', threshold: 14, summary: 'An API TLS certificate expires within 14 days',
       description: 'The certificate the uptime check saw expires in under 14 days. Check the certificate renewal for that API host.' }),
   ],
+
+  // The database, from Supabase's metrics endpoint, read by each host's shipper for its own
+  // environment. Missing numbers are OK here: "Database numbers missing" says when they stop.
+  database: [
+    promRule({ uid: 'pantopus-database-connections', title: 'Database connections near the limit',
+      expr: '100 * max by (environment) (pg_stat_database_num_backends{job="supabase"}) / max by (environment) (max_connections_connection_count{job="supabase"})',
+      op: 'gt', threshold: 80, pendingFor: '10m', summary: 'Postgres has more than 80% of its connections open',
+      description: 'More than 80 percent of max_connections have been open for ten minutes; at the limit new connections fail. Check the API and worker database calls, the poolers, PostgREST\'s pool and long transactions on the Pantopus · Database dashboard.' }),
+    promRule({ uid: 'pantopus-database-numbers-missing', title: 'Database numbers missing',
+      expr: 'max by (environment) (max_over_time(up{job="supabase"}[5m]))', op: 'lt', threshold: 1, pendingFor: '10m',
+      summary: 'The host has not read the database\'s numbers for 15 minutes',
+      description: 'The shipper could not read Supabase\'s metrics endpoint, so the database connections alert cannot fire. A changed service-role key reaches the shipper with the next release; run scripts/deploy/log-shipper.sh on the host to pick it up sooner. If the whole host is silent, its own alert fires instead.' }),
+  ],
+
+  // Containers on the hosts (cAdvisor in the shipper) and the hosts' out-of-memory kills.
+  containers: [
+    promRule({ uid: 'pantopus-container-restarted', title: 'Container restarted',
+      expr: 'sum by (environment, container) (changes(container_start_time_seconds{job="integrations/cadvisor",container=~"pantopus-.+"}[10m]))',
+      op: 'gt', threshold: 0, summary: 'Docker restarted a Pantopus container',
+      description: 'A container stopped and Docker started it again: a crash, an out-of-memory kill, a host restart, or a failed release restoring the previous container. Releases start new containers and do not count. Check the container\'s logs and the Pantopus · Hosts and containers dashboard. Clears ten minutes later.' }),
+    promRule({ uid: 'pantopus-container-unhealthy', title: 'Container unhealthy',
+      expr: 'max by (environment, container) (max_over_time(container_health_state{job="integrations/cadvisor",service=~"api|worker"}[5m]))',
+      op: 'lt', threshold: 1, summary: 'The API or worker has failed its Docker health check for five minutes',
+      description: 'Docker\'s health check (scripts/healthcheck.js or scripts/worker-healthcheck.js) has not passed for five minutes. The worker has no outside check, so this is the alert that notices a stuck worker. Check its logs; Docker does not restart an unhealthy container by itself.' }),
+    promRule({ uid: 'pantopus-host-oom-kill', title: 'Out-of-memory kill',
+      expr: 'sum by (environment) (increase(node_vmstat_oom_kill{job="integrations/unix"}[10m]))',
+      op: 'gt', threshold: 0, summary: 'The host killed a process because it ran out of memory',
+      description: 'The kernel killed a process for memory. The API and worker have no memory limit of their own, so it was most likely one of them; "Container restarted" usually follows. Check memory by container on the Pantopus · Hosts and containers dashboard. Clears ten minutes later.' }),
+  ],
 };
 
 async function grafana(method, path, body) {
