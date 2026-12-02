@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.place.today.magazine.reader
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -440,6 +441,7 @@ private fun ReplyBody(
  * The reply box: "Add a helpful local note or reply…" and Reply, with "Replying to Maya R. · Cancel" over it while it
  * answers a reply. Its row keeps the keyboard (app/CLAUDE.md), and it rises into view above the keyboard.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun LocalsComposer(
     thread: StoryThread,

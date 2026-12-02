@@ -243,7 +243,8 @@ private fun ReaderFrame(
     ImeLiftColumn(modifier = modifier.fillMaxSize().background(colors.bg).testTag("storyReader")) {
         ReaderChrome(
             title = story?.let { listOf(it.topicWords, it.placeLabel).filter { part -> part.isNotBlank() }.joinToString(" · ") }.orEmpty(),
-            saved = card?.actions?.isSaved,
+            // The card controller's state once it has the post; until then the post's own (Save shows from the start).
+            saved = card?.actions?.isSaved ?: story?.post?.userHasSaved,
             onBack = onBack,
             onAa = { aa = true },
             onSave = { postId?.let { viewModel.cards.toggleSave(it) } },
