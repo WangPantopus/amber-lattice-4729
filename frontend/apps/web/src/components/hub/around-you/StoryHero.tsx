@@ -1,0 +1,270 @@
+'use client';
+
+// The picture at the top of a story (Around you Magazine, 2026-12-02): a local map with how far it is, a civic figure,
+// licensed or public-domain photos with their credit, or a typographic masthead. Never a grey box: a map whose tiles
+// can't load draws its own plain map. Drawn on the reader's paper (`--p-*` tokens); magazine cards use the app's look.
+import dynamic from 'next/dynamic';
+import { useState } from 'react';
+import { ChevronLeft, ChevronRight, Navigation, ZoomIn, ZoomOut } from 'lucide-react';
+import type { StoryHero as Hero } from '@pantopus/api';
+import { MAP_PUBLIC_TOKEN } from '@/components/map/constants';
+import type { Paper } from './readerSettings';
+import { useElementWidth } from './useElementWidth';
+
+const StoryMap = dynamic(() => import('./StoryMap'), { ssr: false, loading: () => null });
+
+const TONE = { primary: '#0369A1', amber: '#B45309', red: '#B91C1C' } as const;
+
+const ACCENT: Record<string, { bg: string; fg: string; border: string }> = {
+  amber: { bg: 'var(--p-amber-tint)', fg: 'var(--p-amber)', border: 'var(--p-amber-border)' },
+  emerald: { bg: 'var(--p-emerald-tint)', fg: 'var(--p-emerald)', border: 'var(--p-border)' },
+  primary: { bg: 'var(--p-primary-tint)', fg: 'var(--p-primary)', border: 'var(--p-brief-border)' },
+  red: { bg: 'var(--p-red-tint)', fg: 'var(--p-red)', border: 'var(--p-red-border)' },
+};
+
+export function directionsUrl(lat: number, lng: number): string {
+  return `https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(5)},${lng.toFixed(5)}`;
+}
+
+/** A plain drawn map for when the tiles can't load (or there is no map key): land, a few streets, the pin. */
+function DrawnMap({ tone }: { tone: keyof typeof TONE }) {
+  const pin = TONE[tone] ?? TONE.primary;
+  return (
+    <svg viewBox="0 0 400 190" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full" aria-hidden="true">
+      <rect width="400" height="190" fill="var(--p-map-land)" />
+      <path d="M30 24 L118 18 L124 70 L34 76 Z" fill="var(--p-map-park)" />
+      <path d="M280 120 L372 114 L378 168 L284 172 Z" fill="var(--p-map-park)" />
+      <path d="M0 52 L400 46 M0 136 L400 130 M88 0 L94 190 M300 0 L306 190" stroke="var(--p-map-road)" strokeWidth="4" fill="none" />
+      <path d="M0 96 L400 90 M196 0 L206 190" stroke="var(--p-map-road)" strokeWidth="9" fill="none" />
+      <circle cx="201" cy="93" r="30" fill={pin} opacity="0.12" />
+      <circle cx="201" cy="93" r="30" fill="none" stroke={pin} strokeWidth="1.5" strokeDasharray="4 3" opacity="0.5" />
+      <circle cx="201" cy="93" r="7" fill={pin} stroke="#FFFFFF" strokeWidth="2.5" />
+    </svg>
+  );
+}
+
+function Pill({ children, dot }: { children: React.ReactNode; dot?: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--p-border)] bg-[var(--p-surface)] px-2.5 py-1 text-[11px] font-bold text-[var(--p-ink)] shadow-sm">
+      {dot ? <span className="inline-block h-2 w-2 rounded-full" style={{ background: dot }} aria-hidden="true" /> : null}
+      {children}
+    </span>
+  );
+}
+
+function MapHero({ hero, compact, paper, distanceLabel }: {
+  hero: Extract<Hero, { kind: 'map' }>;
+  compact: boolean;
+  paper: Paper;
+  distanceLabel: string | null;
+}) {
+  const [zoomed, setZoomed] = useState(false);
+  const [drawn, setDrawn] = useState(!MAP_PUBLIC_TOKEN);
+  // Under 520 px the buttons show their icons only, so the place's name keeps its room.
+  const { ref: boxRef, width } = useElementWidth<HTMLDivElement>();
+  const roomy = width >= 520;
+  const tone = (hero.tone in TONE ? hero.tone : 'primary') as keyof typeof TONE;
+  const distance = distanceLabel ?? hero.distance_label ?? null;
+  const directions = directionsUrl(hero.lat, hero.lng);
+  const map = (
+    <>
+      <DrawnMap tone={tone} />
+      {!drawn ? (
+        <StoryMap lat={hero.lat} lng={hero.lng} radius={hero.radius_m} tone={tone} paper={paper} zoomed={zoomed} onTilesFailed={() => setDrawn(true)} />
+      ) : null}
+    </>
+  );
+  return (
+    <div
+      ref={boxRef}
+      className={`aym-map relative overflow-hidden rounded-2xl border border-[var(--p-border)] ${compact ? 'h-40' : 'h-52 md:h-64'}`}
+      data-paper={paper}
+      data-testid="storyHeroMap"
+    >
+      {compact ? map : (
+        // A click on the map asks for directions (the Directions button does the same from the keyboard); the map's
+        // own credit links keep their own clicks.
+        <div
+          className="absolute inset-0 cursor-pointer"
+          onClick={(event) => {
+            if ((event.target as HTMLElement).closest('.leaflet-control')) return;
+            window.open(directions, '_blank', 'noopener,noreferrer');
+          }}
+        >
+          {map}
+        </div>
+      )}
+      <div className="pointer-events-none absolute left-3 top-3 z-[500] flex flex-wrap items-center gap-1.5">
+        {distance ? <Pill dot={TONE[tone]}>{distance}</Pill> : null}
+        {!compact && hero.corridor_label ? <Pill>{hero.corridor_label}</Pill> : null}
+      </div>
+      <div className={`pointer-events-none absolute left-3 z-[500] truncate rounded-lg bg-slate-900/80 px-2.5 py-1 text-[11px] font-semibold text-white ${
+        compact ? 'bottom-6 max-w-[80%]' : roomy ? 'bottom-6 max-w-[calc(100%-17rem)]' : 'bottom-6 max-w-[calc(100%-7.5rem)]'
+      }`}>
+        {hero.label}
+      </div>
+      {!compact ? (
+        <div className="absolute bottom-6 right-3 z-[500] flex items-center gap-1.5">
+          {!drawn ? (
+            <button
+              type="button"
+              onClick={() => setZoomed((value) => !value)}
+              aria-pressed={zoomed}
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--p-border)] bg-[var(--p-surface)] px-2.5 text-[11px] font-semibold text-[var(--p-primary)] shadow-sm hover:bg-[var(--p-surface-raised)]"
+            >
+              {zoomed ? <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" /> : <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />}
+              <span className={roomy ? undefined : 'sr-only'}>{zoomed ? 'Zoom out' : 'Zoom in'}</span>
+            </button>
+          ) : null}
+          <a
+            href={directions}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--p-border)] bg-[var(--p-surface)] px-2.5 text-[11px] font-semibold text-[var(--p-primary)] shadow-sm hover:bg-[var(--p-surface-raised)]"
+          >
+            <Navigation className="h-3.5 w-3.5" aria-hidden="true" /> <span className={roomy ? undefined : 'sr-only'}>Directions</span>
+          </a>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function StatHero({ hero }: { hero: Extract<Hero, { kind: 'stat' }> }) {
+  const accent = ACCENT[hero.accent] ?? ACCENT.primary;
+  return (
+    <div className="rounded-2xl border p-5" style={{ background: accent.bg, borderColor: accent.border }} data-testid="storyHeroStat">
+      <div className="mb-2 text-[11px] font-bold uppercase tracking-wider" style={{ color: accent.fg }}>{hero.eyebrow}</div>
+      <div className="aym-serif mb-1.5 text-2xl font-bold leading-tight text-[var(--p-ink)] sm:text-3xl">{hero.value}</div>
+      {hero.sub_value ? <div className="mb-3 text-xs font-medium text-[var(--p-ink-sec)]">{hero.sub_value}</div> : null}
+      {hero.chips.length ? (
+        <ul className="flex flex-wrap gap-1.5" aria-label="Key details">
+          {hero.chips.map((chip) => (
+            <li key={chip} className="rounded-full border border-[var(--p-border)] bg-[var(--p-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--p-ink-strong)]">
+              {chip}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function MediaHero({ hero, compact }: { hero: Extract<Hero, { kind: 'licensed_media' }>; compact: boolean }) {
+  const [index, setIndex] = useState(0);
+  const items = hero.items.filter((item) => item.url);
+  if (!items.length) return null;
+  const item = items[Math.min(index, items.length - 1)];
+  return (
+    <figure className="m-0" data-testid="storyHeroMedia">
+      <div className={`relative overflow-hidden rounded-2xl border border-[var(--p-border)] bg-[var(--p-surface-sunken)] ${compact ? 'h-40' : 'h-56 md:h-72'}`}>
+        {/* Licensed or public-domain photos from the story's own record (any host): drawn as they are. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={item.url} alt={item.alt} className="h-full w-full object-cover" loading="lazy" />
+        {items.length > 1 ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setIndex((at) => (at - 1 + items.length) % items.length)}
+              className="absolute left-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-slate-900/60 text-white hover:bg-slate-900/80"
+              aria-label="Previous photo"
+            >
+              <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setIndex((at) => (at + 1) % items.length)}
+              className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-slate-900/60 text-white hover:bg-slate-900/80"
+              aria-label="Next photo"
+            >
+              <ChevronRight className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <span className="absolute bottom-2 right-2 rounded-full bg-slate-900/70 px-2 py-0.5 text-[10px] font-semibold text-white" aria-live="polite">
+              {index + 1} / {items.length}
+            </span>
+          </>
+        ) : null}
+      </div>
+      <figcaption className="mt-1.5 text-[11px] text-[var(--p-ink-muted)]">
+        {item.credit}{item.license ? ` · ${item.license}` : ''}
+      </figcaption>
+    </figure>
+  );
+}
+
+/** The same words, ignoring case, punctuation and a trailing ellipsis (a callout cut from the headline). */
+function sameWords(a: string, b: string): boolean {
+  const plain = (text: string) => text.toLowerCase().replace(/…$/, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const x = plain(a);
+  const y = plain(b);
+  return Boolean(x) && (x === y || (x.length > 24 && y.startsWith(x)));
+}
+
+function TypographyHero({ hero, headline }: { hero: Extract<Hero, { kind: 'typography' }>; headline?: string }) {
+  // A callout that only repeats the headline leaves a slim masthead: the eyebrow and the caption.
+  const callout = headline && sameWords(hero.callout, headline) ? null : hero.callout;
+  const size = !callout ? '' : callout.length > 60 ? 'text-xl' : callout.length > 28 ? 'text-2xl' : 'text-3xl';
+  return (
+    <div
+      className={`relative overflow-hidden rounded-2xl border border-white/10 text-white ${callout ? 'p-5' : 'px-5 py-4'}`}
+      style={{ background: 'linear-gradient(135deg, #0C4A6E 0%, #0F2942 60%, #172554 100%)' }}
+      data-testid="storyHeroTypography"
+    >
+      <div className={`${callout ? 'mb-3' : 'mb-1.5'} text-[11px] font-bold uppercase tracking-widest text-sky-300`}>{hero.eyebrow}</div>
+      {callout ? <div className={`aym-serif mb-2 font-bold leading-tight tracking-tight ${size}`}>{callout}</div> : null}
+      <p className="m-0 text-xs leading-relaxed text-slate-100/90">{hero.caption}</p>
+    </div>
+  );
+}
+
+/** The story's hero. `compact` is the magazine's lead card (no buttons; the card opens the story). */
+export default function StoryHero({ hero, compact = false, paper, distanceLabel = null, headline }: {
+  hero: Hero;
+  compact?: boolean;
+  paper: Paper;
+  /** The distance from the card the story was opened from (the story's own read leaves it out). */
+  distanceLabel?: string | null;
+  /** The story's headline, so a masthead doesn't say it twice. */
+  headline?: string;
+}) {
+  switch (hero.kind) {
+    case 'map': return <MapHero hero={hero} compact={compact} paper={paper} distanceLabel={distanceLabel} />;
+    case 'stat': return <StatHero hero={hero} />;
+    case 'licensed_media': return <MediaHero hero={hero} compact={compact} />;
+    case 'typography': return <TypographyHero hero={hero} headline={headline} />;
+    default: return null;
+  }
+}
+
+/** The 64 px tile beside a magazine row: how far (a map story), the figure (a stat story) or the licensed photo. */
+export function StoryTile({ hero, distanceLabel }: { hero: Hero; distanceLabel?: string | null }) {
+  const base = 'flex h-16 w-16 flex-shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border border-app bg-surface-muted p-1.5 text-center';
+  if (hero.kind === 'map') {
+    const label = (distanceLabel ?? hero.distance_label ?? '').replace(/\s*from your area$/i, '');
+    const miles = label || (typeof hero.distance_miles === 'number' ? `${hero.distance_miles} mi` : '');
+    return (
+      <div className={base} aria-hidden="true">
+        <span className="text-lg leading-none">📍</span>
+        {miles ? <span className="mt-1 text-[10px] font-bold leading-tight text-app-text-secondary">{miles}</span> : null}
+      </div>
+    );
+  }
+  if (hero.kind === 'stat') {
+    const tone = hero.accent === 'amber' ? 'text-amber-700' : hero.accent === 'red' ? 'text-red-700' : hero.accent === 'emerald' ? 'text-emerald-600' : 'text-primary-600';
+    return (
+      <div className={base} aria-hidden="true">
+        <span className={`text-xs font-extrabold leading-tight ${tone}`}>{hero.tile_value}</span>
+        <span className="mt-0.5 text-[10px] font-semibold leading-tight text-app-text-muted">{hero.tile_caption}</span>
+      </div>
+    );
+  }
+  if (hero.kind === 'licensed_media' && hero.items[0]?.url) {
+    return (
+      <div className={`${base} p-0`} aria-hidden="true">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={hero.items[0].url} alt="" className="h-full w-full object-cover" loading="lazy" />
+      </div>
+    );
+  }
+  return null;
+}
