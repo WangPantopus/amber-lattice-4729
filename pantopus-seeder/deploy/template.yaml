@@ -72,6 +72,21 @@ Parameters:
     AllowedPattern: '^$|^i-[0-9a-f]{8}([0-9a-f]{9})?$'
     ConstraintDescription: Leave empty to omit EC2 alarms, or specify the environment's existing EC2 instance ID.
     Description: Existing backend host in this region. Empty omits host alarms; CPU credit and attached EBS alarms target the current T3/Nitro hosts.
+  GrafanaAccountId:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[0-9]{12}$'
+    ConstraintDescription: Leave empty, or copy the AWS account ID shown on Grafana Cloud's CloudWatch data source page.
+    Description: >-
+      Grafana Cloud's AWS account, from the CloudWatch data source's Grafana Assume Role instructions.
+      With GrafanaExternalId, creates a read-only role Grafana uses to chart CloudWatch metrics and
+      Pantopus Lambda logs. Empty creates nothing. Set it on one stack only (docs/grafana-cloud.md).
+  GrafanaExternalId:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[A-Za-z0-9+=,.@:/-]{2,1224}$'
+    ConstraintDescription: Leave empty, or copy the external ID shown on Grafana Cloud's CloudWatch data source page.
+    Description: The external ID from the same Grafana page; only a request carrying it may use the role.
   SecretName:
     Type: String
     Default: ''
@@ -130,6 +145,9 @@ Conditions:
     - !Condition RunMaintenanceJobs
     - !Condition RunPaymentJobs
   UseDefaultSecretName: !Equals [!Ref SecretName, '']
+  GrantGrafanaRead: !And
+    - !Not [!Equals [!Ref GrafanaAccountId, '']]
+    - !Not [!Equals [!Ref GrafanaExternalId, '']]
 
 Globals:
   Function:
@@ -1553,6 +1571,67 @@ Resources:
         Secret contents are managed outside CloudFormation so deploys do not
         overwrite live credentials.
 
+  # Read-only access for Grafana Cloud's CloudWatch data source (docs/grafana-cloud.md).
+  # Grafana assumes it with the external ID; there are no access keys to keep.
+  GrafanaCloudWatchReadRole:
+    Type: AWS::IAM::Role
+    Condition: GrantGrafanaRead
+    Properties:
+      Description: Lets Grafana Cloud read CloudWatch metrics, alarms and Pantopus Lambda logs.
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub arn:aws:iam::${GrafanaAccountId}:root
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref GrafanaExternalId
+      Policies:
+        - PolicyName: grafana-cloudwatch-read
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: Metrics
+                Effect: Allow
+                Action:
+                  - cloudwatch:DescribeAlarmsForMetric
+                  - cloudwatch:DescribeAlarmHistory
+                  - cloudwatch:DescribeAlarms
+                  - cloudwatch:ListMetrics
+                  - cloudwatch:GetMetricData
+                  - cloudwatch:GetInsightRuleReport
+                Resource: '*'
+              # The query editor lists log groups and fetches query results account-wide;
+              # it can query and read only the Pantopus Lambdas' logs.
+              - Sid: ListLogsAndQueryResults
+                Effect: Allow
+                Action:
+                  - logs:DescribeLogGroups
+                  - logs:ListAggregateLogGroupSummaries
+                  - logs:GetQueryResults
+                  - logs:StopQuery
+                Resource: '*'
+              - Sid: PantopusLambdaLogs
+                Effect: Allow
+                Action:
+                  - logs:GetLogGroupFields
+                  - logs:StartQuery
+                  - logs:GetLogEvents
+                Resource:
+                  - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/pantopus-*
+                  - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/pantopus-*:log-stream:*
+              # Lets dashboards pick the EC2 host and regions by name.
+              - Sid: Lookups
+                Effect: Allow
+                Action:
+                  - ec2:DescribeTags
+                  - ec2:DescribeInstances
+                  - ec2:DescribeRegions
+                  - tag:GetResources
+                Resource: '*'
+
 Outputs:
   FetcherFunctionArn:
     Description: ARN of the fetcher Lambda function
@@ -1641,3 +1720,7 @@ Outputs:
   Environment:
     Description: Deployment environment
     Value: !Ref Environment
+  GrafanaCloudWatchRoleArn:
+    Condition: GrantGrafanaRead
+    Description: Paste into Assume Role ARN on Grafana Cloud's CloudWatch data source
+    Value: !GetAtt GrafanaCloudWatchReadRole.Arn

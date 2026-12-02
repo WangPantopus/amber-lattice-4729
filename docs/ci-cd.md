@@ -80,6 +80,10 @@ Lambda log retention. The direct database probe bypasses the API host but still
 depends on Supabase's REST gateway. Existing business schedule switches are
 independent and must be preserved on deployment.
 
+After the API and worker, each release and rollback also refreshes the host's log shipper
+(`scripts/deploy/log-shipper.sh`), which sends their logs to Grafana Cloud once the founder has put
+its key on the host; see [the Grafana Cloud guide](grafana-cloud.md). It never fails a release.
+
 API/database alarms fire on two bad or missing minutes out of three; missing
 resource telemetry alarms after three minutes. Available RAM below 10% or I/O
 wait above 25% in three of five minutes also alarms. All use the existing job

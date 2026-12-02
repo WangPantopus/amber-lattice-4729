@@ -22,3 +22,6 @@ printf '%s' "$DOCKERHUB_TOKEN" | ssh "${ssh_options[@]}" "$EC2_USERNAME@$EC2_HOS
   "docker login docker.io -u $DOCKERHUB_USERNAME --password-stdin"
 ssh "${ssh_options[@]}" "$EC2_USERNAME@$EC2_HOST" \
   "bash -s -- $DEPLOY_TARGET $DEPLOY_IMAGE $api_bind" < scripts/deploy/backend.sh
+# Log shipping never holds back or undoes a release.
+ssh "${ssh_options[@]}" "$EC2_USERNAME@$EC2_HOST" "bash -s" < scripts/deploy/log-shipper.sh ||
+  echo '::warning::The release succeeded, but log shipping on the host was not updated (see the lines above).'
