@@ -4,6 +4,7 @@ import ToastContainer from '@/components/ui/ToastContainer';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import StylesheetsFirst from '@/components/StylesheetsFirst';
 import VisitorCounts from '@/components/VisitorCounts';
+import FrontendObservability from '@/components/FrontendObservability';
 import { SITE_TITLE } from '@/lib/siteTitle';
 import './globals.css';
 // Leaflet's stylesheet is imported by the map components themselves (components/map/leaflet-setup.ts and
@@ -49,6 +50,7 @@ export default function RootLayout({
         <ToastContainer />
         <ConfirmDialog />
         <VisitorCounts />
+        <FrontendObservability />
       </body>
     </html>
   );
