@@ -12,6 +12,7 @@
  */
 const logger = require('../utils/logger');
 const dbTiming = require('../utils/dbTiming');
+const promMetrics = require('../utils/metrics');
 
 const SLOW_THRESHOLD_MS = parseInt(process.env.APM_SLOW_THRESHOLD_MS) || 500;
 const METRICS_WINDOW_MS = 5 * 60 * 1000; // 5 minutes
@@ -27,7 +28,7 @@ const MAX_SAMPLES_PER_ROUTE = 1000;
  */
 const metrics = new Map();
 
-function getRouteKey(req) {
+function getRoutePattern(req) {
   // Never retain an unmatched request's literal path: metrics are publicly
   // readable, and arbitrary URLs may contain private identifiers or codes.
   // Grouping these requests also prevents a new metric key for every 404.
@@ -41,7 +42,11 @@ function getRouteKey(req) {
     const baseUrl = req.baseUrl.toLowerCase().replace(/^(\/api\/(?:homes|personas))\/[^/]+(?=\/|$)/, '$1/:id');
     path = baseUrl + req.route.path;
   }
-  return `${req.method} ${path}`;
+  return path;
+}
+
+function getRouteKey(req) {
+  return `${req.method} ${getRoutePattern(req)}`;
 }
 
 function recordMetric(routeKey, durationMs, isError) {
@@ -104,10 +109,13 @@ function apmMiddleware(req, res, next) {
   res.on('finish', () => {
     const durationNs = process.hrtime.bigint() - startTime;
     const durationMs = Number(durationNs) / 1e6;
-    const routeKey = getRouteKey(req);
+    const routePattern = getRoutePattern(req);
+    const routeKey = `${req.method} ${routePattern}`;
     const isError = res.statusCode >= 500;
 
     recordMetric(routeKey, durationMs, isError);
+    // Grafana's pantopus_http_request_duration_seconds, with the same route keys.
+    promMetrics.observeHttp(req.method, String(routePattern), res.statusCode, durationMs / 1000);
 
     // Log slow requests, with how much of the time was database calls (db_ms, db_calls, the slowest call) and
     // whether this process was held up meanwhile (loop_lag_max_ms).
@@ -164,4 +172,4 @@ function getMetrics() {
   );
 }
 
-module.exports = { apmMiddleware, getMetrics };
+module.exports = { apmMiddleware, getMetrics, getRoutePattern };

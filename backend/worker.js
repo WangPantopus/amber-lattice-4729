@@ -13,6 +13,9 @@ const fs = require('fs');
 const dotenvPath = fs.existsSync('.env') ? '.env' : '.env.dev';
 require('dotenv').config({ path: dotenvPath });
 require('./config/stagingRuntime').validateStagingRuntime();
+// Traces (where OTEL_EXPORTER_OTLP_ENDPOINT is set) start before http loads, so outgoing calls are instrumented.
+const tracing = require('./utils/tracing');
+tracing.start('pantopus-worker');
 
 const logger = require('./utils/logger');
 const { initPgBoss, stopPgBoss } = require('./jobs/pgBossManager');
@@ -30,6 +33,8 @@ async function main() {
   // process while it is still establishing its queue connection.
   fs.rmSync('/tmp/pantopus-worker-ready', { force: true });
   logger.info('[Worker] Starting...');
+  // Prometheus metrics on :9464 inside the container, for the host's Alloy (utils/metrics.js).
+  require('./utils/metrics').startServer('pantopus-worker');
 
   // Every call to a paid data vendor is counted, for the daily report.
   require('./services/vendorCalls').install();
@@ -106,6 +111,7 @@ const shutdown = async (signal) => {
   await require('./services/propertyRecords/counts').flush().catch((err) => {
     logger.warn('[Worker] Error flushing propertyRecords counts:', { error: err.message });
   });
+  await tracing.flush();
   try {
     fs.rmSync('/tmp/pantopus-worker-ready', { force: true });
   } catch { /* ignore */ }

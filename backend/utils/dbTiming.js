@@ -4,10 +4,13 @@
 // the "Slow request detected" line, and the job runners add theirs to "Completed".
 //
 // Only a call's name (method plus table, database function or Auth/Storage area) and its timings are kept: never a
-// query string, filter value, body or header, since those carry ids, addresses and tokens.
+// query string, filter value, body or header, since those carry ids, addresses and tokens. Every call, in a request
+// or not, is also counted by kind in the Prometheus metrics (utils/metrics.js).
 const { AsyncLocalStorage } = require('node:async_hooks');
 const diagnostics = require('node:diagnostics_channel');
 const { monitorEventLoopDelay } = require('node:perf_hooks');
+const metrics = require('./metrics');
+const tracing = require('./tracing');
 
 const ledgers = new AsyncLocalStorage();
 
@@ -30,6 +33,17 @@ function callName(url, method) {
   return `${method} ${clean(service)}`;
 }
 
+// The metrics' kind of call: PostgREST reads and writes, database functions, Auth, Storage, direct SQL.
+function callKind(url, method) {
+  if (url.protocol === 'sql:') return 'sql';
+  const [service, , first] = url.pathname.split('/').filter(Boolean);
+  if (service === 'rest') {
+    if (first === 'rpc') return 'rpc';
+    return method === 'GET' || method === 'HEAD' ? 'read' : 'write';
+  }
+  return service === 'auth' || service === 'storage' ? service : 'other';
+}
+
 // Some gateways say how long the service behind them took (the local stack's Kong does); the rest of a call's
 // time is the network and the gateway. Hosted projects may send none of these, and then nothing is logged.
 function gatewayMs(headers) {
@@ -48,15 +62,20 @@ function retryCount(headers) {
   return Number(value) > 0 ? 1 : 0;
 }
 
-/** Called by the Supabase fetch wrapper before each request. Returns a handle for `endCall`, or null. */
+/** Called by the Supabase fetch wrapper before each request. Returns a handle for `endCall`. */
 function startCall(url, method, requestHeaders) {
-  const ledger = ledgers.getStore();
-  if (!ledger) return null;
+  const ledger = ledgers.getStore() || null;
   const now = performance.now();
-  if (ledger.inFlight === 0) ledger.busySince = now;
-  ledger.inFlight += 1;
-  ledger.retries += retryCount(requestHeaders);
-  return { ledger, started: now, url, method: String(method || 'GET').toUpperCase() };
+  const retry = retryCount(requestHeaders);
+  if (retry) metrics.countDbRetry();
+  if (ledger) {
+    if (ledger.inFlight === 0) ledger.busySince = now;
+    ledger.inFlight += 1;
+    ledger.retries += retry;
+  }
+  // Supabase calls get their span from the fetch instrumentation; a direct SQL read gets one here, by its name.
+  const span = url.protocol === 'sql:' ? tracing.startChildSpan(callName(url, 'SQL')) : null;
+  return { ledger, started: now, url, method: String(method || 'GET').toUpperCase(), span };
 }
 
 /** Called when the response headers arrive (`response`) or the request failed (`response` null). */
@@ -65,6 +84,10 @@ function endCall(call, response) {
   const { ledger } = call;
   const now = performance.now();
   const ms = now - call.started;
+  const outcome = !response || response.status >= 500 ? 'failed' : response.status >= 400 ? 'rejected' : 'ok';
+  metrics.observeDbCall(callKind(call.url, call.method), outcome, ms / 1000);
+  tracing.endSpan(call.span, outcome === 'failed');
+  if (!ledger) return;
   ledger.calls += 1;
   ledger.sumMs += ms;
   ledger.inFlight -= 1;
@@ -90,7 +113,8 @@ let connectionsHost = null;
 function trackConnections(url) {
   if (connectionsHost) return;
   try { connectionsHost = new URL(url).hostname; } catch { return; }
-  const ours = (message) => message?.connectParams?.hostname === connectionsHost && ledgers.getStore();
+  const supabase = (message) => message?.connectParams?.hostname === connectionsHost;
+  const ours = (message) => supabase(message) && ledgers.getStore();
   diagnostics.subscribe('undici:client:beforeConnect', (message) => {
     const ledger = ours(message);
     if (!ledger) return;
@@ -98,11 +122,13 @@ function trackConnections(url) {
     ledger.connectStarts.push(performance.now());
   });
   diagnostics.subscribe('undici:client:connected', (message) => {
+    if (supabase(message)) metrics.countDbConnection('ok');
     const ledger = ours(message);
     const started = ledger && ledger.connectStarts.shift();
     if (started != null) ledger.connectMaxMs = Math.max(ledger.connectMaxMs, performance.now() - started);
   });
   diagnostics.subscribe('undici:client:connectError', (message) => {
+    if (supabase(message)) metrics.countDbConnection('failed');
     const ledger = ours(message);
     if (!ledger) return;
     ledger.connectStarts.shift();
