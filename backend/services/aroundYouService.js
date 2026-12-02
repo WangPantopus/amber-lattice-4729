@@ -17,7 +17,8 @@
  *
  * The everywhere layer (AROUNDFEEDS, 2026-11-24): the worker's feeds job (jobs/aroundYouFeeds.js) adds wildfires,
  * federal disaster notices, road projects and calendar events to the same list; the page rules (sections, the outlet's
- * own summary, subscription outlets, the region's own town first, Across <State>, On watch) are in
+ * own summary, subscription outlets, the newest day first with the region's own town first within it, Across <State>,
+ * On watch) are in
  * services/aroundYou/sections.js. A status row (a fire, a project, a notice) keeps one post whose text follows the
  * row's title; every other post stays as it was made (changeFor says what little follows its item). A read that returns sections is counted (around_you_opened, at
  * most once an hour per person, counts only).
