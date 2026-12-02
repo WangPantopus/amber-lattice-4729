@@ -18,6 +18,8 @@ async function boot({ nodeEnv = 'production', enabled = 'true', result = {}, ini
     './services/vendorCalls': { install() {} },
     './services/propertyRecords/counts': { start() {}, flush: async () => {} },
     './config/directDb': { warmUp: async () => 0 },
+    './utils/tracing': { start() {}, flush: async () => {} },
+    './utils/metrics': { startServer() {} },
   };
   vm.runInNewContext(source, {
     require: name => { assert.ok(Object.hasOwn(modules, name), name); return modules[name]; },

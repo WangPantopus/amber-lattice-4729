@@ -38,6 +38,8 @@
 const cron = require('node-cron');
 const logger = require('../utils/logger');
 const dbTiming = require('../utils/dbTiming');
+const metrics = require('../utils/metrics');
+const tracing = require('../utils/tracing');
 const householdClaimConfig = require('../config/householdClaims');
 const authorizeUpcomingGigs = require('./authorizeUpcomingGigs');
 const processPendingTransfers = require('./processPendingTransfers');
@@ -218,6 +220,7 @@ function wrapJob(name, fn) {
     if (runningSince !== undefined) {
       if (start - runningSince < MAX_OVERLAP_HOLD_MS) {
         logger.warn(`[CRON] Skipping overlapping run: ${name}`);
+        metrics.countCronRun(name, 'skipped');
         return;
       }
       logger.error(`[CRON] Previous run still not finished, starting anyway: ${name}`, {
@@ -229,11 +232,13 @@ function wrapJob(name, fn) {
     const ledger = dbTiming.open();
     logger.info(`[CRON] Starting: ${name}`);
     try {
-      await dbTiming.run(ledger, fn);
+      await tracing.inRootSpan(`cron ${name}`, { 'pantopus.job': name }, () => dbTiming.run(ledger, fn));
       const elapsed = Date.now() - start;
+      metrics.countCronRun(name, 'completed');
       logger.info(`[CRON] Completed: ${name}`, { elapsed_ms: elapsed, ...dbTiming.fields(ledger) });
     } catch (err) {
       const elapsed = Date.now() - start;
+      metrics.countCronRun(name, 'failed');
       logger.error(`[CRON] Failed: ${name}`, {
         error: err.message,
         stack: err.stack,
