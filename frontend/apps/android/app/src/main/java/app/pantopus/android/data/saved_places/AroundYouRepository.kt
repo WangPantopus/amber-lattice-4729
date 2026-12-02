@@ -2,6 +2,13 @@
 
 package app.pantopus.android.data.saved_places
 
+import app.pantopus.android.data.api.models.aroundyou.AroundTopicId
+import app.pantopus.android.data.api.models.aroundyou.AroundYouOkDto
+import app.pantopus.android.data.api.models.aroundyou.AroundYouPreferencesBody
+import app.pantopus.android.data.api.models.aroundyou.AroundYouPreferencesDto
+import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
+import app.pantopus.android.data.api.models.aroundyou.StoryDetailDto
+import app.pantopus.android.data.api.models.aroundyou.StorySourceFeedbackBody
 import app.pantopus.android.data.api.models.saved_places.AreaAroundListBody
 import app.pantopus.android.data.api.models.saved_places.AreaTodayBody
 import app.pantopus.android.data.api.models.saved_places.AroundYouDto
@@ -73,8 +80,72 @@ class AroundYouRepository
                 }
             }
 
+        /**
+         * A story for the Story Reader (`GET /api/around-you/stories/:key`): [key] is its id, its post's id or its slug.
+         * With [wait] the server holds the answer up to 20 seconds while the brief is still being written. A ready
+         * answer is kept in memory, so moving back and forth through the edition draws it at once.
+         */
+        suspend fun story(
+            key: String,
+            wait: Boolean = false,
+        ): NetworkResult<StoryDetailDto> {
+            val result = safeApiCall { api.story(key, if (wait) 1 else null) }
+            if (result is NetworkResult.Success) keep(key, result.data)
+            return result
+        }
+
+        /** The story last read for [key] (its id, post id or slug), without a request; null when none was. */
+        fun storyCopy(key: String): StoryDetailDto? =
+            synchronized(details) { details[key] ?: details.values.firstOrNull { it.story.matches(key) } }
+
+        /** The muted topics, and which topics can be muted. */
+        suspend fun preferences(): NetworkResult<AroundYouPreferencesDto> = safeApiCall { api.preferences() }
+
+        /** Mutes exactly [topics] (Around you and the Morning and Evening Briefings). */
+        suspend fun setMutedTopics(topics: List<AroundTopicId>): NetworkResult<AroundYouPreferencesDto> =
+            safeApiCall { api.updatePreferences(AroundYouPreferencesBody(topics.distinct())) }
+
+        /** "Not local", "Low quality" or "Broken link" on one of a story's sources. */
+        suspend fun sourceFeedback(
+            storySourceId: String,
+            reason: String,
+        ): NetworkResult<AroundYouOkDto> = safeApiCall { api.sourceFeedback(storySourceId, StorySourceFeedbackBody(reason)) }
+
+        /**
+         * The stories the Story Reader moves through (swipe, Prev and Next), in the order of the list the person opened
+         * it from (`CONTRACT.md` §3.3), and their cards, so the reader's first frame draws before its read returns.
+         */
+        @Volatile
+        var edition: List<StoryCardDto> = emptyList()
+            private set
+
+        fun rememberEdition(cards: List<StoryCardDto>) {
+            edition = cards.distinctBy { it.id }
+        }
+
+        /** The card the edition holds for [key] (a story id, post id or slug); null when it isn't there. */
+        fun editionCard(key: String): StoryCardDto? = edition.firstOrNull { it.matches(key) }
+
+        private val details = LinkedHashMap<String, StoryDetailDto>()
+
+        private fun keep(
+            key: String,
+            detail: StoryDetailDto,
+        ) = synchronized(details) {
+            details.remove(key)
+            details[key] = detail
+            if (detail.story.id != key) details[detail.story.id] = detail
+            while (details.size > KEPT_STORIES) details.remove(details.keys.first())
+        }
+
         private suspend fun stored(
             key: StoreKey<AroundYouDto>,
             fetch: suspend (etag: String?) -> Response<AroundYouDto>,
         ): NetworkResult<AroundYouDto> = store.read(key, force = true) { etag -> conditionalApiCall { fetch(etag) } }.asResult()
     }
+
+/** How many stories the Story Reader keeps in memory. */
+private const val KEPT_STORIES = 40
+
+/** True when [key] names this story: its id, its post's id or its slug. */
+fun StoryCardDto.matches(key: String): Boolean = id == key || postId == key || slug == key
