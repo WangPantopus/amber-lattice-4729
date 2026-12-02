@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -90,6 +91,11 @@ fun StoryReaderScreen(
     /** "Repost with your words": the Pulse composer quoting the post (the post is seeded first). */
     onQuotePost: (postId: String) -> Unit,
     viewModel: StoryReaderViewModel = hiltViewModel(),
+    /**
+     * The story the reader shows now (the settled page's, by its id once read, even when it was opened by a slug or
+     * post id): the route hands it to Today's 2-pane split when the window widens (a foldable unfolding).
+     */
+    onShowing: (storyId: String) -> Unit = {},
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val order = viewModel.order
@@ -119,6 +125,11 @@ fun StoryReaderScreen(
             }
         }
         val current = keys[pager.currentPage.coerceIn(keys.indices)]
+        val settledKey = keys[pager.settledPage.coerceIn(keys.indices)]
+        val settled by remember(settledKey) { viewModel.story(settledKey) }.collectAsStateWithLifecycle()
+        val showingId = settled.story?.id ?: settledKey
+        val showing by rememberUpdatedState(onShowing)
+        LaunchedEffect(showingId) { showing(showingId) }
         ReaderFrame(currentKey = current, viewModel = viewModel, settings = settings, onBack = onBack) {
             HorizontalPager(
                 state = pager,
@@ -184,6 +195,36 @@ fun StoryReaderPane(
                     onBack = null,
                 )
             }
+        }
+    }
+}
+
+/** The tablet pane before any story is chosen (an empty edition): a quiet line where the reader goes. */
+@Composable
+fun StoryReaderPlaceholder(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier.fillMaxSize().background(PantopusColors.appBg).testTag("storyReaderPlaceholder"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+            modifier = Modifier.padding(horizontal = Spacing.s8),
+        ) {
+            Text(
+                text = "Pick a story to read it here",
+                fontFamily = EditorialSerif,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Medium,
+                color = PantopusColors.appText,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = "Each Pantopus Brief lists its sources, and locals can talk it over underneath.",
+                fontSize = 15.sp,
+                color = PantopusColors.appTextSecondary,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }

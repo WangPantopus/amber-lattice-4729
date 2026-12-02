@@ -65,8 +65,6 @@ import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
 import app.pantopus.android.data.api.models.aroundyou.StoryHeroDto
 import app.pantopus.android.ui.screens.place.today.magazine.EditorialSerif
 import app.pantopus.android.ui.screens.place.today.magazine.topicWords
-import app.pantopus.android.ui.theme.PantopusIcon
-import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.ReaderPaperColors
 import app.pantopus.android.ui.theme.Spacing
@@ -222,8 +220,13 @@ private fun MapHero(
         ) {
             hero.distanceLabel?.takeIf { it.isNotBlank() }?.let { MapPill(it, dot = tone) }
         }
+        // The place and Expand sit above the map's Google logo, which must stay visible (Maps terms).
         Row(
-            modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(Spacing.s3),
+            modifier =
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(start = Spacing.s3, end = Spacing.s3, bottom = MAP_LOGO_CLEARANCE),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
         ) {
@@ -656,6 +659,9 @@ private fun Masthead(
 }
 
 private val MASTHEAD_MEASURE: Dp = 560.dp
+
+/** Room under the map hero's labels for the Google logo in the map's bottom corner (as the magazine's lead card). */
+private val MAP_LOGO_CLEARANCE: Dp = 34.dp
 
 /** A stat value up to this many characters draws at the large size. */
 private const val STAT_SHORT_VALUE = 13
