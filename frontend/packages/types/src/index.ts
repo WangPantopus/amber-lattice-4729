@@ -62,6 +62,7 @@ export type {
   HubTodayAction,
   HubTodayMeta,
   HubToday,
+  HubTodayLocalBrief,
   NeighborhoodPulse,
   PulseSignal,
   PulseSignalAction,
