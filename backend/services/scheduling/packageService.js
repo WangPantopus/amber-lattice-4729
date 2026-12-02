@@ -189,21 +189,21 @@ async function redeemForBooking({ bookingId, creditId, userId }) {
     .is('package_credit_id', null)
     .select('id');
   if (bErr || !linked || !linked.length) {
-    // Booking gone, or a credit is already applied — restore the decrement so it isn't lost.
-    await supabaseAdmin.from('PackageCredit').update({ remaining: credit.remaining }).eq('id', creditId);
+    // Booking gone, or a credit is already applied — give back this request's session. An increment, never a write of
+    // the count read earlier: sibling bookings may have used sessions of this pack since.
+    await restoreCredit(creditId, bookingId);
     return { success: false, error: 'ALREADY_APPLIED', message: 'A credit is already applied to this booking.' };
   }
   return { success: true, remaining: credit.remaining - 1 };
 }
 
-/** Restore a session credit when a credit-redeemed booking is cancelled. Best-effort. */
-async function restoreForBooking(booking) {
-  if (!booking || !booking.package_credit_id) return;
+/** Give one session back to a credit row (never above its total). Best-effort. */
+async function restoreCredit(creditId, bookingId) {
   // One credit row is a pack of N sessions shared by many bookings, so concurrent restores
   // (decline + cancel on sibling bookings) are ordinary. CAS + bounded retry mirrors
   // redeemForBooking's guarded decrement; a plain read-add-write drops increments.
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const { data: credit } = await supabaseAdmin.from('PackageCredit').select('id, remaining, total').eq('id', booking.package_credit_id).maybeSingle();
+    const { data: credit } = await supabaseAdmin.from('PackageCredit').select('id, remaining, total').eq('id', creditId).maybeSingle();
     if (!credit || credit.remaining >= credit.total) return;
     const { data: bumped } = await supabaseAdmin
       .from('PackageCredit')
@@ -213,7 +213,13 @@ async function restoreForBooking(booking) {
       .select('id');
     if (bumped && bumped.length) return;
   }
-  logger.warn('[packageService] credit restore lost CAS race 3x — leaving un-restored', { creditId: booking.package_credit_id, bookingId: booking.id });
+  logger.warn('[packageService] credit restore lost CAS race 3x — leaving un-restored', { creditId, bookingId });
+}
+
+/** Restore a session credit when a credit-redeemed booking is cancelled. Best-effort. */
+async function restoreForBooking(booking) {
+  if (!booking || !booking.package_credit_id) return;
+  await restoreCredit(booking.package_credit_id, booking.id);
 }
 
 module.exports = {

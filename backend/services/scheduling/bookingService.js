@@ -548,6 +548,19 @@ async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host')
 }
 
 /**
+ * The policy snapshot to store when the guest moves a paid booking after its free cancellation ended: the snapshot with
+ * free_cancel_until set to when that was (the earliest such end is kept). Null when nothing changes.
+ */
+function policyAfterGuestMove(booking, actorRole, nowMs = Date.now()) {
+  if (actorRole !== 'invitee' || !booking.payment_id) return null;
+  const policy = booking.policy_snapshot || {};
+  const freeUntilMs = payments.freeCancelUntilMs(policy, Date.parse(booking.start_at));
+  if (!Number.isFinite(freeUntilMs) || nowMs <= freeUntilMs) return null;
+  if (Date.parse(policy.free_cancel_until || '') <= freeUntilMs) return null;
+  return { ...policy, free_cancel_until: new Date(freeUntilMs).toISOString() };
+}
+
+/**
  * Reschedule a booking to a new start (same duration). Re-checks availability; the exclusion
  * constraint guarantees atomicity (the booking's own row releases its old range on UPDATE).
  */
@@ -604,12 +617,18 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
   // Moving into a different day must respect that day's cap (the trigger backstops this).
   await assertBookingLimits(eventType, newStartMs, {});
 
+  // A paid booking the guest moves after its free cancellation ended keeps that end: a later cancel is refunded under
+  // the policy as it was when they moved it, not from the new time. A move made while cancelling was still free, and
+  // every host move, leave the refund measured from the new time.
+  const policySnapshot = policyAfterGuestMove(booking, actorRole);
+
   const { data: updated, error } = await supabaseAdmin
     .from('Booking')
     .update({
       start_at: newStartIso,
       end_at: newEndIso,
       previous_start_at: booking.start_at,
+      ...(policySnapshot ? { policy_snapshot: policySnapshot } : {}),
       host_user_id: nextHost,
       // iTIP revision: strictly increasing, so calendar clients apply the update. The old
       // boolean (`previous_start_at ? 1 : 0`) re-issued SEQUENCE:1 on every later move.
@@ -640,6 +659,7 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
         start_at: booking.start_at,
         end_at: booking.end_at,
         previous_start_at: booking.previous_start_at,
+        ...(policySnapshot ? { policy_snapshot: booking.policy_snapshot } : {}),
         host_user_id: booking.host_user_id,
         ics_sequence: booking.ics_sequence || 0, // nothing was mailed for the failed move
         updated_at: new Date().toISOString(),
