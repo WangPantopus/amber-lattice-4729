@@ -1,13 +1,13 @@
 'use client';
 
-// A Moment that fades, in the one Pulse list (the founder's design of November 29, 2026): a bare 3:4 picture with its time
-// left, and its words under it (a tile, two to a row) or beside it (the odd one of a run, one Moment alone, and a kept
-// Moment inside its card). A picture with no border fades; a card with a border stays. The picture is cut around its
-// stamps, so the stamps its author placed stay on the part one sees.
+// A Moment that fades, in the one Pulse list (the founder's design of November 29, 2026): a bare 3:4 picture with clean
+// urgency and interactive tap cues, and its words under it (a tile, two to a row) or beside it (the odd one of a run,
+// one Moment alone, and a kept Moment inside its card). A picture with no border fades; a card with a border stays. The
+// picture is cut around its stamps, so the stamps its author placed stay on the part one sees.
 
 import { useState, type KeyboardEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { MapPin, MessageCircle, Play } from 'lucide-react';
+import { BarChart3, Compass, HelpCircle, Layers, MapPin, MessageCircle, Mic, Play, SlidersHorizontal, Sparkles, Volume2 } from 'lucide-react';
 import { MomentFace } from '@/components/moments/MomentFace';
 import { momentAuthorPath, opensProfile } from '@/components/moments/momentAuthor';
 import { colors } from '@/components/moments/momentState';
@@ -19,6 +19,7 @@ import { repliesOf } from '../replies/Replies';
 import type { StampKind } from '../stamps/stampTypes';
 import { isSignal, SIGNAL_WORDS, SignalIcon } from '../viewer/signals';
 import { isLiveHere, timeLeft, type ListMoment, type Point } from './listApi';
+import { distinctCaption, urgentTimeLeft } from './tileLooks';
 
 interface Props {
   moment: ListMoment;
@@ -35,6 +36,8 @@ interface Props {
   steps?: number;
   /** A word over the picture's corner, such as "Retake · 3 frames" (§8e). */
   tag?: string;
+  /** Same-author burst stacked into this tile: > 1 renders the layered edge and count badge. */
+  stackCount?: number;
   /**
    * In a kept card, where nothing opens: a video plays in the picture's own box on a press, with the browser's controls.
    * (Its still stood under a play mark that did nothing, and a kept video could be watched nowhere once it had ended.)
@@ -44,9 +47,68 @@ interface Props {
 
 /** The tile's width over its height. */
 const TILE = 3 / 4;
-const HOUR_MS = 3_600_000;
 const EARTH_FEET = 20_902_231;
 const FEET_IN_MILE = 5280;
+
+type LayeredMoment = ListMoment & {
+  play?: PlayItem[];
+  mentions?: MentionPerson[];
+  sound?: { kind?: 'voice' | 'place' } | null;
+  dots?: { kind?: string }[];
+  guess?: unknown;
+};
+
+type CueKind = 'voice' | 'sound' | 'poll' | 'guess' | 'slider' | 'question' | 'before_after' | 'board' | 'dots' | 'guess_spot';
+
+function interactiveCue(m: LayeredMoment): { kind: CueKind; label: string } | null {
+  if (m.sound?.kind) {
+    return m.sound.kind === 'voice' ? { kind: 'voice', label: 'Voice' } : { kind: 'sound', label: 'Sound' };
+  }
+  const play = (m.play || []).find((p) => ['poll', 'slider', 'board', 'question', 'guess', 'before_after'].includes(p.kind));
+  if (play) {
+    switch (play.kind) {
+      case 'poll':
+        return { kind: 'poll', label: 'Poll' };
+      case 'guess':
+        return { kind: 'guess', label: 'Guess' };
+      case 'slider':
+        return { kind: 'slider', label: 'Rate' };
+      case 'question':
+        return { kind: 'question', label: 'Ask' };
+      case 'before_after':
+        return { kind: 'before_after', label: 'Before / After' };
+      default:
+        return { kind: 'board', label: 'Join in' };
+    }
+  }
+  if (m.dots?.length) {
+    const hasThing = m.dots.some((d) => d.kind === 'thing');
+    return { kind: 'dots', label: hasThing ? 'Field card' : `${m.dots.length} notes` };
+  }
+  if (m.guess) return { kind: 'guess_spot', label: 'Guess spot' };
+  return null;
+}
+
+function CueIcon({ kind }: { kind: CueKind }) {
+  switch (kind) {
+    case 'voice':
+      return <Mic size={11} aria-hidden />;
+    case 'sound':
+      return <Volume2 size={11} aria-hidden />;
+    case 'poll':
+      return <BarChart3 size={11} aria-hidden />;
+    case 'guess':
+      return <HelpCircle size={11} aria-hidden />;
+    case 'slider':
+      return <SlidersHorizontal size={11} aria-hidden />;
+    case 'before_after':
+      return <Layers size={11} aria-hidden />;
+    case 'guess_spot':
+      return <Compass size={11} aria-hidden />;
+    default:
+      return <Sparkles size={11} aria-hidden />;
+  }
+}
 
 /** Width over height of the picture as the server sized it (one half of a before and after); 9:16 when unknown. */
 function aspectOf(m: ListMoment, paired: boolean): number {
@@ -64,9 +126,22 @@ function away(from: Point, to: Point): string {
   return feet < FEET_IN_MILE / 10 ? `${Math.round(feet)} ft away` : `${(feet / FEET_IN_MILE).toFixed(1)} mi away`;
 }
 
-export default function MomentRow({ moment: m, look, now, onOpen, onPlace, from = null, kept = false, steps, tag, playable = false }: Props) {
+export default function MomentRow({
+  moment: m,
+  look,
+  now,
+  onOpen,
+  onPlace,
+  from = null,
+  kept = false,
+  steps,
+  tag,
+  stackCount = 1,
+  playable = false,
+}: Props) {
+  const layered = m as LayeredMoment;
   // A before and after shows both halves, split in the middle; the viewer lets the reader move the curtain.
-  const pair = m.kind === 'photo' && m.media_url ? beforeAfterOf((m as ListMoment & { play?: PlayItem[] }).play) : null;
+  const pair = m.kind === 'photo' && m.media_url ? beforeAfterOf(layered.play) : null;
   const aspect = aspectOf(m, !!pair);
   // A picture taller than the tile shows a part of its height; a wider one shows the middle of its width.
   const shown = Math.min(1, aspect / TILE);
@@ -79,20 +154,21 @@ export default function MomentRow({ moment: m, look, now, onOpen, onPlace, from 
   }
   const values = new Map<StampKind, unknown>(stamps.map((s) => [s.kind, s.value]));
   const live = isLiveHere(m, now);
-  const left = kept ? null : timeLeft(m.expires_at, now);
-  // Its last hour reads in amber.
-  const soon = !!left && Date.parse(m.expires_at || '') - now < HOUR_MS;
+  const spokenLeft = kept ? null : timeLeft(m.expires_at, now);
+  // Visual badge only when expiring within 3 hours; amber in the final hour.
+  const urgent = kept ? null : urgentTimeLeft(m.expires_at, now);
   const point = !m.no_location && m.latitude != null && m.longitude != null ? { latitude: m.latitude, longitude: m.longitude } : null;
   const distance = look === 'lead' && from && point && !m.show_area ? away(from, point) : null;
   const picture = m.kind === 'video' ? m.poster_url : m.media_url;
   const who = m.author.first_name || m.author.name;
   const mine = isSignal(m.my_signal) ? m.my_signal : null;
-  // People the author mentioned (§7h): their names in the words link to their profiles.
-  const mentions = (m as ListMoment & { mentions?: MentionPerson[] }).mentions;
-  // Replies everyone can see (§8a): how many, when the Moment shows them.
+  const mentions = layered.mentions;
   const replies = repliesOf(m);
   const replyCount = replies?.shown ? replies.count : 0;
   const counts = (m.signal_counts || []).filter((s) => isSignal(s.signal) && s.count > 0).slice(0, 3);
+  const caption = distinctCaption(m.caption, m.place_label);
+  const cue = !tag && !(steps && steps > 1) ? interactiveCue(layered) : null;
+  const stacked = !kept && stackCount > 1;
   const video = playable && m.kind === 'video' && m.media_url ? m.media_url : null;
   const [playing, setPlaying] = useState(false);
   const open = () => (video ? setPlaying(true) : onOpen(m.id));
@@ -115,85 +191,127 @@ export default function MomentRow({ moment: m, look, now, onOpen, onPlace, from 
       open();
     }
   };
-  return (
-    <article className="rp-moment" data-look={look} aria-label={`${m.author.name}’s Moment${left ? `, ${left}` : ''}`}>
-      <div className="rp-moment-window" role="button" tabIndex={0} onClick={open} onKeyDown={onKey}>
-        <div
-          className="rp-moment-picture"
-          style={{
-            aspectRatio: String(aspect),
-            width: `${wide * 100}%`,
-            marginLeft: `${-(wide - 1) * 50}%`,
-            transform: `translateY(${-(centre - shown / 2) * 100}%)`,
-            background: m.kind === 'text' ? colors[m.background || 'teal'] : undefined,
-          }}
+  const byline = (
+    <p className="rp-moment-by">
+      {opensProfile(m.author) ? (
+        <button
+          type="button"
+          className="rp-moment-author"
+          onClick={() => void openAuthor()}
+          aria-busy={opening || undefined}
+          aria-label={`Open ${m.author.name}’s profile`}
         >
-          {m.kind === 'text' ? (
-            <p className="rp-moment-text">{withMentions(m.text || '', mentions)}</p>
-          ) : pair && picture ? (
-            <BeforeAfter src={picture} item={pair} still />
-          ) : picture ? (
-            <img src={picture} alt={m.caption || `${m.author.name}’s ${m.kind === 'video' ? 'video' : 'photo'}`} loading="lazy" />
-          ) : null}
-          {stamps.length > 0 && (
-            <div className="rp-moment-stamps">
-              <StampLayer stamps={stamps} valueOf={(k) => values.get(k) ?? null} ink={live ? 'wet' : 'dry'} />
-            </div>
+          <MomentFace author={m.author} fresh={!m.seen} />
+          <strong>{who}</strong>
+        </button>
+      ) : (
+        <>
+          <MomentFace author={m.author} fresh={!m.seen} />
+          <strong>{who}</strong>
+        </>
+      )}
+      {look === 'tile' && m.place_label && <span>· {m.place_label}</span>}
+    </p>
+  );
+  return (
+    <article
+      className="rp-moment"
+      data-look={look}
+      data-stack={stacked || undefined}
+      aria-label={`${m.author.name}’s ${stacked ? `${stackCount} Moments` : 'Moment'}${spokenLeft ? `, ${spokenLeft}` : ''}`}
+    >
+      <div className="rp-moment-frame">
+        <div className="rp-moment-window" role="button" tabIndex={0} onClick={open} onKeyDown={onKey}>
+          <div
+            className="rp-moment-picture"
+            style={{
+              aspectRatio: String(aspect),
+              width: `${wide * 100}%`,
+              marginLeft: `${-(wide - 1) * 50}%`,
+              transform: `translateY(${-(centre - shown / 2) * 100}%)`,
+              background: m.kind === 'text' ? colors[m.background || 'teal'] : undefined,
+            }}
+          >
+            {m.kind === 'text' ? (
+              <p className="rp-moment-text">{withMentions(m.text || '', mentions)}</p>
+            ) : pair && picture ? (
+              <BeforeAfter src={picture} item={pair} still />
+            ) : picture ? (
+              <img src={picture} alt={caption || `${m.author.name}’s ${m.kind === 'video' ? 'video' : 'photo'}`} loading="lazy" />
+            ) : null}
+            {stamps.length > 0 && (
+              <div className="rp-moment-stamps">
+                <StampLayer stamps={stamps} valueOf={(k) => values.get(k) ?? null} ink={live ? 'wet' : 'dry'} />
+              </div>
+            )}
+          </div>
+          {(m.kind === 'video' || live) && (
+            <span className="rp-moment-marks">
+              {m.kind === 'video' && (
+                <span className="rp-moment-mark rp-moment-play" aria-hidden>
+                  <Play size={11} fill="currentColor" />
+                </span>
+              )}
+              {live && (
+                <span className="rp-moment-mark">
+                  <span className="rp-live-dot" aria-hidden />
+                  Live
+                </span>
+              )}
+            </span>
+          )}
+          {(urgent || stacked) && (
+            <span className="rp-moment-top-right">
+              {urgent && <span className={`rp-moment-mark${urgent.soon ? ' rp-soon' : ''}`}>{urgent.words}</span>}
+              {stacked && (
+                <span className="rp-moment-mark rp-moment-stack-badge" aria-hidden>
+                  <Layers size={11} />
+                  {stackCount}
+                </span>
+              )}
+            </span>
+          )}
+          {(tag || (steps && steps > 1) || cue || (look === 'tile' && replyCount > 0)) && (
+            <span className="rp-moment-bottom">
+              {tag ? (
+                <span className="rp-moment-steps">{tag}</span>
+              ) : steps && steps > 1 ? (
+                <span className="rp-moment-steps">{steps} steps</span>
+              ) : cue ? (
+                <span className="rp-moment-cue" aria-hidden>
+                  <CueIcon kind={cue.kind} />
+                  {cue.label}
+                </span>
+              ) : (
+                <span />
+              )}
+              {look === 'tile' && replyCount > 0 && (
+                <span className="rp-moment-replies" aria-hidden>
+                  <MessageCircle size={11} />
+                  {replyCount}
+                </span>
+              )}
+            </span>
+          )}
+          {video && playing && (
+            <video
+              src={video}
+              poster={m.poster_url || undefined}
+              controls
+              autoPlay
+              playsInline
+              aria-label={caption || `${m.author.name}’s video`}
+              style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', background: '#000' }}
+            />
           )}
         </div>
-        {(m.kind === 'video' || live) && (
-          <span className="rp-moment-marks">
-            {m.kind === 'video' && (
-              <span className="rp-moment-mark rp-moment-play" aria-hidden>
-                <Play size={11} fill="currentColor" />
-              </span>
-            )}
-            {live && (
-              <span className="rp-moment-mark">
-                <span className="rp-live-dot" aria-hidden />
-                Live
-              </span>
-            )}
-          </span>
-        )}
-        {tag ? <span className="rp-moment-steps">{tag}</span> : steps && steps > 1 ? <span className="rp-moment-steps">{steps} steps</span> : null}
-        {left && <span className={`rp-moment-mark rp-moment-left${soon ? ' rp-soon' : ''}`}>{left}</span>}
-        {video && playing && (
-          <video
-            src={video}
-            poster={m.poster_url || undefined}
-            controls
-            autoPlay
-            playsInline
-            aria-label={m.caption || `${m.author.name}’s video`}
-            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', background: '#000' }}
-          />
-        )}
       </div>
       <div className="rp-moment-words">
-        <p className="rp-moment-by">
-          {opensProfile(m.author) ? (
-            <button
-              type="button"
-              className="rp-moment-author"
-              onClick={() => void openAuthor()}
-              aria-busy={opening || undefined}
-              aria-label={`Open ${m.author.name}’s profile`}
-            >
-              <MomentFace author={m.author} fresh={!m.seen} />
-              <strong>{who}</strong>
-            </button>
-          ) : (
-            <>
-              <MomentFace author={m.author} fresh={!m.seen} />
-              <strong>{who}</strong>
-            </>
-          )}
-          {look === 'tile' && m.place_label && <span>· {m.place_label}</span>}
-        </p>
+        {look === 'tile' && caption && <p className="rp-moment-caption">{withMentions(caption, mentions)}</p>}
+        {byline}
         {look === 'lead' && m.place_label && <p className="rp-moment-place">{m.place_label}</p>}
         {distance && <p className="rp-moment-away">{distance}</p>}
-        {m.caption && <p className="rp-moment-caption">{withMentions(m.caption, mentions)}</p>}
+        {look === 'lead' && caption && <p className="rp-moment-caption">{withMentions(caption, mentions)}</p>}
         {/* What others marked, the replies and the way to the map: where there is room for them. */}
         {look === 'lead' && (counts.length > 0 || replyCount > 0 || mine || point) && (
           <div className="rp-moment-actions">
