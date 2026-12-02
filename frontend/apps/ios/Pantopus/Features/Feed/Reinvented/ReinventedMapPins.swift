@@ -28,6 +28,7 @@ final class ReinventedPinPictures {
         images = [:]
         order = []
         failedAt = [:]
+        ReinventedTilePictures.shared.signedOut()
     }
 
     private static let limit = 200
@@ -147,6 +148,8 @@ extension ReinventedMapModel.Item {
 struct ReinventedPinGroup: Identifiable {
     let lead: ReinventedMapModel.Item
     let members: [ReinventedMapModel.Item]
+    /// True when the map is zoomed close enough to show local low-elevation tags on single pins.
+    var closeZoom = false
 
     var id: String {
         lead.id
@@ -156,18 +159,33 @@ struct ReinventedPinGroup: Identifiable {
         members.count
     }
 
+    /// Subtle visual hierarchy by activity density while staying inside the clustering separation radius.
+    var clusterScale: CGFloat {
+        switch count {
+        case 50...: 1.12
+        case 10...: 1.06
+        default: 1.0
+        }
+    }
+
     /// The pin in the group that matches what the map was asked, if any (I-M5): a group is lit by any of its pins.
     /// Judged by its lead alone, a group holding the match was dimmed with everything that didn't match.
     @MainActor var litAs: String? {
         count > 1 ? members.first { ReinventedMapAsk.shared.words($0.id) != nil }?.id : nil
     }
 
-    /// The pins nearer each other than `apart` (degrees, both ways) become groups; what never groups stays alone. Leads
-    /// are chosen first (a picture, then unseen, then newest), so each group is drawn with its newest unseen picture.
+    private struct GridCell: Hashable {
+        let x: Int
+        let y: Int
+    }
+
+    /// Groups overlapping pins in O(N) average time using a 2D spatial grid and Euclidean screen-space distance.
+    /// Leads are chosen first (a picture, then unseen, then newest), so each group shows its newest unseen picture.
     static func make(
         _ items: [ReinventedMapModel.Item],
         apart: (latitude: Double, longitude: Double),
-        alone: String?
+        alone: String?,
+        closeZoom: Bool = false
     ) -> [ReinventedPinGroup] {
         // Each pin's keys once (a date parsed per comparison would be slow with hundreds of pins).
         struct Ranked {
@@ -177,6 +195,14 @@ struct ReinventedPinGroup: Identifiable {
             let unseen: Bool
             let newest: Date
             let joins: Bool
+            let cell: GridCell
+        }
+        let stepLat = max(apart.latitude, 1e-6)
+        let stepLng = max(apart.longitude, 1e-6)
+        let cellOf: (CLLocationCoordinate2D) -> GridCell = { coord in
+            let cx = Int(max(min((coord.longitude / stepLng).rounded(.down), 1e8), -1e8))
+            let cy = Int(max(min((coord.latitude / stepLat).rounded(.down), 1e8), -1e8))
+            return GridCell(x: cx, y: cy)
         }
         let keyed = items.map { item in
             Ranked(
@@ -185,7 +211,8 @@ struct ReinventedPinGroup: Identifiable {
                 pictured: item.look != .face,
                 unseen: item.unseen,
                 newest: item.newest,
-                joins: item.groups && item.id != alone
+                joins: item.groups && item.id != alone,
+                cell: cellOf(item.coordinate)
             )
         }
         let ranked = keyed.sorted { first, second in
@@ -193,24 +220,39 @@ struct ReinventedPinGroup: Identifiable {
             if first.unseen != second.unseen { return first.unseen }
             return first.newest > second.newest
         }
-        var taken = Set<String>()
+        var grid: [GridCell: [Int]] = [:]
+        grid.reserveCapacity(ranked.count)
+        for (idx, entry) in ranked.enumerated() where entry.joins {
+            grid[entry.cell, default: []].append(idx)
+        }
+        var taken = Array(repeating: false, count: ranked.count)
         var groups: [ReinventedPinGroup] = []
-        for lead in ranked where !taken.contains(lead.id) {
-            taken.insert(lead.id)
+        groups.reserveCapacity(ranked.count)
+        for (leadIdx, lead) in ranked.enumerated() where !taken[leadIdx] {
+            taken[leadIdx] = true
             guard lead.joins else {
-                groups.append(ReinventedPinGroup(lead: lead.item, members: [lead.item]))
+                groups.append(ReinventedPinGroup(lead: lead.item, members: [lead.item], closeZoom: closeZoom))
                 continue
             }
             let here = lead.item.coordinate
-            var members = [lead.item]
-            for other in ranked where other.joins && !taken.contains(other.id) {
-                let there = other.item.coordinate
-                guard abs(there.latitude - here.latitude) < apart.latitude,
-                      abs(there.longitude - here.longitude) < apart.longitude else { continue }
-                taken.insert(other.id)
-                members.append(other.item)
+            var joined: [Int] = []
+            for dx in -1...1 {
+                for dy in -1...1 {
+                    guard let bucket = grid[GridCell(x: lead.cell.x + dx, y: lead.cell.y + dy)] else { continue }
+                    for idx in bucket where !taken[idx] {
+                        let there = ranked[idx].item.coordinate
+                        let dLat = (there.latitude - here.latitude) / stepLat
+                        let dLng = (there.longitude - here.longitude) / stepLng
+                        if dLat * dLat + dLng * dLng < 1.0 {
+                            taken[idx] = true
+                            joined.append(idx)
+                        }
+                    }
+                }
             }
-            groups.append(ReinventedPinGroup(lead: lead.item, members: members))
+            // In rank order (a picture, then unseen, then newest), as before the grid: a group's run plays them so (`run`).
+            let members = [lead.item] + joined.sorted().map { ranked[$0].item }
+            groups.append(ReinventedPinGroup(lead: lead.item, members: members, closeZoom: closeZoom))
         }
         return groups
     }
@@ -269,6 +311,8 @@ struct ReinventedPicturePin: View {
     let item: ReinventedMapModel.Item
     /// False beyond the 40 pins nearest the map's middle: the face until the map rests nearer.
     let pictures: Bool
+    /// False on multi-item clusters so one person's face/kind icon doesn't clash with the cluster count badge.
+    var clustered = false
     @State private var image: UIImage?
     @State private var pulsing = false
 
@@ -283,11 +327,11 @@ struct ReinventedPicturePin: View {
                 .clipShape(Circle())
                 .overlay(Circle().stroke(headsUp ? Theme.Color.error : MomentsPalette.pinSurface, lineWidth: 2.5))
                 .shadow(color: .black.opacity(0.28), radius: 2, y: 1.5)
-            if showsFace {
+            if showsFace, !clustered {
                 face
                     .offset(x: -2, y: Self.size - Self.faceSize + 2)
             }
-            if let mark {
+            if !clustered, let mark {
                 mark
                     .offset(x: Self.size - 14, y: -3)
             }
@@ -411,18 +455,23 @@ struct ReinventedPicturePin: View {
     }
 }
 
-/// A group's count, at the top right of its lead's pin.
+/// A group's count, at the top right of its lead's pin, with subtle color hierarchy for busy hotspots.
 struct ReinventedPinCount: View {
     let count: Int
+
+    private var fill: Color {
+        count >= 50 ? MomentsPalette.card("amber").top : Theme.Color.primarySolid
+    }
 
     var body: some View {
         Text(count > 99 ? "99+" : "\(count)")
             .font(.system(size: 11, weight: .bold))
             .foregroundStyle(.white)
-            .padding(.horizontal, 5)
-            .frame(minWidth: 20, minHeight: 20)
-            .background(Capsule().fill(Theme.Color.primarySolid))
-            .overlay(Capsule().stroke(MomentsPalette.pinSurface, lineWidth: 1.5))
+            .padding(.horizontal, 6)
+            .frame(minWidth: 21, minHeight: 21)
+            .background(Capsule().fill(fill))
+            .overlay(Capsule().stroke(MomentsPalette.pinSurface, lineWidth: 1.75))
+            .shadow(color: .black.opacity(0.28), radius: 2, y: 1)
             .accessibilityHidden(true)
     }
 }
@@ -431,6 +480,13 @@ extension ReinventedMapPin {
     /// A group's lead, lit by any pin of the group (`ReinventedPinGroup.litAs`).
     @MainActor
     init(lead group: ReinventedPinGroup, focused: Bool, pictures: Bool) {
-        self.init(item: group.lead, focused: focused, pictures: pictures, litAs: group.litAs)
+        self.init(
+            item: group.lead,
+            focused: focused,
+            pictures: pictures,
+            litAs: group.litAs,
+            clustered: group.count > 1,
+            showElevation: group.closeZoom
+        )
     }
 }

@@ -25,7 +25,7 @@ import { isSwitchedOff, useRereadSwitch } from '../switchOff';
 import { useBackWhenMissing } from '../serverBehind';
 import { MAP_TIME_WORDS, nearestDistance, readAtlasBox, readExplore, readList, readMap, readNearest, readStrip, type Box, type ExploreItem, type ExplorePage, type ListMoment, type Chip, type ListItem, type ListPage, type MapData, type MapTime, type Point, type Reach } from './listApi';
 import MomentRow from './MomentRow';
-import { momentLooks } from './tileLooks';
+import { momentLooks, stackFadingBursts } from './tileLooks';
 import PostRow from './PostRow';
 import { ELSEWHERE_BAND, itemPoint, type FlyTarget, type MapView } from './PulseMap';
 import PulseSheet, { type Rest } from './PulseSheet';
@@ -948,10 +948,11 @@ export default function ReinventedPulse() {
 
   // ── Moments ──
   // A step deck (§7g) is one row, its first step in the list, and the viewer goes through all its steps from there.
-  // A Retake (CONTRACT 8e) is one row too: its first frame in the list opens the whole Retake.
-  const shown = useMemo(() => {
+  // A Retake (CONTRACT 8e) is one row too: its first frame in the list opens the whole Retake. A person's fading Moments
+  // side by side fold into one stacked tile so busy days stay clean (tileLooks.stackFadingBursts).
+  const { items: shown, bursts: burstIds } = useMemo(() => {
     const seen = new Set<string>();
-    return items.filter((it) => {
+    const deduped = items.filter((it) => {
       if (it.type !== 'moment') return true;
       const deck = deckOf(it.moment);
       const retake = retakeOf(it.moment);
@@ -971,7 +972,12 @@ export default function ReinventedPulse() {
       seen.add(key);
       return true;
     });
-  }, [items]);
+    return stackFadingBursts(deduped, {
+      allowStack: reach !== 'explore',
+      isSpecial: (it) =>
+        it.type === 'moment' && !!(deckOf(it.moment) || retakeOf(it.moment) || convergenceOf(it.moment) || pinboardOf(it.moment)),
+    });
+  }, [items, reach]);
   // Put the kept row back where it was once the list for the map's area is there (not the reach's first read, not the old
   // area's rows still shown); a row no longer in the list leaves the list where it is.
   useLayoutEffect(() => {
@@ -1002,11 +1008,13 @@ export default function ReinventedPulse() {
           shown.flatMap((it) => {
             if (it.type !== 'moment') return [];
             const steps = deckOf(it.moment)?.steps;
-            return steps?.length ? steps : [it.id];
+            if (steps?.length) return steps;
+            const stacked = burstIds.get(it.id);
+            return stacked?.length ? stacked : [it.id];
           }),
         ),
       ],
-    [shown],
+    [shown, burstIds],
   );
   // Another step of a deck; a step opened alone (a link, a notice) gets the deck's steps as its run.
   const selectStep = useCallback(
@@ -1180,7 +1188,8 @@ export default function ReinventedPulse() {
             pin.type === 'mark'
               ? it.type === 'post' && it.post.id === pin.mark.post.id
               : pin.type === 'ring'
-                ? it.type === 'moment' && pin.ring.moments.some((m) => m.id === it.id)
+                ? it.type === 'moment' &&
+                  pin.ring.moments.some((m) => m.id === it.id || burstIds.get(it.id)?.includes(m.id))
                 : pin.type === 'kept'
                   ? it.id === pin.moment.id
                   : false,
@@ -1208,7 +1217,7 @@ export default function ReinventedPulse() {
         pendingRow.current = { key: rowKey(row), top: off ? 8 : r.top - box.top, until: Date.now() + 3000 };
       });
     },
-    [pins, openPin, following, shown, selected, wide, rest, folded],
+    [pins, openPin, following, shown, burstIds, selected, wide, rest, folded],
   );
   // A row tapped while the list follows the map flies the map to it and lights its pin; a second tap opens it. In the list
   // window (from 1,024 px) one click opens it, its pin lit where it already is: the row is listed because its pin is in the
@@ -2119,6 +2128,7 @@ export default function ReinventedPulse() {
                             onPlace={flyTo}
                             from={point}
                             steps={deckOf(item.moment)?.count}
+                            stackCount={burstIds.get(item.id)?.length}
                             tag={
                               retakeOf(item.moment)
                               ? `Retake · ${retakeOf(item.moment)!.frames} ${retakeOf(item.moment)!.frames === 1 ? 'frame' : 'frames'}`

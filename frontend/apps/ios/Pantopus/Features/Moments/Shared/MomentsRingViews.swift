@@ -119,6 +119,8 @@ struct MomentRingPin: View {
     var playing = false
     /// False for a pin floating at its elevation (part D): the disc alone, 64 x 64, with no tail on the map.
     var tail = true
+    /// False on multi-item clusters so one person's initials and verified check aren't stamped onto a group bubble.
+    var showAuthorBadge = true
 
     static let size = CGSize(width: 64, height: 72)
     /// Where the tip of the tail sits in the pin, for the map's anchor.
@@ -157,8 +159,8 @@ struct MomentRingPin: View {
                 .frame(width: 62, height: 62)
                 .offset(x: 1, y: 1)
             // The face, or a small look at their newest Moment with the face as a badge (`MomentPinPreview.swift`).
-            MomentPinInside(ring: ring)
-            if ring.author.verified {
+            MomentPinInside(ring: ring, showAuthorBadge: showAuthorBadge)
+            if showAuthorBadge, ring.author.verified {
                 MomentVerifiedCheck()
                     .offset(x: 44, y: 42)
             }

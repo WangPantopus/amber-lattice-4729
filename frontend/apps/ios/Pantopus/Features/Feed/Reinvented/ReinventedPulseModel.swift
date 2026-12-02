@@ -79,6 +79,8 @@ final class ReinventedPulseModel {
     private(set) var counting = false
     /// A pin tapped: the row the list scrolls to.
     var scrollTarget: String?
+    /// Moments watched in this session so their tile rings flip to seen at once without rebuilding or scrolling the list.
+    var seenIds: Set<String> = []
     /// Counts the first pages of new lists shown (an area, the When or Filters, Without a place; PHASE-6 B, H): the list
     /// goes back to its top on each, so a list scrolled down in the old one never shows an empty stretch past the new end.
     private(set) var areasShown = 0

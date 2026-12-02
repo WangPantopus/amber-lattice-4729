@@ -103,15 +103,22 @@ export const ELSEWHERE_BAND = 'elsewhere';
 // How near, in pixels, the pointer must come to a place sound to hear it; it is louder nearer.
 const HEAR_PX = 80;
 
-/** What the sky does to a ring: its height and the sun over the map. */
+/** What the sky does to a ring: its height, zoom threshold for low-elevation tags, and the sun over the map. */
 interface Sky {
   float: boolean;
   sun: Sun | null;
+  /** True when zoomed in close enough (zoom >= 12) that local low-elevation tags clarify instead of cluttering. */
+  showHeight: boolean;
 }
 
 /** A ring with a height floats at it; one shown as an area is a cloud over it. Shadows by day, lanterns by night. */
-function floatRing(el: HTMLElement, ring: { altitude_ft?: number | null; flying?: boolean; floating?: boolean }, sky: Sky) {
-  if (!sky.float) return;
+function floatRing(
+  el: HTMLElement,
+  ring: { altitude_ft?: number | null; flying?: boolean; floating?: boolean },
+  sky: Sky,
+  clustered = false,
+) {
+  if (!sky.float || clustered) return;
   if (ring.floating) el.classList.add('rp-ring-cloud');
   const height = ring.altitude_ft;
   if (height == null || !Number.isFinite(height)) return;
@@ -128,10 +135,12 @@ function floatRing(el: HTMLElement, ring: { altitude_ft?: number | null; flying?
   ground.className = 'rp-ring-ground';
   ground.setAttribute('aria-hidden', 'true');
   el.prepend(ground);
-  const meter = document.createElement('span');
-  meter.className = 'rp-ring-height';
-  meter.textContent = `${ring.floating ? '≈ ' : ''}${ring.flying ? '✈ ' : ''}${Math.round(height).toLocaleString('en-US')} ft`;
-  el.appendChild(meter);
+  if (sky.showHeight || ring.flying || height >= 2500) {
+    const meter = document.createElement('span');
+    meter.className = 'rp-ring-height';
+    meter.textContent = `${ring.floating ? '≈ ' : ''}${ring.flying ? '✈ ' : ''}${Math.round(height).toLocaleString('en-US')} ft`;
+    el.appendChild(meter);
+  }
 }
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
@@ -187,25 +196,34 @@ function putFace(into: HTMLElement, url: string | null | undefined, initials: st
  * Picture first (PHASE-6 L): the pin's circle is the post's small picture, with its author's face in a small circle at the
  * bottom left. A picture that fails to load falls back to the face alone, as the pin was before.
  */
-function putPicture(el: HTMLElement, inner: HTMLElement, src: string, face: { url: string | null | undefined; initials: string }) {
+function putPicture(
+  el: HTMLElement,
+  inner: HTMLElement,
+  src: string,
+  face: { url: string | null | undefined; initials: string },
+  showBadge = true,
+) {
   const img = document.createElement('img');
   img.alt = '';
   img.decoding = 'async';
   // Never the browser's own image drag: it ate drags of the sheet's head and of the map that began on a pin (the last walk).
   img.draggable = false;
   img.src = src;
-  const badge = document.createElement('span');
-  badge.className = 'rp-pin-face';
-  badge.setAttribute('aria-hidden', 'true');
-  putFace(badge, face.url, face.initials);
+  let badge: HTMLElement | null = null;
+  if (showBadge) {
+    badge = document.createElement('span');
+    badge.className = 'rp-pin-face';
+    badge.setAttribute('aria-hidden', 'true');
+    putFace(badge, face.url, face.initials);
+  }
   img.onerror = () => {
-    badge.remove();
+    badge?.remove();
     el.classList.remove('rp-ring-pictured');
     putFace(inner, face.url, face.initials);
   };
   inner.appendChild(img);
   el.classList.add('rp-ring-pictured');
-  el.appendChild(badge);
+  if (badge) el.appendChild(badge);
 }
 
 /** A post's small picture the reader may see (its first image or a video's still), or null. */
@@ -220,7 +238,7 @@ function postPicture(post: Post): string | null {
   return null;
 }
 
-function pinElement(pin: Pin, now: number, sky: Sky, pictured = false): { el: HTMLElement; size: [number, number] | null } {
+function pinElement(pin: Pin, now: number, sky: Sky, pictured = false, clustered = false): { el: HTMLElement; size: [number, number] | null } {
   if (pin.type === 'ring') {
     const r = pin.ring;
     const el = document.createElement('span');
@@ -230,24 +248,26 @@ function pinElement(pin: Pin, now: number, sky: Sky, pictured = false): { el: HT
     inner.className = 'rp-ring-face';
     // The server's preview is the ring's newest Moment that the reader may see; none, or a text card's colour.
     const preview = pictured ? r.preview : null;
-    if (preview?.thumb_url) putPicture(el, inner, preview.thumb_url, { url: r.author.avatar_url, initials: r.author.initials || '' });
+    if (preview?.thumb_url) putPicture(el, inner, preview.thumb_url, { url: r.author.avatar_url, initials: r.author.initials || '' }, !clustered);
     else if (preview?.kind === 'text') {
       inner.style.background = colors[preview.background || 'teal'];
-      const badge = document.createElement('span');
-      badge.className = 'rp-pin-face';
-      badge.setAttribute('aria-hidden', 'true');
-      putFace(badge, r.author.avatar_url, r.author.initials || '');
+      if (!clustered) {
+        const badge = document.createElement('span');
+        badge.className = 'rp-pin-face';
+        badge.setAttribute('aria-hidden', 'true');
+        putFace(badge, r.author.avatar_url, r.author.initials || '');
+        el.appendChild(badge);
+      }
       el.classList.add('rp-ring-pictured');
-      el.appendChild(badge);
     } else putFace(inner, r.author.avatar_url, r.author.initials || '');
     el.appendChild(inner);
-    if (live) {
+    if (live && !clustered) {
       const tag = document.createElement('span');
       tag.className = 'rp-ring-tag';
       tag.textContent = 'Live';
       el.appendChild(tag);
     }
-    floatRing(el, r, sky);
+    floatRing(el, r, sky, clustered);
     return { el, size: [44, 44] };
   }
   if (pin.type === 'kept' || pin.type === 'explore') {
@@ -261,17 +281,19 @@ function pinElement(pin: Pin, now: number, sky: Sky, pictured = false): { el: HT
     const others = pin.type === 'kept' && !!pin.others;
     const src = others ? (pictured && pin.preview ? pin.preview.thumb_url : null) : own;
     const face = { url: m.author?.avatar_url, initials: m.author?.initials || initialsOf(m.author?.name) };
-    if (src) putPicture(el, inner, src, face);
+    if (src) putPicture(el, inner, src, face, !clustered);
     // Someone's kept Moment with no picture for this reader (held back, beyond the 40) is the face alone (L4, L6).
     else if (others && !(pictured && pin.type === 'kept' && pin.preview?.kind === 'text')) putFace(inner, face.url, face.initials);
     else {
       inner.style.background = colors[(others && pin.type === 'kept' ? pin.preview?.background : null) || m.background || 'teal'];
-      const badge = document.createElement('span');
-      badge.className = 'rp-pin-face';
-      badge.setAttribute('aria-hidden', 'true');
-      putFace(badge, face.url, face.initials);
+      if (!clustered) {
+        const badge = document.createElement('span');
+        badge.className = 'rp-pin-face';
+        badge.setAttribute('aria-hidden', 'true');
+        putFace(badge, face.url, face.initials);
+        el.appendChild(badge);
+      }
       el.classList.add('rp-ring-pictured');
-      el.appendChild(badge);
     }
     el.appendChild(inner);
     return { el, size: [44, 44] };
@@ -288,16 +310,24 @@ function pinElement(pin: Pin, now: number, sky: Sky, pictured = false): { el: HT
       const inner = document.createElement('span');
       inner.className = 'rp-ring-face';
       const who = post.author;
-      putPicture(el, inner, src, {
-        url: who?.avatarUrl ?? post.creator?.profile_picture_url,
-        initials: initialsOf(who?.displayName || post.creator?.name),
-      });
+      putPicture(
+        el,
+        inner,
+        src,
+        {
+          url: who?.avatarUrl ?? post.creator?.profile_picture_url,
+          initials: initialsOf(who?.displayName || post.creator?.name),
+        },
+        !clustered,
+      );
       el.appendChild(inner);
-      const kind = document.createElement('span');
-      kind.className = 'rp-pin-kind';
-      kind.setAttribute('aria-hidden', 'true');
-      kind.textContent = headsUp ? '!' : '';
-      el.appendChild(kind);
+      if (!clustered) {
+        const kind = document.createElement('span');
+        kind.className = 'rp-pin-kind';
+        kind.setAttribute('aria-hidden', 'true');
+        kind.textContent = headsUp ? '!' : '';
+        el.appendChild(kind);
+      }
       return { el, size: [44, 44] };
     }
     const el = document.createElement('span');
@@ -317,8 +347,8 @@ function pinElement(pin: Pin, now: number, sky: Sky, pictured = false): { el: HT
   return { el, size: null };
 }
 
-/** Pins whose middles are nearer than this on screen are drawn as one group (PHASE-6 L2); a pin is 44 px. */
-const GROUP_PX = 40;
+/** Pins whose middles are nearer than this on screen are drawn as one group (PHASE-6 L2); keeps 44 px pins + badges clear. */
+const GROUP_PX = 64;
 /** A group whose pins lie closer together than this (degrees) is one spot: a tap opens it instead of zooming in. */
 const ONE_SPOT = 0.0003;
 
@@ -333,12 +363,12 @@ const leadFirst = (members: Pin[]) => [...members].sort((a, b) => Number(unseenP
 const groupable = (p: Pin) => p.type === 'ring' || p.type === 'kept' || p.type === 'explore' || (p.type === 'mark' && !p.mark.heads_up);
 
 /**
- * A group (PHASE-6 L2): its newest unseen pin's picture (the newest when all are seen), with that picture's author's face at
- * the bottom left and the count at the top right.
+ * A group (PHASE-6 L2): its newest unseen pin's clean picture and count pill at the top right, with no single-person
+ * initials or colliding elevation tag.
  */
 function groupElement(members: Pin[], now: number, sky: Sky, pictured: boolean): { el: HTMLElement; lead: Pin } {
   const lead = leadFirst(members)[0];
-  let { el } = pinElement(lead, now, sky, pictured);
+  let { el } = pinElement(lead, now, sky, pictured, true);
   if (!el.classList.contains('rp-ring')) {
     // A post with no picture leads: the group is a circle in its kind's colour.
     const ring = document.createElement('span');
@@ -350,6 +380,8 @@ function groupElement(members: Pin[], now: number, sky: Sky, pictured: boolean):
     el = ring;
   }
   el.classList.add('rp-pin-group');
+  if (members.length >= 50) el.dataset.tier = 'mega';
+  else if (members.length >= 10) el.dataset.tier = 'hot';
   const count = document.createElement('span');
   count.className = 'rp-pin-count';
   count.setAttribute('aria-hidden', 'true');
@@ -663,14 +695,14 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, mo
     const marks: Mark[] = [];
     elements.current.clear();
     const now = Date.now();
-    const sky: Sky = { float, sun };
+    const sky: Sky = { float, sun, showHeight: map.zoom() >= 12 };
     // Ask the map: dim the rest only when something drawn is lit.
     const lighting = !!lit && pins.some((p) => lit.pins.has(p.key));
     // Picture first (PHASE-6 L6): the 40 pins nearest the map's middle draw their pictures; the rest stay faces until the
     // map rests nearer them (the pins are drawn again for each new area, never while the map moves).
     const middle = map.center();
     const far = (p: Pin) => (p.point.latitude - middle.latitude) ** 2 + ((p.point.longitude - middle.longitude) * Math.cos((middle.latitude * Math.PI) / 180)) ** 2;
-    // Groups (PHASE-6 L2): pins that overlap on screen at this zoom, gathered from the middle outwards when the map rests.
+    // Groups (PHASE-6 L2): O(N) spatial-grid clustering in screen pixels when the map rests so 300+ pins never stall.
     const spots = new Map<string, Spot>();
     for (const p of pins)
       if (groupable(p)) {
@@ -678,19 +710,37 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, mo
         if (at) spots.set(p.key, at);
       }
     const near = [...pins].filter((p) => spots.has(p.key)).sort((a, b) => far(a) - far(b));
+    const grid = new Map<string, number[]>();
+    const cellOf = (at: Spot) => [Math.floor(at.x / GROUP_PX), Math.floor(at.y / GROUP_PX)] as const;
+    for (let i = 0; i < near.length; i += 1) {
+      const [cx, cy] = cellOf(spots.get(near[i].key)!);
+      const cellKey = `${cx},${cy}`;
+      const bucket = grid.get(cellKey);
+      if (bucket) bucket.push(i);
+      else grid.set(cellKey, [i]);
+    }
     const taken = new Set<string>();
     const units: Pin[][] = [];
-    for (const p of near) {
+    for (let i = 0; i < near.length; i += 1) {
+      const p = near[i];
       if (taken.has(p.key)) continue;
       const at = spots.get(p.key)!;
+      const [cx, cy] = cellOf(at);
       const unit = [p];
       taken.add(p.key);
-      for (const q of near) {
-        if (taken.has(q.key)) continue;
-        const there = spots.get(q.key)!;
-        if (Math.hypot(at.x - there.x, at.y - there.y) < GROUP_PX) {
-          unit.push(q);
-          taken.add(q.key);
+      for (let dx = -1; dx <= 1; dx += 1) {
+        for (let dy = -1; dy <= 1; dy += 1) {
+          const bucket = grid.get(`${cx + dx},${cy + dy}`);
+          if (!bucket) continue;
+          for (const j of bucket) {
+            const q = near[j];
+            if (taken.has(q.key)) continue;
+            const there = spots.get(q.key)!;
+            if (Math.hypot(at.x - there.x, at.y - there.y) < GROUP_PX) {
+              unit.push(q);
+              taken.add(q.key);
+            }
+          }
         }
       }
       units.push(unit);

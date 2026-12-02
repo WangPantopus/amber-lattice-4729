@@ -206,17 +206,40 @@ extension EnvironmentValues {
 /// over its area. Its bottom is the ring's spot on the ground, as today's pin's tip is.
 struct ReinventedLivingRing: View {
     let ring: MomentRingDTO
+    /// True when this ring leads a multi-item cluster: stays grounded with no colliding elevation pill or author initials.
+    var clustered = false
+    /// True when zoomed in close enough that low-elevation tags add clarity instead of regional clutter.
+    var showElevation = true
     @Environment(\.reinventedFlat) private var flat
     private let living = ReinventedLivingMap.shared
 
     var body: some View {
-        if !flat, living.floats, ring.floating {
+        if clustered {
+            clusteredDisc
+        } else if !flat, living.floats, ring.floating {
             cloud
         } else if !flat, living.floats, let height = ring.shownHeight {
             if living.night { lantern(height) } else { floating(height) }
         } else {
             MomentRingPin(ring: ring)
         }
+    }
+
+    private var clusteredDisc: some View {
+        MomentRingPin(ring: ring, tail: false, showAuthorBadge: false)
+            .background {
+                if !flat, living.floats, living.night {
+                    Circle()
+                        .fill(RadialGradient(
+                            colors: [ReinventedLivingPalette.lantern.opacity(0.45), ReinventedLivingPalette.lantern.opacity(0)],
+                            center: .center,
+                            startRadius: 22,
+                            endRadius: 42
+                        ))
+                        .frame(width: 84, height: 84)
+                        .allowsHitTesting(false)
+                }
+            }
     }
 
     /// How far above its spot the disc hangs: 6 points on the ground to 32 at 15,000 ft or in flight (as the web's).
@@ -290,16 +313,19 @@ struct ReinventedLivingRing: View {
         .accessibilityLabel("\(ring.author.shortName)'s Moment, over its area")
     }
 
-    /// The disc with no tail, a little bigger the higher it was made, its height over it (so its shadow shows below).
+    /// The disc with no tail, a little bigger the higher it was made, its height over it when zoomed in or high up.
     private func disc(scale: CGFloat, height: MomentShownHeight) -> some View {
-        MomentRingPin(ring: ring, tail: false)
+        let showsTag = showElevation || height.flying || height.feet >= 2500
+        return MomentRingPin(ring: ring, tail: false)
             .scaleEffect(scale)
             .frame(width: 64 * scale, height: 64 * scale)
             .overlay(alignment: .top) {
-                MomentsHeightTag(height: height)
-                    .fixedSize()
-                    .offset(y: -MomentsHeightTag.barHeight * 0.75)
-                    .allowsHitTesting(false)
+                if showsTag {
+                    MomentsHeightTag(height: height)
+                        .fixedSize()
+                        .offset(y: -MomentsHeightTag.barHeight * 0.75)
+                        .allowsHitTesting(false)
+                }
             }
     }
 }

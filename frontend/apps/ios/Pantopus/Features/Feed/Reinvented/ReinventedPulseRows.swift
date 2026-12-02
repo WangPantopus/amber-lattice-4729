@@ -3,8 +3,8 @@
 //  Pantopus
 //
 //  "Pulse, reinvented": the new Pulse's list as drawn, from what `ReinventedPulseModel` holds (its file is at its length
-//  limit). Each band's line where the band changes, Explore's two headings, and one row for a Retake, a sky piece or a
-//  pinboard, whichever of its pieces comes first.
+//  limit). Each band's line where the band changes, Explore's two headings, one row for a Retake, sky piece or pinboard,
+//  and a person's Moments side by side stacked into one tile of the 2-column Moment Mosaic.
 //
 
 import Foundation
@@ -44,5 +44,183 @@ extension ReinventedPulseModel {
             }
         }
         return rows
+    }
+
+    /// Marks Moments watched in the viewer so grid rings immediately reflect seen state without a disruptive list reload.
+    func markSeen(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        seenIds.formUnion(ids)
+    }
+}
+
+// MARK: - The list as drawn (Mosaic lines & same-author burst stacking)
+
+/// A fading Moment (or stacked same-author burst) in the list, with why it is there (Explore).
+struct ReinventedMomentCell {
+    let moment: MomentDTO
+    let extras: [MomentDTO]
+    let why: String?
+    /// Its row id in `ReinventedPulseModel.rows`: what a pin tap scrolls to.
+    let rowId: String
+    /// All row ids folded into this tile (so a map pin for any stacked Moment scrolls straight to this tile).
+    let rowIds: [String]
+    /// True once every Moment in this tile has been watched.
+    let seen: Bool
+
+    init(
+        moment: MomentDTO,
+        extras: [MomentDTO] = [],
+        why: String?,
+        rowId: String,
+        rowIds: [String]? = nil,
+        seen: Bool? = nil
+    ) {
+        self.moment = moment
+        self.extras = extras
+        self.why = why
+        self.rowId = rowId
+        self.rowIds = rowIds ?? [rowId]
+        self.seen = seen ?? moment.seen
+    }
+
+    var allMoments: [MomentDTO] {
+        [moment] + extras
+    }
+
+    var count: Int {
+        1 + extras.count
+    }
+
+    func shows(_ target: String) -> Bool {
+        rowIds.contains(target)
+    }
+}
+
+/// One line of the list as drawn: the model's row, or fading Moments side by side.
+enum ReinventedPulseLine: Identifiable {
+    /// A band's label, a heading, a post that stays or a kept Moment.
+    case row(ReinventedPulseModel.Row)
+    case pair(ReinventedMomentCell, ReinventedMomentCell)
+    /// The odd one of a run: its picture, and its words beside it.
+    case lead(ReinventedMomentCell)
+    /// The odd one at the end of a list that is still loading: a tile until the next page says what follows it.
+    case waiting(ReinventedMomentCell)
+
+    private struct Entry {
+        let moment: MomentDTO
+        let why: String?
+        let rowId: String
+    }
+
+    /// The first row's id, so a line keeps its place when the odd one gains a partner.
+    var id: String {
+        switch self {
+        case let .row(row): row.id
+        case let .pair(first, _), let .lead(first), let .waiting(first): first.rowId
+        }
+    }
+
+    /// Whether this line shows the model's row `rowId`.
+    func shows(_ rowId: String) -> Bool {
+        switch self {
+        case let .row(row): row.id == rowId
+        case let .pair(first, second): first.shows(rowId) || second.shows(rowId)
+        case let .lead(cell), let .waiting(cell): cell.shows(rowId)
+        }
+    }
+
+    /// Every stacked fading-Moment cell across `rows`, in display order (shared by the grid and the continuous viewer stream).
+    static func stackedCells(of rows: [ReinventedPulseModel.Row], seenIds: Set<String> = []) -> [ReinventedMomentCell] {
+        var result: [ReinventedMomentCell] = []
+        var run: [Entry] = []
+        func flush() {
+            guard !run.isEmpty else { return }
+            result.append(contentsOf: collapse(run, seenIds: seenIds))
+            run = []
+        }
+        for row in rows {
+            if case let .moment(moment, why, kept) = row, !kept {
+                run.append(Entry(moment: moment, why: why, rowId: row.id))
+            } else {
+                flush()
+            }
+        }
+        flush()
+        return result
+    }
+
+    /// The rows as lines. `growing`: more pages will come without being asked for. `single`: one Moment to a row, for
+    /// the largest text sizes.
+    static func lines(
+        of rows: [ReinventedPulseModel.Row],
+        growing: Bool,
+        single: Bool,
+        seenIds: Set<String> = []
+    ) -> [ReinventedPulseLine] {
+        var lines: [ReinventedPulseLine] = []
+        var run: [Entry] = []
+        func close(atEnd: Bool) {
+            let collapsed = collapse(run, seenIds: seenIds)
+            run = []
+            var cells = collapsed[...]
+            while !single, cells.count >= 2 {
+                lines.append(.pair(cells[cells.startIndex], cells[cells.startIndex + 1]))
+                cells = cells.dropFirst(2)
+            }
+            for cell in cells {
+                lines.append(atEnd && growing && !single ? .waiting(cell) : .lead(cell))
+            }
+        }
+        for row in rows {
+            if case let .moment(moment, why, kept) = row, !kept {
+                run.append(Entry(moment: moment, why: why, rowId: row.id))
+            } else {
+                close(atEnd: false)
+                lines.append(.row(row))
+            }
+        }
+        close(atEnd: true)
+        return lines
+    }
+
+    /// Folds a person's fading Moments that stand next to each other in one run (one band) into a single stacked tile, as
+    /// the web does (`stackFadingBursts`). Only neighbours fold, so the list keeps its order (nearest first) and a page that
+    /// comes while scrolling can only add to the last tile, in the bottom row. A step deck, a Retake, a sky piece and a
+    /// pinboard never fold.
+    private static func collapse(_ run: [Entry], seenIds: Set<String>) -> [ReinventedMomentCell] {
+        var buckets: [[Entry]] = []
+        var lastAuthor: String?
+        for entry in run {
+            let m = entry.moment
+            let stackable = entry.why == nil
+                && !m.author.id.isEmpty
+                && m.author.kind != .pantopus
+                && m.layers.deck == nil
+                && m.together.retake == nil
+                && m.together.convergence == nil
+                && m.together.pinboard == nil
+            if stackable, m.author.id == lastAuthor, !buckets.isEmpty {
+                buckets[buckets.count - 1].append(entry)
+            } else {
+                buckets.append([entry])
+            }
+            lastAuthor = stackable ? m.author.id : nil
+        }
+        return buckets.map { entries in
+            let isSeen: (MomentDTO) -> Bool = { $0.seen || seenIds.contains($0.id) }
+            // Keep the first unseen Moment on top so a burst stays fresh while anything in it is unwatched.
+            let leadIndex = entries.firstIndex { !isSeen($0.moment) } ?? 0
+            let lead = entries[leadIndex]
+            let extras = entries.enumerated().compactMap { $0.offset == leadIndex ? nil : $0.element.moment }
+            let allSeen = entries.allSatisfy { isSeen($0.moment) }
+            return ReinventedMomentCell(
+                moment: lead.moment,
+                extras: extras,
+                why: lead.why,
+                rowId: entries[0].rowId,
+                rowIds: entries.map(\.rowId),
+                seen: allSeen
+            )
+        }
     }
 }
