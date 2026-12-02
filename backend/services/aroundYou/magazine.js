@@ -21,6 +21,10 @@ const {
 const { STORY_COLUMNS, SOURCE_COLUMNS } = require('./clusterer');
 const { ensureBrief } = require('./briefGenerator');
 
+// The hourly batch writes briefs ahead of time for this many of a read place's front-page stories (and for every story
+// several outlets carry), so the stories people are most likely to open open at once.
+const EAGER_TOP = 12;
+
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 // The front page's stories: what happened or moved in the last three days.
@@ -585,6 +589,9 @@ async function readStory(key, { readPost = async () => null, waitMs = 0 } = {}) 
       clearTimeout(timer);
       if (made) story = made;
     }
+  } else {
+    // A ready brief that is only the facts (written before a brief could be) is written over in the background.
+    ensureBrief(story, sources).catch(() => {});
   }
   const [post, around] = await Promise.all([
     story.post_id ? readPost(story.post_id).catch(() => null) : null,
@@ -642,6 +649,39 @@ async function writeMutedTopics(userId, topics) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Briefs ahead of time
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * The stories whose briefs the hourly batch writes for a region someone read in the last week: its front page's top
+ * stories and every story several outlets carry, still without a written brief. [{ story, sources }], most important
+ * first.
+ */
+async function eagerCandidates(region, now = Date.now()) {
+  const bucket = bucketOfRegion(region);
+  const keys = [...new Set([bucket.geo_key, `region:${region.region}`])];
+  const since = new Date(now - FRONT_WINDOW_MS).toISOString();
+  const { data, error } = await supabaseAdmin.from('around_you_stories').select(STORY_COLUMNS)
+    .in('geo_key', keys)
+    .or(`published_at.gte.${since},updated_at.gte.${since}`)
+    .not('cluster_key', 'like', 'event:%')
+    .order('published_at', { ascending: false })
+    .limit(150);
+  if (error) throw error;
+  const stories = data || [];
+  const sources = await sourcesOf(stories.map((story) => story.id));
+  const ranked = stories
+    .map((story) => ({ story, score: frontScore(story, sources.get(story.id) || [], now) }))
+    .sort((a, b) => b.score - a.score)
+    .map(({ story }) => story);
+  const unwritten = (story) => story.brief_status !== 'ready' || story.brief_json?.model === 'facts-only';
+  const chosen = new Map();
+  for (const story of ranked.slice(0, EAGER_TOP)) if (unwritten(story)) chosen.set(story.id, story);
+  for (const story of ranked) if (Number(story.source_count) >= 2 && unwritten(story)) chosen.set(story.id, story);
+  return [...chosen.values()].map((story) => ({ story, sources: sources.get(story.id) || [] }));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Source feedback
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -675,6 +715,7 @@ async function flagSource({ sourceId, region, reason }) {
 module.exports = {
   topLocal,
   roadworkWhen,
+  eagerCandidates,
   flagSource,
   SURFACE,
   CURSOR_PREFIX,
