@@ -224,20 +224,18 @@ struct ReinventedPulseView: View {
 
     /// The viewer opens from the Pulse tab's root (`ReinventedStudioCover`), outside the tab's navigation stack; 700 pt
     /// wide or more, in its own window over the map (PHASE-6 §8 O).
+    private func watch(_ request: MomentsWatchRequest) {
+        let session = MomentsWatchSession(request: request) { [model] watched in model.markSeen(watched) }
+        if !postWindow.open(session) { ReinventedViewerPresenter.shared.watching = session }
+    }
+
     private func watch(_ ring: MomentRingDTO) {
-        let request = MomentsWatchRequest(rings: [ring], start: 0, newOnly: false)
-        play(MomentsWatchSession(request: request) { _ in })
+        watch(MomentsWatchRequest(rings: [ring], start: 0, newOnly: false))
     }
 
     /// "Tonight in <town>" (8k): the film's Moments, oldest first, as one run in the viewer.
     private func playRun(_ rings: [MomentRingDTO]) {
-        let request = MomentsWatchRequest(rings: rings, start: 0, newOnly: false)
-        play(MomentsWatchSession(request: request) { _ in })
-    }
-
-    private func play(_ session: MomentsWatchSession) {
-        if postWindow.open(session) { return }
-        ReinventedViewerPresenter.shared.watching = session
+        watch(MomentsWatchRequest(rings: rings, start: 0, newOnly: false))
     }
 
     private func open(_ moment: MomentDTO) {
@@ -251,8 +249,7 @@ struct ReinventedPulseView: View {
             if !postWindow.open(kept: moment) { keptItem = moment }
             return
         }
-        let ring = MomentRingDTO(moment: moment, mine: model.isMine(moment))
-        watch(ring)
+        watch(ReinventedPulseStream.request(startingAt: moment, in: model))
     }
 
     /// The Moment a link named: it plays at once; ended, or not one this person may see, a line says so.
@@ -447,8 +444,8 @@ extension ReinventedPulseView {
                 strip: strip.strip,
                 onOpenPost: openPost,
                 onOpenMoment: open,
-                // A strip card plays at once (§8 O); the pin's first-tap path would scroll the list away instead.
-                onOpenRing: { ring in watch(ring) },
+                // A strip card plays at once (§8 O); swipes smoothly through every person alive right now.
+                onOpenRing: { ring in watch(ReinventedPulseStream.stripRequest(startingAt: ring, in: strip.strip)) },
                 onRefreshStrip: { await strip.read() },
                 onOpenRun: playRun,
                 onClearFilters: clearFilters,

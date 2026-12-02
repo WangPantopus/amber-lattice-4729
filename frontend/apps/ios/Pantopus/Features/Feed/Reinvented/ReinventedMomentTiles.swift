@@ -3,80 +3,14 @@
 //  Pantopus
 //
 //  The new Pulse's list draws a Moment that fades as a tile (the founder's design of November 29, 2026): a bare 3:4
-//  picture with its time left, and its words on the sheet under it, two tiles to a row. A run of fading Moments with
-//  an odd count closes with one row of the same picture and its words beside it; one Moment alone is drawn that way.
-//  The odd one is the last, never the first, so a page that comes while scrolling changes only the bottom row. A
-//  picture with no border fades; a card with a border stays (`ReinventedPulseList`).
+//  picture with clean urgency and interactive tap cues, and its words on the sheet under it, two tiles to a row. Same-
+//  author bursts within a band collapse into one stacked tile so high-volume days stay clean; tapping opens the stack
+//  and continues seamlessly across the grid. A run with an odd count closes with one row of the same picture and its
+//  words beside it. A picture with no border fades; a card with a border stays (`ReinventedPulseList`).
 //
 
 import CoreLocation
 import SwiftUI
-
-// MARK: - The list as drawn
-
-/// A fading Moment in the list, with why it is there (Explore).
-struct ReinventedMomentCell {
-    let moment: MomentDTO
-    let why: String?
-    /// Its row in `ReinventedPulseModel.rows`: what a pin tap scrolls to.
-    let rowId: String
-}
-
-/// One line of the list as drawn: the model's row, or fading Moments side by side.
-enum ReinventedPulseLine: Identifiable {
-    /// A band's label, a heading, a post that stays or a kept Moment.
-    case row(ReinventedPulseModel.Row)
-    case pair(ReinventedMomentCell, ReinventedMomentCell)
-    /// The odd one of a run: its picture, and its words beside it.
-    case lead(ReinventedMomentCell)
-    /// The odd one at the end of a list that is still loading: a tile until the next page says what follows it.
-    case waiting(ReinventedMomentCell)
-
-    /// The first row's id, so a line keeps its place when the odd one gains a partner.
-    var id: String {
-        switch self {
-        case let .row(row): row.id
-        case let .pair(first, _), let .lead(first), let .waiting(first): first.rowId
-        }
-    }
-
-    /// Whether this line shows the model's row `rowId`.
-    func shows(_ rowId: String) -> Bool {
-        switch self {
-        case let .row(row): row.id == rowId
-        case let .pair(first, second): first.rowId == rowId || second.rowId == rowId
-        case let .lead(cell), let .waiting(cell): cell.rowId == rowId
-        }
-    }
-
-    /// The rows as lines. `growing`: more pages will come without being asked for. `single`: one Moment to a row, for
-    /// the largest text sizes.
-    static func lines(of rows: [ReinventedPulseModel.Row], growing: Bool, single: Bool) -> [ReinventedPulseLine] {
-        var lines: [ReinventedPulseLine] = []
-        var run: [ReinventedMomentCell] = []
-        func close(atEnd: Bool) {
-            var cells = run[...]
-            run = []
-            while !single, cells.count >= 2 {
-                lines.append(.pair(cells[cells.startIndex], cells[cells.startIndex + 1]))
-                cells = cells.dropFirst(2)
-            }
-            for cell in cells {
-                lines.append(atEnd && growing && !single ? .waiting(cell) : .lead(cell))
-            }
-        }
-        for row in rows {
-            if case let .moment(moment, why, kept) = row, !kept {
-                run.append(ReinventedMomentCell(moment: moment, why: why, rowId: row.id))
-            } else {
-                close(atEnd: false)
-                lines.append(.row(row))
-            }
-        }
-        close(atEnd: true)
-        return lines
-    }
-}
 
 // MARK: - Words
 
@@ -88,8 +22,29 @@ enum ReinventedMomentWords {
         return (minutes >= 60 ? "\(minutes / 60)h left" : "\(minutes)m left", minutes < 60)
     }
 
+    /// Visual countdown badge: shown only in the final 3 hours so expiration creates real urgency instead of "47h left" clutter.
+    static func urgentTimeLeft(_ moment: MomentDTO, now: Date = Date()) -> (words: String, soon: Bool)? {
+        guard let end = MomentTime.parse(moment.expiresAt) else { return nil }
+        let minutes = max(Int(end.timeIntervalSince(now) / 60), 0)
+        guard minutes < 180 else { return nil }
+        return (minutes >= 60 ? "\(minutes / 60)h left" : "\(minutes)m left", minutes < 60)
+    }
+
+    /// Caption only when it adds new words beyond `placeLabel` (prevents repeating the place name twice under a tile).
+    static func distinctCaption(_ moment: MomentDTO) -> String? {
+        guard let raw = moment.caption?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        let place = moment.placeLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !place.isEmpty, normalize(raw) == normalize(place) { return nil }
+        return raw
+    }
+
+    private static func normalize(_ text: String) -> String {
+        text.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
     /// "380 ft away": from where the phone is to the Moment's point. Nothing for a Moment shown as an area or with no
     /// place, or when the phone's place isn't known.
+    @MainActor
     static func distance(to moment: MomentDTO, from here: CLLocation?) -> String? {
         guard let here, !moment.noLocation, !moment.showArea, moment.latitude != 0 || moment.longitude != 0 else { return nil }
         let meters = here.distance(from: CLLocation(latitude: moment.latitude, longitude: moment.longitude))
@@ -104,23 +59,25 @@ enum ReinventedMomentWords {
     }
 
     /// What VoiceOver reads for a Moment's row. A kept Moment says no time left: it stays.
-    static func spoken(_ moment: MomentDTO, kept: Bool, distance: String? = nil) -> String {
-        var parts = ["\(moment.author.shortName)'s Moment"]
+    static func spoken(_ moment: MomentDTO, kept: Bool, stackCount: Int = 1, distance: String? = nil) -> String {
+        var parts = [stackCount > 1 ? "\(moment.author.shortName)'s \(stackCount) Moments" : "\(moment.author.shortName)'s Moment"]
         if !kept { parts.append(timeLeft(moment).words) }
         if !moment.placeLabel.isEmpty { parts.append(moment.placeLabel) }
         if let distance { parts.append(distance) }
-        if let caption = moment.caption, !caption.isEmpty { parts.append(caption) }
+        if let caption = distinctCaption(moment) { parts.append(caption) }
+        if let cue = ReinventedTileCue.primary(for: moment) { parts.append(cue.label) }
         return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
 
 // MARK: - The picture
 
-/// A Moment's picture (or its card) in the list: 3:4, nothing on it but its time left and, when true, a video mark
-/// and "Live". A kept Moment shows no time left.
+/// A Moment's picture (or its card) in the list: 3:4, clean imagery with urgency-only countdown, stack cue, and
+/// interactive tap affordances (voice, play, Field Cards, replies).
 struct ReinventedMomentPicture: View {
     let moment: MomentDTO
     var kept = false
+    var stackCount = 1
 
     /// Width over height.
     static let shape: CGFloat = 3.0 / 4.0
@@ -130,14 +87,39 @@ struct ReinventedMomentPicture: View {
     }
 
     var body: some View {
-        Color.clear
-            .aspectRatio(Self.shape, contentMode: .fit)
-            .overlay { picture }
-            .clipShape(outline)
-            // A hairline, so a pale sky doesn't run into the sheet.
-            .overlay(outline.strokeBorder(Theme.Color.appText.opacity(0.08), lineWidth: 1))
-            .overlay(alignment: .topLeading) { marks.padding(Spacing.s2) }
-            .overlay(alignment: .topTrailing) { if !kept { timeLeft.padding(Spacing.s2) } }
+        ZStack(alignment: .top) {
+            if stackCount > 1 {
+                outline
+                    .fill(Theme.Color.appSurfaceRaised)
+                    .overlay(outline.strokeBorder(Theme.Color.appText.opacity(0.1), lineWidth: 1))
+                    .padding(.horizontal, 10)
+                    .frame(height: 18)
+                    .offset(y: -4)
+            }
+            Color.clear
+                .aspectRatio(Self.shape, contentMode: .fit)
+                .overlay { picture }
+                .clipShape(outline)
+                // A hairline, so a pale sky doesn't run into the sheet.
+                .overlay(outline.strokeBorder(Theme.Color.appText.opacity(0.08), lineWidth: 1))
+                .overlay(alignment: .top) {
+                    HStack(spacing: 4) {
+                        marks
+                        Spacer(minLength: 0)
+                        topTrailingMarks
+                    }
+                    .padding(Spacing.s2)
+                }
+                .overlay(alignment: .bottom) {
+                    HStack(spacing: 4) {
+                        bottomLeadingCue
+                        Spacer(minLength: 0)
+                        replyBadge
+                    }
+                    .padding(Spacing.s2)
+                }
+        }
+        .padding(.top, stackCount > 1 ? 4 : 0)
     }
 
     @ViewBuilder private var picture: some View {
@@ -145,11 +127,7 @@ struct ReinventedMomentPicture: View {
         case .text:
             MomentsTextCard(text: moment.text ?? "", background: moment.background, fontSize: 15)
         case .photo, .video:
-            AsyncImage(url: moment.kind == .video ? moment.poster ?? moment.media : moment.media) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                Theme.Color.appSurfaceRaised
-            }
+            ReinventedTileImage(url: moment.kind == .video ? moment.poster ?? moment.media : moment.media)
         }
     }
 
@@ -158,24 +136,57 @@ struct ReinventedMomentPicture: View {
             if moment.kind == .video {
                 Icon(.play, size: 11, strokeWidth: 2.4, color: .white)
                     .frame(width: 22, height: 22)
-                    .background(Circle().fill(Color.black.opacity(0.5)))
+                    .background(Circle().fill(Color.black.opacity(0.55)))
             }
             // "Live from here" (v4.1), with the meaning it has in the viewer.
             if moment.live.takenHere, moment.live.isLive(at: Date()) {
                 HStack(spacing: 4) {
-                    MomentsLiveSign(size: 11, color: MomentsPalette.live)
+                    MomentsLiveSign(size: 10, color: MomentsPalette.live)
                     Text("Live")
                 }
-                .modifier(ReinventedPictureMark(fill: Color.black.opacity(0.5)))
+                .modifier(ReinventedPictureMark(fill: Color.black.opacity(0.58)))
             }
         }
     }
 
-    private var timeLeft: some View {
-        let left = ReinventedMomentWords.timeLeft(moment)
-        // Its last hour reads in amber.
-        return Text(left.words)
-            .modifier(ReinventedPictureMark(fill: left.soon ? MomentsPalette.card("amber").top : Color.black.opacity(0.5)))
+    @ViewBuilder private var topTrailingMarks: some View {
+        let urgent = kept ? nil : ReinventedMomentWords.urgentTimeLeft(moment)
+        if urgent != nil || stackCount > 1 {
+            HStack(spacing: 4) {
+                if let urgent {
+                    Text(urgent.words)
+                        .modifier(ReinventedPictureMark(fill: urgent.soon ? MomentsPalette.card("amber").top : Color.black.opacity(0.58)))
+                }
+                if stackCount > 1 {
+                    HStack(spacing: 3) {
+                        Icon(.layers, size: 11, strokeWidth: 2.2, color: .white)
+                        Text("\(stackCount)")
+                    }
+                    .modifier(ReinventedPictureMark(fill: Color.black.opacity(0.62)))
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var bottomLeadingCue: some View {
+        if let cue = ReinventedTileCue.primary(for: moment) {
+            HStack(spacing: 4) {
+                Icon(cue.icon, size: 11, strokeWidth: 2.2, color: .white)
+                Text(cue.label)
+            }
+            .modifier(ReinventedPictureMark(fill: Color.black.opacity(0.6)))
+        }
+    }
+
+    @ViewBuilder private var replyBadge: some View {
+        let count = ReinventedTileCue.replyCount(for: moment)
+        if count > 0 {
+            HStack(spacing: 3) {
+                Icon(.messageCircle, size: 11, strokeWidth: 2.2, color: .white)
+                Text("\(count)")
+            }
+            .modifier(ReinventedPictureMark(fill: Color.black.opacity(0.58)))
+        }
     }
 }
 
@@ -185,26 +196,28 @@ private struct ReinventedPictureMark: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .pulseFont(sized: 12, weight: .bold)
+            .pulseFont(sized: 11.5, weight: .bold)
             .foregroundStyle(.white)
             .lineLimit(1)
-            .padding(.horizontal, Spacing.s2)
-            .padding(.vertical, Spacing.s1)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3.5)
             .background(Capsule().fill(fill))
     }
 }
 
 // MARK: - Who and where
 
-/// The author's face in the ring the map's pins use: sky to green until the Moment was watched, grey after.
+/// The author's face in the ring the map's pins use: sky to green until watched, grey after.
 struct ReinventedMomentFace: View {
     let moment: MomentDTO
     let size: CGFloat
+    var seenOverride: Bool?
 
     var body: some View {
+        let isSeen = seenOverride ?? moment.seen
         MomentAvatar(author: moment.author, size: size)
             .padding(3)
-            .overlay { MomentRingStroke(seen: [moment.seen], lineWidth: size > 24 ? 2 : 1.5) }
+            .overlay { MomentRingStroke(seen: [isSeen], lineWidth: size > 24 ? 2 : 1.5) }
     }
 }
 
@@ -247,7 +260,7 @@ struct ReinventedWhyLine: View {
 
 // MARK: - A tile
 
-/// A fading Moment, half the list wide: its picture, then who and where on one line, then its caption on one.
+/// A fading Moment, half the list wide: picture first, then distinct caption hook above a crisp author + place row.
 struct ReinventedMomentTile: View {
     let cell: ReinventedMomentCell
     let onOpen: () -> Void
@@ -258,26 +271,30 @@ struct ReinventedMomentTile: View {
         cell.moment
     }
 
+    private var caption: String? {
+        ReinventedMomentWords.distinctCaption(moment)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button(action: onOpen) {
-                ReinventedMomentPicture(moment: moment)
+                ReinventedMomentPicture(moment: moment, stackCount: cell.count)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(ReinventedMomentWords.spoken(moment, kept: false))
+            .accessibilityLabel(ReinventedMomentWords.spoken(moment, kept: false, stackCount: cell.count))
             .accessibilityHint("Opens the Moment")
             .accessibilityIdentifier("reinventedPulse.moment.\(moment.id)")
             // The words under the picture open the Moment too, but for the face and the name.
-            VStack(alignment: .leading, spacing: 6) {
-                byline
-                if let caption = moment.caption, !caption.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                if let caption {
                     Text(caption)
-                        .pulseFont(sized: 13, weight: .medium)
+                        .pulseFont(sized: 13.5, weight: .semibold)
                         .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(1)
+                        .lineLimit(2)
                         .accessibilityHidden(true)
                 }
+                byline
             }
             .contentShape(Rectangle())
             .onTapGesture(perform: onOpen)
@@ -286,20 +303,20 @@ struct ReinventedMomentTile: View {
     }
 
     private var byline: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 5) {
             ReinventedMomentAuthor(moment: moment, onAuthor: onAuthor) {
-                HStack(spacing: 6) {
-                    ReinventedMomentFace(moment: moment, size: 16)
+                HStack(spacing: 5) {
+                    ReinventedMomentFace(moment: moment, size: 16, seenOverride: cell.seen)
                     Text(moment.author.shortName)
-                        .pulseFont(sized: 13, weight: .bold)
-                        .foregroundStyle(Theme.Color.appText)
+                        .pulseFont(sized: 12.5, weight: .semibold)
+                        .foregroundStyle(caption == nil ? Theme.Color.appText : Theme.Color.appTextSecondary)
                         .lineLimit(1)
                 }
             }
             .layoutPriority(1)
             if !moment.placeLabel.isEmpty {
                 Text("· \(moment.placeLabel)")
-                    .pulseFont(sized: 12, weight: .medium)
+                    .pulseFont(sized: 11.5, weight: .medium)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .lineLimit(1)
                     .accessibilityHidden(true)
@@ -311,7 +328,7 @@ struct ReinventedMomentTile: View {
 // MARK: - The odd one
 
 /// A Moment with a row to itself: the same picture on the left, and beside it who, the place in full, how far, and
-/// the whole caption. The odd one of a run, one Moment alone, and (kept) a Moment that stays, inside its card.
+/// the distinct caption. The odd one of a run, one Moment alone, and (kept) a Moment that stays, inside its card.
 struct ReinventedMomentLead: View {
     let cell: ReinventedMomentCell
     var kept = false
@@ -333,12 +350,12 @@ struct ReinventedMomentLead: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             HStack(alignment: .top, spacing: Spacing.s2) {
                 Button(action: onOpen) {
-                    ReinventedMomentPicture(moment: moment, kept: kept)
+                    ReinventedMomentPicture(moment: moment, kept: kept, stackCount: kept ? 1 : cell.count)
                         .frame(maxWidth: .infinity)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(ReinventedMomentWords.spoken(moment, kept: kept, distance: distance))
+                .accessibilityLabel(ReinventedMomentWords.spoken(moment, kept: kept, stackCount: kept ? 1 : cell.count, distance: distance))
                 .accessibilityHint("Opens the Moment")
                 .accessibilityIdentifier("reinventedPulse.moment.\(moment.id)")
                 // The words beside the picture open the Moment too, but for the face and the name.
@@ -357,7 +374,7 @@ struct ReinventedMomentLead: View {
         VStack(alignment: .leading, spacing: 6) {
             ReinventedMomentAuthor(moment: moment, onAuthor: onAuthor) {
                 HStack(spacing: Spacing.s2) {
-                    ReinventedMomentFace(moment: moment, size: 30)
+                    ReinventedMomentFace(moment: moment, size: 30, seenOverride: cell.seen)
                     Text(moment.author.shortName)
                         .pulseFont(sized: 15, weight: .bold)
                         .foregroundStyle(Theme.Color.appText)
@@ -376,7 +393,7 @@ struct ReinventedMomentLead: View {
                         .pulseFont(sized: 12, weight: .medium)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 }
-                if let caption = moment.caption, !caption.isEmpty {
+                if let caption = ReinventedMomentWords.distinctCaption(moment) {
                     Text(caption)
                         .pulseFont(sized: 14)
                         .foregroundStyle(Theme.Color.appText)

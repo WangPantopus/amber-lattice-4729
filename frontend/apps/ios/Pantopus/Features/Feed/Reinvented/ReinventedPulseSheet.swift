@@ -44,6 +44,7 @@ struct ReinventedPulseSheet<Content: View, Add: View, Accessory: View>: View {
 
     var body: some View {
         let top = shownTop
+        let visibility = contentOpacity(for: top)
         VStack(spacing: Spacing.s0) {
             header(atFull: top <= fullTop + 40)
             content
@@ -51,6 +52,10 @@ struct ReinventedPulseSheet<Content: View, Add: View, Accessory: View>: View {
                 // a rest, never while the sheet moves.
                 .safeAreaPadding(.bottom, restTop(rest) - fullTop)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                // Keep list rows hidden at peek so nothing bleeds visibly behind the translucent tab bar.
+                .opacity(visibility)
+                .allowsHitTesting(visibility > 0.05)
+                .accessibilityHidden(rest == .peek)
         }
         .frame(maxWidth: .infinity)
         .frame(height: max(height - fullTop, Self.peekHeight))
@@ -172,6 +177,13 @@ struct ReinventedPulseSheet<Content: View, Add: View, Accessory: View>: View {
         if raw < low { return low - (low - raw) * 0.25 }
         if raw > high { return high + (raw - high) * 0.25 }
         return raw
+    }
+
+    /// 0 at peek so clipped list items never bleed behind the tab bar; fades in smoothly over the first 56 pt of drag.
+    private func contentOpacity(for top: CGFloat) -> Double {
+        let peekTop = restTop(.peek)
+        let ramp = max(min(peekTop - restTop(.half), 56), 1)
+        return min(max(Double((peekTop - top) / ramp), 0), 1)
     }
 
     private func restTop(_ height: ReinventedPulseView.Height) -> CGFloat {

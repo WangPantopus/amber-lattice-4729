@@ -69,7 +69,8 @@ struct ReinventedPulseList: View {
         ReinventedPulseLine.lines(
             of: model.rows,
             growing: model.hasMore && model.pause == nil && !model.moreFailed,
-            single: textSize.isAccessibilitySize
+            single: textSize.isAccessibilitySize,
+            seenIds: model.seenIds
         )
     }
 
@@ -167,29 +168,6 @@ struct ReinventedPulseList: View {
             if change?.removed ?? true { Task { await model.refresh(forgettingKept: true) } }
         }
         .accessibilityIdentifier("reinventedPulse.list")
-    }
-
-    private func rowView(_ row: ReinventedPulseModel.Row) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            switch row {
-            case let .band(band):
-                bandLine(band)
-            case let .heading(words):
-                heading(words)
-            case let .moment(moment, why, kept):
-                // A fading Moment reaches here only as a line of its own (`lineView`); this is the kept one's card.
-                let cell = ReinventedMomentCell(moment: moment, why: why, rowId: row.id)
-                if kept {
-                    keptCard(cell)
-                } else {
-                    ReinventedMomentLead(cell: cell, here: here, onOpen: { onOpenMoment(moment) }, onAuthor: authorTap(moment))
-                        .padding(.horizontal, Spacing.s3)
-                }
-            case let .post(card, why):
-                postCard(card)
-                if let why { ReinventedWhyLine(why: why).padding(.horizontal, Spacing.s3) }
-            }
-        }
     }
 
     @ViewBuilder private var more: some View {
@@ -405,6 +383,34 @@ extension ReinventedPulseList {
 // MARK: - Lines
 
 extension ReinventedPulseList {
+    private func rowView(_ row: ReinventedPulseModel.Row) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            switch row {
+            case let .band(band):
+                bandLine(band)
+            case let .heading(words):
+                heading(words)
+            case let .moment(moment, why, kept):
+                // A fading Moment reaches here only as a line of its own (`lineView`); this is the kept one's card.
+                let cell = ReinventedMomentCell(
+                    moment: moment,
+                    why: why,
+                    rowId: row.id,
+                    seen: moment.seen || model.seenIds.contains(moment.id)
+                )
+                if kept {
+                    keptCard(cell)
+                } else {
+                    ReinventedMomentLead(cell: cell, here: here, onOpen: { onOpenMoment(moment) }, onAuthor: authorTap(moment))
+                        .padding(.horizontal, Spacing.s3)
+                }
+            case let .post(card, why):
+                postCard(card)
+                if let why { ReinventedWhyLine(why: why).padding(.horizontal, Spacing.s3) }
+            }
+        }
+    }
+
     /// One line of the list: a row with the list's width, or fading Moments side by side (`ReinventedMomentTiles.swift`).
     @ViewBuilder
     private func lineView(_ line: ReinventedPulseLine) -> some View {

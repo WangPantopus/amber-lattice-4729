@@ -243,17 +243,13 @@ final class ReinventedMapModel {
         regroup()
     }
 
-    /// PHASE-6 L: pins nearer than about 56 points on screen (a ring pin is 64 wide) become one group; Heads-ups are
-    /// drawn last, on top; the 40 nearest the map's middle draw their pictures. Called only at rest (a read, a move ended,
-    /// a pin lit).
+    /// PHASE-6 L: pins nearer than 76 points on screen become one group so 64 pt rings and count badges never collide;
+    /// Heads-ups stay on top; the 40 nearest the map's middle draw pictures. Runs only at rest.
     private func regroup() {
         let made: [ReinventedPinGroup]
         if let region, mapSize.width > 0, mapSize.height > 0 {
-            let apart = (
-                latitude: region.span.latitudeDelta * 56 / Double(mapSize.height),
-                longitude: region.span.longitudeDelta * 56 / Double(mapSize.width)
-            )
-            made = ReinventedPinGroup.make(items, apart: apart, alone: focused)
+            let apart = (region.span.latitudeDelta * 76 / Double(mapSize.height), region.span.longitudeDelta * 76 / Double(mapSize.width))
+            made = ReinventedPinGroup.make(items, apart: apart, alone: focused, closeZoom: region.span.latitudeDelta < 0.08)
         } else {
             made = items.map { ReinventedPinGroup(lead: $0, members: [$0]) }
         }
@@ -329,7 +325,8 @@ struct ReinventedPulseMap: View {
         let drawn = ReinventedMapPin(lead: group, focused: model.focused == group.id, pictures: model.picturing.contains(group.id))
         if group.count > 1 {
             drawn
-                .overlay(alignment: .topTrailing) { ReinventedPinCount(count: group.count).offset(x: 6, y: -6) }
+                .scaleEffect(group.clusterScale, anchor: .bottom)
+                .overlay(alignment: .topTrailing) { ReinventedPinCount(count: group.count).offset(x: 4, y: -4) }
                 .onTapGesture { if !model.zoom(into: group) { onOpen(group.lead) } }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(group.count) here")
@@ -349,18 +346,20 @@ struct ReinventedMapPin: View {
     /// PHASE-6 L: false beyond the 40 pins nearest the map's middle (a post's or kept Moment's face only).
     var pictures = true
     var litAs: String? // its group's pin that matches what the map was asked (`ReinventedPinGroup.litAs`)
+    var clustered = false
+    var showElevation = true
 
     var body: some View {
         Group {
             switch item {
             case let .ring(ring):
-                ReinventedLivingRing(ring: ring) // phase 4: today's ring pin unless rings float
+                ReinventedLivingRing(ring: ring, clustered: clustered, showElevation: showElevation)
                     .accessibilityLabel("\(ring.author.shortName)'s Moment")
             case let .mark(mark):
-                ReinventedPicturePin(item: item, pictures: pictures)
+                ReinventedPicturePin(item: item, pictures: pictures, clustered: clustered)
                     .accessibilityLabel(mark.headsUp ? "Heads-up" : "A post that stays")
             case .kept:
-                ReinventedPicturePin(item: item, pictures: pictures)
+                ReinventedPicturePin(item: item, pictures: pictures, clustered: clustered)
                     .accessibilityLabel("A kept Moment")
             case let .ticket(ticket):
                 ticketPin(ticket).reinventedBeacon(ticket) // phase 4: glows while rings float
