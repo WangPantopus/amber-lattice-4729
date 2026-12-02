@@ -11,11 +11,13 @@
 const { createHash } = require('crypto');
 const { readJson } = require('./http');
 const { guardedFetch } = require('../guardedFetch');
-const { km, dayLabel } = require('./place');
+const { kmFromRegion, countyKeyed, dayLabel } = require('./place');
 const { STATE_CODES, stateName } = require('../../../utils/usState');
 
 const REGISTRY = 'https://data.transportation.gov/resource/69qe-yiui.json';
 const WITHIN_KM = 40;
+// A county region (four tiers) measures from the county's outline: projects in the county and this close to it.
+const COUNTY_WITHIN_KM = 10;
 const AHEAD_MS = 14 * 24 * 3_600_000;
 const FALLBACK_PAGE = 'https://www.fhwa.dot.gov/trafficinfo/';
 const FALLBACK_AGENCY = 'Federal Highway Administration';
@@ -150,8 +152,8 @@ function roadworkRows(region, entry, features, now = Date.now()) {
     const end = parseDate(props.end_date);
     if (!start || start > now + AHEAD_MS) continue;
     if (end && end <= now) continue;
-    const near = points(feature.geometry).reduce((best, [lat, lng]) => Math.min(best, km(region, lat, lng)), Infinity);
-    if (!(near <= WITHIN_KM)) continue;
+    const near = points(feature.geometry).reduce((best, [lat, lng]) => Math.min(best, kmFromRegion(region, lat, lng)), Infinity);
+    if (!(near <= (countyKeyed(region) ? COUNTY_WITHIN_KM : WITHIN_KM))) continue;
     const roads = (Array.isArray(details.road_names) ? details.road_names : []).filter(Boolean).join(' / ');
     const description = cleanDescription(details.description);
     const firstRoad = String(details.road_names?.[0] || '').toLowerCase();
@@ -176,7 +178,15 @@ function roadworkRows(region, entry, features, now = Date.now()) {
       url: TRAVEL_PAGES[state] || FALLBACK_PAGE,
     });
   }
-  return rows;
+  // One project is often several segments with the same words (Iowa lists US-34's seven): the nearest one stands for
+  // them all.
+  const seen = new Set();
+  return rows.sort((a, b) => a.rank - b.rank).filter((row) => {
+    const key = `${row.title}\n${row.body}`.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 module.exports = { readRegistry, readFeedEvents, roadworkRows, roadAgency, statesOf, TRAVEL_PAGES };
