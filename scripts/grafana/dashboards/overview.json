@@ -244,7 +244,7 @@
             "type": "prometheus",
             "uid": "grafanacloud-prom"
           },
-          "expr": "sum(rate(pantopus_http_request_duration_seconds_count{environment=\"$environment\"}[5m])) * 60",
+          "expr": "sum(rate(pantopus_http_request_duration_seconds_count{environment=\"$environment\",route!=\"/health\"}[5m])) * 60",
           "legendFormat": "",
           "range": true,
           "instant": false
@@ -305,7 +305,7 @@
             "type": "prometheus",
             "uid": "grafanacloud-prom"
           },
-          "expr": "(sum(rate(pantopus_http_request_duration_seconds_count{environment=\"$environment\",status_class=\"5xx\"}[5m])) or vector(0)) / sum(rate(pantopus_http_request_duration_seconds_count{environment=\"$environment\"}[5m]))",
+          "expr": "(sum(rate(pantopus_http_request_duration_seconds_count{environment=\"$environment\",route!=\"/health\",status_class=\"5xx\"}[5m])) or vector(0)) / sum(rate(pantopus_http_request_duration_seconds_count{environment=\"$environment\",route!=\"/health\"}[5m]))",
           "legendFormat": "",
           "range": true,
           "instant": false
@@ -375,7 +375,7 @@
             "type": "prometheus",
             "uid": "grafanacloud-prom"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(pantopus_http_request_duration_seconds_bucket{environment=\"$environment\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(pantopus_http_request_duration_seconds_bucket{environment=\"$environment\",route!=\"/health\"}[5m])))",
           "legendFormat": "",
           "range": true,
           "instant": false
@@ -962,7 +962,7 @@
             "type": "prometheus",
             "uid": "grafanacloud-prom"
           },
-          "expr": "sum by (status_class) (rate(pantopus_http_request_duration_seconds_count{environment=\"$environment\"}[5m]))",
+          "expr": "sum by (status_class) (rate(pantopus_http_request_duration_seconds_count{environment=\"$environment\",route!=\"/health\"}[5m]))",
           "legendFormat": "{{status_class}}",
           "range": true
         }
@@ -1017,7 +1017,7 @@
             "type": "prometheus",
             "uid": "grafanacloud-prom"
           },
-          "expr": "sum by (method, route) (rate(pantopus_http_request_duration_seconds_count{environment=\"$environment\",status_class=\"5xx\"}[5m])) > 0",
+          "expr": "sum by (method, route) (rate(pantopus_http_request_duration_seconds_count{environment=\"$environment\",route!=\"/health\",status_class=\"5xx\"}[5m])) > 0",
           "legendFormat": "{{method}} {{route}}",
           "range": true
         }
@@ -1072,7 +1072,7 @@
             "type": "prometheus",
             "uid": "grafanacloud-prom"
           },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(pantopus_http_request_duration_seconds_bucket{environment=\"$environment\"}[5m])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(pantopus_http_request_duration_seconds_bucket{environment=\"$environment\",route!=\"/health\"}[5m])))",
           "legendFormat": "p50",
           "range": true
         },
@@ -1082,7 +1082,7 @@
             "type": "prometheus",
             "uid": "grafanacloud-prom"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(pantopus_http_request_duration_seconds_bucket{environment=\"$environment\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(pantopus_http_request_duration_seconds_bucket{environment=\"$environment\",route!=\"/health\"}[5m])))",
           "legendFormat": "p95",
           "range": true
         },
@@ -1092,7 +1092,7 @@
             "type": "prometheus",
             "uid": "grafanacloud-prom"
           },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(pantopus_http_request_duration_seconds_bucket{environment=\"$environment\"}[5m])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(pantopus_http_request_duration_seconds_bucket{environment=\"$environment\",route!=\"/health\"}[5m])))",
           "legendFormat": "p99",
           "range": true
         }

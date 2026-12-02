@@ -79,6 +79,8 @@ function promRule({ uid, title, expr, op, threshold, noData = 'OK', pendingFor =
 }
 
 const backend = (name) => `pantopus_backend_${name}{environment="production"}`;
+// API request times from the API process itself (backend/utils/metrics.js), by method, route and status class.
+const requests = 'pantopus_http_request_duration_seconds';
 
 const groups = {
   // The health Lambda's numbers (production only, once a minute).
@@ -207,6 +209,28 @@ const groups = {
       expr: 'sum by (environment) (increase(node_vmstat_oom_kill{job="integrations/unix"}[10m]))',
       op: 'gt', threshold: 0, summary: 'The host killed a process because it ran out of memory',
       description: 'The kernel killed a process for memory. The API and worker have no memory limit of their own, so it was most likely one of them; "Container restarted" usually follows. Check memory by container on the Pantopus · Hosts and containers dashboard. Clears ten minutes later.' }),
+  ],
+
+  // The API's and worker's own numbers (job="pantopus-app", read by each host's shipper). Each rule
+  // needs enough requests to mean something: production serves about 45 a ten-minute window.
+  // Docker's /health checks (every five seconds) are left out: "API down" covers /health.
+  app: [
+    promRule({ uid: 'pantopus-api-server-errors', title: 'API server errors',
+      expr: `100 * sum by (environment) (rate(${requests}_count{status_class="5xx",route!="/health"}[10m])) / sum by (environment) (rate(${requests}_count{route!="/health"}[10m]))`
+        + ` and on (environment) sum by (environment) (increase(${requests}_count{route!="/health"}[10m])) >= 30`,
+      op: 'gt', threshold: 5, pendingFor: '5m', summary: 'More than 5% of API requests failed with a server error',
+      description: 'Over 5 percent of API requests in the last ten minutes answered 5xx, for five minutes, with at least 30 requests in the window. The Pantopus · API dashboard shows which routes; their traces and error logs say why.' }),
+    promRule({ uid: 'pantopus-api-route-slow', title: 'API route slow',
+      expr: `histogram_quantile(0.95, sum by (environment, method, route, le) (rate(${requests}_bucket{route!="/health"}[15m])))`
+        + ` and on (environment, method, route) sum by (environment, method, route) (increase(${requests}_count{route!="/health"}[15m])) >= 20`,
+      op: 'gt', threshold: 2, pendingFor: '15m', summary: 'An API route\'s p95 request time is over 2 seconds',
+      description: 'One route\'s 95th-percentile request time has been over 2 seconds for 15 minutes, with at least 20 requests in the window (one alert per route). Buckets end at 1 and 3 seconds, so the value between them is an estimate. Check the route\'s traces and database calls on the Pantopus · API dashboard.' }),
+    promRule({ uid: 'pantopus-app-numbers-missing', title: 'App numbers missing',
+      expr: 'max by (environment, service) (max_over_time(up{job="pantopus-app"}[1d]))'
+        + ' unless on (environment, service) max by (environment, service) (max_over_time(up{job="pantopus-app"}[5m])) == 1'
+        + ' and on (environment) max by (environment) (max_over_time(up{job="integrations/unix"}[5m])) == 1',
+      op: 'gt', threshold: 0, pendingFor: '10m', range: hours(25), summary: 'The API or worker stopped serving its numbers',
+      description: 'The shipper read this process\'s numbers on port 9464 within the last day but not for 15 minutes, while the host itself reports: the process is gone, stuck, or no longer serves /metrics. Request and job alerts cannot fire meanwhile. An environment where the numbers never arrived stays quiet.' }),
   ],
 };
 

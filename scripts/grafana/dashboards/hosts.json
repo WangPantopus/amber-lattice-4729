@@ -1760,6 +1760,290 @@
           "sort": "desc"
         }
       }
+    },
+    {
+      "id": 27,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 62
+      },
+      "type": "timeseries",
+      "title": "Disk traffic (CloudWatch, per 5 minutes)",
+      "description": "Bytes the EBS volume read and wrote in each five minutes, as AWS measures them.",
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "fg60nyq70gyrka"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "fg60nyq70gyrka"
+          },
+          "region": "us-west-2",
+          "namespace": "AWS/EC2",
+          "metricName": "EBSReadBytes",
+          "statistic": "Sum",
+          "period": "300",
+          "dimensions": {
+            "InstanceId": [
+              "i-0e2c5c6441718bc4c"
+            ]
+          },
+          "matchExact": true,
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "queryMode": "Metrics",
+          "id": "",
+          "expression": "",
+          "label": "production read"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "fg60nyq70gyrka"
+          },
+          "region": "us-west-2",
+          "namespace": "AWS/EC2",
+          "metricName": "EBSReadBytes",
+          "statistic": "Sum",
+          "period": "300",
+          "dimensions": {
+            "InstanceId": [
+              "i-098be25e875daf170"
+            ]
+          },
+          "matchExact": true,
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "queryMode": "Metrics",
+          "id": "",
+          "expression": "",
+          "label": "staging read"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "fg60nyq70gyrka"
+          },
+          "region": "us-west-2",
+          "namespace": "AWS/EC2",
+          "metricName": "EBSWriteBytes",
+          "statistic": "Sum",
+          "period": "300",
+          "dimensions": {
+            "InstanceId": [
+              "i-0e2c5c6441718bc4c"
+            ]
+          },
+          "matchExact": true,
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "queryMode": "Metrics",
+          "id": "",
+          "expression": "",
+          "label": "production written"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "fg60nyq70gyrka"
+          },
+          "region": "us-west-2",
+          "namespace": "AWS/EC2",
+          "metricName": "EBSWriteBytes",
+          "statistic": "Sum",
+          "period": "300",
+          "dimensions": {
+            "InstanceId": [
+              "i-098be25e875daf170"
+            ]
+          },
+          "matchExact": true,
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "queryMode": "Metrics",
+          "id": "",
+          "expression": "",
+          "label": "staging written"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 28,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 62
+      },
+      "type": "timeseries",
+      "title": "Network (CloudWatch, per 5 minutes)",
+      "description": "Bytes the instance received and sent in each five minutes, as AWS measures them.",
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "fg60nyq70gyrka"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "fg60nyq70gyrka"
+          },
+          "region": "us-west-2",
+          "namespace": "AWS/EC2",
+          "metricName": "NetworkIn",
+          "statistic": "Sum",
+          "period": "300",
+          "dimensions": {
+            "InstanceId": [
+              "i-0e2c5c6441718bc4c"
+            ]
+          },
+          "matchExact": true,
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "queryMode": "Metrics",
+          "id": "",
+          "expression": "",
+          "label": "production in"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "fg60nyq70gyrka"
+          },
+          "region": "us-west-2",
+          "namespace": "AWS/EC2",
+          "metricName": "NetworkIn",
+          "statistic": "Sum",
+          "period": "300",
+          "dimensions": {
+            "InstanceId": [
+              "i-098be25e875daf170"
+            ]
+          },
+          "matchExact": true,
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "queryMode": "Metrics",
+          "id": "",
+          "expression": "",
+          "label": "staging in"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "fg60nyq70gyrka"
+          },
+          "region": "us-west-2",
+          "namespace": "AWS/EC2",
+          "metricName": "NetworkOut",
+          "statistic": "Sum",
+          "period": "300",
+          "dimensions": {
+            "InstanceId": [
+              "i-0e2c5c6441718bc4c"
+            ]
+          },
+          "matchExact": true,
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "queryMode": "Metrics",
+          "id": "",
+          "expression": "",
+          "label": "production out"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "fg60nyq70gyrka"
+          },
+          "region": "us-west-2",
+          "namespace": "AWS/EC2",
+          "metricName": "NetworkOut",
+          "statistic": "Sum",
+          "period": "300",
+          "dimensions": {
+            "InstanceId": [
+              "i-098be25e875daf170"
+            ]
+          },
+          "matchExact": true,
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "queryMode": "Metrics",
+          "id": "",
+          "expression": "",
+          "label": "staging out"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
     }
   ]
 }

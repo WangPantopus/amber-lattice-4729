@@ -102,16 +102,16 @@ still raised; a timeout sends nothing, which the missed-run alert catches.
 
 ## The alerts
 
-[`scripts/grafana/apply-grafana.mjs`](../scripts/grafana/apply-grafana.mjs) holds all 46 rules, in
+[`scripts/grafana/apply-grafana.mjs`](../scripts/grafana/apply-grafana.mjs) holds all 49 rules, in
 the Grafana folder "Pantopus": backend health (8), hosts (6), jobs (24: failed and stopped running,
 for each of the 12 Lambdas), uptime (3: each API from outside AWS, and certificates expiring within
-14 days), database (2) and containers (3). Each CloudWatch alarm that
+14 days), database (2), containers (3) and app (3). Each CloudWatch alarm that
 `pantopus-seeder/deploy/template.yaml` had until December 2 has its rule here. The **Grafana
 Alerts** workflow applies them after every change merged to `dev`, and on demand; it replaces the
 folder's rule groups as a whole, so change the script, not the rules in Grafana. Alerts are grouped
 by rule and environment and repeat every four hours while firing.
 
-The database and container rules (added December 2) read what the shipper sends:
+The database, container and app rules (added December 2) read what the shipper sends:
 
 | Rule | Fires when | No data |
 |---|---|---|
@@ -120,8 +120,15 @@ The database and container rules (added December 2) read what the shipper sends:
 | Container restarted | Docker restarted a `pantopus-*` container (same container ID, new start time) in the last 10 minutes; releases start new containers and do not count | OK |
 | Container unhealthy | the API's or worker's Docker health check has not passed for 5 minutes | OK |
 | Out-of-memory kill | the host's kernel killed a process for memory in the last 10 minutes | OK |
+| API server errors | over 5% of API requests answered 5xx in the last 10 minutes, with at least 30 requests, for 5 minutes | OK: no requests or no errors |
+| API route slow | one route's p95 request time over 2 seconds in the last 15 minutes, with at least 20 requests, for 15 minutes (one alert per route) | OK |
+| App numbers missing | the shipper read the API's or worker's numbers within the last day but not for 15 minutes, while the host reports | OK: an environment whose app never served them stays quiet |
 
-Restart and out-of-memory alerts clear by themselves ten minutes later.
+Restart and out-of-memory alerts clear by themselves ten minutes later. The request thresholds
+suit today's traffic: production served about 6,600 API requests on December 1 (about 45 every ten
+minutes), and its logs showed at most four requests a day over 2 seconds on any one route. The API
+counts Docker's own `/health` checks (every five seconds) as requests; the app alerts and the
+dashboards' request panels leave that route out, since "API down" and the uptime checks cover it.
 
 ## The dashboards
 
@@ -135,7 +142,7 @@ and links to the others. They are the JSON files in
 | Pantopus · Overview (`pantopus-overview`) | Is it up (uptime check, 7-day uptime), the golden signals (requests, 5xx share, p95 request time, saturation), failed jobs, restarts, out-of-memory kills, the alerts firing, and error log lines. |
 | Pantopus · API (`pantopus-api`) | Requests, errors and p95 by Express route, a table of every route over the time range, database calls by kind, Socket.IO connections, the Node.js processes (event loop, CPU, memory, GC), failed or slow request traces, and API error logs. |
 | Pantopus · Database (`pantopus-database`) | Connections against `max_connections` and by role, the poolers and PostgREST's pool, transactions, rows, cache hit ratio, long transactions, deadlocks, size, WAL and wraparound, the database VM, and Supabase Auth. |
-| Pantopus · Hosts and containers (`pantopus-hosts`) | The EC2 host (CPU, memory, disk, pressure, network, TCP), each container's CPU, memory, health and restarts, the shipper's own throttling and memory, and CPU credits, CPU and EBS burst balance from CloudWatch. |
+| Pantopus · Hosts and containers (`pantopus-hosts`) | The EC2 host (CPU, memory, disk, pressure, network, TCP), each container's CPU, memory, health and restarts, the shipper's own throttling and memory, and CPU credits, CPU, EBS burst balance, disk traffic and network from CloudWatch (both hosts in each panel). |
 | Pantopus · Jobs (`pantopus-jobs`) | Each scheduled Lambda's last run and failures, briefings, reminders, mail notices and alerts sent, the worker's pg-boss queue and cron runs, failed job traces and worker error logs. |
 
 To change a dashboard, edit it in Grafana, then Share → Export → Save to file (keep "Export for
