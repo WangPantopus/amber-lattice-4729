@@ -159,6 +159,13 @@ function addToTimeline(timeline, at, summary, citation) {
   return relabel(entries);
 }
 
+// 'around_you_only:crime' → ['crime'], 'around_you_only:politics' → ['government'] (the old lists' id for politics).
+function calmTopic(row) {
+  const match = /^around_you_only:(crime|politics)$/.exec(String(row?.failure_reason || ''));
+  if (!match) return [];
+  return [match[1] === 'politics' ? 'government' : 'crime'];
+}
+
 // An item as the clusterer weighs it.
 function entryOf(item, sectionId, row, region, sourceRow, now) {
   const kind = kindOf(row);
@@ -178,7 +185,8 @@ function entryOf(item, sectionId, row, region, sourceRow, now) {
     outlet: item._outlet || String(item.source || '').replace(/\s+\(subscription\)$/, '') || hostOf(link) || 'Local outlet',
     access: accessOf(sourceRow, rights),
     rights,
-    legacyTopics: item._topics || [],
+    // The fetcher's calm-policy reason names the topic it kept the item for ('around_you_only:crime').
+    legacyTopics: [...(item._topics || []), ...calmTopic(row)],
     topicFeed: Boolean(sourceRow?.topic) && kind === 'rss',
     own: Boolean(item._own),
     thumbnail: Array.isArray(row.media_urls) ? (row.media_urls.find((link2) => /^https:\/\//.test(String(link2))) || null) : null,

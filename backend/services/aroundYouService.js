@@ -69,7 +69,7 @@ const MAX_REGIONS = 2;
 const MAX_ROWS = 400;
 // The hourly history pass reads this many of the fetcher's rows at most, newest first.
 const MAX_ARCHIVE_ROWS = 5000;
-const QUEUE_COLUMNS = 'id, source, source_url, raw_title, raw_body, region, category, fetched_at, created_at, scheduled_for, media_urls, media_types, outlet_tags, published_at, story_id';
+const QUEUE_COLUMNS = 'id, source, source_url, raw_title, raw_body, region, category, fetched_at, created_at, scheduled_for, media_urls, media_types, outlet_tags, published_at, story_id, failure_reason';
 const SOURCE_COLUMNS = 'source_id, source_type, display_name, region, active, keep_hours, access, topic';
 // AYM-SOURCES' seeder_sources.rights_tier (what Pantopus may show of a source), read once it exists.
 const RIGHTS_PROBE_MS = 600_000;
@@ -83,7 +83,10 @@ async function sourceColumns() {
   return columns;
 }
 // What the fetcher's filter let through. An item the poster set aside for another reason than age stays out.
-const SHOWN_STATUSES = 'status.in.(queued,humanized,posted,failed),and(status.eq.skipped,failure_reason.eq.stale)';
+// Local crime and local/state politics the fetcher keeps for Around you only (the calm editorial policy) are skipped
+// for the Pulse poster with failure_reason 'around_you_only:<topic>'.
+const SHOWN_STATUSES = 'status.in.(queued,humanized,posted,failed),and(status.eq.skipped,failure_reason.eq.stale),'
+  + 'and(status.eq.skipped,failure_reason.like.around_you_only*)';
 // The fetcher keeps at most four pictures for a story; a link longer than this is not one a card should load.
 const MAX_PICTURES = 4;
 const MAX_PICTURE_LINK_LENGTH = 2048;

@@ -56,16 +56,22 @@ const SECTIONS = [
 const CATEGORIES = ['earthquake', 'safety', 'community_resource', 'local_news', 'event', 'seasonal', 'history'];
 const LONGEST_HOURS = 168;
 
-// The fetcher's filter already drops crime, obituaries and party politics by a word list
-// (pantopus-seeder/src/config/constants.py BLOCKLIST_TERMS). The same kinds of story under words that list misses
-// stay off this page too; whole words only, headline only.
+// Calm editorial policy (AYM, December 2, 2026; founder decisions 4 and 5): local crime and public safety, and local and
+// state politics, are news here, written calmly (a story is marked sensitive where someone is hurt; people can mute
+// both topics). Still left out, by whole words in the headline: obituaries, graphic detail, sex crimes, and national
+// partisan fights with no local or state angle. Letters, opinion and legal notices are left out below. The fetcher's
+// own filter (pantopus-seeder relevance_filter.py) keeps such items out of the Pulse poster's queue
+// ('around_you_only').
 const LEFT_OUT = new RegExp(`\\b(${[
-  'police say', 'suspect', 'suspects', 'killed', 'kills', 'killing', 'dead', 'die', 'dies', 'died', 'death', 'deaths', 'fatal',
-  'fatally', 'fentanyl', 'overdose', 'overdoses', 'rape', 'raped', 'gunman', 'gunfire', 'shot', 'stabbed', 'victim',
-  'victims', 'kidnapped', 'kidnapping', 'sexual assault', 'sex abuse', 'sexual abuse', 'trafficking', 'sexualized',
-  'child pornography', 'molested', 'molestation', 'sex offenders?', 'predators?',
-  'republican', 'republicans', 'gop', 'maga', 'trump', 'biden',
+  'obituar(y|ies)', 'death notices?', 'passed away', 'in memoriam',
+  'decapitat\\w*', 'dismember\\w*', 'mutilat\\w*', 'gruesome', 'grisly', 'graphic (video|images?|footage|photos?)',
+  'rape', 'raped', 'raping', 'sexual (assault|abuse)', 'sexually (assaulted|abused)', 'sex abuse',
+  'child pornography', 'child sex', 'molested', 'molestation', 'sexualized', 'sex offenders?', 'predators?',
+  'trafficking',
 ].join('|')})\\b`, 'i');
+// A national fight: these names and bodies in a headline with nothing local or state-level beside them.
+const NATIONAL = /\b(trump|biden|maga|gop|white house|congress(ional)?|u\.?s\.? (senate|house)|supreme court|impeach\w*|schumer|mcconnell|jeffries|pelosi)\b/i;
+const LOCAL_ANGLE = /\b(count(y|ies)|cit(y|ies)|towns?|councils?|commission(ers?)?|mayors?|school boards?|school districts?|legislature|legislators?|lawmakers?|governor|gov\.|ballot|measures?|levy|levies|sheriff|police|port of)\b/i;
 // Letters and opinion pieces are not news about the place; nor are a paper's legal notices.
 const OPINION = /^\s*(letters?|opinion|commentary|editorial|column|poll)\s*:/i;
 const NOTICE = /\b(notice to creditors|probate notice|summons by publication|trustee'?s sale|notice of trustee)\b/i;
@@ -234,7 +240,9 @@ function buildSections(rows, sources, regions = [], now = Date.now(), { everythi
       if (!link && row.category !== 'seasonal') continue;
       const outlet = outletName(row, link, source);
       const title = headline(row, outlet);
-      if (!title || (!FEED_KINDS.has(kind) && (LEFT_OUT.test(title) || OPINION.test(title) || NOTICE.test(title)))) continue;
+      if (!title || (!FEED_KINDS.has(kind) && (LEFT_OUT.test(title) || OPINION.test(title) || NOTICE.test(title)
+        || (NATIONAL.test(title) && !LOCAL_ANGLE.test(title)
+          && !(words.get(row.region) || []).some((word) => word.test(title)))))) continue;
       // The outlet's own labels for the story (a notice, an obituary, a wire story from elsewhere).
       if (!FEED_KINDS.has(kind) && leftOutByTags(row.outlet_tags, words.get(row.region))) continue;
       if (spec.id === 'across_state' && !HOME_WORDS.test(title)) continue;
