@@ -54,6 +54,10 @@ const SENSITIVE_CATEGORIES = new Set([
   'mental_health', 'medical', 'addiction_support', 'legal',
 ]);
 
+function sensitiveCategoryOf(categories) {
+  return Array.isArray(categories) ? (categories.find((c) => SENSITIVE_CATEGORIES.has(c)) || null) : null;
+}
+
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 50;
 
@@ -192,11 +196,11 @@ async function getViewerHome(homeId) {
 }
 
 /**
- * Whether the business is there for this caller: a business account whose profile is published, or one the caller
- * is on the team of (as GET /api/businesses/:businessId treats a business that isn't published). Throws when a read
- * fails.
+ * Returns the business's profile categories when visible to this caller (a published business account, or one whose
+ * team the caller belongs to — as GET /api/businesses/:businessId treats an unpublished business), else null. Throws
+ * when a read fails.
  */
-async function isVisibleBusiness(businessUserId, userId) {
+async function visibleBusiness(businessUserId, userId) {
   const [{ data: businessUser, error: userErr }, { data: profile, error: profileErr }] = await Promise.all([
     supabaseAdmin
       .from('User')
@@ -206,15 +210,17 @@ async function isVisibleBusiness(businessUserId, userId) {
       .maybeSingle(),
     supabaseAdmin
       .from('BusinessProfile')
-      .select('is_published')
+      .select('is_published, categories')
       .eq('business_user_id', businessUserId)
       .maybeSingle(),
   ]);
   if (userErr || profileErr) throw userErr || profileErr;
-  if (!businessUser) return false;
-  if (profile?.is_published === true) return true;
+  if (!businessUser) return null;
+  if (profile?.is_published === true) {
+    return { categories: Array.isArray(profile.categories) ? profile.categories : [] };
+  }
   const team = await checkBusinessPermission(businessUserId, userId, null, { throwOnError: true });
-  return team.hasAccess;
+  return team.hasAccess ? { categories: Array.isArray(profile?.categories) ? profile.categories : [] } : null;
 }
 
 /**
@@ -515,9 +521,11 @@ router.get('/search', verifyToken, async (req, res) => {
 
     const foundingOnly = req.query.founding_only === 'true';
 
-    // Nearby counts in results follow neighbor-count's k-anonymity threshold for the category asked about. The
-    // search has no home density for the area, so the default threshold applies, never the lower one for dense areas.
-    const searchKThreshold = calculateKThreshold(0, (categories || []).find((c) => SENSITIVE_CATEGORIES.has(c)) || null);
+    // Nearby counts in results follow neighbor-count's k-anonymity threshold for the category asked about OR any
+    // sensitive category the business itself belongs to. The search has no home density for the area, so the default
+    // threshold applies, never the lower one for dense areas.
+    const querySensitiveCategory = sensitiveCategoryOf(categories);
+    const searchKThresholdFor = (row) => calculateKThreshold(0, querySensitiveCategory || sensitiveCategoryOf(row?.categories));
 
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const pageSize = Math.min(Math.max(parseInt(req.query.page_size, 10) || DEFAULT_PAGE_SIZE, 1), MAX_PAGE_SIZE);
@@ -587,7 +595,7 @@ router.get('/search', verifyToken, async (req, res) => {
       results = results.filter(r => r.is_open_now === true);
     }
     if (workedNearby) {
-      results = results.filter(r => (parseInt(r.neighbor_count, 10) || 0) >= searchKThreshold);
+      results = results.filter(r => (parseInt(r.neighbor_count, 10) || 0) >= searchKThresholdFor(r));
     }
     if (acceptsGigs) {
       results = results.filter(r => r.accepts_gigs === true);
@@ -668,7 +676,7 @@ router.get('/search', verifyToken, async (req, res) => {
     const pageResults = results.slice(startIdx, startIdx + pageSize);
 
     // 8. Format response
-    const formattedResults = pageResults.map((row) => formatSearchResult(row, searchKThreshold));
+    const formattedResults = pageResults.map((row) => formatSearchResult(row, searchKThresholdFor(row)));
 
     // 9. Fetch top 2 catalog items for each result (batch)
     const businessIds = pageResults.map(r => r.business_user_id);
@@ -736,11 +744,11 @@ router.get('/search', verifyToken, async (req, res) => {
         if (endorseRows) {
           const endorseMap = {};
           for (const row of (Array.isArray(endorseRows) ? endorseRows : [])) {
-            const endorsements = parseInt(row.endorsement_count, 10) || 0;
-            endorseMap[row.business_user_id] = endorsements >= searchKThreshold ? endorsements : 0;
+            endorseMap[row.business_user_id] = parseInt(row.endorsement_count, 10) || 0;
           }
           for (const result of formattedResults) {
-            result.endorsement_count = endorseMap[result.business_user_id] || 0;
+            const endorsements = endorseMap[result.business_user_id] || 0;
+            result.endorsement_count = endorsements >= searchKThresholdFor(result) ? endorsements : 0;
           }
         }
       } catch (endorseErr) {
@@ -813,9 +821,13 @@ router.get('/:businessId/neighbor-count', verifyToken, async (req, res) => {
       });
     }
 
-    if (!(await isVisibleBusiness(businessId, userId))) {
+    const business = await visibleBusiness(businessId, userId);
+    if (!business) {
       return res.status(404).json({ error: 'Business not found' });
     }
+    const thresholdCategory = (category && SENSITIVE_CATEGORIES.has(category))
+      ? category
+      : (sensitiveCategoryOf(business.categories) || category);
 
     const viewerHome = await getViewerHome(viewerHomeId);
     const newBizStatus = await getNewBusinessStatus(businessId);
@@ -839,7 +851,7 @@ router.get('/:businessId/neighbor-count', verifyToken, async (req, res) => {
     const row = Array.isArray(trustResult) ? trustResult[0] : trustResult;
     let neighborCount = parseInt(row?.neighbor_count, 10) || 0;
     const homeDensity = parseInt(row?.home_density, 10) || 0;
-    const kThreshold = calculateKThreshold(homeDensity, category);
+    const kThreshold = calculateKThreshold(homeDensity, thresholdCategory);
     let show = neighborCount >= kThreshold;
     let actualRadius = radiusMiles;
     let isBuildingLevel = false;
@@ -871,7 +883,7 @@ router.get('/:businessId/neighbor-count', verifyToken, async (req, res) => {
         const fbRow = Array.isArray(fbResult) ? fbResult[0] : fbResult;
         const fbCount = parseInt(fbRow?.neighbor_count, 10) || 0;
         const fbDensity = parseInt(fbRow?.home_density, 10) || 0;
-        if (fbCount >= calculateKThreshold(fbDensity, category)) {
+        if (fbCount >= calculateKThreshold(fbDensity, thresholdCategory)) {
           neighborCount = fbCount;
           actualRadius = RURAL_FALLBACK_MILES;
           show = true;
@@ -920,7 +932,8 @@ router.get('/:businessId/combined-trust', verifyToken, async (req, res) => {
       });
     }
 
-    if (!(await isVisibleBusiness(businessId, userId))) {
+    const business = await visibleBusiness(businessId, userId);
+    if (!business) {
       return res.status(404).json({ error: 'Business not found' });
     }
 
@@ -937,8 +950,8 @@ router.get('/:businessId/combined-trust', verifyToken, async (req, res) => {
     }
 
     const row = Array.isArray(trustResult) ? trustResult[0] : trustResult;
-    // Both counts follow neighbor-count's k-anonymity threshold for this area: below it, a count reads 0.
-    const kThreshold = calculateKThreshold(parseInt(row?.home_density, 10) || 0, null);
+    // Both counts follow neighbor-count's k-anonymity threshold for this area and business category: below it, a count reads 0.
+    const kThreshold = calculateKThreshold(parseInt(row?.home_density, 10) || 0, sensitiveCategoryOf(business.categories));
     const hiredCount = parseInt(row?.neighbor_count, 10) || 0;
     const transactionCount = hiredCount >= kThreshold ? hiredCount : 0;
 
