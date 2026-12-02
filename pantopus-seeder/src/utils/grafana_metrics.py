@@ -23,16 +23,22 @@ import httpx
 log = logging.getLogger(__name__)
 
 _KEYS = ("GRAFANA_METRICS_URL", "GRAFANA_METRICS_USER", "GRAFANA_METRICS_TOKEN")
+# A container that found no key looks again after this long, so keys added (or
+# rotated) while it stays warm are picked up without a redeploy.
+_RECHECK_SECONDS = 300
 _config: tuple[str, str, str] | None = None
-_loaded = False
+_checked_at: float | None = None
 
 
 def _load_config() -> tuple[str, str, str] | None:
-    """Read the three keys once per Lambda container; None when any is missing."""
-    global _config, _loaded
-    if _loaded:
+    """The three keys, read once per container; None when any is missing."""
+    global _config, _checked_at
+    if _config is not None:
         return _config
-    _loaded = True
+    now = time.monotonic()
+    if _checked_at is not None and now - _checked_at < _RECHECK_SECONDS:
+        return None
+    _checked_at = now
     secret_name = os.environ.get("SECRET_NAME")
     try:
         if secret_name:
@@ -73,6 +79,7 @@ def snake_case(name: str) -> str:
 
 def send(measurement: str, fields: dict[str, float], **tags: str) -> None:
     """Send one line, timestamped now. Only inside Lambda, only when configured."""
+    global _config, _checked_at
     if not os.environ.get("AWS_LAMBDA_FUNCTION_NAME") or not fields:
         return
     config = _load_config()
@@ -85,6 +92,9 @@ def send(measurement: str, fields: dict[str, float], **tags: str) -> None:
     line = f"{measurement},{tag_text} {field_text} {time.time_ns()}"
     try:
         response = httpx.post(url, content=line, auth=(user, token), timeout=3.0)
+        if response.status_code in (401, 403):
+            # A rotated or revoked token: read the secret again on the next send.
+            _config, _checked_at = None, None
         if response.status_code >= 300:
             log.warning("Grafana metrics push returned HTTP %s", response.status_code)
     except Exception:  # noqa: BLE001 - metrics must never fail a job
