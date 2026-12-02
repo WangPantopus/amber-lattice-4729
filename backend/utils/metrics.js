@@ -94,10 +94,11 @@ const pgbossJobSeconds = new client.Counter({
   labelNames: ['queue'],
   registers: [registry],
 });
+// The job's name goes in `cron`: Prometheus keeps `job` for the scrape itself.
 const cronRuns = new client.Counter({
   name: 'pantopus_cron_runs_total',
-  help: 'node-cron job runs in this process, by job and outcome (completed, failed, skipped)',
-  labelNames: ['job', 'outcome'],
+  help: 'node-cron job runs in this process, by job name (cron) and outcome (completed, failed, skipped)',
+  labelNames: ['cron', 'outcome'],
   registers: [registry],
 });
 
@@ -108,7 +109,7 @@ function countPgbossJob(queue, outcome, seconds) {
 }
 
 function countCronRun(job, outcome) {
-  cronRuns.inc({ job, outcome });
+  cronRuns.inc({ cron: job, outcome });
 }
 
 // pg-boss keeps each queue's counts in its queue table, refreshed by its monitor every 30 s (jobs/pgBossManager.js),
