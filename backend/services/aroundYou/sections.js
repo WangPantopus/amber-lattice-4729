@@ -270,12 +270,14 @@ function buildSections(rows, sources, regions = [], now = Date.now(), { everythi
         _order: candidates.length,
       });
     }
-    // Headlines: the region's own town first, then the day it was first seen, free outlets before subscription ones
-    // within a day; otherwise the order the rows came in.
+    // Headlines: the newest day first (the day a story was first seen, in the region's time); within a day, the
+    // region's own town first, then free outlets before subscription ones; otherwise the order the rows came in.
+    // Own town ranks only within a day: for a county region nearly every story names the county, and ranked above the
+    // day it held week-old stories over the day's news (December 2, 2026).
     if (spec.id === 'headlines') {
-      candidates.sort((a, b) => (a._region - b._region) || (Number(b._own) - Number(a._own))
-        || (a._day === b._day ? 0 : (a._day < b._day ? 1 : -1)) || (Number(b._free) - Number(a._free))
-        || (a._order - b._order));
+      candidates.sort((a, b) => (a._region - b._region)
+        || (a._day === b._day ? 0 : (a._day < b._day ? 1 : -1)) || (Number(b._own) - Number(a._own))
+        || (Number(b._free) - Number(a._free)) || (a._order - b._order));
     }
     // Events: soonest first (a calendar row carries its start in scheduled_for); others keep the order they came in.
     if (spec.id === 'events') candidates.sort((a, b) => (a._starts - b._starts) || (a._order - b._order));
