@@ -2741,8 +2741,11 @@ router.put('/messages/:messageId', verifyToken, messageEditLimiter, async (req, 
     const userId = req.user.id;
     const { messageText } = req.body;
     
-    if (!messageText || messageText.trim().length === 0) {
+    if (typeof messageText !== 'string' || messageText.trim().length === 0) {
       return res.status(400).json({ error: 'Message text required' });
+    }
+    if (messageText.length > 10000) {
+      return res.status(400).json({ error: 'Message text is too long' });
     }
     
     // Verify ownership: the person who wrote it, for themselves or for a business they still act for.
@@ -2758,17 +2761,33 @@ router.put('/messages/:messageId', verifyToken, messageEditLimiter, async (req, 
     }
     // Someone who left or was removed can no longer rewrite what they said there (a delete still goes through).
     // A business's message already needs the business's active membership (messageWriterIdentities).
-    if (writerIdentities.length === 0) {
-      const { data: membership, error: membershipError } = await supabaseAdmin.from('ChatParticipant')
-        .select('id').eq('room_id', message.room_id).eq('user_id', userId).eq('is_active', true).maybeSingle();
-      if (membershipError) throw chatAccessUnavailable();
-      if (!membership) return res.status(403).json({ error: 'Not authorized' });
-    }
+    // Read the room and other direct-room members alongside so a block either way stops edits as it stops sends.
+    const [membershipRead, { data: room, error: roomError }, { data: others, error: othersError }] = await Promise.all([
+      writerIdentities.length === 0
+        ? supabaseAdmin.from('ChatParticipant')
+          .select('id').eq('room_id', message.room_id).eq('user_id', userId).eq('is_active', true).maybeSingle()
+        : Promise.resolve({ data: { id: true }, error: null }),
+      supabaseAdmin.from('ChatRoom').select('type, is_active').eq('id', message.room_id).maybeSingle(),
+      supabaseAdmin.from('ChatParticipant').select('user_id')
+        .eq('room_id', message.room_id).neq('user_id', message.user_id).limit(2),
+    ]);
+    if (membershipRead.error) throw chatAccessUnavailable();
+    if (!membershipRead.data) return res.status(403).json({ error: 'Not authorized' });
     if (await isGigRoomClosedTo(message.room_id, userId, writerIdentities)) {
       return res.status(403).json({ error: 'Not authorized' });
     }
-    if (await isRoomClosedForWrites(message.room_id)) {
+    if (roomError) throw blockCheckUnavailable();
+    if (await isRoomClosedForWrites(message.room_id, room)) {
       return res.status(403).json({ error: 'This chat has closed.', code: 'ROOM_INACTIVE' });
+    }
+    if (room?.type === 'direct') {
+      if (othersError || !Array.isArray(others)) throw blockCheckUnavailable();
+      for (const other of others) {
+        if (await isBlocked(userId, other.user_id)
+          || (String(message.user_id) !== String(userId) && await isBlocked(message.user_id, other.user_id))) {
+          return res.status(403).json({ error: 'Unable to message this user' });
+        }
+      }
     }
     // An edit writes too: not in a direct room with a draft or closed business (a delete still goes through).
     const unpublishedRefusal = await unpublishedRoomRefusal(message.room_id, message.user_id);
@@ -2806,6 +2825,7 @@ router.put('/messages/:messageId', verifyToken, messageEditLimiter, async (req, 
     res.json({ message: serializeChatMessageForViewer(updated, { people, viewerId: userId, moments }) });
     
   } catch (err) {
+    if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
     if (err.code === 'CHAT_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
     logger.error('Message edit error', { requestId: req.requestId, userId: req.user?.id, messageId: req.params.messageId, error: err.message });
     res.status(500).json({ error: 'Failed to edit message' });
@@ -3169,17 +3189,33 @@ router.delete('/rooms/:roomId/participants/:participantUserId', verifyToken, par
     const isSelf = userId === participantUserId;
     
     if (!isSelf) {
-      const { data: participant } = await supabaseAdmin
-        .from('ChatParticipant')
-        .select('role')
-        .eq('room_id', roomId)
-        .eq('user_id', userId)
-        .eq('is_active', true)
-        .is('left_at', null)
-        .single();
-      
+      const [{ data: participant, error: participantError }, { data: target, error: targetError }] = await Promise.all([
+        supabaseAdmin
+          .from('ChatParticipant')
+          .select('role')
+          .eq('room_id', roomId)
+          .eq('user_id', userId)
+          .eq('is_active', true)
+          .is('left_at', null)
+          .maybeSingle(),
+        supabaseAdmin
+          .from('ChatParticipant')
+          .select('role')
+          .eq('room_id', roomId)
+          .eq('user_id', participantUserId)
+          .eq('is_active', true)
+          .maybeSingle(),
+      ]);
+
+      if (participantError || targetError) {
+        logger.error('Error checking participant roles', { requestId: req.requestId, userId, roomId, error: (participantError || targetError).message });
+        return res.status(503).json({ error: 'Chat access is temporarily unavailable. Please retry.' });
+      }
       if (!participant || !['owner', 'admin'].includes(participant.role)) {
         return res.status(403).json({ error: 'Not authorized to remove participants' });
+      }
+      if (target?.role === 'owner' && participant.role !== 'owner') {
+        return res.status(403).json({ error: 'Only a room owner can remove an owner' });
       }
     }
     

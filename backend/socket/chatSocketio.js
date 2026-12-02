@@ -896,6 +896,10 @@ module.exports = (io) => {
      */
     on('message:unreact', async ({ reactionId }, callback) => {
       try {
+        if (socketRateLimited(socket.id, 'message:react')) {
+          return callback({ error: 'Rate limit exceeded' });
+        }
+
         // Get reaction details before deleting
         const { data: reactionRow } = await supabaseAdmin
           .from('MessageReaction')
@@ -908,27 +912,62 @@ module.exports = (io) => {
           return callback({ error: 'Reaction not found' });
         }
 
+        // Verify the message and the caller's active access/block status before mutating or broadcasting
+        // (matching message:react above).
+        const { data: message, error: msgErr } = await supabaseAdmin
+          .from('ChatMessage')
+          .select('id, room_id')
+          .eq('id', reactionRow.message_id)
+          .eq('deleted', false)
+          .maybeSingle();
+
+        if (msgErr || !message) {
+          return callback({ error: 'Message not found' });
+        }
+
+        const [{ data: participant }, { data: room, error: roomError }, { data: others, error: othersError }] = await Promise.all([
+          supabaseAdmin
+            .from('ChatParticipant')
+            .select('id')
+            .eq('room_id', message.room_id)
+            .eq('user_id', userId)
+            .eq('is_active', true)
+            .maybeSingle(),
+          supabaseAdmin.from('ChatRoom').select('type, is_active').eq('id', message.room_id).maybeSingle(),
+          supabaseAdmin.from('ChatParticipant').select('user_id')
+            .eq('room_id', message.room_id).neq('user_id', userId).limit(2),
+        ]);
+
+        if (!participant) {
+          return callback({ error: 'Not authorized' });
+        }
+        if (await isGigRoomClosedTo(message.room_id, userId)) {
+          return callback({ error: 'Not authorized' });
+        }
+        if (roomError) throw blockCheckUnavailable();
+        if (await isRoomClosedForWrites(message.room_id, room)) {
+          return callback({ error: 'This chat has closed.', code: 'ROOM_INACTIVE' });
+        }
+        if (room?.type === 'direct') {
+          if (othersError || !Array.isArray(others)) throw blockCheckUnavailable();
+          for (const other of others) {
+            if (await isBlocked(userId, other.user_id)) return callback({ error: 'Unable to message this user' });
+          }
+        }
+
         const { error: deleteError } = await supabaseAdmin
           .from('MessageReaction')
           .delete()
           .eq('id', reactionId);
         if (deleteError) throw deleteError;
 
-        // Get room ID for broadcast
-        const { data: message } = await supabaseAdmin
-          .from('ChatMessage')
-          .select('room_id')
-          .eq('id', reactionRow.message_id)
-          .maybeSingle();
-
-        if (message) {
-          const { data: current } = await supabaseAdmin.from('ChatMessage').select('sync_version').eq('id', reactionRow.message_id).maybeSingle();
-          if (current) chatRealtime.announce({ t: 'ChatMessage', r: message.room_id, m: reactionRow.message_id, op: 'UPDATE', v: current.sync_version });
-        }
+        const { data: current } = await supabaseAdmin.from('ChatMessage').select('sync_version').eq('id', reactionRow.message_id).maybeSingle();
+        if (current) chatRealtime.announce({ t: 'ChatMessage', r: message.room_id, m: reactionRow.message_id, op: 'UPDATE', v: current.sync_version });
 
         callback({ success: true });
 
       } catch (err) {
+        if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return callback({ error: err.message, code: err.code });
         logger.error('Remove reaction error', { sessionId, userId, reactionId, error: err.message });
         callback({ error: 'Failed to remove reaction' });
       }
