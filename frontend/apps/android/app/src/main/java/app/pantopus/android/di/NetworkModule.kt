@@ -20,6 +20,8 @@ import app.pantopus.android.data.api.models.place.PlacePreviewNotChecked
 import app.pantopus.android.data.api.models.posts.MyPostDto
 import app.pantopus.android.data.api.models.posts.PostCommentDto
 import app.pantopus.android.data.api.models.posts.PostDetailDto
+import app.pantopus.android.data.api.net.ApiOrigin
+import app.pantopus.android.data.api.net.ApiOriginHeaderGuard
 import app.pantopus.android.data.api.net.PlansBizInterceptor
 import app.pantopus.android.data.api.net.ProfilePartsInterceptor
 import app.pantopus.android.data.api.net.RetryInterceptor
@@ -278,6 +280,7 @@ object NetworkModule {
         chatMediaInterceptor: ChatMediaInterceptor,
     ): OkHttpClient {
         val logging = SafeHttpLoggingInterceptor(enabled = BuildConfig.DEBUG)
+        val apiOrigin = ApiOrigin()
         // No HTTP cache: replies carry door codes, medical cards, the wallet and the profile, and OkHttp's disk
         // cache kept them while signed in. Coil keeps images in its own cache (PantopusApplication).
         return OkHttpClient
@@ -287,12 +290,14 @@ object NetworkModule {
             .addInterceptor(UtcTimestampInterceptor())
             // `biz=1` and `more=1` on the Plans routes: this build can draw a business's plan (Plans with businesses),
             // an online plan and the four newer kinds (Plans steps 3 and 4).
-            .addInterceptor(PlansBizInterceptor())
+            .addInterceptor(PlansBizInterceptor(apiOrigin))
             // X-Pantopus-Profile-Parts on the profile page: the parts this build draws (the rest come as `notice` rows).
-            .addInterceptor(ProfilePartsInterceptor())
+            .addInterceptor(ProfilePartsInterceptor(apiOrigin))
             // X-Client-Platform + X-Device-Id on every API request (both clients).
             // This client also loads Coil images; other hosts get neither header nor the bearer.
             .addInterceptor(deviceIdentityInterceptor)
+            // Per network attempt, first: a request (or redirect hop) for another host carries no API credential.
+            .addNetworkInterceptor(ApiOriginHeaderGuard(apiOrigin))
             .addNetworkInterceptor(authInterceptor.dispatchGuardInterceptor())
             // Per network attempt: OkHttp's own re-send of a DPoP call gets a fresh proof.
             .addNetworkInterceptor(dpopReplayGuard)
@@ -305,6 +310,8 @@ object NetworkModule {
             .addInterceptor(retryInterceptor)
             .addInterceptor(logging)
             .addInterceptor(SentryOkHttpInterceptor(app.pantopus.android.data.observability.scrubbedHttpSpan))
+            // An https request never follows a redirect to plain http (nor http to https).
+            .followSslRedirects(false)
             .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .readTimeout(READ_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .writeTimeout(READ_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -343,8 +350,11 @@ object NetworkModule {
         OkHttpClient
             .Builder()
             .addInterceptor(deviceIdentityInterceptor)
+            // Per network attempt, first: a redirect hop for another host carries no proof, bearer or device id.
+            .addNetworkInterceptor(ApiOriginHeaderGuard(ApiOrigin()))
             // Per network attempt: OkHttp's own re-send of a refresh gets a fresh proof.
             .addNetworkInterceptor(dpopReplayGuard)
+            .followSslRedirects(false)
             .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .readTimeout(READ_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .writeTimeout(READ_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)

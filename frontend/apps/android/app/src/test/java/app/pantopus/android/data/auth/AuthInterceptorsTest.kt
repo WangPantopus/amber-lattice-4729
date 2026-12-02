@@ -472,7 +472,8 @@ class AuthInterceptorsTest {
 
     private fun guardedClient(key: DeviceSigningKey?): OkHttpClient {
         val keyStore = mockk<DeviceKeyStore>().also { every { it.existing() } returns key }
-        return OkHttpClient.Builder().addNetworkInterceptor(DPoPReplayGuard(DPoPProofBuilder(), keyStore)).build()
+        val guard = DPoPReplayGuard(DPoPProofBuilder(), keyStore, ApiOrigin(server.url("/")))
+        return OkHttpClient.Builder().addNetworkInterceptor(guard).build()
     }
 
     private fun refreshWith(proof: String) =
