@@ -53,12 +53,17 @@ function referenceTables() {
   return tables;
 }
 
-/** A county by its 5-digit FIPS code: { fips, name, state, lat, lng, metro_code, label } or null. */
+/**
+ * A county by its 5-digit FIPS code: { fips, name, state, lat, lng, metro_code, reach_km, label } or null. `lat`/`lng`
+ * is the Census internal point; `reach_km` how far its outline reaches from there.
+ */
 function countyInfo(fips) {
   const row = referenceTables().counties[String(fips || '')];
   if (!row) return null;
-  const [name, state, lat, lng, cbsa] = row;
-  return { fips: String(fips), name, state, lat, lng, metro_code: cbsa || null, label: `${name}, ${state}` };
+  const [name, state, lat, lng, cbsa, reachKm] = row;
+  return {
+    fips: String(fips), name, state, lat, lng, metro_code: cbsa || null, reach_km: reachKm || null, label: `${name}, ${state}`,
+  };
 }
 
 /** A metro or micro area by its CBSA code: { code, title, short, kind, states, lat, lng, radius_km, counties, label }. */
@@ -82,6 +87,14 @@ function stateInfo(code) {
   return { code: key, fips, name, lat, lng, radius_km: radiusKm };
 }
 
+/** The counties of a state (two-letter code), as countyInfo gives them. */
+function countiesInState(code) {
+  const key = String(code || '').trim().toUpperCase();
+  return Object.keys(referenceTables().counties)
+    .filter((fips) => referenceTables().counties[fips][1] === key)
+    .map(countyInfo);
+}
+
 /** Every state, DC and Puerto Rico in the reference data, by code. */
 function stateCodes() {
   return Object.keys(referenceTables().states);
@@ -89,7 +102,7 @@ function stateCodes() {
 
 // ── County outlines ─────────────────────────────────────────────────────────
 
-let outlines = null; // { rings: [{ fips, points: Int32Array, minLat, maxLat, minLng, maxLng }], cells: Map, factor }
+let outlines = null; // { rings: [{ fips, points: Int32Array, minLat, maxLat, minLng, maxLng }], cells, byFips, factor }
 
 function decodeRing(encoded, factor) {
   const values = [];
@@ -125,7 +138,9 @@ function loadOutlines() {
   const factor = 10 ** (file.precision || 5);
   const rings = [];
   const cells = new Map();
+  const byFips = new Map(); // fips -> its rings
   for (const [fips, encodedRings] of Object.entries(file.shapes)) {
+    byFips.set(fips, []);
     for (const encoded of encodedRings) {
       const { points } = decodeRing(encoded, factor);
       let minLat = Infinity;
@@ -140,6 +155,7 @@ function loadOutlines() {
       }
       const ring = { fips, points, minLat, maxLat, minLng, maxLng };
       const at = rings.push(ring) - 1;
+      byFips.get(fips).push(ring);
       for (let la = Math.floor(minLat / factor / CELL_DEG); la <= Math.floor(maxLat / factor / CELL_DEG); la += 1) {
         for (let ln = Math.floor(minLng / factor / CELL_DEG); ln <= Math.floor(maxLng / factor / CELL_DEG); ln += 1) {
           const key = cellKey(la, ln);
@@ -149,7 +165,7 @@ function loadOutlines() {
       }
     }
   }
-  outlines = { rings, cells, factor };
+  outlines = { rings, cells, byFips, factor };
   logger.info('Around you geography loaded', { rings: rings.length, cells: cells.size, ms: Date.now() - started });
   return outlines;
 }
@@ -229,6 +245,41 @@ function countyAt(latitude, longitude) {
     }
   }
   return best ? best.fips : null;
+}
+
+/**
+ * Kilometres from a point to a county: 0 inside it, else to its nearest outline edge (simplified to about 40 m).
+ * Infinity for an unknown county. Used to keep a county region's wildfires and road work to the county and its edge.
+ */
+const countyBoxes = new Map(); // fips -> { minLat, maxLat, minLng, maxLng } in file units
+const FAR_KM = 100; // past this far outside a county's box, the box's distance is answer enough
+
+function kmFromCounty(fips, latitude, longitude) {
+  const { byFips, factor } = loadOutlines();
+  const own = byFips.get(String(fips || ''));
+  if (!own || !own.length) return Infinity;
+  const lat = Math.round(Number(latitude) * factor);
+  const lng = Math.round(Number(longitude) * factor);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return Infinity;
+  if (!countyBoxes.has(fips)) {
+    countyBoxes.set(fips, {
+      minLat: Math.min(...own.map((ring) => ring.minLat)),
+      maxLat: Math.max(...own.map((ring) => ring.maxLat)),
+      minLng: Math.min(...own.map((ring) => ring.minLng)),
+      maxLng: Math.max(...own.map((ring) => ring.maxLng)),
+    });
+  }
+  // A point far outside the county's box: the distance to the box (never more than the real distance).
+  const box = countyBoxes.get(fips);
+  const kmPerUnit = 111.32 / factor;
+  const outLat = Math.max(box.minLat - lat, 0, lat - box.maxLat) * kmPerUnit;
+  const outLng = Math.max(box.minLng - lng, 0, lng - box.maxLng) * kmPerUnit
+    * Math.cos(Number(latitude) * (Math.PI / 180));
+  const boxKm = Math.hypot(outLat, outLng);
+  if (boxKm > FAR_KM) return boxKm;
+  const holdingRings = own.filter((ring) => ringHolds(ring, lat, lng)).length;
+  if (holdingRings % 2 === 1) return 0;
+  return Math.min(...own.map((ring) => kmToRing(ring, lat, lng, factor)));
 }
 
 // ── Points ──────────────────────────────────────────────────────────────────
@@ -419,6 +470,8 @@ module.exports = {
   metroInfo,
   stateInfo,
   stateCodes,
+  countiesInState,
   countyAt,
+  kmFromCounty,
   TIER_ORDER,
 };

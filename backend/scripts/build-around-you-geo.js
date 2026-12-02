@@ -15,7 +15,8 @@
  * usage: node scripts/build-around-you-geo.js <folder>
  *   <folder> holds 2023_Gaz_counties_national.txt, the unzipped list1_2023.xlsx as xlsx/ (xl/sharedStrings.xml and
  *   xl/worksheets/sheet1.xml) and cb_2023_us_county_500k.shp/.dbf. Writes, under backend/data/:
- *     countyMetro.json   { counties: { fips: [name, state, lat, lng, cbsa|null] }, states: { XX: [fips, name, lat, lng, radius_km] } }
+ *     countyMetro.json   { counties: { fips: [name, state, lat, lng, cbsa|null, reach_km] },
+ *                          states: { XX: [fips, name, lat, lng, radius_km] } }
  *     metros.json        { metros: { cbsa: [title, short, kind, states, lat, lng, radius_km, counties] } }
  *     countyShapes.json.gz  { fips: [encoded ring, …] } — each county's outline simplified to about 40 m (Douglas-Peucker)
  *                           and written as Google encoded polylines at 1e-5 degrees, so the resolver can test a point.
@@ -151,7 +152,7 @@ for (const code of Object.keys(STATE_NAMES).sort()) {
 const countyOut = {};
 for (const [fips, county] of [...counties].sort(([a], [b]) => a.localeCompare(b))) {
   if (!statesOut[county.state]) continue;
-  countyOut[fips] = [county.name, county.state, round(county.lat, 4), round(county.lng, 4), metroOf.get(fips) || null];
+  countyOut[fips] = [county.name, county.state, round(county.lat, 4), round(county.lng, 4), metroOf.get(fips) || null, null];
 }
 
 // ── County shapes (shapefile polygons + dbf attributes) ─────────────────────
@@ -261,6 +262,13 @@ const shapesOut = {};
   records.forEach((record, i) => {
     const fips = record.GEOID;
     if (!countyOut[fips]) return;
+    // How far the county reaches from its internal point: its farthest outline vertex, so a county region's circle
+    // holds the whole county.
+    let reach = 0;
+    for (const ring of shapes[i]) {
+      for (const [lat, lng] of ring) reach = Math.max(reach, km(countyOut[fips][2], countyOut[fips][3], lat, lng));
+    }
+    countyOut[fips][5] = Math.ceil(reach);
     const rings = shapes[i].map((ring) => simplify(ring, SIMPLIFY_DEG)).filter((ring) => ring.length >= 4);
     points += rings.reduce((sum, ring) => sum + ring.length, 0);
     shapesOut[fips] = rings.map(encodeRing);
@@ -278,7 +286,7 @@ fs.writeFileSync(path.join(out, 'countyMetro.json'), `${JSON.stringify({
   v: 1,
   vintage: VINTAGE,
   source: [source.counties, source.metros].join('. '),
-  fields: { counties: ['name', 'state', 'lat', 'lng', 'cbsa'], states: ['fips', 'name', 'lat', 'lng', 'radius_km'] },
+  fields: { counties: ['name', 'state', 'lat', 'lng', 'cbsa', 'reach_km'], states: ['fips', 'name', 'lat', 'lng', 'radius_km'] },
   counties: countyOut,
   states: statesOut,
 })}\n`);

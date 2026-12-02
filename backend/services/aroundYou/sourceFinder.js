@@ -186,7 +186,20 @@ function placeOf(region) {
   const state = resolveUsState(region.state || statePart || '') || null;
   const county = String(region.county_name || '').trim() || null;
   const city = placeName(region);
-  return { city: city === 'here' ? null : city, county, state, stateName: state ? stateName(state) : null };
+  // A county region (four tiers, December 2026) is named for its county ("Travis County, TX"): it has no one city.
+  const noCity = city === 'here' || (county && city.toLowerCase() === county.toLowerCase());
+  return { city: noCity ? null : city, county, state, stateName: state ? stateName(state) : null };
+}
+
+// Whether the state's own region (four tiers) reads its capitol outlet, so a county region need not read it again.
+async function stateRegionReads(state) {
+  if (!state) return false;
+  const { data, error } = await supabaseAdmin.from('seeder_config').select('region')
+    .eq('geo_key', `state:${state}`).eq('active', true).maybeSingle();
+  if (error || !data) return false;
+  const { data: feed } = await supabaseAdmin.from('seeder_sources').select('id')
+    .eq('region', data.region).eq('source_id', `rss:state_${state.toLowerCase()}`).eq('active', true).maybeSingle();
+  return Boolean(feed);
 }
 
 // Whole words: the city, the county's full name ("Chelan County"), and a hyphenated county name alone ("Miami-Dade").
@@ -701,6 +714,12 @@ function noteOf(result, candidate, now) {
   };
 }
 
+// The check note a rule writes when it turns a source on or pauses it (seederProvisioningService, the directories):
+// the finder's own note, plus which rule decided.
+function noteFor(result, candidate, now, extra = {}) {
+  return { ...noteOf(result, candidate, now), ...extra };
+}
+
 async function regionSources(regionId) {
   const { data, error } = await supabaseAdmin
     .from('seeder_sources')
@@ -825,9 +844,10 @@ async function findSources(regionId, { trigger = 'button' } = {}) {
     summary.results.push({ name: candidate.name, kind: candidate.kind, status: result.status, outcome, url: result.url || null, reason: result.reason || null });
   };
 
-  // 1. The state's capitol outlet.
+  // 1. The state's capitol outlet, unless the state's own region already reads it for everyone in the state.
   const outlet = stateOutlet(place.state);
-  if (outlet && !rows.some((row) => row.source_id === `rss:state_${place.state.toLowerCase()}` && !finderOwned(row))) {
+  if (outlet && !rows.some((row) => row.source_id === `rss:state_${place.state.toLowerCase()}` && !finderOwned(row))
+    && !(await stateRegionReads(place.state))) {
     const candidate = { kind: 'state_outlet', name: outlet.name, home_page: null, feed_url: outlet.feed, why: `${place.stateName}'s capitol outlet (States Newsroom list)` };
     const result = await checkCandidate(candidate, place, robotsFor, now);
     await record(candidate, result, { sourceId: `rss:state_${place.state.toLowerCase()}` });
@@ -973,6 +993,7 @@ module.exports = {
   runNextRegion,
   addByHand,
   parsedNote,
+  noteFor,
   placeOf,
   KINDS,
   RUNS_PER_DAY,
