@@ -224,6 +224,37 @@ struct ReinventedPinGroup: Identifiable {
             span: MKCoordinateSpan(latitudeDelta: max((north - south) * 2.2, 0.0015), longitudeDelta: max((east - west) * 2.2, 0.0015))
         )
     }
+
+    /// A group tapped where it no longer zooms in (its pins at one spot), its `members` lead first, as one run in the
+    /// viewer (2026-12-01: the circle said 3 and the viewer had 1): each person's Moments from their first new one, the
+    /// lead's first. Pins that open elsewhere stay out (`runRing`); nil when the lead is one of them or nothing else joins
+    /// it, and the lead then opens as before.
+    @MainActor static func run(of pins: [ReinventedMapModel.Item], isMine: (MomentDTO) -> Bool) -> [MomentRingDTO]? {
+        guard pins.count > 1, let lead = pins.first.flatMap({ runRing($0, isMine: isMine) }) else { return nil }
+        var played = Set<String>() // a kept Moment that is also in a ring plays once
+        let rings = ([lead] + pins.dropFirst().compactMap { runRing($0, isMine: isMine) }).compactMap { ring -> MomentRingDTO? in
+            var ring = ring
+            ring.moments = ring.moments.filter { played.insert($0.id).inserted }
+            return ring.moments.isEmpty ? nil : ring
+        }
+        return rings.count > 1 ? rings : nil
+    }
+
+    /// What a pin adds to a group's run: a ring's Moments, or someone's kept Moment while it is live. Nil for a pin that
+    /// opens elsewhere: a post, a plan, a kept Moment that has ended (its kept card) or opens its Retake, sky or board.
+    @MainActor private static func runRing(_ pin: ReinventedMapModel.Item, isMine: (MomentDTO) -> Bool) -> MomentRingDTO? {
+        switch pin {
+        case let .ring(ring):
+            return ring.moments.isEmpty ? nil : ring
+        case let .kept(kept):
+            let moment = kept.moment, together = moment.together
+            if let end = moment.expiresAtDate, end <= Date() { return nil }
+            guard together.retake == nil, together.convergence == nil, together.pinboard == nil else { return nil }
+            return MomentRingDTO(moment: moment, mine: isMine(moment))
+        case .mark, .ticket:
+            return nil
+        }
+    }
 }
 
 /// A post that stays or a kept Moment: its picture in a circle with the author's face at the bottom left, the kind's small
