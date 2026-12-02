@@ -85,10 +85,11 @@ fun agoLabel(
     val now = Instant.ofEpochMilli(nowMs)
     val minutes = Duration.between(then, now).toMinutes().coerceAtLeast(0)
     val days = ChronoUnit.DAYS.between(then.atZone(zone).toLocalDate(), now.atZone(zone).toLocalDate())
+    // Hours for the last day (as the web's "21h ago"), then days.
     return when {
         minutes < 2 -> "Just now"
         minutes < MINUTES_PER_HOUR -> "${minutes}m ago"
-        minutes < MINUTES_PER_HOUR * HOURS_PER_DAY && days == 0L -> "${minutes / MINUTES_PER_HOUR}h ago"
+        minutes < MINUTES_PER_HOUR * HOURS_PER_DAY -> "${minutes / MINUTES_PER_HOUR}h ago"
         days <= 1L -> "Yesterday"
         days < DAYS_PER_WEEK -> "$days days ago"
         else -> then.atZone(zone).format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()))

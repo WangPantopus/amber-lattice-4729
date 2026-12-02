@@ -430,13 +430,14 @@ private fun MagazineHeroPreview(
             val lat = hero.lat
             val lng = hero.lng
             if (lat == null || lng == null) {
-                MastheadPreview(story.topicWords, story.placeLabel, story.headline, shape)
+                MastheadPreview(story.topicWords, story.placeLabel, null, shape)
                 return
             }
             Box(modifier = Modifier.fillMaxWidth().height(176.dp).clip(shape).border(1.dp, PantopusColors.appBorder, shape)) {
-                LiteMap(lat, lng)
+                LiteMap(lat, lng, pinColor(hero.tone))
                 Column(
-                    modifier = Modifier.fillMaxSize().padding(Spacing.s3),
+                    // The place sits above the map's own logo (bottom left), which must stay in view.
+                    modifier = Modifier.fillMaxSize().padding(start = Spacing.s3, end = Spacing.s3, top = Spacing.s3, bottom = MAP_LOGO_CLEARANCE),
                     verticalArrangement = Arrangement.SpaceBetween,
                 ) {
                     hero.distanceLabel?.takeIf { it.isNotBlank() }?.let { MapPill(it, dot = pinColor(hero.tone), dark = false) }
@@ -467,7 +468,7 @@ private fun MagazineHeroPreview(
         StoryHeroDto.KIND_MEDIA -> {
             val item = hero.items.firstOrNull()
             if (item == null) {
-                MastheadPreview(story.topicWords, story.placeLabel, story.headline, shape)
+                MastheadPreview(story.topicWords, story.placeLabel, null, shape)
                 return
             }
             Box(modifier = Modifier.fillMaxWidth().height(176.dp).clip(shape)) {
@@ -482,8 +483,15 @@ private fun MagazineHeroPreview(
                 }
             }
         }
-        else -> MastheadPreview(hero.eyebrow ?: story.topicWords, hero.callout ?: story.placeLabel, hero.caption, shape)
+        // The card's own headline follows, so a callout that only repeats it is left out (as on the web).
+        else -> MastheadPreview(hero.eyebrow ?: story.topicWords, hero.callout?.takeUnless { it.repeats(story.headline) }, hero.caption, shape)
     }
+}
+
+/** True when this callout is the headline again (whole, or cut short with "…"). */
+private fun String.repeats(headline: String): Boolean {
+    val callout = trim().removeSuffix("…").trim()
+    return callout.isNotEmpty() && headline.trim().startsWith(callout, ignoreCase = true)
 }
 
 /** The typographic masthead: a calm navy wash with the topic, the callout and a caption. Never a gray box. */
@@ -521,6 +529,7 @@ private fun MastheadPreview(
 private fun LiteMap(
     lat: Double,
     lng: Double,
+    pin: Color,
 ) {
     val context = LocalContext.current
     val camera = rememberCameraPositionState(key = "$lat,$lng") { position = CameraPosition.fromLatLngZoom(LatLng(lat, lng), LEAD_MAP_ZOOM) }
@@ -544,12 +553,15 @@ private fun LiteMap(
                     .background(PantopusColors.appSurface)
                     .padding(4.dp)
                     .clip(RoundedCornerShape(Radii.pill))
-                    .background(PantopusColors.primary600),
+                    .background(pin),
         )
     }
 }
 
 private const val LEAD_MAP_ZOOM = 14f
+
+/** Room under the place pill for the map provider's logo, bottom left. */
+private val MAP_LOGO_CLEARANCE = 34.dp
 
 /** A pill over a map: the distance (light, with a dot) or the place (dark). */
 @Composable
