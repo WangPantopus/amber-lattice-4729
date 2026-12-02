@@ -410,7 +410,11 @@ export default function StoryReader({
                 now={now}
                 distanceLabel={card?.hero.kind === 'map' ? card.hero.distance_label ?? null : null}
                 onSourceFeedback={onSourceFeedback}
-                onRetryBrief={gaveUp ? () => { setWaits(0); void detail.refetch(); } : undefined}
+                onRetryBrief={gaveUp ? () => {
+                  // Ask again: the story as it is now, then the held read (by its own key when the count changed).
+                  setWaits(0);
+                  void detail.refetch().then(() => { if (waits === 0) void waited.refetch(); });
+                } : undefined}
                 badgeAction={story.is_sensitive && mutable && onMuteTopic ? (
                   <button type="button" onClick={mute} className="font-semibold text-[var(--p-ink-sec)] underline hover:text-[var(--p-ink)]">
                     Mute {story.topic_label}
