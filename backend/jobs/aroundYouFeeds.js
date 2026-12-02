@@ -12,6 +12,11 @@
  * Each country-wide or state-wide feed is read once a run for all regions. A feed that fails is skipped for this run
  * and logged by host, never with a point. A run never throws and never overlaps the next. Nothing runs while Around
  * you is off (AROUND_YOU). Earthquakes and weather alerts stay with the seeder Lambda.
+ *
+ * Four tiers (Around you Magazine build, December 2, 2026): once a day the run makes sure every state (and DC) has its
+ * region reading its capitol outlet (services/seederProvisioningService.js ensureStateRegions). Wildfires, disaster
+ * declarations and road work are about what is near, so they are read for place and county regions (and the regions
+ * from before the tiers), never for a whole state or a metro made by the tiers.
  */
 
 const supabaseAdmin = require('../config/supabaseAdmin');
@@ -27,8 +32,13 @@ const { writeChecked } = require('../services/aroundYou/checked');
 const { runNextRegion } = require('../services/aroundYou/sourceFinder');
 const outletTags = require('../services/aroundYou/feeds/outletTags');
 const { archivePass } = require('../services/aroundYouService');
+const { ensureStateRegions } = require('../services/seederProvisioningService');
 
 let running = false;
+// State regions are checked once a day per process (the first run after a start, then daily).
+const STATES_EVERY_MS = 24 * 3_600_000;
+let statesCheckedAt = 0;
+const PAGE = 1000;
 // The history pass looks back a month the first time this process runs it (a new release, a restart), then only
 // over what the fetcher added since.
 const FIRST_HISTORY_HOURS = 30 * 24;
@@ -40,12 +50,27 @@ function hostOf(link) {
 }
 
 async function activeRegions() {
-  const { data, error } = await supabaseAdmin
-    .from('seeder_config')
-    .select('region, lat, lng, display_name, timezone, state, county_fips, county_name')
-    .eq('active', true);
-  if (error) throw error;
-  return (data || []).filter((region) => Number.isFinite(Number(region.lat)) && Number.isFinite(Number(region.lng)));
+  const rows = [];
+  // Every state, metro and county may have a region (four tiers): read past PostgREST's 1,000-row page.
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabaseAdmin
+      .from('seeder_config')
+      .select('region, lat, lng, display_name, timezone, state, county_fips, county_name, geo_tier, geo_key, provisioned_by')
+      .eq('active', true)
+      .order('region', { ascending: true })
+      .range(from, from + PAGE - 1);
+    if (error) throw error;
+    rows.push(...(data || []));
+    if (!data || data.length < PAGE) break;
+  }
+  return rows.filter((region) => Number.isFinite(Number(region.lat)) && Number.isFinite(Number(region.lng)));
+}
+
+// Whether a region reads what is near (wildfires, declarations, road work): not a state, and not a metro the tiers
+// made (their centres are a whole area's, not a place's). The Portland metro region from the pilot keeps reading them.
+function readsNearby(region) {
+  if (region.geo_tier === 'state') return false;
+  return !(region.geo_tier === 'metro' && region.provisioned_by === 'tiers');
 }
 
 async function calendarSources(regionIds) {
@@ -66,9 +91,14 @@ async function run() {
     stats.failed_feeds += 1;
     logger.warn('Around you feeds: a feed was skipped this run', { feed, error: err.message });
   };
-  const regions = await fillRegionFacts(await activeRegions());
+  const all = await activeRegions();
+  const local = await fillRegionFacts(all.filter(readsNearby));
+  const regions = [...local, ...all.filter((region) => !readsNearby(region))];
   stats.regions = regions.length;
-  if (!regions.length) return stats;
+  if (!regions.length) {
+    stats.state_regions = await checkStateRegions();
+    return stats;
+  }
 
   const rowsByRegion = new Map(regions.map((region) => [region.region, []]));
   const add = (region, rows) => rowsByRegion.get(region.region).push(...rows);
@@ -79,15 +109,15 @@ async function run() {
     fema.readDeclarations().catch((err) => { failed('fema', err); return null; }),
     roadwork.readRegistry().catch((err) => { failed('roadwork registry', err); return null; }),
   ]);
-  for (const region of regions) {
+  for (const region of local) {
     if (fires) add(region, wildfire.wildfireRows(region, fires.fires, fires.pages));
     if (declarations) add(region, fema.declarationRows(region, declarations));
   }
 
-  // State road feeds: each feed once, for every region in its states.
+  // State road feeds: each feed once, for every place and county region in its states.
   const roadStatesRead = new Set();
   if (registry) {
-    const states = new Set(regions.map((region) => String(region.state || '').toUpperCase()).filter(Boolean));
+    const states = new Set(local.map((region) => String(region.state || '').toUpperCase()).filter(Boolean));
     for (const entry of registry.filter((feed) => feed.states.some((state) => states.has(state)))) {
       let features;
       try {
@@ -97,7 +127,7 @@ async function run() {
         continue;
       }
       entry.states.forEach((state) => roadStatesRead.add(state));
-      for (const region of regions.filter((r) => entry.states.includes(String(r.state || '').toUpperCase()))) {
+      for (const region of local.filter((r) => entry.states.includes(String(r.state || '').toUpperCase()))) {
         add(region, roadwork.roadworkRows(region, entry, features));
       }
     }
@@ -118,7 +148,7 @@ async function run() {
   }
 
   // What was really checked for each region, for the On watch card (services/aroundYou/checked.js).
-  await writeChecked(Object.fromEntries(regions.map((region) => [region.region, {
+  await writeChecked(Object.fromEntries(local.map((region) => [region.region, {
     wildfire: Boolean(fires),
     fema: Boolean(declarations) && /^\d{5}$/.test(String(region.county_fips || '')),
     roads: roadStatesRead.has(String(region.state || '').toUpperCase()),
@@ -155,7 +185,19 @@ async function run() {
     logger.warn('Around you feeds: the source finder failed', { error: err.message });
     return null;
   });
+  stats.state_regions = await checkStateRegions();
   return stats;
+}
+
+// Every state's region and outlet, once a day (each new or paused feed is read live before it is turned on).
+async function checkStateRegions() {
+  if (Date.now() - statesCheckedAt < STATES_EVERY_MS) return null;
+  statesCheckedAt = Date.now();
+  return ensureStateRegions().catch((err) => {
+    statesCheckedAt = 0;
+    logger.warn('Around you feeds: state regions not checked', { error: err.message });
+    return null;
+  });
 }
 
 module.exports = async function aroundYouFeeds() {

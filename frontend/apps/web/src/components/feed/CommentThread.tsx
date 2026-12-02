@@ -46,6 +46,8 @@ interface CommentThreadProps {
    * is in the conversation (one voice, as the server keeps it).
    */
   post?: Post | null;
+  /** "Post as" shows once the reply box is first focused (the Story Reader's one-line reply field). */
+  postAsOnFocus?: boolean;
 }
 
 function isImageAttachment(mimeType?: string) {
@@ -71,7 +73,9 @@ export default function CommentThread({
   placeholder = 'Add a comment, emoji, or photo…',
   autoFocus = false,
   post = null,
+  postAsOnFocus = false,
 }: CommentThreadProps) {
+  const [composerFocused, setComposerFocused] = useState(false);
   // Made-up names: which name this reply carries.
   const penOffered = canCompose && takesPenNameReply(post);
   const penMeQuery = usePenNameMe(penOffered);
@@ -498,14 +502,14 @@ export default function CommentThread({
         </div>
       )}
 
-      <div className="sticky bottom-0 bg-surface border-t border-app px-3 py-3 mt-2">
+      <div className="sticky bottom-0 bg-surface border-t border-app px-3 py-3 mt-2" onFocus={postAsOnFocus ? () => setComposerFocused(true) : undefined}>
         {!canCompose ? (
           <div className="rounded-2xl border border-amber-200 bg-amber-50 px-3 py-3 text-sm text-amber-800">
             {composeDisabledMessage || 'You can read comments here, but commenting is disabled in this context.'}
           </div>
         ) : (
           <>
-            {penOffered && penMe && voice == null && (
+            {penOffered && penMe && voice == null && (!postAsOnFocus || composerFocused || replyAsPen) && (
               <div className="mb-2">
                 <PostAsChoice
                   compact
