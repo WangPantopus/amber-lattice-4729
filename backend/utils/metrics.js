@@ -179,15 +179,14 @@ function metricsPort() {
 }
 
 /**
- * Serves /metrics for `service` ("pantopus-api" or "pantopus-worker") and starts the Node.js and process metrics.
- * Not in tests. A port already in use (an API and a worker run side by side on one machine without Docker) is
- * logged and skipped; the process carries on.
+ * Serves /metrics and starts the Node.js and process metrics. Not in tests. The scraper labels each process itself
+ * (service, environment, instance), so no label here says which one this is. A port already in use (an API and a
+ * worker run side by side on one machine without Docker) is logged and skipped; the process carries on.
  */
-function startServer(service) {
+function startServer() {
   if (server || process.env.NODE_ENV === 'test') return;
   const port = metricsPort();
   if (!port) return;
-  registry.setDefaultLabels({ service });
   client.collectDefaultMetrics({
     register: registry,
     gcDurationBuckets: [0.001, 0.01, 0.1, 1],

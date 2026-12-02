@@ -678,7 +678,7 @@ require('./config/addressVerification').validate();
 dbTiming.startLagMonitor();
 
 // Prometheus metrics on :9464 inside the container, for the host's Alloy (utils/metrics.js).
-require('./utils/metrics').startServer('pantopus-api');
+require('./utils/metrics').startServer();
 
 // Every call to a paid data vendor is counted, for the daily report.
 require('./services/vendorCalls').install();

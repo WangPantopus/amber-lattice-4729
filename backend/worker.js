@@ -34,7 +34,7 @@ async function main() {
   fs.rmSync('/tmp/pantopus-worker-ready', { force: true });
   logger.info('[Worker] Starting...');
   // Prometheus metrics on :9464 inside the container, for the host's Alloy (utils/metrics.js).
-  require('./utils/metrics').startServer('pantopus-worker');
+  require('./utils/metrics').startServer();
 
   // Every call to a paid data vendor is counted, for the daily report.
   require('./services/vendorCalls').install();
