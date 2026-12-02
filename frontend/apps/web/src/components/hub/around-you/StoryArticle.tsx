@@ -5,7 +5,7 @@
 // with its [n] citations, the action card) and always the sources. A brief still being written shows a shimmer while
 // the sources can already be opened; one that failed says so and leaves the original reporting. Shared by the app's
 // reader and the public /news page.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CalendarPlus, Check, ExternalLink, MoreHorizontal } from 'lucide-react';
 import type {
   SourceFeedbackReason, StoryActionItem, StoryBrief, StoryCard, StorySource, StoryTimelineEntry,
@@ -14,22 +14,7 @@ import { dayLabel, publishedLabel, readTimeLabel, shortAgo, whenLabel } from '@/
 import StoryHero from './StoryHero';
 import { addedToCalendar, downloadIcs, rememberAdded } from './calendar';
 import type { Paper } from './readerSettings';
-
-/** The width of an element, kept current (the key facts go to four columns once there is room). */
-export function useElementWidth<T extends HTMLElement>() {
-  const ref = useRef<T>(null);
-  const [width, setWidth] = useState(0);
-  useLayoutEffect(() => {
-    const node = ref.current;
-    if (!node) return undefined;
-    setWidth(node.getBoundingClientRect().width);
-    if (typeof ResizeObserver === 'undefined') return undefined;
-    const observer = new ResizeObserver((entries) => setWidth(entries[0]?.contentRect.width ?? 0));
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-  return { ref, width };
-}
+import { useElementWidth } from './useElementWidth';
 
 const ACCESS: Record<string, { label: string; className: string }> = {
   official: { label: 'Official · Free', className: 'bg-[var(--p-emerald-tint)] text-[var(--p-emerald)] font-bold' },
@@ -94,7 +79,12 @@ function stepTime(iso: string, now: number | null): string {
   return at.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-function Timeline({ entries, now }: { entries: StoryTimelineEntry[]; now: number | null }) {
+function Timeline({ entries, now, storyId, sources }: {
+  entries: StoryTimelineEntry[];
+  now: number | null;
+  storyId: string;
+  sources: StorySource[];
+}) {
   const [open, setOpen] = useState(true);
   return (
     <section className="rounded-2xl border border-[var(--p-border)] bg-[var(--p-surface-raised)] p-4" aria-label="Living timeline">
@@ -124,7 +114,9 @@ function Timeline({ entries, now }: { entries: StoryTimelineEntry[]; now: number
                 <div className={`text-[11px] font-bold ${latest ? 'text-[var(--p-primary)]' : 'text-[var(--p-ink-muted)]'}`}>
                   {stepTime(entry.at, now)} · {entry.label}
                 </div>
-                <div className="mt-0.5 text-xs leading-relaxed text-[var(--p-ink-sec)]">{entry.summary}</div>
+                <div className="mt-0.5 text-xs leading-relaxed text-[var(--p-ink-sec)]">
+                  <Cited text={entry.summary} storyId={storyId} sources={sources} />
+                </div>
               </li>
             );
           })}
@@ -334,7 +326,7 @@ export default function StoryArticle({
   const wide = width >= 560;
   return (
     <div ref={ref} className="mx-auto max-w-[68ch] space-y-5" data-testid="storyArticle">
-      <StoryHero hero={story.hero} paper={paper} distanceLabel={distanceLabel} />
+      <StoryHero hero={story.hero} paper={paper} distanceLabel={distanceLabel} headline={story.headline} />
 
       <header>
         <div className="mb-2 flex flex-wrap items-center gap-2 text-xs font-semibold">
@@ -350,7 +342,12 @@ export default function StoryArticle({
               <span className="text-[var(--p-ink-sec)]">{published}</span>
             </>
           ) : null}
-          {updated ? <span className="text-[var(--p-primary)]">· {updated}</span> : null}
+          {updated ? (
+            <>
+              <span className="text-[var(--p-ink-muted)]" aria-hidden="true">·</span>
+              <span className="text-[var(--p-primary)]">{updated}</span>
+            </>
+          ) : null}
         </div>
         <Heading className="aym-serif m-0 mb-2.5 text-2xl font-bold leading-tight text-[var(--p-ink)] sm:text-[30px]">
           {story.headline}
@@ -392,14 +389,17 @@ export default function StoryArticle({
             <section className="rounded-2xl border border-[var(--p-brief-border)] bg-[var(--p-brief-box)] p-4" aria-labelledby={`aym-15-${story.id}`}>
               <h2 id={`aym-15-${story.id}`} className="m-0 mb-2.5 text-[11px] font-extrabold uppercase tracking-widest text-[var(--p-primary)]">In 15 Seconds</h2>
               <ul className="m-0 list-disc space-y-2 pl-4 leading-relaxed text-[var(--p-ink-strong)]" style={{ fontSize: Math.max(13, size - 1) }}>
-                {brief.in_15_seconds.map((line) => <li key={line}>{line}</li>)}
+                {brief.in_15_seconds.map((line) => <li key={line}><Cited text={line} storyId={story.id} sources={sources} /></li>)}
               </ul>
             </section>
           ) : null}
 
           {brief.key_facts.length ? (
             <section aria-label="Key facts">
-              <dl className={`m-0 grid gap-2 ${wide ? 'grid-cols-4' : 'grid-cols-2'}`}>
+              <dl
+                className="m-0 grid gap-2"
+                style={{ gridTemplateColumns: `repeat(${Math.min(wide ? 4 : 2, brief.key_facts.length)}, minmax(0, 1fr))` }}
+              >
                 {brief.key_facts.map((fact) => (
                   <div key={fact.label} className="rounded-xl border border-[var(--p-border)] bg-[var(--p-surface-raised)] p-2.5">
                     <dt className="mb-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--p-ink-muted)]">{fact.label}</dt>
@@ -410,7 +410,7 @@ export default function StoryArticle({
             </section>
           ) : null}
 
-          {timeline.length >= 2 ? <Timeline entries={timeline} now={now} /> : null}
+          {timeline.length >= 2 ? <Timeline entries={timeline} now={now} storyId={story.id} sources={sources} /> : null}
 
           <div className="space-y-5">
             {brief.sections.map((section, index) => (

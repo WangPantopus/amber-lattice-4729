@@ -23,13 +23,19 @@ const sourcesLabel = (count: number) => `${count} ${count === 1 ? 'source' : 'so
 /** The town in a place label ("Vancouver" from "Vancouver, WA"). */
 export const townOf = (label: string | null | undefined) => (label ?? '').split(',')[0].trim();
 
+/** "Around Camas & Clark County", or "Around Clark County" when the edition is the county itself. */
+function aroundHeading(town: string, magazine: Pick<Magazine, 'coverage'>): string {
+  const county = townOf(magazine.coverage.find((ring) => ring.tier === 'county')?.label);
+  return county && county.toLowerCase() !== town.toLowerCase() ? `Around ${town} & ${county}` : `Around ${town}`;
+}
+
 /** The reactions and replies under a card: "👍 34", "💬 14 replies". */
 function Counts({ card, lead = false }: { card: StoryCard; lead?: boolean }) {
   const post = card.post;
   if (!post) return null;
   const reactions = shownPostReactions(post);
   const total = reactions.reduce((sum, entry) => sum + entry.count, 0);
-  const emoji = summaryReactionEmojis(reactions, viewerPostReaction(post), 1)[0] ?? card.reaction_palette[0]?.emoji ?? '👍';
+  const emoji = summaryReactionEmojis(reactions, viewerPostReaction(post), lead ? 3 : 2).join('') || card.reaction_palette[0]?.emoji || '👍';
   const replies = post.comment_count ?? 0;
   const reposts = post.share_count ?? 0;
   const parts: ReactNode[] = [];
@@ -110,8 +116,8 @@ function LeadCard({ card, now, selected, onOpen }: {
   return (
     <section aria-label="Lead story">
       <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-app-text-secondary">Lead story · {card.place_label}</span>
-        {now !== null ? <span className="text-[11px] font-semibold text-primary-600">Updated {shortAgo(card.updated_at, now)}</span> : null}
+        <span className="truncate text-[11px] font-bold uppercase tracking-wider text-app-text-secondary">Lead story · {card.place_label}</span>
+        {now !== null ? <span className="flex-shrink-0 whitespace-nowrap text-[11px] font-semibold text-primary-600">Updated {shortAgo(card.updated_at, now)}</span> : null}
       </div>
       <a
         href={storyPath(card.id)}
@@ -127,7 +133,7 @@ function LeadCard({ card, now, selected, onOpen }: {
         }`}
       >
         <div className="aym-paper bg-transparent p-3 pb-0" data-paper="auto">
-          <StoryHero hero={card.hero} compact paper={paper} />
+          <StoryHero hero={card.hero} compact paper={paper} headline={card.headline} />
         </div>
         <div className="p-4">
           <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold text-app-text-secondary">
@@ -438,7 +444,7 @@ export default function AroundYouMagazine({
       {magazine.lead ? <LeadCard card={magazine.lead} now={now} selected={selectedId === magazine.lead.id} onOpen={open} /> : null}
       {magazine.stories.length ? (
         <section aria-label={`Around ${town}`}>
-          <h2 className={SECTION}>{magazine.coverage.find((ring) => ring.tier === 'county') ? `Around ${town} & ${magazine.coverage.find((ring) => ring.tier === 'county')?.label}` : `Around ${town}`}</h2>
+          <h2 className={SECTION}>{aroundHeading(town, magazine)}</h2>
           <div className="divide-y divide-app overflow-hidden rounded-2xl border border-app bg-surface">
             {magazine.stories.map((card) => <StoryRow key={card.id} card={card} now={now} selected={selectedId === card.id} onOpen={open} />)}
           </div>

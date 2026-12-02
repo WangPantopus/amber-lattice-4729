@@ -182,6 +182,9 @@
 .aym-map[data-paper='dark'] .leaflet-control-attribution a { color: #7DD3FC; }
 .aym-map[data-paper='sepia'] .leaflet-tile-pane { filter: sepia(0.35) saturate(0.85) brightness(1.02); }
 
+/* The reply box stays in view while the replies are read, just above a phone's tab bar. */
+.aym-thread .sticky { bottom: var(--fab-lift, 0px); }
+
 .aym-no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
 .aym-no-scrollbar::-webkit-scrollbar { display: none; }
 

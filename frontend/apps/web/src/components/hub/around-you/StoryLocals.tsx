@@ -252,6 +252,7 @@ export default function StoryLocals({ story, post, comments, commentsFailed, set
           placeholder="Add a helpful local note or reply…"
           autoFocus={focusReply}
           post={post}
+          postAsOnFocus
         />
       </div>
     </section>

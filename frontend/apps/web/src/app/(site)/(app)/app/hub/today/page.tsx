@@ -57,6 +57,7 @@ import { AroundYouPanel, TodayHalfSwitch } from '@/components/hub/AroundYou';
 import AroundYouView, { useWideLayout } from '@/components/hub/around-you/AroundYouView';
 import TopicsButton from '@/components/hub/around-you/TopicsButton';
 import LocalBriefs from '@/components/hub/around-you/LocalBriefs';
+import StoryReader from '@/components/hub/around-you/StoryReader';
 import { townOf } from '@/components/hub/around-you/AroundYouMagazine';
 import { aroundYouQuery, storyIdFromPath, storyPath, type TodayHalf } from '@/lib/aroundYou';
 import GuidanceScreen from '@/components/guidance/GuidanceScreen';
@@ -269,8 +270,13 @@ export default function HubTodayPage() {
   const wide = useWideLayout();
   const viewer = useMe();
   const viewerId = viewer.data?.id ?? null;
+  // A story's address opens its reader even where Around you has no magazine to sit beside (no place yet, a
+  // place Around you doesn't cover, an older server): on its own, with "← Today".
+  const aroundSettled = (query.isFetched && (!today || today.display_mode === 'hidden') && !areaView)
+    || around.isFetched || around.isError;
+  const loneStory = !!routeStory && mounted && hasToken && aroundSettled && !(aroundData?.magazine);
   const split = showAround && !!magazine && wide;
-  const reading = showAround && !!magazine && !wide && !!routeStory;
+  const reading = (showAround && !!magazine && !wide && !!routeStory) || loneStory;
   // "3 hr ago" follows this browser's clock, read when the half opens or its answer changes.
   const [aroundNow, setAroundNow] = useState<number | null>(null);
   useEffect(() => {
@@ -458,6 +464,23 @@ export default function HubTodayPage() {
     <div className={`min-h-screen bg-app ${split ? '' : 'pb-16'}`}>
       <div className={split ? 'mx-auto max-w-[1480px] lg:px-6' : reading ? 'max-w-3xl mx-auto sm:px-4 sm:py-6' : 'max-w-3xl mx-auto px-4 py-6'}>
         {split ? null : todayTop}
+        {loneStory && routeStory ? (
+          <div className="sm:border sm:border-app">
+            <StoryReader
+              storyId={routeStory}
+              account={viewerId}
+              card={null}
+              prev={null}
+              next={null}
+              onOpenStory={(step) => window.history.replaceState(null, '', storyPath(step.id))}
+              onBack={() => window.history.replaceState(null, '', todayBase)}
+              backLabel="Today"
+              layout="page"
+              now={hydrated ? Date.now() : null}
+              currentUserId={viewerId ?? undefined}
+            />
+          </div>
+        ) : null}
         {showAround && aroundData && magazine ? (
           <AroundYouView
             data={{ ...aroundData, magazine }}
@@ -473,7 +496,7 @@ export default function HubTodayPage() {
         {showAround && aroundData && !magazine ? <AroundYouPanel data={aroundData} now={hydrated ? aroundNow : null} queryKey={aroundRead.queryKey} /> : null}
 
         {/* At home: Today as it was. It stays mounted under Around you, so coming back is instant. */}
-        <div className={showAround ? 'hidden' : undefined} data-testid="todayAtHome">
+        <div className={showAround || loneStory ? 'hidden' : undefined} data-testid="todayAtHome">
         {!loading && !showAround && <TodayPlans />}
         {/* Loading skeleton */}
         {loading && (

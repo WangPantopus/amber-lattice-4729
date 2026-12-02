@@ -9,6 +9,7 @@ import { ChevronLeft, ChevronRight, Navigation, ZoomIn, ZoomOut } from 'lucide-r
 import type { StoryHero as Hero } from '@pantopus/api';
 import { MAP_PUBLIC_TOKEN } from '@/components/map/constants';
 import type { Paper } from './readerSettings';
+import { useElementWidth } from './useElementWidth';
 
 const StoryMap = dynamic(() => import('./StoryMap'), { ssr: false, loading: () => null });
 
@@ -59,6 +60,9 @@ function MapHero({ hero, compact, paper, distanceLabel }: {
 }) {
   const [zoomed, setZoomed] = useState(false);
   const [drawn, setDrawn] = useState(!MAP_PUBLIC_TOKEN);
+  // Under 520 px the buttons show their icons only, so the place's name keeps its room.
+  const { ref: boxRef, width } = useElementWidth<HTMLDivElement>();
+  const roomy = width >= 520;
   const tone = (hero.tone in TONE ? hero.tone : 'primary') as keyof typeof TONE;
   const distance = distanceLabel ?? hero.distance_label ?? null;
   const directions = directionsUrl(hero.lat, hero.lng);
@@ -72,6 +76,7 @@ function MapHero({ hero, compact, paper, distanceLabel }: {
   );
   return (
     <div
+      ref={boxRef}
       className={`aym-map relative overflow-hidden rounded-2xl border border-[var(--p-border)] ${compact ? 'h-40' : 'h-52 md:h-64'}`}
       data-paper={paper}
       data-testid="storyHeroMap"
@@ -94,7 +99,7 @@ function MapHero({ hero, compact, paper, distanceLabel }: {
         {!compact && hero.corridor_label ? <Pill>{hero.corridor_label}</Pill> : null}
       </div>
       <div className={`pointer-events-none absolute left-3 z-[500] truncate rounded-lg bg-slate-900/80 px-2.5 py-1 text-[11px] font-semibold text-white ${
-        compact ? 'bottom-6 max-w-[80%]' : 'bottom-6 max-w-[calc(100%-7.5rem)] sm:max-w-[55%]'
+        compact ? 'bottom-6 max-w-[80%]' : roomy ? 'bottom-6 max-w-[calc(100%-17rem)]' : 'bottom-6 max-w-[calc(100%-7.5rem)]'
       }`}>
         {hero.label}
       </div>
@@ -108,7 +113,7 @@ function MapHero({ hero, compact, paper, distanceLabel }: {
               className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--p-border)] bg-[var(--p-surface)] px-2.5 text-[11px] font-semibold text-[var(--p-primary)] shadow-sm hover:bg-[var(--p-surface-raised)]"
             >
               {zoomed ? <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" /> : <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />}
-              <span className="sr-only sm:not-sr-only">{zoomed ? 'Zoom out' : 'Zoom in'}</span>
+              <span className={roomy ? undefined : 'sr-only'}>{zoomed ? 'Zoom out' : 'Zoom in'}</span>
             </button>
           ) : null}
           <a
@@ -117,7 +122,7 @@ function MapHero({ hero, compact, paper, distanceLabel }: {
             rel="noopener noreferrer"
             className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--p-border)] bg-[var(--p-surface)] px-2.5 text-[11px] font-semibold text-[var(--p-primary)] shadow-sm hover:bg-[var(--p-surface-raised)]"
           >
-            <Navigation className="h-3.5 w-3.5" aria-hidden="true" /> <span className="sr-only sm:not-sr-only">Directions</span>
+            <Navigation className="h-3.5 w-3.5" aria-hidden="true" /> <span className={roomy ? undefined : 'sr-only'}>Directions</span>
           </a>
         </div>
       ) : null}
@@ -187,33 +192,46 @@ function MediaHero({ hero, compact }: { hero: Extract<Hero, { kind: 'licensed_me
   );
 }
 
-function TypographyHero({ hero }: { hero: Extract<Hero, { kind: 'typography' }> }) {
+/** The same words, ignoring case, punctuation and a trailing ellipsis (a callout cut from the headline). */
+function sameWords(a: string, b: string): boolean {
+  const plain = (text: string) => text.toLowerCase().replace(/…$/, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const x = plain(a);
+  const y = plain(b);
+  return Boolean(x) && (x === y || (x.length > 24 && y.startsWith(x)));
+}
+
+function TypographyHero({ hero, headline }: { hero: Extract<Hero, { kind: 'typography' }>; headline?: string }) {
+  // A callout that only repeats the headline leaves a slim masthead: the eyebrow and the caption.
+  const callout = headline && sameWords(hero.callout, headline) ? null : hero.callout;
+  const size = !callout ? '' : callout.length > 60 ? 'text-xl' : callout.length > 28 ? 'text-2xl' : 'text-3xl';
   return (
     <div
-      className="relative overflow-hidden rounded-2xl border border-white/10 p-5 text-white"
+      className={`relative overflow-hidden rounded-2xl border border-white/10 text-white ${callout ? 'p-5' : 'px-5 py-4'}`}
       style={{ background: 'linear-gradient(135deg, #0C4A6E 0%, #0F2942 60%, #172554 100%)' }}
       data-testid="storyHeroTypography"
     >
-      <div className="mb-3 text-[11px] font-bold uppercase tracking-widest text-sky-300">{hero.eyebrow}</div>
-      <div className="aym-serif mb-2 text-3xl font-bold tracking-tight">{hero.callout}</div>
+      <div className={`${callout ? 'mb-3' : 'mb-1.5'} text-[11px] font-bold uppercase tracking-widest text-sky-300`}>{hero.eyebrow}</div>
+      {callout ? <div className={`aym-serif mb-2 font-bold leading-tight tracking-tight ${size}`}>{callout}</div> : null}
       <p className="m-0 text-xs leading-relaxed text-slate-100/90">{hero.caption}</p>
     </div>
   );
 }
 
 /** The story's hero. `compact` is the magazine's lead card (no buttons; the card opens the story). */
-export default function StoryHero({ hero, compact = false, paper, distanceLabel = null }: {
+export default function StoryHero({ hero, compact = false, paper, distanceLabel = null, headline }: {
   hero: Hero;
   compact?: boolean;
   paper: Paper;
   /** The distance from the card the story was opened from (the story's own read leaves it out). */
   distanceLabel?: string | null;
+  /** The story's headline, so a masthead doesn't say it twice. */
+  headline?: string;
 }) {
   switch (hero.kind) {
     case 'map': return <MapHero hero={hero} compact={compact} paper={paper} distanceLabel={distanceLabel} />;
     case 'stat': return <StatHero hero={hero} />;
     case 'licensed_media': return <MediaHero hero={hero} compact={compact} />;
-    case 'typography': return <TypographyHero hero={hero} />;
+    case 'typography': return <TypographyHero hero={hero} headline={headline} />;
     default: return null;
   }
 }

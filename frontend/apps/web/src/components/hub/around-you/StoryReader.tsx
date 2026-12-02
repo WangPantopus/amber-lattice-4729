@@ -153,12 +153,16 @@ export interface StoryReaderProps {
   account: string | null;
   /** The card it was opened from: shown at once, and the only place the distance is known. */
   card: StoryCard | null;
-  /** Prev and Next in the list it was opened from; null for a link (the server's own neighbours then). */
+  /** Prev and Next in the list it was opened from. */
   prev: StoryStep | null;
   next: StoryStep | null;
+  /** Whether it was opened from a list; a link uses the server's own neighbours instead. */
+  inList?: boolean;
   onOpenStory: (step: StoryStep) => void;
   /** "← Edition" (a phone's page); absent in the two-pane reader, whose list stays beside it. */
   onBack?: () => void;
+  /** The back button's word: "Edition", or "Today" for a story opened on its own. */
+  backLabel?: string;
   /** 'pane': the reader scrolls inside its own column; 'page': the window scrolls. */
   layout: 'pane' | 'page';
   now: number | null;
@@ -169,7 +173,8 @@ export interface StoryReaderProps {
 }
 
 export default function StoryReader({
-  storyId, account, card, prev, next, onOpenStory, onBack, layout, now, currentUserId, onMuteTopic, mutableTopics,
+  storyId, account, card, prev, next, inList = false, onOpenStory, onBack, backLabel = 'Edition', layout, now, currentUserId,
+  onMuteTopic, mutableTopics,
 }: StoryReaderProps) {
   const queryClient = useQueryClient();
   const { paper, attribute, size } = useReaderSettings();
@@ -242,8 +247,8 @@ export default function StoryReader({
     if (step) onOpenStory(step);
   };
 
-  const prevStep = prev ?? (data?.prev_story ? { id: data.prev_story.id, headline: data.prev_story.headline } : null);
-  const nextStep = next ?? (data?.next_story ? { id: data.next_story.id, headline: data.next_story.headline } : null);
+  const prevStep = inList ? prev : (data?.prev_story ? { id: data.prev_story.id, headline: data.prev_story.headline } : null);
+  const nextStep = inList ? next : (data?.next_story ? { id: data.next_story.id, headline: data.next_story.headline } : null);
 
   const saved = Boolean(post?.userHasSaved);
   const saving = useRef(false);
@@ -351,7 +356,7 @@ export default function StoryReader({
                 className="inline-flex h-8 flex-shrink-0 items-center gap-1 rounded-xl border border-[var(--p-border)] px-2.5 text-xs font-bold text-[var(--p-ink)] hover:bg-[var(--p-surface-raised)]"
                 data-testid="storyBack"
               >
-                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Edition
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> {backLabel}
               </button>
             ) : null}
             {story ? <span className="truncate text-xs font-semibold text-[var(--p-ink-sec)]">{story.topic_label} · {town}</span> : null}
@@ -388,7 +393,8 @@ export default function StoryReader({
         onTouchStart={onTouchStart}
         onTouchEnd={onTouchEnd}
       >
-        <div className="px-5 py-6 sm:px-8">
+        {/* In two panes the floating chat button sits over the pane's foot: the last lines scroll clear of it. */}
+        <div className={`px-5 pt-6 sm:px-8 ${layout === 'pane' ? 'pb-40' : 'pb-8'}`}>
           {body}
           {story ? (
             <div className="space-y-6">

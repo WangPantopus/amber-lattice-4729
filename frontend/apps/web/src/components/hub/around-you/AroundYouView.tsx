@@ -20,11 +20,12 @@ const WIDE = '(min-width: 1024px)';
 export function useWideLayout(): boolean {
   return useSyncExternalStore(
     (listener) => {
+      if (typeof window.matchMedia !== 'function') return () => {};
       const query = window.matchMedia(WIDE);
-      query.addEventListener('change', listener);
-      return () => query.removeEventListener('change', listener);
+      query.addEventListener?.('change', listener);
+      return () => query.removeEventListener?.('change', listener);
     },
-    () => window.matchMedia(WIDE).matches,
+    () => (typeof window.matchMedia === 'function' ? window.matchMedia(WIDE).matches : false),
     () => false,
   );
 }
@@ -137,6 +138,7 @@ export default function AroundYouView({
       card={card}
       prev={prev}
       next={next}
+      inList={index >= 0}
       onOpenStory={openStep}
       onBack={wide ? undefined : back}
       layout={wide ? 'pane' : 'page'}
