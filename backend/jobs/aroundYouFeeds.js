@@ -93,32 +93,33 @@ function readsNearby(region) {
   return !(region.geo_tier === 'metro' && region.provisioned_by === 'tiers');
 }
 
-async function calendarSources(regionIds) {
+const SOURCE_COLUMNS = 'id, source_id, source_type, url, display_name, region, active, review_state, auto_approved, '
+  + 'rights_tier, consecutive_failures, health_score, last_item_at, user_flag_count, check_note, created_at';
+
+// Sources of some types in some regions, paged by type (a list of thousands of regions does not fit in an address).
+async function sourcesIn(types, regionIds, { paused = false } = {}) {
   if (!regionIds.length) return [];
-  const { data, error } = await supabaseAdmin
-    .from('seeder_sources')
-    .select('id, source_id, url, display_name, region, active, review_state, auto_approved, rights_tier, '
-      + 'consecutive_failures, health_score, last_item_at, user_flag_count, check_note, created_at')
-    .eq('source_type', 'ical')
-    // A calendar the health monitor paused is still read, so it is turned back on once it has events again.
-    .or('active.eq.true,review_state.eq.paused')
-    .in('region', regionIds);
-  if (error) throw error;
-  return data || [];
+  const wanted = new Set(regionIds);
+  const rows = [];
+  for (let from = 0; ; from += PAGE) {
+    let query = supabaseAdmin.from('seeder_sources').select(SOURCE_COLUMNS).in('source_type', types);
+    // A source the health monitor paused is still read, so it is turned back on once it reads again.
+    query = paused ? query.or('active.eq.true,review_state.eq.paused') : query.eq('active', true);
+    const { data, error } = await query.order('id', { ascending: true }).range(from, from + PAGE - 1);
+    if (error) throw error;
+    rows.push(...(data || []).filter((row) => wanted.has(row.region)));
+    if (!data || data.length < PAGE) break;
+  }
+  return rows;
+}
+
+async function calendarSources(regionIds) {
+  return sourcesIn(['ical'], regionIds, { paused: true });
 }
 
 // Active sources of some types in some regions (every column the health monitor records).
 async function sourcesOf(types, regionIds) {
-  if (!regionIds.length) return [];
-  const { data, error } = await supabaseAdmin
-    .from('seeder_sources')
-    .select('id, source_id, source_type, url, display_name, region, active, review_state, auto_approved, rights_tier, '
-      + 'consecutive_failures, health_score, last_item_at, user_flag_count, check_note, created_at')
-    .in('source_type', types)
-    .eq('active', true)
-    .in('region', regionIds);
-  if (error) throw error;
-  return data || [];
+  return sourcesIn(types, regionIds);
 }
 
 async function run() {
