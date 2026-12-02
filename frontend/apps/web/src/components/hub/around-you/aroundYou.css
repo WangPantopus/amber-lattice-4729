@@ -1,0 +1,449 @@
+/* Around you Magazine and Story Reader (2026-12-02). The reader's papers are reader-only tokens (CONTRACT §4: the
+   design's sepia and dark ink palettes may be added for the reader alone); the magazine uses the app's own tokens. */
+.aym-paper {
+  --p-bg: #F6F7F9;
+  --p-surface: #FFFFFF;
+  --p-surface-raised: #F9FAFB;
+  --p-surface-sunken: #F1F4F8;
+  --p-border: #E5E7EB;
+  --p-border-subtle: #EEF0F4;
+  --p-ink: #111827;
+  --p-ink-strong: #374151;
+  --p-ink-sec: #4E5563;
+  --p-ink-muted: #5F6775;
+  --p-primary: #0369A1;
+  --p-primary-fill: #0369A1;
+  --p-primary-tint: #F0F9FF;
+  --p-primary-tint-strong: #E0F2FE;
+  --p-emerald: #047857;
+  --p-emerald-fill: #047857;
+  --p-emerald-tint: #ECFDF5;
+  --p-amber: #B45309;
+  --p-amber-tint: #FFFBEB;
+  --p-amber-border: #FDE68A;
+  --p-red: #B91C1C;
+  --p-red-tint: #FEF2F2;
+  --p-red-border: #FECACA;
+  --p-brief-box: #F4F8FC;
+  --p-brief-border: #CFE3F5;
+  --p-map-land: #EBF1F5;
+  --p-map-park: #D5EEDB;
+  --p-map-road: #FFFFFF;
+  --p-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 8px 24px -12px rgba(15, 23, 42, 0.08);
+  color-scheme: light;
+  background: var(--p-surface);
+  color: var(--p-ink);
+}
+
+.aym-paper[data-paper='sepia'] {
+  --p-bg: #F4EDE0;
+  --p-surface: #FAF6EE;
+  --p-surface-raised: #F5EFE3;
+  --p-surface-sunken: #ECE3D1;
+  --p-border: #E2D6C0;
+  --p-border-subtle: #EAE0CE;
+  --p-ink: #231D15;
+  --p-ink-strong: #3C3226;
+  --p-ink-sec: #5A4E3F;
+  --p-ink-muted: #706250;
+  --p-primary: #0369A1;
+  --p-primary-fill: #0369A1;
+  --p-primary-tint: #EAEFF3;
+  --p-primary-tint-strong: #DCE6EE;
+  --p-emerald: #047857;
+  --p-emerald-fill: #047857;
+  --p-emerald-tint: #E5F0EA;
+  --p-amber: #9A4809;
+  --p-amber-tint: #F6E9D0;
+  --p-amber-border: #E5C78F;
+  --p-red: #991B1B;
+  --p-red-tint: #F5E2DF;
+  --p-red-border: #E5B9B3;
+  --p-brief-box: #F2EADB;
+  --p-brief-border: #DECFAF;
+  --p-map-land: #EDE3D0;
+  --p-map-park: #DCE5D0;
+  --p-map-road: #FDF9F0;
+  --p-shadow: 0 1px 2px rgba(35, 29, 21, 0.06), 0 8px 24px -12px rgba(35, 29, 21, 0.10);
+}
+
+.aym-paper[data-paper='dark'] {
+  --p-bg: #080E16;
+  --p-surface: #0F1724;
+  --p-surface-raised: #152033;
+  --p-surface-sunken: #0B121D;
+  --p-border: #223047;
+  --p-border-subtle: #1A263A;
+  --p-ink: #F1F5F9;
+  --p-ink-strong: #DCE4F0;
+  --p-ink-sec: #A7B5C9;
+  --p-ink-muted: #8494AB;
+  --p-primary: #38BDF8;
+  --p-primary-fill: #0369A1;
+  --p-primary-tint: #0D253D;
+  --p-primary-tint-strong: #133454;
+  --p-emerald: #34D399;
+  --p-emerald-fill: #047857;
+  --p-emerald-tint: #0B2A22;
+  --p-amber: #FBBF24;
+  --p-amber-tint: #2B1F0A;
+  --p-amber-border: #593D10;
+  --p-red: #F87171;
+  --p-red-tint: #2C1216;
+  --p-red-border: #5E2129;
+  --p-brief-box: #122136;
+  --p-brief-border: #1E3A5F;
+  --p-map-land: #142030;
+  --p-map-park: #123329;
+  --p-map-road: #24354D;
+  --p-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), 0 12px 28px -12px rgba(0, 0, 0, 0.5);
+  color-scheme: dark;
+}
+
+/* 'auto' (no paper picked yet, and every magazine card): the app's own light or dark look. */
+@media (prefers-color-scheme: dark) {
+  .aym-paper[data-paper='auto'] {
+    --p-bg: #080E16;
+    --p-surface: #0F1724;
+    --p-surface-raised: #152033;
+    --p-surface-sunken: #0B121D;
+    --p-border: #223047;
+    --p-border-subtle: #1A263A;
+    --p-ink: #F1F5F9;
+    --p-ink-strong: #DCE4F0;
+    --p-ink-sec: #A7B5C9;
+    --p-ink-muted: #8494AB;
+    --p-primary: #38BDF8;
+    --p-primary-fill: #0369A1;
+    --p-primary-tint: #0D253D;
+    --p-primary-tint-strong: #133454;
+    --p-emerald: #34D399;
+    --p-emerald-fill: #047857;
+    --p-emerald-tint: #0B2A22;
+    --p-amber: #FBBF24;
+    --p-amber-tint: #2B1F0A;
+    --p-amber-border: #593D10;
+    --p-red: #F87171;
+    --p-red-tint: #2C1216;
+    --p-red-border: #5E2129;
+    --p-brief-box: #122136;
+    --p-brief-border: #1E3A5F;
+    --p-map-land: #142030;
+    --p-map-park: #123329;
+    --p-map-road: #24354D;
+    --p-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), 0 12px 28px -12px rgba(0, 0, 0, 0.5);
+    color-scheme: dark;
+  }
+}
+
+/* The editorial face for headlines (the design's "New York" stack; system serifs elsewhere). */
+.aym-serif {
+  font-family: "New York", "Iowan Old Style", "Charter", "Source Serif Pro", Georgia, "Times New Roman", serif;
+  letter-spacing: -0.015em;
+}
+
+/* A cited source card, flashed when its [n] is clicked. */
+@keyframes aym-cite-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(2, 132, 199, 0.55); }
+  70% { box-shadow: 0 0 0 10px rgba(2, 132, 199, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(2, 132, 199, 0); }
+}
+.aym-cite-flash { animation: aym-cite-pulse 1.1s ease-out 2; }
+
+/* The brief being written. */
+@keyframes aym-shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+.aym-shimmer {
+  background: linear-gradient(90deg, rgba(148, 163, 184, 0.12) 25%, rgba(148, 163, 184, 0.3) 50%, rgba(148, 163, 184, 0.12) 75%);
+  background-size: 200% 100%;
+  animation: aym-shimmer 1.4s infinite linear;
+}
+
+/* The pin's ring on a map hero. */
+@keyframes aym-ping {
+  0% { transform: scale(1); opacity: 0.6; }
+  100% { transform: scale(2.6); opacity: 0; }
+}
+.aym-pin { position: relative; width: 18px; height: 18px; transform: translate(-50%, -50%); }
+.aym-pin > span { position: absolute; inset: 0; border-radius: 9999px; background: var(--aym-pin, #0369A1); }
+.aym-pin > span:first-child { animation: aym-ping 2.2s cubic-bezier(0, 0, 0.2, 1) infinite; }
+.aym-pin > span:last-child { border: 3px solid #FFFFFF; box-shadow: 0 2px 6px rgba(15, 23, 42, 0.35); }
+.aym-map .leaflet-container { background: var(--p-map-land); }
+.aym-map .leaflet-control-attribution {
+  font: 500 9px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+  padding: 0 5px;
+  background: rgba(255, 255, 255, 0.78);
+  color: #334155;
+}
+.aym-map .leaflet-control-attribution a { color: #0369A1; }
+.aym-map[data-paper='dark'] .leaflet-control-attribution { background: rgba(15, 23, 36, 0.78); color: #CBD5E1; }
+.aym-map[data-paper='dark'] .leaflet-control-attribution a { color: #7DD3FC; }
+.aym-map[data-paper='sepia'] .leaflet-tile-pane { filter: sepia(0.35) saturate(0.85) brightness(1.02); }
+
+.aym-no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.aym-no-scrollbar::-webkit-scrollbar { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .aym-cite-flash, .aym-shimmer, .aym-pin > span:first-child { animation: none; }
+}
+
+/* The app's own tokens inside the paper, so app components reused in the reader (the reply thread, made-up names)
+   take the paper's look. Generated from src/app/globals.css (light and dark); sepia is light on the sepia surfaces.
+   'auto' needs none: it is the app's look. */
+.aym-paper[data-paper='light'] {
+  --app-bg: 246 247 249;
+  --app-surface: 255 255 255;
+  --app-surface-raised: 249 250 251;
+  --app-surface-sunken: 243 244 246;
+  --app-surface-muted: 248 250 252;
+  --app-border: 229 231 235;
+  --app-border-strong: 209 213 219;
+  --app-border-subtle: 243 244 246;
+  --app-text: 17 24 39;
+  --app-text-secondary: 78 85 99;
+  --app-text-muted: 95 103 117;
+  --app-text-strong: 55 65 81;
+  --app-text-inverse: 255 255 255;
+  --app-hover: 243 244 246;
+  --color-link: #0369A1;
+  --accent-primary-fill: 3 105 161;
+  --accent-primary-fill-hover: 7 89 133;
+  --accent-primary-text: 3 105 161;
+  --accent-primary-text-hover: 7 89 133;
+  --accent-primary-text-strong: 12 74 110;
+  --accent-emerald-fill: 4 120 87;
+  --accent-emerald-fill-hover: 6 95 70;
+  --accent-emerald-text: 4 120 87;
+  --accent-emerald-text-hover: 6 95 70;
+  --accent-primary-tint: 240 249 255;
+  --accent-primary-tint-strong: 224 242 254;
+  --accent-emerald-tint: 236 253 245;
+  --accent-emerald-tint-strong: 209 250 229;
+  --hue-red-tint-50: 254 242 242;
+  --hue-red-tint-100: 254 226 226;
+  --hue-red-border-100: 254 226 226;
+  --hue-red-border-200: 254 202 202;
+  --hue-red-border-300: 252 165 165;
+  --hue-red-text-500: 185 28 28;
+  --hue-red-text-600: 185 28 28;
+  --hue-red-text-700: 185 28 28;
+  --hue-red-text-800: 153 27 27;
+  --hue-red-text-900: 127 29 29;
+  --hue-red-text-950: 69 10 10;
+  --hue-orange-tint-50: 255 247 237;
+  --hue-orange-tint-100: 255 237 213;
+  --hue-orange-border-100: 255 237 213;
+  --hue-orange-border-200: 254 215 170;
+  --hue-orange-border-300: 253 186 116;
+  --hue-orange-text-500: 194 65 12;
+  --hue-orange-text-600: 194 65 12;
+  --hue-orange-text-700: 194 65 12;
+  --hue-orange-text-800: 154 52 18;
+  --hue-orange-text-900: 124 45 18;
+  --hue-orange-text-950: 67 20 7;
+  --hue-amber-tint-50: 255 251 235;
+  --hue-amber-tint-100: 254 243 199;
+  --hue-amber-border-100: 254 243 199;
+  --hue-amber-border-200: 253 230 138;
+  --hue-amber-border-300: 252 211 77;
+  --hue-amber-text-500: 180 83 9;
+  --hue-amber-text-600: 180 83 9;
+  --hue-amber-text-700: 180 83 9;
+  --hue-amber-text-800: 146 64 14;
+  --hue-amber-text-900: 120 53 15;
+  --hue-amber-text-950: 69 26 3;
+  --hue-green-tint-50: 240 253 244;
+  --hue-green-tint-100: 220 252 231;
+  --hue-green-border-100: 220 252 231;
+  --hue-green-border-200: 187 247 208;
+  --hue-green-border-300: 134 239 172;
+  --hue-green-text-500: 21 128 61;
+  --hue-green-text-600: 21 128 61;
+  --hue-green-text-700: 21 128 61;
+  --hue-green-text-800: 22 101 52;
+  --hue-green-text-900: 20 83 45;
+  --hue-green-text-950: 5 46 22;
+  --hue-sky-tint-50: 240 249 255;
+  --hue-sky-tint-100: 224 242 254;
+  --hue-sky-border-100: 224 242 254;
+  --hue-sky-border-200: 186 230 253;
+  --hue-sky-border-300: 125 211 252;
+  --hue-sky-text-500: 3 105 161;
+  --hue-sky-text-600: 3 105 161;
+  --hue-sky-text-700: 3 105 161;
+  --hue-sky-text-800: 7 89 133;
+  --hue-sky-text-900: 12 74 110;
+  --hue-sky-text-950: 8 47 73;
+}
+.aym-paper[data-paper='sepia'] {
+  --app-bg: 244 237 224;
+  --app-surface: 250 246 238;
+  --app-surface-raised: 245 239 227;
+  --app-surface-sunken: 236 227 209;
+  --app-surface-muted: 242 234 219;
+  --app-border: 226 214 192;
+  --app-border-strong: 214 199 174;
+  --app-border-subtle: 234 224 206;
+  --app-text: 35 29 21;
+  --app-text-secondary: 90 78 63;
+  --app-text-muted: 112 98 80;
+  --app-text-strong: 60 50 38;
+  --app-text-inverse: 255 255 255;
+  --app-hover: 236 227 209;
+  --color-link: #0369A1;
+  --accent-primary-fill: 3 105 161;
+  --accent-primary-fill-hover: 7 89 133;
+  --accent-primary-text: 3 105 161;
+  --accent-primary-text-hover: 7 89 133;
+  --accent-primary-text-strong: 12 74 110;
+  --accent-emerald-fill: 4 120 87;
+  --accent-emerald-fill-hover: 6 95 70;
+  --accent-emerald-text: 4 120 87;
+  --accent-emerald-text-hover: 6 95 70;
+  --accent-primary-tint: 240 249 255;
+  --accent-primary-tint-strong: 224 242 254;
+  --accent-emerald-tint: 236 253 245;
+  --accent-emerald-tint-strong: 209 250 229;
+  --hue-red-tint-50: 254 242 242;
+  --hue-red-tint-100: 254 226 226;
+  --hue-red-border-100: 254 226 226;
+  --hue-red-border-200: 254 202 202;
+  --hue-red-border-300: 252 165 165;
+  --hue-red-text-500: 185 28 28;
+  --hue-red-text-600: 185 28 28;
+  --hue-red-text-700: 185 28 28;
+  --hue-red-text-800: 153 27 27;
+  --hue-red-text-900: 127 29 29;
+  --hue-red-text-950: 69 10 10;
+  --hue-orange-tint-50: 255 247 237;
+  --hue-orange-tint-100: 255 237 213;
+  --hue-orange-border-100: 255 237 213;
+  --hue-orange-border-200: 254 215 170;
+  --hue-orange-border-300: 253 186 116;
+  --hue-orange-text-500: 194 65 12;
+  --hue-orange-text-600: 194 65 12;
+  --hue-orange-text-700: 194 65 12;
+  --hue-orange-text-800: 154 52 18;
+  --hue-orange-text-900: 124 45 18;
+  --hue-orange-text-950: 67 20 7;
+  --hue-amber-tint-50: 255 251 235;
+  --hue-amber-tint-100: 254 243 199;
+  --hue-amber-border-100: 254 243 199;
+  --hue-amber-border-200: 253 230 138;
+  --hue-amber-border-300: 252 211 77;
+  --hue-amber-text-500: 180 83 9;
+  --hue-amber-text-600: 180 83 9;
+  --hue-amber-text-700: 180 83 9;
+  --hue-amber-text-800: 146 64 14;
+  --hue-amber-text-900: 120 53 15;
+  --hue-amber-text-950: 69 26 3;
+  --hue-green-tint-50: 240 253 244;
+  --hue-green-tint-100: 220 252 231;
+  --hue-green-border-100: 220 252 231;
+  --hue-green-border-200: 187 247 208;
+  --hue-green-border-300: 134 239 172;
+  --hue-green-text-500: 21 128 61;
+  --hue-green-text-600: 21 128 61;
+  --hue-green-text-700: 21 128 61;
+  --hue-green-text-800: 22 101 52;
+  --hue-green-text-900: 20 83 45;
+  --hue-green-text-950: 5 46 22;
+  --hue-sky-tint-50: 240 249 255;
+  --hue-sky-tint-100: 224 242 254;
+  --hue-sky-border-100: 224 242 254;
+  --hue-sky-border-200: 186 230 253;
+  --hue-sky-border-300: 125 211 252;
+  --hue-sky-text-500: 3 105 161;
+  --hue-sky-text-600: 3 105 161;
+  --hue-sky-text-700: 3 105 161;
+  --hue-sky-text-800: 7 89 133;
+  --hue-sky-text-900: 12 74 110;
+  --hue-sky-text-950: 8 47 73;
+}
+.aym-paper[data-paper='dark'] {
+  --app-bg: 2 6 23;
+  --app-surface: 15 23 42;
+  --app-surface-raised: 30 41 59;
+  --app-surface-sunken: 8 14 32;
+  --app-surface-muted: 17 24 39;
+  --app-border: 31 41 55;
+  --app-border-strong: 55 65 81;
+  --app-border-subtle: 30 41 59;
+  --app-text: 229 231 235;
+  --app-text-secondary: 148 163 184;
+  --app-text-muted: 139 152 172;
+  --app-text-strong: 241 245 249;
+  --app-text-inverse: 17 24 39;
+  --app-hover: 31 41 55;
+  --color-link: #38BDF8;
+  --accent-primary-fill: 3 105 161;
+  --accent-primary-fill-hover: 7 89 133;
+  --accent-primary-text: 56 189 248;
+  --accent-primary-text-hover: 125 211 252;
+  --accent-primary-text-strong: 186 230 253;
+  --accent-emerald-fill: 4 120 87;
+  --accent-emerald-fill-hover: 6 95 70;
+  --accent-emerald-text: 52 211 153;
+  --accent-emerald-text-hover: 110 231 183;
+  --accent-primary-tint: 18 37 64;
+  --accent-primary-tint-strong: 22 48 75;
+  --accent-emerald-tint: 11 43 33;
+  --accent-emerald-tint-strong: 16 53 42;
+  --hue-red-tint-50: 42 17 26;
+  --hue-red-tint-100: 54 14 19;
+  --hue-red-border-100: 77 26 35;
+  --hue-red-border-200: 98 25 33;
+  --hue-red-border-300: 126 26 33;
+  --hue-red-text-500: 248 113 113;
+  --hue-red-text-600: 248 113 113;
+  --hue-red-text-700: 252 165 165;
+  --hue-red-text-800: 254 202 202;
+  --hue-red-text-900: 254 226 226;
+  --hue-red-text-950: 254 242 242;
+  --hue-orange-tint-50: 41 22 25;
+  --hue-orange-tint-100: 52 21 17;
+  --hue-orange-border-100: 75 35 29;
+  --hue-orange-border-200: 98 40 28;
+  --hue-orange-border-300: 131 50 23;
+  --hue-orange-text-500: 251 146 60;
+  --hue-orange-text-600: 251 146 60;
+  --hue-orange-text-700: 253 186 116;
+  --hue-orange-text-800: 254 215 170;
+  --hue-orange-text-900: 255 237 213;
+  --hue-orange-text-950: 255 247 237;
+  --hue-amber-tint-50: 42 25 23;
+  --hue-amber-tint-100: 54 25 14;
+  --hue-amber-border-100: 73 40 27;
+  --hue-amber-border-200: 94 48 25;
+  --hue-amber-border-300: 122 62 21;
+  --hue-amber-text-500: 251 191 36;
+  --hue-amber-text-600: 251 191 36;
+  --hue-amber-text-700: 252 211 77;
+  --hue-amber-text-800: 253 230 138;
+  --hue-amber-text-900: 254 243 199;
+  --hue-amber-text-950: 255 251 235;
+  --hue-green-tint-50: 10 35 32;
+  --hue-green-tint-100: 8 40 28;
+  --hue-green-border-100: 18 56 44;
+  --hue-green-border-200: 19 70 48;
+  --hue-green-border-300: 19 91 54;
+  --hue-green-text-500: 74 222 128;
+  --hue-green-text-600: 74 222 128;
+  --hue-green-text-700: 134 239 172;
+  --hue-green-text-800: 187 247 208;
+  --hue-green-text-900: 220 252 231;
+  --hue-green-text-950: 240 253 244;
+  --hue-sky-tint-50: 12 35 58;
+  --hue-sky-tint-100: 10 40 64;
+  --hue-sky-border-100: 13 51 79;
+  --hue-sky-border-200: 10 63 97;
+  --hue-sky-border-300: 7 76 119;
+  --hue-sky-text-500: 56 189 248;
+  --hue-sky-text-600: 56 189 248;
+  --hue-sky-text-700: 125 211 252;
+  --hue-sky-text-800: 186 230 253;
+  --hue-sky-text-900: 224 242 254;
+  --hue-sky-text-950: 240 249 255;
+}

@@ -54,7 +54,11 @@ import SunCard from '@/components/sky/SunCard';
 import { ADDRESS_FIRST_PATH, TodayAreaAddAddress, TodayAreaStart } from '@/components/hub/TodayAreaCards';
 import { useMe } from '@/lib/me';
 import { AroundYouPanel, TodayHalfSwitch } from '@/components/hub/AroundYou';
-import { aroundYouQuery, type TodayHalf } from '@/lib/aroundYou';
+import AroundYouView, { useWideLayout } from '@/components/hub/around-you/AroundYouView';
+import TopicsButton from '@/components/hub/around-you/TopicsButton';
+import LocalBriefs from '@/components/hub/around-you/LocalBriefs';
+import { townOf } from '@/components/hub/around-you/AroundYouMagazine';
+import { aroundYouQuery, storyIdFromPath, storyPath, type TodayHalf } from '@/lib/aroundYou';
 import GuidanceScreen from '@/components/guidance/GuidanceScreen';
 import {
   AREA_REREAD_MS,
@@ -140,7 +144,11 @@ export default function HubTodayPage() {
   };
   // /app/today is a tab (bottom bar, sidebar): nothing to go back to. The Back
   // arrow stays on /app/hub/today, which a card or the morning push opens.
-  const isTab = usePathname() === '/app/today';
+  // /app/today/around/<id> is the tab with a story of Around you open in its Story Reader.
+  const pathname = usePathname();
+  const routeStory = storyIdFromPath(pathname);
+  const isTab = pathname === '/app/today' || routeStory !== null;
+  const todayBase = pathname?.startsWith('/app/hub/today') ? '/app/hub/today' : '/app/today';
   const queryClient = useQueryClient();
   const [showLocationPicker, setShowLocationPicker] = useState(false);
 
@@ -152,8 +160,8 @@ export default function HubTodayPage() {
 
   useEffect(() => {
     if (!mounted) return;
-    if (!getAuthToken()) router.replace('/login?redirectTo=%2Fapp%2Fhub%2Ftoday');
-  }, [router, mounted]);
+    if (!getAuthToken()) router.replace(`/login?redirectTo=${encodeURIComponent(routeStory ? storyPath(routeStory) : '/app/hub/today')}`);
+  }, [router, mounted, routeStory]);
 
   const hasToken = mounted && !!getAuthToken();
 
@@ -237,8 +245,32 @@ export default function HubTodayPage() {
   const aroundRead = aroundYouQuery(areaView ? userId : null, areaView && keptArea ? keptArea : null);
   const around = useQuery({ ...aroundRead, enabled: hasToken && !!briefing });
   const [half, setHalf] = useState<TodayHalf>('home');
+  // The half follows the address: a story (/app/today/around/<id>) or ?half=around opens Around you, so a reload, a
+  // link and Back keep it. A story opened from At home's briefing rows goes back to At home when it closes.
+  const openedFromHome = useRef(false);
+  useEffect(() => {
+    if (routeStory) { setHalf('around'); return; }
+    if (openedFromHome.current) { openedFromHome.current = false; setHalf('home'); return; }
+    if (new URLSearchParams(window.location.search).get('half') === 'around') setHalf('around');
+  }, [routeStory]);
+  const chooseHalf = (next: TodayHalf) => {
+    setHalf(next);
+    openedFromHome.current = false;
+    window.history.replaceState(null, '', next === 'around' ? `${todayBase}?half=around` : todayBase);
+  };
+  const openBrief = (storyId: string) => {
+    openedFromHome.current = true;
+    window.history.pushState(null, '', storyPath(storyId));
+  };
   const aroundData = briefing && around.data?.available ? around.data : null;
   const showAround = !!aroundData && half === 'around';
+  // The magazine (2026-12-02); a server from before it sends the headlines alone, drawn as they were.
+  const magazine = aroundData?.magazine ?? null;
+  const wide = useWideLayout();
+  const viewer = useMe();
+  const viewerId = viewer.data?.id ?? null;
+  const split = showAround && !!magazine && wide;
+  const reading = showAround && !!magazine && !wide && !!routeStory;
   // "3 hr ago" follows this browser's clock, read when the half opens or its answer changes.
   const [aroundNow, setAroundNow] = useState<number | null>(null);
   useEffect(() => {
@@ -381,23 +413,29 @@ export default function HubTodayPage() {
   // With the house's mail row up, the mail signal would say the same thing twice.
   const signals = (briefing?.signals ?? []).filter((signal) => !(mailWaiting > 0 && signal.kind === 'mail'));
 
-  return (
-    <div className="min-h-screen bg-app pb-16">
-      <div className="max-w-3xl mx-auto px-4 py-6">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-5">
-          <div className="flex items-center gap-3">
-            {!isTab && (
-              <button
-                onClick={() => router.back()}
-                className="p-1.5 hover:bg-app-hover rounded-lg transition"
-                aria-label="Back"
-              >
-                <ArrowLeft className="w-5 h-5 text-app-text" />
-              </button>
-            )}
-            <h1 className="text-xl font-bold text-app-text">Today</h1>
+  // Today's title (with Around you's edition and Topics while it shows) and the At home | Around you switch: over the
+  // page, or over the magazine's rail in two panes. A story read on a phone is a page of its own, without them.
+  const edition = showAround && magazine ? `${townOf(magazine.place_label)} · ${magazine.date_label}` : null;
+  const todayTop = reading ? null : (
+    <>
+      <div className={`flex items-center justify-between gap-3 ${split ? 'mb-3' : 'mb-5'}`}>
+        <div className="flex min-w-0 items-center gap-3">
+          {!isTab && (
+            <button
+              onClick={() => router.back()}
+              className="p-1.5 hover:bg-app-hover rounded-lg transition"
+              aria-label="Back"
+            >
+              <ArrowLeft className="w-5 h-5 text-app-text" />
+            </button>
+          )}
+          <div className="min-w-0">
+            <h1 className={`${split ? 'text-lg' : 'text-xl'} font-bold leading-tight text-app-text`}>Today</h1>
+            {edition ? <p className="truncate text-xs font-medium text-app-text-secondary" data-testid="aroundYouEdition">{edition}</p> : null}
           </div>
+        </div>
+        <div className="flex flex-shrink-0 items-center gap-2">
+          {showAround && magazine ? <TopicsButton magazine={magazine} /> : null}
           <button
             onClick={() => { void refresh(); }}
             disabled={refreshing}
@@ -405,14 +443,34 @@ export default function HubTodayPage() {
             aria-label="Refresh"
           >
             <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
+            <span className={split ? 'sr-only' : undefined}>Refresh</span>
           </button>
         </div>
+      </div>
 
-        {aroundData ? <TodayHalfSwitch half={half} onChange={setHalf} /> : null}
-        {/* Today has loaded, with its At home | Around you switch if there is one: its guidance card may show. */}
-        {!loading && !error && !around.isLoading ? <GuidanceScreen name="today" /> : null}
-        {showAround && aroundData ? <AroundYouPanel data={aroundData} now={hydrated ? aroundNow : null} queryKey={aroundRead.queryKey} /> : null}
+      {aroundData ? <TodayHalfSwitch half={half} onChange={chooseHalf} compact={split} /> : null}
+      {/* Today has loaded, with its At home | Around you switch if there is one: its guidance card may show. */}
+      {!loading && !error && !around.isLoading ? <GuidanceScreen name="today" /> : null}
+    </>
+  );
+
+  return (
+    <div className={`min-h-screen bg-app ${split ? '' : 'pb-16'}`}>
+      <div className={split ? 'mx-auto max-w-[1480px] lg:px-6' : reading ? 'max-w-3xl mx-auto sm:px-4 sm:py-6' : 'max-w-3xl mx-auto px-4 py-6'}>
+        {split ? null : todayTop}
+        {showAround && aroundData && magazine ? (
+          <AroundYouView
+            data={{ ...aroundData, magazine }}
+            queryKey={aroundRead.queryKey}
+            account={viewerId}
+            now={hydrated ? aroundNow : null}
+            storyId={routeStory}
+            basePath={`${todayBase}?half=around`}
+            top={split ? todayTop : null}
+            currentUserId={viewerId ?? undefined}
+          />
+        ) : null}
+        {showAround && aroundData && !magazine ? <AroundYouPanel data={aroundData} now={hydrated ? aroundNow : null} queryKey={aroundRead.queryKey} /> : null}
 
         {/* At home: Today as it was. It stays mounted under Around you, so coming back is instant. */}
         <div className={showAround ? 'hidden' : undefined} data-testid="todayAtHome">
@@ -566,6 +624,9 @@ export default function HubTodayPage() {
                   </span>
                 </div>
               )}
+
+              {/* Top local briefs around you (2026-12-02): open in Around you's Story Reader */}
+              {briefing.local_briefs?.length ? <LocalBriefs briefs={briefing.local_briefs} onOpen={openBrief} /> : null}
 
               {/* Actions */}
               {briefing.actions.length > 0 && (
