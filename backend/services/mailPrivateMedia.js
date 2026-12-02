@@ -25,14 +25,28 @@ function bucketName() {
 }
 
 // The private bucket to store in, or null when there is none (unset, or not private): the upload then stays on its
-// public path as before, never in a public bucket under these folders.
-async function privateBucket() {
-  const name = bucketName();
-  if (!name) return null;
+// public path as before, never in a public bucket under these folders. A bucket found private is remembered for
+// BUCKET_CHECK_MS so uploads don't each wait on a storage check; a failed check, or a bucket that is missing or not
+// private, is asked again on the next upload.
+const BUCKET_CHECK_MS = 10 * 60 * 1000;
+let bucketCheck = null; // { name, until, answer: Promise<name | null> }
+
+async function checkBucket(name) {
   let result;
   try { result = await db.storage.getBucket(name); } catch (_) { throw failure('Private storage could not be checked. Please retry.'); }
   if (result?.error) throw failure('Private storage could not be checked. Please retry.');
   return result?.data?.public === false ? name : null;
+}
+
+async function privateBucket() {
+  const name = bucketName();
+  if (!name) return null;
+  if (bucketCheck?.name === name && bucketCheck.until > Date.now()) return bucketCheck.answer;
+  const entry = { name, until: Date.now() + BUCKET_CHECK_MS, answer: checkBucket(name) };
+  bucketCheck = entry;
+  const forget = () => { if (bucketCheck === entry) bucketCheck = null; };
+  entry.answer.then((found) => { if (!found) forget(); }, forget);
+  return entry.answer;
 }
 
 // The stored key a value names for `purpose`: `storage:<key>` in that purpose's folder, or null.
