@@ -24,7 +24,7 @@ import jwt
 from src.config.secrets import get_briefing_secrets, BriefingSecrets
 from src.utils.supabase_errors import is_missing_table_error, log_missing_table_once
 from src.utils.coordinates import parse_valid_coordinates
-from src.utils.run_metrics import publish_run_outcome
+from src.utils.run_metrics import publish_run_outcome, report_run
 
 logging.basicConfig(level=logging.INFO, force=True)
 # httpx logs every request URL at INFO. AirNow's key travels in the query
@@ -89,6 +89,7 @@ def _geohash_encode(lat: float, lng: float, precision: int = 5) -> str:
     return "".join(result)
 
 
+@report_run
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     """Alert checker Lambda entry point."""
     try:

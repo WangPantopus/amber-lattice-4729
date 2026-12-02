@@ -81,7 +81,7 @@ depends on Supabase's REST gateway. Existing business schedule switches are
 independent and must be preserved on deployment.
 
 After the API and worker, each release and rollback also refreshes the host's log shipper
-(`scripts/deploy/log-shipper.sh`), which sends their logs to Grafana Cloud once the founder has put
+(`scripts/deploy/log-shipper.sh`), which sends their logs and the host's numbers to Grafana Cloud once the founder has put
 its key on the host; see [the Grafana Cloud guide](grafana-cloud.md). It never fails a release.
 
 API/database alarms fire on two bad or missing minutes out of three; missing

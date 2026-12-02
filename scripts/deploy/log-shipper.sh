@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # Runs on the EC2 host after each release and rollback (scripts/deploy/remote.sh).
-# Sends the API, worker and proxy logs on this host to Grafana Cloud Logs with
-# Grafana Alloy, once the founder has put the Grafana Cloud key on the host
-# (docs/grafana-cloud.md). Without the key file it removes any shipper and
-# changes nothing else. Releases never wait on it: remote.sh ignores a failure.
+# Sends the API, worker and proxy logs on this host, and the host's CPU, memory,
+# disk and disk-wait numbers, to Grafana Cloud with Grafana Alloy, once the
+# founder has put the Grafana Cloud key on the host (docs/grafana-cloud.md).
+# Without the key file it removes any shipper and changes nothing else.
+# Releases never wait on it: remote.sh ignores a failure.
 set -Eeuo pipefail
+
+target=${1:?Usage: log-shipper.sh staging|production}
+[[ "$target" == production || "$target" == staging ]] || { echo 'Invalid environment' >&2; exit 2; }
 
 base=${PANTOPUS_LOG_SHIPPER_HOME:-$HOME/pantopus}
 key_file=$base/grafana-cloud.env
@@ -29,17 +33,21 @@ fi
 
 # The founder writes this file; check it without printing any value.
 [[ "$(stat -c %a "$key_file")" == 600 ]] || { echo "$key_file must be mode 600" >&2; exit 2; }
-for key in GRAFANA_CLOUD_LOGS_URL GRAFANA_CLOUD_LOGS_USER GRAFANA_CLOUD_LOGS_TOKEN; do
+for key in GRAFANA_CLOUD_LOGS_URL GRAFANA_CLOUD_LOGS_USER GRAFANA_CLOUD_METRICS_URL GRAFANA_CLOUD_METRICS_USER GRAFANA_CLOUD_TOKEN; do
   grep -Eq "^$key=.+" "$key_file" || { echo "$key_file has no $key" >&2; exit 2; }
 done
 grep -Eq '^GRAFANA_CLOUD_LOGS_URL=https://[A-Za-z0-9.-]+/loki/api/v1/push$' "$key_file" || {
   echo 'GRAFANA_CLOUD_LOGS_URL must be the https Loki push URL from Grafana Cloud' >&2; exit 2;
 }
+grep -Eq '^GRAFANA_CLOUD_METRICS_URL=https://[A-Za-z0-9.-]+/api/prom/push$' "$key_file" || {
+  echo 'GRAFANA_CLOUD_METRICS_URL must be the https Prometheus remote write URL from Grafana Cloud' >&2; exit 2;
+}
 
 mkdir -p "$dir/data"
 cat > "$dir/config.alloy.new" <<'ALLOY'
 // Written by scripts/deploy/log-shipper.sh on each release.
-// Ships the Pantopus API, worker and proxy logs on this host to Grafana Cloud.
+// Ships the Pantopus API, worker and proxy logs on this host, and the host's
+// own CPU, memory, disk and pressure numbers, to Grafana Cloud.
 
 discovery.docker "pantopus" {
   host             = "unix:///var/run/docker.sock"
@@ -164,7 +172,48 @@ loki.write "grafana_cloud" {
 
     basic_auth {
       username = sys.env("GRAFANA_CLOUD_LOGS_USER")
-      password = sys.env("GRAFANA_CLOUD_LOGS_TOKEN")
+      password = sys.env("GRAFANA_CLOUD_TOKEN")
+    }
+  }
+}
+
+// The host's numbers, read from its /proc, /sys and file systems (mounted
+// read-only). Only what the alerts and dashboards use, to stay far below the
+// free tier's 10,000 series.
+prometheus.exporter.unix "host" {
+  procfs_path    = "/host/proc"
+  sysfs_path     = "/host/sys"
+  rootfs_path    = "/host/root"
+  set_collectors = ["cpu", "diskstats", "filesystem", "loadavg", "meminfo", "pressure", "uname", "vmstat"]
+
+  filesystem {
+    mount_points_exclude = "^/(dev|proc|run|sys|var/lib/docker/.+)($|/)"
+    fs_types_exclude     = "^(autofs|binfmt_misc|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|mqueue|nsfs|overlay|proc|pstore|securityfs|squashfs|sysfs|tmpfs|tracefs)$"
+  }
+
+  disk {
+    device_exclude = "^(loop|ram)\\d+$"
+  }
+}
+
+prometheus.scrape "host" {
+  targets         = prometheus.exporter.unix.host.targets
+  job_name        = "pantopus-host"
+  scrape_interval = "60s"
+  forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
+prometheus.remote_write "grafana_cloud" {
+  external_labels = {
+    environment = sys.env("PANTOPUS_ENVIRONMENT"),
+  }
+
+  endpoint {
+    url = sys.env("GRAFANA_CLOUD_METRICS_URL")
+
+    basic_auth {
+      username = sys.env("GRAFANA_CLOUD_METRICS_USER")
+      password = sys.env("GRAFANA_CLOUD_TOKEN")
     }
   }
 }
@@ -178,8 +227,10 @@ run_options=(
   --restart unless-stopped --user "$user"
   --log-driver local --log-opt max-size=10m --log-opt max-file=3
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges
-  --memory 256m --cpus 0.5 --env-file "$key_file"
+  --memory 256m --cpus 0.5 --env-file "$key_file" -e "PANTOPUS_ENVIRONMENT=$target"
+  --hostname "$(hostname -s)"
   -v "$socket:$socket"
+  -v /proc:/host/proc:ro -v /sys:/host/sys:ro -v /:/host/root:ro
   -v "$dir/config.alloy:/etc/alloy/config.alloy:ro"
   -v "$dir/data:/alloy-data"
 )
@@ -197,8 +248,12 @@ fi
 
 docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >/dev/null
 docker rm -f "$name" >/dev/null 2>&1 || true
-docker run -d --name "$name" --label "pantopus.fingerprint=$fingerprint" "${run_options[@]}" \
-  "$image" "${alloy_args[@]}" >/dev/null
+# Docker can create the container and then fail to start it; leave nothing behind.
+if ! docker run -d --name "$name" --label "pantopus.fingerprint=$fingerprint" "${run_options[@]}" \
+  "$image" "${alloy_args[@]}" >/dev/null; then
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  exit 1
+fi
 
 # A bad key or config makes Alloy exit; report it rather than leave a restart loop.
 sleep 10

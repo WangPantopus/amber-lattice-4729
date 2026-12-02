@@ -1,0 +1,35 @@
+name: Grafana Alerts
+
+# Puts the alert rules in scripts/grafana/apply-alerts.mjs into Grafana Cloud
+# (docs/grafana-cloud.md). One Grafana stack serves staging and production, so
+# the rules follow `dev`. Without the GRAFANA_ALERTS_TOKEN secret it changes nothing.
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev]
+    paths:
+      - scripts/grafana/**
+      - .github/workflows/grafana-alerts.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: grafana-alerts
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    name: Apply alert rules
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Apply alert rules
+        env:
+          GRAFANA_URL: ${{ vars.GRAFANA_URL }}
+          GRAFANA_TOKEN: ${{ secrets.GRAFANA_ALERTS_TOKEN }}
+          PANTOPUS_ALERT_EMAIL: ${{ secrets.PANTOPUS_ALERT_EMAIL }}
+        run: node scripts/grafana/apply-alerts.mjs

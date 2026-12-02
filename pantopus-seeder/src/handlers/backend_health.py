@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 import httpx
 
 from ..config.secrets import get_briefing_secrets
+from ..utils import grafana_metrics
 
 _previous_sample = None
 _TIMEOUT = httpx.Timeout(4.0, connect=3.0)
@@ -163,4 +164,5 @@ def handler(event, context):
             },
             **metrics,
         }), flush=True)
+        grafana_metrics.send('pantopus_backend', {grafana_metrics.snake_case(k): v for k, v in metrics.items()})
     return metrics
