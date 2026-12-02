@@ -42,7 +42,13 @@ val MagazineRowHeadline: TextStyle =
 
 /** The lead story's headline: serif 24/31. */
 val MagazineLeadHeadline: TextStyle =
-    TextStyle(fontFamily = EditorialSerif, fontWeight = FontWeight.Medium, fontSize = 24.sp, lineHeight = 31.sp, letterSpacing = (-0.015).em)
+    TextStyle(
+        fontFamily = EditorialSerif,
+        fontWeight = FontWeight.Medium,
+        fontSize = 24.sp,
+        lineHeight = 31.sp,
+        letterSpacing = (-0.015).em,
+    )
 
 /** A shelf card's headline: serif 18/24. */
 val MagazineShelfHeadline: TextStyle =
@@ -165,7 +171,12 @@ private fun timeRange(
 ): String {
     val format = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
     if (end == null) return start.format(format)
-    val endText = if (end.toLocalDate() == start.toLocalDate()) end.format(format) else end.format(DateTimeFormatter.ofPattern("EEE h:mm a"))
+    val endText =
+        if (end.toLocalDate() == start.toLocalDate()) {
+            end.format(format)
+        } else {
+            end.format(DateTimeFormatter.ofPattern("EEE h:mm a", Locale.getDefault()))
+        }
     return "${start.format(format)} – $endText"
 }
 
@@ -193,6 +204,7 @@ fun openOutside(
  * "Add to Calendar" (`Intent.ACTION_INSERT` on the calendar provider): the event with its times, place and link. Returns
  * false when no calendar app can take it, so the caller can say so.
  */
+@Suppress("LongParameterList")
 fun addToCalendar(
     context: Context,
     title: String,
@@ -226,7 +238,7 @@ fun addToCalendar(
             putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin)
             putExtra(CalendarContract.EXTRA_EVENT_END_TIME, finish)
             putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, allDay)
-            if (allDay) putExtra(CalendarContract.Events.EVENT_TIMEZONE, "UTC") else putExtra(CalendarContract.Events.EVENT_TIMEZONE, zone.id)
+            putExtra(CalendarContract.Events.EVENT_TIMEZONE, if (allDay) "UTC" else zone.id)
             placeLabel?.takeIf { it.isNotBlank() }?.let { putExtra(CalendarContract.Events.EVENT_LOCATION, it) }
             if (description.isNotEmpty()) putExtra(CalendarContract.Events.DESCRIPTION, description)
         }
@@ -248,4 +260,15 @@ fun addToCalendar(
 fun addToCalendar(
     context: Context,
     item: StoryActionItemDto,
-): Boolean = addToCalendar(context, item.title, item.startsAt, item.endsAt, item.allDay, item.timezone, item.placeLabel, item.detail, item.url)
+): Boolean =
+    addToCalendar(
+        context = context,
+        title = item.title,
+        startsAt = item.startsAt,
+        endsAt = item.endsAt,
+        allDay = item.allDay,
+        timezone = item.timezone,
+        placeLabel = item.placeLabel,
+        detail = item.detail,
+        url = item.url,
+    )

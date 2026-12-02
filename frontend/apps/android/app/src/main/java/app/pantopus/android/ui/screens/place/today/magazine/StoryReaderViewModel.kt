@@ -151,6 +151,19 @@ class StoryReaderViewModel
             _toast.value = null
         }
 
+        /** Shows [message] as the reader's toast (a tap's own feedback, such as "No calendar app on this phone."). */
+        fun say(message: String) {
+            _toast.value = message
+        }
+
+        /** The edition's story ids as they are now (the tablet pane's Prev and Next follow the magazine as it changes). */
+        fun editionIds(): List<String> = aroundYou.edition.map { it.id }
+
+        /** A story's headline for "Next: …": as read, or as the edition's card has it; null when neither knows it. */
+        fun headlineOf(id: String): String? =
+            stories[id]?.value?.story?.headline?.takeIf { it.isNotBlank() }
+                ?: aroundYou.editionCard(id)?.headline?.takeIf { it.isNotBlank() }
+
         /** Reactions, saves and reposts on the stories' posts, as a Pulse card does them. */
         val cards: ProfilePostCards = aroundYouCards(viewModelScope, posts, auth) { _toast.value = it }
 
@@ -169,27 +182,33 @@ class StoryReaderViewModel
         private fun flowFor(key: String): MutableStateFlow<StoryReaderStory> =
             stories.getOrPut(key) {
                 // The first frame: a story read before (this session), or the edition's card.
+                // The edition's card stays as [StoryReaderStory.card] (it alone knows the viewer's distance to the pin).
                 val kept = aroundYou.storyCopy(key)
+                val edition = aroundYou.editionCard(key)
                 MutableStateFlow(
                     if (kept != null) {
-                        StoryReaderStory(key, card = kept.story, detail = kept, phase = phaseOf(kept))
+                        StoryReaderStory(key, card = edition ?: kept.story, detail = kept, phase = phaseOf(kept))
                     } else {
-                        StoryReaderStory(key, card = aroundYou.editionCard(key))
+                        StoryReaderStory(key, card = edition)
                     },
                 )
             }
 
         /**
          * Reads [key] unless it is read or being read ([force]: Try again, or pull). A brief still being written is
-         * asked for again with `wait=1` up to [MAX_WAITS] times (the server holds each up to 20 seconds).
+         * asked for again with `wait=1` up to [MAX_WAITS] times (the server holds each up to 20 seconds); with
+         * [waitForBrief] false (the pager reading the next story ahead) it is read once, and waited for when it shows.
          */
         fun load(
             key: String,
             force: Boolean = false,
+            waitForBrief: Boolean = true,
         ) {
             val flow = flowFor(key)
             val now = flow.value
             if (reads[key]?.isActive == true) return
+            // The edition card's post joins the card controller at once, so Save and the reactions work before the read.
+            if (now.detail == null) showPost(now.card?.post, cards.actionRevision)
             if (!force && now.detail != null && now.phase != StoryPhase.Pending) {
                 showPost(now.detail.story.post, cards.actionRevision)
                 return
@@ -198,7 +217,7 @@ class StoryReaderViewModel
             reads[key] =
                 viewModelScope.launch {
                     var revision = cards.actionRevision
-                    var result = aroundYou.story(key, wait = now.phase == StoryPhase.Pending && !force)
+                    var result = aroundYou.story(key, wait = waitForBrief && now.phase == StoryPhase.Pending && !force)
                     var waits = 0
                     while (true) {
                         when (val answer = result) {
@@ -215,9 +234,11 @@ class StoryReaderViewModel
                             }
                             is NetworkResult.Success -> {
                                 val detail = answer.data
-                                flow.value = StoryReaderStory(key, card = detail.story, detail = detail, phase = phaseOf(detail))
+                                flow.update {
+                                    StoryReaderStory(key, card = it.card ?: detail.story, detail = detail, phase = phaseOf(detail))
+                                }
                                 showPost(detail.story.post, revision)
-                                if (phaseOf(detail) != StoryPhase.Pending) return@launch
+                                if (phaseOf(detail) != StoryPhase.Pending || !waitForBrief) return@launch
                                 if (waits >= MAX_WAITS) {
                                     flow.update { it.copy(slow = true) }
                                     return@launch
@@ -290,7 +311,11 @@ class StoryReaderViewModel
                 val result =
                     posts.createComment(
                         postId,
-                        PostCommentRequest(comment = text, parentCommentId = now.replyingTo?.id, clientRequestId = UUID.randomUUID().toString()),
+                        PostCommentRequest(
+                            comment = text,
+                            parentCommentId = now.replyingTo?.id,
+                            clientRequestId = UUID.randomUUID().toString(),
+                        ),
                     )
                 when (result) {
                     is NetworkResult.Success -> {
@@ -299,7 +324,9 @@ class StoryReaderViewModel
                     }
                     is NetworkResult.Failure -> {
                         flow.update { it.copy(sending = false) }
-                        _toast.value = result.error.message.takeIf { result.error is NetworkError.ClientError } ?: "Couldn’t send your reply. Try again."
+                        _toast.value =
+                            result.error.message.takeIf { result.error is NetworkError.ClientError }
+                                ?: "Couldn’t send your reply. Try again."
                     }
                 }
             }
