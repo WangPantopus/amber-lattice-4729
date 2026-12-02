@@ -78,14 +78,14 @@ internal data class ReaderLink(
 )
 
 /** The stories before and after a page's. */
-internal data class ReaderNeighbours(
+internal data class ReaderSiblings(
     val prev: ReaderLink? = null,
     val next: ReaderLink? = null,
 )
 
 /** The server's Prev and Next for a story opened from a link (no list to follow). */
-internal fun StoryReaderStory.linkedNeighbours(): ReaderNeighbours =
-    ReaderNeighbours(
+internal fun StoryReaderStory.linkedSiblings(): ReaderSiblings =
+    ReaderSiblings(
         prev = detail?.prevStory?.let { ReaderLink(it.id, it.headline.ifBlank { null }) },
         next = detail?.nextStory?.let { ReaderLink(it.id, it.headline.ifBlank { null }) },
     )
@@ -259,14 +259,14 @@ internal class ReaderPageActions(
 )
 
 /**
- * The story [storyKey] names, read through [viewModel]. [neighbours] gives its Prev and Next (the list's, or the
+ * The story [storyKey] names, read through [viewModel]. [siblings] gives its Prev and Next (the list's, or the
  * server's for a story from a link); [onGo] moves to one.
  */
 @Composable
 internal fun StoryReaderPage(
     storyKey: String,
     viewModel: StoryReaderViewModel,
-    neighbours: (StoryReaderStory) -> ReaderNeighbours,
+    siblings: (StoryReaderStory) -> ReaderSiblings,
     onGo: (String) -> Unit,
     onQuotePost: (String) -> Unit,
     onBack: (() -> Unit)?,
@@ -304,7 +304,7 @@ internal fun StoryReaderPage(
             postId = postId,
             listState = listState,
             wide = wide,
-            near = neighbours(state),
+            near = siblings(state),
             flash = flash,
             onCite = onCite,
             actions = actions,
@@ -344,7 +344,7 @@ private fun PageColumn(
     postId: String?,
     listState: LazyListState,
     wide: Boolean,
-    near: ReaderNeighbours,
+    near: ReaderSiblings,
     flash: SourceFlash?,
     onCite: (Int) -> Unit,
     actions: ReaderPageActions,
@@ -389,7 +389,7 @@ private fun BlockView(
     postId: String?,
     wide: Boolean,
     nowMs: Long,
-    near: ReaderNeighbours,
+    near: ReaderSiblings,
     flash: SourceFlash?,
     outlets: Map<Int, String>,
     onCite: (Int) -> Unit,
@@ -631,7 +631,7 @@ private fun PhaseNote(
 /** "← Prev" and "Next: <headline>…". */
 @Composable
 private fun ReaderFooter(
-    near: ReaderNeighbours,
+    near: ReaderSiblings,
     onGo: (String) -> Unit,
 ) {
     if (near.prev == null && near.next == null) return

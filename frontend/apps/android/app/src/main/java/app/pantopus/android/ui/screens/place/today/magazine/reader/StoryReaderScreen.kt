@@ -129,14 +129,14 @@ fun StoryReaderScreen(
                 StoryReaderPage(
                     storyKey = keys[page],
                     viewModel = viewModel,
-                    neighbours = { state ->
+                    siblings = { state ->
                         if (paged) {
-                            ReaderNeighbours(
+                            ReaderSiblings(
                                 prev = keys.getOrNull(page - 1)?.let { ReaderLink(it, viewModel.headlineOf(it)) },
                                 next = keys.getOrNull(page + 1)?.let { ReaderLink(it, viewModel.headlineOf(it)) },
                             )
                         } else {
-                            state.linkedNeighbours()
+                            state.linkedSiblings()
                         }
                     },
                     onGo = { id ->
@@ -178,7 +178,7 @@ fun StoryReaderPane(
                 StoryReaderPage(
                     storyKey = storyKey,
                     viewModel = viewModel,
-                    neighbours = { state -> paneNeighbours(viewModel, storyKey, state) },
+                    siblings = { state -> paneSiblings(viewModel, storyKey, state) },
                     onGo = onOpenStory,
                     onQuotePost = onQuotePost,
                     onBack = null,
@@ -189,15 +189,15 @@ fun StoryReaderPane(
 }
 
 /** The pane's Prev and Next: the magazine's order as it is now, or the server's for a story it doesn't list. */
-private fun paneNeighbours(
+private fun paneSiblings(
     viewModel: StoryReaderViewModel,
     storyKey: String,
     state: StoryReaderStory,
-): ReaderNeighbours {
+): ReaderSiblings {
     val ids = viewModel.editionIds()
     val at = ids.indexOf(state.story?.id ?: storyKey).takeIf { it >= 0 } ?: ids.indexOf(storyKey)
-    if (at < 0) return state.linkedNeighbours()
-    return ReaderNeighbours(
+    if (at < 0) return state.linkedSiblings()
+    return ReaderSiblings(
         prev = ids.getOrNull(at - 1)?.let { ReaderLink(it, viewModel.headlineOf(it)) },
         next = ids.getOrNull(at + 1)?.let { ReaderLink(it, viewModel.headlineOf(it)) },
     )
