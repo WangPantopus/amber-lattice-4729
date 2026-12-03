@@ -216,7 +216,8 @@ function underWay(event, calendarZone, now) {
   const at = first.wall.toMillis();
   const end = endWall.toMillis();
   if (!(at < now && end > now && end <= now + UNDER_WAY_ENDS_MS)) return null;
-  const lastDay = DateTime.fromMillis(end - 1, { zone: calendarZone }).startOf('day');
+  // In English whatever the server's locale: the server reads "Through <weekday>, <month> <day>, <year>." back.
+  const lastDay = DateTime.fromMillis(end - 1, { zone: calendarZone, locale: 'en-US' }).startOf('day');
   const firstDay = DateTime.fromMillis(at, { zone: calendarZone }).startOf('day');
   const multiDay = first.allDay ? lastDay > firstDay : end - at >= DAY_MS;
   return multiDay ? { at, end, lastDay } : null;
