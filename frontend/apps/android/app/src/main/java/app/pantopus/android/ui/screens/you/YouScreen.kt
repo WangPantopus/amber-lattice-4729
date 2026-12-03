@@ -30,6 +30,7 @@ import app.pantopus.android.ui.components.closesKeyboardOnTapOrScroll
 import app.pantopus.android.ui.screens.profile.OwnerNavigation
 import app.pantopus.android.ui.screens.profile.PublicProfileScreen
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -66,6 +67,10 @@ fun YouScreen(
     viewModel: YouViewModel = hiltViewModel(),
     expandMonthlyReceipt: Boolean = false,
     onClose: () -> Unit = {},
+    /** The bar's Profile tab (founder, 2026-12-03): ☰ opens the side menu where the cover has ✕. */
+    onOpenMenu: (() -> Unit)? = null,
+    /** The Profile tab tapped again: the page goes back to its top. */
+    scrollToTop: Flow<Unit>? = null,
     onOpenPublicProfile: (String) -> Unit = {},
     onOpenPulsePost: (String) -> Unit = {},
     onOpenGig: (String) -> Unit = {},
@@ -111,6 +116,8 @@ fun YouScreen(
         onOpenPost = onOpenPulsePost,
         onEditProfile = onOpenEditProfile,
         ownerCover = true,
+        onOpenMenu = onOpenMenu,
+        scrollToTop = scrollToTop,
         expandMonthlyReceipt = expandMonthlyReceipt,
         onQuotePost = onQuotePost,
         onOpenSavedPosts = onOpenSavedPosts,

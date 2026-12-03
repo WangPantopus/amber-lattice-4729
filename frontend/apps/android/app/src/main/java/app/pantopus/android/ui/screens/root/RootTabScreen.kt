@@ -2464,6 +2464,62 @@ private fun NavHostController.openPlaceVerify(
 }
 
 /**
+ * Your own profile (`YouScreen`): the cover ☰'s name used to open (`profile?tab=`, which the `monthly_receipt` push
+ * still opens), and the bar's Profile tab (founder decision 2026-12-03), which has ☰ where the cover has ✕.
+ */
+@Composable
+private fun OwnProfile(
+    navController: NavHostController,
+    expandMonthlyReceipt: Boolean = false,
+    onClose: () -> Unit = {},
+    onOpenMenu: (() -> Unit)? = null,
+    scrollToTop: Flow<Unit>? = null,
+) {
+    YouScreen(
+        expandMonthlyReceipt = expandMonthlyReceipt,
+        onClose = onClose,
+        onOpenMenu = onOpenMenu,
+        scrollToTop = scrollToTop,
+        onOpenPublicProfile = { userId ->
+            navController.navigate(ChildRoutes.publicProfile(userId))
+        },
+        onOpenPulsePost = { postId ->
+            navController.navigate(ChildRoutes.pulsePost(postId))
+        },
+        onOpenGig = { gigId -> navController.navigate(ChildRoutes.gigDetail(gigId)) },
+        onInviteOwner = { homeId, email ->
+            navController.navigate(ChildRoutes.inviteOwner(homeId, email))
+        },
+        onDisambiguateMail = { mailId ->
+            navController.navigate(ChildRoutes.disambiguateMail(mailId))
+        },
+        onOpenPrivacyHandshake = { handle ->
+            navController.navigate(ChildRoutes.privacyHandshake(handle))
+        },
+        onOpenInviteToken = { token ->
+            navController.navigate(ChildRoutes.tokenAccept(token))
+        },
+        onOpenCeremonialMail = {
+            navController.navigate(ChildRoutes.CEREMONIAL_MAIL)
+        },
+        onOpenCeremonialMailOpen = { mailId ->
+            navController.navigate(ChildRoutes.ceremonialMailOpen(mailId))
+        },
+        onOpenEditProfile = {
+            navController.navigate(ChildRoutes.EDIT_PROFILE)
+        },
+        onOpenSettings = { navController.navigate(ChildRoutes.MENU) },
+        onOpenHelp = { navController.navigate(ChildRoutes.SETTINGS_HELP) },
+        onOpenMyPosts = { navController.navigate(ChildRoutes.MY_POSTS) },
+        onOpenConnections = { navController.navigate(ChildRoutes.CONNECTIONS) },
+        onOpenSupportTrains = { navController.navigate(ChildRoutes.SUPPORT_TRAINS) },
+        onOpenSavedPlaces = { navController.navigate(ChildRoutes.SAVED_PLACES) },
+        onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
+        onOpenSavedPosts = { navController.navigate(ChildRoutes.myPosts(MyPostsTab.SAVED)) },
+    )
+}
+
+/**
  * Re-tapping the lit bar tab returns to that tab's first screen, as tab bars
  * usually do; Place's first screen is the person's place itself (never a list
  * under it). When the lit tab's screens sit on another root (Tasks opened from
@@ -2607,7 +2663,7 @@ private fun schedulingHomeNavArg() = optionalStringNavArg(SchedulingRoutes.ARG_H
 private val SAVED_PAGE_OFFLINE_STRIP_ROUTES =
     setOf(
         PantopusRoute.Place.path, PantopusRoute.Today.path, PantopusRoute.Nearby.path, PantopusRoute.Mail.path,
-        PantopusRoute.Messages.path, PantopusRoute.Pulse.path, ChildRoutes.PLACE_DASHBOARD, ChildRoutes.PLACE_DETAIL,
+        PantopusRoute.Messages.path, PantopusRoute.Pulse.path, PantopusRoute.Profile.path, ChildRoutes.PLACE_DASHBOARD, ChildRoutes.PLACE_DETAIL,
         ChildRoutes.SAVED_PLACE_DETAIL,
         ChildRoutes.PULSE_FEED, ChildRoutes.PULSE_POST, ChildRoutes.CHAT_CONVERSATION, ChildRoutes.PROFILE,
         ChildRoutes.PUBLIC_PROFILE, ChildRoutes.NOTIFICATIONS_ROUTE, ChildRoutes.CONNECTIONS_ROUTE, ChildRoutes.MY_POSTS_ROUTE,
@@ -2688,6 +2744,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     val placeReselects = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     val todayReselects = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     val nearbyReselects = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
+    val profileReselects = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     var ballotHomeId by rememberSaveable { mutableStateOf<String?>(null) }
     // Add Home in two steps (FASTVERIFY) lands on the new Home's Place with its verify sheet open, once.
     var verifyHomeId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -3558,10 +3615,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     navDrawerScope.launch { navDrawerState.close() }
                     navController.openTabRoot(PantopusRoute.Place)
                 },
-                // The pill's name opens the profile, as the Hub avatar does.
+                // The pill's name opens the Profile tab, on its top (founder, 2026-12-03).
                 onOpenProfile = {
                     navDrawerScope.launch { navDrawerState.close() }
-                    navController.navigate(ChildRoutes.profile())
+                    navController.openTabRoot(PantopusRoute.Profile)
                 },
                 // Above Manage while cards are open: the card flow on the Mail tab.
                 personalLeadingRow =
@@ -3635,6 +3692,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             // Nearby tapped again on its own page: back to the top of the feed, where the header is.
                             if (target == PantopusRoute.Nearby && navController.currentDestination?.route == PantopusRoute.Nearby.path) {
                                 nearbyReselects.tryEmit(Unit)
+                            }
+                            // Profile tapped again on your own page: back to its top (founder, 2026-12-03).
+                            if (target == PantopusRoute.Profile && navController.currentDestination?.route == PantopusRoute.Profile.path) {
+                                profileReselects.tryEmit(Unit)
                             }
                             // The Mailbox goes back up to its hero when Mail is tapped again on it.
                             if (target == PantopusRoute.Mail && navController.currentDestination?.route == PantopusRoute.Mail.path) {
@@ -4079,6 +4140,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         backLabel = messagesReturnTab.label,
                     )
                 }
+                // Profile (founder decision 2026-12-03): your own profile as the bar's last tab, with ☰.
+                composable(PantopusRoute.Profile.path) {
+                    OwnProfile(navController = navController, onOpenMenu = openMenu, scrollToTop = profileReselects)
+                }
                 composable(
                     ChildRoutes.PROFILE,
                     arguments =
@@ -4089,49 +4154,14 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             },
                         ),
                 ) { profileEntry ->
-                    YouScreen(
+                    OwnProfile(
+                        navController = navController,
                         expandMonthlyReceipt =
                             profileEntry.arguments
                                 ?.getString(ChildRoutes.PROFILE_TAB_KEY)
                                 ?.lowercase() == "receipt",
                         // The cover's ✕.
                         onClose = { navController.popBackStack() },
-                        onOpenPublicProfile = { userId ->
-                            navController.navigate(ChildRoutes.publicProfile(userId))
-                        },
-                        onOpenPulsePost = { postId ->
-                            navController.navigate(ChildRoutes.pulsePost(postId))
-                        },
-                        onOpenGig = { gigId -> navController.navigate(ChildRoutes.gigDetail(gigId)) },
-                        onInviteOwner = { homeId, email ->
-                            navController.navigate(ChildRoutes.inviteOwner(homeId, email))
-                        },
-                        onDisambiguateMail = { mailId ->
-                            navController.navigate(ChildRoutes.disambiguateMail(mailId))
-                        },
-                        onOpenPrivacyHandshake = { handle ->
-                            navController.navigate(ChildRoutes.privacyHandshake(handle))
-                        },
-                        onOpenInviteToken = { token ->
-                            navController.navigate(ChildRoutes.tokenAccept(token))
-                        },
-                        onOpenCeremonialMail = {
-                            navController.navigate(ChildRoutes.CEREMONIAL_MAIL)
-                        },
-                        onOpenCeremonialMailOpen = { mailId ->
-                            navController.navigate(ChildRoutes.ceremonialMailOpen(mailId))
-                        },
-                        onOpenEditProfile = {
-                            navController.navigate(ChildRoutes.EDIT_PROFILE)
-                        },
-                        onOpenSettings = { navController.navigate(ChildRoutes.MENU) },
-                        onOpenHelp = { navController.navigate(ChildRoutes.SETTINGS_HELP) },
-                        onOpenMyPosts = { navController.navigate(ChildRoutes.MY_POSTS) },
-                        onOpenConnections = { navController.navigate(ChildRoutes.CONNECTIONS) },
-                        onOpenSupportTrains = { navController.navigate(ChildRoutes.SUPPORT_TRAINS) },
-                        onOpenSavedPlaces = { navController.navigate(ChildRoutes.SAVED_PLACES) },
-                        onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
-                        onOpenSavedPosts = { navController.navigate(ChildRoutes.myPosts(MyPostsTab.SAVED)) },
                     )
                 }
 

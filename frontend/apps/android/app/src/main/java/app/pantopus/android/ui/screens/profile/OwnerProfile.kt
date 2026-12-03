@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.users.InviteProgressDto
 import app.pantopus.android.data.api.models.users.MonthlyReceiptDto
+import app.pantopus.android.ui.components.NavigationMenuButton
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.you.me.InviteProgressCard
 import app.pantopus.android.ui.screens.you.me.MonthlyReceiptCard
@@ -66,18 +67,24 @@ internal fun OwnerTopBar(
     cover: Boolean,
     onClose: () -> Unit,
     onShare: (() -> Unit)?,
+    /** The bar's Profile tab (founder, 2026-12-03): ☰, the side menu, where the cover has ✕. */
+    onMenu: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s1).testTag("ownerProfileTopBar"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ProfileIconButton(
-            icon = if (cover) PantopusIcon.X else PantopusIcon.ChevronLeft,
-            label = if (cover) "Close" else "Back",
-            onClick = onClose,
-            iconSize = if (cover) 24.dp else 26.dp,
-            testTag = "ownerProfileClose",
-        )
+        if (onMenu != null) {
+            NavigationMenuButton(onClick = onMenu, testTag = "profile.menu")
+        } else {
+            ProfileIconButton(
+                icon = if (cover) PantopusIcon.X else PantopusIcon.ChevronLeft,
+                label = if (cover) "Close" else "Back",
+                onClick = onClose,
+                iconSize = if (cover) 24.dp else 26.dp,
+                testTag = "ownerProfileClose",
+            )
+        }
         Text(
             text = "Your profile",
             fontSize = 17.sp,

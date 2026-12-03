@@ -40,9 +40,14 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
     /// The tabs have scrolled up under the top bar: a copy stays drawn there.
     @State private var tabsPinned = false
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
     private static var tabsAnchor: String {
         "profileSourcesTabsAnchor"
+    }
+
+    private static var topAnchor: String {
+        "profileSourcesTopAnchor"
     }
 
     /// The first tab's opening run: drawn above the tabs, as board 1 does.
@@ -101,6 +106,7 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
                         )
                         // The name moves into the top bar as the card's last lines go under it.
                         .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).maxY < 56 } action: { headerGone = $0 }
+                        .id(Self.topAnchor)
                         .padding(.horizontal, Spacing.s4)
                         // The tips keep today's own inset (20 pt); the page's cards sit 16 pt in.
                         ownerTop()
@@ -125,6 +131,11 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
                 }
                 .refreshable {
                     if let onRefresh { await Task { await onRefresh() }.value }
+                }
+                // Tapping Profile again on the bar goes back to the top of your own page.
+                .onChange(of: rootTabs?.profileReselected) { _, _ in
+                    guard leading == .menu else { return }
+                    withAnimation(.easeOut(duration: 0.25)) { scroller.scrollTo(Self.topAnchor, anchor: .top) }
                 }
                 .task(id: model.scrollsToTabs) {
                     guard model.scrollsToTabs else { return }
@@ -194,7 +205,9 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
     /// Back, the person's small picture and name once the header has scrolled away, Share and ⋯.
     private var topBar: some View {
         HStack(spacing: Spacing.s0) {
-            if let leading {
+            if leading == .menu {
+                NavigationMenuButton(accessibilityIdentifier: "profile.menu")
+            } else if let leading {
                 Button(action: onBack) {
                     Icon(leading == .back ? .chevronLeft : .x, size: 24, strokeWidth: 2.25, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)

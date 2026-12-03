@@ -49,6 +49,12 @@ sealed class PantopusRoute(
     data object Moments : PantopusRoute(path = "root/moments", label = "Moments", icon = PantopusIcon.CircleDashed)
 
     /**
+     * Profile — the person's own profile (founder decision 2026-12-03): the page ☰'s name opens, with ☰ where that page
+     * has ✕. Always the bar's last tab, right after Plans (after Pulse while Plans is off).
+     */
+    data object Profile : PantopusRoute(path = "root/profile", label = "Profile", icon = PantopusIcon.User)
+
+    /**
      * Mail — the digital mailbox, its own tab (founder, 2026-10-26), third on the bar after Place and Today (founder
      * decision 2026-11-13). While Mailbox is off for launch (contract §9, 2026-10-09) this tab is Messages: the
      * conversation list itself, with a chat bubble, off the bar. Its path and the `tab.mail` test tag stay, so links,
@@ -106,15 +112,16 @@ sealed class PantopusRoute(
          * first access lets every `data object` finish initialising first.
          */
         // Founder decision 2026-11-13: Mail is third (it was last, after the three tabs that need people nearby).
-        private val redesignTabs: List<PantopusRoute> by lazy { listOf(Place, Today, Mail, Pulse, Moments, Plans) }
-        private val launchTabs: List<PantopusRoute> by lazy { listOf(Place, Today, Mail, Nearby, Moments, Plans) }
+        // Founder decision 2026-12-03: Profile, the person's own, is last.
+        private val redesignTabs: List<PantopusRoute> by lazy { listOf(Place, Today, Mail, Pulse, Moments, Plans, Profile) }
+        private val launchTabs: List<PantopusRoute> by lazy { listOf(Place, Today, Mail, Nearby, Moments, Plans, Profile) }
 
         /**
          * The tabs the bar draws: the [entries] tabs, without Plans while the `plans` switch is off ([plansOn]) and
          * without Moments while the `moments` switch is off ([momentsOn]). For a person with a Home ([todayFirst];
          * founder decision 2026-11-21) Today and Place swap, so the bar starts Today · Place; the rest keep their order.
          * For a person with no Home while "Pulse, reinvented" is on for them ([pulseFirst]; founder decision 2026-11-30)
-         * Pulse moves to the front: Pulse · Place · Today · Mail · Plans.
+         * Pulse moves to the front: Pulse · Place · Today · Mail · Plans · Profile.
          */
         fun barTabs(
             plansOn: Boolean,

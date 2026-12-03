@@ -501,15 +501,19 @@ public struct YouTabRoot: View {
     private let onClose: (@MainActor () -> Void)?
     /// Pushed once when a notification opens the cover on a screen inside it.
     private let initialRoute: YouRoute?
+    /// The bar's Profile tab (founder, 2026-12-03): ☰ in the top bar where the cover has ✕.
+    private let isTab: Bool
     @State private var didOpenInitialRoute = false
 
     public init(
         expandMonthlyReceipt: Bool = false,
         initialRoute: YouRoute? = nil,
+        isTab: Bool = false,
         onClose: (@MainActor () -> Void)? = nil
     ) {
         self.expandMonthlyReceipt = expandMonthlyReceipt
         self.initialRoute = initialRoute
+        self.isTab = isTab
         self.onClose = onClose
     }
 
@@ -773,6 +777,7 @@ public struct YouTabRoot: View {
                 onOpenProfile: { userId in path.append(.publicProfile(userId: userId)) },
                 onOpenPost: { postId in path.append(.pulsePost(postId: postId)) },
                 onClose: onClose,
+                opensMenu: isTab,
                 onOwnerDestination: { destination in
                     #if DEBUG
                     if destination == .developerTools {
