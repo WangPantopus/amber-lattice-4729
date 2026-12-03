@@ -276,6 +276,7 @@ async function statementFor(businessId, monthParam) {
       pantopus_customers: pantopusPayers.size,
       pantopus_new: newIds.length,
       pantopus_fee_cents: pantopusFeeOnPantopus,
+      pantopus_fee_per_customer_cents: pantopusPayers.size ? Math.round(pantopusFeeOnPantopus / pantopusPayers.size) : 0,
       own_fee_cents: totals.pantopus_fee_cents - pantopusFeeOnPantopus,
     },
     totals,

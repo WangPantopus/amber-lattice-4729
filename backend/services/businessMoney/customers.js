@@ -18,6 +18,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FEATURE_WORDS = { invoice: 'an invoice', plan: 'a plan', booking: 'a booking', task: 'a task', package: 'a package',
   marketplace: 'a marketplace order', quote: 'a quote', mail_coupon: 'a mail coupon' };
 
+// How a customer first came to the business, in words (board M3), keyed by BusinessCustomer.first_way_in.
+const WAY_WORDS = {
+  map_list: 'the map', plans_you_like: 'Plans you like', today: 'Today', new_here: 'New here', friend: 'a friend',
+  assistant: 'the assistant', own_invite: 'your invite', own_link: 'your link', follower: 'a follower', come_back: 'came back',
+  business_page: 'your page', invoice: 'your invoice', pay_link: 'your pay link', counter_qr: 'your counter',
+  booking_link: 'your booking link', directory: 'the directory', package_link: 'your package link',
+};
+
 function monthOf(at) {
   return at ? String(at).slice(0, 7) : null;
 }
@@ -39,6 +47,7 @@ function rowView(c, names) {
     first_met: monthOf(c.first_met_at),
     first_feature: c.first_feature,
     way_in: c.first_way_in || null,
+    way_text: WAY_WORDS[c.first_way_in] || null,
     brought_by: c.first_basis === 'pantopus' ? 'pantopus' : 'own',
     paid_count: c.paid_count || 0,
     paid_cents: Number(c.paid_cents || 0),
