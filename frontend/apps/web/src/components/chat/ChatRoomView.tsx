@@ -24,6 +24,7 @@ import { fetchMe, peekMe } from '@/lib/me';
 import { navigateChatPath } from '@/hooks/useChatOfflineShell';
 import { readCachedChatAccountId, type ChatDraftCommit } from './chatStorage';
 import { queryKeys } from '@/lib/query-keys';
+import { safeHttpUrl } from '@/lib/safeHttpUrl';
 
 // Launch cut #4 (Open Gigs): bidding is hidden, so the pre-bid chat limit does not point to it.
 const PRE_BID_LIMIT_MESSAGE = launchFeatures.openGigs
@@ -378,7 +379,7 @@ export default function ChatRoomView({
                       {attachments.length > 0 && (
                         <div className="mt-2 space-y-1">
                           {attachments.map((a: { file_url?: string; original_filename?: string }, i: number) => (
-                            <a key={`${m.id}-hist-att-${i}`} href={a.file_url || '#'} target="_blank" rel="noopener noreferrer"
+                            <a key={`${m.id}-hist-att-${i}`} href={safeHttpUrl(a.file_url, { sitePath: true }) ?? '#'} target="_blank" rel="noopener noreferrer"
                               className={`block text-xs underline ${isMine ? 'text-violet-100' : 'text-violet-700'}`}>
                               {a.original_filename || `Attachment ${i + 1}`}
                             </a>

@@ -9,6 +9,7 @@ import { card, overline } from './blocks';
 import Picture from './Picture';
 import Screen from './Screen';
 import { extractApiError } from '@/lib/auth-utils';
+import { safeHttpUrl } from '@/lib/safeHttpUrl';
 
 type PieceState = 'loading' | 'gone' | 'failed' | ProfilePieceRead;
 export type Piece = ProfilePieceRead['piece'];
@@ -384,7 +385,8 @@ function PieceBody({ piece, firstName, owner, target, view, viewerId, onNameOff 
               ))}
               {documents.map((a, i) => (
                 <li key={`d-${i}`} className="border-t border-app first:border-t-0">
-                  <a href={a.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 px-5 py-2.5 hover-bg-app">
+                  {/* Only a web address opens; without one the row stays, as text. */}
+                  <a href={safeHttpUrl(a.url, { sitePath: true }) ?? undefined} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 px-5 py-2.5 hover-bg-app">
                     <span className="relative shrink-0 w-[4.5rem] h-12 rounded-lg overflow-hidden bg-app-surface-sunken flex items-center justify-center">
                       {a.thumbnail_url ? <Picture src={a.thumbnail_url} className="absolute inset-0 w-full h-full object-cover" /> : <FileText aria-hidden="true" className="w-5 h-5 text-app-secondary" />}
                     </span>
