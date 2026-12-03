@@ -952,9 +952,9 @@ async function findSources(regionId, { trigger = 'button' } = {}) {
     && !(await stateRegionReads(place.state))) {
     const candidate = { kind: 'state_outlet', name: outlet.name, home_page: null, feed_url: outlet.feed, why: `${place.stateName}'s capitol outlet (States Newsroom list)` };
     const result = await checkCandidate(candidate, place, robotsFor, now);
-    // Tier A by rule: the States Newsroom list (free republication with credit).
+    // Tier A by rule: the States Newsroom list. Brief-only, as any outlet (its licence covers no commercial brief).
     const decision = { ...decideTier({ result, rule: 'state_outlet' }) };
-    if (decision.tier === 'A') decision.rights_tier = 'open_license';
+    if (decision.tier === 'A') decision.rights_tier = 'commercial_brief';
     await record(candidate, result, { sourceId: `rss:state_${place.state.toLowerCase()}`, decision });
   }
 

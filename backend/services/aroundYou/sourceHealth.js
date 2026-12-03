@@ -13,7 +13,9 @@
  *    quality") since its last review. A "Broken link" report reads the source again at once instead. Reporters are
  *    told apart in memory only, for a day; no person is stored or logged here.
  *  - Rights: a source on a government's own site (governments.isGovernmentAddress) is public record (civic_full); a
- *    state capitol outlet's feed (stateOutlets.js) is open licence.
+ *    state capitol outlet's feed (stateOutlets.js) is brief-only (commercial_brief). Its licence was read on
+ *    December 3, 2026: States Newsroom's 39 outlets are CC BY-NC-ND 4.0 (not for commercial use, no adaptations); the
+ *    partners that allow commercial republication allow it word for word only; none licenses a brief.
  *
  * Both wait for a person on /app/admin/sources, where approving turns them back on and clears the count.
  */
@@ -26,14 +28,22 @@ const { pacedFetch } = require('./guardedFetch');
 const { isGovernmentAddress } = require('./governments');
 const { STATE_OUTLETS } = require('./stateOutlets');
 
-// The capitol outlets (States Newsroom and its partners) offer their stories for free republication with credit.
-const OPEN_FEEDS = new Set(Object.values(STATE_OUTLETS).map((outlet) => outlet.feed.toLowerCase()));
+// The capitol outlets (States Newsroom and its partners): free to read, but no licence that covers a commercial app's
+// brief (see above), so their stories are brief-only like any outlet's: headline and feed summary.
+const CAPITOL_FEEDS = new Set(Object.values(STATE_OUTLETS).map((outlet) => outlet.feed.toLowerCase()));
 
-// What a source's address says about its rights, when it says anything: public record, open licence, or null.
+// What a source's address says about its rights, when it says anything: public record, brief-only, or null.
 function rightsOf(url) {
   if (isGovernmentAddress(url)) return 'civic_full';
-  if (OPEN_FEEDS.has(String(url || '').toLowerCase())) return 'open_license';
+  if (CAPITOL_FEEDS.has(String(url || '').toLowerCase())) return 'commercial_brief';
   return null;
+}
+
+// The tier a row moves to by rule, or null. A partner's own agreement (partner_full) is never changed by a rule.
+function ruleTier(row) {
+  if (!row?.url || !/^https?:\/\//i.test(row.url) || row.rights_tier === 'partner_full') return null;
+  const tier = rightsOf(row.url);
+  return tier && tier !== row.rights_tier ? tier : null;
 }
 
 const PAUSE_AFTER_FAILURES = 5;
@@ -120,8 +130,8 @@ async function recordRead(row, read, now = new Date()) {
   } else if (!row.active) {
     outcome = 'kept';
   }
-  // A government's own site is public record; a capitol outlet is open licence.
-  if (row.rights_tier === 'commercial_brief' && rightsOf(row.url)) update.rights_tier = rightsOf(row.url);
+  // A government's own site is public record; a capitol outlet is brief-only.
+  if (ruleTier(row)) update.rights_tier = ruleTier(row);
   update.check_note = JSON.stringify({ ...note, health: nextHealth });
   const { error } = await supabaseAdmin.from('seeder_sources').update(update).eq('id', row.id);
   if (error) throw error;
@@ -225,8 +235,8 @@ async function probeSources({ now = new Date(), only = null } = {}) {
 }
 
 /**
- * Marks every source on a government's own site as public record (civic_full) and every capitol outlet's feed as open
- * licence. Resolves to how many changed.
+ * Marks every source on a government's own site as public record (civic_full) and every capitol outlet's feed as
+ * brief-only (one marked open licence before December 3, 2026 included). Resolves to how many changed.
  */
 async function rightsPass() {
   let changed = 0;
@@ -234,14 +244,14 @@ async function rightsPass() {
   let after = null;
   for (;;) {
     let query = supabaseAdmin.from('seeder_sources').select('id, url, rights_tier')
-      .eq('rights_tier', 'commercial_brief').not('url', 'is', null)
+      .in('rights_tier', ['commercial_brief', 'open_license']).not('url', 'is', null)
       .order('id', { ascending: true }).limit(PAGE);
     if (after) query = query.gt('id', after);
     const { data, error } = await query;
     if (error) throw error;
     const byTier = new Map();
     for (const row of data || []) {
-      const tier = /^https?:\/\//i.test(row.url) ? rightsOf(row.url) : null;
+      const tier = ruleTier(row);
       if (!tier) continue;
       if (!byTier.has(tier)) byTier.set(tier, []);
       byTier.get(tier).push(row.id);

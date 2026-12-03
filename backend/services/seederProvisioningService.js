@@ -230,15 +230,17 @@ function gdeltSource(regionId) {
 // ── State regions ───────────────────────────────────────────────────────────
 
 // DC has no States Newsroom outlet: The 51st, the District's nonprofit newsroom on its own government (its feed read
-// through the fetch guard on 2026-12-02: 15 items, 4 in the last week, free). Not an open licence, so its stories
+// through the fetch guard on 2026-12-02: 15 items, 4 in the last week, free). No licence offered, so its stories
 // are brief-only.
 const DC_OUTLET = Object.freeze({ name: 'The 51st', feed: 'https://51st.news/rss/', rights: 'commercial_brief' });
 
 function stateFeed(code) {
   if (code === 'DC') return DC_OUTLET;
   const outlet = stateOutlet(code);
-  // States Newsroom's outlets and its partners offer their stories for free republication with credit.
-  return outlet ? { ...outlet, rights: 'open_license' } : null;
+  // Brief-only, as every outlet's stories are: States Newsroom's outlets are CC BY-NC-ND 4.0 (not for commercial use),
+  // and the partners that allow commercial republication allow it word for word only (licences read December 3, 2026;
+  // see sourceHealth.js).
+  return outlet ? { ...outlet, rights: 'commercial_brief' } : null;
 }
 
 /** The states (and DC) that get a state region: those with a capitol outlet. */
