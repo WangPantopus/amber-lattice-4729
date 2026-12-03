@@ -79,6 +79,7 @@ import app.pantopus.android.ui.screens.businesses.canOpenInvoices
 import app.pantopus.android.ui.screens.businesses.canOpenLegal
 import app.pantopus.android.ui.screens.businesses.canOpenPayments
 import app.pantopus.android.ui.screens.businesses.catalog.BusinessCatalogScreen
+import app.pantopus.android.ui.screens.businesses.claim.BusinessClaimEntries
 import app.pantopus.android.ui.screens.businesses.inbox.BusinessInboxScreen
 import app.pantopus.android.ui.screens.businesses.owner_dashboard.components.FoundingOfferBanner
 import app.pantopus.android.ui.screens.businesses.owner_dashboard.components.InsightTiles
@@ -126,6 +127,8 @@ fun BusinessOwnerScreen(
     onOpenPayments: () -> Unit = {},
     onOpenInvoices: () -> Unit = {},
     onOpenLegal: () -> Unit = {},
+    /** Fast business onboarding: the claim banner (`business_claim`). */
+    onClaim: () -> Unit = {},
     /** Business-inbox row taps — opens a chat room (`roomId`, counterpart
      *  name, counterpart handle) or a matched neighborhood post. */
     onOpenChatRoom: (String, String, String) -> Unit = { _, _, _ -> },
@@ -218,6 +221,11 @@ fun BusinessOwnerScreen(
                                             onSubmitReply = { id, text -> viewModel.submitReply(id, text) },
                                             onClaimFounding = viewModel::claimFoundingOffer,
                                             onDismissFounding = viewModel::dismissFoundingBanner,
+                                            claimEntries = {
+                                                if (current.content.allows(BusinessPermission.PROFILE_EDIT)) {
+                                                    BusinessClaimEntries(onClaim = onClaim)
+                                                }
+                                            },
                                         )
                                     OwnerViewMode.Preview ->
                                         OwnerPreviewFrame(
@@ -306,6 +314,8 @@ internal fun OwnerEditFrame(
     /** Founding-business offer banner actions. */
     onClaimFounding: () -> Unit = {},
     onDismissFounding: () -> Unit = {},
+    /** The claim banner, above the sections (nothing while its switch is off). */
+    claimEntries: @Composable () -> Unit = {},
 ) {
     val profile = content.publicProfile
     // A null action hides its control: the dashboard offers only what this person's permissions allow.
@@ -340,6 +350,7 @@ internal fun OwnerEditFrame(
                             .padding(horizontal = Spacing.s4)
                             .padding(bottom = 130.dp),
                 ) {
+                    claimEntries()
                     OwnerSections(
                         content = content,
                         profile = profile,
