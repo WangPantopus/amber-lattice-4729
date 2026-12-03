@@ -31,7 +31,8 @@
  * Source health (services/aroundYou/sourceHealth.js): every calendar read is recorded on its source, a slice of the
  * active feeds is read each run (each about every six hours), and a source that fails 5 reads in a row, has had no
  * new item for 30 days or now refuses automated readers is paused for a person on /app/admin/sources (and turned
- * back on when it reads again). Sources on a government's own site are marked public record.
+ * back on when it reads again). Sources on a government's own site are marked public record. Before anything is read,
+ * a source on a site whose own terms forbid what Pantopus does is paused by its terms (sourceHealth.termsPass).
  */
 
 const supabaseAdmin = require('../config/supabaseAdmin');
@@ -157,6 +158,11 @@ async function run() {
     stats.failed_feeds += 1;
     logger.warn('Around you feeds: a feed was skipped this run', { feed, error: err.message });
   };
+  // A source on a site whose own terms forbid what we do is paused before this run (or the Lambda) reads it.
+  stats.terms_paused = await sourceHealth.termsPass().catch((err) => {
+    logger.warn('Around you feeds: source terms not checked', { error: err.message });
+    return null;
+  });
   const all = await activeRegions();
   const local = await fillRegionFacts(all.filter(readsNearby));
   const regions = [...local, ...all.filter((region) => !readsNearby(region))];

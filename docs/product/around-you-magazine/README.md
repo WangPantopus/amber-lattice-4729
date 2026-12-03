@@ -92,7 +92,7 @@ Contents:
 
 | Kind | Read by | Region | Rights |
 |---|---|---|---|
-| A state's capitol outlet (States Newsroom and partners; DC: The 51st), plus a checked statewide source where one is listed (Washington: InvestigateWest; California and Hawaii: the governor's own newsroom). Hawaii's and California's capitol outlets are paused by their own terms | Lambda | state | brief-only (no capitol outlet's licence covers a commercial brief; see [open items](#11-open-items-for-the-founder)); a governor's newsroom is public record |
+| A state's capitol outlet (States Newsroom and partners; DC: The 51st), plus a checked statewide source where one is listed (Washington: InvestigateWest; California: the governor's own newsroom). Hawaii's and California's capitol outlets, and Hawaii's governor's newsroom, are paused by their own terms | Lambda | state | brief-only (no capitol outlet's licence covers a commercial brief; see [open items](#11-open-items-for-the-founder)); a governor's newsroom is public record |
 | Local outlets' RSS feeds (found by the finder, added by hand, or from a permitted directory) | Lambda | county, metro, town | brief-only unless public record |
 | Government sites: CivicPlus News Flash, Alert Center and calendars; other `.ics` calendars; school districts | feeds job (calendars), Lambda (RSS) | county, town | public record |
 | Legistar meetings and agendas | feeds job | county, town | public record |
@@ -516,17 +516,24 @@ databases.
     (blocked).
   - None licenses a brief. Full-text briefs from these outlets would need their permission (a partnership would be
     `partner_full`).
-- **Paused by their own terms; turn on only with the outlet's written permission:**
+- **Paused by their own terms; turn on only with the site's written permission** (terms read on each site, December 3,
+  2026; the list is `TERMS_FORBID` in `backend/services/aroundYou/stateOutlets.js`):
   - **Honolulu Civil Beat** (Hawaii's capitol outlet): its terms of service forbid scraping and any AI use of its
     content.
   - **CalMatters** (California's): its terms of use forbid automated access to its site.
-  - Neither feed is read, here or in production. The daily state check writes each as paused by its terms and never
-    turns it on, and the finder never proposes it.
-  - Hawaii's and California's editions keep their recalls, rivers, forecast discussions and county sources, and Across
-    Hawaii and Across California carry each governor's own newsroom (gov.ca.gov, governor.hawaii.gov: public record,
-    read since December 3). Their briefs say what was announced, by whom and when, never the office's praise of it.
+  - **Every State of Hawaii site** (`hawaii.gov`, `ehawaii.gov`), including the governor's newsroom: the State's terms
+    of use forbid automated access, and commercial use of its data, without a written agreement with the State
+    (requests go to the agency that runs the site). Hawaii's road work comes from the federal work zone registry on
+    another host, so it still reads.
+  - None of them is read, here or in production. Robots checks answer "no" for these sites without reading them, the
+    finder never proposes them, the daily state check writes an outlet or statewide source on one as paused by its
+    terms, and every hourly run first pauses any other row on one, whatever made it.
+  - Hawaii's and California's editions keep their recalls, rivers, forecast discussions and county sources. Across
+    California carries the governor's own newsroom (gov.ca.gov: the State of California puts its own content in the
+    public domain; read since December 3), and its briefs say what was announced, by whom and when, never the office's
+    praise of it. Across Hawaii is empty.
   - **To turn one on:** Approve it under "Paused or quarantined" on `/app/admin/sources`; a person's decision then
-    stands. Or delete its `paused` line in `backend/services/aroundYou/stateOutlets.js`, and the next daily state check
+    stands. Or delete the site's line in `TERMS_FORBID` (and an outlet's `paused` line), and the next daily state check
     reads it again.
   - Their feeds also carry other outlets' stories (half of the Washington State Standard's), so a per-feed tier can't
     describe each story's rights.

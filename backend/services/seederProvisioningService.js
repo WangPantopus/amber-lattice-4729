@@ -33,7 +33,7 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const geoResolver = require('./aroundYou/geoResolver');
-const { STATE_OUTLETS, stateOutlet, stateExtras } = require('./aroundYou/stateOutlets');
+const { STATE_OUTLETS, stateOutlet, stateExtras, termsForbid } = require('./aroundYou/stateOutlets');
 const { RECALL_SOURCES } = require('./aroundYou/feeds/recalls');
 
 // Earth radius in meters
@@ -323,7 +323,7 @@ async function ensureStateRegion(code, { force = false } = {}) {
   for (const extra of stateExtras(stateCode)) {
     await ensureCheckedFeed(region, {
       sourceId: `rss:${extra.id}`, name: extra.name, feed: extra.feed, rights: extra.rights || 'commercial_brief',
-      kind: extra.kind || 'nonprofit_news', stateCode, force,
+      kind: extra.kind || 'nonprofit_news', stateCode, force, paused: extra.paused,
     }).catch((err) => logger.warn('Around you state newsroom not checked', { region: region.region, source: extra.id, error: err.message }));
   }
 
@@ -335,37 +335,12 @@ async function ensureStateRegion(code, { force = false } = {}) {
   if (error) throw error;
   const note = parsedNote(existing?.check_note);
   // An outlet its own terms keep us from reading (stateOutlets.js `paused`): written as paused by its terms, never read
-  // and never turned on by a rule. A person who turns it on on /app/admin/sources (with the outlet's written
-  // permission) decides: that row stays as they left it.
+  // and never turned on by a rule.
   if (feed.paused) {
-    const personOn = Boolean(existing?.active && existing.auto_approved === false && note?.reviewed_at);
-    const alreadyPaused = existing && !existing.active && note?.health?.paused_by === 'terms';
-    if (!personOn && !alreadyPaused) {
-      const now = new Date().toISOString();
-      const { error: pauseError } = await supabaseAdmin.from('seeder_sources').upsert({
-        source_id: sourceId,
-        source_type: 'rss',
-        url: existing?.url || feed.feed,
-        category: 'local_news',
-        display_name: feed.name,
-        region: region.region,
-        active: false,
-        priority: 2,
-        access: 'free',
-        auto_approved: false,
-        rights_tier: feed.rights,
-        review_state: 'paused',
-        check_note: JSON.stringify({
-          ...(note || {}), v: 1, status: 'paused',
-          health: { ...(note?.health || {}), paused_at: now, paused_by: 'terms', paused_reason: feed.paused },
-        }),
-      }, { onConflict: 'source_id,region' });
-      if (pauseError) throw pauseError;
-      afterRegionChange([region.region]);
-      logger.info('Around you state outlet paused by its terms', { region: region.region, source: sourceId });
-    } else if (made) {
-      afterRegionChange();
-    }
+    const outcome = await pauseByTerms(region, existing, {
+      sourceId, name: feed.name, feed: feed.feed, rights: feed.rights, priority: 2, reason: feed.paused,
+    });
+    if (outcome !== 'paused' && made) afterRegionChange();
     return region;
   }
   const checkedRecently = note?.checked_at && Date.now() - Date.parse(note.checked_at) < STATE_RECHECK_MS;
@@ -406,14 +381,53 @@ async function ensureStateRegion(code, { force = false } = {}) {
 }
 
 /**
- * One rule-made feed of a region: added after a live check (on when it reads, paused when not), checked again daily
- * while paused. A row a person turned off or decided on is left as it is. Resolves to 'on', 'paused' or 'kept'.
+ * A source its own terms keep us from reading (stateOutlets.js `paused` / TERMS_FORBID): written as paused by its terms
+ * (inactive, review_state 'paused', health.paused_by 'terms'), never read and never turned on by a rule. A row a person
+ * turned on on /app/admin/sources (with the site's written permission) stays as they left it. Resolves to 'paused'
+ * (written now) or 'kept'.
  */
-async function ensureCheckedFeed(region, { sourceId, name, feed, rights, kind, stateCode, force = false }) {
+async function pauseByTerms(region, existing, { sourceId, name, feed, rights, priority, reason }) {
+  const note = parsedNote(existing?.check_note);
+  const personOn = Boolean(existing?.active && existing.auto_approved === false && note?.reviewed_at);
+  const alreadyPaused = existing && !existing.active && note?.health?.paused_by === 'terms';
+  if (personOn || alreadyPaused) return 'kept';
+  const now = new Date().toISOString();
+  const { error } = await supabaseAdmin.from('seeder_sources').upsert({
+    source_id: sourceId,
+    source_type: 'rss',
+    url: existing?.url || feed,
+    category: 'local_news',
+    display_name: name,
+    region: region.region,
+    active: false,
+    priority,
+    access: 'free',
+    auto_approved: false,
+    rights_tier: rights,
+    review_state: 'paused',
+    check_note: JSON.stringify({
+      ...(note || {}), v: 1, status: 'paused',
+      health: { ...(note?.health || {}), paused_at: now, paused_by: 'terms', paused_reason: reason },
+    }),
+  }, { onConflict: 'source_id,region' });
+  if (error) throw error;
+  afterRegionChange([region.region]);
+  logger.info('Around you source paused by its terms', { region: region.region, source: sourceId });
+  return 'paused';
+}
+
+/**
+ * One rule-made feed of a region: added after a live check (on when it reads, paused when not), checked again daily
+ * while paused. A row a person turned off or decided on is left as it is; one whose site's own terms forbid reading it
+ * is paused by its terms. Resolves to 'on', 'paused' or 'kept'.
+ */
+async function ensureCheckedFeed(region, { sourceId, name, feed, rights, kind, stateCode, force = false, paused = null }) {
   const { data: existing, error } = await supabaseAdmin.from('seeder_sources')
-    .select('id, active, review_state, auto_approved, check_note')
+    .select('id, active, review_state, auto_approved, check_note, url')
     .eq('region', region.region).eq('source_id', sourceId).maybeSingle();
   if (error) throw error;
+  const terms = paused || termsForbid(feed);
+  if (terms) return pauseByTerms(region, existing, { sourceId, name, feed, rights, priority: 3, reason: terms });
   const note = parsedNote(existing?.check_note);
   const checkedRecently = note?.checked_at && Date.now() - Date.parse(note.checked_at) < STATE_RECHECK_MS;
   const ruleOwned = !existing || (existing.auto_approved && !existing.active && existing.review_state === 'paused');
