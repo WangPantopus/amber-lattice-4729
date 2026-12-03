@@ -136,7 +136,6 @@ internal fun AroundYouMagazine(
             out.toList()
         }
     val listed = days.sumOf { it.stories.size }
-    val nothingToShow = lead == null && rows.isEmpty() && stateStories.isEmpty() && magazine.upcoming.isEmpty() && listed == 0
     // The order the reader moves through: what this list shows, top to bottom.
     val order =
         remember(lead, rows, stateStories, days, all) {
@@ -271,7 +270,8 @@ internal fun AroundYouMagazine(
                     }
                 }
             }
-            if (nothingToShow) {
+            // Nothing on the front page: say so, also above older stories (web parity), which follow under Earlier.
+            if (frontEmpty) {
                 item(key = "empty") {
                     MagazineEmpty(
                         modifier = Modifier.testTag("aroundYouEmpty"),

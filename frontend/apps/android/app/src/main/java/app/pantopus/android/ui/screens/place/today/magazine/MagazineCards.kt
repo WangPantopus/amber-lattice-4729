@@ -862,7 +862,8 @@ internal fun MagazineStateCard(
                 .combinedClickable(role = Role.Button, onClickLabel = "Read the brief", onClick = onOpen)
                 .padding(Spacing.s4)
                 .testTag("aroundYouStateStory_${story.id}")
-                .semantics(mergeDescendants = true) { this.selected = selected },
+                // Only the story the split's reader shows says "selected"; a phone's rows carry no selection state.
+                .semantics(mergeDescendants = true) { if (selected) this.selected = true },
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
         Text(
@@ -988,7 +989,8 @@ private fun Modifier.storySemantics(
     menu: StoryMenuActions,
 ): Modifier =
     semantics(mergeDescendants = true) {
-        this.selected = selected
+        // Only the story the split's reader shows says "selected"; a phone's rows carry no selection state.
+        if (selected) this.selected = true
         val actions =
             buildList {
                 if (story.post != null) {
