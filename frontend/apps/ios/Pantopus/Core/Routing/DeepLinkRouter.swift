@@ -21,7 +21,7 @@ import Logging
 final class DeepLinkRouter {
     /// A business owner view's section a link can name (`?tab=` on `/app/businesses/:id/dashboard`).
     enum BusinessOwnerSection: String, Equatable {
-        case payments, invoices, legal
+        case payments, invoices, legal, money
     }
 
     /// Full routing table from `docs/07-frontend-mobile-app.md §9`.

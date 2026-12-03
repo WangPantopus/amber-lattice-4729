@@ -1,0 +1,301 @@
+//
+//  BusinessStatementSections.swift
+//  Pantopus
+//
+//  The statement's cards (board M2): the four tiles, "What you sold" folded
+//  into one card per channel, "How it adds up", and the payouts. Each shows
+//  the server's cents, formatted; a deduction is the server's figure with a
+//  minus sign in front.
+//
+
+import SwiftUI
+
+private func money(_ cents: Int) -> String {
+    BusinessMoneyFormat.money(cents)
+}
+
+@MainActor
+private func card(@ViewBuilder _ content: () -> some View) -> some View {
+    VStack(spacing: Spacing.s0, content: content)
+        .background(Theme.Color.appSurface)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .stroke(Theme.Color.appBorder, lineWidth: 1)
+        )
+}
+
+@MainActor
+private func overline(_ text: String) -> some View {
+    Text(text.uppercased())
+        .font(.system(size: 12, weight: .bold))
+        .tracking(1)
+        .foregroundStyle(Theme.Color.appTextSecondary)
+        .accessibilityAddTraits(.isHeader)
+        .padding(.top, Spacing.s2)
+}
+
+/// Sales · Paid by customers · Pantopus kept · Paid out to you.
+@MainActor
+struct StatementTiles: View {
+    let totals: BusinessStatementDTO.Totals
+
+    var body: some View {
+        Grid(horizontalSpacing: Spacing.s3, verticalSpacing: Spacing.s3) {
+            GridRow {
+                tile(
+                    "Sales",
+                    value: "\(totals.sales)",
+                    sub: "to \(totals.customers) \(totals.customers == 1 ? "customer" : "customers")",
+                    id: "sales"
+                )
+                tile(
+                    "Paid by customers",
+                    value: money(totals.paidCents),
+                    sub: totals.refundedCents > 0 ? "\(money(totals.refundedCents)) refunded" : nil,
+                    id: "paid"
+                )
+            }
+            GridRow {
+                tile(
+                    "Pantopus kept",
+                    value: money(totals.pantopusFeeCents),
+                    sub: totals.cardFeeCents > 0 ? "+ \(money(totals.cardFeeCents)) card fees" : nil,
+                    id: "kept"
+                )
+                tile(
+                    "Paid out to you",
+                    value: money(totals.paidOutCents),
+                    sub: "\(money(totals.waitingCents)) on its way",
+                    id: "paidOut"
+                )
+            }
+        }
+    }
+
+    private func tile(_ label: String, value: String, sub: String?, id: String) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            Text(label)
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+            Text(value)
+                .font(.system(size: 22, weight: .bold))
+                .monospacedDigit()
+                .foregroundStyle(Theme.Color.appText)
+                .minimumScaleFactor(0.6)
+                .lineLimit(1)
+            Text(sub ?? " ")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .lineLimit(2)
+        }
+        .padding(Spacing.s4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Color.appSurfaceMuted)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("statement.tile.\(id)")
+    }
+}
+
+/// "What you sold", one card row per channel with who brought the customer.
+@MainActor
+struct StatementSoldSection: View {
+    let channels: [BusinessStatementDTO.Channel]
+    let refunded: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            overline("What you sold")
+            if channels.isEmpty {
+                Text("No sales this month.")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            } else {
+                card {
+                    ForEach(Array(channels.enumerated()), id: \.element.id) { index, channel in
+                        if index > 0 {
+                            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.horizontal, Spacing.s4)
+                        }
+                        row(channel)
+                    }
+                }
+                if refunded {
+                    Text("Paid and kept are after refunds.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("statement.sold")
+    }
+
+    private func row(_ channel: BusinessStatementDTO.Channel) -> some View {
+        HStack(alignment: .top, spacing: Spacing.s3) {
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                Text("\(channel.label) · \(channel.sales)")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Theme.Color.appText)
+                badge(channel)
+            }
+            Spacer(minLength: Spacing.s2)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(money(channel.netPaidCents))
+                    .font(.system(size: 17, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Color.appText)
+                Text("kept \(money(channel.pantopusFeeCents))")
+                    .font(.system(size: 13))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                if channel.cardFeeIncluded {
+                    Text("card fee included")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                } else if channel.cardFeeCents > 0 {
+                    Text("+ \(money(channel.cardFeeCents)) card fee")
+                        .font(.system(size: 12))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+            }
+        }
+        .padding(Spacing.s4)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("statement.channel.\(channel.feature)")
+    }
+
+    private func badge(_ channel: BusinessStatementDTO.Channel) -> some View {
+        let byPantopus = channel.broughtBy == "pantopus"
+        let rate = channel.ratePct.map { " · \(Self.percent($0))" } ?? ""
+        return Text((byPantopus ? "Pantopus brought them" : "You brought them") + rate)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(byPantopus ? Theme.Color.primary700 : Theme.Color.appTextStrong)
+            .padding(.horizontal, Spacing.s3)
+            .padding(.vertical, Spacing.s1)
+            .background(byPantopus ? Theme.Color.primary100 : Theme.Color.appSurfaceSunken)
+            .clipShape(Capsule())
+    }
+
+    /// `15` → "15%", `2.5` → "2.5%" (the server's rate, as written).
+    static func percent(_ value: Double) -> String {
+        value.rounded() == value ? "\(Int(value))%" : "\(value)%"
+    }
+}
+
+/// "How it adds up": paid, less refunds and fees, is yours; then where it is.
+@MainActor
+struct StatementAddsUpSection: View {
+    let totals: BusinessStatementDTO.Totals
+
+    private struct Line: Identifiable {
+        let id: String
+        let label: String
+        let value: String
+        var bold = false
+    }
+
+    private var lines: [Line] {
+        var lines = [
+            Line(id: "paid", label: "Paid by customers", value: money(totals.paidCents)),
+            Line(id: "refunded", label: "Refunded", value: "− \(money(totals.refundedCents))"),
+            Line(id: "kept", label: "Pantopus kept", value: "− \(money(totals.pantopusFeeCents))"),
+            Line(id: "cardFees", label: "Card fees", value: "− \(money(totals.cardFeeCents))"),
+            Line(id: "yours", label: "Yours", value: money(totals.yoursCents), bold: true),
+            Line(id: "paidOut", label: "Paid out", value: money(totals.paidOutCents)),
+            Line(id: "waiting", label: "On its way", value: money(totals.waitingCents))
+        ]
+        if totals.disputedHeldCents > 0 {
+            lines.append(Line(id: "disputed", label: "Held in disputes", value: money(totals.disputedHeldCents)))
+        }
+        if totals.tipsCents > 0 {
+            lines.append(Line(id: "tips", label: "Tips", value: money(totals.tipsCents)))
+        }
+        if totals.tipCardFeeCents > 0 {
+            lines.append(Line(id: "tipCardFee", label: "Card fee on tips", value: "− \(money(totals.tipCardFeeCents))"))
+        }
+        if totals.taxCents > 0 {
+            lines.append(Line(id: "tax", label: "Sales tax", value: money(totals.taxCents)))
+        }
+        return lines
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            overline("How it adds up")
+            card {
+                ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
+                    if index > 0 {
+                        Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.horizontal, Spacing.s4)
+                    }
+                    HStack {
+                        Text(line.label)
+                            .font(.system(size: 16, weight: line.bold ? .bold : .regular))
+                            .foregroundStyle(Theme.Color.appText)
+                        Spacer(minLength: Spacing.s2)
+                        Text(line.value)
+                            .font(.system(size: 16, weight: line.bold ? .bold : .regular))
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.Color.appText)
+                    }
+                    .padding(.horizontal, Spacing.s4)
+                    .padding(.vertical, 14)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("statement.line.\(line.id)")
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("statement.addsUp")
+    }
+}
+
+/// The month's payouts and what is still on its way.
+@MainActor
+struct StatementPayoutsSection: View {
+    let payouts: [BusinessStatementDTO.Payout]
+    let waitingCents: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            overline("Payouts")
+            card {
+                ForEach(Array(payouts.enumerated()), id: \.offset) { _, payout in
+                    row(
+                        BusinessMoneyFormat.shortDay(payout.sentOn) ?? payout.sentOn,
+                        sub: payout.to == "owner_wallet" ? "To the owner's wallet" : nil,
+                        value: money(payout.cents)
+                    )
+                    Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.horizontal, Spacing.s4)
+                }
+                row("On its way", sub: nil, value: money(waitingCents))
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("statement.payouts")
+    }
+
+    private func row(_ title: String, sub: String?, value: String) -> some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 16))
+                    .foregroundStyle(Theme.Color.appText)
+                if let sub {
+                    Text(sub)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+            }
+            Spacer(minLength: Spacing.s2)
+            Text(value)
+                .font(.system(size: 16))
+                .monospacedDigit()
+                .foregroundStyle(Theme.Color.appText)
+        }
+        .padding(.horizontal, Spacing.s4)
+        .padding(.vertical, 14)
+        .accessibilityElement(children: .combine)
+    }
+}

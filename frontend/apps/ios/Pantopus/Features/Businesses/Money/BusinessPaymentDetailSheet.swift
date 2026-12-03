@@ -1,0 +1,301 @@
+//
+//  BusinessPaymentDetailSheet.swift
+//  Pantopus
+//
+//  The bottom sheet for one paid invoice, pay-link, counter payment or any
+//  payment from the Money hub's list: the server's lines in its order (a
+//  negative line is a deduction), the payout, and the Refund card — Full or
+//  Part, the tip rule, and after payout the server's reason plus "Contact
+//  Pantopus support".
+//
+
+import SwiftUI
+import UIKit
+
+/// Opens the sheet for one payment.
+struct MoneyPaymentTarget: Identifiable, Hashable {
+    let id: String
+}
+
+@MainActor
+struct BusinessPaymentDetailSheet: View {
+    @State private var viewModel: BusinessPaymentDetailViewModel
+    /// A refund went through: the host re-reads its lists.
+    let onChanged: @MainActor () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var toast: ToastMessage?
+    @State private var showsEmailFallback = false
+
+    init(businessId: String, paymentId: String, canRefund: Bool, onChanged: @escaping @MainActor () -> Void = {}) {
+        _viewModel = State(initialValue: BusinessPaymentDetailViewModel(
+            businessId: businessId,
+            paymentId: paymentId,
+            canRefund: canRefund
+        ))
+        self.onChanged = onChanged
+    }
+
+    var body: some View {
+        NavigationStack {
+            content
+                .background(Theme.Color.appBg)
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Done") { dismiss() }
+                            .accessibilityIdentifier("moneyPayment.done")
+                    }
+                }
+                .overlay(alignment: .bottom) { toastOverlay }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(viewModel.isRefunding)
+        .accessibilityIdentifier("moneyPayment.sheet")
+        .task { await viewModel.load() }
+        .onChange(of: viewModel.refundDone) { _, done in
+            guard let done else { return }
+            toast = ToastMessage(text: done, kind: .success)
+            viewModel.refundDone = nil
+            onChanged()
+        }
+        .emailFallbackAlert(address: "support@pantopus.com", isPresented: $showsEmailFallback)
+    }
+
+    private var title: String {
+        guard let payment = viewModel.payment else { return "Payment" }
+        let kind = payment.summary.kindText ?? BusinessMoneyFormat.kindLabel(payment.summary.kind)
+        guard let name = payment.summary.customer?.name else { return kind }
+        return "\(kind) · \(name)"
+    }
+
+    @ViewBuilder private var content: some View {
+        switch viewModel.state {
+        case .loading:
+            VStack(spacing: Spacing.s3) {
+                Shimmer(height: 64, cornerRadius: Radii.lg)
+                Shimmer(height: 180, cornerRadius: Radii.lg)
+            }
+            .padding(Spacing.s4)
+            .frame(maxHeight: .infinity, alignment: .top)
+        case let .error(message):
+            EmptyState(
+                icon: .alertCircle,
+                headline: "Couldn't load this payment",
+                subcopy: message,
+                cta: EmptyState.CTA(title: "Try again") { await viewModel.load() },
+                tint: Theme.Color.businessBg,
+                accent: Theme.Color.business
+            )
+        case let .loaded(payment):
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    header(payment)
+                    MoneyLinesCard(lines: payment.lines)
+                    if let payout = payment.payoutText {
+                        Text(payout)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .accessibilityIdentifier("moneyPayment.payoutText")
+                    }
+                    if viewModel.canRefund, let refundable = payment.refundable {
+                        refundCard(payment, refundable: refundable)
+                    }
+                }
+                .padding(Spacing.s4)
+            }
+        }
+    }
+
+    private func header(_ payment: BusinessPaymentDetailDTO) -> some View {
+        HStack(alignment: .top, spacing: Spacing.s3) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(payment.summary.paidText ?? BusinessMoneyFormat.money(payment.summary.paidCents))
+                    .font(.system(size: 26, weight: .bold))
+                    .foregroundStyle(Theme.Color.appText)
+                Text([
+                    BusinessMoneyFormat.dateTime(payment.summary.capturedAt),
+                    payment.methodText,
+                    payment.summary.broughtBy == "pantopus" ? "Brought by Pantopus" : "Your customer"
+                ].compactMap { $0 }.joined(separator: " · "))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            Spacer(minLength: Spacing.s2)
+            if let payout = BusinessMoneyFormat.payoutLabel(payment.summary.payout) {
+                StatusChip(payout, variant: BusinessMoneyFormat.payoutVariant(payment.summary.payout))
+            }
+        }
+    }
+
+    // MARK: - Refund
+
+    private func refundCard(_ payment: BusinessPaymentDetailDTO, refundable: BusinessRefundableDTO) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            Text("Refund")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.Color.appText)
+            if !refundable.canRefund {
+                closedRefund(refundable)
+            } else {
+                Picker("How much to refund", selection: $viewModel.mode) {
+                    Text("Full").tag(BusinessRefundMode.full)
+                    Text("Part").tag(BusinessRefundMode.part)
+                }
+                .pickerStyle(.segmented)
+                .disabled(!refundable.canPartial || !refundable.fullAllowed)
+                .accessibilityIdentifier("moneyPayment.refundMode")
+                if viewModel.mode == .full {
+                    Text("All that's left: \(BusinessMoneyFormat.money(refundable.leftCents)).")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                } else {
+                    PantopusTextField(
+                        "Amount (up to \(BusinessMoneyFormat.money(refundable.maxPartialCents)))",
+                        text: $viewModel.partText,
+                        placeholder: "0.00",
+                        keyboardType: .decimalPad,
+                        identifier: "moneyPayment.partAmount",
+                        leadingText: "$"
+                    )
+                }
+                if let tipNote = payment.tipNote {
+                    noteLine(tipNote, icon: .info)
+                }
+                if let package = refundable.package {
+                    noteLine(
+                        "\(package.used) of \(package.total) sessions used. A refund takes back the unused sessions "
+                            + "it pays for.",
+                        icon: .calendar
+                    )
+                }
+                PantopusTextField(
+                    "Note (optional)",
+                    text: $viewModel.note,
+                    placeholder: "For your records",
+                    identifier: "moneyPayment.note"
+                )
+                if let error = viewModel.refundError {
+                    Text(error)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.Color.error)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("moneyPayment.refundError")
+                }
+                DestructiveButton(
+                    title: viewModel.refundButtonTitle,
+                    isLoading: viewModel.isRefunding,
+                    isEnabled: viewModel.canSubmit
+                ) {
+                    await viewModel.refund()
+                }
+                .accessibilityIdentifier("moneyPayment.refund")
+            }
+        }
+        .padding(Spacing.s4)
+        .background(Theme.Color.appSurface)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .stroke(Theme.Color.appBorder, lineWidth: 1)
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("moneyPayment.refundCard")
+    }
+
+    private func closedRefund(_ refundable: BusinessRefundableDTO) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            Text(refundable.closedText ?? "This payment can't be refunded here.")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("moneyPayment.refundClosed")
+            DestructiveButton(title: "Refund", isEnabled: false) {}
+            // After payout only Pantopus support can refund it.
+            if refundable.closedReason == "refund_window_closed" {
+                Button { contactSupport() } label: {
+                    Text("Contact Pantopus support")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.Color.business)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("moneyPayment.contactSupport")
+            }
+        }
+    }
+
+    private func noteLine(_ text: String, icon: PantopusIcon) -> some View {
+        HStack(alignment: .top, spacing: Spacing.s2) {
+            Icon(icon, size: 14, color: Theme.Color.appTextSecondary)
+                .padding(.top, 1)
+            Text(text)
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("moneyPayment.tipNote")
+    }
+
+    private func contactSupport() {
+        let subject = "Refund for payment \(viewModel.paymentId)"
+        var components = URLComponents()
+        components.scheme = "mailto"
+        components.path = "support@pantopus.com"
+        components.queryItems = [URLQueryItem(name: "subject", value: subject)]
+        guard let url = components.url else { return }
+        Task {
+            if await !UIApplication.shared.open(url) { showsEmailFallback = true }
+        }
+    }
+
+    @ViewBuilder private var toastOverlay: some View {
+        if let toast {
+            ToastView(message: toast)
+                .padding(.bottom, Spacing.s8)
+                .transition(.opacity)
+                .accessibilityIdentifier("moneyPayment.toast")
+                .dismissToast(after: toast, minimum: 2.5) { self.toast = nil }
+        }
+    }
+}
+
+/// The server's lines, in its order; the last "yours" / "total" line bold.
+@MainActor
+struct MoneyLinesCard: View {
+    let lines: [MoneyLineDTO]
+
+    private static let emphasized: Set<String> = ["yours", "total", "paid"]
+
+    var body: some View {
+        VStack(spacing: Spacing.s0) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+                HStack {
+                    Text(line.label)
+                        .font(.system(size: 14, weight: Self.emphasized.contains(line.key) ? .semibold : .regular))
+                        .foregroundStyle(Theme.Color.appText)
+                    Spacer(minLength: Spacing.s2)
+                    Text(line.text)
+                        .font(.system(size: 14, weight: Self.emphasized.contains(line.key) ? .semibold : .regular))
+                        .monospacedDigit()
+                        .foregroundStyle(line.cents < 0 ? Theme.Color.appTextSecondary : Theme.Color.appText)
+                }
+                .padding(.horizontal, Spacing.s4)
+                .padding(.vertical, Spacing.s3)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("moneyLine.\(line.key)")
+                if index < lines.count - 1 {
+                    Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
+                        .padding(.horizontal, Spacing.s4)
+                }
+            }
+        }
+        .background(Theme.Color.appSurface)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .stroke(Theme.Color.appBorder, lineWidth: 1)
+        )
+    }
+}

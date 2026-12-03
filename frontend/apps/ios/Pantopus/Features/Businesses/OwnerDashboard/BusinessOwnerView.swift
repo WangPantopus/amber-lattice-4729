@@ -50,6 +50,9 @@ public struct BusinessOwnerView: View {
     private let onOpenPayments: @MainActor () -> Void
     private let onOpenInvoices: @MainActor () -> Void
     private let onOpenLegal: @MainActor () -> Void
+    /// Wave A — the Money hub (shown when the server's money switches say
+    /// this member can see the business's money).
+    private let onOpenMoney: @MainActor () -> Void
     /// Business-inbox row taps — opens a chat room (`roomId`, counterpart
     /// name, counterpart handle) or a matched neighborhood post.
     private let onOpenChatRoom: @MainActor (String, String, String) -> Void
@@ -66,6 +69,7 @@ public struct BusinessOwnerView: View {
         onOpenPayments: @escaping @MainActor () -> Void = {},
         onOpenInvoices: @escaping @MainActor () -> Void = {},
         onOpenLegal: @escaping @MainActor () -> Void = {},
+        onOpenMoney: @escaping @MainActor () -> Void = {},
         onOpenChatRoom: @escaping @MainActor (String, String, String) -> Void = { _, _, _ in },
         onOpenPost: @escaping @MainActor (String) -> Void = { _ in },
         content: BusinessOwnerContent? = nil
@@ -81,6 +85,7 @@ public struct BusinessOwnerView: View {
         self.onOpenPayments = onOpenPayments
         self.onOpenInvoices = onOpenInvoices
         self.onOpenLegal = onOpenLegal
+        self.onOpenMoney = onOpenMoney
         self.onOpenChatRoom = onOpenChatRoom
         self.onOpenPost = onOpenPost
     }
@@ -132,6 +137,8 @@ public struct BusinessOwnerView: View {
                         onOpenPayments: onOpenPayments,
                         onOpenInvoices: onOpenInvoices,
                         onOpenLegal: onOpenLegal,
+                        canViewMoney: viewModel.canViewMoney,
+                        onOpenMoney: onOpenMoney,
                         onPreview: { mode = .preview },
                         onManageCatalog: { mode = .catalog },
                         onOpenInbox: { mode = .inbox },
@@ -235,6 +242,9 @@ struct OwnerEditFrame: View {
     var onOpenPayments: @MainActor () -> Void = {}
     var onOpenInvoices: @MainActor () -> Void = {}
     var onOpenLegal: @MainActor () -> Void = {}
+    /// Wave A — the Money hub row, when `GET …/money` says `can_view`.
+    var canViewMoney = false
+    var onOpenMoney: @MainActor () -> Void = {}
     let onPreview: @MainActor () -> Void
     /// C2 — opens the catalog manager frame ("Manage" / "Add a service").
     var onManageCatalog: @MainActor () -> Void = {}
@@ -381,10 +391,20 @@ struct OwnerEditFrame: View {
     }
 
     @ViewBuilder private var moneyAndLegalSection: some View {
-        // Invoices follow the server's profile.edit gate for creating and voiding them.
-        if content.access.isOwner == true || content.allows("profile.edit") || content.allows("sensitive.view") {
+        // Money follows the server's own answer (`GET …/money` → `can_view`); invoices follow its finance.view gate.
+        if content.access.isOwner == true || canViewMoney || content.allows("finance.view")
+            || content.allows("sensitive.view") {
             OwnerSectionHeader(title: "Money & legal")
             VStack(spacing: Spacing.s2) {
+                if canViewMoney {
+                    OwnerNavRow(
+                        icon: .wallet,
+                        title: "Money",
+                        subtitle: "Get paid and see what came in",
+                        identifier: "businessOwner.moneyRow",
+                        onOpen: onOpenMoney
+                    )
+                }
                 if content.access.isOwner == true {
                     OwnerNavRow(
                         icon: .creditCard,
@@ -394,7 +414,7 @@ struct OwnerEditFrame: View {
                         onOpen: onOpenPayments
                     )
                 }
-                if content.allows("profile.edit") {
+                if content.allows("finance.view") {
                     OwnerNavRow(
                         icon: .receiptText,
                         title: "Invoices",

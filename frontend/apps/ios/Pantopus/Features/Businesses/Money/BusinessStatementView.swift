@@ -1,0 +1,184 @@
+//
+//  BusinessStatementView.swift
+//  Pantopus
+//
+//  The statement on a phone (board M2): the month with ← →, who Pantopus
+//  brought and what it kept, four tiles, "What you sold" folded into cards,
+//  "How it adds up", the payouts, and "See the N new customers". The
+//  download button shares the month's CSV. Every amount is the server's
+//  cents, formatted.
+//
+
+import SwiftUI
+
+public struct BusinessStatementView: View {
+    @State private var viewModel: BusinessStatementViewModel
+    @State private var shareItem: StatementFile?
+    private let onOpenNewCustomers: (@MainActor () -> Void)?
+
+    public init(businessId: String, onOpenNewCustomers: (@MainActor () -> Void)? = nil) {
+        _viewModel = State(initialValue: BusinessStatementViewModel(businessId: businessId))
+        self.onOpenNewCustomers = onOpenNewCustomers
+    }
+
+    public var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                monthSwitcher
+                stateBody
+            }
+            .padding(.horizontal, Spacing.s4)
+            .padding(.bottom, Spacing.s10)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Theme.Color.appBg)
+        .navigationTitle("Statement")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    Task {
+                        if let url = await viewModel.exportCSV() { shareItem = StatementFile(url: url) }
+                    }
+                } label: {
+                    if viewModel.isExporting {
+                        ProgressView()
+                    } else {
+                        Icon(.download, size: 18, strokeWidth: 2.2, color: Theme.Color.appText)
+                    }
+                }
+                .disabled(viewModel.statement == nil || viewModel.isExporting)
+                .accessibilityLabel("Share the month as a spreadsheet")
+                .accessibilityIdentifier("statement.csv")
+            }
+        }
+        .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+        .accessibilityIdentifier("statement.screen")
+        .task { await viewModel.load() }
+        .refreshable { await viewModel.refresh() }
+        .sheet(item: $shareItem) { file in
+            SystemShareSheet(items: [file.url]) { viewModel.discardExport(file.url) }
+        }
+    }
+
+    private var monthSwitcher: some View {
+        HStack {
+            Button { Task { await viewModel.showPreviousMonth() } } label: {
+                Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Previous month")
+            .accessibilityIdentifier("statement.previous")
+            Spacer()
+            Text(BusinessMoneyFormat.monthTitle(viewModel.month))
+                .font(.system(size: 22, weight: .bold))
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityIdentifier("statement.month")
+            Spacer()
+            Button { Task { await viewModel.showNextMonth() } } label: {
+                Icon(.chevronRight, size: 22, color: viewModel.canGoForward ? Theme.Color.appText : Theme.Color.appTextMuted)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!viewModel.canGoForward)
+            .accessibilityLabel("Next month")
+            .accessibilityIdentifier("statement.next")
+        }
+        .padding(.top, Spacing.s3)
+    }
+
+    @ViewBuilder private var stateBody: some View {
+        switch viewModel.state {
+        case .loading:
+            VStack(spacing: Spacing.s3) {
+                Shimmer(height: 120, cornerRadius: Radii.lg)
+                Shimmer(height: 200, cornerRadius: Radii.lg)
+                Shimmer(height: 220, cornerRadius: Radii.lg)
+            }
+            .accessibilityIdentifier("statement.loading")
+        case let .error(message):
+            EmptyState(
+                icon: .alertCircle,
+                headline: "Couldn't load the statement",
+                subcopy: message,
+                cta: EmptyState.CTA(title: "Try again") { await viewModel.refresh() },
+                tint: Theme.Color.businessBg,
+                accent: Theme.Color.business
+            )
+            .accessibilityIdentifier("statement.error")
+        case let .loaded(statement):
+            loaded(statement)
+        }
+    }
+
+    @ViewBuilder
+    private func loaded(_ statement: BusinessStatementDTO) -> some View {
+        if let error = viewModel.exportError {
+            Text(error)
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.Color.error)
+        }
+        headlineBanner(statement.headline)
+        StatementTiles(totals: statement.totals)
+        if statement.totals.sales == 0, statement.payouts.isEmpty {
+            Text("No sales in \(BusinessMoneyFormat.monthTitle(statement.month)).")
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, Spacing.s4)
+                .accessibilityIdentifier("statement.empty")
+        } else {
+            StatementSoldSection(channels: statement.byChannel, refunded: statement.totals.refundedCents > 0)
+            StatementAddsUpSection(totals: statement.totals)
+            StatementPayoutsSection(payouts: statement.payouts, waitingCents: statement.totals.waitingCents)
+        }
+        if let onOpenNewCustomers, statement.month == viewModel.thisMonth, statement.headline.pantopusNew > 0 {
+            GhostButton(title: "See the \(statement.headline.pantopusNew) new customers") { onOpenNewCustomers() }
+                .accessibilityIdentifier("statement.newCustomers")
+        }
+    }
+
+    private func headlineBanner(_ headline: BusinessStatementDTO.Headline) -> some View {
+        HStack(alignment: .top, spacing: Spacing.s3) {
+            ZStack {
+                RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
+                    .fill(Theme.Color.primary600)
+                    .frame(width: 40, height: 40)
+                Icon(.userPlus, size: 18, strokeWidth: 2, color: Theme.Color.appTextInverse)
+            }
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                Text(
+                    "Pantopus brought you \(headline.pantopusCustomers) "
+                        + "\(headline.pantopusCustomers == 1 ? "customer" : "customers") this month, "
+                        + "\(headline.pantopusNew) of them new to you."
+                )
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+                Text(
+                    "It kept \(BusinessMoneyFormat.money(headline.pantopusFeeCents)) on their sales. "
+                        + "It kept \(BusinessMoneyFormat.money(headline.ownFeeCents)) on sales to customers "
+                        + "you brought yourself."
+                )
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(Spacing.s4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Color.infoBg)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("statement.headline")
+    }
+}
+
+private struct StatementFile: Identifiable {
+    let id = UUID()
+    let url: URL
+}
