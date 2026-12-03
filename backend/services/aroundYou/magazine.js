@@ -591,9 +591,21 @@ async function listStories(edition, { list, before = null, muted = new Set(), ex
       .gte('published_at', new Date(now - TOPIC_WINDOW_MS).toISOString())
       .order('published_at', { ascending: false }).limit(500);
     if (error) throw error;
+    // One card per recurring listing, at its next date, as on the Coming up shelf: a library's weekly storytime or a
+    // four-day book sale is one listing, not four cards with the same name. Two towns' "City Council Meeting" are two
+    // listings (their places differ).
+    const once = new Set();
+    const fold = (text) => String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     const coming = onePerKey(data || [])
       .filter((story) => Date.parse(story.brief_json?.action_item?.starts_at) >= now - EVENT_GRACE_MS && forThePublic(story))
-      .sort((a, b) => Date.parse(a.brief_json.action_item.starts_at) - Date.parse(b.brief_json.action_item.starts_at));
+      .sort((a, b) => Date.parse(a.brief_json.action_item.starts_at) - Date.parse(b.brief_json.action_item.starts_at))
+      .filter((story) => {
+        const action = story.brief_json.action_item;
+        const key = `${story.geo_key}|${fold(action.title || story.headline)}|${fold(action.place_label)}`;
+        if (once.has(key)) return false;
+        once.add(key);
+        return true;
+      });
     const slice = coming.slice(from, from + PAGE_SIZE);
     const sources = await sourcesOf(slice.map((story) => story.id));
     return {
