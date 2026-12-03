@@ -148,12 +148,10 @@ public struct EditBusinessPageView: View {
         .onChange(of: viewModel.didClose) { _, closed in
             if closed { onClosed() }
         }
-        .alert(
-            "Unpublish \(closingBusinessName)?",
-            isPresented: $viewModel.showsUnpublishConfirm
-        ) {
+        // The web's own Unpublish dialog, word for word (`SettingsTab.tsx`); Android says the same.
+        .alert("Unpublish this page?", isPresented: $viewModel.showsUnpublishConfirm) {
             Button("Unpublish", role: .destructive) { Task { await viewModel.unpublish() } }
-            Button("Keep it public", role: .cancel) {}
+            Button("Cancel", role: .cancel) {}
         } message: {
             Text(EditBusinessPageLoadedView.unpublishBody)
         }
@@ -728,7 +726,7 @@ private extension EditBusinessPageLoadedView {
 }
 
 extension EditBusinessPageLoadedView {
-    static let unpublishBody = "Unpublish hides your page from search and Pulse until you publish it again."
+    static let unpublishBody = "Your page goes offline right away. People can't find or view it until you publish it again."
 
     /// A published page can be hidden again. The button asks before anything changes.
     private func unpublishSection(_ onUnpublish: @escaping @MainActor () -> Void) -> some View {
@@ -741,7 +739,7 @@ extension EditBusinessPageLoadedView {
                 Button(action: onUnpublish) {
                     HStack(spacing: Spacing.s1) {
                         Icon(.eyeOff, size: 16, color: Theme.Color.appText)
-                        Text("Unpublish").font(.system(size: 14, weight: .bold))
+                        Text("Unpublish page").font(.system(size: 14, weight: .bold))
                     }
                     .foregroundStyle(Theme.Color.appText)
                     .frame(maxWidth: .infinity, minHeight: 46)
