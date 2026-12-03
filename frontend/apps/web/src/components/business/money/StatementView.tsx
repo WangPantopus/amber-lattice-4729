@@ -52,6 +52,8 @@ export default function StatementView({ businessId }: { businessId: string }) {
   const perCustomer = h.pantopus_fee_per_customer_cents
     ?? (h.pantopus_customers ? Math.round(h.pantopus_fee_cents / h.pantopus_customers) : 0);
   const paidOut = data.payouts.filter((p) => p.to === 'payout_account');
+  // One line a day ("Dec 3 $1,421.80"), however many transfers went that day.
+  const payoutDays = [...paidOut.reduce((days, p) => days.set(p.sent_on, (days.get(p.sent_on) || 0) + p.cents), new Map<string, number>())];
   const ownerWallet = data.payouts.filter((p) => p.to === 'owner_wallet');
 
   return (
@@ -158,7 +160,7 @@ export default function StatementView({ businessId }: { businessId: string }) {
             <div className="flex justify-between py-2.5 font-semibold"><dt>Yours</dt><dd className="tabular-nums">{formatCents(t.yours_cents)}</dd></div>
             <div className="py-2.5">
               <div className="flex justify-between"><dt>Paid out</dt><dd className="tabular-nums">{formatCents(t.paid_out_cents)}</dd></div>
-              {paidOut.length > 0 && <p className="text-xs text-app-text-secondary">{paidOut.map((p) => shortDay(p.sent_on)).join(' · ')}</p>}
+              {payoutDays.length > 0 && <p className="text-xs text-app-text-secondary">{payoutDays.map(([day, cents]) => `${shortDay(day)} ${formatCents(cents)}`).join(' · ')}</p>}
               {ownerWallet.length > 0 && <p className="text-xs text-app-text-secondary">{formatCents(ownerWallet.reduce((n, p) => n + p.cents, 0))} went to the owner&apos;s wallet before payouts were set up</p>}
             </div>
             <div className="py-2.5">

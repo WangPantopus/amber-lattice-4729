@@ -61,7 +61,7 @@ export default function MoneyOverview({ businessId, hub, onOpenPayment, onCounte
                 <button type="button" onClick={() => onOpenPayment(p.id)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-app-hover">
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-medium text-app-text">{p.customer.name} · {p.kind_text}</span>
-                    <span className="block text-xs text-app-text-secondary">{new Date(p.captured_at).toLocaleString()} · {PAYOUT_WORDS[p.payout]}{p.refunded_cents ? ' · refunded in part' : ''}</span>
+                    <span className="block text-xs text-app-text-secondary">{new Date(p.captured_at).toLocaleString()} · {PAYOUT_WORDS[p.payout]}{p.refunded_cents && p.payout !== 'refunded' ? ' · refunded in part' : ''}</span>
                   </span>
                   <span className="text-right">
                     <span className="block text-sm font-semibold tabular-nums text-app-text">{p.paid_text}</span>

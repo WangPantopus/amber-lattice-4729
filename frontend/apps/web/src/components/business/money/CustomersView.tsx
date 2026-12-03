@@ -59,7 +59,7 @@ export default function CustomersView({ businessId, onOpenPayment, onInvoice }: 
     <div className="mx-auto max-w-2xl space-y-4">
       <div>
         <h2 className="text-lg font-semibold text-app-text">People you know</h2>
-        {counts && <p className="text-sm text-app-text-secondary">Everyone who has paid, booked or joined something with your business. {counts.all} people, {counts.new} new this month.</p>}
+        {counts && <p className="text-sm text-app-text-secondary">Everyone who has paid, booked or joined something with your business. {counts.all} {counts.all === 1 ? 'person' : 'people'}, {counts.new} new this month.</p>}
       </div>
       <div className="relative">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-app-text-muted" aria-hidden />
