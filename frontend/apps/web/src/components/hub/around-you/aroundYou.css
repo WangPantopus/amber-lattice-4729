@@ -1,6 +1,7 @@
 /* Around you Magazine and Story Reader (2026-12-02). The reader's papers are reader-only tokens (CONTRACT §4: the
    design's sepia and dark ink palettes may be added for the reader alone); the magazine uses the app's own tokens. */
-.aym-paper {
+.aym-paper,
+html[data-aym-paper='light'] .aym-reader[data-paper='auto'] {
   --p-bg: #F6F7F9;
   --p-surface: #FFFFFF;
   --p-surface-raised: #F9FAFB;
@@ -35,7 +36,8 @@
   color: var(--p-ink);
 }
 
-.aym-paper[data-paper='sepia'] {
+.aym-paper[data-paper='sepia'],
+html[data-aym-paper='sepia'] .aym-reader[data-paper='auto'] {
   --p-bg: #F4EDE0;
   --p-surface: #FAF6EE;
   --p-surface-raised: #F5EFE3;
@@ -67,7 +69,8 @@
   --p-shadow: 0 1px 2px rgba(35, 29, 21, 0.06), 0 8px 24px -12px rgba(35, 29, 21, 0.10);
 }
 
-.aym-paper[data-paper='dark'] {
+.aym-paper[data-paper='dark'],
+html[data-aym-paper='dark'] .aym-reader[data-paper='auto'] {
   --p-bg: #080E16;
   --p-surface: #0F1724;
   --p-surface-raised: #152033;
@@ -136,6 +139,11 @@
   }
 }
 
+/* The reader's text size: the Aa setting, or (on a page drawn on the server, before it loads) the size this browser
+   kept, set on <html> by the page's early script. */
+.aym-body-text { font-size: var(--aym-size, 16px); }
+.aym-15-text { font-size: max(13px, calc(var(--aym-size, 16px) - 1px)); }
+
 /* The editorial face for headlines (the design's "New York" stack; system serifs elsewhere). */
 .aym-serif {
   font-family: "New York", "Iowan Old Style", "Charter", "Source Serif Pro", Georgia, "Times New Roman", serif;
@@ -182,6 +190,26 @@
 .aym-map[data-paper='dark'] .leaflet-control-attribution a { color: #7DD3FC; }
 .aym-map[data-paper='sepia'] .leaflet-tile-pane { filter: sepia(0.35) saturate(0.85) brightness(1.02); }
 
+/* The article and the map lay out by their own width (container queries), not the window's or a measurement made
+   after the page loads: a page drawn on the server is already laid out as the browser keeps it (no layout shift). */
+.aym-article { container-type: inline-size; }
+.aym-facts { display: grid; gap: 0.5rem; grid-template-columns: repeat(var(--aym-facts-narrow, 2), minmax(0, 1fr)); }
+.aym-action { display: flex; flex-direction: column; gap: 0.75rem; }
+.aym-split-head { display: flex; flex-direction: column; row-gap: 0.125rem; column-gap: 0.5rem; }
+@container (min-width: 560px) {
+  .aym-facts { grid-template-columns: repeat(var(--aym-facts-wide, 4), minmax(0, 1fr)); }
+  .aym-action { flex-direction: row; align-items: center; justify-content: space-between; }
+  .aym-action > :first-child { flex: 1 1 0%; }
+  .aym-split-head { flex-direction: row; align-items: center; justify-content: space-between; }
+}
+.aym-map { container-type: inline-size; }
+.aym-map-place { max-width: calc(100% - 7.5rem); }
+.aym-map-label { display: none; }
+@container (min-width: 520px) {
+  .aym-map-place { max-width: calc(100% - 17rem); }
+  .aym-map-label { display: inline; }
+}
+
 /* The reply box stays in view while the replies are read, just above a phone's tab bar. */
 .aym-thread .sticky { bottom: var(--fab-lift, 0px); }
 
@@ -190,12 +218,38 @@
 
 @media (prefers-reduced-motion: reduce) {
   .aym-cite-flash, .aym-shimmer, .aym-pin > span:first-child { animation: none; }
+  /* The cited source still stands out, without moving. */
+  .aym-cite-flash { box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.45); }
 }
+
+/* A focused control never rests under the app's fixed header or a phone's tab bar, nor, in a phone's reader, under
+   the reader's own top bar or the reply box: the window keeps that much room when it brings a focused control into
+   view. Two panes scroll inside themselves and keep their own room (AroundYouView). */
+html:has([data-testid='todayAtHome']),
+html:has(.aym-reader[data-layout='public']) {
+  scroll-padding-top: 4.5rem;
+  scroll-padding-bottom: 5.5rem;
+}
+html:has(.aym-reader[data-layout='page']) {
+  scroll-padding-top: 7.5rem;
+  scroll-padding-bottom: 14rem;
+}
+
+/* The reply thread is the app's own; in the reader its box shows where the typing goes, and Delete reads clearly. */
+.aym-thread :has(> textarea:focus-visible) {
+  border-color: rgb(var(--accent-primary-fill));
+  box-shadow: 0 0 0 1px rgb(var(--accent-primary-fill));
+}
+/* The app's small menus (story ⋯, source ⋯) mark the focused choice with a ring on the paper, not a faint tint. */
+.aym-paper [role='menuitem']:focus-visible { outline: 2px solid rgb(var(--accent-primary-fill)); outline-offset: -2px; }
+.aym-thread .text-red-400 { color: rgb(var(--hue-red-text-600)); }
+.aym-thread .hover\:text-red-500:hover { color: rgb(var(--hue-red-text-700)); }
 
 /* The app's own tokens inside the paper, so app components reused in the reader (the reply thread, made-up names)
    take the paper's look. Generated from src/app/globals.css (light and dark); sepia is light on the sepia surfaces.
    'auto' needs none: it is the app's look. */
-.aym-paper[data-paper='light'] {
+.aym-paper[data-paper='light'],
+html[data-aym-paper='light'] .aym-reader[data-paper='auto'] {
   --app-bg: 246 247 249;
   --app-surface: 255 255 255;
   --app-surface-raised: 249 250 251;
@@ -280,7 +334,8 @@
   --hue-sky-text-900: 12 74 110;
   --hue-sky-text-950: 8 47 73;
 }
-.aym-paper[data-paper='sepia'] {
+.aym-paper[data-paper='sepia'],
+html[data-aym-paper='sepia'] .aym-reader[data-paper='auto'] {
   --app-bg: 244 237 224;
   --app-surface: 250 246 238;
   --app-surface-raised: 245 239 227;
@@ -365,7 +420,8 @@
   --hue-sky-text-900: 12 74 110;
   --hue-sky-text-950: 8 47 73;
 }
-.aym-paper[data-paper='dark'] {
+.aym-paper[data-paper='dark'],
+html[data-aym-paper='dark'] .aym-reader[data-paper='auto'] {
   --app-bg: 2 6 23;
   --app-surface: 15 23 42;
   --app-surface-raised: 30 41 59;

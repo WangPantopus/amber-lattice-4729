@@ -105,10 +105,12 @@ function escapeRegExp(text) {
 }
 
 // The outlet's headline. Google News ends a title with " - Outlet"; the fetcher removes most of those, and what it
-// leaves (a lower-case site name) goes here, since the outlet shows on its own line.
-function headline(row, outlet) {
+// leaves (a lower-case site name) goes here, since the outlet shows on its own line. A page's row cuts a very long one;
+// `whole` keeps all of it (the magazine's story headline never trails off).
+function headline(row, outlet, { whole = false } = {}) {
   let text = plainText(row.raw_title);
   if (outlet) text = text.replace(new RegExp(`\\s+[-–—|]\\s+${escapeRegExp(outlet)}$`, 'i'), '').trim();
+  if (whole) return text;
   return text.length > MAX_TITLE_LENGTH ? `${text.slice(0, MAX_TITLE_LENGTH - 1).trimEnd()}…` : text;
 }
 
@@ -168,6 +170,12 @@ function outletName(row, link, source) {
   if (kind === 'wildfire') return /(^|\.)inciweb\.wildfire\.gov$/.test(hostName(link) || '') ? 'InciWeb' : 'AirNow Fire and Smoke Map';
   if (kind === 'fema') return 'FEMA';
   if (kind === 'roadwork') return roadAgency(row.source);
+  // A calendar whose source row this read doesn't hold (it moved to a town's region) is named by its own body:
+  // "At <place>. From City of Battle Ground."
+  if (kind === 'ical' && !source?.display_name) {
+    const from = /\bFrom ([^.]{2,80})\.\s*$/.exec(plainText(row.raw_body || ''))?.[1];
+    if (from) return from.trim();
+  }
   // A GDELT row is an article found for the metro: its outlet is the article's own site, not the finder's name.
   if (kind === 'gdelt') return hostName(link) || null;
   return source?.display_name || hostName(link) || null;
@@ -222,6 +230,8 @@ function buildSections(rows, sources, regions = [], now = Date.now(), { everythi
       const kind = kindOf(row);
       const source = sources.get(row.source);
       if (kind === 'google_news' && !GOOGLE_NEWS_ON_PAGE) continue;
+      // Readers' reports quarantined the source (AYM-SOURCES' sourceHealth): its items wait for a person's review.
+      if (source && source.active === false && source.review_state === 'quarantined') continue;
       const facts = {
         category: row.category,
         kind,
@@ -277,6 +287,8 @@ function buildSections(rows, sources, regions = [], now = Date.now(), { everythi
         _link: linkKey,
         _kind: kind,
         _outlet: outlet,
+        // The whole headline, for the magazine's story (the row's `title` is cut past 180 characters).
+        _title: title.endsWith('…') ? headline(row, outlet, { whole: true }) : title,
         _region: regionIndex.get(row.region) ?? 0,
         _own: ownTown,
         _day: dayIn(Date.parse(row.created_at) || seenAt, region?.timezone),

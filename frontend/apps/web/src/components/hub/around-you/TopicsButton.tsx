@@ -5,7 +5,7 @@
 // the chips, the lead, the stories, the shelves and the Briefings (the server filters; this page reads again).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Settings2, X } from 'lucide-react';
+import { Settings2 } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { AroundYouMagazine, StoryTopicId } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
@@ -84,7 +84,9 @@ export default function TopicsButton({ magazine }: { magazine: AroundYouMagazine
 
   if (!mutables.length && !mutedCount) return null;
   return (
-    <div className="relative">
+    // On a phone the button sits left of Refresh, so the panel hangs from the Today header's right edge (the header row
+    // is the positioned box there); from 640 px it hangs from the button itself.
+    <div className="sm:relative">
       <button
         ref={buttonRef}
         type="button"
@@ -107,6 +109,11 @@ export default function TopicsButton({ magazine }: { magazine: AroundYouMagazine
           ref={panelRef}
           role="dialog"
           aria-label="Around you topics"
+          // Tabbing out of the panel closes it, as a click elsewhere does.
+          onBlur={(event) => {
+            const to = event.relatedTarget as Node | null;
+            if (to && !event.currentTarget.contains(to) && !buttonRef.current?.contains(to)) setOpen(false);
+          }}
           className="absolute right-0 top-full z-40 mt-2 w-[min(22rem,calc(100vw-2rem))] rounded-2xl border border-app bg-surface p-4 shadow-xl"
           data-testid="aroundYouTopicsPanel"
         >
@@ -120,10 +127,10 @@ export default function TopicsButton({ magazine }: { magazine: AroundYouMagazine
             <button
               type="button"
               onClick={() => { setOpen(false); buttonRef.current?.focus(); }}
-              className="-mr-1 -mt-1 rounded-lg p-1.5 text-app-text-muted hover-bg-app"
-              aria-label="Close topics"
+              className="-mr-1 -mt-1 flex-shrink-0 rounded-lg px-2 py-1 text-xs font-bold text-primary-600 hover-bg-app"
+              data-testid="aroundYouTopicsDone"
             >
-              <X className="h-4 w-4" aria-hidden="true" />
+              Done
             </button>
           </div>
           <ul className="space-y-2">
@@ -143,7 +150,8 @@ export default function TopicsButton({ magazine }: { magazine: AroundYouMagazine
                     }`}
                   >
                     <span>{topic.label}</span>
-                    <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                    {/* The switch itself says on or off; the word is for the eye. */}
+                    <span aria-hidden="true" className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
                       isMuted ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-600'
                     }`}>
                       {isMuted ? 'Muted' : 'On'}

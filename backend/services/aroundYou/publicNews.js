@@ -13,6 +13,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const { storyCard, sourceDto, publicPath, briefIsWritten } = require('./storyDto');
 const { storyTopicLabel, primaryTopic } = require('./topics');
 const { STORY_COLUMNS, SOURCE_COLUMNS } = require('./clusterer');
+const { quarantinedSources } = require('./magazine');
 
 const PUBLIC_SITE = () => String(process.env.PUBLIC_WEB_URL || 'https://pantopus.com').trim().replace(/\/+$/, '');
 const HUB_MINIMUM = 3;
@@ -23,12 +24,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STATE = /^[a-z]{2}$/;
 const SLUG = /^[a-z0-9][a-z0-9-]{1,140}$/;
 const CURSOR_PREFIX = 'p1.';
-const UNWRITTEN = ['facts-only', 'calendar'];
+// Briefs no model wrote: the sources' own lines (facts-only), a calendar listing, a state's road-work record.
+const UNWRITTEN = ['facts-only', 'calendar', 'official-data'];
 
-// Ready briefs a model wrote: the only public stories.
+// Ready briefs a model wrote: the only public stories. A calendar listing or a road project is never a public page:
+// its facts are a record's, it is over in days, and a search engine would count thousands of them as one template.
 function written(query) {
   return query.eq('brief_status', 'ready').not('brief_json->>model', 'in', `(${UNWRITTEN.join(',')})`)
-    .not('cluster_key', 'like', 'event:%');
+    .not('cluster_key', 'like', 'event:%').not('cluster_key', 'like', 'road:%');
 }
 
 async function sourcesOf(ids) {
@@ -37,7 +40,10 @@ async function sourcesOf(ids) {
   const { data, error } = await supabaseAdmin.from('around_you_story_sources').select(SOURCE_COLUMNS)
     .in('story_id', ids).order('citation_index', { ascending: true });
   if (error) throw error;
+  // A source readers' reports quarantined is left out; a story it alone reported has no public page.
+  const quarantined = (data || []).length ? await quarantinedSources(data.map((row) => row.source_id)) : new Set();
   for (const row of data || []) {
+    if (quarantined.has(row.source_id)) continue;
     if (!byStory.has(row.story_id)) byStory.set(row.story_id, []);
     byStory.get(row.story_id).push(row);
   }
@@ -126,8 +132,9 @@ function storyPayload(story, sources, counts) {
 async function publicStory(story) {
   if (!story || !briefIsWritten(story) || !publicPath(story)) return null;
   const [sources, counts] = await Promise.all([sourcesOf([story.id]), countsOf([story.post_id])]);
-  // A story whose post moderation removed is not public either.
+  // A story whose post moderation removed is not public either; nor one whose every source was quarantined.
   if (story.post_id && !counts.has(story.post_id)) return null;
+  if (!(sources.get(story.id) || []).length) return null;
   return storyPayload(story, sources.get(story.id) || [], counts);
 }
 
@@ -184,6 +191,10 @@ function decodeCursor(text) {
 async function hubAt(state, city, { before = null } = {}) {
   const st = String(state || '').toLowerCase();
   if (!STATE.test(st) || !SLUG.test(String(city || ''))) return null;
+  // A cursor this server didn't give out is an error, not page one (the web answers it with a 404).
+  if (before !== null && before !== undefined && !decodeCursor(before)) {
+    throw Object.assign(new Error('This page of the place\'s news does not exist'), { status: 400, code: 'BAD_CURSOR' });
+  }
   const base = () => written(supabaseAdmin.from('around_you_stories').select('id', { count: 'exact', head: true }))
     .eq('state_code', st.toUpperCase()).eq('city_slug', city);
   const since = new Date(Date.now() - INDEXABLE_DAYS * 86_400_000).toISOString();
@@ -200,7 +211,7 @@ async function hubAt(state, city, { before = null } = {}) {
   const rows = data || [];
   const page = rows.slice(0, HUB_PAGE);
   const [sources, counts] = await Promise.all([sourcesOf(page.map((story) => story.id)), countsOf(page.map((story) => story.post_id))]);
-  const shown = page.filter((story) => !story.post_id || counts.has(story.post_id));
+  const shown = page.filter((story) => (!story.post_id || counts.has(story.post_id)) && (sources.get(story.id) || []).length);
   return {
     place_label: page[0]?.place_label || null,
     stories: shown.map((story) => publicCard(story, sources.get(story.id) || [], counts)),

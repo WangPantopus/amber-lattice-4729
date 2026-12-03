@@ -19,7 +19,7 @@ function tileUrl(paper: Paper): string {
 }
 
 export default function StoryMap({
-  lat, lng, radius, tone, paper, zoomed, onTilesFailed,
+  lat, lng, radius, tone, paper, zoomed, onTilesFailed, credit, decorative = false,
 }: {
   lat: number;
   lng: number;
@@ -28,6 +28,10 @@ export default function StoryMap({
   paper: Paper;
   zoomed: boolean;
   onTilesFailed: () => void;
+  /** The pin's own credit, beside the tiles' ("© OpenStreetMap contributors" for an OSM landmark). */
+  credit?: string | null;
+  /** A card's map (the card is itself a link): seen, not read or tabbed to; the reader's map has the credit links. */
+  decorative?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -44,6 +48,10 @@ export default function StoryMap({
     });
     mapRef.current = map;
     map.attributionControl.setPrefix(false);
+    if (credit) {
+      const text = credit.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      map.attributionControl.addAttribution(`<span>Place ${text}</span>`);
+    }
     const here: L.LatLngTuple = [lat, lng];
     const color = TONE_COLOR[tone] ?? TONE_COLOR.primary;
     let errors = 0;
@@ -59,6 +67,8 @@ export default function StoryMap({
       map.fitBounds(L.latLng(here).toBounds(radius * 2.6), { padding: [24, 24], maxZoom: 16 });
     }
     baseZoom.current = map.getZoom();
+    // The picture is for the eye (the place and distance are written over it); the credit stays text and links.
+    map.getPane('mapPane')?.setAttribute('aria-hidden', 'true');
     L.marker(here, {
       interactive: false,
       keyboard: false,
@@ -68,6 +78,9 @@ export default function StoryMap({
         iconSize: [0, 0],
       }),
     }).addTo(map);
+    if (decorative) {
+      map.attributionControl.getContainer()?.querySelectorAll('a').forEach((link) => { link.tabIndex = -1; });
+    }
     const resize = new ResizeObserver(() => map.invalidateSize());
     resize.observe(ref.current);
     setReady(true);
@@ -76,7 +89,7 @@ export default function StoryMap({
       map.remove();
       mapRef.current = null;
     };
-  }, [lat, lng, radius, tone, paper]);
+  }, [lat, lng, radius, tone, paper, credit, decorative]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -84,5 +97,5 @@ export default function StoryMap({
     map.setView([lat, lng], zoomed ? Math.min(18, baseZoom.current + 2) : baseZoom.current, { animate: true });
   }, [zoomed, ready, lat, lng]);
 
-  return <div ref={ref} className="absolute inset-0" aria-hidden="true" />;
+  return <div ref={ref} className="absolute inset-0" aria-hidden={decorative ? 'true' : undefined} />;
 }

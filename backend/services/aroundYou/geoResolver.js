@@ -329,6 +329,30 @@ function countyAt(latitude, longitude) {
 const countyBoxes = new Map(); // fips -> { minLat, maxLat, minLng, maxLng } in file units
 const FAR_KM = 100; // past this far outside a county's box, the box's distance is answer enough
 
+// A county's outline box in the file's units, or null for an unknown county.
+function boxInUnits(fips) {
+  const key = String(fips || '');
+  const own = loadOutlines().byFips.get(key);
+  if (!own || !own.length) return null;
+  if (!countyBoxes.has(key)) {
+    countyBoxes.set(key, {
+      minLat: Math.min(...own.map((ring) => ring.minLat)),
+      maxLat: Math.max(...own.map((ring) => ring.maxLat)),
+      minLng: Math.min(...own.map((ring) => ring.minLng)),
+      maxLng: Math.max(...own.map((ring) => ring.maxLng)),
+    });
+  }
+  return countyBoxes.get(key);
+}
+
+/** A county's bounding box in degrees ({ minLat, maxLat, minLng, maxLng }), or null for an unknown county. */
+function countyBox(fips) {
+  const box = boxInUnits(fips);
+  if (!box) return null;
+  const { factor } = loadOutlines();
+  return { minLat: box.minLat / factor, maxLat: box.maxLat / factor, minLng: box.minLng / factor, maxLng: box.maxLng / factor };
+}
+
 function kmFromCounty(fips, latitude, longitude) {
   const { byFips, factor } = loadOutlines();
   const own = byFips.get(String(fips || ''));
@@ -336,16 +360,8 @@ function kmFromCounty(fips, latitude, longitude) {
   const lat = Math.round(Number(latitude) * factor);
   const lng = Math.round(Number(longitude) * factor);
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return Infinity;
-  if (!countyBoxes.has(fips)) {
-    countyBoxes.set(fips, {
-      minLat: Math.min(...own.map((ring) => ring.minLat)),
-      maxLat: Math.max(...own.map((ring) => ring.maxLat)),
-      minLng: Math.min(...own.map((ring) => ring.minLng)),
-      maxLng: Math.max(...own.map((ring) => ring.maxLng)),
-    });
-  }
   // A point far outside the county's box: the distance to the box (never more than the real distance).
-  const box = countyBoxes.get(fips);
+  const box = boxInUnits(fips);
   const kmPerUnit = 111.32 / factor;
   const outLat = Math.max(box.minLat - lat, 0, lat - box.maxLat) * kmPerUnit;
   const outLng = Math.max(box.minLng - lng, 0, lng - box.maxLng) * kmPerUnit
@@ -606,5 +622,6 @@ module.exports = {
   countyAt,
   placeAt,
   kmFromCounty,
+  countyBox,
   TIER_ORDER,
 };
