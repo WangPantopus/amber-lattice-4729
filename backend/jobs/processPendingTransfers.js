@@ -203,6 +203,13 @@ async function confirmInvoiceForRelease(payment) {
     logger.warn('processPendingTransfers: invoice payment does not match its invoice; not released', {
       paymentId: payment.id, invoiceId: invoiceId || null, error: error?.message,
     });
+    // A voided invoice's payment is refunded (a failed refund is tried again here, the same request); one its invoice
+    // no longer points at is reported to a person. Either way it is never paid out.
+    if (invoice && (invoice.status === 'void' || invoice.payment_id !== payment.id)) {
+      await invoicePayments.finalize(invoice.id, { paymentId: payment.id, source: 'release' }).catch((err) => {
+        logger.warn('processPendingTransfers: stray invoice payment not settled', { paymentId: payment.id, error: err.message });
+      });
+    }
     return false;
   }
   // A business is paid itself only through its own payout account (the money goes straight on to it). Without one
@@ -219,7 +226,8 @@ async function confirmInvoiceForRelease(payment) {
     const ownerId = await getBusinessPrimaryOwnerId(payment.payee_id);
     const { data: moved, error: moveError } = ownerId ? await supabaseAdmin.from('Payment')
       .update({ payee_id: ownerId, updated_at: new Date().toISOString() })
-      .eq('id', payment.id).eq('payee_id', payment.payee_id).eq('payment_status', PAYMENT_STATES.CAPTURED_HOLD)
+      .eq('id', payment.id).eq('payee_id', payment.payee_id)
+      .in('payment_status', [PAYMENT_STATES.CAPTURED_HOLD, PAYMENT_STATES.REFUNDED_PARTIAL])
       .select('id').maybeSingle() : { data: null, error: null };
     if (moveError || !moved) {
       logger.warn('processPendingTransfers: invoice payment has no owner to receive it; not released', {
@@ -393,6 +401,8 @@ async function processPendingTransfers() {
         }
 
         if (partialBusinessPayment) {
+          // An invoice, pay-link or counter payment is paid out only for its own paid invoice, as below.
+          if (invoicePayment && !(await confirmInvoiceForRelease(payment))) { skipCount++; continue; }
           if (await releasePartiallyRefundedBusinessPayment(payment)) successCount++; else skipCount++;
           continue;
         }

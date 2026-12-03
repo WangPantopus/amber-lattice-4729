@@ -73,9 +73,10 @@ function lines(p) {
   return out;
 }
 
+/** A business sees its customers' first names only (spec principle 8); the last initial is for live alerts. */
 async function payerNames(ids) {
   const people = await shared.personNames(ids);
-  return new Map([...people].map(([id, n]) => [id, n.short]));
+  return new Map([...people].map(([id, n]) => [id, n.first]));
 }
 
 function summary(p, names) {
@@ -99,6 +100,12 @@ function summary(p, names) {
 
 /** A business's payment in full: its lines, payout and what can be refunded now. */
 async function detail(payment) {
+  if (payment.metadata?.package_refund_holds) {
+    // Sessions held for a refund that has since failed come back before the business sees what it can refund.
+    await refunds.settlePackageHolds(payment);
+    const { data: fresh } = await supabaseAdmin.from('Payment').select('*').eq('id', payment.id).maybeSingle();
+    if (fresh) payment = fresh;
+  }
   const names = await payerNames([payment.payer_id]);
   const credit = await refunds.packageCreditOf(payment);
   return {
