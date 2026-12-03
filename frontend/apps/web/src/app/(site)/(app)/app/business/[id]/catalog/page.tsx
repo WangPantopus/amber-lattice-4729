@@ -6,6 +6,8 @@ import { useParams } from 'next/navigation';
 import * as api from '@pantopus/api';
 import type { CatalogCategory, CatalogItem } from '@pantopus/types';
 import { confirmStore } from '@/components/ui/confirm-store';
+import PriceField from '@/components/business/shared/PriceField';
+import { centsFromPriceInput, formatCatalogPrice, PRICE_INPUT_ERROR } from '@/components/business/shared/catalogPrice';
 
 export default function BusinessCatalogPage() {
   const params = useParams();
@@ -19,7 +21,7 @@ export default function BusinessCatalogPage() {
   const [itemForm, setItemForm] = useState({
     name: '',
     kind: 'service',
-    price_cents: '',
+    price: '',
     description: '',
   });
   // One id per intended category or item, reused when the same one is retried, so a lost reply can't add it twice.
@@ -66,19 +68,25 @@ export default function BusinessCatalogPage() {
 
   const addItem = async () => {
     if (!itemForm.name.trim()) return;
+    const priceCents = centsFromPriceInput(itemForm.price);
+    if (priceCents === 'invalid') {
+      setError(PRICE_INPUT_ERROR);
+      return;
+    }
+    setError('');
     setSaving(true);
     try {
       const payload = {
         name: itemForm.name.trim(),
         kind: itemForm.kind as CatalogItem['kind'],
-        price_cents: itemForm.price_cents ? Number(itemForm.price_cents) : undefined,
+        price_cents: priceCents ?? undefined,
         description: itemForm.description.trim() || undefined,
       };
       const draft = JSON.stringify(payload);
       if (pendingItem.current?.draft !== draft) pendingItem.current = { draft, id: crypto.randomUUID() };
       await api.businesses.createCatalogItem(businessId, { ...payload, client_request_id: pendingItem.current.id });
       pendingItem.current = null;
-      setItemForm({ name: '', kind: 'service', price_cents: '', description: '' });
+      setItemForm({ name: '', kind: 'service', price: '', description: '' });
       await load();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Failed to add item');
@@ -157,7 +165,7 @@ export default function BusinessCatalogPage() {
                   ))}
                 </select>
               </label>
-              <Field label="Price (cents)" value={itemForm.price_cents} onChange={(v) => setItemForm((f) => ({ ...f, price_cents: v }))} />
+              <PriceField value={itemForm.price} onChange={(v) => setItemForm((f) => ({ ...f, price: v }))} className="border-app-border" />
               <Field label="Description" value={itemForm.description} onChange={(v) => setItemForm((f) => ({ ...f, description: v }))} />
             </div>
             <button onClick={addItem} disabled={saving} className="mt-3 px-3 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 disabled:opacity-50">
@@ -175,7 +183,7 @@ export default function BusinessCatalogPage() {
                     <div>
                       <div className="text-sm font-medium text-app-text">{item.name}</div>
                       <div className="text-xs text-app-text-secondary">
-                        {item.kind} {item.price_cents != null ? `· $${(item.price_cents / 100).toFixed(2)}` : ''}
+                        {item.kind} {item.price_cents != null ? `· ${formatCatalogPrice(item.price_cents)}` : ''}
                       </div>
                     </div>
                     <button onClick={() => void archiveItem(item.id)} className="text-xs text-red-600 hover:underline">

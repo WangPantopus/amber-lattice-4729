@@ -1,5 +1,8 @@
 # Build from the repository root so production uses the same lockfile as CI.
-FROM node:22-alpine AS base
+# node:22-alpine as every release resolved it on December 2, 2026 (multi-platform index). A tag can be moved to
+# other contents, a digest can't. To update, replace the digest with the tag's current one.
+ARG NODE_IMAGE=node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
+FROM ${NODE_IMAGE} AS base
 RUN corepack enable && corepack prepare pnpm@9.15.4 --activate
 WORKDIR /workspace
 
@@ -17,13 +20,13 @@ RUN pnpm --filter pantopus-backend deploy --prod /out
 FROM dependencies AS all-deps
 RUN pnpm --filter pantopus-backend deploy /out
 
-FROM node:22-alpine AS development
+FROM ${NODE_IMAGE} AS development
 WORKDIR /app
 COPY --from=all-deps /out ./
 EXPOSE 8000
 CMD ["npm", "run", "dev"]
 
-FROM node:22-alpine AS production
+FROM ${NODE_IMAGE} AS production
 WORKDIR /app
 # DOTENV_CONFIG_QUIET: the image has no .env files; skip dotenv's notices.
 ENV NODE_ENV=production DOTENV_CONFIG_QUIET=true

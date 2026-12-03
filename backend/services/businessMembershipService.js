@@ -11,6 +11,7 @@
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
+const { chosenUsernameOrNull } = require('../utils/personalUsername');
 
 // This business's seats bound to the user (any state unless activeOnly). Throws when a read fails.
 async function boundSeats(businessUserId, userId, { activeOnly = false } = {}) {
@@ -54,9 +55,9 @@ async function findActiveSeat(businessUserId, userId) {
   return seats?.[0] || null;
 }
 
-// A seat is named as migration 20260930184000 names the seats it backfills: by the member's team title (a
-// manager's "Front Desk", or "Owner" for the business's creator), else by their first name. Someone with a Local
-// Profile goes by its name instead, as teammates see them everywhere else. display_name is required.
+// A seat is named by the member's team title (a manager's "Front Desk", or "Owner" for the business's creator), else
+// by the name they show others: their Local Profile's name, as teammates see them everywhere else, or a username they
+// chose. Never the private account's first or full name. display_name is required.
 async function seatDisplayName(businessUserId, userId, title) {
   let teamTitle = (title || '').trim();
   if (!teamTitle) {
@@ -70,11 +71,10 @@ async function seatDisplayName(businessUserId, userId, title) {
   }
   if (teamTitle) return teamTitle;
   const [{ data: user }, { data: profile }] = await Promise.all([
-    supabaseAdmin.from('User').select('first_name, name').eq('id', userId).maybeSingle(),
+    supabaseAdmin.from('User').select('username').eq('id', userId).maybeSingle(),
     supabaseAdmin.from('LocalProfile').select('display_name').eq('user_id', userId).maybeSingle(),
   ]);
-  return (profile?.display_name || '').trim()
-    || (user?.first_name || '').trim() || (user?.name || '').trim().split(/\s+/)[0] || 'Team Member';
+  return (profile?.display_name || '').trim() || chosenUsernameOrNull(user?.username) || 'Team Member';
 }
 
 /**

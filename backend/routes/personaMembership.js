@@ -135,6 +135,9 @@ router.post('/upgrade', validate(tierChangeSchema), async (req, res) => {
     logger.warn('persona_membership.upgrade_failed', {
       membershipId: membership.id, error: err.message,
     });
+    if (['membership_not_active', 'upgrade_payment_declined'].includes(err.code)) {
+      return res.status(err.status).json({ code: err.code, error: err.message });
+    }
     return res.status(400).json({ error: err.message });
   }
 
@@ -278,16 +281,28 @@ router.post('/refund-request',
       // Validate that the fan actually has an sla_missed thread on
       // this persona. Audience-profile §7.2: refund eligibility is
       // gated on the SLA contract being broken, not on the fan's
-      // unilateral request.
-      const { data: threads } = await supabaseAdmin
+      // unilateral request. The refund is for this period's unused days,
+      // so the reply must have fallen due in this period: an older
+      // missed reply was a previous period's.
+      const DAY_MS = 24 * 3600 * 1000;
+      const periodStartMs = membership.current_period_start
+        ? new Date(membership.current_period_start).getTime() : null;
+      let threadQuery = supabaseAdmin
         .from('PersonaDmThread')
-        .select('id')
+        .select('id, created_at')
         .eq('membership_id', membership.id);
+      if (periodStartMs) {
+        const longestSlaDays = Math.max(...Object.values(dmService.SLA_DAYS_BY_POLICY));
+        threadQuery = threadQuery.gte('created_at', new Date(periodStartMs - longestSlaDays * DAY_MS).toISOString());
+      }
+      const { data: threads } = await threadQuery;
       let qualified = false;
       for (const t of threads || []) {
         if (req.body.thread_id && t.id !== req.body.thread_id) continue;
         const status = await dmService.getReplyPolicyStatus(t.id);
-        if (status?.status === 'sla_missed') {
+        if (status?.status !== 'sla_missed') continue;
+        const dueMs = new Date(t.created_at).getTime() + status.slaDays * DAY_MS;
+        if (!periodStartMs || dueMs >= periodStartMs) {
           qualified = true;
           break;
         }

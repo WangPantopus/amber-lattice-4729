@@ -294,7 +294,8 @@ final class CardTablePassOnModel {
         if card.byLink, let link = sentLink {
             let from = HolidayCardWords.firstName(content.toName)
             let copy = CardTableMenuItem(title: "Copy link", identifier: "cardPassOnCopyLink") { [weak model] in
-                UIPasteboard.general.string = link
+                // Whoever holds the link opens the card: this phone's pasteboard only, for a while.
+                SensitivePasteboard.copy(link)
                 model?.showToast("Link copied.")
             }
             let share = CardTableMenuItem(title: "Share", identifier: "cardPassOnShareLink") { [weak model] in

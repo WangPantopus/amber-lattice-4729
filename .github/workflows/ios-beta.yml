@@ -47,8 +47,22 @@ jobs:
           bundler-cache: true
           working-directory: frontend/apps/ios
 
+      # The release Homebrew installed here until December 2026 (2.48.0), from its release zip checked by
+      # SHA-256 (the release page lists it), so a runner update can't change it. Same as ios-ci.yml.
       - name: Install XcodeGen
-        run: brew install xcodegen
+        env:
+          XCODEGEN_VERSION: "2.48.0"
+          XCODEGEN_ZIP_SHA256: 620c9f0dc10849f94728ab5df52d225ebab8187439dd6fee1925e59e80dff892
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download "$XCODEGEN_VERSION" --repo yonaskolb/XcodeGen --pattern xcodegen.zip \
+            --output "$RUNNER_TEMP/xcodegen.zip" --clobber ||
+            curl -fsSL --retry 3 --retry-all-errors --connect-timeout 30 --max-time 120 \
+              "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip" -o "$RUNNER_TEMP/xcodegen.zip"
+          echo "$XCODEGEN_ZIP_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -o -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
 
       # Secrets reach the shell through env, never through template
       # interpolation inside a script.

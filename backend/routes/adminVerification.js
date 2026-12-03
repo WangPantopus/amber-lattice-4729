@@ -24,6 +24,9 @@ const s3 = require('../services/s3Service');
 const businessVerificationStorage = require('../services/businessVerificationStorage');
 const { unverifiedSameNamePages } = require('../services/businessAddressService');
 const notificationService = require('../services/notificationService');
+// A business claim's code rows (fast business onboarding) are proved by the owner, never by a reviewer.
+const { CLAIM_EVIDENCE_TYPES } = require('../services/businessClaim/evidence');
+const { upgradeStatus } = require('../services/businessClaim/link');
 
 // A reviewer opens each document through a short-lived link instead of a stored URL.
 const DOCUMENT_LINK_SECONDS = 10 * 60;
@@ -55,6 +58,7 @@ router.get('/queue', async (req, res) => {
         created_at
       `, { count: 'exact' })
       .eq('status', 'pending')
+      .not('evidence_type', 'in', `(${CLAIM_EVIDENCE_TYPES.join(',')})`)
       .order('created_at', { ascending: true })
       .range(offset, offset + limit - 1);
 
@@ -232,7 +236,7 @@ async function reviewEvidence(evidenceId, decision, adminUserId, notes) {
     .eq('id', evidenceId)
     .single();
 
-  if (fetchErr || !evidence) {
+  if (fetchErr || !evidence || CLAIM_EVIDENCE_TYPES.includes(evidence.evidence_type)) {
     return { error: 'Evidence not found', status: 404 };
   }
 
@@ -263,25 +267,14 @@ async function reviewEvidence(evidenceId, decision, adminUserId, notes) {
   let nonprofitVerified = false;
 
   if (decision === 'approved') {
-    // Upgrade business verification status to document_verified
-    const { error: profileErr } = await supabaseAdmin
-      .from('BusinessProfile')
-      .update({
-        verification_status: 'document_verified',
-        verification_tier: 'document_verified',
-        // The apps' verified mark reads the identity tier; a document approval is bi3.
-        identity_verification_tier: 'bi3_documented',
-        verified_at: now,
-        verified_by: adminUserId,
-        updated_at: now,
-      })
-      .eq('business_user_id', businessId);
-
-    if (profileErr) {
+    // Upgrade business verification status to document_verified (bi3, which the apps' verified mark reads). A
+    // business already government_verified (a registry phone proof) stays so.
+    try {
+      verificationStatus = (await upgradeStatus(businessId, 'document_verified', adminUserId)).verification_status;
+    } catch (profileErr) {
       logger.error('Error updating profile verification after admin review', { error: profileErr.message, businessId });
+      verificationStatus = 'document_verified';
     }
-
-    verificationStatus = 'document_verified';
 
     // The business is now verified as the type it has: one that earns a reduced rate gets it (a nonprofit's 0%
     // needs its EIN or tax-exempt letter).

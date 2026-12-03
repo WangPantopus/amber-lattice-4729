@@ -300,13 +300,19 @@ router.get('/records/assets', verifyToken, async (req, res) => {
     const homeIds = homeId && isUuid(homeId) ? accessible.filter((id) => id === homeId) : accessible;
     if (!homeIds.length) return res.json({ assets: [], rooms: [] });
 
-    const { data: assets, error } = await supabaseAdmin
-      .from('HomeAsset')
-      .select('*')
-      .in('home_id', homeIds)
-      .order('name');
+    // Every mail reader sees the Home's records by name, room and linked mail; their details (maker, model, purchase
+    // date, warranty) and photos only where the caller has assets.view, as GET /api/homes/:id/assets requires.
+    const [{ data: homeAssets, error }, viewHomes] = await Promise.all([
+      supabaseAdmin
+        .from('HomeAsset')
+        .select('*')
+        .in('home_id', homeIds)
+        .order('name'),
+      photoViewHomes(homeIds, userId),
+    ]);
 
     if (error) throw error;
+    const assets = homeAssets || [];
 
     // Get link counts
     const assetIds = (assets || []).map(a => a.id);
@@ -332,7 +338,6 @@ router.get('/records/assets', verifyToken, async (req, res) => {
         .order('taken_at', { ascending: false });
       if (photoReadError) throw photoReadError;
       const homeOf = new Map((assets || []).map((a) => [a.id, a.home_id]));
-      const viewHomes = await photoViewHomes([...homeOf.values()], userId);
       const photos = await presentPhotos(rows, (assetId) => homeOf.get(assetId), viewHomes);
       photos.forEach((p) => {
         (photosByAsset[p.asset_id] = photosByAsset[p.asset_id] || [])
@@ -347,7 +352,7 @@ router.get('/records/assets', verifyToken, async (req, res) => {
       name: a.name,
       category: a.category || 'other',
       room: a.room,
-      ...assetRecordFields(a),
+      ...(viewHomes.has(a.home_id) ? assetRecordFields(a) : {}),
       linked_mail_count: linkCounts[a.id] || 0,
       linked_gig_count: gigCounts[a.id] || 0,
       photo_url: photosByAsset[a.id]?.[0]?.url || null,
@@ -412,11 +417,22 @@ router.get('/records/asset/:id/mail', verifyToken, async (req, res) => {
       .eq('asset_id', assetId)
       .order('taken_at', { ascending: false });
     if (photoReadError) throw photoReadError;
-    const photos = await presentPhotos(photoRows, () => asset.home_id, await photoViewHomes([asset.home_id], userId));
+    const viewHomes = await photoViewHomes([asset.home_id], userId);
+    const photos = await presentPhotos(photoRows, () => asset.home_id, viewHomes);
 
-    const enrichedAsset = {
+    // The record's own details (serial number, price, warranty, notes) need assets.view on its Home, as its photos
+    // do; a mail reader without it still sees the letters linked to it.
+    const enrichedAsset = viewHomes.has(asset.home_id) ? {
       ...asset,
       ...assetRecordFields(asset),
+      linked_mail_count: mail.length,
+      linked_gig_count: 0,
+    } : {
+      id: asset.id,
+      home_id: asset.home_id,
+      name: asset.name,
+      category: asset.category,
+      room: asset.room,
       linked_mail_count: mail.length,
       linked_gig_count: 0,
     };
@@ -964,11 +980,24 @@ router.post('/community/publish', verifyToken, validate(publishSchema), async (r
   }
 });
 
+// A community item is reacted to, RSVP'd or flagged only by the people whose feed shows it: readers of its Home's mail
+// (the rule GET /community/feed lists by).
+async function feedCommunityItem(itemId, userId) {
+  const [{ data: item, error }, homeIds] = await Promise.all([
+    supabaseAdmin.from('CommunityMailItem').select('id, home_id').eq('id', itemId).maybeSingle(),
+    getAccessibleHomeIds(userId),
+  ]);
+  if (error) throw error;
+  return item && homeIds.includes(item.home_id) ? item : null;
+}
+const COMMUNITY_ITEM_NOT_FOUND = { error: 'Community item not found' };
+
 // POST /community/react — add a reaction
 router.post('/community/react', verifyToken, validate(reactSchema), async (req, res) => {
   try {
     const userId = req.user.id;
     const { communityItemId, reactionType } = req.body;
+    if (!(await feedCommunityItem(communityItemId, userId))) return res.status(404).json(COMMUNITY_ITEM_NOT_FOUND);
 
     // Toggle: if already reacted with same type, remove it
     const { data: existing } = await supabaseAdmin
@@ -1021,6 +1050,7 @@ router.post('/community/rsvp', verifyToken, validate(rsvpSchema), async (req, re
   try {
     const userId = req.user.id;
     const { communityItemId } = req.body;
+    if (!(await feedCommunityItem(communityItemId, userId))) return res.status(404).json(COMMUNITY_ITEM_NOT_FOUND);
 
     // Add will_attend reaction
     const { data: existing } = await supabaseAdmin
@@ -1065,9 +1095,11 @@ router.post('/community/flag', verifyToken, validate(flagSchema), async (req, re
   try {
     const userId = req.user.id;
     const { communityItemId } = req.body;
+    if (!(await feedCommunityItem(communityItemId, userId))) return res.status(404).json(COMMUNITY_ITEM_NOT_FOUND);
 
-    // Add concerned reaction as a flag
-    await supabaseAdmin
+    // Add concerned reaction as a flag. One flag per person per item (the reaction's unique key): a repeat records
+    // nothing new.
+    const { error: flagError } = await supabaseAdmin
       .from('CommunityReaction')
       .insert({
         community_item_id: communityItemId,
@@ -1075,7 +1107,7 @@ router.post('/community/flag', verifyToken, validate(flagSchema), async (req, re
         reaction_type: 'concerned',
       });
 
-    logMailEvent(userId, 'community_flagged', null, { communityItemId });
+    if (!flagError) logMailEvent(userId, 'community_flagged', null, { communityItemId });
     res.json({ message: 'Item flagged for review' });
   } catch (err) {
     logger.error('[P3] POST /community/flag failed', { error: err.message });

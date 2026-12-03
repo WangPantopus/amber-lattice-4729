@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const supabaseAdmin = require('../config/supabaseAdmin');
+const { documentSignatureMatches } = require('./diskUploadStorage');
 
 const MAX_DOCUMENT_BYTES = 25 * 1024 * 1024;
 const MIME_TYPES = new Set([
@@ -58,6 +59,10 @@ async function upload({ homeId, documentId, buffer, mimeType }) {
   }
   if (!MIME_TYPES.has(mimeType)) {
     throw storageError('INVALID_DOCUMENT_TYPE', 'This file type is not supported.', 415);
+  }
+  // Every caller's PDF or Word/Excel bytes must carry that format's signature.
+  if (!documentSignatureMatches(mimeType, buffer.subarray(0, 1024))) {
+    throw storageError('INVALID_DOCUMENT_TYPE', 'The file content does not match its type.', 415);
   }
   const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
   const key = documentKey(homeId, documentId, sha256);

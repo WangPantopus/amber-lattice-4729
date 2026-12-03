@@ -2609,7 +2609,10 @@ router.post('/:id/request-postcard', postcardNoStore, verifyToken, postcardLimit
     if (!(await mayRequestPostcard(req.params.id, req.user.id))) {
       return res.status(403).json({ error: 'You do not have a pending claim on this home.' });
     }
-    const postalHold = await postalRecheckService.holdForHome(req.params.id);
+    // The same holds as POST /:id/postcard-requests: a reported card stops further cards for this person here.
+    const [addressHold, reportHold] = await Promise.all([
+      postalRecheckService.holdForHome(req.params.id), reportedCardHold(req.params.id, req.user.id)]);
+    const postalHold = addressHold || reportHold;
     if (postalHold) return res.status(409).json({ code: postalHold.code, error: postalHold.message });
     const result = await homePostcardService.request(req.params.id, req.user.id);
     return res.status(result.status).json(result.body);

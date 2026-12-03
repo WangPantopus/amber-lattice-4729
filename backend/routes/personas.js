@@ -718,7 +718,7 @@ router.patch('/me/audience/:membershipId', verifyToken, validate(audienceMemberA
 
     const { data: membership, error: findErr } = await supabaseAdmin
       .from('PersonaMembership')
-      .select('id, status, source, user_id')
+      .select('id, status, source, user_id, stripe_subscription_id, tier:PersonaTier!tier_id(rank)')
       .eq('id', req.params.membershipId)
       .eq('persona_id', persona.id)
       .maybeSingle();
@@ -932,12 +932,17 @@ router.patch('/:id/followers/:followId', verifyToken, validate(ownerFollowerUpda
 
     const { data: existing, error: existingError } = await supabaseAdmin
       .from('PersonaMembership')
-      .select('*')
+      .select('*, tier:PersonaTier!tier_id(rank)')
       .eq('id', req.params.followId)
       .eq('persona_id', persona.id)
       .maybeSingle();
     if (existingError) return res.status(500).json({ error: 'Failed to load follower' });
     if (!existing) return res.status(404).json({ error: 'Follower not found' });
+    // A paying member's status follows their subscription (cancel, block);
+    // changing it here would end their access while billing went on.
+    if (req.body.status && req.body.status !== existing.status && isPaidPersonaMembership(existing)) {
+      return paidMembershipConflict(res);
+    }
 
     const updates = { ...req.body, updated_at: new Date().toISOString() };
     if (updates.status === 'active' && existing.status !== 'active') {
@@ -1017,12 +1022,17 @@ router.get('/:handle/posts', optionalAuth, async (req, res) => {
       return res.status(404).json({ error: 'Beacon not found' });
     }
     const viewerId = req.user?.id || null;
-    const follow = await getPersonaFollow(persona.id, viewerId);
-    let viewerRank = persona.user_id === viewerId
-      ? 4
-      : await getViewerTierRankForPersona(persona.id, viewerId);
-    if (follow?.status === 'active' && viewerRank < 1) viewerRank = 1;
-    if (follow?.relationship_type === 'subscriber' && viewerRank < 2) viewerRank = 2;
+    // The viewer's rank comes from their membership's tier, and only while it
+    // is active or past_due; a free follow reads as rank 1. A viewer the
+    // Beacon blocked can't read its updates, as on its broadcast channel.
+    const isOwner = !!viewerId && persona.user_id === viewerId;
+    const [blocked, viewerRank] = isOwner
+      ? [false, 4]
+      : await Promise.all([
+        isViewerBlockedFromPersona(persona.id, viewerId),
+        getViewerTierRankForPersona(persona.id, viewerId),
+      ]);
+    if (blocked) return res.status(403).json({ error: 'You cannot view these updates' });
 
     const { data: posts, error } = await (await postScopeAccess(viewerId)).query(supabaseAdmin
       .from('Post')

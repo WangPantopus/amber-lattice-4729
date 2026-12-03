@@ -8,6 +8,7 @@ const {
   resetTables,
   seedTable,
   getTable,
+  setRpcMock,
 } = require('../__mocks__/supabaseAdmin');
 
 // The moduleNameMapper in jest.config.js handles: supabaseAdmin, supabase,
@@ -151,10 +152,15 @@ describe('POST /api/listings/:id/reveal-address', () => {
         status: 'active',
       },
     ]);
+    seedTable('ChatRoom', [{ id: 'room-1', type: 'direct' }]);
     seedTable('ChatParticipant', [
       { id: 'cp-1', room_id: 'room-1', user_id: AUTHOR_ID },
       { id: 'cp-2', room_id: 'room-1', user_id: BUYER_ID },
     ]);
+    // The reveal posts in the pair's direct chat (get_or_create_direct_chat, verified against a live stack).
+    setRpcMock(async (name) => (name === 'get_or_create_direct_chat'
+      ? { data: 'room-1', error: null }
+      : { data: null, error: { message: 'No RPC mock configured' } }));
 
     await request(app)
       .post(`/api/listings/${LISTING_ID}/reveal-address`)

@@ -1,0 +1,158 @@
+'use strict';
+
+// Which proofs a found business can use, and the small rules they share: the website domains a proof can stand on,
+// free webmail, masking a phone.
+
+// Addresses anyone can get: an email there proves nothing about a business.
+const FREE_EMAIL_DOMAINS = new Set([
+  'gmail.com', 'googlemail.com', 'yahoo.com', 'ymail.com', 'rocketmail.com', 'outlook.com', 'hotmail.com', 'live.com',
+  'msn.com', 'icloud.com', 'me.com', 'mac.com', 'aol.com', 'aim.com', 'protonmail.com', 'proton.me', 'pm.me',
+  'gmx.com', 'gmx.us', 'mail.com', 'zoho.com', 'zohomail.com', 'yandex.com', 'hey.com', 'fastmail.com',
+  'tutanota.com', 'comcast.net', 'verizon.net', 'att.net', 'sbcglobal.net', 'bellsouth.net', 'cox.net',
+  'charter.net', 'earthlink.net', 'frontier.com', 'centurylink.net', 'q.com', 'juno.com', 'netzero.net',
+]);
+
+// Sites that host many businesses' pages. A page there is not the business's own domain: no email on it, no DNS.
+const SHARED_SITES = [
+  'facebook.com', 'fb.com', 'instagram.com', 'tiktok.com', 'x.com', 'twitter.com', 'linkedin.com', 'youtube.com',
+  'yelp.com', 'google.com', 'goo.gl', 'g.page', 'business.site', 'linktr.ee', 'linktree.com', 'nextdoor.com',
+  'tripadvisor.com', 'doordash.com', 'ubereats.com', 'grubhub.com', 'toasttab.com', 'square.site', 'squareup.com',
+  'wixsite.com', 'squarespace.com', 'weebly.com', 'wordpress.com', 'godaddysites.com', 'carrd.co', 'myshopify.com',
+  'business.com', 'mindbodyonline.com', 'vagaro.com', 'booksy.com', 'schedulicity.com', 'styleseat.com',
+  'etsy.com', 'amazon.com', 'angi.com', 'homeadvisor.com', 'thumbtack.com', 'houzz.com', 'bbb.org',
+];
+
+const onSite = (domain, site) => domain === site || domain.endsWith(`.${site}`);
+
+/** A website's host, lowercase, without "www."; null for anything that isn't a plain http(s) host name. */
+function domainOf(urlOrDomain) {
+  let text = String(urlOrDomain || '').trim().toLowerCase();
+  if (!text) return null;
+  if (!/^[a-z][a-z0-9+.-]*:\/\//.test(text)) text = `https://${text}`;
+  let host;
+  try {
+    const url = new URL(text);
+    if (!['http:', 'https:'].includes(url.protocol)) return null;
+    host = url.hostname;
+  } catch {
+    return null;
+  }
+  host = host.replace(/^www\./, '').replace(/\.$/, '');
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) || /^\d+(\.\d+){3}$/.test(host)) return null;
+  return host;
+}
+
+/** A full http(s) URL for a website given as a URL or a bare domain ("lacamas.com" → "https://lacamas.com"), or null. */
+function httpsUrl(value) {
+  const text = String(value || '').trim();
+  if (!text) return null;
+  const withScheme = /^https?:\/\//i.test(text) ? text : `https://${text.replace(/^\/+/, '')}`;
+  return domainOf(withScheme) ? withScheme : null;
+}
+
+/** A domain on a site that hosts many businesses (a Facebook page, a Wix subdomain). */
+function isSharedSite(domain) {
+  return Boolean(domain) && SHARED_SITES.some((site) => onSite(domain, site));
+}
+
+/** The business's own domain (email can prove it), or null. */
+function ownDomain(urlOrDomain) {
+  const domain = domainOf(urlOrDomain);
+  if (!domain || isSharedSite(domain) || FREE_EMAIL_DOMAINS.has(domain)) return null;
+  return domain;
+}
+
+function isFreeEmailDomain(domain) {
+  return FREE_EMAIL_DOMAINS.has(String(domain || '').toLowerCase());
+}
+
+/** "(360) •••-•142": the area code and the last three digits of a US number. */
+function maskPhone(e164) {
+  const digits = String(e164 || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+  if (digits.length !== 10) return null;
+  return `(${digits.slice(0, 3)}) •••-•${digits.slice(7)}`;
+}
+
+/** "(360) 555-0142". */
+function displayPhone(e164) {
+  const digits = String(e164 || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+  if (digits.length !== 10) return null;
+  return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
+}
+
+/** "j•••@lacamasgutter.com". */
+function maskEmail(email) {
+  const [local, domain] = String(email || '').split('@');
+  if (!local || !domain) return null;
+  return `${local[0]}•••@${domain}`;
+}
+
+// Fastest first (contract §5.1).
+const PROOF_ORDER = ['registry_phone', 'domain_email', 'dns_txt', 'catalog_phone', 'mail_code', 'document'];
+
+/**
+ * The proofs a found business can use, fastest first. `members` are the tied entries of one result:
+ * { source: 'public_record'|'catalog'|'map_place', has_phone, website_domain, website, street, home_like }.
+ */
+function availableProofs(members, chainDomains = new Set()) {
+  const proofs = new Set(['document']);
+  const registryPhone = members.some((m) => m.source === 'public_record' && m.has_phone);
+  if (registryPhone) proofs.add('registry_phone');
+  // A chain's domain (many locations, or a brand) proves a job at the chain, not this store.
+  const usable = (m) => {
+    const domain = domainOf(m.website_domain || m.website);
+    return domain && !isSharedSite(domain) && !chainDomains.has(domain) && !m.brand ? domain : null;
+  };
+  if (members.some((m) => usable(m) && ownDomain(usable(m)))) proofs.add('domain_email');
+  if (members.some((m) => usable(m))) proofs.add('dns_txt');
+  if (!registryPhone && members.some((m) => m.source !== 'public_record' && m.has_phone)) proofs.add('catalog_phone');
+  if (members.some((m) => m.street) && !members.some((m) => m.home_like)) proofs.add('mail_code');
+  return PROOF_ORDER.filter((proof) => proofs.has(proof));
+}
+
+/** 'YYYY-MM-DD' from a date string or a Date (pg answers Dates), or null. */
+function isoDay(value) {
+  if (!value) return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString().slice(0, 10);
+  const text = String(value);
+  if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.slice(0, 10);
+  const parsed = new Date(text);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString().slice(0, 10);
+}
+
+const KIND_LABELS = {
+  contractor_licence: 'Contractor', nonprofit: 'Nonprofit', health_credential: 'Health provider', carrier: 'Carrier',
+  childcare_licence: 'Childcare', liquor_licence: 'Bar or liquor store', registration: null,
+};
+const sentence = (text) => {
+  const t = String(text || '').trim().toLowerCase();
+  return t ? t[0].toUpperCase() + t.slice(1) : null;
+};
+
+/**
+ * What a record's business does, in a few words: its licence specialty ("Painting/wallcovering"), its licence type
+ * when the specialty says nothing ("General contractor", "Electrical contractor"), the health taxonomy, or its kind.
+ */
+function categoryOfRecord(record) {
+  if (!record) return null;
+  const licence = record.facts?.licence || {};
+  const specialty = Array.isArray(licence.specialties) ? licence.specialties[0] : null;
+  const type = licence.type ? String(licence.type) : '';
+  // WA's construction licences name a trade as the specialty; its plumbing and electrical licences name a level there
+  // ("RESIDENTIAL", "JOURNEY LEVEL"), so the type says more. Oregon's types carry residential/commercial and a level.
+  if (/^construction contractor$/i.test(type)) {
+    return specialty && !/^general$/i.test(specialty) ? sentence(specialty) : 'General contractor';
+  }
+  if (type) return sentence(type.replace(/^(residential|commercial)\s+/i, '').replace(/\s+level\s+\d+$/i, ''));
+  if (specialty) return sentence(specialty);
+  const taxonomy = record.facts?.health?.taxonomies?.find((t) => t.primary) || record.facts?.health?.taxonomies?.[0];
+  if (taxonomy?.label) return taxonomy.label;
+  return KIND_LABELS[record.kind] || null;
+}
+
+// A domain on this many listings or more is a chain's: its email or DNS proves a job there, not one store.
+const CHAIN_LISTINGS = 3;
+
+module.exports = {
+  categoryOfRecord, CHAIN_LISTINGS, httpsUrl, isoDay, domainOf, ownDomain, isSharedSite, isFreeEmailDomain, maskPhone, displayPhone, maskEmail, availableProofs, PROOF_ORDER,
+};
