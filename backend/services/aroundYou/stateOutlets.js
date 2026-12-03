@@ -5,18 +5,29 @@
  * first, with no Claude call; piece 2's "Across <State>" reads the rows it makes (`rss:state_<xx>`).
  */
 
+// `paused`: an outlet whose own terms forbid what Pantopus does with a feed (read on its site December 3, 2026). Its
+// state keeps its region (recalls, statewide newsrooms, rivers and forecasts through its counties); the outlet is
+// written as paused by its terms and never read, never turned on by a rule. Turn one on only with the outlet's written
+// permission: delete its `paused` line here (the next daily state check reads it again), or Approve it under
+// "Paused or quarantined" on /app/admin/sources (a person's decision stands).
 const STATE_OUTLETS = Object.freeze({
   AL: { name: 'Alabama Reflector', feed: 'https://alabamareflector.com/feed/' },
   AK: { name: 'Alaska Beacon', feed: 'https://alaskabeacon.com/feed/' },
   AZ: { name: 'Arizona Mirror', feed: 'https://azmirror.com/feed/' },
   AR: { name: 'Arkansas Advocate', feed: 'https://arkansasadvocate.com/feed/' },
-  CA: { name: 'CalMatters', feed: 'https://calmatters.org/feed/' },
+  CA: {
+    name: 'CalMatters', feed: 'https://calmatters.org/feed/',
+    paused: "CalMatters' terms of use forbid automated access to its site",
+  },
   CO: { name: 'Colorado Newsline', feed: 'https://coloradonewsline.com/feed/' },
   CT: { name: 'CT Mirror', feed: 'https://ctmirror.org/feed/' },
   DE: { name: 'Spotlight Delaware', feed: 'https://spotlightdelaware.org/feed/' },
   FL: { name: 'Florida Phoenix', feed: 'https://floridaphoenix.com/feed/' },
   GA: { name: 'Georgia Recorder', feed: 'https://georgiarecorder.com/feed/' },
-  HI: { name: 'Honolulu Civil Beat', feed: 'https://www.civilbeat.org/feed/' },
+  HI: {
+    name: 'Honolulu Civil Beat', feed: 'https://www.civilbeat.org/feed/',
+    paused: "Civil Beat's terms of service forbid scraping and any AI use of its content",
+  },
   ID: { name: 'Idaho Capital Sun', feed: 'https://idahocapitalsun.com/feed/' },
   IL: { name: 'Capitol News Illinois', feed: 'https://capitolnewsillinois.com/feed/' },
   IN: { name: 'Indiana Capital Chronicle', feed: 'https://indianacapitalchronicle.com/feed/' },

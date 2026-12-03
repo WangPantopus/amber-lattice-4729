@@ -91,7 +91,7 @@ Contents:
 
 | Kind | Read by | Region | Rights |
 |---|---|---|---|
-| A state's capitol outlet (States Newsroom and partners; DC: The 51st), plus a checked statewide newsroom where one is listed (Washington: InvestigateWest) | Lambda | state | capitol outlet: open licence (DC's: brief-only); others brief-only |
+| A state's capitol outlet (States Newsroom and partners; DC: The 51st), plus a checked statewide newsroom where one is listed (Washington: InvestigateWest). Hawaii's and California's are paused by their own terms | Lambda | state | brief-only (no capitol outlet's licence covers a commercial brief; see [open items](#11-open-items-for-the-founder)) |
 | Local outlets' RSS feeds (found by the finder, added by hand, or from a permitted directory) | Lambda | county, metro, town | brief-only unless public record |
 | Government sites: CivicPlus News Flash, Alert Center and calendars; other `.ics` calendars; school districts | feeds job (calendars), Lambda (RSS) | county, town | public record |
 | Legistar meetings and agendas | feeds job | county, town | public record |
@@ -179,7 +179,7 @@ how many name the place, and does a story page ask for a subscription.
   - A quarantined source's stories leave the magazine and the public pages (AYM-SERVER PR 7).
   - An admin's Resume brings everything back and resets the reports.
 - **Rights:** on the worker's first hourly run, and whenever the monitor reads a feed, a government site is marked
-  public record and a capitol outlet open licence.
+  public record and a capitol outlet brief-only (one marked open licence before December 3 included).
 
 ### Pacing and robots
 
@@ -241,7 +241,8 @@ how many name the place, and does a story page ask for a subscription.
 **Rules enforced in code:**
 - A commercial outlet's story is written from its headline and its feed's own summary only: never its page, never
   past a paywall.
-- An official or open-licence page may be read in full, only where its robots.txt lets Pantopus in.
+- An official or open-licence page may be read in full, only where its robots.txt lets Pantopus in. (The only
+  open-licence source today is Wikipedia's On This Day; the capitol outlets are brief-only.)
 - At most 180 words from one commercial source, 260 from several, 450 when every source is official or open-licence.
 - No run of more than 15 words copied from any source. A copying brief is rewritten once, and anything still copied
   is cut.
@@ -504,6 +505,29 @@ databases.
 - **Directories:** INN, LION Publishers, 6AM City and Axios Local need written permission or a member export.
   CPB's station list (478 public radio and TV newsrooms) exists only in Internet Archive copies, whose terms say
   research use; it is kept outside the repo until you decide.
+- **Capitol outlets' licences** (read December 3, 2026; all are brief-only now, headline and feed summary):
+  - States Newsroom's 39 outlets: CC BY-NC-ND 4.0, not for commercial use and no adaptations.
+  - CommonWealth Beacon, New York Focus, Capitol News Illinois and the Texas Tribune allow commercial republication,
+    but word for word only.
+  - CT Mirror, Spotlight Delaware, VTDigger, WyoFile, Honolulu Civil Beat and The 51st: permission, eligibility or
+    nothing offered.
+  - CalMatters: unclear (its guidelines and the licence on its articles disagree). Mississippi Today: not read
+    (blocked).
+  - None licenses a brief. Full-text briefs from these outlets would need their permission (a partnership would be
+    `partner_full`).
+- **Paused by their own terms; turn on only with the outlet's written permission:**
+  - **Honolulu Civil Beat** (Hawaii's capitol outlet): its terms of service forbid scraping and any AI use of its
+    content.
+  - **CalMatters** (California's): its terms of use forbid automated access to its site.
+  - Neither feed is read, here or in production. The daily state check writes each as paused by its terms and never
+    turns it on, and the finder never proposes it.
+  - Hawaii's and California's editions keep their recalls, rivers, forecast discussions and county sources, but Across
+    Hawaii and Across California are empty (neither state has another statewide source).
+  - **To turn one on:** Approve it under "Paused or quarantined" on `/app/admin/sources`; a person's decision then
+    stands. Or delete its `paused` line in `backend/services/aroundYou/stateOutlets.js`, and the next daily state check
+    reads it again.
+  - Their feeds also carry other outlets' stories (half of the Washington State Standard's), so a per-feed tier can't
+    describe each story's rights.
 - **Keys:** `WSDOT_ACCESS_CODE` (Washington highway alerts), and an NPS API key if park alerts are wanted.
 - **Camas Public Library's calendar** is paused: its host's robots.txt now disallows every generic reader.
 - **The seeder's NWS alerts** read api.weather.gov, whose robots.txt disallows automated readers. It is a documented
