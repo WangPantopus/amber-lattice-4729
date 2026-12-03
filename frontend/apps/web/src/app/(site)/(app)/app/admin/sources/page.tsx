@@ -405,7 +405,7 @@ function CivicLine({ region }: { region: Region }) {
 }
 
 // "1 paused", "2 quarantined", "1 paused · 1 quarantined": what the health monitor and readers turned off.
-function attentionLabel(sources: { review_state: string }[]) {
+function attentionLabel(sources: { review_state: string | null }[]) {
   const paused = sources.filter((s) => s.review_state === 'paused').length;
   const quarantined = sources.filter((s) => s.review_state === 'quarantined').length;
   return [paused ? `${paused} paused` : null, quarantined ? `${quarantined} quarantined` : null].filter(Boolean).join(' · ');
