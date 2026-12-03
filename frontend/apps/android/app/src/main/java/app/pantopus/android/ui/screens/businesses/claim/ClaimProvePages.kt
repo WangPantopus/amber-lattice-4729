@@ -36,6 +36,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.pantopus.android.data.businesses.ClaimProof
 import app.pantopus.android.data.businesses.ClaimRefusal
+import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.screens.businesses.create_business.steps.BusinessIdentityChip
 import app.pantopus.android.ui.screens.shared.wizard.blocks.HeadlineBlock
@@ -60,6 +61,7 @@ internal data class ClaimProveActions(
     val onTextMe: () -> Unit,
     val onTryAgain: () -> Unit,
     val onAnotherWay: () -> Unit,
+    val onWriteToSupport: () -> Unit = {},
 )
 
 /** K3, Prove it, with K5's refusals said where they happen. */
@@ -77,7 +79,19 @@ internal fun ClaimProvePage(
         ClaimProof.Document, null -> HeadlineBlock("Prove it another way")
     }
     state.refusal?.let { refusal ->
-        RevealOnChange(refusal) { RefusalNote(refusal, state) }
+        RevealOnChange(refusal) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                RefusalNote(refusal, state)
+                // Someone proved it first (a start, or a confirm that lost the race): the way to dispute it.
+                if (refusal.code == BusinessClaimViewModel.CODE_RECORD_LINKED) {
+                    GhostButton(
+                        title = "Write to support",
+                        onClick = actions.onWriteToSupport,
+                        modifier = Modifier.fillMaxWidth().testTag("businessClaim.writeToSupport"),
+                    )
+                }
+            }
+        }
     }
 }
 

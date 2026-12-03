@@ -151,7 +151,11 @@ internal object ClaimCopy {
     fun refusal(
         refusal: ClaimRefusal,
         state: ClaimUiState,
-    ): String = codeRefusal(refusal, state) ?: proofRefusal(refusal, state)
+    ): String =
+        // The server's own sentence when it gave one (as the web), except a wrong code, whose "N tries left" is built here.
+        refusal.message.takeIf { refusal.code != null && refusal.code != CODE_WRONG && it.isNotBlank() }
+            ?: codeRefusal(refusal, state)
+            ?: proofRefusal(refusal, state)
 
     /** The refusals about sending and typing a code. */
     private fun codeRefusal(

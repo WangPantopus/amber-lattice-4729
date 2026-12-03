@@ -57,7 +57,8 @@ data class ClaimStarterItem(
     val price: String,
     val description: String?,
     val sourceLabel: String?,
-    val picked: Boolean = true,
+    /** Suggestions start unticked: nothing goes on the page unless the owner ticks it (plan rule 4, as the web). */
+    val picked: Boolean = false,
     /** The create's client key: one per intended item, reused on a retry so a second Publish never adds it twice. */
     val requestId: String = UUID.randomUUID().toString(),
 )

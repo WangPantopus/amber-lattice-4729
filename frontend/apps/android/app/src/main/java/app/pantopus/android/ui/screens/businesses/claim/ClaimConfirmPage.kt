@@ -537,7 +537,9 @@ private fun StarterItems(
             onAdd = { name ->
                 onForm { f ->
                     f.copy(
-                        items = f.items + ClaimStarterItem(name, kind = "service", price = "", description = null, sourceLabel = null),
+                        items =
+                            f.items +
+                                ClaimStarterItem(name, kind = "service", price = "", description = null, sourceLabel = null, picked = true),
                     )
                 }
             },

@@ -87,6 +87,7 @@ fun BusinessClaimFlow(
                             onTextMe = viewModel::textMe,
                             onTryAgain = viewModel::resend,
                             onAnotherWay = viewModel::tryAnotherWay,
+                            onWriteToSupport = viewModel::writeToSupport,
                         ),
                 )
             ClaimPage.OtherWays -> ClaimOtherWaysPage(state = state, onChoose = viewModel::chooseOther, onSkip = viewModel::skipForNow)
