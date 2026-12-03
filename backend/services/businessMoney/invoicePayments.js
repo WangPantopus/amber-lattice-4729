@@ -334,14 +334,39 @@ async function sheetFor(payment, clientSecret, priced, invoice) {
 
 // ── Capturing and finalizing ─────────────────────────────────
 
-/** Syncs the payment with Stripe, captures a placed hold, and answers its status. Only Stripe says it is paid. */
+/**
+ * Syncs the payment with Stripe, captures a placed hold, and answers its status. Only Stripe says it is paid.
+ *
+ * The payer's confirm, the webhook and the sweep can all be here for one payment at once. Only one of them moves each
+ * step (authorize_pending → authorized → capture_pending → captured_hold); the others' step is refused. A caller whose
+ * step was taken by another answers where the payment stands now (being captured, or captured) instead of failing, so
+ * a payer never sees an error for a payment that went through. An error with the payment still where it was is thrown.
+ */
 async function captureNow(paymentId) {
   const svc = stripeService();
-  const synced = await svc.syncPaymentAuthorizationStatus(paymentId);
-  if (synced?.payment_status === PAYMENT_STATES.AUTHORIZED) await svc.capturePayment(paymentId);
-  const { data, error } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', paymentId).maybeSingle();
-  if (error) throw error;
-  return data?.payment_status || null;
+  const statusNow = async () => {
+    const { data, error } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', paymentId).maybeSingle();
+    if (error) throw error;
+    return data?.payment_status || null;
+  };
+  let status;
+  try {
+    status = (await svc.syncPaymentAuthorizationStatus(paymentId))?.payment_status;
+  } catch (err) {
+    status = await statusNow();
+    if (status !== PAYMENT_STATES.AUTHORIZED && status !== PAYMENT_STATES.CAPTURE_PENDING && !PAID_STATES.has(status)) throw err;
+  }
+  if (status === PAYMENT_STATES.AUTHORIZED) {
+    try {
+      await svc.capturePayment(paymentId);
+    } catch (err) {
+      status = await statusNow();
+      if (status !== PAYMENT_STATES.CAPTURE_PENDING && !PAID_STATES.has(status)) throw err;
+      logger.info('invoicePayments.capture_in_other_hands', { paymentId, status, error: err.message });
+      return status;
+    }
+  }
+  return statusNow();
 }
 
 /**
