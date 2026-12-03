@@ -171,6 +171,8 @@ internal fun MagazineAlertStrip(
             else -> Triple(PantopusColors.warningBg, PantopusColors.warningLight, PantopusColors.warmAmber)
         }
     val shape = RoundedCornerShape(Radii.xl)
+    // A strip with its own brief opens the reader ("Brief →"); one without opens its source's page ("Details ↗", as web).
+    val outside = alert.storyId == null
     Row(
         modifier =
             modifier
@@ -181,7 +183,11 @@ internal fun MagazineAlertStrip(
                 .border(1.dp, edge, shape)
                 .then(
                     if (onOpen != null) {
-                        Modifier.combinedClickable(role = Role.Button, onClickLabel = "Open the brief", onClick = onOpen)
+                        Modifier.combinedClickable(
+                            role = Role.Button,
+                            onClickLabel = if (outside) "Open the details at the source" else "Open the brief",
+                            onClick = onOpen,
+                        )
                     } else {
                         Modifier
                     },
@@ -215,8 +221,13 @@ internal fun MagazineAlertStrip(
         }
         if (onOpen != null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(if (alert.storyId != null) "Brief" else "Open", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = ink)
-                PantopusIconImage(icon = PantopusIcon.ArrowRight, contentDescription = null, size = 15.dp, tint = ink)
+                Text(if (outside) "Details" else "Brief", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = ink)
+                PantopusIconImage(
+                    icon = if (outside) PantopusIcon.ArrowUpRight else PantopusIcon.ArrowRight,
+                    contentDescription = null,
+                    size = 15.dp,
+                    tint = ink,
+                )
             }
         }
     }
