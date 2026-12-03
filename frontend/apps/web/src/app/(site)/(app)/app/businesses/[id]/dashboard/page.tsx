@@ -1,12 +1,9 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useParams, useSearchParams } from 'next/navigation';
-import {
-  BarChart3, Store, MapPin, Package, FileText, Users, Star, Building2,
-  Receipt, Scale, Activity, Inbox,
-} from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
+import { Building2 } from 'lucide-react';
 import { useBusinessData } from '@/components/business/useBusinessData';
 import {
   OverviewTab,
@@ -24,43 +21,18 @@ import {
   ActivityTab,
   InboxTab,
 } from '@/components/business/tabs';
-
-type Tab =
-  | 'overview'
-  | 'profile'
-  | 'locations'
-  | 'catalog'
-  | 'pages'
-  | 'team'
-  | 'reviews'
-  | 'insights'
-  | 'payments'
-  | 'invoices'
-  | 'legal'
-  | 'activity'
-  | 'inbox'
-  | 'settings';
-
-const TAB_CONFIG: { key: Tab; label: string; icon: LucideIcon }[] = [
-  { key: 'overview', label: 'Overview', icon: BarChart3 },
-  { key: 'profile', label: 'Profile', icon: Store },
-  { key: 'locations', label: 'Locations', icon: MapPin },
-  { key: 'catalog', label: 'Catalog', icon: Package },
-  { key: 'pages', label: 'Pages', icon: FileText },
-  { key: 'team', label: 'Team', icon: Users },
-  { key: 'reviews', label: 'Reviews', icon: Star },
-  { key: 'invoices', label: 'Invoices', icon: Receipt },
-  { key: 'legal', label: 'Legal', icon: Scale },
-  { key: 'activity', label: 'Activity', icon: Activity },
-  { key: 'inbox', label: 'Inbox', icon: Inbox },
-];
+import ClaimBanner from '@/components/business/claim/ClaimBanner';
+import BusinessFileTab from '@/components/business/tabs/BusinessFileTab';
+import { useFeatureFlag } from '@/hooks/useFeatureFlag';
+import { BUSINESS_TABS, businessTabHref, businessTabsFor, isBusinessTabKey, type BusinessTabKey } from '@/components/business/workspaceTabs';
 
 export default function BusinessDashboardPage() {
   const router = useRouter();
   const params = useParams();
   const searchParams = useSearchParams();
   const businessId = params.id as string;
-  const tab = (searchParams.get('tab') as Tab) || 'overview';
+  const requestedTab = searchParams.get('tab');
+  const tab: BusinessTabKey = isBusinessTabKey(requestedTab) ? requestedTab : 'overview';
 
   const {
     business,
@@ -79,7 +51,22 @@ export default function BusinessDashboardPage() {
 
   const can = (permission: string) => access.hasAccess && (access.isOwner || access.permissions.includes(permission));
 
-  const dashPath = `/app/businesses/${businessId}/dashboard`;
+  // The sidebar draws the same tabs, for the same roles (components/business/workspaceTabs).
+  const businessFile = useFeatureFlag('business_file', { enabled: access.hasAccess });
+  const tabs = businessTabsFor(access, { business_file: businessFile });
+  const tabAllowed = tabs.some((t) => t.key === tab);
+  const blockedTabLabel = BUSINESS_TABS.find((t) => t.key === tab)?.label || 'this section';
+
+  // On a phone the tab bar scrolls sideways: keep the open tab in view (an Invoices link opens with Invoices shown).
+  const tabBarRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const bar = tabBarRef.current;
+    const active = bar?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!bar || !active) return;
+    if (active.offsetLeft < bar.scrollLeft || active.offsetLeft + active.offsetWidth > bar.scrollLeft + bar.clientWidth) {
+      bar.scrollLeft = active.offsetLeft - (bar.clientWidth - active.offsetWidth) / 2;
+    }
+  }, [tab, loading]);
 
   if (loading) {
     return (
@@ -159,17 +146,12 @@ export default function BusinessDashboardPage() {
           </div>
 
           {/* Tab bar */}
-          <div className="mt-4 -mb-px flex gap-1 overflow-x-auto">
-            {TAB_CONFIG.map((t) => (
+          <div ref={tabBarRef} className="relative mt-4 -mb-px flex gap-1 overflow-x-auto">
+            {tabs.map((t) => (
               <button
                 key={t.key}
-                onClick={() => {
-                  if (t.key === 'overview') {
-                    router.push(dashPath);
-                  } else {
-                    router.push(`${dashPath}?tab=${t.key}`);
-                  }
-                }}
+                onClick={() => router.push(businessTabHref(businessId, t.key))}
+                aria-current={tab === t.key ? 'page' : undefined}
                 className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-t-lg border-b-2 transition whitespace-nowrap ${
                   tab === t.key
                     ? 'border-violet-600 text-violet-700 bg-violet-50'
@@ -177,7 +159,7 @@ export default function BusinessDashboardPage() {
                 }`}
               >
                 <t.icon className="w-4 h-4" />
-                <span>{t.label}</span>
+                <span>{t.shortLabel || t.label}</span>
               </button>
             ))}
           </div>
@@ -186,7 +168,18 @@ export default function BusinessDashboardPage() {
 
       {/* Tab content */}
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6">
-        {tab === 'overview' && business && profile && (
+        {!tabAllowed && tab !== 'settings' && (
+          <p className="text-sm text-app-secondary">Your role can&apos;t open {blockedTabLabel}. Ask the business owner for access.</p>
+        )}
+        {tabAllowed && tab === 'overview' && business && profile && (
+          <ClaimBanner
+            businessId={businessId}
+            businessName={business.name || 'your business'}
+            verificationStatus={profile.verification_status}
+            canEdit={can('profile.edit')}
+          />
+        )}
+        {tabAllowed && tab === 'overview' && business && profile && (
           <OverviewTab
             business={business}
             profile={profile}
@@ -200,7 +193,8 @@ export default function BusinessDashboardPage() {
             onUpdate={refresh}
           />
         )}
-        {tab === 'profile' && business && profile && (
+        {tabAllowed && tab === 'file' && <BusinessFileTab businessId={businessId} />}
+        {tabAllowed && tab === 'profile' && business && profile && (
           <ProfileTab
             business={business}
             profile={profile}
@@ -209,7 +203,7 @@ export default function BusinessDashboardPage() {
             onUpdate={refresh}
           />
         )}
-        {tab === 'locations' && (
+        {tabAllowed && tab === 'locations' && (
           <LocationsTab
             locations={locations}
             businessId={businessId}
@@ -218,22 +212,22 @@ export default function BusinessDashboardPage() {
             onUpdate={refresh}
           />
         )}
-        {tab === 'catalog' && (
+        {tabAllowed && tab === 'catalog' && (
           <CatalogTab canEdit={can('catalog.edit')} canManage={can('catalog.manage')} catalog={catalog} businessId={businessId} onUpdate={refresh} />
         )}
-        {tab === 'pages' && (
+        {tabAllowed && tab === 'pages' && (
           <PagesTab canEdit={can('pages.edit')} canManage={can('pages.manage')} pages={pages} businessId={businessId} onUpdate={refresh} />
         )}
-        {tab === 'team' && (
+        {tabAllowed && tab === 'team' && (
           <TeamTab team={team} businessId={businessId} access={access} onUpdate={refresh} />
         )}
-        {tab === 'reviews' && <ReviewsTab businessId={businessId} businessName={business?.name || 'Business'} />}
-        {tab === 'payments' && <PaymentsTab businessId={businessId} />}
-        {tab === 'insights' && <InsightsTab businessId={businessId} />}
-        {tab === 'invoices' && <InvoicesTab businessId={businessId} canManage={can('profile.edit')} />}
-        {tab === 'legal' && <LegalTab businessId={businessId} businessType={profile?.business_type} />}
-        {tab === 'activity' && <ActivityTab businessId={businessId} />}
-        {tab === 'inbox' && <InboxTab businessId={businessId} />}
+        {tabAllowed && tab === 'reviews' && <ReviewsTab businessId={businessId} businessName={business?.name || 'Business'} />}
+        {tabAllowed && tab === 'payments' && <PaymentsTab businessId={businessId} />}
+        {tabAllowed && tab === 'insights' && <InsightsTab businessId={businessId} />}
+        {tabAllowed && tab === 'invoices' && <InvoicesTab businessId={businessId} canManage={can('profile.edit')} />}
+        {tabAllowed && tab === 'legal' && <LegalTab businessId={businessId} businessType={profile?.business_type} />}
+        {tabAllowed && tab === 'activity' && <ActivityTab businessId={businessId} />}
+        {tabAllowed && tab === 'inbox' && <InboxTab businessId={businessId} />}
         {tab === 'settings' && !can('profile.edit') && <p className="text-sm text-app-secondary">Your role cannot edit business settings. Ask the business owner for access.</p>}
         {tab === 'settings' && can('profile.edit') && profile && (
           <SettingsTab

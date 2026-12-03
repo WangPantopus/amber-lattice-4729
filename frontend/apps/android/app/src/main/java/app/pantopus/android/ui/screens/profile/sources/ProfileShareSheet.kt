@@ -4,6 +4,8 @@ package app.pantopus.android.ui.screens.profile.sources
 
 import android.content.Context
 import android.print.PrintManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
@@ -59,6 +61,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.BuildConfig
 import app.pantopus.android.ui.components.InviteLinks
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
@@ -73,6 +76,7 @@ import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import kotlinx.coroutines.delay
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** The words for each part's switch (board 21); a key the app doesn't know is left out. */
 internal data class PartWords(
@@ -630,7 +634,8 @@ private fun CodeDialog(
 /**
  * Save as PDF: the system's print, to "Save as PDF", of the page a signed-out visitor gets at [url] (the web's print
  * style lays it out; profile-web DECISIONS 11-23). The page loads without the app's sign-in, so a part that is off is
- * absent from the PDF too.
+ * absent from the PDF too. The view reads no files or content of the phone's, loads nothing over plain http from an
+ * https page, and stays on the Pantopus site: a navigation anywhere else is not followed.
  */
 private fun printProfileLink(
     context: Context,
@@ -638,20 +643,48 @@ private fun printProfileLink(
     jobName: String,
 ) {
     val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
+    if (!isPantopusSite(url)) return
     val webView = WebView(context)
     webView.webViewClient =
         object : WebViewClient() {
             private var printed = false
 
+            override fun shouldOverrideUrlLoading(
+                view: WebView,
+                request: WebResourceRequest,
+            ): Boolean =
+                if (request.isForMainFrame) {
+                    !isPantopusSite(request.url.toString())
+                } else {
+                    request.url.scheme != "https" && request.url.scheme != "http"
+                }
+
             override fun onPageFinished(
                 view: WebView,
                 loadedUrl: String?,
             ) {
-                if (printed) return
+                if (printed || !isPantopusSite(loadedUrl)) return
                 printed = true
                 printManager.print(jobName, view.createPrintDocumentAdapter(jobName), null)
             }
         }
-    webView.settings.javaScriptEnabled = true
+    webView.settings.apply {
+        javaScriptEnabled = true
+        allowFileAccess = false
+        allowContentAccess = false
+        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+    }
     webView.loadUrl(url)
+}
+
+/**
+ * Whether [url] is on the Pantopus web site (`PANTOPUS_WEB_BASE_URL`'s scheme, host and port; the host with or
+ * without `www.`, which the site serves both ways).
+ */
+private fun isPantopusSite(url: String?): Boolean {
+    val site = BuildConfig.PANTOPUS_WEB_BASE_URL.toHttpUrlOrNull() ?: return false
+    val target = url?.toHttpUrlOrNull() ?: return false
+    return target.scheme == site.scheme &&
+        target.port == site.port &&
+        target.host.removePrefix("www.") == site.host.removePrefix("www.")
 }

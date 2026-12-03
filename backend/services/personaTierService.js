@@ -11,6 +11,7 @@
 // the active-member check. No notifications, no Stripe, no audit log
 // rows in this PR.
 
+const { membershipReadRank } = require('../utils/personaReadRank');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 
@@ -255,4 +256,5 @@ module.exports = {
   updateTier,
   setTierVisibility,
   tierHasActiveMembers,
+  membershipReadRank,
 };

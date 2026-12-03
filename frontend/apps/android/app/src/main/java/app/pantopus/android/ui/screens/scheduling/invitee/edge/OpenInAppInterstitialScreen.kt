@@ -3,7 +3,6 @@
 package app.pantopus.android.ui.screens.scheduling.invitee.edge
 
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -40,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.routing.ExternalLinks
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.Shimmer
@@ -72,8 +72,10 @@ fun OpenInAppInterstitialScreen(
     LaunchedEffect(Unit) { viewModel.start() }
 
     val openWeb: (String?) -> Unit = { url ->
-        if (url != null) {
-            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+        // The booking's page on the web: it opens only as a web page.
+        val uri = ExternalLinks.webUri(url)
+        if (uri != null) {
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)) }
                 .onFailure { onBack() }
         } else {
             onBack()

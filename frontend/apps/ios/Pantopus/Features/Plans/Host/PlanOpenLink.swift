@@ -56,7 +56,8 @@ final class PlanOpenLinkModel {
     func copy(onDone: @escaping (String) -> Void) async {
         guard let made = await ensure(retry: { [weak self] in await self?.copy(onDone: onDone) }),
               let url = made.url else { return }
-        UIPasteboard.general.string = url
+        // The link lets whoever holds it in: this phone's pasteboard only, for a while.
+        SensitivePasteboard.copy(url)
         onDone("Link copied.")
     }
 

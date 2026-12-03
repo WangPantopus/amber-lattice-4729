@@ -37,6 +37,8 @@ const {
   fileUploadBody,
   hashUploadedFile,
   readHeaderBytes,
+  hasDocumentSignature,
+  documentContentMatches,
 } = require('../services/diskUploadStorage');
 
 function publishGigMediaChange(req, gigId) {
@@ -97,7 +99,8 @@ const LEGACY_OFFICE_MIMES = new Set(['application/msword', 'application/vnd.ms-e
  * Fails closed on detection errors so unreadable or malformed payloads cannot
  * slip past MIME verification. Images, videos and audio always carry
  * recognizable magic bytes, so a media upload whose content isn't identified at
- * all is rejected; other types (plain text, CSV) may stay unidentified.
+ * all is rejected, and so is a PDF or Word/Excel file without its format's
+ * signature (services/diskUploadStorage); plain text may stay unidentified.
  */
 async function validateFileMime(file) {
   if (!file || (!Buffer.isBuffer(file.buffer) && !file.path)) {
@@ -126,7 +129,17 @@ async function validateFileMime(file) {
 
   if (!detected) {
     // file-type can't identify the file. Fine for plain text; a script or page
-    // claiming to be an image would otherwise be stored in the public bucket.
+    // claiming to be an image or a document would otherwise be stored in the public bucket.
+    if (hasDocumentSignature(file.mimetype)) {
+      let matches = false;
+      try {
+        matches = await documentContentMatches(file);
+      } catch (err) {
+        logger.warn('Document signature check failed — rejecting upload', { declared: file.mimetype, error: err.message });
+      }
+      if (!matches) logger.warn('Document signature missing — rejecting upload', { declared: file.mimetype });
+      return matches ? { valid: true } : { valid: false, detected: null, declared: file.mimetype };
+    }
     logger.warn(`MIME detection returned undefined — ${declaredMedia ? 'rejecting media' : 'allowing'} upload`, {
       declared: file.mimetype,
       originalname: file.originalname,
@@ -175,6 +188,16 @@ async function validateFileMime(file) {
   return { valid: false, detected: detectedMime, declared: declaredMime };
 }
 
+/** What a refused upload is told, from validateFileMime's result. */
+function mimeRefusalMessage(file, result) {
+  if (result.detected) {
+    return `File "${file.originalname}" content does not match its declared type (declared: ${result.declared}, detected: ${result.detected})`;
+  }
+  return hasDocumentSignature(result.declared)
+    ? `File "${file.originalname}" isn't a valid ${result.declared === 'application/pdf' ? 'PDF' : 'Word or Excel'} file.`
+    : `File "${file.originalname}" isn't a valid image, video or audio file.`;
+}
+
 /**
  * Middleware: validate MIME types and remove metadata for all uploaded files: location, camera and time taken from
  * photos, location and camera from videos. One that can't be cleaned is refused, never stored as it was sent; an
@@ -202,11 +225,7 @@ async function validateAndStripUploads(req, res, next) {
           declared: result.declared,
           detected: result.detected,
         });
-        return res.status(400).json({
-          error: result.detected
-            ? `File "${file.originalname}" content does not match its declared type (declared: ${result.declared}, detected: ${result.detected})`
-            : `File "${file.originalname}" isn't a valid image, video or audio file.`,
-        });
+        return res.status(400).json({ error: mimeRefusalMessage(file, result) });
       }
 
       // 2. Photos and videos lose their metadata (services/photoMetadata.js)
@@ -381,7 +400,7 @@ router.post('/profile-picture', uploadLimiter, verifyToken, upload.single('file'
     });
   } catch (err) {
     logger.error('Profile picture upload error', { error: err.message });
-    res.status(500).json({ error: err.message || 'Failed to upload profile picture' });
+    res.status(500).json({ error: 'Failed to upload profile picture' });
   }
 });
 
@@ -557,7 +576,7 @@ router.post('/persona-media/:personaId', requirePersonaEnabled, uploadLimiter, v
     });
   } catch (err) {
     logger.error('Persona media upload error', { error: err.message });
-    return res.status(500).json({ error: err.message || 'Failed to upload Beacon media' });
+    return res.status(500).json({ error: 'Failed to upload Beacon media' });
   }
 });
 
@@ -641,25 +660,33 @@ router.post('/gig-media/:gigId', uploadLimiter, verifyToken, authorizeGigMediaUp
   }
 });
 
+// What a task page shows of each file: never its storage key or who uploaded it (on a business's task, the person
+// behind the business). file_key is read only to resolve an older row's address.
+const GIG_MEDIA_COLUMNS = 'id, gig_id, file_url, file_key, file_name, file_type, mime_type, file_size, thumbnail_url, display_order, created_at';
+
 /**
  * GET /api/upload/gig-media/:gigId
- * Get all media for a gig
+ * Get all media for a gig. Answered as the task itself is (GET /api/gigs/:id): to anyone, for a task that exists.
  */
 router.get('/gig-media/:gigId', async (req, res) => {
   try {
     const { gigId } = req.params;
-    const { data, error } = await supabaseAdmin
-      .from('GigMedia')
-      .select('*')
-      .eq('gig_id', gigId)
-      .order('display_order', { ascending: true });
+    // One read: the task with its media embedded, so a task that doesn't exist answers 404 as its page does.
+    const { data: gig, error } = await supabaseAdmin
+      .from('Gig')
+      .select(`id, media:GigMedia(${GIG_MEDIA_COLUMNS})`)
+      .eq('id', gigId)
+      .order('display_order', { referencedTable: 'media', ascending: true })
+      .maybeSingle();
 
-    if (error) {
+    // An id that isn't a UUID is "not found", as on the task page; a failed read is not.
+    if (error && error.code !== '22P02') {
       return res.status(500).json({ error: 'Failed to fetch gig media' });
     }
-    const media = (data || []).map((row) => ({
+    if (!gig) return res.status(404).json({ error: 'Gig not found' });
+    const media = (gig.media || []).map(({ file_key: fileKey, ...row }) => ({
       ...row,
-      file_url: resolveStoredMediaUrl(row.file_url, row.file_key),
+      file_url: resolveStoredMediaUrl(row.file_url, fileKey),
       thumbnail_url: row.thumbnail_url
         ? resolveStoredMediaUrl(row.thumbnail_url, '')
         : null,
@@ -916,7 +943,7 @@ router.post('/chat-media/:roomId', verifyToken, chatUploadLimiter, authorizeChat
     });
   } catch (err) {
     logger.error('Chat media upload error', { error: err.message });
-    res.status(500).json({ error: err.message || 'Failed to upload chat files' });
+    res.status(500).json({ error: 'Failed to upload chat files' });
   }
 });
 
@@ -1201,7 +1228,7 @@ router.post('/comment-media/:commentId', uploadLimiter, verifyToken, authorizeCo
     });
   } catch (err) {
     logger.error('Comment media upload error', { error: err.message, commentId: req.params.commentId });
-    return res.status(500).json({ error: err.message || 'Failed to upload comment media' });
+    return res.status(500).json({ error: 'Failed to upload comment media' });
   }
 });
 
@@ -1427,7 +1454,7 @@ router.post('/post-media/:postId', uploadLimiter, verifyToken, authorizePostMedi
     });
   } catch (err) {
     logger.error('Post media upload error', { error: err.message });
-    return res.status(500).json({ error: err.message || 'Failed to upload media' });
+    return res.status(500).json({ error: 'Failed to upload media' });
   }
 });
 
@@ -1541,7 +1568,7 @@ router.post('/listing-media/:listingId', uploadLimiter, verifyToken, authorizeLi
     });
   } catch (err) {
     logger.error('Listing media upload error', { error: err.message });
-    res.status(500).json({ error: err.message || 'Failed to upload listing media' });
+    res.status(500).json({ error: 'Failed to upload listing media' });
   }
 });
 
@@ -1831,7 +1858,7 @@ router.post('/review-media/:reviewId', uploadLimiter, verifyToken, authorizeRevi
     });
   } catch (err) {
     logger.error('Review media upload error', { error: err.message });
-    res.status(500).json({ error: err.message || 'Failed to upload review media' });
+    res.status(500).json({ error: 'Failed to upload review media' });
   }
 });
 
@@ -1980,7 +2007,7 @@ router.post('/business-media/:businessId', uploadLimiter, verifyToken, authorize
     });
   } catch (err) {
     logger.error('Business media upload error', { error: err.message });
-    res.status(500).json({ error: err.message || 'Failed to upload business media' });
+    res.status(500).json({ error: 'Failed to upload business media' });
   }
 });
 
@@ -2055,7 +2082,7 @@ router.post('/ai-media', uploadLimiter, verifyToken, upload.array('files', 5), e
     });
   } catch (err) {
     logger.error('AI media upload error', { error: err.message });
-    return res.status(500).json({ error: err.message || 'Failed to upload images' });
+    return res.status(500).json({ error: 'Failed to upload images' });
   }
 });
 
@@ -2211,7 +2238,7 @@ router.post(
       });
     } catch (err) {
       logger.error('Live photo upload error', { error: err.message, userId: req.user?.id });
-      res.status(500).json({ error: err.message || 'Failed to upload Live Photo' });
+      res.status(500).json({ error: 'Failed to upload Live Photo' });
     }
   }
 );
@@ -2222,3 +2249,4 @@ module.exports = router;
 // for every multipart upload so the same code path runs in production.
 module.exports.stripImageMetadata = cleanUploadedPhoto;
 module.exports.validateFileMime = validateFileMime;
+module.exports.mimeRefusalMessage = mimeRefusalMessage;

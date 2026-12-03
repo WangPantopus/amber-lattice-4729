@@ -1,5 +1,6 @@
 const { personaPostVisibleToViewer, filterFollowingPosts } = require('../utils/personaPostVisibility');
 const { scopeAccessForHomes } = require('./pulse/readScopes');
+const { membershipReadRank } = require('../utils/personaReadRank');
 
 // The clients display 25+ at this ceiling. It applies to permitted posts
 // within EACH Beacon, never to a shared pool across the whole follow list.
@@ -9,10 +10,7 @@ const POST_FIELDS = 'id, identity_context_id, content, title, created_at, archiv
   'visibility, audience, distribution_targets, target_tier_rank, post_metadata';
 
 async function loadMembershipActivity(membership, db, scopeAccess) {
-  const viewerRank = Math.max(
-    Number(membership.tier?.rank || 0),
-    membership.relationship_type === 'subscriber' ? 2 : 1,
-  );
+  const viewerRank = membershipReadRank(membership.tier?.rank);
   const query = db.from('Post').select(POST_FIELDS)
     .eq('identity_context_type', 'persona')
     .eq('identity_context_id', membership.persona_id);

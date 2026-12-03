@@ -39,7 +39,7 @@
     "lucide-react": "^0.575.0",
     "mapbox-gl": "3.29.0",
     "mediabunny": "1.66.2",
-    "next": "^15.5.28",
+    "next": "^15.5.29",
     "pdfjs-dist": "6.4.299",
     "qrcode": "1.5.4",
     "react": "^19.2.3",

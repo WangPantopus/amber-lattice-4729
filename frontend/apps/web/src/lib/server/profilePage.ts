@@ -8,13 +8,13 @@ import { headers } from 'next/headers';
 import type { ProfilePage } from '@pantopus/api';
 import { PROFILE_PARTS, PROFILE_PARTS_HEADER } from '@pantopus/api/endpoints/profileParts';
 import { normalizePublicProfileIdentifier, type PublicFetchResult } from '@/lib/publicShare';
+import { visitorAddress } from './visitorAddress';
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
 
-/** The visitor's address and the edge secret, for a read made on the visitor's behalf. */
-export function visitorHeaders(forwardedFor: string | null | undefined): Record<string, string> {
+/** The visitor's address (lib/server/visitorAddress.ts) and the edge secret, for a read made on the visitor's behalf. */
+export function visitorHeaders(address: string | null | undefined): Record<string, string> {
   const edgeSecret = process.env.EDGE_PROXY_SECRET;
-  const address = forwardedFor?.split(',')[0]?.trim();
   return edgeSecret ? { 'x-pantopus-edge': edgeSecret, ...(address ? { 'x-forwarded-for': address } : {}) } : {};
 }
 
@@ -45,7 +45,7 @@ export const fetchLinkPage = cache(async (username: string, key: string): Promis
 async function readSignedOut(path: string): Promise<PublicFetchResult<ProfilePage>> {
   let forwardedFor: string | null = null;
   try {
-    forwardedFor = (await headers()).get('x-forwarded-for');
+    forwardedFor = visitorAddress(await headers());
   } catch {
     forwardedFor = null; // outside a request (a build): no visitor to speak for
   }

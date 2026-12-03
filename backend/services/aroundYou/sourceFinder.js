@@ -278,13 +278,43 @@ function robotsRules(text) {
   return chosen.flatMap((group) => group.rules).filter((rule) => rule.path || !rule.allow);
 }
 
+// Whether a rule's path matches the start of `target` (RFC 9309): `*` stands for any run of characters and a final
+// `$` ends the match at the end of the path. Matched by hand rather than as a regular expression, so a rule with many
+// `*` costs at most (target length × rule length) steps.
+function robotsPathMatches(path, target) {
+  const anchored = path.endsWith('$');
+  // Unanchored, a rule matches a prefix: the same as the rule followed by `*`. Runs of `*` are one `*`.
+  const pattern = (anchored ? path.slice(0, -1) : `${path}*`).replace(/\*+/g, '*');
+  let p = 0;
+  let t = 0;
+  let star = -1;
+  let resume = 0;
+  while (t < target.length) {
+    if (p < pattern.length && pattern[p] !== '*' && pattern[p] === target[t]) {
+      p += 1;
+      t += 1;
+    } else if (p < pattern.length && pattern[p] === '*') {
+      star = p;
+      p += 1;
+      resume = t;
+    } else if (star >= 0) {
+      p = star + 1;
+      resume += 1;
+      t = resume;
+    } else {
+      return false;
+    }
+  }
+  while (p < pattern.length && pattern[p] === '*') p += 1;
+  return p === pattern.length;
+}
+
 function robotsAllows(rules, url) {
   const target = `${url.pathname}${url.search}`;
   let best = null;
   for (const rule of rules) {
     if (!rule.path) continue; // "Disallow:" with nothing allows everything
-    const pattern = new RegExp(`^${rule.path.split('*').map(escapeRegExp).join('.*').replace(/\\\$$/, '$')}`);
-    if (!pattern.test(target)) continue;
+    if (!robotsPathMatches(rule.path, target)) continue;
     if (!best || rule.path.length > best.path.length || (rule.path.length === best.path.length && rule.allow)) best = rule;
   }
   return !best || best.allow;

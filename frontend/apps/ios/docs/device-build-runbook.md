@@ -124,9 +124,10 @@ SENTRY_DSN=
 That chain is *why editing `.env` alone does nothing* — the value only
 propagates when the project is regenerated (Step 3).
 
-`NSAllowsLocalNetworking: true` is already in the Info.plist; that is what lets
-App Transport Security permit plain `http://` to a private `192.168.x.x`
-address. Without it every request fails with an ATS error.
+Plain `http://` to the Mac's LAN address (`192.168.x.x`) needs no App Transport
+Security exception: since iOS 10, ATS doesn't apply to connections made to an IP
+address. Use the IP, not a `.local` or bare host name, which ATS would refuse over
+http.
 
 **Your Mac's IP will change.** A DHCP renewal silently breaks yesterday's build
 and the symptom is every screen spinning forever. Re-run the command above,

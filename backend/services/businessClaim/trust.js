@@ -1,0 +1,69 @@
+'use strict';
+
+// The public page's trust lines (contract §5.5, board P1): licence, bond, insurance and the other official lines of
+// records a proof linked to the business, from the public records module (trustLinesFor). Only with business_claim on
+// for the viewer (everyone, or a signed-in viewer on the beta list); off, the keys are absent.
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const { isFeatureEnabled } = require('../featureFlagService');
+const sources = require('./sources');
+
+/**
+ * Each official line's key, the same in the business file and on the public page, so an owner's answer stays with its
+ * line however the records module orders them: '<kind>:<record id>' ('bond:3f2a…') when the line names its record,
+ * else its kind ('licence'), and 'licence_2', 'licence_3' for a second line of the same kind.
+ */
+function lineKeys(lines) {
+  const seen = {};
+  return (lines || []).map((line) => {
+    if (line.record_id) return `${line.kind}:${line.record_id}`;
+    seen[line.kind] = (seen[line.kind] || 0) + 1;
+    return seen[line.kind] > 1 ? `${line.kind}_${seen[line.kind]}` : line.kind;
+  });
+}
+
+/** The owner's dated answer to an official line, as the public page shows it (never who wrote it). */
+function publicResponse(override) {
+  const response = override?.response;
+  return response && response.text ? { text: response.text, at: response.at || null } : null;
+}
+
+/**
+ * @param {string} businessUserId
+ * @param {object|null} viewer  req.user, or null for a signed-out viewer
+ * @returns {Promise<{ trust_lines, trust_source, trust_checked_on } | null>} null (switch off): add no keys. With the
+ *   switch on the keys are always there, an empty list when nothing is linked: a signed-out viewer can't read the
+ *   switch, so the apps take the keys' presence as "on" (the page's verified mark, board P1).
+ */
+async function trustFor(businessUserId, viewer) {
+  try {
+    if (!await isFeatureEnabled('business_claim', viewer || null)) return null;
+  } catch (err) {
+    logger.warn('businessClaim.trust_flag_failed', { error: err.message });
+    return null;
+  }
+  // No `today`: the records module takes the day in the record's own state, as YYYY-MM-DD (a Date never matched).
+  const { value } = await sources.call('records', 'trustLinesFor', [businessUserId, {}], null);
+  if (!value || !Array.isArray(value.trust_lines) || !value.trust_lines.length) {
+    return { trust_lines: [], trust_source: null, trust_checked_on: null };
+  }
+  // Plan rule 3: the owner can answer an official line; the page shows the answer, dated, beside it.
+  const { data: profile } = await supabaseAdmin.from('BusinessProfile').select('attributes')
+    .eq('business_user_id', businessUserId).maybeSingle();
+  const overrides = profile?.attributes?.file_overrides || {};
+  const keys = lineKeys(value.trust_lines);
+  return {
+    trust_lines: value.trust_lines.map((line, i) => {
+      const response = publicResponse(overrides[keys[i]]);
+      return {
+        kind: line.kind, text: line.text, state: line.state, source_label: line.source_label || null,
+        checked_on: line.checked_on || null, ...(response ? { response } : {}),
+      };
+    }),
+    trust_source: value.trust_source || null,
+    trust_checked_on: value.trust_checked_on || null,
+  };
+}
+
+module.exports = { trustFor, lineKeys, publicResponse };

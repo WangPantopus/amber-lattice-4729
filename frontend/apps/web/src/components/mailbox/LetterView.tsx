@@ -9,6 +9,7 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import { launchFeatures } from '@/lib/featureFlags';
+import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { FileText, Paperclip, Sparkles } from 'lucide-react';
 import type { BookletItem, MailItemV2 } from '@/types/mailbox';
 import { getEnclosureLink, MailboxApiError } from '@/lib/mailbox-api';
@@ -86,6 +87,25 @@ function EnclosureRow({ itemId, enclosure }: { itemId: string; enclosure: Enclos
       </div>
       {error ? <p role="alert" className="mt-1 px-1 text-xs text-[#a81a1a]">{error}</p> : null}
     </li>
+  );
+}
+
+/** An older server's public enclosure address: a link only when it is a web address, otherwise its name alone. */
+function LegacyEnclosureLink({ name, url }: { name: string; url: string }) {
+  const href = safeHttpUrl(url, { sitePath: true });
+  if (!href) {
+    return (
+      <span className="flex min-h-[44px] items-center gap-3 rounded-lg border border-[#e2dccd] bg-white/70 px-3 py-2 text-sm font-semibold text-[#111827]">
+        <FileText className="h-5 w-5 flex-shrink-0 text-[#475569]" aria-hidden />
+        <span className="truncate">{name}</span>
+      </span>
+    );
+  }
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="flex min-h-[44px] items-center gap-3 rounded-lg border border-[#e2dccd] bg-white/70 px-3 py-2 text-sm font-semibold text-[#0369a1] hover:underline">
+      <FileText className="h-5 w-5 flex-shrink-0 text-[#475569]" aria-hidden />
+      <span className="truncate">Open {name}</span>
+    </a>
   );
 }
 
@@ -233,10 +253,7 @@ export default function LetterView({
                 {enclosures.map((enclosure) => ('url' in enclosure
                   ? (
                     <li key={enclosure.id} className="py-1">
-                      <a href={(enclosure as Enclosure & { url: string }).url} target="_blank" rel="noopener noreferrer" className="flex min-h-[44px] items-center gap-3 rounded-lg border border-[#e2dccd] bg-white/70 px-3 py-2 text-sm font-semibold text-[#0369a1] hover:underline">
-                        <FileText className="h-5 w-5 flex-shrink-0 text-[#475569]" aria-hidden />
-                        <span className="truncate">Open {enclosure.name}</span>
-                      </a>
+                      <LegacyEnclosureLink name={enclosure.name} url={(enclosure as Enclosure & { url: string }).url} />
                     </li>
                   )
                   : <EnclosureRow key={enclosure.id} itemId={piece.id} enclosure={enclosure} />))}

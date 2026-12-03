@@ -157,7 +157,8 @@ public struct OneOffLinkGeneratorView: View {
                     displayURL: link.displayURL,
                     copied: copiedInline
                 ) {
-                    BookingLinkActions.copy(link.shareURL)
+                    // A one-off link books a time once, for whoever holds it: this phone's pasteboard only, for a while.
+                    SensitivePasteboard.copy(link.shareURL)
                     flashCopied()
                 }
                 OneOffMetaPill(expiryText: link.expiryText, singleUse: link.singleUse)
