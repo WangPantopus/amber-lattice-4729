@@ -306,7 +306,7 @@ final class APIClient: @unchecked Sendable {
             guard auth === sessionOwner else { throw CancellationError() }
             try sessionOwner.requireRequestSession(generation)
         }
-        let shouldRetry = endpoint.method.isIdempotent
+        let shouldRetry = endpoint.method.isIdempotent && endpoint.retries
         var attempt = 0
         // One silent token refresh per request. On a 401 for an authenticated
         // call we ask AuthManager to refresh (single-flight) and replay once
@@ -702,6 +702,9 @@ public struct Endpoint: Sendable {
     /// answer: `/api/link-preview` answers 502 for every link whose page
     /// didn't load.
     public let reportsServerErrors: Bool
+    /// Off for a quick check that must answer within its own budget (one try, no retry after a blip): the Around you
+    /// check of a `/posts/<id>` link (AYM contract §3.6) opens the post page instead.
+    public let retries: Bool
 
     public init(
         method: Method,
@@ -716,6 +719,7 @@ public struct Endpoint: Sendable {
         requiresDPoP: Bool = false,
         verifiesCredential: Bool = false,
         reportsServerErrors: Bool = true,
+        retries: Bool = true,
         dispatchGuard: (@MainActor @Sendable () throws -> Void)? = nil
     ) {
         self.dispatchGuard = dispatchGuard
@@ -731,6 +735,7 @@ public struct Endpoint: Sendable {
         self.requiresDPoP = requiresDPoP
         self.verifiesCredential = verifiesCredential
         self.reportsServerErrors = reportsServerErrors
+        self.retries = retries
     }
 }
 
