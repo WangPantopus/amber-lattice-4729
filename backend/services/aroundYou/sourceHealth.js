@@ -22,7 +22,7 @@ const { createHash } = require('crypto');
 const { parseFeed } = require('htmlparser2');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
-const { guardedFetch } = require('./guardedFetch');
+const { pacedFetch } = require('./guardedFetch');
 const { isGovernmentAddress } = require('./governments');
 const { STATE_OUTLETS } = require('./stateOutlets');
 
@@ -145,7 +145,7 @@ async function readFeedHealth(row, robotsFor) {
   if (!(await robotsFor(url)).allowed) return { ok: false, refused: true, error: 'robots.txt asks automated readers to stay out' };
   let answer;
   try {
-    answer = await guardedFetch(url.href, { accept: FEED_ACCEPT });
+    answer = await pacedFetch(url.href, { accept: FEED_ACCEPT });
   } catch (error) {
     return { ok: false, error: `${error.code || 'error'}: ${error.message}` };
   }

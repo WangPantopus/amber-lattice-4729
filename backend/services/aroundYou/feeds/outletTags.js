@@ -15,7 +15,7 @@
 const { parseDocument, DomUtils } = require('htmlparser2');
 const supabaseAdmin = require('../../../config/supabaseAdmin');
 const logger = require('../../../utils/logger');
-const { guardedFetch } = require('../guardedFetch');
+const { pacedFetch } = require('../guardedFetch');
 const { cleanTags } = require('../topics');
 
 const HOUR_MS = 3_600_000;
@@ -120,7 +120,7 @@ async function run(regions) {
   for (const source of sources.filter((row) => waiting.has(`${row.region}|${row.source_id}`))) {
     if (labelsByUrl.has(source.url)) continue;
     try {
-      const answer = await guardedFetch(source.url, {
+      const answer = await pacedFetch(source.url, {
         accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml',
       });
       if (answer.status < 200 || answer.status >= 300) throw new Error(`HTTP ${answer.status}`);

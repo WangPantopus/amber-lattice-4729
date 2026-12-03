@@ -512,21 +512,41 @@ async function ensureMetroRegion(code) {
  * The sources a rule gives every state and metro region (recalls, GDELT), for regions made before those sources
  * existed. Runs with the daily state check. Resolves to how many regions were looked at.
  */
+const TIER_PAGE = 1000;
+
+// Every row of a query, read past PostgREST's 1,000-row page (a region for each of the 935 metro and micro areas and
+// each state is near that already).
+async function allRows(query) {
+  const rows = [];
+  for (let from = 0; ; from += TIER_PAGE) {
+    const { data, error } = await query().range(from, from + TIER_PAGE - 1);
+    if (error) throw error;
+    rows.push(...(data || []));
+    if (!data || data.length < TIER_PAGE) return rows;
+  }
+}
+
 async function ensureTierSources() {
-  const { data, error } = await supabaseAdmin.from('seeder_config').select('region, geo_tier, provisioned_by')
-    .eq('active', true).in('geo_tier', ['state', 'metro']);
-  if (error) throw error;
-  for (const region of data || []) {
+  const regions = await allRows(() => supabaseAdmin.from('seeder_config').select('region, geo_tier, provisioned_by')
+    .eq('active', true).in('geo_tier', ['state', 'metro']).order('region', { ascending: true }));
+  // The rule sources there already, read once, so a daily check of a thousand regions writes only what is missing.
+  const have = new Set((await allRows(() => supabaseAdmin.from('seeder_sources').select('id, source_id, region')
+    .in('source_type', ['federal_recalls', 'gdelt']).order('id', { ascending: true })))
+    .map((row) => `${row.region}|${row.source_id}`));
+  for (const region of regions) {
+    let wanted = [];
     if (region.geo_tier === 'state') {
-      await ensureRuleSources(region.region, RECALL_SOURCES.map((source) => ({
+      wanted = RECALL_SOURCES.map((source) => ({
         ...source, source_type: 'federal_recalls', category: 'safety', priority: 1, rights_tier: 'civic_full',
-      })));
+      }));
     } else if (region.provisioned_by === 'tiers') {
-      await ensureRuleSources(region.region, [gdeltSource(region.region)]);
+      wanted = [gdeltSource(region.region)];
     }
+    const missing = wanted.filter((source) => !have.has(`${region.region}|${source.source_id}`));
+    if (missing.length) await ensureRuleSources(region.region, missing);
   }
   await ensurePilotTowns().catch((err) => logger.warn('Around you pilot towns not checked', { error: err.message }));
-  return (data || []).length;
+  return regions.length;
 }
 
 // ── Place regions ───────────────────────────────────────────────────────────

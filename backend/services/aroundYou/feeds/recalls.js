@@ -14,7 +14,7 @@
  * per vehicle only, with no state or date listing).
  */
 
-const { guardedFetch, checkedUrl } = require('../guardedFetch');
+const { pacedFetch, checkedUrl } = require('../guardedFetch');
 const { STATE_CODES, stateName } = require('../../../utils/usState');
 
 const DAYS = 14;
@@ -40,7 +40,7 @@ function clip(text, max) {
 async function readJson(url, robotsFor) {
   const checked = checkedUrl(url);
   if (robotsFor && !(await robotsFor(checked)).allowed) throw new Error(`robots.txt disallows ${checked.host}`);
-  const answer = await guardedFetch(checked.href, { accept: 'application/json' });
+  const answer = await pacedFetch(checked.href, { accept: 'application/json' });
   // openFDA answers 404 when a search matches nothing.
   if (answer.status === 404 && checked.host === 'api.fda.gov') return { results: [] };
   if (answer.status !== 200) throw new Error(`HTTP ${answer.status} from ${checked.host}`);
