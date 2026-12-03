@@ -199,6 +199,7 @@ export default function PublicStoryReader({
           size={hydrated ? size : undefined}
           now={now}
           headingLevel={1}
+          photoFromTablet
         />
 
         <section
