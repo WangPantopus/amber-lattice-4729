@@ -244,6 +244,10 @@ final class DeepLinkRouter {
         case hubToday(briefingDeliveryId: String?, kind: String?)
         /// `/app/today` opens the address Today tab, without a briefing detail.
         case todayTab
+        /// `/app/today/around/:storyId` (a notification, a briefing row) and a public story's
+        /// `https://pantopus.com/news/:state/:city/:slug` tapped inside the app: Today's Around you with the story in
+        /// the Story Reader. `key` is the story's id, its post's id or its slug (`GET /api/around-you/stories/:key`).
+        case todayStory(key: String)
         /// `pantopus://profile?tab=receipt` — the profile tab with the Monthly
         /// Receipt card auto-expanded, the target RN resolves for a
         /// `monthly_receipt` notification
@@ -753,7 +757,14 @@ final class DeepLinkRouter {
             if let code = segments.dropFirst().first, !code.isEmpty { return .joinInvite(code: code) }
             return .unknown(url)
         case "today":
-            return segments.count == 1 ? .todayTab : .unknown(url)
+            if segments.count == 1 { return .todayTab }
+            // `/app/today/around/:storyId`: the story in Around you's reader.
+            if segments.count == 3, segments[1] == "around", !segments[2].isEmpty { return .todayStory(key: segments[2]) }
+            return .unknown(url)
+        case "news":
+            // A public story, `/news/:state/:city/:slug` (`statewide` for a state's own stories): opened in the reader.
+            guard segments.count == 4, !segments[3].isEmpty else { return .unknown(url) }
+            return .todayStory(key: segments[3])
         case "hub-today", "hub_today":
             // `?deliveryId=` + `?kind=` ride the Morning/Evening Briefing push.
             return .hubToday(

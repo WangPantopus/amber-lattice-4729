@@ -4,6 +4,7 @@
  */
 
 const { haversineM } = require('../../seederProvisioningService');
+const { kmFromCounty } = require('../geoResolver');
 
 function round2(value) {
   return Math.round(Number(value) * 100) / 100;
@@ -18,9 +19,20 @@ function km(region, lat, lng) {
   return haversineM(c.lat, c.lng, Number(lat), Number(lng)) / 1000;
 }
 
-// The place a title is measured from: "Camas, WA" -> "Camas", "Portland Metro" -> "Portland".
+// A county's own region (four tiers, December 2026: `county:<fips>`, centred on the county's internal point, not on a
+// person) covers the whole county, so distances run from its outline instead of its centre.
+function countyKeyed(region) {
+  return Boolean(region?.county_fips) && region.geo_key === `county:${region.county_fips}`;
+}
+
+// Kilometres from a region to a point: from a county region's outline (0 inside the county), else from the centre.
+function kmFromRegion(region, lat, lng) {
+  return countyKeyed(region) ? kmFromCounty(region.county_fips, lat, lng) : km(region, lat, lng);
+}
+
+// The place a title is measured from: "Camas, WA" -> "Camas", "Portland Metro" -> "Portland", "Austin area" -> "Austin".
 function placeName(region) {
-  const name = String(region.display_name || '').split(',')[0].replace(/\s+metro$/i, '').trim();
+  const name = String(region.display_name || '').split(',')[0].replace(/\s+(metro|area)$/i, '').trim();
   return name || 'here';
 }
 
@@ -48,4 +60,4 @@ function dayLabel(at, timeZone, { weekday = false, year = false } = {}) {
   }).format(at);
 }
 
-module.exports = { round2, centre, km, placeName, direction, dayLabel };
+module.exports = { round2, centre, km, kmFromRegion, countyKeyed, placeName, direction, dayLabel };

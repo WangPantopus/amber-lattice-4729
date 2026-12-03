@@ -535,7 +535,7 @@ public struct RootTabView: View {
              .invoiceDetail:
             model.selected = .place
         // Morning/Evening Briefing push — the Today tab consumes it.
-        case .hubToday, .todayTab:
+        case .hubToday, .todayTab, .todayStory:
             model.selected = .today
         // `pantopus://place` — the address dashboard is the Place tab's
         // landing surface; its stack consumes the concrete destination.
@@ -939,6 +939,15 @@ public struct TodayTabRoot: View {
             briefingDeliveryId = deliveryId
             briefingKind = kind
             generation += 1
+            _ = router.consume()
+        case let .todayStory(key):
+            // Today's own day, with the story opened in Around you's reader.
+            isShowingBriefing = false
+            briefingDeliveryId = nil
+            briefingKind = nil
+            showsNotificationSettings = false
+            systemSheet = nil
+            TodayStoryLinks.shared.open(key)
             _ = router.consume()
         default:
             break

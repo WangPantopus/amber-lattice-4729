@@ -1,6 +1,7 @@
 import { get, post, del } from '../client';
 import type { PlaceIntelligence, Post } from '@pantopus/types';
 import type { PlacePreview } from './place';
+import type { AroundYouMagazine, StoryCard } from './aroundYou';
 
 export interface SavedPlace {
   id: string;
@@ -106,6 +107,11 @@ export interface AroundYou {
    * from servers before the lists (and when the posts could not be made): show no chips then.
    */
   lists?: AroundYouList[];
+  /**
+   * The magazine (Around you Magazine, 2026-12-02): edition, chips, alert, lead story, stories, shelves and coverage.
+   * Sent with the first page whenever `available` is true; absent from servers before the magazine.
+   */
+  magazine?: AroundYouMagazine;
 }
 
 /**
@@ -120,6 +126,8 @@ export interface AroundYouListPage {
   list: string;
   posts: Post[];
   next: string | null;
+  /** The same stories as magazine cards, in the order of `posts`; absent from servers before the magazine. */
+  stories?: StoryCard[];
 }
 
 /** Which list to read, and where it continues. */

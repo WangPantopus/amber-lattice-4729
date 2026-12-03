@@ -6,7 +6,7 @@ export const metadata = pageMetadata({
   path: '/today',
   title: 'Today: your home’s day in one place | Pantopus',
   description:
-    'A home management app for the whole household: shared tasks, trash pickup reminders, weather alerts, air quality at your address and local news without crime.',
+    'A home management app for the whole household: shared tasks, trash pickup reminders, weather alerts, air quality at your address and short local news briefs.',
 });
 
 export default function TodayPage() {

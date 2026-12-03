@@ -102,6 +102,13 @@ struct TodayDetailView: View {
                 }
                 .accessibilityIdentifier("todayDetailSignals")
 
+                if !content.localBriefs.isEmpty {
+                    TodaySectionCard(title: "Top local briefs around you") {
+                        TodayLocalBriefRows(briefs: content.localBriefs)
+                    }
+                    .accessibilityIdentifier("todayDetailLocalBriefs")
+                }
+
                 if !content.around.isEmpty {
                     TodaySectionCard(title: content.aroundTitle) {
                         AroundList(items: content.around)
