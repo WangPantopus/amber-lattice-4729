@@ -77,6 +77,7 @@ export type { PenNameMe, OwnPenName, PenNameCard as PenNameCardData, PenNameChec
 export * as posts from './endpoints/posts';                 // Scoped feeds & posts
 export * as plans from './endpoints/plans';
 export * as businesses from './endpoints/businesses';       // Business profiles
+export * as businessMoney from './endpoints/businessMoney'; // Invoices, pay-links, counter QR, refunds, statement, customers (Wave A)
 export * as businessIam from './endpoints/businessIam';     // Business IAM
 export * as wallet from './endpoints/wallet';               // Wallet/balance
 export * as relationships from './endpoints/relationships'; // Trust graph (connections)
