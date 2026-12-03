@@ -43,6 +43,13 @@ function body(): string {
         ]
       : []),
     '',
+    `## Local news (${SITE_URL}/news)`,
+    '',
+    '- Pantopus Briefs: short, factual local news stories, each built from the reports of local newspapers, TV and radio stations and official sources (city halls, counties, school districts, transit agencies, state transportation departments) and written by Pantopus with AI from the cited local sources, in its own words.',
+    '- Every brief has In 15 Seconds (three lines), key facts, a living timeline when the story keeps moving, and numbered citations; every source is linked and marked Official, Free or Subscription.',
+    '- Topics: Events, Roads & weather, Politics & gov, Kids & schools, Business & housing, Crime & safety, Sports. In the app, Politics & gov, Crime & safety and Sports can be muted, also in the Morning and Evening Briefings.',
+    `- Each story has a public page at ${SITE_URL}/news/<state>/<city>/<story>; a place with at least three briefs has its own page at ${SITE_URL}/news/<state>/<city> (a state's own stories: ${SITE_URL}/news/<state>/statewide). Reading is free.`,
+    '',
     '## Topics',
     '',
   ];
