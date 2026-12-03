@@ -65,10 +65,27 @@ final class TodayAroundYouModel {
     private let api: APIClient
     private let store: ScreenStore
 
+    /// The page as a local magazine (December 2, 2026): its lists, the muted topics and the story open in the reader.
+    let magazine: AroundYouMagazineModel
+
     init(api: APIClient = .shared) {
         self.api = api
         store = ScreenStore.store(for: api)
         cards = ProfilePostCardsModel(viewerId: nil, client: api, store: store)
+        magazine = AroundYouMagazineModel(api: api)
+        // A mute changes what the first page holds: it is read again.
+        magazine.reloadPage = { [weak self] in await self?.reloadPage() }
+    }
+
+    /// The first page read again for the place shown (a topic was muted or unmuted), then the open chip's list or
+    /// Earlier, which the mute changes too.
+    private func reloadPage() async {
+        guard let place, let key = placeKey else { return }
+        guard let answer = try? await store.load(place.page, as: AroundYouDTO.self, kind: .today, force: true).value,
+              placeKey == key else { return }
+        page = answer
+        magazine.show(answer.magazine, place: place, viewerId: viewerId)
+        await magazine.rereadList()
     }
 
     private func useCards(for viewer: String?) {
@@ -156,7 +173,8 @@ final class TodayAroundYouModel {
 
     /// Something to show for this place: Today offers the switch.
     var available: Bool {
-        page?.available == true && page?.sections.isEmpty == false
+        guard let page, page.available else { return false }
+        return !page.sections.isEmpty || page.magazine.map { !$0.cards.isEmpty || !$0.upcoming.isEmpty } == true
     }
 
     func load(for detail: PlaceDetailViewModel?, viewerId viewer: String?) async {
@@ -167,6 +185,7 @@ final class TodayAroundYouModel {
             place = nil
             startList(AroundYouListDTO.all)
             closePost()
+            magazine.clear()
             return
         }
         let place = AroundYouPlace(detail)
@@ -180,6 +199,7 @@ final class TodayAroundYouModel {
             page = place.flatMap { store.peek($0.page, as: AroundYouDTO.self)?.value }
             // A copy never undoes a tap (-1 is no read's revision).
             if page != nil { showCards(readRevision: -1) }
+            magazine.show(page?.magazine, place: place, viewerId: viewer)
         }
         guard let place else { return }
         let key = detail.identity
@@ -192,6 +212,12 @@ final class TodayAroundYouModel {
             let answer = try await store.load(place.page, as: AroundYouDTO.self, kind: .today, force: true).value
             guard placeKey == key, cards === self.cards else { return }
             page = answer
+            magazine.show(answer.magazine, place: place, viewerId: viewer)
+            if answer.magazine != nil {
+                // The magazine's lists: the open chip (or Earlier) as it is now.
+                await magazine.rereadList()
+                return
+            }
             // A chip the place no longer offers (a quieter week) falls back to All.
             if list != AroundYouListDTO.all, !lists.contains(where: { $0.id == list }) {
                 startList(AroundYouListDTO.all)

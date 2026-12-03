@@ -157,6 +157,7 @@ class ReinventedRepository
                     at?.latitude?.let(::degrees),
                     at?.longitude?.let(::degrees),
                     time,
+                    widenTime = if (time == "live" && filters == null) 1 else null,
                     kinds = filters?.kinds,
                     from = filters?.from,
                     shared = filters?.shared,

@@ -33,9 +33,11 @@ const ROUTES_WITH_PAGE_FAB = ['/app/homes/'];
 /**
  * Chat has its own composer and "New message"; on a phone the button sat on
  * the composer's Send button. The Mailbox has its own actions under each
- * letter, and the button sat on Shred. No quick-actions button there at all.
+ * letter, and the button sat on Shred. A story in Around you's Story Reader
+ * has its own reply box and Repost with your words, and the button sat on its
+ * text. No quick-actions button there at all.
  */
-const ROUTES_WITHOUT_FAB = ['/app/chat', '/app/mailbox', '/app/moments', '/app/plans'];
+const ROUTES_WITHOUT_FAB = ['/app/chat', '/app/mailbox', '/app/moments', '/app/plans', '/app/today/around'];
 
 /** Whether a quick-actions button (global or page-level) floats over this route. */
 export function routeHasFab(pathname: string): boolean {

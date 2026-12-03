@@ -123,6 +123,161 @@ function topicTitle(id) {
   return TOPICS.find((topic) => topic.id === id)?.title || null;
 }
 
+/*
+ * The magazine's topics (AYM, December 2, 2026). The chips of the redesigned Around you, in their order: Events,
+ * Roads & weather, Politics & gov, Kids & schools, Business & housing, Crime & safety, Sports. The lists above (TOPICS)
+ * stay what the apps from before the magazine read in `lists`; a story's topics are these. 'local' ("Local news") is
+ * a story's topic only when none of the seven fits: never a chip, a list or a mute. Politics, Crime & safety and
+ * Sports can be muted (PostMute, surface 'around_you').
+ */
+const STORY_TOPICS = [
+  { id: 'events', label: 'Events' },
+  { id: 'roads', label: 'Roads & weather' },
+  { id: 'politics', label: 'Politics & gov' },
+  { id: 'kids', label: 'Kids & schools' },
+  { id: 'business', label: 'Business & housing' },
+  { id: 'crime', label: 'Crime & safety' },
+  { id: 'sports', label: 'Sports' },
+];
+const STORY_TOPIC_IDS = STORY_TOPICS.map((topic) => topic.id);
+const LOCAL_TOPIC = { id: 'local', label: 'Local news' };
+const MUTABLE_TOPICS = ['politics', 'crime', 'sports'];
+// A story's own topic is the first of its topics in this order: what someone most needs to know it is.
+const PRIMARY_ORDER = ['crime', 'roads', 'politics', 'kids', 'business', 'sports', 'events'];
+// The lists the apps ask for by id: the magazine's topics, and the ids of the apps from before it.
+const LIST_TOPICS = {
+  ...Object.fromEntries(STORY_TOPIC_IDS.map((id) => [id, [id]])),
+  government: ['politics'],
+  safety: ['crime', 'roads'],
+};
+const STORY_LISTS = [ALL, TALKED, ...Object.keys(LIST_TOPICS)];
+
+// Headline words for the two topics the old lists didn't have, and for what makes a story sensitive. Whole words.
+// Someone missing, a shot fired, a charge filed: the words' crime sense only ("missing link", "flu shot", "charges
+// customers", "search for a superintendent" are not).
+const MISSING = "(reported|gone|still|remains?) missing|missing[- ](man|woman|persons?|people|child|children|boy|girl|teens?|hiker|climber|kayaker|swimmer|boater|senior|\\d+-year-old)";
+const SHOT = '(was|were|been|fatally|man|woman|teens?|boy|girl|officer|deputy|person|people|\\d+) shot|shot (and killed|and wounded|dead|to death|by police|by a deputy)';
+// What happened: an incident is Crime & safety whatever else a story is about.
+const INCIDENT_WORDS = words(['arrest(s|ed)?', 'charged with', 'charges (filed|against|dropped)', 'faces? charges',
+  'suspects?', 'shootings?', SHOT, 'stabb(ed|ing)', 'robber(y|ies)',
+  'robbed', 'burglar(y|ies|s)?', 'thefts?', 'thie(f|ves)', 'stolen', 'steals?', 'homicides?', 'murder(ed|s)?',
+  'assault(ed|s)?', 'crash(es)?', 'collisions?', MISSING,
+  'search(es|ing)? for (a |an |the )?(missing|lost|suspects?|man|woman|child|boy|girl|teens?|hiker|climber|swimmer|boater|driver)',
+  'rescued?', 'house fire',
+  'brush fire', 'apartment fire', 'structure fire', 'firefighters?', 'evacuat(e|ed|ion|ions)', 'scams?', 'fraud',
+  'sentenced', 'jail', 'prison', 'convicted', 'guilty', 'vandal(s|ism)?', 'break-?ins?', 'catalytic converters?',
+  'gunfire', 'gunman', 'manhunt', 'lockdown', 'amber alert']);
+// Who: a police or sheriff's story is Crime & safety unless it is about a council's budget, a levy or a contract
+// ("Sheriff questions County Council's priorities if council approves budget cuts" is Politics & gov).
+const AGENCY_WORDS = words(['police', 'sheriff', "sheriff'?s office", 'deputies', 'deputy', 'officers?', 'troopers?']);
+const CIVIC_WORDS = words(['councils?', 'councilors?', 'commission(ers)?', 'budgets?', 'lev(y|ies)', 'tax(es)?',
+  'ballot', 'elections?', 'mayor', 'ordinance', 'contracts?', 'unions?', 'pay', 'salar(y|ies)', 'hiring', 'staffing',
+  'funding', 'priorities', 'chief named', 'new chief']);
+function crimeIn(text) {
+  return INCIDENT_WORDS.test(text) || (AGENCY_WORDS.test(text) && !CIVIC_WORDS.test(text));
+}
+const SENSITIVE_WORDS = words(['killed', 'kills?', 'killing', 'dead', 'dies', 'died', 'death', 'deaths', 'fatal(ly)?',
+  'fatalit(y|ies)', 'injur(ed|ies|y)', 'hurt', 'shootings?', SHOT, 'stabb(ed|ing)', 'assault(ed|s)?',
+  'homicides?', 'murder(ed|s)?', MISSING, 'drown(ed|ing|s)?', 'overdoses?', 'victims?', 'body found',
+  'remains found', 'tributes?', 'mourn(s|ing)?', 'memorial', 'sexual']);
+// Homes being built, zoned or sold are Business & housing, even when an outlet files them under transportation.
+const HOUSING_WORDS = words(['housing', 'homes? (built|planned|proposed)', 'apartment (complex|building|project|development|units)s?',
+  'new apartments', 'condos?', 'townhomes?',
+  'developments?', 'developers?', 'subdivisions?', 'zoning', 'rezon(e|es|ing)', 'middle housing', 'flex ?plex',
+  'duplex(es)?', 'triplex(es)?', 'plex', 'affordable units?', 'housing units?', 'rents?', 'landlords?', 'tenants?',
+  'real estate', 'home prices?', 'mortgages?']);
+// What makes a story about the roads or the weather for certain (not just filed near them).
+const ROAD_FACT_WORDS = words(['closures?', 'closed', 'detours?', 'lanes?', 'traffic', 'road ?work', 'paving',
+  'potholes?', 'i-\\d+', 'sr[- ]?\\d+', 'highway', 'freeway', 'bridge', 'storms?', 'snow', 'flood(s|ing)?',
+  'wind(s)?', 'power outages?', 'sinkhole']);
+// Roads & weather: the roads, getting around and the weather. "Closed" and "closure" count only with a road in sight
+// (a school's or a bank's closure is not a road story); "ICE", "heat pumps" and "winds down" are not weather.
+const ROADS_WORDS = words(['roads?', 'road ?work', 'detours?', 'lanes?', 'traffic', 'bridges?',
+  'highways?', 'freeway', 'interstate', 'i-\\d+', 'sr[- ]?\\d+', 'potholes?', 'paving', 'transit', 'buses', 'c-tran',
+  'trimet', 'max line', 'streetcar', 'transportation', 'odot', 'wsdot', 'txdot', 'intersections?',
+  'red[- ]light cameras?', 'weather', 'storms?', 'thunderstorms?', 'snow(fall|pack|storms?)?', 'ice storms?',
+  'black ice', 'icy', 'rain(fall|y|s|storms?)?', 'showers?', 'drizzle', 'downpours?', 'sleet', 'hail',
+  'freez(e|es|ing)', 'frost', 'temperatures?', 'forecasts?', '(wettest|driest|warmest|coldest|hottest)',
+  '(cold|warm) fronts?', 'atmospheric rivers?', 'high winds?', 'winds? (advisory|warning|gusts?)', 'windy',
+  'wind ?storms?', 'gusts?', 'flood(s|ing)?', 'fog', 'heat waves?', 'heat (advisory|warning|dome)',
+  '(extreme|excessive) heat', 'king tides?', 'power outages?', 'outages?', 'air quality', 'avalanches?',
+  'tornado(es)?', 'hurricanes?', 'drought']);
+const CLOSURE_WORDS = words(['closures?', 'closed', 'closing']);
+const ROAD_CONTEXT = words(['roads?', 'streets?', 'lanes?', 'bridges?', 'highways?', 'freeway', 'interstate',
+  'i-\\d+', 'sr[- ]?\\d+', 'us[- ]?\\d+', 'hwy', 'ramps?', 'exits?', 'intersections?', 'traffic', 'detours?',
+  'drivers?', 'commut(e|ers?|ing)', 'trails?', 'ferry', 'crossings?', 'overpass', 'tunnel', 'boulevard', 'avenue',
+  'parkway', 'route \\d+']);
+function roadsIn(text) {
+  return ROADS_WORDS.test(text) || (CLOSURE_WORDS.test(text) && ROAD_CONTEXT.test(text));
+}
+
+/**
+ * A story's topics and whether it is sensitive, from its items: `legacyTopics` are the topics the items carry
+ * (topicsOf above), `titles` their headlines, `kind` 'event' for a calendar event. Returns { topics, topic, isSensitive }:
+ * `topics` in the chips' order (at most three), `topic` the story's own topic ('local' when none fits).
+ */
+function storyTopicsOf({ legacyTopics = [], titles = [], kind = null }) {
+  const text = titles.filter(Boolean).join(' \n ');
+  const found = new Set();
+  if (kind === 'event') found.add('events');
+  for (const id of legacyTopics) {
+    if (id === 'government') found.add('politics');
+    else if (id === 'safety') {
+      // The old "Roads & safety": an incident is Crime & safety, a road or the weather is Roads & weather; neither
+      // (a fire district's toy drive, a bank's closure) is neither.
+      if (crimeIn(text)) found.add('crime');
+      if (roadsIn(text)) found.add('roads');
+    } else if (STORY_TOPIC_IDS.includes(id)) found.add(id);
+  }
+  if (kind !== 'event' && crimeIn(text)) found.add('crime');
+  if (kind !== 'event' && HOUSING_WORDS.test(text)) {
+    found.add('business');
+    // A housing project filed under transportation is a housing story, unless it really is about a road.
+    if (!ROAD_FACT_WORDS.test(text)) found.delete('roads');
+  }
+  const isSensitive = kind !== 'event' && SENSITIVE_WORDS.test(text);
+  const topics = PRIMARY_ORDER.filter((id) => found.has(id)).slice(0, MAX_TOPICS);
+  const ordered = STORY_TOPIC_IDS.filter((id) => topics.includes(id));
+  return { topics: ordered, topic: topics[0] || LOCAL_TOPIC.id, isSensitive };
+}
+
+function storyTopicLabel(id) {
+  return STORY_TOPICS.find((topic) => topic.id === id)?.label || (id === LOCAL_TOPIC.id ? LOCAL_TOPIC.label : null);
+}
+
+/** A story's topics, at most three (the most telling ones), in the chips' order. */
+function capTopics(list = []) {
+  const kept = PRIMARY_ORDER.filter((id) => list.includes(id)).slice(0, MAX_TOPICS);
+  return STORY_TOPIC_IDS.filter((id) => kept.includes(id));
+}
+
+// What a headline itself speaks to, topic by topic (whole words).
+const HEADLINE_SAYS = {
+  crime: crimeIn,
+  roads: roadsIn,
+  politics: (text) => WORD_RULES.government.test(text) || /\b(council|commission(ers)?|legislat\w*|lawmakers?|governor|mayor|politic\w*)\b/i.test(text),
+  kids: (text) => WORD_RULES.kids.test(text),
+  business: (text) => WORD_RULES.business.test(text) || HOUSING_WORDS.test(text),
+  sports: (text) => WORD_RULES.sports.test(text),
+  events: (text) => /\b(festival|parade|concert|market|fair|celebration|tree lighting|fireworks|open house)\b/i.test(text),
+};
+
+/**
+ * A story's own topic: of its stored topics, the first in PRIMARY_ORDER that its headline speaks to, else the first
+ * in PRIMARY_ORDER, else 'local'. A county budget story that a sheriff's comment joined is Politics & gov, not Crime &
+ * safety; a story whose headline names no topic keeps the order (an incident first).
+ */
+function primaryTopic(topics = [], headline = null) {
+  const list = Array.isArray(topics) ? topics : [];
+  if (headline) {
+    const said = PRIMARY_ORDER.find((id) => list.includes(id) && HEADLINE_SAYS[id]?.(String(headline)));
+    if (said) return said;
+  }
+  return PRIMARY_ORDER.find((id) => list.includes(id)) || LOCAL_TOPIC.id;
+}
+
 module.exports = {
   TOPICS, TOPIC_IDS, ALL, TALKED, LISTS, STORY_SECTIONS, topicsOf, topicTitle, leftOutByTags, cleanTags,
+  STORY_TOPICS, STORY_TOPIC_IDS, LOCAL_TOPIC, MUTABLE_TOPICS, LIST_TOPICS, STORY_LISTS, storyTopicsOf,
+  storyTopicLabel, primaryTopic, capTopics, crimeIn, roadsIn,
 };

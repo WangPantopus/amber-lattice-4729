@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.hub.today
 
+import app.pantopus.android.data.api.models.aroundyou.LocalBriefDto
 import app.pantopus.android.ui.theme.PantopusIcon
 
 /**
@@ -90,6 +91,8 @@ data class TodayDetailContent(
     val aroundTitle: String,
     val around: List<TodayAroundItem>,
     val share: TodayShareCard,
+    /** "Top local briefs around you" (Around you redesign, `CONTRACT.md` §3.5): 0–2 stories, muted topics left out. */
+    val localBriefs: List<LocalBriefDto> = emptyList(),
 ) {
     /** Advisory briefings select the alert state + alert-triangle kicker. */
     val isAlert: Boolean get() = ribbon != null

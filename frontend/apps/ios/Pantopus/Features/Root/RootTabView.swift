@@ -362,6 +362,8 @@ public struct RootTabView: View {
             }
             // "Pulse, reinvented" (founder, 2026-11-26): its one server switch, read beside the others, never ahead of them.
             .task(id: signedInUserID) { await PulseReinventedFlags.shared.refresh(account: signedInUserID) }
+            // Fast business onboarding (founder plan, 2026-12-02): `business_claim` and `business_file`.
+            .task(id: signedInUserID) { await BusinessClaimFlags.shared.refresh(account: signedInUserID) }
             // The guidance cards for new accounts (founder, 2026-11-16): this account's, read on each sign-in.
             .task(id: signedInUserID) { await GuidanceCenter.shared.start(account: signedInUserID) }
             .onChange(of: model.showsNavigationMenu) { _, open in GuidanceCenter.shared.sideMenuOpen = open }
@@ -377,6 +379,7 @@ public struct RootTabView: View {
                 Task { await plansFlags.refresh(account: signedInUserID) }
                 Task { await momentsFlags.refresh(account: signedInUserID) }
                 Task { await PulseReinventedFlags.shared.refresh(account: signedInUserID) }
+                Task { await BusinessClaimFlags.shared.refresh(account: signedInUserID) }
                 Task { await cardDoors.refresh(account: signedInUserID) }
                 // Mail may have come while the app was away.
                 mailBadgeStore.refresh()
@@ -532,7 +535,7 @@ public struct RootTabView: View {
              .invoiceDetail:
             model.selected = .place
         // Morning/Evening Briefing push — the Today tab consumes it.
-        case .hubToday, .todayTab:
+        case .hubToday, .todayTab, .todayStory:
             model.selected = .today
         // `pantopus://place` — the address dashboard is the Place tab's
         // landing surface; its stack consumes the concrete destination.
@@ -936,6 +939,15 @@ public struct TodayTabRoot: View {
             briefingDeliveryId = deliveryId
             briefingKind = kind
             generation += 1
+            _ = router.consume()
+        case let .todayStory(key):
+            // Today's own day, with the story opened in Around you's reader.
+            isShowingBriefing = false
+            briefingDeliveryId = nil
+            briefingKind = nil
+            showsNotificationSettings = false
+            systemSheet = nil
+            TodayStoryLinks.shared.open(key)
             _ = router.consume()
         default:
             break

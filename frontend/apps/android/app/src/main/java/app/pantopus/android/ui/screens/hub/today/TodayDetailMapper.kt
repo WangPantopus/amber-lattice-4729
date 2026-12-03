@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.hub.today
 
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.data.api.models.aroundyou.LocalBriefDto
 import app.pantopus.android.data.api.models.hub.BriefingDeliveryDto
 import app.pantopus.android.data.api.models.hub.HubTodayPayload
 import app.pantopus.android.data.api.models.hub.TodayAlertDto
@@ -17,6 +18,9 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
+
+/** The briefing lists at most this many local briefs (`CONTRACT.md` §3.5). */
+private const val MAX_LOCAL_BRIEFS = 2
 
 /**
  * P1-F — projects the orchestrated `/api/hub/today` payload onto
@@ -39,6 +43,8 @@ object TodayDetailMapper {
         briefing: BriefingDeliveryDto? = null,
         now: Instant = Instant.now(),
         base: TodayDetailContent = TodaySampleData.populated,
+        /** A stored briefing's own "Top local briefs" (they win over the live snapshot's, as its summary does). */
+        storedLocalBriefs: List<LocalBriefDto>? = null,
     ): TodayDetailContent {
         val alerts = payload?.alerts ?: emptyList()
         val hasAlert = alerts.isNotEmpty()
@@ -72,6 +78,7 @@ object TodayDetailMapper {
                     subtitle = SHARE_SUBTITLE,
                     message = shareMessage(payload, rawSignals),
                 ),
+            localBriefs = (storedLocalBriefs?.takeIf { it.isNotEmpty() } ?: payload?.localBriefs.orEmpty()).take(MAX_LOCAL_BRIEFS),
         )
     }
 

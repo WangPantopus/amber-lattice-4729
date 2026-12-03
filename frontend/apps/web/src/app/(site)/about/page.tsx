@@ -39,6 +39,12 @@ const PARTS: { name: string; path: string; head: string; body: string }[] = [
     body: 'The sky over your own house, and the day under it. Weather outside, what is due inside, and what is happening around you.',
   },
   {
+    name: 'Local news',
+    path: '/news',
+    head: 'Your town’s news, in short briefs.',
+    body: 'Short, factual stories from your town, county, area and state, built from local outlets and official sources. Every fact is numbered to its source, and every original story is one tap away.',
+  },
+  {
     name: 'Mail',
     path: '/mail',
     head: 'Letters and cards, delivered at 7 a.m.',

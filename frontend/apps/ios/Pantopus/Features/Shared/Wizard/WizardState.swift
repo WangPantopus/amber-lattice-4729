@@ -37,6 +37,22 @@ public enum WizardProgressLabel: Sendable, Equatable {
     }
 }
 
+/// How the sticky row's primary button is drawn.
+public enum WizardPrimaryCTAStyle: Sendable, Equatable {
+    /// Filled in the wizard's identity colour (every wizard until now).
+    case filled
+    /// An outlined button, for a step whose main action is in its content (find-your-business's "Enter it myself").
+    case outlined
+}
+
+/// Where the optional secondary sits.
+public enum WizardSecondaryCTAPlacement: Sendable, Equatable {
+    /// Beside the primary (stacked at accessibility sizes).
+    case beside
+    /// Under the primary as a text link ("None of these").
+    case belowAsLink
+}
+
 /// All wizard-shell-relevant state for the current step. Feature view
 /// models map their internal state into this on every render.
 public struct WizardChrome: Sendable, Equatable {
@@ -51,7 +67,9 @@ public struct WizardChrome: Sendable, Equatable {
     /// design ships canonical per-step ids (e.g. A12.8's
     /// `gigCompose.cta.reviewPost`).
     public let primaryCTAIdentifier: String
+    public let primaryCTAStyle: WizardPrimaryCTAStyle
     public let secondaryCTA: WizardSecondaryCTA?
+    public let secondaryCTAPlacement: WizardSecondaryCTAPlacement
     public let isSubmitting: Bool
     /// Optional caption rendered above the primary CTA in the sticky dock —
     /// e.g. the claim wizard's "Waiting for upload to finish" hint while a
@@ -68,7 +86,9 @@ public struct WizardChrome: Sendable, Equatable {
         primaryCTALabel: String,
         primaryCTAEnabled: Bool,
         primaryCTAIdentifier: String = "wizardPrimaryCTA",
+        primaryCTAStyle: WizardPrimaryCTAStyle = .filled,
         secondaryCTA: WizardSecondaryCTA? = nil,
+        secondaryCTAPlacement: WizardSecondaryCTAPlacement = .beside,
         isSubmitting: Bool = false,
         footerHint: String? = nil,
         dirty: Bool,
@@ -81,7 +101,9 @@ public struct WizardChrome: Sendable, Equatable {
         self.primaryCTALabel = primaryCTALabel
         self.primaryCTAEnabled = primaryCTAEnabled
         self.primaryCTAIdentifier = primaryCTAIdentifier
+        self.primaryCTAStyle = primaryCTAStyle
         self.secondaryCTA = secondaryCTA
+        self.secondaryCTAPlacement = secondaryCTAPlacement
         self.isSubmitting = isSubmitting
         self.footerHint = footerHint
         self.dirty = dirty

@@ -109,6 +109,8 @@ interface Back {
   /** A place searched in the lens, and the part of the map the list read for it last (2026-11-29). */
   searched?: FoundPlace | null;
   searchBox?: Box | null;
+  /** A When the wider first look widened for this visit only (never kept): Back finds it, not the kept When. */
+  visitTime?: MapTime | null;
 }
 /**
  * What a map pin opens in the viewer as part of a group's run (openPin): a person's Moments from their first unseen, someone's
@@ -202,9 +204,21 @@ export default function ReinventedPulse() {
   const [point, setPoint] = useState<Point | null>(null);
   const [locating, setLocating] = useState<'idle' | 'busy' | 'refused'>('idle');
   const [viewing, setViewing] = useState<{ id: string; ids: string[] } | null>(null);
-  const [time, setTime] = useState<MapTime>('live');
+  // Back from a post the first look's widened When comes back with the map (saveBack), and the kept When doesn't replace it.
+  const [time, setTimeRaw] = useState<MapTime>(back?.visitTime ?? 'live');
+  const [persistTime, setPersistTime] = useState(!back?.visitTime);
+  const setTime = useCallback((next: MapTime) => {
+    setPersistTime(true);
+    setTimeRaw(next);
+  }, []);
+  const keptTime = useCallback(
+    (next: MapTime) => {
+      if (!back?.visitTime) setTime(next);
+    },
+    [back, setTime],
+  );
   // Filters (PHASE-5 B, CONTRACT 10a): kept on this device for this person; the time row is their When.
-  const { filters, setFilters, since, ready: filtersRead, used: kindsUsed, countKind } = useKeptFilters(account, time, setTime);
+  const { filters, setFilters, since, ready: filtersRead, used: kindsUsed, countKind } = useKeptFilters(account, time, keptTime, persistTime);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const closeFilters = useCallback(() => setFiltersOpen(false), []);
   const filtered = filterCount(filters, time) > 0;
@@ -804,13 +818,14 @@ export default function ReinventedPulse() {
             rowTop = el.getBoundingClientRect().top - box.top;
           }
         }
-        const kept: Back = { at: Date.now(), who: account, view: mapView.current?.() ?? null, rest, row, rowTop, reach, circle, miles, searched, searchBox };
+        const visitTime = persistTime ? null : time;
+        const kept: Back = { at: Date.now(), who: account, view: mapView.current?.() ?? null, rest, row, rowTop, reach, circle, miles, searched, searchBox, visitTime };
         window.sessionStorage.setItem(BACK_KEY, JSON.stringify(kept));
       } catch {
         /* storage blocked: Back opens the new Pulse as new */
       }
     },
-    [account, view, reach, rest, circle, miles, searched, searchBox],
+    [account, view, reach, rest, circle, miles, searched, searchBox, persistTime, time],
   );
   // From 1,024 px a post opens in a window on the map (PHASE-6 O); narrower, its own page as before.
   const [postWin, setPostWin] = useState<string | null>(null);
@@ -1466,10 +1481,20 @@ export default function ReinventedPulse() {
       firstLook.current = 'done';
       return;
     }
-    if (!firstShown || fitFor !== fitBase || !map.data || map.isPlaceholderData || map.isFetching) return;
+    if (!firstShown || fitFor !== fitBase || (followsMap && !listBox) || !map.data || map.isPlaceholderData || map.isFetching) return;
     firstLook.current = 'done';
     const d = map.data;
-    if (localCount || d.rings.length || d.marks.length || d.kept?.length || d.tickets.length) return;
+    // Check only pins inside the visible open part of the map (never pins hidden behind the sheet or panel).
+    const inOpen = (lat: number | null | undefined, lng: number | null | undefined) => {
+      if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+      return !listBox || (lat >= listBox.south && lat <= listBox.north && lng >= listBox.west && lng <= listBox.east);
+    };
+    const hasVisiblePin =
+      d.rings.some((r) => !r.no_location && inOpen(r.latitude, r.longitude)) ||
+      d.marks.some((m) => inOpen(m.latitude, m.longitude)) ||
+      (d.kept || []).some((k) => inOpen(k.latitude, k.longitude)) ||
+      d.tickets.some((t) => inOpen(t.latitude, t.longitude));
+    if (localCount || hasVisiblePin) return;
     const asked = moved.current;
     const askedOf = lookOf.current;
     void readNearest(point, time, mapFilters)
@@ -1477,9 +1502,19 @@ export default function ReinventedPulse() {
         if (moved.current !== asked || lookOf.current !== askedOf) return;
         if (answer.box) {
           const b = answer.box;
+          if (answer.time && answer.time !== time) {
+            setPersistTime(false);
+            setTimeRaw(answer.time);
+          }
           setRestoreView({ center: { latitude: (b.south + b.north) / 2, longitude: (b.west + b.east) / 2 }, zoom: 12, open: true, glide: true, box: b });
           const away = nearestDistance(answer.miles ?? 0);
-          setLookNote({ text: `Nothing nearby yet. Showing the closest posts, ${away}.`, ms: 4000 });
+          const line =
+            answer.time === 'week'
+              ? `Quiet in the last 24h. Showing posts from this week, ${away}.`
+              : answer.time === 'all'
+                ? `Quiet right now. Showing earlier posts, ${away}.`
+                : `Nothing nearby yet. Showing the closest posts, ${away}.`;
+          setLookNote({ text: line, ms: 4000 });
         } else if (!filtered) {
           // With filters on, the filters' own empty words stay and say it.
           setLookNote({ text: 'No posts here yet. Be the first.', ms: 3000 });
@@ -1487,7 +1522,7 @@ export default function ReinventedPulse() {
       })
       // An older server (404) or a failed read: the map stays where it opened, as before.
       .catch(() => {});
-  }, [account, reach, view, searched, first?.needs_place, firstShown, fitFor, fitBase, map.data, map.isPlaceholderData, map.isFetching, localCount, point, time, mapFilters, filtered]);
+  }, [account, reach, view, searched, first?.needs_place, firstShown, fitFor, fitBase, followsMap, listBox, map.data, map.isPlaceholderData, map.isFetching, localCount, point, time, mapFilters, filtered]);
   useEffect(() => {
     if (!lookNote) return undefined;
     const t = window.setTimeout(() => setLookNote(null), lookNote.ms);
@@ -2046,26 +2081,59 @@ export default function ReinventedPulse() {
                         ? 'Nothing from your circle right now. Their Moments and posts show here as they share them.'
                         : 'Nothing around you right now. Post the first Moment, or ask something.'}
                   </p>
-                  {filtered && (
+                  {(filtered || reach === 'around') && (
                     <div className="rp-empty-actions">
-                      <button
-                        type="button"
-                        className="rp-button"
-                        onClick={() => {
-                          setFilters(NO_FILTERS);
-                          setTime('live');
-                        }}
-                      >
-                        Clear filters
-                      </button>
-                      {(reach === 'close' || (reach === 'around' && miles < 25)) && (
+                      {reach === 'around' && following && (
                         <button
                           type="button"
-                          className="rp-button rp-button-quiet"
-                          onClick={() => (reach === 'close' ? (changeReach('around'), setCircle(null)) : setMiles(25))}
+                          className="rp-button"
+                          onClick={() => {
+                            const current = mapView.current?.();
+                            if (!current) return;
+                            moved.current += 1;
+                            setRestoreView({ ...current, zoom: Math.max(2, current.zoom - 1.5), glide: true });
+                          }}
                         >
-                          Look wider
+                          Zoom out
                         </button>
+                      )}
+                      {reach === 'around' && (time === 'live' || time === 'today' || time === 'week') && (
+                        <button
+                          type="button"
+                          className={following ? 'rp-button rp-button-quiet' : 'rp-button'}
+                          onClick={() => setTime(time === 'week' ? 'all' : 'week')}
+                        >
+                          {time === 'week' ? 'All time' : 'This week'}
+                        </button>
+                      )}
+                      {filtered ? (
+                        <>
+                          <button
+                            type="button"
+                            className="rp-button rp-button-quiet"
+                            onClick={() => {
+                              setFilters(NO_FILTERS);
+                              setTime('live');
+                            }}
+                          >
+                            Clear filters
+                          </button>
+                          {(reach === 'close' || (!following && reach === 'around' && miles < 25)) && (
+                            <button
+                              type="button"
+                              className="rp-button rp-button-quiet"
+                              onClick={() => (reach === 'close' ? (changeReach('around'), setCircle(null)) : setMiles(25))}
+                            >
+                              Look wider
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        reach === 'around' && (
+                          <button type="button" className="rp-button rp-button-quiet" onClick={create}>
+                            Post here
+                          </button>
+                        )
                       )}
                     </div>
                   )}
@@ -2160,8 +2228,8 @@ export default function ReinventedPulse() {
               {/* After the last placed item: the reader's people's posts and Moments without a place, opened in place. */}
               {items.length > 0 && !hasNextPage && noPlaceRow}
               {/* The end of the list, the reach's ("… Keep exploring?", CONTRACT 6a) or the map's ("That's everything on the map
-                  here."), offers the way to Explore (round 7, g7). */}
-              {!hasNextPage && last?.end && (
+                  here."), offers the way to Explore (round 7, g7). Hidden when the list is empty so it never repeats the empty state. */}
+              {items.length > 0 && !hasNextPage && last?.end && (
                 <p className="rp-end">
                   {last.end.replace(/\s*Keep exploring\?$/, '')}{' '}
                   <button

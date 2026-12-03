@@ -282,6 +282,29 @@ verification is approved without a human (fee rules read it where they already d
 Confirm fills only blank profile/location/hours fields, saves `attributes.catalog_ids` / `attributes.claim`,
 recalculates completeness.
 
+**Amendments agreed during the build (December 2–3):**
+- A mailed code lasts 30 days with a 5-day resend wait; a DNS/meta token lasts 7 days (and stays the same while one is
+  waiting for that domain). Phone and email codes stay 10 minutes.
+- `ClaimResult` may carry `nonprofit_verified: true` (a 501(c)(3) approved by EIN on the IRS list at the same time).
+- Extra refusals: `400 bad_target` (unknown id), `400 bad_email`, `404 not_found`, `429 rate_limited` (route limiter).
+- Domain email and DNS/meta proofs are refused, and left out of `available_proofs`, for a domain shared by many listings
+  or a brand (a chain store's domain proves a job at the chain, not the store) and for a site on a shared host (social
+  pages, ordering, booking and menu platforms, free site-builder subdomains). The proving domain (the email's, or the
+  one DNS is read on) must be the site's own domain or one under it (`mail.joescafe.com` for `joescafe.com`), never one
+  above it: `food-ts.com` never proves `cafenatalia.food-ts.com`.
+- Map-place facts at prefill (opening hours, wheelchair access, outdoor seating) come first from the venues index the
+  place picker reads, and when it has nothing for the place, from a one-place Overpass lookup, cached a day, 8 s
+  deadline (it runs beside the website reader).
+- `website` sent to create/create-full/PATCH must be a full http(s) URL (a `dev` rule since ebacd82d8c); the apps send
+  `https://` + a bare domain.
+- Owner response to bad news (plan rule 3): official file lines carry `can_respond: true` and `response: { text, at } |
+  null`; `PATCH …/file { key, action: 'respond', value: '1–280 chars' }` / `{ key, action: 'unrespond' }`; stored at
+  `attributes.file_overrides[key].response`; public `trust_lines[]` items may carry `response: { text, at }`.
+- Public pages answer `trust_lines` (possibly `[]`) whenever `business_claim` is on for the viewer; the apps draw nothing
+  for `[]`. `verified_by` stays null for an owner's own proof. /find record results carry `category`.
+- Migrations are dated after `dev`'s newest when merged: staging applies them with `supabase db push`, which refuses an
+  older unapplied file.
+
 ### 5.4 Business file (business_file; `profile.edit`)
 
 `GET /api/businesses/:businessId/file` →

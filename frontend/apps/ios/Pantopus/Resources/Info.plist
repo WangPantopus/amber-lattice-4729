@@ -43,6 +43,8 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Pantopus uses the camera for profile photos, photos of your mail and home, photos and videos you post, photos you send in chat, and to read the code on another phone when you shake hands.</string>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>Pantopus adds the local events and deadlines you choose to your calendar. It never reads your calendar.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Pantopus uses Face ID to continue signed in after a reinstall, to unlock the app, and to confirm sensitive actions like payments and removing devices.</string>
 	<key>NSLocalNetworkUsageDescription</key>

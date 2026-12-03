@@ -175,6 +175,8 @@ public struct TodayDetailContent: Equatable, Sendable {
     public let signals: [TodaySignal]
     public let aroundTitle: String
     public let around: [TodayAroundItem]
+    /// "Top local briefs around you": up to two Around you stories, each opening in the Story Reader.
+    public let localBriefs: [AroundYouLocalBriefDTO]
     public let share: TodayShareCard
 
     /// Whether this briefing is an advisory — selects the `.alert` state and
@@ -198,6 +200,7 @@ public struct TodayDetailContent: Equatable, Sendable {
         signals: [TodaySignal],
         aroundTitle: String,
         around: [TodayAroundItem],
+        localBriefs: [AroundYouLocalBriefDTO] = [],
         share: TodayShareCard
     ) {
         self.kicker = kicker
@@ -214,6 +217,7 @@ public struct TodayDetailContent: Equatable, Sendable {
         self.signals = signals
         self.aroundTitle = aroundTitle
         self.around = around
+        self.localBriefs = localBriefs
         self.share = share
     }
 }
