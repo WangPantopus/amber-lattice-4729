@@ -179,7 +179,7 @@ function LineCard({ line, businessId, busy, error, editing, onEdit, onAct }: {
 }) {
   const at = shortDate(line.at);
   const elsewhere = CHANGE_ELSEWHERE[line.key];
-  const shown = line.status === 'hidden' ? line.source_value : line.value;
+  const shown = line.status === 'hidden' ? (line.value || line.owner_value || line.source_value) : line.value;
   const lower = line.label.toLowerCase();
 
   return (
