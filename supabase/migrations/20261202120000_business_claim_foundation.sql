@@ -83,11 +83,13 @@ CREATE INDEX public_business_record_npi_idx
 CREATE INDEX public_business_record_usdot_idx
   ON public."PublicBusinessRecord" ((identifiers->>'usdot')) WHERE identifiers ? 'usdot';
 
--- The five claim proofs join today's evidence types. Widening only: every existing row still passes.
+-- The five claim proofs join today's seven evidence types (the baseline's five and the two nonprofit documents
+-- 20261001140000_verification_document_types added). Widening only: every existing row still passes.
 ALTER TABLE public."BusinessVerificationEvidence" DROP CONSTRAINT bve_evidence_type_check;
 ALTER TABLE public."BusinessVerificationEvidence" ADD CONSTRAINT bve_evidence_type_check CHECK (
   (evidence_type)::text = ANY (ARRAY[
     'business_license', 'ein_letter', 'utility_bill', 'state_registration', 'self_attestation',
+    'ein_verification', 'tax_exempt_letter',
     'registry_phone_code', 'catalog_phone_code', 'domain_code', 'dns_txt', 'mail_code'
   ]::text[])
 ) NOT VALID;

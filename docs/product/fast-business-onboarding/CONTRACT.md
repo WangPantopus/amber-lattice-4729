@@ -63,7 +63,8 @@ Migration `supabase/migrations/20261202120000_business_claim_foundation.sql`, ex
 - `CREATE INDEX public_business_record_ubi_idx ON public."PublicBusinessRecord" ((identifiers->>'ubi')) WHERE identifiers ? 'ubi';`
   and the same for `licence`, `ein`, `npi`, `usdot` (exact lookups by business number; contract 03 §3.1).
 - `REVOKE ALL ON public."PublicBusinessRecord" FROM anon, authenticated;` (server-only; RLS on, no policies).
-- `BusinessVerificationEvidence.bve_evidence_type_check` widened to today's five plus `registry_phone_code`,
+- `BusinessVerificationEvidence.bve_evidence_type_check` widened to today's seven (incl. `ein_verification`,
+  `tax_exempt_letter`) plus `registry_phone_code`,
   `catalog_phone_code`, `domain_code`, `dns_txt`, `mail_code`.
 - FeatureFlag rows `business_claim` and `business_file`, `enabled_globally=false`, `enabled_for_internal_team=false`.
 
