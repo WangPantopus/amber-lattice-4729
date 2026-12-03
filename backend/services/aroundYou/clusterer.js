@@ -1086,22 +1086,33 @@ function officialNow(entry) {
   return null;
 }
 
+// A listing's story as refreshOfficial reads it, with its sources' pictures.
+const REFRESH_COLUMNS = 'id, cluster_key, headline, dek, brief_status, brief_json, hero_json, updated_at, '
+  + 'around_you_story_sources(id, queue_row_id, thumbnail_url)';
 const sameJson = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const withoutTime = (brief) => (brief && typeof brief === 'object' ? { ...brief, generated_at: null } : brief);
 
 /**
  * Lets the stories of these rows follow them (story id → the row's entry as the row reads now): a listing's place or
- * time, a road project's dates, a forecast office's newest discussion. Only what changed is written; reactions,
- * replies, the slug and the post stay. A forecast's story also takes the discussion's time as its update.
+ * time, a road project's dates, a forecast office's newest discussion, and the picture the row's feed gives now (a
+ * calendar that adds an event's image gives its story the picture; one that drops it takes it away: CONTRACT §7b).
+ * Only what changed is written; reactions, replies, the slug and the post stay. A forecast's story also takes the
+ * discussion's time as its update.
  */
 async function refreshOfficial(entries) {
   const changed = [];
+  const pictures = [];
   for (const batch of chunks([...entries.keys()], 100)) {
     const { data, error } = await supabaseAdmin.from('around_you_stories')
-      .select('id, cluster_key, headline, dek, brief_status, brief_json, hero_json, updated_at').in('id', batch);
+      .select(REFRESH_COLUMNS).in('id', batch);
     if (error) throw error;
     for (const story of data || []) {
       const entry = entries.get(story.id);
+      // The row's own source card (same item): its picture as the row has it now.
+      const own = entry && (story.around_you_story_sources || []).find((source) => source.queue_row_id === entry.itemId);
+      if (own && (own.thumbnail_url || null) !== (entry.thumbnail || null)) {
+        pictures.push({ id: own.id, thumbnail_url: entry.thumbnail || null });
+      }
       const now = entry && officialNow(entry);
       // Only a story of the row's own kind: a row filed into a news story never rewrites it.
       if (!now || !String(story.cluster_key || '').startsWith(now.kind)) continue;
@@ -1135,7 +1146,13 @@ async function refreshOfficial(entries) {
     const failed = results.find((result) => result.error);
     if (failed) throw failed.error;
   }
-  return changed.length;
+  for (const batch of chunks(pictures, 20)) {
+    const results = await Promise.all(batch.map(({ id, thumbnail_url: picture }) => supabaseAdmin
+      .from('around_you_story_sources').update({ thumbnail_url: picture }).eq('id', id)));
+    const failed = results.find((result) => result.error);
+    if (failed) throw failed.error;
+  }
+  return changed.length + pictures.length;
 }
 
 // A region that gained a geo_key (AYM-SOURCES' tiers) takes its stories filed under 'region:<id>' along, once per
