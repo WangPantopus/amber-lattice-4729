@@ -14,6 +14,7 @@ const { haversineMeters } = require('../../utils/trustState');
 const { MAX_MAP_SPAN_DEGREES } = require('../moments/momentStore');
 const list = require('./list');
 const pulseMap = require('./map');
+const filtersOf = require('./filters');
 
 const MILE = 1609.344;
 // How far the answer looks, nearest first (miles).
@@ -57,14 +58,43 @@ function boxAroundPoints(points) {
   return { south: r(south), west: r(west), north: r(north), east: r(east) };
 }
 
+/** Points of `answer` that fall inside a wider time rule (`week`), matching map.js's own checks. */
+function pointsInRule(answer, rule) {
+  const rings = (answer.rings || []).filter((ring) => filtersOf.momentInTime(ring.newest_at, true, rule));
+  const marks = (answer.marks || []).filter((mark) => filtersOf.postInTime(mark.post, rule));
+  const kept = (answer.kept || []).filter((entry) => filtersOf.momentInTime(
+    entry.moment?.share_at || entry.moment?.created_at,
+    false,
+    rule,
+  ));
+  return pointsOf({ rings, marks, kept, tickets: [] });
+}
+
+/** The nearest group of `points` within `reach` miles of `place`, or null when none lie within reach. */
+function pickNearest(points, place, reach, extra = {}) {
+  const found = points
+    .map((p) => ({ ...p, meters: haversineMeters(place.latitude, place.longitude, p.latitude, p.longitude) }))
+    .filter((p) => Number.isFinite(p.meters) && p.meters <= reach * MILE)
+    .sort((a, b) => a.meters - b.meters);
+  if (!found.length) return null;
+  const nearest = found[0];
+  const group = found
+    .filter((p) => haversineMeters(nearest.latitude, nearest.longitude, p.latitude, p.longitude) <= GROUP_MILES * MILE)
+    .slice(0, MOST_IN_GROUP);
+  return { box: boxAroundPoints(group), miles: roundMiles(nearest.meters / MILE), within: reach, ...extra };
+}
+
 /**
- * GET /api/reinvented/nearest for `user`: { box, miles, within } for the nearest group of things this reader's map would
- * show within 25 miles of their place, else within 100; { box: null } when there is none (or no place at all).
- * `query`: { latitude, longitude, time, filters }, checked by the route.
+ * GET /api/reinvented/nearest for `user`: { box, miles, within, time? } for the nearest group of things this reader's
+ * map would show within 25 miles of their place, else within 100; { box: null } when there is none (or no place at all).
+ * When `widenTime` is true on an unfiltered Live view and nothing within 25 miles was posted in the last 24 hours, this
+ * widens time locally (This week, then All time) before flying farther away (and does the same within 100 miles).
+ * `query`: { latitude, longitude, time, filters, widenTime }, checked by the route.
  */
-async function nearestFor(user, { latitude = null, longitude = null, time = 'live', filters = null } = {}) {
+async function nearestFor(user, { latitude = null, longitude = null, time = 'live', filters = null, widenTime = false } = {}) {
   const place = await list.readerPlace(user.id, latitude, longitude);
   if (!place) return { box: null };
+  const canWidenTime = Boolean(widenTime) && time === 'live' && !filters;
   for (const reach of [NEAR_MILES, FAR_MILES]) {
     const box = list.boxAround(place.latitude, place.longitude, reach * MILE);
     // Far north, a hundred miles each way is more than the widest box Moments are read in (momentStore.shownInBox
@@ -73,16 +103,18 @@ async function nearestFor(user, { latitude = null, longitude = null, time = 'liv
       ? [{ ...box, east: place.longitude }, { ...box, west: place.longitude }] : [box];
     // eslint-disable-next-line no-await-in-loop
     const answers = await Promise.all(parts.map((part) => pulseMap.mapFor(user, part, { time, ...(filters ? { filters } : {}) })));
-    const found = answers.flatMap(pointsOf)
-      .map((p) => ({ ...p, meters: haversineMeters(place.latitude, place.longitude, p.latitude, p.longitude) }))
-      .filter((p) => Number.isFinite(p.meters) && p.meters <= reach * MILE)
-      .sort((a, b) => a.meters - b.meters);
-    if (!found.length) continue;
-    const nearest = found[0];
-    const group = found
-      .filter((p) => haversineMeters(nearest.latitude, nearest.longitude, p.latitude, p.longitude) <= GROUP_MILES * MILE)
-      .slice(0, MOST_IN_GROUP);
-    return { box: boxAroundPoints(group), miles: roundMiles(nearest.meters / MILE), within: reach };
+    const direct = pickNearest(answers.flatMap(pointsOf), place, reach);
+    if (direct) return direct;
+    if (!canWidenTime) continue;
+    // Quiet in the last 24h: check This week, then All time inside this reach before flying farther away. One `all` read
+    // per part covers both windows (map.js caps newest marks at 200, so any week post is already inside `all`).
+    // eslint-disable-next-line no-await-in-loop
+    const allAnswers = await Promise.all(parts.map((part) => pulseMap.mapFor(user, part, { time: 'all' })));
+    const weekPoints = allAnswers.flatMap((answer, index) => pointsInRule(answer, pulseMap.ruleFor('week', parts[index])));
+    const weekHit = pickNearest(weekPoints, place, reach, { time: 'week' });
+    if (weekHit) return weekHit;
+    const allHit = pickNearest(allAnswers.flatMap(pointsOf), place, reach, { time: 'all' });
+    if (allHit) return allHit;
   }
   return { box: null };
 }

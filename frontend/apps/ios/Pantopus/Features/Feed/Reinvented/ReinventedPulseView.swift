@@ -105,11 +105,13 @@ struct ReinventedPulseView: View {
         .task {
             // The kept filters and When first (PHASE-5 B: remembered per person on this phone), so the first reads carry them.
             filterStore.read()
-            map.pick(time: filterStore.time)
+            map.pickKept(time: filterStore.time)
             map.apply(filters: filterStore.params(time: map.time, forList: false))
             model.prime(filters: filterStore.params(time: map.time, forList: true))
             // Only while nothing is shown: read again on each return (from a post, another tab), the list lost its pages.
+            async let centered: Void = map.centerIfNeeded()
             if model.isEmpty { await model.refresh() }
+            await centered
         }
         .task { await strip.read() }
         // A post made in the composer: the list it is in opens (Close circle or Around me) and says where it went.
