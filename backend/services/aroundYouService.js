@@ -43,7 +43,7 @@ const {
   FEED_POST_SELECT, normalizeFeedPostRow, enrichFeedPosts, getMuteAndHideFilters,
 } = require('./feedService');
 const {
-  CATEGORIES, LONGEST_HOURS, buildSections, onWatch, publicItem, webLink,
+  CATEGORIES, LONGEST_HOURS, buildSections, onWatch, publicItem,
 } = require('./aroundYou/sections');
 const { readChecked } = require('./aroundYou/checked');
 const { TOPICS, ALL, TALKED, LISTS, STORY_LISTS } = require('./aroundYou/topics');
@@ -58,7 +58,7 @@ const {
 } = require('./aroundYou/magazine');
 const { pacedFetch } = require('./aroundYou/guardedFetch');
 const { ensureBrief, onBriefSaved, writerReady, budget } = require('./aroundYou/briefGenerator');
-const { storyCard, roadDates, laneImpact, LANE_WORDS } = require('./aroundYou/storyDto');
+const { storyCard, roadDates, laneImpact, LANE_WORDS, rowPictures } = require('./aroundYou/storyDto');
 const geoResolver = require('./aroundYou/geoResolver');
 
 const { resolveAround, markRegionsOpened } = geoResolver;
@@ -93,9 +93,6 @@ async function sourceColumns() {
 // for the Pulse poster with failure_reason 'around_you_only:<topic>'.
 const SHOWN_STATUSES = 'status.in.(queued,humanized,posted,failed),and(status.eq.skipped,failure_reason.eq.stale),'
   + 'and(status.eq.skipped,failure_reason.like.around_you_only*)';
-// The fetcher keeps at most four pictures for a story; a link longer than this is not one a card should load.
-const MAX_PICTURES = 4;
-const MAX_PICTURE_LINK_LENGTH = 2048;
 // Rows whose post text follows the row: a fire's acres, a project's dates, a notice's help, a river's reading, the
 // forecast office's newest discussion.
 const STATUS_KINDS = new Set(['wildfire', 'fema', 'roadwork', 'rivers', 'forecast']);
@@ -152,13 +149,10 @@ function coveringRegions(regions, latitude, longitude) {
 }
 
 // The story's own pictures, as the fetcher kept them from the outlet's feed (media_urls, with media_types beside
-// them): secure web links to images only, so every app can load them.
+// them): secure web links to images only, so every app can load them, and never one on a site whose terms forbid our
+// use (storyDto's rowPictures; CONTRACT §7b).
 function pictures(row) {
-  const types = Array.isArray(row.media_types) ? row.media_types : [];
-  return (Array.isArray(row.media_urls) ? row.media_urls : [])
-    .filter((link, index) => (types[index] || 'image') === 'image' && typeof link === 'string'
-      && link.length <= MAX_PICTURE_LINK_LENGTH && webLink(link)?.startsWith('https://'))
-    .slice(0, MAX_PICTURES);
+  return rowPictures(row);
 }
 
 // The post for a queue row: the same id for the same row on every server, so a post is made once (POST /api/posts'

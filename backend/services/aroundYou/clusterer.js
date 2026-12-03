@@ -37,7 +37,7 @@ const { kindOf, webLink, plainText, forecastCredit } = require('./sections');
 const { STATE_CODES } = require('../../utils/usState');
 const {
   uuidFrom, slugify, bucketOfRegion, stateBucket, hostOf, rightsOfSource, accessOf, storyRights, isEventStory,
-  isRoadStory, isWeatherStory, dateParts, roadDates, routeName, laneImpact,
+  isRoadStory, isWeatherStory, dateParts, roadDates, routeName, laneImpact, rowPictures,
 } = require('./storyDto');
 
 const HOUR_MS = 3_600_000;
@@ -580,7 +580,8 @@ function entryOf(item, sectionId, row, region, sourceRow, now) {
     legacyTopics: [...(item._topics || []), ...calmTopic(row)],
     topicFeed: Boolean(sourceRow?.topic) && kind === 'rss',
     own: Boolean(item._own),
-    thumbnail: Array.isArray(row.media_urls) ? (row.media_urls.find((link2) => /^https:\/\//.test(String(link2))) || null) : null,
+    // The first picture the outlet's feed gave the item: an image an app can load as is (storyDto's rowPictures).
+    thumbnail: rowPictures(row)[0] || null,
     at: (weather && Number.isFinite(weather.issuedAt) && weather.issuedAt <= now + HOUR_MS ? weather.issuedAt : null)
       || publishedAt(row, item),
     isEvent,
