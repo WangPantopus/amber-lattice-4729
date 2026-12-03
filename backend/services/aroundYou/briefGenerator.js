@@ -618,6 +618,7 @@ function metersBetween(a, b) {
 const GENERIC_PLACE_WORDS = new Set(['the', 'of', 'and', 'at', 'a', 'school', 'building', 'center', 'centre', 'campus',
   'complex', 'office', 'offices', 'facility']);
 const PIN_DEADLINE_MS = 6000;
+const OSM_ATTRIBUTION = '© OpenStreetMap contributors';
 
 function placeWords(text) {
   return String(text || '').toLowerCase().replace(/&/g, ' and ').replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ')
@@ -658,9 +659,12 @@ async function geocodePlace(query, { types, centre, rangeM }) {
   })).filter((feature) => feature.center && Number.isFinite(feature.center.lat) && Number.isFinite(feature.center.lng));
 }
 
-// A landmark (a city hall, a school, a park) from OpenStreetMap's venues around the town the query names: only one
-// whose name is the landmark's (the town's name and words like "school" may differ). Mapbox has no landmarks: asked
-// for "Vancouver City Hall" it answers a street called Vancouver Way, or the middle of a part of town.
+// A landmark (a city hall, a school, a park) from the venues around the town the query names: only one whose name is
+// the landmark's (the town's name and words like "school" may differ). Mapbox has no landmarks: asked for "Vancouver
+// City Hall" it answers a street called Vancouver Way, or the middle of a part of town. The venues are the place-tag
+// picker's (services/geo/venues.js): Pantopus' own monthly index built from Geofabrik's OpenStreetMap extracts and
+// read from this repo's `places-index` release (VENUES_INDEX_URL), with no public OpenStreetMap service asked; looked
+// up only when a brief is written, and kept on the story.
 async function landmarkPin(query, centre, rangeM) {
   const parts = query.split(',').map((part) => part.trim()).filter(Boolean);
   const name = parts[0] || '';
@@ -683,7 +687,7 @@ async function landmarkPin(query, centre, rangeM) {
       const have = core(place.name);
       return have.length && wanted.every((word) => have.includes(word)) && have.every((word) => wanted.includes(word));
     });
-    if (match) return { point: match.center, label: match.name, radiusM: 150 };
+    if (match) return { point: match.center, label: match.name, radiusM: 150, source: 'osm' };
   }
   return null;
 }
@@ -697,16 +701,18 @@ async function lookupPin(location, label, centre, rangeM) {
     const [found] = await geocodePlace(query, { types: 'neighborhood,locality', centre, rangeM });
     const asked = placeWords(first);
     if (!found || found.relevance < 0.9 || !placeWords(found.text).every((word) => asked.includes(word))) return null;
-    return { point: found.center, label: found.text, radiusM: Math.min(3000, Math.max(500, Math.round(found.extentM / 2) || 900)) };
+    return {
+      point: found.center, label: found.text, radiusM: Math.min(3000, Math.max(500, Math.round(found.extentM / 2) || 900)), source: 'mapbox',
+    };
   }
   // An address or a crossing, matched as a whole. A street alone is no pin: Mapbox's point for it is somewhere along
   // its length (Fourth Plain Boulevard runs for miles), so the story's hero is its figure or its headline instead.
   const [found] = await geocodePlace(query, { types: 'address', centre, rangeM });
   if (!found || found.relevance < 0.9) return null;
   if (found.number && new RegExp(`(^|\\s)${found.number.replace(/[^0-9a-z-]/gi, '')}(\\s|$)`, 'i').test(first)) {
-    return { point: found.center, label: label || found.line, radiusM: 120 };
+    return { point: found.center, label: label || found.line, radiusM: 120, source: 'mapbox' };
   }
-  if (/ and /i.test(found.line)) return { point: found.center, label: label || found.line, radiusM: 200 };
+  if (/ and /i.test(found.line)) return { point: found.center, label: label || found.line, radiusM: 200, source: 'mapbox' };
   return null;
 }
 
@@ -740,6 +746,10 @@ async function pinFor(location, story, centre) {
     lng: Math.round(found.point.lng * 1e5) / 1e5,
     label: withoutNeighbor(cleanString(found.label, 80)) || story.place_label,
     radius_m: found.radiusM,
+    // Where the point came from: a landmark from OpenStreetMap's data (ODbL) carries the credit the map shows under
+    // it wherever the tiles don't already give it (Android draws Google's).
+    source: found.source,
+    ...(found.source === 'osm' ? { attribution: OSM_ATTRIBUTION } : {}),
   };
 }
 
