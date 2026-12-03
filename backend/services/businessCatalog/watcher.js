@@ -3,9 +3,9 @@
 /**
  * Keeps this server's copy of the business catalog's search file current (plan 3.C). At startup and hourly it reads
  * search/current.json from the catalog's bucket; when that names a release this server doesn't have, it checks the
- * free disk, downloads the compressed file, checks its SHA-256, decompresses it beside the live file, opens it, and
- * swaps every query over to it without a restart. The file it replaced is deleted a day later. Any failure keeps the
- * file this server has. Nothing else in the API waits on this.
+ * free disk, downloads the compressed file and decompresses it as it arrives, beside the live file, checks the
+ * download's SHA-256 and the file's size, opens it, and swaps every query over to it without a restart. The file it
+ * replaced is deleted a day later. Any failure keeps the file this server has. Nothing else in the API waits on this.
  *
  *   BUSINESS_CATALOG_PATH    A search file on this machine (a laptop, a local stack). The bucket is not read.
  *   BUSINESS_CATALOG_BUCKET  The private bucket (name, in us-west-2), or file:///dir for a folder laid out the same
@@ -145,7 +145,10 @@ async function freeBytes(dir) {
   return Number(stat.bavail) * Number(stat.bsize);
 }
 
-/** Streams `body` to `file` while hashing it; resolves with the SHA-256. */
+/**
+ * Streams `body` (the compressed file) through a SHA-256 and gunzip straight into `file`, so the compressed copy never
+ * takes disk beside the two search files; resolves with the SHA-256 of what was downloaded.
+ */
 async function download(body, file) {
   const hash = crypto.createHash('sha256');
   const tap = new Transform({
@@ -154,8 +157,8 @@ async function download(body, file) {
       done(null, chunk);
     },
   });
-  await pipeline(body instanceof Readable ? body : Readable.from(body), tap, fs.createWriteStream(file),
-    { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
+  await pipeline(body instanceof Readable ? body : Readable.from(body), tap, zlib.createGunzip(),
+    fs.createWriteStream(file), { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
   return hash.digest('hex');
 }
 
@@ -173,25 +176,21 @@ async function installRelease(store, dir, current) {
   const finalFile = path.join(dir, finalName);
   // Another environment on this host may already have put this release in place.
   if (!fs.existsSync(finalFile)) {
-    const need = Number(current.gz_bytes) + Number(current.bytes) + DISK_MARGIN_BYTES;
+    const need = Number(current.bytes) + DISK_MARGIN_BYTES;
     const free = await freeBytes(dir);
     if (free < need) {
       throw new Error(`not enough free disk: ${Math.round(free / 1e6)} MB free, ${Math.round(need / 1e6)} MB needed`);
     }
-    const gzPart = path.join(dir, `${finalName}.gz.part-${process.pid}`);
     const sqlitePart = path.join(dir, `${finalName}.part-${process.pid}`);
     try {
       const started = Date.now();
-      const got = await download(await store.read(key, { timeoutMs: DOWNLOAD_TIMEOUT_MS }), gzPart);
+      const got = await download(await store.read(key, { timeoutMs: DOWNLOAD_TIMEOUT_MS }), sqlitePart);
       if (got !== sha) throw new Error('the downloaded file does not match current.json\'s SHA-256');
-      await pipeline(fs.createReadStream(gzPart), zlib.createGunzip(), fs.createWriteStream(sqlitePart));
-      await fsp.rm(gzPart, { force: true });
       const size = (await fsp.stat(sqlitePart)).size;
       if (size !== Number(current.bytes)) throw new Error(`decompressed to ${size} bytes, current.json says ${current.bytes}`);
       await fsp.rename(sqlitePart, finalFile);
       logger.info('business_catalog.downloaded', { release, seconds: Math.round((Date.now() - started) / 1000), bytes: size });
     } finally {
-      await fsp.rm(gzPart, { force: true });
       await fsp.rm(sqlitePart, { force: true });
     }
   }
