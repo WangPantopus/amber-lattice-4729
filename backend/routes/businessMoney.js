@@ -715,6 +715,8 @@ const refundSchema = Joi.object({
   reason: Joi.string().valid('requested_by_customer', 'duplicate', 'other').default('requested_by_customer'),
   note: Joi.string().max(500).allow('', null),
   client_request_id: Joi.string().uuid().required(),
+  // What the business's screen showed as already refunded: a new refund from a stale screen is refused (409).
+  expected_refunded_cents: Joi.number().integer().min(0).optional(),
 });
 
 /**
@@ -731,6 +733,7 @@ router.post('/:businessId/payments/:paymentId/refund', verifyToken, validate(ref
     const result = await businessRefunds.refundBusinessPayment({
       businessId, paymentId, amountCents: req.body.amount_cents ?? null, reason: req.body.reason, note: req.body.note || null,
       clientRequestId: req.body.client_request_id, actorId: req.user.id,
+      expectedRefundedCents: req.body.expected_refunded_cents ?? null,
     });
     res.json({ refund: result.refund, payment: await paymentViews.detail(result.payment) });
   } catch (err) {
