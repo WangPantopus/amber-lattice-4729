@@ -342,7 +342,7 @@ function officialMedia(sources = []) {
  * outlet's photo is shown only on its own source card.
  */
 function defaultHero(story, sources = [], timeZone = null) {
-  const topic = primaryTopic(story.topics || []);
+  const topic = primaryTopic(story.topics || [], story.headline);
   const label = storyTopicLabel(topic) || 'Local news';
   const place = String(story.place_label || '').split(',')[0];
   const eyebrow = `${label}${place ? ` · ${place}` : ''}`.toUpperCase();
@@ -372,11 +372,13 @@ function defaultHero(story, sources = [], timeZone = null) {
   const value = money || road || (vote ? `${vote[1]}–${vote[2]} vote` : null) || (percent ? percent[0].replace(/\s/g, '') : null);
   const count = Math.max(Number(story.source_count) || 0, sources.length, 1);
   if (value) {
+    // The line under the figure says what it is, never the headline again (it is right below): a road project's dates.
+    const dates = isRoadStory(story) ? String(story.dek || '').replace(/\.\s*$/, '').trim() : '';
     return {
       kind: 'stat',
       eyebrow,
       value,
-      sub_value: shortLine(story.headline, 80),
+      sub_value: dates && dates.length <= 80 ? dates : null,
       accent,
       chips: [`${count} ${count === 1 ? 'source' : 'sources'}`, outlets].filter(Boolean),
       tile_value: value.length > 8 ? value.split(' ')[0] : value,
@@ -431,6 +433,21 @@ function sourceDto(source) {
   };
 }
 
+// An outlet's summary the feed cut ("… Officials say … mitigation strategies…"): its whole sentences, when it has
+// some (never cut after a short form: "Army Maj. Nidal Hasan", "the U.S. military").
+const SHORT_FORM_END = /(?:\b(?:St|Mt|Ft|No|Co|Jr|Sr|Dr|Gov|Sen|Rep|Rd|Ave|Blvd|Hwy|Pkwy|Maj|Gen|Col|Capt|Lt|Sgt|Mr|Mrs|Ms|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec|vs|etc|Inc|Corp)|\b[A-Z]|U\.S)\.$/;
+function wholeSentences(text) {
+  const plain = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!plain || !/(…|\.\.\.)$/.test(plain)) return plain || null;
+  const parts = [];
+  for (const part of plain.split(/(?<=[.!?])\s+(?=["“‘(A-Z0-9])/)) {
+    if (parts.length && SHORT_FORM_END.test(parts[parts.length - 1])) parts[parts.length - 1] += ` ${part}`;
+    else parts.push(part);
+  }
+  const kept = parts.slice(0, -1).join(' ');
+  return parts.length > 1 && kept.length >= 40 ? kept : plain;
+}
+
 function latestOf(values) {
   return values.map((value) => Date.parse(value)).filter(Number.isFinite).reduce((max, at) => Math.max(max, at), 0);
 }
@@ -441,7 +458,7 @@ function latestOf(values) {
  */
 function storyCard(story, sources = [], { post = null, viewerPoint = null, timeZone = null } = {}) {
   const ordered = [...sources].sort((a, b) => (a.citation_index - b.citation_index));
-  const topic = primaryTopic(story.topics || []);
+  const topic = primaryTopic(story.topics || [], story.headline);
   const ready = story.brief_status === 'ready' && story.brief_json;
   // Updated: the newest source's time (a story that gains a source moves; a brief written later doesn't).
   const updated = latestOf([story.published_at, ...ordered.map((source) => source.published_at || source.added_at)]);
@@ -452,7 +469,7 @@ function storyCard(story, sources = [], { post = null, viewerPoint = null, timeZ
     slug: story.slug || null,
     share_url: shareUrl(story),
     headline: story.headline,
-    dek: story.dek || null,
+    dek: wholeSentences(story.dek),
     topic,
     topic_label: storyTopicLabel(topic) || 'Local news',
     topics: Array.isArray(story.topics) ? story.topics : [],

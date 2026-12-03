@@ -88,7 +88,7 @@ function jsonLdOf(story, sources, canonical) {
     mainEntityOfPage: canonical,
     datePublished: new Date(story.published_at).toISOString(),
     dateModified: new Date(Date.parse(story.brief_updated_at) || Date.parse(story.updated_at) || Date.parse(story.published_at)).toISOString(),
-    articleSection: storyTopicLabel(primaryTopic(story.topics || [])) || 'Local news',
+    articleSection: storyTopicLabel(primaryTopic(story.topics || [], story.headline)) || 'Local news',
     inLanguage: 'en-US',
     author: { '@type': 'Organization', name: 'Pantopus', url: site },
     publisher: { '@id': `${site}/#organization` },

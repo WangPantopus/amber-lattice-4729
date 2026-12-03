@@ -466,7 +466,7 @@ function topLocal(edition, { muted = new Set(), town = null, hiddenPostIds = new
       story_id: story.id,
       post_id: story.post_id || null,
       headline: story.headline,
-      topic_label: storyTopicLabel(primaryTopic(story.topics || [])) || 'Local news',
+      topic_label: storyTopicLabel(primaryTopic(story.topics || [], story.headline)) || 'Local news',
       source_count: Math.max(Number(story.source_count) || 0, (edition.sources.get(story.id) || []).length, 1),
       link: `/app/today/around/${story.id}`,
     }));
