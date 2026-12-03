@@ -28,22 +28,42 @@ function readQuery(raw) {
   return { text, phone, number, isName: text.length >= 2 && !phone && !digitsOnly };
 }
 
-/** The record searches a query needs (run together, merged by id). */
-function recordSearches(query, { state, phone, licence }) {
+/**
+ * The record searches a query needs (run together, merged by id). The records module reads a typed `q` itself (a name,
+ * a phone, or a licence/UBI/EIN/NPI/USDOT number); a phone or licence given on its own is an exact search.
+ */
+function recordSearches(query, { state, city, phone, licence }) {
   const searches = [];
-  const base = { state: state || undefined, limit: MAX_RESULTS };
-  const tel = normalizePhone(phone) || query.phone;
-  if (tel) searches.push({ ...base, phone: tel });
-  if (licence) searches.push({ ...base, licence: String(licence).trim().toUpperCase() });
-  if (query.number) {
-    const n = query.number;
-    searches.push({ ...base, licence: n });
-    if (/^\d{9}$/.test(n)) searches.push({ ...base, ubi: n }, { ...base, ein: n });
-    if (/^\d{10}$/.test(n)) searches.push({ ...base, npi: n });
-    if (/^\d{5,8}$/.test(n)) searches.push({ ...base, usdot: n });
+  const base = { state: state || undefined, city: city || undefined, limit: MAX_RESULTS };
+  const tel = normalizePhone(phone);
+  if (tel) searches.push({ search: { ...base, phone: tel }, exact: true });
+  if (licence) searches.push({ search: { ...base, licence: String(licence).trim().toUpperCase() }, exact: true });
+  if (query.isName || query.number || query.phone) {
+    searches.push({ search: { ...base, q: query.text }, exact: Boolean(query.phone && !query.isName) });
   }
-  if (query.isName) searches.push({ ...base, q: query.text });
   return searches;
+}
+
+/** Did this record come up by its number (the query names its licence, UBI, EIN, NPI or USDOT)? */
+function matchesNumber(candidate, number) {
+  if (!number) return false;
+  const digits = number.replace(/\D/g, '');
+  const values = [candidate.licence, ...Object.values(candidate.identifiers_public || {})]
+    .filter(Boolean).map((v) => String(v).replace(/[\s-]/g, '').toUpperCase());
+  return values.includes(number) || (digits.length >= 5 && values.includes(digits));
+}
+
+/**
+ * The tie rule needs a record's phone and street, which the safe candidate never carries: read them from the server
+ * record (getRecord, a direct Postgres read) for the candidates that lack them. Kept server-side only.
+ */
+async function attachTieFields(candidates) {
+  const missing = candidates.filter((c) => !c._server).slice(0, 16);
+  const full = await Promise.all(missing.map((c) => sources.call('records', 'getRecord', [c.id], null)));
+  missing.forEach((c, i) => {
+    const record = full[i].value;
+    if (record) c._server = { phone_e164: record.phone_e164 || null, address: record.address || null, zipcode: record.zipcode || null };
+  });
 }
 
 function withDeadline(promise, ms) {
@@ -312,10 +332,13 @@ async function find(params) {
   const empty = { results: [], sources: { records: 'ok', catalog: 'ok', map: 'ok' } };
   if (!query.isName && !query.number && !phone && !params.licence) return empty;
 
-  const searches = recordSearches(query, { state, phone, licence: params.licence });
-  const exactRecordSearch = (s) => !s.q;
-  const recordCalls = searches.map((search) => sources.call('records', 'searchRecords', [search], [])
-    .then((r) => ({ ...r, exact: exactRecordSearch(search) })));
+  const searches = recordSearches(query, { state, city, phone: params.phone, licence: params.licence });
+  const recordCalls = searches.map(({ search, exact }) => sources.call('records', 'searchRecords', [search], [])
+    .then(async (r) => {
+      const candidates = (r.value || []).filter((c) => c && c.id);
+      await attachTieFields(candidates);
+      return { ...r, value: candidates, exact };
+    }));
 
   const catalogCalls = [];
   if (query.isName) {
@@ -325,6 +348,9 @@ async function find(params) {
   }
   if (phone) {
     catalogCalls.push(sources.call('catalog', 'byPhone', [phone, { limit: 5 }], []).then((r) => ({ ...r, exact: true })));
+  }
+  if (query.isName && query.text.includes('.') && domainOf(query.text)) {
+    catalogCalls.push(sources.call('catalog', 'byDomain', [domainOf(query.text), { limit: 5 }], []).then((r) => ({ ...r, exact: true })));
   }
 
   const mapCall = query.isName && hasPoint
@@ -349,7 +375,9 @@ async function find(params) {
     seen.add(entry.candidate_id);
     entries.push(entry);
   };
-  for (const answer of recordAnswers) for (const c of answer.value || []) if (c && c.id) add(fromRecord(c, answer.exact));
+  for (const answer of recordAnswers) {
+    for (const c of answer.value || []) add(fromRecord(c, answer.exact || matchesNumber(c, query.number)));
+  }
   for (const answer of catalogAnswers) for (const p of answer.value || []) if (p && p.pantopus_id) add(fromCatalog(p, answer.exact));
   for (const v of (mapAnswer.ok && mapAnswer.value?.places) || []) if (v && v.place_id) add(fromVenue(v));
 

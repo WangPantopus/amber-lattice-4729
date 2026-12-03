@@ -4,7 +4,6 @@
 // date, ordered by the plan's provenance rule (an official record tied by number → the listing with the newest date →
 // the business's own website → the AI draft of it). Nothing here is saved: the owner confirms or fixes each line.
 
-const logger = require('../../utils/logger');
 const { tie, normalizePhone, namesAgree } = require('../../utils/businessTieRule');
 const sources = require('./sources');
 const { recordIdOf, catalogRefOf } = require('./link');
@@ -219,10 +218,12 @@ async function enrichPreview(body, { userId }) {
 
   const websiteUrl = websiteInput || listing?.website || (officialRecord?.website_domain
     ? `https://${officialRecord.website_domain}` : null) || osm?.website || null;
+  // What the website reader is told we already know (it reads the page either way; the AI draft fills only gaps).
   const site = await websitePart(websiteUrl, userId, {
-    name: officialRecord?.name || listing?.name || osm?.name || null,
-    city: officialRecord?.city || listing?.city || null,
-    state: officialRecord?.state || listing?.state || null,
+    phone_e164: listing?.phone_e164 || null,
+    city: listing?.city || officialRecord?.city || null,
+    has_hours: suggestedHours.length > 0,
+    has_description: false,
   });
   if (!suggestedHours.length && Array.isArray(site.suggested_hours)) suggestedHours = site.suggested_hours;
 
