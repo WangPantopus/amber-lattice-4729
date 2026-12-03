@@ -203,7 +203,9 @@ async function run() {
     }
   }
 
-  // Calendar files, each read once, six sites at a time.
+  // Calendar files, each read once, six sites at a time, after the site's robots.txt (read once a run) lets us in; a site
+  // that now refuses automated readers pauses its calendars (sourceHealth.recordRead).
+  const robotsFor = robotsReader();
   const sources = await calendarSources(regions.map((region) => region.region))
     .catch((err) => { failed('calendar list', err); return []; });
   const regionById = new Map(regions.map((region) => [region.region, region]));
@@ -215,6 +217,11 @@ async function run() {
     if (!source.active && !pausedByMonitor) return;
     let read;
     try {
+      if (!(await robotsFor(new URL(source.url))).allowed) {
+        await sourceHealth.recordRead(source, { ok: false, refused: true, error: 'robots.txt asks automated readers to stay out' })
+          .catch((err) => logger.warn('Around you feeds: calendar health not recorded', { source: source.source_id, error: err.message }));
+        return;
+      }
       const rows = ical.calendarRows(region, source, await ical.readCalendar(source));
       if (source.active) add(region, rows);
       // A calendar's "last item" is the last time it had an event coming up.
@@ -228,7 +235,6 @@ async function run() {
   });
 
   // Public meeting systems (Legistar), each read once.
-  const robotsFor = robotsReader();
   const meetingSources = await sourcesOf(['legistar'], local.map((region) => region.region))
     .catch((err) => { failed('legistar list', err); return []; });
   for (const source of meetingSources) {
