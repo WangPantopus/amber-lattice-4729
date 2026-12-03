@@ -263,9 +263,16 @@ internal fun lookDistance(miles: Int): String {
     return if (miles > LOOK_NEAR_MILES) "about $words away" else "within $words"
 }
 
-/** This box lies within [other] (to about a metre). */
-private fun ReinventedBox.inside(other: ReinventedBox): Boolean =
-    south >= other.south - SLACK && north <= other.north + SLACK && west >= other.west - SLACK && east <= other.east + SLACK
+/**
+ * This box lies within [other] but for a tenth of its own size: the following list reads half a pin past each side of the
+ * open part (`ReinventedFollowArea.read`), so on a phone, where the open part is the map's whole width, its box always
+ * reached past the map's own answered box and, held to a metre, the first look never asked.
+ */
+private fun ReinventedBox.inside(other: ReinventedBox): Boolean {
+    val lat = maxOf(SLACK, (north - south) * SIDE_SLACK)
+    val lng = maxOf(SLACK, (east - west) * SIDE_SLACK)
+    return south >= other.south - lat && north <= other.north + lat && west >= other.west - lng && east <= other.east + lng
+}
 
 private fun ReinventedBox.bounds() = LatLngBounds(LatLng(south, west), LatLng(north, east))
 
@@ -319,4 +326,5 @@ private const val LOOK_NEAR_MILES = 25
 private const val TILE_DP = 256.0
 private const val AIR_DP = 40f
 private const val SLACK = 1e-5
+private const val SIDE_SLACK = 0.1
 private const val LOOK_FLY_MS = 900
