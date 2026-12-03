@@ -3056,6 +3056,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 // Reader over Today. Any other post, or no answer in time: its page, as before.
                 val storyId = aroundYouLinks.storyForPost(pending.id)
                 if (storyId != null) {
+                    aroundYouLinks.showAroundUnderneath()
                     navController.navigateToRootTab(PantopusRoute.Today)
                     navController.navigate(ChildRoutes.aroundStory(storyId))
                     DeepLinkRouter.completeArrival(pending)
@@ -3384,6 +3385,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             // An Around you story (a briefing's "Top local briefs", a notice, a /news page tapped in the app): the Story
             // Reader over Today, so Back lands on Today.
             is DeepLinkRouter.Destination.AroundStory -> {
+                aroundYouLinks.showAroundUnderneath()
                 navController.navigateToRootTab(PantopusRoute.Today)
                 navController.navigate(ChildRoutes.aroundStory(pending.key))
                 DeepLinkRouter.consume()

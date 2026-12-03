@@ -21,6 +21,9 @@ import app.pantopus.android.data.store.ScreenStore
 import app.pantopus.android.data.store.StoreKey
 import app.pantopus.android.data.store.StoreKeys
 import app.pantopus.android.data.store.asResult
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import retrofit2.Response
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -125,6 +128,22 @@ class AroundYouRepository
 
         /** The card the edition holds for [key] (a story id, post id or slug); null when it isn't there. */
         fun editionCard(key: String): StoryCardDto? = edition.firstOrNull { it.matches(key) }
+
+        private val _openAround = MutableStateFlow(false)
+
+        /**
+         * Today should show its Around you half: a story link opened the Story Reader over Today (so Back lands on the
+         * magazine, `CONTRACT.md` §3.6), or a reader handed its story to the 2-pane split. Today clears it.
+         */
+        val openAround: StateFlow<Boolean> = _openAround.asStateFlow()
+
+        fun requestAroundHalf() {
+            _openAround.value = true
+        }
+
+        fun aroundHalfShown() {
+            _openAround.value = false
+        }
 
         private val details = LinkedHashMap<String, StoryDetailDto>()
 

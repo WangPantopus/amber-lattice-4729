@@ -19,6 +19,9 @@ class AroundYouLinkResolverViewModel
     constructor(
         private val aroundYou: AroundYouRepository,
     ) : ViewModel() {
+        /** A story link is opening the reader over Today: Today shows Around you underneath, so Back lands on it. */
+        fun showAroundUnderneath() = aroundYou.requestAroundHalf()
+
         /** The story [postId] belongs to, or null (not a story, or no answer in time). */
         suspend fun storyForPost(postId: String): String? =
             withTimeoutOrNull(LOOKUP_TIMEOUT_MS) {

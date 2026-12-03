@@ -271,10 +271,14 @@ class TodayTabViewModel
             }
         }
 
-        private val _showAround = MutableStateFlow(false)
+        private val noAroundRequest: StateFlow<Boolean> = MutableStateFlow(false)
 
-        /** Today should show its Around you half (a reader handed its story to the 2-pane split); the screen clears it. */
-        val showAround: StateFlow<Boolean> = _showAround.asStateFlow()
+        /**
+         * Today should show its Around you half (a story link opened the reader over Today, or a reader handed its story
+         * to the 2-pane split); the screen clears it with [aroundShown].
+         */
+        val showAround: StateFlow<Boolean>
+            get() = if (::aroundYou.isInitialized) aroundYou.openAround else noAroundRequest
 
         /**
          * A pushed Story Reader became wide (a foldable unfolded, a window widened): [storyId] moves to the right of
@@ -282,11 +286,11 @@ class TodayTabViewModel
          */
         fun handOverStory(storyId: String) {
             _selectedStory.value = storyId
-            _showAround.value = true
+            if (::aroundYou.isInitialized) aroundYou.requestAroundHalf()
         }
 
         fun aroundShown() {
-            _showAround.value = false
+            if (::aroundYou.isInitialized) aroundYou.aroundHalfShown()
         }
 
         private val _mutedTopics = MutableStateFlow<Set<String>?>(null)
