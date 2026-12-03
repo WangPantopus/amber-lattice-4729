@@ -6,4 +6,5 @@ module.exports = {
   or_ccb: require('./orCcb'),
   irs_eo_bmf: require('./irsEoBmf'),
   nppes: require('./nppes'),
+  fmcsa: require('./fmcsa'),
 };
