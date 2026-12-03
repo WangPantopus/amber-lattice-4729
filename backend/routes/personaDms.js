@@ -48,6 +48,7 @@ function codeToHttp(code) {
   if (code === 'tier_does_not_allow')  return [403, { error: code }];
   if (code === 'blocked')              return [403, { error: code }];
   if (code === 'no_membership')        return [403, { error: code }];
+  if (code === 'thread_closed')        return [403, { error: code }];
   if (code === 'empty_body')           return [400, { error: code }];
   if (code === 'invalid_args')         return [400, { error: code }];
   return [500, { error: code || 'internal_error' }];
@@ -241,11 +242,18 @@ router.get('/threads/:threadId', async (req, res) => {
     return res.status(404).json({ error: 'Not found' });
   }
 
-  const { data: messagesRaw } = await supabaseAdmin
-    .from('PersonaDmMessage')
-    .select('id, thread_id, sender_role, body, media, created_at, read_at')
-    .eq('thread_id', req.params.threadId)
-    .order('created_at', { ascending: true });
+  // A fan the Beacon blocked can't read the thread (or mark it read).
+  const [blocked, { data: messagesRaw }] = await Promise.all([
+    viewer.role === 'fan'
+      ? dmService.isFanBlocked(viewer.persona.id, viewer.membership.user_id)
+      : false,
+    supabaseAdmin
+      .from('PersonaDmMessage')
+      .select('id, thread_id, sender_role, body, media, created_at, read_at')
+      .eq('thread_id', req.params.threadId)
+      .order('created_at', { ascending: true }),
+  ]);
+  if (blocked) return res.status(403).json({ error: 'blocked' });
 
   const messages = (messagesRaw || []).map(serializeMessage);
 
@@ -324,9 +332,27 @@ router.post('/threads/:threadId/messages',
 
     // PersonaBlock gate: a creator can still reply to existing threads
     // even after blocking, but a blocked fan cannot post new messages.
+    // A fan also posts only while their membership is active or past_due
+    // on a tier that includes messages, and the thread is open.
     if (viewer.role === 'fan') {
-      const blocked = await dmService.isFanBlocked(viewer.persona.id, viewer.membership.user_id);
+      let blocked;
+      let refusal;
+      try {
+        [blocked, refusal] = await Promise.all([
+          dmService.isFanBlocked(viewer.persona.id, viewer.membership.user_id),
+          dmService.fanThreadPostRefusal(viewer.thread, viewer.membership),
+        ]);
+      } catch (err) {
+        logger.error('persona_dm.send_check_error', {
+          threadId: req.params.threadId, error: err.message,
+        });
+        return res.status(500).json({ error: 'internal_error' });
+      }
       if (blocked) return res.status(403).json({ error: 'blocked' });
+      if (refusal) {
+        const [status, body] = codeToHttp(refusal);
+        return res.status(status).json(body);
+      }
     }
 
     let message;

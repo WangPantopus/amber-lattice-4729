@@ -12,9 +12,10 @@
 //     syntax (`*, foo:bar(...)`), so we never use it. The service
 //     fetches membership / tier / persona in separate calls — the
 //     same pattern as utils/identityProfiles.getPersonaMembershipForUser.
-//   * Quota consumption and thread creation are not transactional in
-//     real Postgres without RPCs; the service rolls back the quota
-//     row by setting reverted_at if thread creation fails.
+//   * The quota check and the usage row are one locked database call
+//     (claim_persona_dm_thread_quota). Thread creation is a separate
+//     write; the service rolls back the quota row by setting
+//     reverted_at if thread creation fails.
 //   * Unread counters are bumped via read-modify-write rather than
 //     an RPC. Concurrent sends to the same thread can race; this is
 //     acceptable for v1.0 (rare in practice) and noted as P1.13
@@ -134,42 +135,33 @@ async function openThread({
     return { ok: false, code: 'tier_does_not_allow' };
   }
 
-  // Quota consumption (fan-initiated only).
+  // Quota consumption (fan-initiated only). The count and the new usage
+  // row are decided together under the membership's row lock
+  // (claim_persona_dm_thread_quota), so threads opened at once can't
+  // together pass the period's limit.
   let quotaUsageId = null;
   if (initiatedByRole === 'fan') {
-    const quotaBefore = await getMsgThreadQuota(membership);
-    if ((quotaBefore.remaining ?? 0) <= 0) {
-      return { ok: false, code: 'quota_exhausted', quota: quotaBefore };
-    }
-    // used_at is explicitly set (not relying on the DB DEFAULT) so the
-    // period-window count query in getMsgThreadQuota sees the row in
-    // the next read. Production has DEFAULT now() on the column; this
-    // explicit set is a no-op there and required for test fixtures.
-    // used_at is explicitly set (not relying on the DB DEFAULT) so
-    // the period-window count query in getMsgThreadQuota sees the row
-    // immediately. Same for reverted_at — production DB defaults the
-    // column to NULL, but SQL `IS NULL` matches both NULL and missing
-    // values; explicit null keeps the count predicate equality-safe.
-    const { data: usage, error: usageError } = await supabaseAdmin
-      .from('PersonaQuotaUsage')
-      .insert({
-        membership_id: membership.id,
-        period_start: membership.current_period_start || membership.joined_at,
-        period_end:   membership.current_period_end   || farFutureIso(),
-        capability: 'msg_thread',
-        related_entity_type: 'PersonaDmThread',
-        used_at: new Date().toISOString(),
-        reverted_at: null,
-      })
-      .select()
-      .single();
-    if (usageError || !usage) {
-      logger.error('persona_dm.quota_insert_error', {
-        error: usageError?.message, membershipId: membership.id,
+    const { data: claim, error: claimError } = await supabaseAdmin
+      .rpc('claim_persona_dm_thread_quota', { p_membership_id: membership.id });
+    if (claimError || !claim) {
+      logger.error('persona_dm.quota_claim_error', {
+        error: claimError?.message, membershipId: membership.id,
       });
       return { ok: false, code: 'internal_error' };
     }
-    quotaUsageId = usage.id;
+    if (!claim.ok) {
+      if (claim.code === 'quota_exhausted') {
+        const limit = Number(claim.limit);
+        const used = Number(claim.used);
+        return {
+          ok: false,
+          code: 'quota_exhausted',
+          quota: { limit, used, remaining: computeQuotaRemaining(limit, used) },
+        };
+      }
+      return { ok: false, code: claim.code || 'internal_error' };
+    }
+    quotaUsageId = claim.usage_id;
   }
 
   // Create the thread row.
@@ -323,24 +315,46 @@ async function getReplyPolicyStatus(threadId) {
 
   const { data: thread } = await supabaseAdmin
     .from('PersonaDmThread')
-    .select('id, created_at, initiated_by_role, membership_id')
+    .select('id, created_at, initiated_by_role, membership_id, persona_id')
     .eq('id', threadId)
     .maybeSingle();
   if (!thread) return null;
   if (thread.initiated_by_role !== 'fan') return null;
 
-  const { data: membership } = await supabaseAdmin
-    .from('PersonaMembership')
-    .select('id, tier_id')
-    .eq('id', thread.membership_id)
-    .maybeSingle();
+  // The thread is held to the reply promise of the tier the fan was on when
+  // they opened it. The first upgrade after that is recorded with the tier
+  // it left, which is that tier; with no later upgrade it is the
+  // membership's tier now. A later upgrade never adds a promise to it.
+  const [{ data: membership }, upgradeResult] = await Promise.all([
+    supabaseAdmin
+      .from('PersonaMembership')
+      .select('id, tier_id')
+      .eq('id', thread.membership_id)
+      .maybeSingle(),
+    supabaseAdmin
+      .from('IdentityAuditLog')
+      .select('metadata')
+      .eq('persona_id', thread.persona_id)
+      .eq('action', 'persona_membership.upgrade')
+      .eq('target_type', 'PersonaMembership')
+      .eq('target_id', String(thread.membership_id))
+      .gt('created_at', thread.created_at)
+      .order('created_at', { ascending: true })
+      .limit(1),
+  ]);
   if (!membership?.tier_id) return null;
+  if (upgradeResult?.error) return null;
+  const upgradeAfterOpen = (upgradeResult?.data || [])[0];
 
-  const { data: tier } = await supabaseAdmin
-    .from('PersonaTier')
-    .select('reply_policy')
-    .eq('id', membership.tier_id)
-    .maybeSingle();
+  let tierQuery = supabaseAdmin.from('PersonaTier').select('reply_policy');
+  if (upgradeAfterOpen) {
+    const openedOnRank = Number(upgradeAfterOpen.metadata?.from_tier_rank);
+    if (!Number.isInteger(openedOnRank)) return null;
+    tierQuery = tierQuery.eq('persona_id', thread.persona_id).eq('rank', openedOnRank);
+  } else {
+    tierQuery = tierQuery.eq('id', membership.tier_id);
+  }
+  const { data: tier } = await tierQuery.maybeSingle();
   const policy = tier?.reply_policy;
   if (!policy || policy === 'discretion') return null;
 
@@ -404,9 +418,31 @@ async function resolveThreadViewer(threadId, viewerUserId) {
   return null;
 }
 
+// Whether a fan may still post in one of their existing threads. Returns
+// null when they may, otherwise the refusal code: the membership must be
+// active or past_due, the thread open, and the tier must include messages
+// (threads of the fan's own, or threads the creator opens with them).
+// Throws when the tier can't be read.
+async function fanThreadPostRefusal(thread, membership) {
+  if (!['active', 'past_due'].includes(membership?.status)) return 'no_membership';
+  if (thread?.status !== 'open') return 'thread_closed';
+  const { data: tier, error } = await supabaseAdmin
+    .from('PersonaTier')
+    .select('msg_threads_per_period, creator_can_initiate_dm')
+    .eq('id', membership.tier_id)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!(tier?.msg_threads_per_period > 0) && !tier?.creator_can_initiate_dm) {
+    return 'tier_does_not_allow';
+  }
+  return null;
+}
+
 module.exports = {
+  SLA_DAYS_BY_POLICY,
   loadActiveMembership,
   isFanBlocked,
+  fanThreadPostRefusal,
   getMsgThreadQuota,
   openThread,
   sendMessage,

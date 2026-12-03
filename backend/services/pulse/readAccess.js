@@ -81,13 +81,10 @@ async function canViewPersonaPostAudience(post, viewerId) {
     return isPersonaAudienceMember(viewerId, post.identity_context_id);
   }
 
+  // The membership's tier decides: only a paid tier reads above rank 1, whatever
+  // relationship label the Beacon gives a free follow.
   const rank = await getViewerTierRankForPersona(post.identity_context_id, viewerId);
-  if (rank >= requiredRank) return true;
-
-  const membership = await getPersonaMembershipForUser(post.identity_context_id, viewerId);
-  return ['active', 'past_due'].includes(membership?.status)
-    && membership.relationship_type === 'subscriber'
-    && requiredRank <= 2;
+  return rank >= requiredRank;
 }
 
 // Staff are the admin accounts, as for the report console (requireAdmin). A failed read is not staff.
