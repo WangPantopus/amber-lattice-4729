@@ -10,7 +10,7 @@
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
-const { storyCard, sourceDto, publicPath, briefIsWritten } = require('./storyDto');
+const { storyCard, sourceDto, publicPath, briefIsWritten, httpUrl, safeAction } = require('./storyDto');
 const { storyTopicLabel, primaryTopic } = require('./topics');
 const { STORY_COLUMNS, SOURCE_COLUMNS } = require('./clusterer');
 const { quarantinedSources } = require('./magazine');
@@ -88,7 +88,7 @@ function jsonLdOf(story, sources, canonical) {
     mainEntityOfPage: canonical,
     datePublished: new Date(story.published_at).toISOString(),
     dateModified: new Date(Date.parse(story.brief_updated_at) || Date.parse(story.updated_at) || Date.parse(story.published_at)).toISOString(),
-    articleSection: storyTopicLabel(primaryTopic(story.topics || [])) || 'Local news',
+    articleSection: storyTopicLabel(primaryTopic(story.topics || [], story.headline)) || 'Local news',
     inLanguage: 'en-US',
     author: { '@type': 'Organization', name: 'Pantopus', url: site },
     publisher: { '@id': `${site}/#organization` },
@@ -97,8 +97,8 @@ function jsonLdOf(story, sources, canonical) {
       name: hero?.label ? `${hero.label}, ${story.place_label}` : story.place_label,
       ...(hero ? { geo: { '@type': 'GeoCoordinates', latitude: hero.lat, longitude: hero.lng } } : {}),
     },
-    isBasedOn: sources.map((source) => source.original_url),
-    citation: sources.map((source) => ({
+    isBasedOn: sources.map((source) => httpUrl(source.original_url)).filter(Boolean),
+    citation: sources.filter((source) => httpUrl(source.original_url)).map((source) => ({
       '@type': 'CreativeWork',
       name: source.original_title,
       url: source.original_url,
@@ -117,13 +117,13 @@ function storyPayload(story, sources, counts) {
       in_15_seconds: Array.isArray(brief.in_15_seconds) ? brief.in_15_seconds : [],
       sections: Array.isArray(brief.sections) ? brief.sections : [],
       key_facts: Array.isArray(brief.key_facts) ? brief.key_facts : [],
-      action_item: brief.action_item || null,
+      action_item: safeAction(brief.action_item),
       read_minutes: Number(brief.read_minutes) || 1,
     },
     timeline: (Array.isArray(story.timeline_json) ? story.timeline_json : []).map((entry) => ({
       at: entry.at, label: entry.label, summary: entry.summary, citation_indexes: entry.citation_indexes || [],
     })),
-    sources: sources.map(sourceDto),
+    sources: sources.map(sourceDto).filter(Boolean),
     canonical_url: canonical,
     json_ld: jsonLdOf(story, sources, canonical),
   };
