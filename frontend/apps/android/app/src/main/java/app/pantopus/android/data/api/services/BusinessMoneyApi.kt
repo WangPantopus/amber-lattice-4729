@@ -59,7 +59,7 @@ interface BusinessMoneyApi {
     suspend fun setCounterQrTips(
         @Path("businessId") businessId: String,
         @Body request: CounterQrTipsDto,
-    ): CounterQrTipsDto
+    ): CounterQrDto
 
     /** `GET api/businesses/{businessId}/payments` — route `businessMoney.js:843`. Newest first; `before` pages. */
     @Headers("Cache-Control: no-store")

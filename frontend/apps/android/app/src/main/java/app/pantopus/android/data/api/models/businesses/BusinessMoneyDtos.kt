@@ -26,6 +26,14 @@ data class BusinessMoneyHubDto(
     @Json(name = "verified_published") val verifiedPublished: Boolean = false,
     @Json(name = "counter_qr_url") val counterQrUrl: String? = null,
 ) {
+    /**
+     * The Money hub is offered (the owner screen's "Money" row) only to someone who can see the money while at least
+     * one of the business's Wave A switches is on: the web's `moneyHubOn`. Otherwise Invoices and Payments stay as
+     * they were.
+     */
+    val hubOn: Boolean
+        get() = canView && (switches.payLinks || switches.invoiceTips || switches.invoiceRefunds || switches.statement)
+
     /** The Statement section and the Overview's figures. */
     val showsStatement: Boolean get() = canView && switches.statement
 
@@ -79,17 +87,18 @@ data class PayLinkEmailDto(
     val text: String? = null,
 )
 
-/** `GET api/businesses/{id}/counter-qr`. */
+/** `GET api/businesses/{id}/counter-qr`, and the answer of its PATCH (the same shape). */
 @JsonClass(generateAdapter = true)
 data class CounterQrDto(
-    val url: String,
+    /** Null only if a PATCH answer leaves it out; the screen keeps the link it had. */
+    val url: String? = null,
     @Json(name = "tips_on") val tipsOn: Boolean = false,
     @Json(name = "tips_available") val tipsAvailable: Boolean = false,
     val ready: Boolean = false,
     @Json(name = "not_ready_text") val notReadyText: String? = null,
 )
 
-/** Body and answer of `PATCH api/businesses/{id}/counter-qr`. */
+/** Body of `PATCH api/businesses/{id}/counter-qr`. */
 @JsonClass(generateAdapter = true)
 data class CounterQrTipsDto(
     @Json(name = "tips_on") val tipsOn: Boolean,
@@ -192,6 +201,11 @@ data class BusinessRefundRequest(
     val reason: String = "requested_by_customer",
     val note: String? = null,
     @Json(name = "client_request_id") val clientRequestId: String,
+    /**
+     * What the screen showed as already refunded. A new refund from a screen that no longer matches is refused with
+     * 409 `REFUND_STATE_CHANGED` (a refund went through and its answer was lost), so it can't refund twice.
+     */
+    @Json(name = "expected_refunded_cents") val expectedRefundedCents: Int? = null,
 )
 
 // ─── The statement ────────────────────────────────────────────────────
@@ -214,6 +228,8 @@ data class StatementHeadlineDto(
     @Json(name = "pantopus_customers") val pantopusCustomers: Int = 0,
     @Json(name = "pantopus_new") val pantopusNew: Int = 0,
     @Json(name = "pantopus_fee_cents") val pantopusFeeCents: Int = 0,
+    /** What Pantopus kept per customer it brought, from the server; null when it brought none. */
+    @Json(name = "pantopus_fee_per_customer_cents") val pantopusFeePerCustomerCents: Int? = null,
     @Json(name = "own_fee_cents") val ownFeeCents: Int = 0,
 )
 
@@ -288,6 +304,8 @@ data class BusinessCustomerDto(
     @Json(name = "first_met") val firstMet: String? = null,
     @Json(name = "first_feature") val firstFeature: String? = null,
     @Json(name = "way_in") val wayIn: String? = null,
+    /** How they first found the business, in the server's words ("the task board", "your link"). */
+    @Json(name = "way_text") val wayText: String? = null,
     /** `pantopus` · `own`. */
     @Json(name = "brought_by") val broughtBy: String? = null,
     @Json(name = "paid_count") val paidCount: Int = 0,

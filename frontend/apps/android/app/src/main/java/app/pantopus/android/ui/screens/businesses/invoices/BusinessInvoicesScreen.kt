@@ -74,6 +74,8 @@ const val BUSINESS_INVOICES_TAG = "businessInvoices.screen"
 @Composable
 fun BusinessInvoicesScreen(
     onBack: () -> Unit,
+    /** `finance.manage`: sending and voiding. Without it the list is read-only, as the server's rules are. */
+    canManage: Boolean = false,
     canOpenPayouts: Boolean = false,
     onOpenPayouts: () -> Unit = {},
     viewModel: BusinessInvoicesViewModel = hiltViewModel(),
@@ -84,6 +86,7 @@ fun BusinessInvoicesScreen(
     val action by viewModel.action.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val online by viewModel.isOnline.collectAsStateWithLifecycle()
+    val paymentsOn by viewModel.paymentsOn.collectAsStateWithLifecycle()
 
     var showCreateSheet by remember { mutableStateOf(false) }
     var voidTarget by remember { mutableStateOf<BusinessInvoiceRow?>(null) }
@@ -111,7 +114,7 @@ fun BusinessInvoicesScreen(
                         icon = PantopusIcon.Plus,
                         contentDescription = "New invoice",
                         onClick = openSend,
-                    ),
+                    ).takeIf { canManage },
             )
             OfflineBannerHost(isOffline = !online) {
                 Column(Modifier.fillMaxSize()) {
@@ -123,8 +126,9 @@ fun BusinessInvoicesScreen(
                                 rows = current.rows,
                                 pageError = current.pageError,
                                 onEndReached = viewModel::loadMoreIfNeeded,
-                                onVoid = { voidTarget = it },
-                                onOpenPayment = paymentViewModel::open,
+                                onVoid = ({ row: BusinessInvoiceRow -> voidTarget = row }).takeIf { canManage },
+                                // A paid row opens its payment only while the business's payment reads are on.
+                                onOpenPayment = paymentViewModel::open.takeIf { paymentsOn },
                                 onCopied = { viewModel.showSucceeded("Link copied.") },
                             )
                         BusinessInvoicesUiState.Empty ->
@@ -137,8 +141,8 @@ fun BusinessInvoicesScreen(
                                         "No ${filter.label.lowercase()} invoices"
                                     },
                                 subcopy = "Create an invoice to bill a customer after service delivery.",
-                                ctaTitle = "New invoice",
-                                onCta = openSend,
+                                ctaTitle = "New invoice".takeIf { canManage },
+                                onCta = openSend.takeIf { canManage },
                                 tint = PantopusColors.businessBg,
                                 accent = PantopusColors.business,
                                 modifier = Modifier.testTag("businessInvoices.empty"),
@@ -289,8 +293,8 @@ private fun InvoicesList(
     rows: List<BusinessInvoiceRow>,
     pageError: String?,
     onEndReached: () -> Unit,
-    onVoid: (BusinessInvoiceRow) -> Unit,
-    onOpenPayment: (String) -> Unit,
+    onVoid: ((BusinessInvoiceRow) -> Unit)?,
+    onOpenPayment: ((String) -> Unit)?,
     onCopied: () -> Unit,
 ) {
     LazyColumn(
@@ -301,8 +305,8 @@ private fun InvoicesList(
         items(rows, key = { it.id }) { row ->
             InvoiceCard(
                 row = row,
-                onVoid = { onVoid(row) },
-                onOpenPayment = row.paymentId?.let { id -> { onOpenPayment(id) } },
+                onVoid = onVoid?.let { void -> { void(row) } },
+                onOpenPayment = row.paymentId?.let { id -> onOpenPayment?.let { open -> { open(id) } } },
                 onCopied = onCopied,
             )
             if (row.id == rows.lastOrNull()?.id) {
@@ -323,7 +327,7 @@ private fun InvoicesList(
 @Composable
 private fun InvoiceCard(
     row: BusinessInvoiceRow,
-    onVoid: () -> Unit,
+    onVoid: (() -> Unit)?,
     onOpenPayment: (() -> Unit)?,
     onCopied: () -> Unit,
 ) {
@@ -403,7 +407,7 @@ private fun InvoiceCard(
 
         row.payLinkUrl?.let { url -> LinkActions(url = url, onCopied = onCopied, testTagPrefix = "businessInvoices.link.${row.id}") }
 
-        if (row.canVoid) {
+        if (row.canVoid && onVoid != null) {
             Text(
                 text = "Void invoice",
                 color = PantopusColors.error,

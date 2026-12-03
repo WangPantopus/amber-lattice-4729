@@ -166,9 +166,11 @@ class InvoiceDetailViewModel
             // With tips on, Pay sends the choice and the total the payer saw; it stays off until there is one.
             val chosen = tip?.chosen
             if (tip != null && chosen == null) return
+            // The total the payer saw goes with every payment the server quoted, tips or not.
+            val expectedTotal = chosen?.second ?: quote?.totalCents
             _paymentStatus.value = InvoicePaymentStatus.Paying
             viewModelScope.launch {
-                when (val result = invoicesRepository.payInvoice(invoiceId, chosen?.first, chosen?.second)) {
+                when (val result = invoicesRepository.payInvoice(invoiceId, chosen?.first, expectedTotal)) {
                     is NetworkResult.Success ->
                         _events.emit(
                             InvoiceDetailEvent.PresentCheckout(
@@ -182,15 +184,10 @@ class InvoiceDetailViewModel
                             ),
                         )
                     is NetworkResult.Failure -> {
-                        // Only a tipped payment sends a total to check, so only it can come back QUOTE_CHANGED.
-                        val fresh = if (tip != null) invoicesRepository.changedQuote(result.error) else null
+                        val fresh = if (expectedTotal != null) invoicesRepository.changedQuote(result.error) else null
                         if (fresh != null) {
                             // The total moved: show the server's new quote, with its words, and ask again.
-                            _paymentStatus.value = InvoicePaymentStatus.Idle
-                            quote = fresh
-                            val said = result.error.moneyMessage("The total changed. Check it and pay again.")
-                            _tip.value = InvoiceTipState(fresh, error = said)
-                            publish()
+                            showChangedQuote(fresh, tip, result.error.moneyMessage("The total changed. Check it and pay again."))
                             return@launch
                         }
                         _paymentStatus.value =
@@ -205,6 +202,31 @@ class InvoiceDetailViewModel
                 }
             }
         }
+
+        /**
+         * After 409 `QUOTE_CHANGED`: the server's fresh quote replaces the old one. The payer's choice stays (a preset
+         * takes the fresh quote's own amounts for it, no tip its no-tip total) and a custom tip is priced again, so the
+         * lines and the total always agree. Pay waits for the payer to press it again.
+         */
+        private fun showChangedQuote(
+            fresh: InvoicePayQuoteDto,
+            tip: InvoiceTipState?,
+            message: String,
+        ) {
+            quote = fresh
+            if (fresh.tipsOn && tip != null) {
+                val selection = tip.selection?.takeIf { it !is InvoiceTipSelection.Preset || fresh.hasChoice(it.key) }
+                _tip.value = InvoiceTipState(fresh, selection = selection, customText = tip.customText, error = message)
+                _paymentStatus.value = InvoicePaymentStatus.Idle
+                if (selection == InvoiceTipSelection.Custom) quoteCustomTip()
+            } else {
+                _tip.value = if (fresh.tipsOn) InvoiceTipState(fresh, error = message) else null
+                _paymentStatus.value = if (fresh.tipsOn) InvoicePaymentStatus.Idle else InvoicePaymentStatus.Declined(message)
+            }
+            publish()
+        }
+
+        private fun InvoicePayQuoteDto.hasChoice(key: String): Boolean = tipChoices.any { it.key == key }
 
         /** Result of presenting PaymentSheet, mapped from Stripe in the screen. */
         fun onCheckoutOutcome(outcome: CheckoutOutcome) {
@@ -291,7 +313,8 @@ class InvoiceDetailViewModel
             ): ContentDetailContent {
                 val isPaid = invoice.status == "paid"
                 val isVoid = invoice.status == "void"
-                val total = tip?.totalText ?: pay?.totalText?.takeIf { it.isNotBlank() && pay.tipCents > 0 } ?: money(invoice.totalCents)
+                // The server's quote is the total whenever there is one (a fresh one after QUOTE_CHANGED included).
+                val total = tip?.totalText ?: pay?.totalText?.takeIf { it.isNotBlank() } ?: money(invoice.totalCents)
                 val businessName = invoice.business?.displayName ?: "Business"
 
                 val modules = mutableListOf<ContentDetailModule>()
@@ -467,7 +490,7 @@ class InvoiceDetailViewModel
                     rows = rows,
                     fees = fees,
                     totalLabel = if (isPaid) "Paid" else "Total",
-                    totalValue = money(invoice.totalCents),
+                    totalValue = pay?.totalText?.takeIf { it.isNotBlank() } ?: money(invoice.totalCents),
                     totalTone =
                         if (isPaid) {
                             ContentDetailModule.LineItems.TotalTone.Success
@@ -500,11 +523,12 @@ class InvoiceDetailViewModel
                 val shown = tip?.customQuote?.takeIf { tip.selection == InvoiceTipSelection.Custom } ?: pay
                 val fees =
                     shown.lines
-                        .filter { it.key != "total" }
+                        // While the payer chooses, the tip line is the chosen one, drawn once below.
+                        .filter { it.key != "total" && (tip == null || it.key != "tip") }
                         .map { ContentDetailSummaryRow(it.key, it.label, it.text) }
                         .toMutableList()
-                // A preset's tip has no line of its own in the quote: the server's tip text stands in for it.
-                if (tip?.selection is InvoiceTipSelection.Preset) tip.tipText?.let { fees += ContentDetailSummaryRow("tip", "Tip", it) }
+                // The chosen tip in the server's words: a preset's label and amount, or the custom quote's own tip line.
+                tip?.tipText?.let { fees += ContentDetailSummaryRow("tip", "Tip", it) }
                 val totalLine = shown.lines.firstOrNull { it.key == "total" }
                 return ContentDetailModule.LineItems(
                     id = "items",

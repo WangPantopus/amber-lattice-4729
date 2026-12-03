@@ -4,8 +4,11 @@ package app.pantopus.android.ui.screens.businesses.money
 
 import java.math.BigDecimal
 import java.text.NumberFormat
+import java.time.Instant
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.YearMonth
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -14,7 +17,14 @@ import java.util.Locale
  * the one thing parsed here is what the business types, to whole cents and never through a float.
  */
 object MoneyText {
-    private const val MONEY_PATTERN = """^\d{1,9}(\.\d{0,2})?$"""
+    /** Commas between groups of three digits are thousands separators: "1,234", "12,500.50". */
+    private val THOUSANDS = Regex("""^\d{1,3}(,\d{3})+(\.\d{1,2})?$""")
+
+    /** A comma followed by one or two digits is the decimal point: "12,50", "12,5". */
+    private val DECIMAL_COMMA = Regex("""^\d+,\d{1,2}$""")
+
+    /** What is left must be plain digits with at most two decimals, parsed exactly. */
+    private val PLAIN = Regex("""^\d{1,9}(\.\d{0,2})?$""")
     private const val MINUS = "−"
 
     private val dollars: NumberFormat =
@@ -31,13 +41,22 @@ object MoneyText {
     }
 
     /**
-     * What the business typed ("12.50", "$1,200") → whole cents, or null when it isn't an amount with at most two
-     * decimals. Exact: parsed as a decimal, never a float.
+     * What the business typed → whole cents, or null when it isn't an amount, by the rule the web and iOS use:
+     * a leading "$" is dropped; commas between groups of three digits are thousands ("1,234.50" is 123450); a comma
+     * before one or two digits is the decimal point ("12,50" and "12,5" are 1250); any other comma is refused; what
+     * is left must be digits with at most two decimals. Exact: parsed as a decimal, never a float.
      */
     fun centsFromDollars(text: String): Int? {
-        val cleaned = text.replace("$", "").replace(",", "").trim()
-        if (!Regex(MONEY_PATTERN).matches(cleaned)) return null
-        val cents = runCatching { BigDecimal(cleaned).movePointRight(2).intValueExact() }.getOrNull() ?: return null
+        val typed = text.trim().removePrefix("$").trim()
+        val plain =
+            when {
+                THOUSANDS.matches(typed) -> typed.replace(",", "")
+                DECIMAL_COMMA.matches(typed) -> typed.replace(',', '.')
+                ',' in typed -> return null
+                else -> typed
+            }
+        if (!PLAIN.matches(plain)) return null
+        val cents = runCatching { BigDecimal(plain).movePointRight(2).intValueExact() }.getOrNull() ?: return null
         return cents.takeIf { it >= 0 }
     }
 
@@ -61,9 +80,20 @@ object MoneyText {
     /** `"2026-11"` → `"Nov 2026"`. */
     fun sinceLabel(month: String?): String? = yearMonth(month)?.format(shortMonthYear)
 
-    /** `"2026-11-06"` (or an ISO instant) → `"Nov 6"`. */
-    fun dayLabel(day: String?): String? =
-        day?.take(ISO_DAY_LENGTH)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.format(shortDay)
+    /**
+     * An ISO instant (`"2026-12-03T07:06:27Z"`) → its day on this phone, `"Dec 2"` in Seattle; a bare day
+     * (`"2026-11-06"`) is that day, `"Nov 6"`.
+     */
+    fun dayLabel(day: String?): String? {
+        if (day.isNullOrBlank()) return null
+        val instant =
+            runCatching { Instant.parse(day) }.getOrNull()
+                ?: runCatching { OffsetDateTime.parse(day).toInstant() }.getOrNull()
+        val date =
+            instant?.atZone(ZoneId.systemDefault())?.toLocalDate()
+                ?: runCatching { LocalDate.parse(day.take(ISO_DAY_LENGTH)) }.getOrNull()
+        return date?.format(shortDay)
+    }
 
     fun yearMonth(month: String?): YearMonth? = month?.take(ISO_MONTH_LENGTH)?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
 

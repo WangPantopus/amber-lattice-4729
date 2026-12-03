@@ -50,7 +50,7 @@ open class BusinessMoneyRepository
         open suspend fun setCounterQrTips(
             businessId: String,
             tipsOn: Boolean,
-        ): NetworkResult<CounterQrTipsDto> = safeApiCall { api.setCounterQrTips(businessId, CounterQrTipsDto(tipsOn)) }
+        ): NetworkResult<CounterQrDto> = safeApiCall { api.setCounterQrTips(businessId, CounterQrTipsDto(tipsOn)) }
 
         /** `GET /{id}/payments` — newest first. */
         open suspend fun payments(

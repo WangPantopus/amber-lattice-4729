@@ -8263,6 +8263,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     ) { access ->
                         BusinessInvoicesScreen(
                             onBack = { navController.popBackStack() },
+                            canManage = access.allows(BusinessPermission.FINANCE_MANAGE),
                             canOpenPayouts = access.canOpenPayments,
                             onOpenPayouts = { navController.navigate(ChildRoutes.businessPaymentsOwner(businessId)) },
                         )

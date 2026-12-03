@@ -400,7 +400,7 @@ private fun Initial(name: String) {
 @Composable
 private fun WayBadge(customer: BusinessCustomerDto) {
     val pantopus = customer.broughtBy == "pantopus"
-    val way = MoneyText.wayLabel(customer.wayIn, customer.firstFeature)
+    val way = customer.wayText ?: MoneyText.wayLabel(customer.wayIn, customer.firstFeature)
     StatusChip(
         text = "${if (pantopus) "Pantopus" else "You"} · $way",
         variant = if (pantopus) StatusChipVariant.Info else StatusChipVariant.Neutral,

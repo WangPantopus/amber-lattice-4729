@@ -577,7 +577,9 @@ class PrivacySettingsViewModel
                 }
             }
             viewModelScope.launch {
-                val shows = businessMoney.businessesThatKnowMe() is NetworkResult.Success
+                // Hidden only while the server says the list is off (404); a failed read still offers the row.
+                val result = businessMoney.businessesThatKnowMe()
+                val shows = !(result is NetworkResult.Failure && result.error == NetworkError.NotFound)
                 if (shows != showsBusinessesThatKnowMe) {
                     showsBusinessesThatKnowMe = shows
                     if (_state.value is GroupedListUiState.Loaded) rebuild()

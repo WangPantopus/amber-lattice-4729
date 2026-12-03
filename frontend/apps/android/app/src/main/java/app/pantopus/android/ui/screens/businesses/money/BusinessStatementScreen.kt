@@ -348,7 +348,12 @@ private fun Banner(statement: BusinessStatementDto) {
         }
     val body =
         buildString {
-            if (brought > 0) append("It kept ${MoneyText.money(headline.pantopusFeeCents)} on their sales. ")
+            if (brought > 0) {
+                append("It kept ${MoneyText.money(headline.pantopusFeeCents)} on their sales")
+                // The server's own figure per customer (board M2): the app never divides money itself.
+                headline.pantopusFeePerCustomerCents?.let { append(", or ${MoneyText.money(it)} a customer") }
+                append(". ")
+            }
             append("It kept ${MoneyText.money(headline.ownFeeCents)} on sales to customers you brought yourself.")
         }
     Row(

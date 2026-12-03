@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessInvoiceDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessFinanceRepository
+import app.pantopus.android.data.businesses.BusinessMoneyRepository
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.screens.businesses.money.invoiceParty
@@ -108,6 +109,7 @@ class BusinessInvoicesViewModel
     @Inject
     constructor(
         private val repository: BusinessFinanceRepository,
+        private val money: BusinessMoneyRepository,
         networkMonitor: NetworkMonitor,
         savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
@@ -127,12 +129,22 @@ class BusinessInvoicesViewModel
 
         val isOnline: StateFlow<Boolean> = networkMonitor.isOnline
 
+        /**
+         * A paid row opens its payment only while `GET /money` says the payment reads are on (the statement or the
+         * refunds switch), as the Money hub does; until it answers, rows stay as they were.
+         */
+        private val _paymentsOn = MutableStateFlow(false)
+        val paymentsOn: StateFlow<Boolean> = _paymentsOn.asStateFlow()
+
         private var page = 1
         private var rows = mutableListOf<BusinessInvoiceRow>()
         private var listLoad: Job? = null
         private var listGeneration = 0L
 
         fun load() {
+            viewModelScope.launch {
+                (money.hub(businessId) as? NetworkResult.Success)?.let { _paymentsOn.value = it.data.showsPayments }
+            }
             listLoad?.cancel()
             val generation = ++listGeneration
             page = 0

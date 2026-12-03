@@ -582,24 +582,27 @@ private fun CounterQrBody(
                 Notice(icon = PantopusIcon.Info, title = "Not ready yet", body = it)
             }
         }
-        QrPlate(url = counter.url, modifier = Modifier.align(Alignment.CenterHorizontally))
-        Text(
-            counter.url,
-            color = PantopusColors.appTextSecondary,
-            fontSize = 12.5.sp,
-            modifier = Modifier.align(Alignment.CenterHorizontally).testTag("sendMoney.counter.url"),
-        )
-        LinkActions(
-            url = counter.url,
-            onCopied = onCopied,
-            modifier = Modifier.align(Alignment.CenterHorizontally),
-            testTagPrefix = "sendMoney.counter",
-        )
-        GhostButton(
-            title = "Save QR to print",
-            onClick = { scope.launch { saveQrToPhotos(context, counter.url, "pantopus-counter-qr") } },
-            modifier = Modifier.fillMaxWidth().testTag("sendMoney.counter.save"),
-        )
+        val url = counter.url
+        if (url != null) {
+            QrPlate(url = url, modifier = Modifier.align(Alignment.CenterHorizontally))
+            Text(
+                url,
+                color = PantopusColors.appTextSecondary,
+                fontSize = 12.5.sp,
+                modifier = Modifier.align(Alignment.CenterHorizontally).testTag("sendMoney.counter.url"),
+            )
+            LinkActions(
+                url = url,
+                onCopied = onCopied,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+                testTagPrefix = "sendMoney.counter",
+            )
+            GhostButton(
+                title = "Save QR to print",
+                onClick = { scope.launch { saveQrToPhotos(context, url, "pantopus-counter-qr") } },
+                modifier = Modifier.fillMaxWidth().testTag("sendMoney.counter.save"),
+            )
+        }
         if (counter.tipsAvailable) {
             HorizontalDivider(color = PantopusColors.appBorderSubtle)
             MoneySwitchRow(

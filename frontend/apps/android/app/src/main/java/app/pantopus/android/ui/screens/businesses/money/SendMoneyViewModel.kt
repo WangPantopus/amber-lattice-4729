@@ -170,32 +170,55 @@ class SendMoneyViewModel
             prefill: InvoiceRecipientDto? = null,
         ) {
             if (!_isSending.value && (prefill != null || _madeLink.value != null)) resetDraft()
-            _tab.value = tab
+            val known = (_hub.value as? SendHubState.Ready)?.hub
+            _tab.value = allowedTab(tab, known)
             _sendError.value = null
             if (prefill != null) selectRecipient(prefill)
+            // The switches and permissions may have changed since the last opening: ask again every time.
             loadHub()
-            if (tab == SendTab.Counter) loadCounter()
+            // The counter's link is read once the switches say it exists (now, or when the hub answers).
+            if (_tab.value == SendTab.Counter && known?.switches?.payLinks == true) loadCounter()
         }
 
-        fun retryHub() = loadHub(force = true)
+        fun retryHub() = loadHub()
 
-        private fun loadHub(force: Boolean = false) {
-            if (!force && _hub.value is SendHubState.Ready) return
-            _hub.value = SendHubState.Loading
+        /**
+         * Reads `GET /money` again. A previous answer stays on screen while the new one loads (and if it fails), so the
+         * sheet never flashes back to a skeleton; the tab moves to one the new answer allows.
+         */
+        private fun loadHub() {
+            val previous = _hub.value as? SendHubState.Ready
+            if (previous == null) _hub.value = SendHubState.Loading
             viewModelScope.launch {
-                _hub.value =
-                    when (val result = money.hub(businessId)) {
-                        is NetworkResult.Success -> SendHubState.Ready(result.data)
-                        is NetworkResult.Failure ->
-                            SendHubState.Failed(result.error.moneyMessage("Couldn't load this business's money settings."))
+                when (val result = money.hub(businessId)) {
+                    is NetworkResult.Success -> {
+                        _hub.value = SendHubState.Ready(result.data)
+                        val before = _tab.value
+                        _tab.value = allowedTab(before, result.data)
+                        // A sheet opened on the counter before the first answer reads its link now.
+                        if (_tab.value == SendTab.Counter && (previous == null || _counter.value == null)) loadCounter()
                     }
+                    is NetworkResult.Failure ->
+                        if (previous == null) {
+                            _hub.value = SendHubState.Failed(result.error.moneyMessage("Couldn't load this business's money settings."))
+                        }
+                }
             }
         }
 
+        /**
+         * Pay-link and Counter QR only while the business's pay-links switch is on, Named otherwise. Before the first
+         * answer the asked-for tab is kept (the sheet shows its loading state) and the answer decides.
+         */
+        private fun allowedTab(
+            tab: SendTab,
+            hub: BusinessMoneyHubDto?,
+        ): SendTab = if (tab == SendTab.Named || hub == null || hub.switches.payLinks) tab else SendTab.Named
+
         fun selectTab(next: SendTab) {
-            _tab.value = next
+            _tab.value = allowedTab(next, (_hub.value as? SendHubState.Ready)?.hub)
             _sendError.value = null
-            if (next == SendTab.Counter) loadCounter()
+            if (_tab.value == SendTab.Counter) loadCounter()
             if (next == SendTab.Named && _recipient.value == null && _recipientOptions.value.isEmpty()) searchRecipients(immediately = true)
         }
 
@@ -341,7 +364,8 @@ class SendMoneyViewModel
             _counterError.value = null
             viewModelScope.launch {
                 when (val result = money.setCounterQrTips(businessId, on)) {
-                    is NetworkResult.Success -> _counter.value = current.copy(tipsOn = result.data.tipsOn)
+                    // The answer has the GET's shape; the link already on screen stays if it leaves the link out.
+                    is NetworkResult.Success -> _counter.value = result.data.copy(url = result.data.url ?: current.url)
                     is NetworkResult.Failure -> _counterError.value = result.error.moneyMessage("Couldn't change the counter QR.")
                 }
                 _counterSaving.value = false
@@ -359,10 +383,13 @@ class SendMoneyViewModel
                 _sendError.value = "Still loading. Try again in a moment."
                 return
             }
-            when (_tab.value) {
-                SendTab.Named -> sendNamed(hub, onSent)
-                SendTab.PayLink -> makePayLink(hub)
-                SendTab.Counter -> Unit
+            when {
+                !hub.canManage -> _sendError.value = "Only someone who can manage this business's money can ask for a payment."
+                !hub.payoutsReady -> _sendError.value = "Set up payouts first."
+                _tab.value == SendTab.Named -> sendNamed(hub, onSent)
+                _tab.value == SendTab.PayLink && hub.switches.payLinks -> makePayLink(hub)
+                _tab.value == SendTab.PayLink -> _sendError.value = "Pay-links aren't on for this business."
+                else -> _sendError.value = "The counter QR isn't sent: customers scan it at your counter."
             }
         }
 

@@ -64,6 +64,9 @@ class BusinessPaymentDetailViewModel
     ) : ViewModel() {
         private val businessId: String = savedStateHandle.get<String>(SEND_MONEY_BUSINESS_ID_KEY).orEmpty()
 
+        /** Kept in the screen's saved state, so a refund whose answer was lost is retried as the same one. */
+        private val saved = savedStateHandle
+
         private val _state = MutableStateFlow<PaymentDetailState>(PaymentDetailState.Hidden)
         val state: StateFlow<PaymentDetailState> = _state.asStateFlow()
 
@@ -79,12 +82,26 @@ class BusinessPaymentDetailViewModel
 
         private var load: Job? = null
 
-        /** The attempt a request id belongs to: (payment, amount or null for all). */
-        private var attempt: Pair<Pair<String, Int?>, String>? = null
+        /**
+         * The refund attempt still open on a payment: its payment and request id. It stays until the server answers the
+         * refund or refuses it with a 4xx (nothing was refunded); after a 5xx, a lost answer or `refund_pending` the
+         * next try sends the same id, which the server answers as the same refund, never a second.
+         */
+        private var attempt: Pair<String, String>?
+            get() {
+                val payment = saved.get<String>(ATTEMPT_PAYMENT_KEY) ?: return null
+                val id = saved.get<String>(ATTEMPT_ID_KEY) ?: return null
+                return payment to id
+            }
+            set(value) {
+                saved[ATTEMPT_PAYMENT_KEY] = value?.first
+                saved[ATTEMPT_ID_KEY] = value?.second
+            }
 
         fun open(paymentId: String) {
             _form.value = RefundForm()
-            attempt = null
+            // Another payment's open attempt can't be this one's; the same payment keeps its attempt.
+            if (attempt?.first != paymentId) attempt = null
             fetch(paymentId)
             if (_hub.value == null) {
                 viewModelScope.launch { (money.hub(businessId) as? NetworkResult.Success)?.let { _hub.value = it.data } }
@@ -116,17 +133,26 @@ class BusinessPaymentDetailViewModel
                         when (val result = money.payment(businessId, paymentId)) {
                             is NetworkResult.Success -> {
                                 val payment = result.data.payment
-                                val refundable = payment.refundable
-                                // Offer what the server allows: Part when a full refund isn't.
-                                if (refundable != null && !refundable.fullAllowed && refundable.canPartial) {
-                                    _form.value = _form.value.copy(mode = RefundMode.Part)
-                                }
+                                allowedMode(payment)
                                 PaymentDetailState.Loaded(payment)
                             }
                             is NetworkResult.Failure ->
                                 PaymentDetailState.Error(paymentId, result.error.moneyMessage("Couldn't load this payment."))
                         }
                 }
+        }
+
+        /** Moves Full / Part to one the server allows for [payment]: Part when only a part is, Full when only all is. */
+        private fun allowedMode(payment: BusinessPaymentDto) {
+            val refundable = payment.refundable ?: return
+            val mode = _form.value.mode
+            val next =
+                when {
+                    mode == RefundMode.Full && !refundable.fullAllowed && refundable.canPartial -> RefundMode.Part
+                    mode == RefundMode.Part && !refundable.canPartial && refundable.fullAllowed -> RefundMode.Full
+                    else -> mode
+                }
+            if (next != mode) _form.value = _form.value.copy(mode = next)
         }
 
         fun setMode(mode: RefundMode) {
@@ -157,43 +183,63 @@ class BusinessPaymentDetailViewModel
                     _form.value = _form.value.copy(error = it.message)
                     return
                 }
-            val key = payment.id to amount
-            val requestId = attempt?.takeIf { it.first == key }?.second ?: UUID.randomUUID().toString().also { attempt = key to it }
+            val requestId =
+                attempt?.takeIf { it.first == payment.id }?.second
+                    ?: UUID.randomUUID().toString().also { attempt = payment.id to it }
             _form.value = _form.value.copy(isRefunding = true, error = null, needsSupport = false)
             viewModelScope.launch {
                 val result =
                     money.refund(
                         businessId,
                         payment.id,
-                        BusinessRefundRequest(amountCents = amount, clientRequestId = requestId),
+                        BusinessRefundRequest(
+                            amountCents = amount,
+                            clientRequestId = requestId,
+                            // What this screen shows as already refunded: a refund from a stale screen is refused.
+                            expectedRefundedCents = payment.refundedCents,
+                        ),
                     )
                 when (result) {
                     is NetworkResult.Success -> {
                         attempt = null
                         _form.value = RefundForm()
+                        allowedMode(result.data.payment)
                         _state.value = PaymentDetailState.Loaded(result.data.payment)
                         _refunded.emit(if (amount == null) "Refunded in full." else "Refunded ${MoneyText.money(amount)}.")
                     }
                     is NetworkResult.Failure -> {
-                        val code = result.error.serverCode
-                        // A refund the server is still finishing keeps its id, so trying again is the same refund.
-                        if (code != REFUND_PENDING) attempt = attempt?.takeIf { code == null }
+                        val error = result.error
+                        // A 4xx refused the refund and nothing was refunded: the next one is new. Anything else (5xx,
+                        // `refund_pending`, a lost or unreadable answer) may have refunded, so its id is kept.
+                        if (error.code in CLIENT_REFUSALS) attempt = null
                         _form.value =
                             _form.value.copy(
                                 isRefunding = false,
-                                error = result.error.moneyMessage("Couldn't refund this payment. Please try again."),
-                                needsSupport = code == WINDOW_CLOSED,
+                                error = error.moneyMessage("Couldn't refund this payment. Please try again."),
+                                needsSupport = error.serverCode in SUPPORT_CODES,
                             )
-                        // The payment moved on (paid out, disputed, already refunded): show it as it is now.
-                        if (code in RELOAD_CODES) fetch(payment.id)
+                        // Show the payment as it is now, whatever happened.
+                        refetch(payment.id)
                     }
                 }
             }
         }
 
+        /** Reloads the payment under the form, keeping the form's message. */
+        private fun refetch(paymentId: String) {
+            load?.cancel()
+            load =
+                viewModelScope.launch {
+                    val payment = (money.payment(businessId, paymentId) as? NetworkResult.Success)?.data?.payment ?: return@launch
+                    allowedMode(payment)
+                    _state.value = PaymentDetailState.Loaded(payment)
+                }
+        }
+
         private companion object {
-            const val REFUND_PENDING = "refund_pending"
-            const val WINDOW_CLOSED = "refund_window_closed"
-            val RELOAD_CODES = setOf(WINDOW_CLOSED, "disputed", "refund_in_progress", "SESSIONS_USED", "PARTIAL_UNAVAILABLE")
+            const val ATTEMPT_PAYMENT_KEY = "money.refund.attemptPayment"
+            const val ATTEMPT_ID_KEY = "money.refund.attemptId"
+            val CLIENT_REFUSALS = 400..499
+            val SUPPORT_CODES = setOf("refund_window_closed", "refund_failed", "disputed")
         }
     }

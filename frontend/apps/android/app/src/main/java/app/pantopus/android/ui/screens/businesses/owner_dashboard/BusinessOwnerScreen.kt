@@ -578,9 +578,10 @@ private fun OwnerSections(
         )
     }
 
-    // Wave A: the Money hub when `GET /money` says this person may see the business's money. It holds the invoices,
-    // so the Invoices row shows only while the hub doesn't (the hub's answer not in yet, or an older server).
-    val showsMoney = content.money?.canView == true
+    // Wave A: the Money hub when `GET /money` says this person may see the business's money and one of its switches is
+    // on (the web's rule). It holds the invoices, so the Invoices row shows only while the hub doesn't (every switch
+    // off, the hub's answer not in yet, or an older server).
+    val showsMoney = content.money?.hubOn == true
     val showsMoneyAndLegal = showsMoney || access.canOpenPayments || access.canOpenInvoices
     if (showsMoneyAndLegal || access.canOpenLegal) {
         OwnerSectionHeader(title = "Money & legal")
