@@ -408,11 +408,13 @@ const changeListeners = new Set();
 
 // The newest seeder_config.updated_at: every writer that makes, keys or turns on a region, or turns a region's source
 // on or off, moves it (touchRegions).
+// The regions' version: how many there are and the newest change, so a region added, changed (writers bump updated_at
+// through touchRegions) or deleted all count.
 async function regionsVersion() {
-  const { data, error } = await supabaseAdmin.from('seeder_config').select('updated_at')
+  const { data, count, error } = await supabaseAdmin.from('seeder_config').select('updated_at', { count: 'exact' })
     .order('updated_at', { ascending: false }).limit(1);
   if (error) throw error;
-  return data?.[0]?.updated_at || null;
+  return `${count ?? 0}:${data?.[0]?.updated_at || ''}`;
 }
 
 async function loadActiveRegions() {
