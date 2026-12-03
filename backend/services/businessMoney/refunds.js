@@ -187,44 +187,43 @@ async function readPayment(paymentId) {
   return data;
 }
 
-async function saveHold(paymentId, requestId, hold) {
-  const { data: fresh } = await supabaseAdmin.from('Payment').select('metadata').eq('id', paymentId).maybeSingle();
-  const holds = { ...(fresh?.metadata?.package_refund_holds || {}), [requestId]: hold };
-  const metadata = { ...(fresh?.metadata || {}), package_refund_holds: holds };
-  // Once a refund recorded every revoked session, a partly refunded pack's credits stay usable for the rest.
-  if (hold.state === 'done') metadata.package_revoked_for_refunded = hold.refunded_after;
-  await supabaseAdmin.from('Payment').update({ metadata }).eq('id', paymentId);
-}
-
-/** A package refund went through: what was refunded is what its taken-back sessions cover (see paymentCoversCredit). */
+/** A package refund went through on a payment with no hold (one reserved before holds were kept): see paymentCoversCredit. */
 async function stampRevoked(paymentId, refundedAfter) {
   const { data: fresh } = await supabaseAdmin.from('Payment').select('metadata').eq('id', paymentId).maybeSingle();
   await supabaseAdmin.from('Payment').update({ metadata: { ...(fresh?.metadata || {}), package_revoked_for_refunded: refundedAfter } })
     .eq('id', paymentId);
 }
 
-const HOLD_ORPHAN_MS = 10 * 60 * 1000;
+/**
+ * Settles the sessions held for one package refund (settle_package_refund_hold: one transaction under the payment's
+ * row lock, decided from the refund request's own row). A refund Stripe confirmed keeps them taken back and marks the
+ * pack good for its other sessions; one that failed or was cancelled gives them back; one still going through leaves
+ * them held. With no request row they are given back when `giveBackNow` (the caller knows none was reserved) or once
+ * the hold is 10 minutes old. Answers the hold as it now stands, or null when it couldn't be settled. Never throws.
+ */
+async function settleHold(paymentId, requestId, { giveBackNow = false } = {}) {
+  try {
+    const { data, error } = await supabaseAdmin.rpc('settle_package_refund_hold', {
+      p_payment_id: paymentId, p_request_id: requestId, p_give_back_now: giveBackNow,
+    });
+    if (error || !data || data.error) {
+      logger.error('businessRefunds.hold_not_settled', { paymentId, requestId, error: error?.message || data?.error || 'no answer' });
+      return null;
+    }
+    return data.hold;
+  } catch (err) {
+    logger.error('businessRefunds.hold_not_settled', { paymentId, requestId, error: err.message });
+    return null;
+  }
+}
 
 /**
- * Sessions held for a package refund whose outcome is now known: a refund Stripe confirmed keeps them taken back; one
- * that failed, was cancelled, or was never reserved (10 minutes on) gives them back. Run before a refund and when the
- * business opens the payment, so a session is never lost to a refund that didn't happen. Never throws.
+ * Sessions held for a package refund whose outcome is now known are settled (see settleHold). Run before a refund and
+ * when the business opens the payment, so a session is never lost to a refund that didn't happen. Never throws.
  */
 async function settlePackageHolds(payment) {
-  try {
-    const holds = Object.entries(payment?.metadata?.package_refund_holds || {}).filter(([, h]) => h?.state === 'held');
-    for (const [requestId, hold] of holds) {
-      const { data: request } = await supabaseAdmin.from('PaymentRefundRequest').select('status').eq('id', requestId).maybeSingle();
-      if (request?.status === 'succeeded') {
-        const { data: now } = await supabaseAdmin.from('Payment').select('refunded_amount').eq('id', payment.id).maybeSingle();
-        await saveHold(payment.id, requestId, { ...hold, state: 'done', refunded_after: now?.refunded_amount || 0 });
-      } else if (['failed', 'canceled'].includes(request?.status) || (!request && Date.now() - Date.parse(hold.at) > HOLD_ORPHAN_MS)) {
-        await giveBackSessions(payment.id, requestId, hold);
-      }
-    }
-  } catch (err) {
-    logger.warn('businessRefunds.holds_not_settled', { paymentId: payment?.id, error: err.message });
-  }
+  const held = Object.entries(payment?.metadata?.package_refund_holds || {}).filter(([, h]) => h?.state === 'held');
+  for (const [requestId] of held) await settleHold(payment.id, requestId);
 }
 
 // ── Refunding ────────────────────────────────────────────────
@@ -286,19 +285,20 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
     throw fail(422, 'SESSIONS_USED', 'Some sessions of this package were used, so it can be refunded only for the unused ones.', { field: 'amount_cents' });
   }
 
-  // A package's sessions are taken back first, under the credit's row lock.
-  const holdOf = payment.metadata?.package_refund_holds?.[requestId] || null;
-  let hold = holdOf;
+  // A package's sessions are taken back first: taken and noted on the payment in one transaction, under the payment's
+  // and the credit's row locks (hold_package_sessions_for_refund). The same request answers its own hold again.
+  let hold = payment.metadata?.package_refund_holds?.[requestId] || null;
   if (credit && !hold && !priorRequest) {
     const sessions = sessionsFor(payment, credit, amount ?? left, amount === null);
-    if (sessions > 0) {
-      const { data, error } = await supabaseAdmin.rpc('lock_package_credit_for_refund', { p_credit_id: credit.id, p_sessions_to_revoke: sessions });
-      if (error) throw fail(503, 'REFUND_CHECK_UNAVAILABLE', "We couldn't hold this package's sessions. Please try again.");
-      if (data?.error === 'sessions_used') throw fail(409, 'SESSIONS_USED', 'Those sessions were just used. Open the payment again.');
-      if (data?.error) throw fail(409, 'PACKAGE_CHANGED', 'This package changed. Open the payment again.');
-      hold = { credit_id: credit.id, sessions, state: 'held', at: new Date().toISOString() };
-      await saveHold(payment.id, requestId, hold);
-    }
+    const { data, error } = await supabaseAdmin.rpc('hold_package_sessions_for_refund', {
+      p_payment_id: payment.id, p_request_id: requestId, p_credit_id: credit.id, p_sessions: sessions,
+    });
+    // An answer that was lost may have taken them: the same request (a retry) finds its hold, and a hold no refund
+    // was ever reserved for gives its sessions back after 10 minutes (settlePackageHolds).
+    if (error || !data) throw fail(503, 'REFUND_CHECK_UNAVAILABLE', "We couldn't hold this package's sessions. Please try again.");
+    if (data.error === 'sessions_used') throw fail(409, 'SESSIONS_USED', 'Those sessions were just used. Open the payment again.');
+    if (data.error) throw fail(409, 'PACKAGE_CHANGED', 'This package changed. Open the payment again.');
+    hold = data.hold;
   }
 
   const refunds = require('../paymentRefundService');
@@ -311,10 +311,13 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
       actorId, actorMode: 'policy', requestId, businessPartial: true, beforePayout: true,
     });
   } catch (err) {
-    // Still with Stripe only when it is this request that is pending (another refund's pending request is not ours).
-    const pending = err.refundRequest?.requestId === requestId && ['pending', 'requires_action'].includes(err.refundRequest.status);
-    if (hold?.state === 'held' && !pending) await giveBackSessions(payment.id, requestId, hold);
-    if (err.statusCode && err.statusCode < 500) {
+    // The held sessions follow this request's own row: given back when it failed, kept held while it is still going
+    // through (a reply lost after it was reserved included), and given back at once when it was refused outright (a
+    // 4xx) and no row was made. After an error that says nothing either way (a 5xx, a timeout) they stay held until
+    // the request's row, or 10 minutes without one, says which.
+    const refused = Boolean(err.statusCode && err.statusCode < 500);
+    if (hold?.state === 'held') await settleHold(payment.id, requestId, { giveBackNow: refused });
+    if (refused) {
       const map = { DISPUTED: [409, 'disputed', 'This payment was disputed, so a refund goes through Pantopus support.'],
         PAID_OUT: [409, 'refund_window_closed', 'This payment has already been paid out. Contact Pantopus support to issue a post-payout refund.'],
         REFUND_ACTIVE: [409, 'refund_in_progress', 'Another refund of this payment is still going through. Try again in a moment.'],
@@ -327,9 +330,9 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
     throw fail(503, 'refund_pending', "The refund hasn't gone through yet. Try again in a moment; it won't be refunded twice.");
   }
   if (!result?.success) {
+    // Stripe refused it for good: nothing came back, so neither do the sessions stay taken. Still with Stripe: held.
+    if (hold?.state === 'held') await settleHold(payment.id, requestId);
     if (['failed', 'canceled'].includes(result?.refundRequest?.status)) {
-      // Stripe refused it for good: nothing came back, so neither do the sessions stay taken.
-      if (hold?.state === 'held') await giveBackSessions(payment.id, requestId, hold);
       throw fail(409, 'refund_failed', "Stripe couldn't make this refund. Nothing was refunded; contact Pantopus support.");
     }
     // Still with Stripe: the same request finishes it (a retry with the same client_request_id, or the webhook).
@@ -338,10 +341,13 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
   }
 
   payment = await readPayment(payment.id);
-  if (hold && hold.state === 'held') {
-    await saveHold(payment.id, requestId, { ...hold, state: 'done', refunded_after: payment.refunded_amount });
-  } else if (kindOf(payment) === 'package') {
-    // A part worth less than half a session took none back; the pack still covers its sessions.
+  if (hold?.state === 'held') {
+    // The refund is recorded: its sessions stay taken, and the pack is good for the rest (a hold for no sessions, a
+    // part worth less than half of one, is settled the same way).
+    await settleHold(payment.id, requestId);
+    payment = await readPayment(payment.id);
+  } else if (!hold && kindOf(payment) === 'package') {
+    // A request reserved before holds were kept: the pack still covers its sessions.
     await stampRevoked(payment.id, payment.refunded_amount);
     payment = await readPayment(payment.id);
   }
@@ -355,15 +361,6 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
   }
   await afterRefund(payment, { businessId, actorId, amount: result.refundRequest?.amountCents ?? amount ?? left, requestId });
   return { refund: result.refundRequest, payment, refundable: refundableOf(payment, await packageCreditOf(payment)) };
-}
-
-async function giveBackSessions(paymentId, requestId, hold) {
-  const { error } = await supabaseAdmin.rpc('restore_package_credit_after_refund', { p_credit_id: hold.credit_id, p_sessions: hold.sessions });
-  if (error) {
-    logger.error('businessRefunds.sessions_not_restored', { paymentId, requestId, error: error.message });
-    return;
-  }
-  await saveHold(paymentId, requestId, { ...hold, state: 'restored' });
 }
 
 async function afterRefund(payment, { businessId, actorId, amount, requestId }) {

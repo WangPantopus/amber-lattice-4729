@@ -652,6 +652,10 @@ router.patch('/:businessId/invoices/:invoiceId', verifyToken, async (req, res) =
     if (invoice.payment_id) {
       const check = await invoicePayments.finalize(invoiceId, { source: 'void_check' });
       if (check.outcome === 'paid') return res.status(400).json({ error: 'This was just paid, so it can\'t be voided. Refund it instead.', code: 'ALREADY_PAID' });
+      // A capture is under way (the payer's confirm or the webhook has it): it is paid in a moment, or not at all.
+      if (check.outcome === 'not_paid' && ['authorized', 'capture_pending'].includes(check.paymentStatus)) {
+        return res.status(409).json({ error: 'A payment for this is going through right now. Try again in a moment.', code: 'PAYMENT_IN_PROGRESS' });
+      }
     }
 
     // Conditional on the invoice still being unpaid: a payment confirmed meanwhile keeps it paid.
