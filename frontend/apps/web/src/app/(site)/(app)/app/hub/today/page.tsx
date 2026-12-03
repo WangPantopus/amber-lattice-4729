@@ -58,7 +58,8 @@ import SunCard from '@/components/sky/SunCard';
 import { ADDRESS_FIRST_PATH, TodayAreaAddAddress, TodayAreaStart } from '@/components/hub/TodayAreaCards';
 import { useMe } from '@/lib/me';
 import { AroundYouPanel, TodayHalfSwitch } from '@/components/hub/AroundYou';
-import AroundYouView, { useWideLayout } from '@/components/hub/around-you/AroundYouView';
+import AroundYouView, { AroundYouLoading, useWideLayout } from '@/components/hub/around-you/AroundYouView';
+import { useTodayHalfHint } from '@/components/hub/around-you/TodayHalfHint';
 import TopicsButton from '@/components/hub/around-you/TopicsButton';
 import LocalBriefs from '@/components/hub/around-you/LocalBriefs';
 import StoryReader from '@/components/hub/around-you/StoryReader';
@@ -258,9 +259,12 @@ export default function HubTodayPage() {
   // shows only when the server has something to show; "At home" is the page as it was.
   const aroundRead = aroundYouQuery(areaView ? userId : null, areaView && keptArea ? keptArea : null);
   const around = useQuery({ ...aroundRead, enabled: hasToken && !!briefing });
-  const [half, setHalf] = useState<TodayHalf>('home');
   // The half follows the address: a story (/app/today/around/<id>) or ?half=around opens Around you, so a reload, a
-  // link and Back keep it. A story opened from At home's briefing rows goes back to At home when it closes.
+  // link and Back keep it. A story opened from At home's briefing rows goes back to At home when it closes. The first
+  // paint already has it (the story from the path; ?half=around as /app/today's server page tells it), so At home isn't
+  // drawn and then swapped out.
+  const halfHint = useTodayHalfHint();
+  const [half, setHalf] = useState<TodayHalf>(() => (routeStory || halfHint === 'around' ? 'around' : 'home'));
   const openedFromHome = useRef(false);
   useEffect(() => {
     if (routeStory) { setHalf('around'); return; }
@@ -437,6 +441,11 @@ export default function HubTodayPage() {
   const error = query.data === undefined && query.error instanceof Error
     ? query.error.message
     : areaView && areaQuery.data === undefined && areaQuery.isError ? 'Today’s briefing could not be loaded.' : '';
+  // Around you asked for and its answer still on its way (or Today's own, which it waits for): Around you's frame with
+  // Today's title and switch where they will stay, rather than At home drawn and then swapped out (CLS ~0.22, 12-03).
+  // An answer without Around you (none here, an older server) lets At home show as before.
+  const aroundPending = half === 'around' && !aroundData && !loneStory
+    && (loading || (!!briefing && !around.isFetched && !around.isError));
   const refreshFailed = query.isError && query.data !== undefined;
   const shownAge = Date.now() - query.dataUpdatedAt;
   const showStaleLine = refreshFailed && shownAge > TODAY_MAX_SHOWN_MS;
@@ -459,9 +468,10 @@ export default function HubTodayPage() {
   // Today's title (with Around you's edition and Topics while it shows) and the At home | Around you switch: over the
   // page, or over the magazine's rail in two panes. A story read on a phone is a page of its own, without them.
   const edition = showAround && magazine ? `${townOf(magazine.place_label)} · ${magazine.date_label}` : null;
-  const todayTop = reading ? null : (
+  // `rail`: over the magazine's rail in two panes (a little smaller); else over the page.
+  const topFor = (rail: boolean) => (
     <>
-      <div className={`relative flex items-center justify-between gap-3 ${split ? 'mb-3' : 'mb-5'}`}>
+      <div className={`relative flex items-center justify-between gap-3 ${rail ? 'mb-3' : 'mb-5'}`}>
         <div className="flex min-w-0 items-center gap-3">
           {!isTab && (
             <button
@@ -473,8 +483,10 @@ export default function HubTodayPage() {
             </button>
           )}
           <div className="min-w-0">
-            <h1 className={`${split ? 'text-lg' : 'text-xl'} font-bold leading-tight text-app-text`}>Today</h1>
+            <h1 className={`${rail ? 'text-lg' : 'text-xl'} font-bold leading-tight text-app-text`}>Today</h1>
             {edition ? <p className="truncate text-xs font-medium text-app-text-secondary" data-testid="aroundYouEdition">{edition}</p> : null}
+            {/* The edition's line is held while Around you is on its way, so the switch under it doesn't move. */}
+            {!edition && aroundPending ? <p className="text-xs" aria-hidden="true">&nbsp;</p> : null}
           </div>
         </div>
         <div className="flex flex-shrink-0 items-center gap-2">
@@ -486,23 +498,27 @@ export default function HubTodayPage() {
             aria-label="Refresh"
           >
             <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
-            <span className={split ? 'sr-only' : undefined}>Refresh</span>
+            <span className={rail ? 'sr-only' : undefined}>Refresh</span>
           </button>
         </div>
       </div>
 
-      {aroundData ? <TodayHalfSwitch half={half} onChange={chooseHalf} compact={split} /> : null}
+      {aroundData || aroundPending ? <TodayHalfSwitch half={half} onChange={chooseHalf} compact={rail} /> : null}
       {/* Today has loaded, with its At home | Around you switch if there is one: its guidance card may show. */}
       {!loading && !error && !around.isLoading ? <GuidanceScreen name="today" /> : null}
     </>
   );
+  const todayTop = reading ? null : topFor(split);
 
   return (
     // Two panes fill the window under the app's header exactly (the shell's main already sits below it), so the page
     // itself never scrolls; the panes do.
-    <div className={`bg-app ${split ? 'min-h-[calc(100dvh-3.5rem)]' : 'min-h-screen pb-16'}`}>
-      <div className={split ? 'mx-auto max-w-[1480px] lg:px-6' : reading ? 'max-w-3xl mx-auto sm:px-4 sm:py-6' : `max-w-3xl mx-auto px-4 py-6${placeDay && !showAround && !loneStory ? ' xl:max-w-[1200px]' : ''}`}>
-        {split ? null : todayTop}
+    // While Around you is on its way the frame is the one it will have: the page below 1,024 px, two panes from it (CSS,
+    // so it is right from the server's first paint).
+    <div className={`bg-app ${split ? 'min-h-[calc(100dvh-3.5rem)]' : aroundPending ? 'min-h-screen pb-16 lg:min-h-[calc(100dvh-3.5rem)] lg:pb-0' : 'min-h-screen pb-16'}`}>
+      <div className={split ? 'mx-auto max-w-[1480px] lg:px-6' : aroundPending ? `mx-auto max-w-3xl ${routeStory ? 'sm:px-4 sm:py-6' : 'px-4 py-6'} lg:max-w-[1480px] lg:px-6 lg:py-0` : reading ? 'max-w-3xl mx-auto sm:px-4 sm:py-6' : `max-w-3xl mx-auto px-4 py-6${placeDay && !showAround && !loneStory ? ' xl:max-w-[1200px]' : ''}`}>
+        {split || aroundPending ? null : todayTop}
+        {aroundPending ? <AroundYouLoading top={topFor(false)} railTop={topFor(true)} story={!!routeStory} /> : null}
         {loneStory && routeStory ? (
           <div className="sm:border sm:border-app">
             <StoryReader
@@ -535,7 +551,7 @@ export default function HubTodayPage() {
         {showAround && aroundData && !magazine ? <AroundYouPanel data={aroundData} now={hydrated ? aroundNow : null} queryKey={aroundRead.queryKey} /> : null}
 
         {/* At home: Today as it was. It stays mounted under Around you, so coming back is instant. */}
-        <div className={showAround || loneStory ? 'hidden' : undefined} data-testid="todayAtHome">
+        <div className={showAround || loneStory || aroundPending ? 'hidden' : undefined} data-testid="todayAtHome">
         {!loading && !showAround && <TodayPlans />}
         {/* Loading skeleton */}
         {loading && (

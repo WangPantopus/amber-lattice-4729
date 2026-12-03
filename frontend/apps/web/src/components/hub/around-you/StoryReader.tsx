@@ -431,51 +431,55 @@ export default function StoryReader({
                   </button>
                 ) : null}
               />
-              <div className="mx-auto max-w-[68ch] space-y-6">
-                {post ? (
-                  <StoryLocals
-                    story={story}
-                    post={post}
-                    comments={conversation.comments}
-                    commentsFailed={conversation.commentsFailed}
-                    setComments={conversation.setComments}
-                    refresh={async () => {
-                      const [fresh] = await Promise.all([conversation.postQuery.refetch(), conversation.commentsQuery.refetch()]);
-                      const count = fresh.data?.post?.comment_count;
-                      return typeof count === 'number' ? count : null;
-                    }}
-                    currentUserId={currentUserId}
-                  />
-                ) : null}
+              {/* Under the article once the story itself is read (or couldn't be): drawn from the card alone, it sat
+                  under the headline and the brief then pushed it down (CLS 0.08 in two panes, 2026-12-03). */}
+              {data || detail.isError ? (
+                <div className="mx-auto max-w-[68ch] space-y-6">
+                  {post ? (
+                    <StoryLocals
+                      story={story}
+                      post={post}
+                      comments={conversation.comments}
+                      commentsFailed={conversation.commentsFailed}
+                      setComments={conversation.setComments}
+                      refresh={async () => {
+                        const [fresh] = await Promise.all([conversation.postQuery.refetch(), conversation.commentsQuery.refetch()]);
+                        const count = fresh.data?.post?.comment_count;
+                        return typeof count === 'number' ? count : null;
+                      }}
+                      currentUserId={currentUserId}
+                    />
+                  ) : null}
 
-                {prevStep || nextStep ? (
-                  <nav className="flex items-center justify-between gap-2 border-t border-[var(--p-border)] pt-4" aria-label="More stories">
-                    {prevStep ? (
-                      <button
-                        type="button"
-                        onClick={() => onOpenStory(prevStep)}
-                        className="inline-flex h-9 max-w-[46%] items-center gap-1 truncate rounded-xl border border-[var(--p-border)] px-3 text-xs font-semibold text-[var(--p-ink-sec)] hover:bg-[var(--p-surface-raised)]"
-                        aria-label={`Previous story: ${prevStep.headline}`}
-                        data-testid="storyPrev"
-                      >
-                        <ChevronLeft className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" /> Prev
-                      </button>
-                    ) : <span />}
-                    {nextStep ? (
-                      <button
-                        type="button"
-                        onClick={() => onOpenStory(nextStep)}
-                        className="inline-flex h-9 min-w-0 max-w-[70%] items-center gap-1 rounded-xl border border-[var(--p-border)] bg-[var(--p-surface-raised)] px-3.5 text-xs font-bold text-[var(--p-primary)] hover:bg-[var(--p-surface-sunken)]"
-                        aria-label={`Next story: ${nextStep.headline}`}
-                        data-testid="storyNext"
-                      >
-                        <span className="truncate">Next: {shortHeadline(nextStep.headline)}</span>
-                        <ChevronRight className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
-                      </button>
-                    ) : null}
-                  </nav>
-                ) : null}
-              </div>
+                  {prevStep || nextStep ? (
+                    <nav className="flex items-center justify-between gap-2 border-t border-[var(--p-border)] pt-4" aria-label="More stories">
+                      {prevStep ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenStory(prevStep)}
+                          className="inline-flex h-9 max-w-[46%] items-center gap-1 truncate rounded-xl border border-[var(--p-border)] px-3 text-xs font-semibold text-[var(--p-ink-sec)] hover:bg-[var(--p-surface-raised)]"
+                          aria-label={`Previous story: ${prevStep.headline}`}
+                          data-testid="storyPrev"
+                        >
+                          <ChevronLeft className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" /> Prev
+                        </button>
+                      ) : <span />}
+                      {nextStep ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenStory(nextStep)}
+                          className="inline-flex h-9 min-w-0 max-w-[70%] items-center gap-1 rounded-xl border border-[var(--p-border)] bg-[var(--p-surface-raised)] px-3.5 text-xs font-bold text-[var(--p-primary)] hover:bg-[var(--p-surface-sunken)]"
+                          aria-label={`Next story: ${nextStep.headline}`}
+                          data-testid="storyNext"
+                        >
+                          <span className="truncate">Next: {shortHeadline(nextStep.headline)}</span>
+                          <ChevronRight className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
+                        </button>
+                      ) : null}
+                    </nav>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           ) : null}
         </div>
