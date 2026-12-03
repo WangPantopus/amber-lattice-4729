@@ -75,14 +75,26 @@ function stateOutlet(state) {
   return STATE_OUTLETS[String(state || '').trim().toUpperCase()] || null;
 }
 
-// More statewide newsrooms a state's region reads (Around you Magazine build, spec section 3.5), each checked live
-// before it is turned on, as the capitol outlet is. `id` is the source id's tail (rss:<id>). Brief-only.
+// More statewide sources a state's region reads (Around you Magazine build, spec section 3.5), each checked live
+// before it is turned on, as the capitol outlet is. `id` is the source id's tail (rss:<id>). Brief-only unless
+// `rights` says otherwise; `kind` is the rule shown on /app/admin/sources.
 const STATE_EXTRAS = Object.freeze({
   // Read 2026-12-02: 15 items, the newest the day before (invw.org redirects to this site).
   WA: [{ id: 'investigatewest', name: 'InvestigateWest', feed: 'https://www.investigatewest.org/latest/rss/' }],
+  // The governors' own newsrooms (public record), where the capitol outlet is paused by its own terms, so Across
+  // <State> carries the state's own news (December 3, 2026). Each read that day through the guard and robots.txt:
+  // 10 items, all from the last two weeks. Their items meet the same calm-politics and opinion filters as any outlet's.
+  CA: [{
+    id: 'gov_ca_newsroom', name: 'Office of the Governor of California', feed: 'https://www.gov.ca.gov/feed/',
+    rights: 'civic_full', kind: 'government',
+  }],
+  HI: [{
+    id: 'gov_hi_newsroom', name: 'Office of the Governor of Hawaii', feed: 'https://governor.hawaii.gov/feed/',
+    rights: 'civic_full', kind: 'government',
+  }],
 });
 
-/** A state's extra statewide newsrooms: [{ id, name, feed }]. */
+/** A state's extra statewide sources: [{ id, name, feed, rights?, kind? }]. */
 function stateExtras(state) {
   return STATE_EXTRAS[String(state || '').trim().toUpperCase()] || [];
 }

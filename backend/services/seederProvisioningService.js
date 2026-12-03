@@ -319,10 +319,11 @@ async function ensureStateRegion(code, { force = false } = {}) {
     ...source, source_type: 'federal_recalls', category: 'safety', priority: 1, rights_tier: 'civic_full',
   })));
 
-  // The state's other statewide newsrooms (stateOutlets.js STATE_EXTRAS), each checked live before it is turned on.
+  // The state's other statewide sources (stateOutlets.js STATE_EXTRAS), each checked live before it is turned on.
   for (const extra of stateExtras(stateCode)) {
     await ensureCheckedFeed(region, {
-      sourceId: `rss:${extra.id}`, name: extra.name, feed: extra.feed, rights: 'commercial_brief', kind: 'nonprofit_news', stateCode, force,
+      sourceId: `rss:${extra.id}`, name: extra.name, feed: extra.feed, rights: extra.rights || 'commercial_brief',
+      kind: extra.kind || 'nonprofit_news', stateCode, force,
     }).catch((err) => logger.warn('Around you state newsroom not checked', { region: region.region, source: extra.id, error: err.message }));
   }
 
