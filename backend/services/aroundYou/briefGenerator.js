@@ -37,7 +37,7 @@ const {
   STORY_TOPIC_IDS, storyTopicLabel, primaryTopic, capTopics,
 } = require('./topics');
 const {
-  dateParts, joinNames, isEventStory, rightsOfSource, hostOf, officialMedia, UNWRITTEN_MODELS, slugify, citationsIn,
+  dateParts, joinNames, isEventStory, rightsOfSource, hostOf, UNWRITTEN_MODELS, slugify, citationsIn,
 } = require('./storyDto');
 
 const FACTS_ONLY = 'facts-only';
@@ -989,11 +989,11 @@ async function writeBrief(story, sources, { timeZone = null, eager = false } = {
   const headline = checked.headline || story.headline;
   const primary = primaryTopic(topics, headline);
   const pin = await pinFor(checked.location, story, centre);
-  // The hero: a map of the place, else an official source's own picture, else the brief's figure.
+  // The stored hero: a map of the place, else the brief's figure. A story's pictures come from its sources on every read
+  // and win over either (CONTRACT §7b); the stored one stays for when no picture is left.
   let hero = null;
-  const stat = !pin && !officialMedia(sources) && checked.heroStat ? statHero(checked.heroStat, { ...story, topics, headline }) : null;
+  const stat = !pin && checked.heroStat ? statHero(checked.heroStat, { ...story, topics, headline }) : null;
   if (pin) hero = { ...pin, tone: heroTone({ is_sensitive: sensitive }, primary) };
-  else if (officialMedia(sources)) hero = officialMedia(sources);
   else if (stat) hero = { ...stat, accent: accentOf({ is_sensitive: sensitive }, primary) };
   const runs = runsOf(material);
   // The living timeline keeps its dates and citations; the brief may say better what each report added.
