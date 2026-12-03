@@ -312,6 +312,25 @@ function sameSite(a, b) {
   return Boolean(x && y) && (x === y || x.endsWith(`.${y}`) || y.endsWith(`.${x}`));
 }
 
+// Only a web address leaves the server in an Around you payload (the apps open an outlet's link only when it is an
+// http(s) address; dev's security audit, December 2026): a feed or a model never hands them a javascript:, data: or
+// intent: link. The address is returned as stored, or null.
+function httpUrl(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  try {
+    const { protocol } = new URL(value.trim());
+    return protocol === 'https:' || protocol === 'http:' ? value.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** An action item as it leaves the server: its link only when it is a web address. */
+function safeAction(action) {
+  if (!action || typeof action !== 'object') return null;
+  return { ...action, url: httpUrl(action.url) };
+}
+
 /**
  * Licensed media for a story: an official source's own picture, from its own site (a city's or an agency's photo of
  * its own work), credited to it. A commercial outlet's photo never leads a story; it shows only on its source card.
@@ -401,6 +420,11 @@ function heroOf(story, sources, { viewerPoint = null, timeZone = null } = {}) {
     return defaultHero(story, sources, timeZone);
   }
   const hero = { ...stored };
+  if (hero.kind === 'licensed_media') {
+    // Pictures only from web addresses; none left and the story takes its default hero.
+    hero.items = (Array.isArray(hero.items) ? hero.items : []).filter((item) => httpUrl(item?.url));
+    if (!hero.items.length) return defaultHero(story, sources, timeZone);
+  }
   if (hero.kind === 'map') {
     delete hero.distance_miles;
     delete hero.distance_label;
@@ -418,8 +442,10 @@ function heroOf(story, sources, { viewerPoint = null, timeZone = null } = {}) {
   return hero;
 }
 
-/** A source as the reader lists it. */
+/** A source as the reader lists it, or null when its link is not a web address (the reader leaves it out). */
 function sourceDto(source) {
+  const link = httpUrl(source.original_url);
+  if (!link) return null;
   return {
     id: source.id,
     citation_index: Number(source.citation_index) || 1,
@@ -427,8 +453,8 @@ function sourceDto(source) {
     outlet_domain: source.outlet_domain || null,
     access: source.access || 'free',
     original_title: source.original_title,
-    original_url: source.original_url,
-    thumbnail_url: source.thumbnail_url || null,
+    original_url: link,
+    thumbnail_url: httpUrl(source.thumbnail_url),
     published_at: source.published_at || null,
   };
 }
@@ -467,7 +493,7 @@ function storyCard(story, sources = [], { post = null, viewerPoint = null, timeZ
     id: story.id,
     post_id: story.post_id || null,
     slug: story.slug || null,
-    share_url: shareUrl(story),
+    share_url: httpUrl(shareUrl(story)),
     headline: story.headline,
     dek: wholeSentences(story.dek),
     topic,
@@ -487,7 +513,7 @@ function storyCard(story, sources = [], { post = null, viewerPoint = null, timeZ
     published_at: new Date(story.published_at).toISOString(),
     updated_at: new Date(updated || Date.parse(story.updated_at) || Date.now()).toISOString(),
     hero: heroOf(story, ordered, { viewerPoint, timeZone }),
-    action_item: ready ? (story.brief_json.action_item || null) : null,
+    action_item: ready ? safeAction(story.brief_json.action_item) : null,
     reaction_palette: reactionPalette(story.is_sensitive),
     post,
   };
@@ -594,6 +620,8 @@ module.exports = {
   officialMedia,
   heroOf,
   sourceDto,
+  httpUrl,
+  safeAction,
   storyCard,
   dateParts,
   joinNames,

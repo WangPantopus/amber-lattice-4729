@@ -17,7 +17,7 @@ const {
 } = require('./topics');
 const {
   bucketOfRegion, stateBucket, storyCard, sourceDto, isEventStory, isRoadStory, isWeatherStory, placeOf, roadworkWhen,
-  routeName, shortPlace, calendarTownOf,
+  routeName, shortPlace, calendarTownOf, httpUrl, safeAction,
 } = require('./storyDto');
 const { STORY_COLUMNS, SOURCE_COLUMNS, cleanPlace } = require('./clusterer');
 const { ensureBrief } = require('./briefGenerator');
@@ -364,7 +364,7 @@ function alertOf(sections, region) {
     const now = RIVER_FLOODING_NOW.test(title);
     const read = /\bReading [\d.]+ \w+ at ([^.]+?)\./.exec(String(pick.summary || ''))?.[1];
     eyebrow = `${now ? 'River flooding' : (RIVER_NEAR.test(title) ? 'River near flood stage' : 'River flooding forecast')}${read ? ` · ${read}` : ''}`;
-    return { id: String(pick.id), kind: 'weather', tone: now ? 'red' : 'amber', eyebrow, title, story_id: null, url: pick.url || null };
+    return { id: String(pick.id), kind: 'weather', tone: now ? 'red' : 'amber', eyebrow, title, story_id: null, url: httpUrl(pick.url) };
   }
   if (kind === 'roadwork') {
     // "014: Contract - XE3708 Cape Horn area" → "SR 14: Cape Horn area", "205: Contract - XE3747" → "I-205 roadwork";
@@ -375,7 +375,7 @@ function alertOf(sections, region) {
   } else if (pick.summary) {
     eyebrow = `${eyebrow} · ${pick.summary.split(/[.;]/)[0].slice(0, 60)}`;
   }
-  return { id: String(pick.id), kind, tone, eyebrow, title, story_id: null, url: pick.url || null };
+  return { id: String(pick.id), kind, tone, eyebrow, title, story_id: null, url: httpUrl(pick.url) };
 }
 
 function dateLabel(now, timeZone) {
@@ -512,7 +512,7 @@ function magazineFor(edition, { muted = new Set(), postsById = new Map(), postsO
       all_day: Boolean(action.all_day),
       timezone: action.timezone || edition.timeZone,
       source_name: String(item.source || (edition.sources.get(story.id) || [])[0]?.outlet_name || ''),
-      url: action.url || item.url || null,
+      url: httpUrl(action.url) || httpUrl(item.url),
     }));
   const total = edition.local.filter((story) => visible(story, muted)).length + edition.state.filter((story) => visible(story, muted)).length
     + (edition.roads || []).filter((story) => visible(story, muted)).length
@@ -693,7 +693,7 @@ function briefOut(story) {
       heading: String(section.heading || ''), paragraphs: Array.isArray(section.paragraphs) ? section.paragraphs : [],
     })) : [],
     key_facts: Array.isArray(brief.key_facts) ? brief.key_facts : [],
-    action_item: brief.action_item || null,
+    action_item: safeAction(brief.action_item),
     read_minutes: Number(brief.read_minutes) || 1,
   };
 }
@@ -740,7 +740,7 @@ async function readStory(key, { readPost = async () => null, waitMs = 0 } = {}) 
     story: storyCard(story, sources, { post }),
     brief: briefOut(story),
     timeline,
-    sources: sources.map(sourceDto),
+    sources: sources.map(sourceDto).filter(Boolean),
     ...around,
   };
 }
