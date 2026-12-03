@@ -13,8 +13,9 @@ import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Play, Send, Share2 } from 'lucide-react';
+import * as api from '@pantopus/api';
 import type { PublicStoryComment, StoryBrief, StoryCard, StorySource, StoryTimelineEntry } from '@pantopus/api';
 import type { User } from '@pantopus/types';
 import { PantopusMark } from '@/components/brand/PantopusMark';
@@ -24,12 +25,15 @@ import StoreLink from '@/components/public-share/StoreLink';
 import { toast } from '@/components/ui/toast-store';
 import { useHydrated } from '@/hooks/useHydrated';
 import { shortAgo } from '@/lib/aroundYou';
-import { useMe } from '@/lib/me';
+import { ME_FRESH_MS } from '@/lib/me';
+import { announceSignedIn, forgetPendingSignIn, listenForEmailConfirmed, pendingSignInFor } from '@/lib/pending-sign-in';
 import { queryKeys } from '@/lib/query-keys';
 import StoryArticle from './StoryArticle';
 import { PictureTile, SMALL_TILE, storyPicture } from './StoryPicture';
 import PublicStoryDiscussion from './PublicStoryDiscussion';
-import { peekPendingPublicAction, savePendingPublicAction, type PendingPublicAction } from './publicStoryPending';
+import {
+  holdPendingPublicAction, peekPendingPublicAction, savePendingPublicAction, type PendingPublicAction,
+} from './publicStoryPending';
 import { useReaderSettings } from './readerSettings';
 import './aroundYou.css';
 
@@ -253,9 +257,19 @@ export default function PublicStoryReader({
   const [inlineUser, setInlineUser] = useState<User | null>(null);
   const [engaged, setEngaged] = useState(false);
 
-  // Non-blocking session check: only queries /api/users/profile if the browser carries `pantopus_session=1`.
+  // Non-blocking session check: only queries /api/users/profile if the browser carries `pantopus_session=1`. A public
+  // page never sends its reader to the sign-in page: when that session has ended, the reader is simply signed out here
+  // (`stayOnUnauthorized`), where the app's own screens would leave for /login.
   const hasCookie = hydrated && hasSessionFlagCookie();
-  const me = useMe({ enabled: hasCookie && !inlineUser });
+  const me = useQuery({
+    queryKey: queryKeys.me(),
+    queryFn: () => api.users.getMyProfile({ stayOnUnauthorized: true }),
+    staleTime: ME_FRESH_MS,
+    retry: false,
+    enabled: hasCookie && !inlineUser,
+  });
+  // A new account waiting for its email to be confirmed (the address), so this tab can sign itself in when it is.
+  const [awaitingEmail, setAwaitingEmail] = useState<string | null>(null);
 
   const activeUserId = inlineUser?.id ?? me.data?.id ?? null;
 
@@ -289,6 +303,8 @@ export default function PublicStoryReader({
   };
 
   const handleOpenSignIn = () => {
+    // Plain sign-in commits nothing: an action the visitor backed out of earlier must not post once they are in.
+    holdPendingPublicAction();
     setPendingAction(null);
     setAuthSheetOpen(true);
   };
@@ -298,8 +314,49 @@ export default function PublicStoryReader({
     setHandoffAction(action);
     setAuthSheetOpen(false);
     setPendingAction(null);
+    setAwaitingEmail(null);
     void queryClient.invalidateQueries({ queryKey: queryKeys.me() });
   };
+
+  // The sheet said "check your email": the confirmation link usually opens in another tab, which tells this one. This
+  // tab then signs itself in with the password typed a moment ago (kept in memory only) and commits what was saved,
+  // as /verify-email-sent does for the sign-up page.
+  const signingIn = useRef(false);
+  const authenticatedRef = useRef(handleAuthenticated);
+  authenticatedRef.current = handleAuthenticated;
+  useEffect(() => {
+    if (!awaitingEmail) return undefined;
+    let active = true;
+    const trySignIn = async () => {
+      const pending = pendingSignInFor(awaitingEmail);
+      if (!pending || signingIn.current) return;
+      signingIn.current = true;
+      try {
+        const response = await api.auth.login({ email: pending.email, password: pending.password });
+        if (!active || response.requiresEmailVerification) return;
+        forgetPendingSignIn();
+        announceSignedIn(awaitingEmail);
+        // The saved action is read from this tab's store by the signed-in thread.
+        authenticatedRef.current(response.user, null);
+      } catch {
+        // Not confirmed yet, or offline: the next return to this tab tries again.
+      } finally {
+        signingIn.current = false;
+      }
+    };
+    const onReturn = () => {
+      if (document.visibilityState === 'visible') void trySignIn();
+    };
+    document.addEventListener('visibilitychange', onReturn);
+    window.addEventListener('focus', onReturn);
+    const stopListening = listenForEmailConfirmed(awaitingEmail, () => void trySignIn());
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onReturn);
+      window.removeEventListener('focus', onReturn);
+      stopListening();
+    };
+  }, [awaitingEmail]);
 
   const handleMobileBarSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -604,6 +661,7 @@ export default function PublicStoryReader({
           onUpdatePendingAction={setPendingAction}
           onClose={() => setAuthSheetOpen(false)}
           onAuthenticated={handleAuthenticated}
+          onVerificationSent={setAwaitingEmail}
         />
       ) : null}
     </div>

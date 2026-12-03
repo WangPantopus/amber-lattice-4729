@@ -40,32 +40,75 @@ const WHITE_PIN = `data:image/svg+xml;base64,${btoa(
 )}`;
 
 const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
-const PRIVATE_HOST = /^(localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?|.*\.(local|internal))$/i;
+const MAX_PHOTO_HOPS = 3;
+const PRIVATE_HOST = /^(localhost|.*\.(local|localhost|internal|lan|home|corp))$/i;
 
-/**
- * Loads a public-domain / open-license story photo as a data URI for photo-backed OG cards (never called for
- * commercial_brief stories so copyrighted commercial outlet photos are never copied or re-hosted).
- */
-async function fetchLicensedOgPhoto(rawUrl: string | null | undefined): Promise<string | null> {
-  if (!rawUrl || typeof rawUrl !== 'string') return null;
+/** A public https address by name: never a bare IP (v4 or v6), a single-label host or a private name. */
+function publicPhotoUrl(raw: string): URL | null {
   let parsed: URL;
   try {
-    parsed = new URL(rawUrl);
+    parsed = new URL(raw);
   } catch {
     return null;
   }
-  if (parsed.protocol !== 'https:' || PRIVATE_HOST.test(parsed.hostname)) return null;
+  const host = parsed.hostname;
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return null;
+  if (!host.includes('.') || host.includes(':') || host.startsWith('[') || /^[\d.]+$/.test(host) || /^0x/i.test(host)) return null;
+  return PRIVATE_HOST.test(host) ? null : parsed;
+}
+
+/** The answer's bytes, or null once they pass `limit` (the read stops there; nothing larger is ever held). */
+async function readCapped(res: Response, limit: number): Promise<Buffer | null> {
+  const declared = Number(res.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > limit) return null;
+  const reader = res.body?.getReader();
+  if (!reader) return null;
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
+}
+
+/**
+ * Loads a public-domain / open-license story photo as a data URI for photo-backed OG cards (never called for
+ * commercial_brief stories so copyrighted commercial outlet photos are never copied or re-hosted). The address comes
+ * from an outlet's feed, so it is treated as untrusted: each redirect is followed by hand and checked like the first
+ * address, and the read stops at the size limit.
+ */
+async function fetchLicensedOgPhoto(rawUrl: string | null | undefined): Promise<string | null> {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  let target = publicPhotoUrl(rawUrl);
+  if (!target) return null;
   try {
-    const res = await fetch(parsed.href, {
-      redirect: 'follow',
-      signal: AbortSignal.timeout(2500),
-      headers: { Accept: 'image/jpeg,image/png' },
-    });
-    if (!res.ok) return null;
+    const signal = AbortSignal.timeout(2500);
+    let res: Response | null = null;
+    for (let hop = 0; hop <= MAX_PHOTO_HOPS; hop += 1) {
+      res = await fetch(target.href, { redirect: 'manual', signal, headers: { Accept: 'image/jpeg,image/png' } });
+      if (res.status < 300 || res.status >= 400) break;
+      const next = res.headers.get('location');
+      await res.body?.cancel().catch(() => {});
+      res = null;
+      const following = next ? publicPhotoUrl(new URL(next, target).href) : null;
+      if (!following) return null;
+      target = following;
+    }
+    if (!res || !res.ok) return null;
     const type = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-    if (type !== 'image/jpeg' && type !== 'image/png') return null;
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (!buf.length || buf.length > MAX_PHOTO_BYTES) return null;
+    if (type !== 'image/jpeg' && type !== 'image/png') {
+      await res.body?.cancel().catch(() => {});
+      return null;
+    }
+    const buf = await readCapped(res, MAX_PHOTO_BYTES);
+    if (!buf || !buf.length) return null;
     const isJpeg = type === 'image/jpeg' && buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xd8;
     const isPng = type === 'image/png' && buf.length >= 4 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
     if (!isJpeg && !isPng) return null;

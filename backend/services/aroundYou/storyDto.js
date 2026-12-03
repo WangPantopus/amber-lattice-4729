@@ -607,12 +607,19 @@ function storyVideos(story, sources = []) {
       captions_url: securePicture(raw.captions_url) || null,
       title: shortLine(raw.title || fallbackSource?.original_title || story?.headline, 160) || 'Story video',
       credit: outlet ? `Video: ${outlet}` : 'Video',
-      license: raw.license || (site ? `Shown from ${String(site).replace(/^www\./, '')}` : ''),
+      license: (typeof raw.license === 'string' && shortLine(raw.license, 80))
+        || (site ? `Shown from ${String(site).replace(/^www\./, '')}` : ''),
       link: link || null,
     });
   };
   if (Array.isArray(story?.hero_json?.videos)) {
-    for (const item of story.hero_json.videos) push(item, sources[0] || null);
+    // A stored clip is credited to the source it came from (its link's or its own site), never to whichever source
+    // the story happens to list first.
+    for (const item of story.hero_json.videos) {
+      const site = hostOf(httpUrl(item?.link) || '') || hostOf(securePicture(item?.url) || '');
+      const plain = (host) => String(host || '').replace(/^www\./, '').toLowerCase();
+      push(item, (site && sources.find((source) => plain(source?.outlet_domain) === plain(site))) || null);
+    }
   }
   for (const source of sources) {
     if (source?.video_url) push({ url: source.video_url, poster_url: source.thumbnail_url, duration_sec: source.video_duration_sec }, source);

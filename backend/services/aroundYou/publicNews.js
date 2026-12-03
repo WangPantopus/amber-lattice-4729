@@ -120,6 +120,26 @@ function safePublicAuthorName(rawName) {
 }
 
 /**
+ * The name a reply's writer has on this page, which anyone can read and a search engine keeps. A business goes by its
+ * name. A person goes by the name they chose to show others (their Local Profile's); someone who chose none goes by
+ * their first name and the first letter of their last, never the account's whole name, which is private.
+ */
+function publicWriterName(user, profile, shown) {
+  if (!user) return 'Local member';
+  if (user.account_type === 'business') return safePublicAuthorName(shown);
+  const chosen = safePublicAuthorName(profile?.display_name);
+  if (chosen !== 'Local member') return chosen;
+  const words = String(user.name || '').trim().split(/\s+/).filter(Boolean);
+  const parts = user.first_name
+    ? [user.first_name, user.last_name]
+    : [words[0], words.length > 1 ? words[words.length - 1] : null];
+  const first = safePublicAuthorName(parts[0]);
+  if (first === 'Local member') return first;
+  const initial = String(parts[1] || '').trim().charAt(0).toUpperCase();
+  return initial && /\p{L}/u.test(initial) ? `${first} ${initial}.` : first;
+}
+
+/**
  * Public-safe local comments for an Around You curator story (strictly `Post.origin === 'curator'`, live-moderated,
  * non-deleted). Exposes only public display name (or made-up pen name), optional public avatar, comment body,
  * timestamp and upvote count — never email, phone, private address, raw user_id, or non-curator posts.
@@ -134,6 +154,9 @@ async function publicCommentsOf(postId, postOrigin) {
           profile:LocalProfile (user_id, handle, display_name, avatar_url))`)
       .eq('post_id', postId)
       .eq('is_deleted', false)
+      // Only replies moderation left up (as the app's own read of them, pulse/readAccess.onlyShownReplies): filtered
+      // here, so a removed reply takes none of the page's room.
+      .eq('moderation_state', 'live')
       .order('created_at', { ascending: true })
       .order('id', { ascending: true })
       .limit(60);
@@ -187,7 +210,9 @@ async function publicCommentsOf(postId, postOrigin) {
         comment: text,
         created_at: new Date(row.created_at).toISOString(),
         like_count: Math.max(0, Number(row.like_count) || 0),
-        author_name: underPen ? safePublicAuthorName(pen?.display_name) : safePublicAuthorName(known?.displayName),
+        author_name: underPen
+          ? safePublicAuthorName(pen?.display_name)
+          : publicWriterName(users.get(row.user_id), profiles.get(row.user_id), known?.displayName),
         author_avatar_url: underPen ? (pen?.avatar_url || null) : (known?.avatarUrl || null),
         is_pen_name: underPen,
       };

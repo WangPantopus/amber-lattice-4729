@@ -82,6 +82,9 @@ export interface ApiRequestConfig extends HttpRequestConfig {
   // Background polling can opt into warn-level dev logging so transient
   // 5xxs do not trigger framework error overlays.
   suppressDevErrorOverlay?: boolean;
+  // A public page's own "is this reader signed in?" read. When the session turns out to have ended it is cleared as
+  // usual, but the reader stays on the page instead of being sent to /login (or to the unauthorized hook).
+  stayOnUnauthorized?: boolean;
 }
 
 // ============ TOKEN-CHANGE EVENT EMITTER ============
@@ -893,7 +896,9 @@ async function handleRequestError(failure: unknown): Promise<HttpResponse> {
           message: refreshResult.message,
           statusCode: refreshResult.statusCode,
         });
-        if (_onUnauthorized) {
+        if ((originalRequest as ApiRequestConfig).stayOnUnauthorized) {
+          await clearAuthSession();
+        } else if (_onUnauthorized) {
           try {
             await _onUnauthorized();
           } catch {

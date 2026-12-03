@@ -503,6 +503,14 @@ export default function StoryArticle({
     });
   }, [story.hero]);
 
+  // The hero counts its photos in the story's own list; the gallery leaves out any whose address isn't a web address.
+  // The tapped photo is found by its address, so the gallery opens on that photo, not on its neighbour.
+  const openHeroPhoto = (heroIndex: number) => {
+    const tapped = story.hero.kind === 'licensed_media' ? safeHttpUrl(story.hero.items[heroIndex]?.url) : null;
+    const at = tapped ? galleryPhotos.findIndex((photo) => photo.url === tapped) : -1;
+    setLightboxIndex(at >= 0 ? at : 0);
+  };
+
   const inlinePhoto = galleryPhotos.length >= 2 ? galleryPhotos[1] : null;
   const mapContext = story.hero.kind === 'licensed_media' && story.context_hero?.kind === 'map'
     ? story.context_hero
@@ -547,7 +555,7 @@ export default function StoryArticle({
           masthead={story.hero.kind === 'licensed_media' ? storyMasthead(story, sources) : null}
           activeView={heroView}
           onActiveViewChange={setHeroView}
-          onOpenLightbox={galleryPhotos.length ? (idx) => setLightboxIndex(idx) : undefined}
+          onOpenLightbox={galleryPhotos.length ? openHeroPhoto : undefined}
         />
       </div>
 

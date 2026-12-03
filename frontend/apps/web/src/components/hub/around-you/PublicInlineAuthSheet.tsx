@@ -13,7 +13,7 @@ import { PantopusMark } from '@/components/brand/PantopusMark';
 import { extractApiError, normalizeEmail, oauthRedirectParamForWeb } from '@/lib/auth-utils';
 import { OAUTH_ATTEMPT_UNAVAILABLE_ERROR, beginOAuthAttempt } from '@/lib/oauth-attempt';
 import { rememberPendingSignIn } from '@/lib/pending-sign-in';
-import { savePendingPublicAction, type PendingPublicAction } from './publicStoryPending';
+import { holdPendingPublicAction, savePendingPublicAction, type PendingPublicAction } from './publicStoryPending';
 
 const PASSWORD_MIN_LENGTH = 12;
 
@@ -24,8 +24,11 @@ export interface PublicInlineAuthSheetProps {
   returnPath: string;
   pendingAction: PendingPublicAction | null;
   onUpdatePendingAction: (next: PendingPublicAction) => void;
+  /** The sheet closes. Unless a confirmation email is on its way, the visitor backed out: nothing posts later. */
   onClose: () => void;
   onAuthenticated: (user: User, action: PendingPublicAction | null) => void;
+  /** A new account waits for its email to be confirmed: the page signs this tab in when it is (lib/pending-sign-in). */
+  onVerificationSent?: (email: string) => void;
 }
 
 function AppleIcon() {
@@ -55,6 +58,7 @@ export default function PublicInlineAuthSheet({
   onUpdatePendingAction,
   onClose,
   onAuthenticated,
+  onVerificationSent,
 }: PublicInlineAuthSheetProps) {
   const [mode, setMode] = useState<'pick' | 'login' | 'register'>('pick');
   const [email, setEmail] = useState('');
@@ -68,8 +72,14 @@ export default function PublicInlineAuthSheet({
   const [error, setError] = useState('');
   const [verificationSent, setVerificationSent] = useState<string | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  // Closing the sheet without signing in is backing out: the saved reaction or vote is dropped and a reply stays only
+  // as a draft, so a later sign-in never posts it. While a confirmation email is on its way the action is kept.
+  const dismiss = () => {
+    if (!verificationSent) holdPendingPublicAction();
+    onClose();
+  };
+  const onCloseRef = useRef(dismiss);
+  onCloseRef.current = dismiss;
 
   useEffect(() => {
     if (!open) return undefined;
@@ -143,7 +153,9 @@ export default function PublicInlineAuthSheet({
       if (pendingAction) savePendingPublicAction(pendingAction);
       const res = await api.auth.login({ email: normalizeEmail(email), password });
       if (res.requiresEmailVerification) {
+        rememberPendingSignIn(normalizeEmail(email), password);
         setVerificationSent(normalizeEmail(email));
+        onVerificationSent?.(normalizeEmail(email));
         return;
       }
       onAuthenticated(res.user, pendingAction);
@@ -189,6 +201,7 @@ export default function PublicInlineAuthSheet({
       } else {
         rememberPendingSignIn(cleanEmail, password);
         setVerificationSent(cleanEmail);
+        onVerificationSent?.(cleanEmail);
       }
     } catch (err: unknown) {
       setError(extractApiError(err, 'Couldn’t create your account. Please try again.'));
@@ -208,7 +221,7 @@ export default function PublicInlineAuthSheet({
       data-testid="publicInlineAuthSheet"
       className="fixed inset-0 z-[90] flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={(event) => {
-        if (event.target === event.currentTarget && !submitting && !oauthLoading) onClose();
+        if (event.target === event.currentTarget && !submitting && !oauthLoading) dismiss();
       }}
     >
       <div className="relative max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl border border-[var(--p-border)] bg-[var(--p-surface)] p-5 text-[var(--p-ink)] shadow-2xl sm:max-w-md sm:rounded-3xl sm:p-6">
@@ -227,7 +240,7 @@ export default function PublicInlineAuthSheet({
           <button
             ref={closeRef}
             type="button"
-            onClick={onClose}
+            onClick={dismiss}
             disabled={submitting || Boolean(oauthLoading)}
             aria-label="Close sign in"
             data-testid="publicAuthClose"
@@ -275,7 +288,7 @@ export default function PublicInlineAuthSheet({
           <div className="space-y-3 rounded-2xl border border-[var(--p-border)] bg-[var(--p-surface-raised)] p-4 text-sm" data-testid="publicAuthVerifySent">
             <p className="m-0 font-bold text-[var(--p-ink)]">Check {verificationSent}</p>
             <p className="m-0 text-xs leading-relaxed text-[var(--p-ink-sec)]">
-              Tap the confirmation link we just sent you. It will bring you right back to this story and keep your draft ready to post.
+              Tap the confirmation link we just sent you and keep this tab open: it signs you in here as soon as your email is confirmed{pendingAction?.kind === 'reply' ? ', and your reply posts' : ''}.
             </p>
             <button
               type="button"

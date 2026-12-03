@@ -51,6 +51,15 @@ export default function PublicStoryAuthDiscussion({
   const [following, setFollowing] = useState(false);
   const [followed, setFollowed] = useState(false);
   const committedKeys = useRef<Set<string>>(new Set());
+  // One request id per pending reply, so "Try again" after a lost answer is the same reply to the server, never a second.
+  const requestIds = useRef<Map<number, string>>(new Map());
+  const [heldReply, setHeldReply] = useState<{
+    pending: Extract<PendingPublicAction, { kind: 'reply' }>;
+    reason: string;
+    /** The reply asked for a made-up name this account can't use: only the person may choose their own name. */
+    needsOwnName: boolean;
+    asMyself?: boolean;
+  } | null>(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -64,6 +73,98 @@ export default function PublicStoryAuthDiscussion({
       ? { lat: story.context_hero.lat, lng: story.context_hero.lng }
       : null;
 
+  // Commits one pending action. A reply that could not be posted is never dropped: it stays on the page (`heldReply`)
+  // with what went wrong, and the person decides what happens to it. `asMyself` posts a reply that asked for a made-up
+  // name under the person's own name, and only ever runs from their own tap.
+  const commit = async (pending: PendingPublicAction, { asMyself = false }: { asMyself?: boolean } = {}) => {
+    if (!postId) return;
+    setCommitting(true);
+    setHeldReply(null);
+    try {
+      if (pending.kind === 'reply') {
+        let postAs: 'pen_name' | undefined;
+        if (pending.usePenName && !asMyself) {
+          // The reply was written to go out under a made-up name. If this account can't use one (no verified home
+          // yet, a new account, names paused) or the name can't be set up, the reply is not posted under the
+          // person's own name behind their back.
+          let refusal: string | null = null;
+          try {
+            const pen = await api.penNames.getMine();
+            if (!pen.pen_name) {
+              if (pen.allowed) await api.penNames.takeName({});
+              else refusal = pen.refusal?.message || 'A made-up name isn’t available for this account yet.';
+            }
+          } catch (err) {
+            refusal = err instanceof Error && err.message ? err.message : 'Couldn’t set up a made-up name right now.';
+          }
+          if (refusal) {
+            if (mountedRef.current) setHeldReply({ pending, reason: refusal, needsOwnName: true });
+            return;
+          }
+          postAs = 'pen_name';
+        }
+        let requestId = requestIds.current.get(pending.at);
+        if (!requestId) {
+          requestId = makeRequestId();
+          requestIds.current.set(pending.at, requestId);
+        }
+        try {
+          const res = await api.posts.addComment(postId, {
+            comment: pending.text,
+            parentCommentId: pending.parentId ?? undefined,
+            clientRequestId: requestId,
+            ...(postAs ? { postAs } : {}),
+          });
+          if (mountedRef.current) {
+            onClearDraft();
+            const fresh = res.comment;
+            conversation.setComments((prev) => (prev.some((c) => c.id === fresh.id) ? prev : [...prev, fresh]));
+            await Promise.all([conversation.postQuery.refetch(), conversation.commentsQuery.refetch()]);
+            toast.success(postAs === 'pen_name' ? 'Reply posted under your made-up name' : 'Reply posted');
+            onEngaged();
+          }
+        } catch (err) {
+          if (mountedRef.current) {
+            setHeldReply({
+              pending,
+              reason: err instanceof Error && err.message ? err.message : 'Couldn’t post your reply right now.',
+              needsOwnName: false,
+              asMyself,
+            });
+          }
+        }
+      } else if (pending.kind === 'reaction') {
+        const res = await api.posts.setReaction(postId, pending.emoji);
+        if (mountedRef.current) {
+          if (typeof res.likeCount === 'number') {
+            patchPost(postId, { like_count: res.likeCount, userHasLiked: res.liked, userReaction: res.reaction ?? pending.emoji });
+          }
+          await conversation.postQuery.refetch();
+          toast.success(`Saved ${pending.emoji} ${pending.label}`);
+          onEngaged();
+        }
+      } else if (pending.kind === 'upvote') {
+        const commentId = pending.commentId;
+        const res = await api.posts.toggleCommentLike(postId, commentId, true);
+        if (mountedRef.current) {
+          conversation.setComments((prev) =>
+            prev.map((entry) =>
+              entry.id === commentId ? { ...entry, userHasLiked: res.liked, like_count: res.likeCount } : entry,
+            ),
+          );
+          toast.success('Marked reply helpful');
+          onEngaged();
+        }
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        toast.error(err instanceof Error ? err.message : 'Couldn’t finish that right away. Please try again.');
+      }
+    } finally {
+      if (mountedRef.current) setCommitting(false);
+    }
+  };
+
   useEffect(() => {
     if (!postId) return;
     // Prefer direct handoff from inline auth; otherwise consume any pending action saved before OAuth redirect.
@@ -76,74 +177,29 @@ export default function PublicStoryAuthDiscussion({
     committedKeys.current.add(dedupeKey);
     if (handoffAction) onClearHandoff();
 
-    setCommitting(true);
-
-    const run = async () => {
-      try {
-        if (pending.kind === 'reply') {
-          let postAs: 'pen_name' | undefined;
-          if (pending.usePenName) {
-            try {
-              const pen = await api.penNames.getMine();
-              if (pen.pen_name) {
-                postAs = 'pen_name';
-              } else if (pen.allowed) {
-                await api.penNames.takeName({});
-                postAs = 'pen_name';
-              }
-            } catch {
-              // If made-up name setup isn't available for this account, still post the reply cleanly.
-              postAs = undefined;
-            }
-          }
-          const res = await api.posts.addComment(postId, {
-            comment: pending.text,
-            parentCommentId: pending.parentId ?? undefined,
-            clientRequestId: makeRequestId(),
-            ...(postAs ? { postAs } : {}),
-          });
-          if (mountedRef.current) {
-            onClearDraft();
-            const fresh = res.comment;
-            conversation.setComments((prev) => (prev.some((c) => c.id === fresh.id) ? prev : [...prev, fresh]));
-            await Promise.all([conversation.postQuery.refetch(), conversation.commentsQuery.refetch()]);
-            toast.success(postAs === 'pen_name' ? 'Reply posted under your made-up name' : 'Reply posted');
-            onEngaged();
-          }
-        } else if (pending.kind === 'reaction') {
-          const res = await api.posts.setReaction(postId, pending.emoji);
-          if (mountedRef.current) {
-            if (typeof res.likeCount === 'number') {
-              patchPost(postId, { like_count: res.likeCount, userHasLiked: res.liked, userReaction: res.reaction ?? pending.emoji });
-            }
-            await conversation.postQuery.refetch();
-            toast.success(`Saved ${pending.emoji} ${pending.label}`);
-            onEngaged();
-          }
-        } else if (pending.kind === 'upvote') {
-          const res = await api.posts.toggleCommentLike(postId, pending.commentId, true);
-          if (mountedRef.current) {
-            conversation.setComments((prev) =>
-              prev.map((entry) =>
-                entry.id === pending.commentId ? { ...entry, userHasLiked: res.liked, like_count: res.likeCount } : entry,
-              ),
-            );
-            toast.success('Marked reply helpful');
-            onEngaged();
-          }
-        }
-      } catch (err) {
-        if (mountedRef.current) {
-          toast.error(err instanceof Error ? err.message : 'Couldn’t finish that right away. Please try again.');
-        }
-      } finally {
-        if (mountedRef.current) setCommitting(false);
-      }
-    };
-
-    void run();
+    void commit(pending);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [postId, handoffAction]);
+
+  // "Follow <Town>" keeps one saved place per town: a town already among the person's saved places is followed
+  // (after a reload too), and a second story from the same town adds nothing.
+  const followCity = town.trim().toLowerCase();
+  const followState = (stateCode || '').trim().toLowerCase();
+  const hasTownPoint = Boolean(mapCoords);
+  useEffect(() => {
+    if (!engaged || !hasTownPoint || !followCity) return undefined;
+    let active = true;
+    api.savedPlaces.getSavedPlaces()
+      .then((res) => {
+        if (!active) return;
+        const has = (res.savedPlaces || []).some((place) =>
+          (place.city || '').trim().toLowerCase() === followCity
+          && (!followState || (place.state || '').trim().toLowerCase() === followState));
+        if (has) setFollowed(true);
+      })
+      .catch(() => { /* The button still works; the server keeps one place per point. */ });
+    return () => { active = false; };
+  }, [engaged, followCity, followState, hasTownPoint]);
 
   const handleFollowTown = async () => {
     if (!mapCoords || following || followed) return;
@@ -152,8 +208,10 @@ export default function PublicStoryAuthDiscussion({
       await api.savedPlaces.create({
         label: story.place_label || town,
         placeType: 'searched',
-        latitude: mapCoords.lat,
-        longitude: mapCoords.lng,
+        // The town, not the story's own spot: the pin of a crash or a venue is not the person's place. Two decimals
+        // is about a kilometre.
+        latitude: Math.round(mapCoords.lat * 100) / 100,
+        longitude: Math.round(mapCoords.lng * 100) / 100,
         city: town,
         state: stateCode,
         expectedUserId: currentUserId,
@@ -182,6 +240,40 @@ export default function PublicStoryAuthDiscussion({
         </div>
       ) : null}
 
+      {heldReply ? (
+        <div
+          role="alert"
+          data-testid="publicStoryHeldReply"
+          className="space-y-2.5 rounded-2xl border border-[var(--p-amber)] bg-[var(--p-surface-raised)] p-3.5"
+        >
+          <p className="m-0 text-sm font-bold text-[var(--p-ink)]">Your reply wasn’t posted</p>
+          <p className="m-0 text-xs leading-relaxed text-[var(--p-ink-sec)]">{heldReply.reason}</p>
+          <p className="m-0 whitespace-pre-wrap break-words rounded-xl border border-[var(--p-border-subtle)] bg-[var(--p-surface)] px-3 py-2 text-sm leading-relaxed text-[var(--p-ink)]">
+            {heldReply.pending.text}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={committing}
+              onClick={() => { void commit(heldReply.pending, { asMyself: heldReply.needsOwnName || heldReply.asMyself }); }}
+              data-testid="publicStoryHeldReplyPost"
+              className="inline-flex h-9 items-center rounded-xl bg-[var(--p-primary-fill)] px-3.5 text-xs font-bold text-white transition hover:opacity-90 disabled:opacity-50"
+            >
+              {heldReply.needsOwnName ? 'Post under my own name' : 'Try again'}
+            </button>
+            <button
+              type="button"
+              disabled={committing}
+              onClick={() => { setHeldReply(null); onClearDraft(); }}
+              data-testid="publicStoryHeldReplyDiscard"
+              className="inline-flex h-9 items-center rounded-xl border border-[var(--p-border)] bg-[var(--p-surface)] px-3.5 text-xs font-bold text-[var(--p-ink)] hover:bg-[var(--p-surface-raised)] disabled:opacity-50"
+            >
+              Discard
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       <StoryLocals
         story={story}
         post={post}
@@ -198,7 +290,7 @@ export default function PublicStoryAuthDiscussion({
         onEngaged={onEngaged}
       />
 
-      {engaged ? (
+      {engaged && mapCoords ? (
         <aside
           className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--p-brief-border)] bg-[var(--p-brief-box)] p-4"
           data-testid="publicStoryFollowTown"
@@ -212,22 +304,20 @@ export default function PublicStoryAuthDiscussion({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {mapCoords ? (
-              <button
-                type="button"
-                onClick={() => { void handleFollowTown(); }}
-                disabled={following || followed}
-                data-testid="publicStoryFollowButton"
-                className={`inline-flex h-9 items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold transition ${
-                  followed
-                    ? 'border border-[var(--p-emerald)] bg-[var(--p-emerald-tint)] text-[var(--p-emerald)]'
-                    : 'bg-[var(--p-primary-fill)] text-white hover:opacity-90'
-                }`}
-              >
-                {followed ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <BellPlus className="h-3.5 w-3.5" aria-hidden="true" />}
-                {followed ? `Following ${town}` : following ? 'Saving…' : `Follow ${town}`}
-              </button>
-            ) : null}
+            <button
+              type="button"
+              onClick={() => { void handleFollowTown(); }}
+              disabled={following || followed}
+              data-testid="publicStoryFollowButton"
+              className={`inline-flex h-9 items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold transition ${
+                followed
+                  ? 'border border-[var(--p-emerald)] bg-[var(--p-emerald-tint)] text-[var(--p-emerald)]'
+                  : 'bg-[var(--p-primary-fill)] text-white hover:opacity-90'
+              }`}
+            >
+              {followed ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <BellPlus className="h-3.5 w-3.5" aria-hidden="true" />}
+              {followed ? `Following ${town}` : following ? 'Saving…' : `Follow ${town}`}
+            </button>
             <a
               href={appPath}
               className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--p-border)] bg-[var(--p-surface)] px-3.5 text-xs font-bold text-[var(--p-ink)] hover:bg-[var(--p-surface-raised)]"
