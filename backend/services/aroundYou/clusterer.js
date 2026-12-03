@@ -5,9 +5,16 @@
  *
  * - Items are filed by place: a state outlet's (rss:state_xx) under its state ('state:WA'), every other under its
  *   region's geo_key (a legacy region without one under 'region:<id>').
- * - Within a place, an item joins a story when its headline (and, for a close call, the outlet's summary) is about the
- *   same event as one of the story's items within 72 hours (services/aroundYou/storyMatch.js). A later item that
- *   updates a story within 7 days joins it too, under a stricter test, and adds a dated entry to its living timeline.
+ * - An item joins a story when its headline (and, for a close call, the outlet's summary) is about the same event as
+ *   one of the story's items within 72 hours (services/aroundYou/storyMatch.js). A later item that updates a story
+ *   within 7 days joins it too, under a stricter test, and adds a dated entry to its living timeline.
+ * - A town's, its county's and its metro area's stories are one family (their readers read all three): an item may
+ *   join a story of a wider or a narrower tier of its own (under the stricter test), never another town's or county's.
+ *   A story that a wider tier's item joins moves up to that tier, where its readers see it too (its id, slug, post and
+ *   thread stay).
+ * - The same item seen again (a source moved from a county to its town, an outlet fetched for two regions) is known
+ *   by its key across the family: an event by its link, start and title, a road project by its source and title, an
+ *   article by its link (by link and headline when the link is only a site's front page).
  * - A story keeps one anchor Post: the curator post of its earliest item (aroundYouService's postIdFor), so its
  *   reactions, replies and saves stay with it. An item whose post isn't made yet waits for the next pass.
  * - A calendar event is a story of its own (one per listing), ready at once: its brief is the listing's facts.
@@ -45,8 +52,11 @@ const STORY_COLUMNS = 'id, post_id, cluster_key, geo_tier, geo_key, region, stat
 const SOURCE_COLUMNS = 'id, story_id, citation_index, queue_row_id, source_id, outlet_name, outlet_domain, access, '
   + 'original_title, original_url, thumbnail_url, published_at, added_at';
 
-// One clustering of a place at a time in this process: the page build and the hourly pass may meet.
+// One clustering of a family (a metro area, or a county outside one, with what is inside it) at a time in this
+// process: the page build and the hourly pass may meet.
 const running = new Map();
+// The tiers a story moves up through: a town's story is its county's readers' too once a county outlet joins it.
+const TIER_RANK = { place: 0, county: 1, metro: 2 };
 
 function chunks(list, size = 100) {
   const out = [];
@@ -71,6 +81,32 @@ function normalLink(link) {
   } catch {
     return String(link || '');
   }
+}
+
+// A site's front page, which a city's calendar or news feed may give every item that has no page of its own.
+function siteRoot(link) {
+  try {
+    const url = new URL(String(link));
+    return (url.pathname === '/' || url.pathname === '') && !url.search;
+  } catch {
+    return false;
+  }
+}
+
+function foldTitle(title) {
+  return String(title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+/**
+ * What an item is known by across passes, rows and tiers: a road project by its source and title (projects share their
+ * state's map link), a listing by its link, start and title (a calendar may give every listing its front page), an
+ * article by its link, or by its link and headline when the link is only a site's front page.
+ */
+function clusterKeyOf(entry) {
+  if (entry.isRoad) return `road:${sha1(`${entry.sourceId}|${entry.title}`)}`;
+  if (entry.isEvent) return `event:${sha1(`${entry.urlKey}|${entry.action?.starts_at || ''}|${entry.title}`)}`;
+  if (!entry.urlKey) return `news:${sha1(entry.itemId)}`;
+  return `news:${sha1(siteRoot(entry.urlKey) ? `${entry.urlKey}|${foldTitle(entry.title)}` : entry.urlKey)}`;
 }
 
 /** When the outlet published an item: its own time when the fetcher kept it, otherwise when the fetcher first saw it. */
@@ -279,12 +315,8 @@ function sourceRowOf(story, entry, citation) {
   };
 }
 
-function newStory(entry) {
+function newStory(entry, clusterKey = clusterKeyOf(entry)) {
   const { bucket } = entry;
-  // Road projects share their state's map link, so a project is known by its source and title.
-  const clusterKey = entry.isRoad ? `road:${sha1(`${entry.sourceId}|${entry.title}`)}`
-    : `${entry.isEvent ? 'event' : 'news'}:${sha1(entry.isEvent
-      ? `${entry.urlKey}|${entry.action?.starts_at || ''}|${entry.title}` : entry.urlKey || entry.itemId)}`;
   const id = uuidFrom(`pantopus:around-you-story:v1:${bucket.geo_key}:${clusterKey}`);
   const headline = entry.isRoad ? entry.road.name
     : entry.isEvent ? (entry.action?.title || eventTitle(entry.title)) : entry.title;
@@ -378,14 +410,22 @@ function joinStory(story, entry) {
   story.changed = true;
 }
 
-// The stories of a place that items from `since` on can still join, with their sources and their items' features.
-async function readPlace(geoKey, since) {
-  const { data: stories, error } = await supabaseAdmin.from('around_you_stories').select(STORY_COLUMNS)
-    .eq('geo_key', geoKey).gte('published_at', new Date(since).toISOString())
-    .order('published_at', { ascending: true }).limit(1000);
-  if (error) throw error;
+// The news stories of these places that items from `since` on can still join (newest first), with their sources and
+// their items' features. Listings and road projects are known by their keys alone (storiesByKey).
+async function readStories(keys, since) {
+  const stories = [];
+  for (let from = 0; from < 2000; from += 1000) {
+    const { data, error } = await supabaseAdmin.from('around_you_stories').select(STORY_COLUMNS)
+      .in('geo_key', keys).gte('published_at', new Date(since).toISOString())
+      .not('cluster_key', 'like', 'event:%').not('cluster_key', 'like', 'road:%')
+      .order('published_at', { ascending: false }).order('id', { ascending: true })
+      .range(from, from + 999);
+    if (error) throw error;
+    stories.push(...(data || []));
+    if ((data || []).length < 1000) break;
+  }
   const sources = [];
-  for (const batch of chunks((stories || []).map((story) => story.id), 100)) {
+  for (const batch of chunks(stories.map((story) => story.id), 100)) {
     const answer = await supabaseAdmin.from('around_you_story_sources').select(SOURCE_COLUMNS).in('story_id', batch)
       .order('citation_index', { ascending: true });
     if (answer.error) throw answer.error;
@@ -396,7 +436,7 @@ async function readPlace(geoKey, since) {
     if (!byStory.has(source.story_id)) byStory.set(source.story_id, []);
     byStory.get(source.story_id).push(source);
   }
-  return (stories || []).map((story) => {
+  return stories.map((story) => {
     const own = byStory.get(story.id) || [];
     return {
       ...story,
@@ -414,16 +454,38 @@ async function readPlace(geoKey, since) {
   });
 }
 
-// Links already kept as a source of one of this place's stories (an item the fetcher saw again under a new row).
-async function storiesByLink(geoKey, links) {
+// The stories of these places with these keys, whenever they were made: cluster key -> [{ id, geo_key, geo_tier }].
+async function storiesByKey(keys, clusterKeys) {
+  const found = new Map();
+  for (const batch of chunks([...new Set(clusterKeys.filter(Boolean))], 25)) {
+    const { data, error } = await supabaseAdmin.from('around_you_stories').select('id, geo_key, geo_tier, cluster_key')
+      .in('geo_key', keys).in('cluster_key', batch);
+    if (error) throw error;
+    for (const row of data || []) {
+      if (!found.has(row.cluster_key)) found.set(row.cluster_key, []);
+      found.get(row.cluster_key).push({ id: row.id, geo_key: row.geo_key, geo_tier: row.geo_tier });
+    }
+  }
+  return found;
+}
+
+// Links already kept as a source of one of these places' news stories (an article the fetcher saw again under a new
+// row): link -> [{ id, geo_key, geo_tier, title }].
+async function storiesByLink(keys, links) {
   const found = new Map();
   // Links are long: a few at a time keeps each read's address short.
   for (const batch of chunks([...new Set(links.filter(Boolean))], 15)) {
     const { data, error } = await supabaseAdmin.from('around_you_story_sources')
-      .select('story_id, original_url, story:around_you_stories!inner(geo_key)')
-      .in('original_url', batch).eq('story.geo_key', geoKey);
+      .select('story_id, original_url, original_title, story:around_you_stories!inner(geo_key, geo_tier, cluster_key)')
+      .in('original_url', batch).in('story.geo_key', keys).like('story.cluster_key', 'news:%');
     if (error) throw error;
-    for (const row of data || []) found.set(normalLink(row.original_url), row.story_id);
+    for (const row of data || []) {
+      const link = normalLink(row.original_url);
+      if (!found.has(link)) found.set(link, []);
+      found.get(link).push({
+        id: row.story_id, geo_key: row.story?.geo_key, geo_tier: row.story?.geo_tier, title: row.original_title,
+      });
+    }
   }
   return found;
 }
@@ -477,13 +539,29 @@ function storyRow(story) {
   };
 }
 
-async function writePlace(stories, assigned) {
-  const created = stories.filter((story) => story.isNew);
-  for (const batch of chunks(created.map(storyRow), 100)) {
-    const { error } = await supabaseAdmin.from('around_you_stories').upsert(batch, { onConflict: 'id', ignoreDuplicates: true });
-    if (error) throw error;
+// New stories, a hundred at a time; when another process filed one of them a moment ago under the same key in its
+// place (a story moved up there), the rest go in one by one and that one waits for the next pass. Returns the ids
+// that didn't go in.
+async function insertStories(created) {
+  const skipped = new Set();
+  for (const batch of chunks(created, 100)) {
+    const { error } = await supabaseAdmin.from('around_you_stories')
+      .upsert(batch.map(storyRow), { onConflict: 'id', ignoreDuplicates: true });
+    if (!error) continue;
+    if (error.code !== '23505') throw error;
+    for (const story of batch) {
+      const one = await supabaseAdmin.from('around_you_stories')
+        .upsert([storyRow(story)], { onConflict: 'id', ignoreDuplicates: true });
+      if (one.error && one.error.code !== '23505') throw one.error;
+      if (one.error) skipped.add(story.id);
+    }
   }
-  const sourceRows = stories.flatMap((story) => story.newSources);
+  return skipped;
+}
+
+async function writeStories(stories, assigned) {
+  const skipped = await insertStories(stories.filter((story) => story.isNew));
+  const sourceRows = stories.filter((story) => !skipped.has(story.id)).flatMap((story) => story.newSources);
   for (const batch of chunks(sourceRows, 200)) {
     const { error } = await supabaseAdmin.from('around_you_story_sources')
       .upsert(batch, { onConflict: 'story_id,original_url', ignoreDuplicates: true });
@@ -507,8 +585,16 @@ async function writePlace(stories, assigned) {
     const failed = results.find((result) => result.error);
     if (failed) throw failed.error;
   }
+  // A story a wider tier's item joined moves up to that tier; when the wider tier already has a story of the same key
+  // (another process's), this one stays where it is.
+  for (const story of stories.filter((one) => !one.isNew && one.widened)) {
+    const { error } = await supabaseAdmin.from('around_you_stories')
+      .update({ geo_key: story.geo_key, geo_tier: story.geo_tier, region: story.region }).eq('id', story.id);
+    if (error && error.code !== '23505') throw error;
+  }
   const byStory = new Map();
   for (const [rowId, storyId] of assigned) {
+    if (skipped.has(storyId)) continue;
     if (!byStory.has(storyId)) byStory.set(storyId, []);
     byStory.get(storyId).push(rowId);
   }
@@ -518,13 +604,101 @@ async function writePlace(stories, assigned) {
     const failed = results.find((result) => result.error);
     if (failed) throw failed.error;
   }
+  for (const id of skipped) {
+    for (const [rowId, storyId] of assigned) if (storyId === id) assigned.delete(rowId);
+  }
 }
 
-async function clusterPlace(geoKey, entries) {
+/**
+ * The tiers of the active regions (seeder_config rows with geo_key, geo_tier, county_fips and metro_code): for each
+ * town, county and metro area, the wider ones its readers also read (a town's county and metro area, a county's metro
+ * area) and the narrower ones inside it. Only active regions count, so a story never moves up to a tier no one reads.
+ * Two towns (or two counties) are never related: no reader reads both.
+ */
+function tiersOf(regions = []) {
+  const active = new Map();
+  for (const region of regions) {
+    if (region?.geo_key && Object.hasOwn(TIER_RANK, region.geo_tier)) active.set(region.geo_key, region);
+  }
+  const up = new Map();
+  for (const [key, region] of active) {
+    const wider = [];
+    if (region.geo_tier === 'place' && region.county_fips) wider.push(`county:${region.county_fips}`);
+    if (region.geo_tier !== 'metro' && region.metro_code) wider.push(`metro:${region.metro_code}`);
+    up.set(key, wider.filter((other) => other !== key && active.has(other)));
+  }
+  // Wider through the county too: a town whose row names no metro area is in its county's.
+  const widerOf = new Map();
+  for (const key of active.keys()) {
+    const found = new Set();
+    const walk = (at) => {
+      for (const next of up.get(at) || []) {
+        if (found.has(next)) continue;
+        found.add(next);
+        walk(next);
+      }
+    };
+    walk(key);
+    widerOf.set(key, found);
+  }
+  const narrowerOf = new Map();
+  for (const [key, wider] of widerOf) {
+    for (const other of wider) {
+      if (!narrowerOf.has(other)) narrowerOf.set(other, new Set());
+      narrowerOf.get(other).add(key);
+    }
+  }
+  const rank = (key) => TIER_RANK[active.get(key)?.geo_tier] ?? -1;
+  return {
+    /** A place and the places its stories may share an event with. */
+    related: (key) => new Set([key, ...(widerOf.get(key) || []), ...(narrowerOf.get(key) || [])]),
+    /** The widest place over this one: a family is clustered together, one family at a time. */
+    rootOf: (key) => [...(widerOf.get(key) || [])].reduce((root, other) => (rank(other) > rank(root) ? other : root), key),
+  };
+}
+
+const rankOf = (tier) => TIER_RANK[tier] ?? -1;
+
+// A wider tier's item about a town's (or a county's) story takes the story up to its tier, where that tier's readers
+// see it too. Its id, slug, post, thread and place name stay.
+function widen(story, entry) {
+  if (!story || rankOf(entry.bucket.geo_tier) <= rankOf(story.geo_tier)) return;
+  story.geo_key = entry.bucket.geo_key;
+  story.geo_tier = entry.bucket.geo_tier;
+  story.region = entry.region?.region || story.region;
+  story.widened = true;
+}
+
+// The story an item already belongs to, in its own place or a related one (the widest when there are two): an event
+// or a road project by its key, an article by its key or by its link (with the same headline when the link is only a
+// site's front page, which a city's feed may give every item).
+function knownStory(entry, clusterKey, related, byKey, byLink) {
+  const pick = (found) => (found || []).filter((story) => related.has(story.geo_key))
+    .sort((a, b) => rankOf(b.geo_tier) - rankOf(a.geo_tier))[0] || null;
+  const exact = pick(byKey.get(clusterKey));
+  if (exact || entry.isEvent || entry.isRoad) return exact;
+  const title = foldTitle(entry.title);
+  const linked = [...(byLink.get(entry.urlKey) || []), ...(byLink.get(normalLink(entry.url)) || [])]
+    .filter((story) => !siteRoot(entry.urlKey) || foldTitle(story.title) === title);
+  return pick(linked);
+}
+
+// Clusters one family's new items (a metro area's, or a county's outside one, with the towns and counties inside it).
+async function clusterFamily(entries, tiers) {
+  const relatedOf = new Map();
+  for (const entry of entries) {
+    if (!relatedOf.has(entry.bucket.geo_key)) relatedOf.set(entry.bucket.geo_key, tiers.related(entry.bucket.geo_key));
+  }
+  const keys = [...new Set([...relatedOf.values()].flatMap((related) => [...related]))];
   const oldest = Math.min(...entries.map((entry) => entry.at));
-  const stories = await readPlace(geoKey, oldest - LIVING_MS);
-  const byLink = await storiesByLink(geoKey, entries.map((entry) => entry.urlKey).concat(entries.map((entry) => entry.url)));
-  const posts = await existingPosts(entries.map((entry) => entry.postId));
+  const clusterKeys = new Map(entries.map((entry) => [entry.itemId, clusterKeyOf(entry)]));
+  const articles = entries.filter((entry) => !entry.isEvent && !entry.isRoad);
+  const [stories, byKey, byLink, posts] = await Promise.all([
+    articles.length ? readStories(keys, oldest - LIVING_MS) : [],
+    storiesByKey(keys, [...clusterKeys.values()]),
+    articles.length ? storiesByLink(keys, articles.flatMap((entry) => [entry.urlKey, entry.url])) : new Map(),
+    existingPosts(entries.map((entry) => entry.postId)),
+  ]);
   const weights = weightsOf([
     ...entries.map((entry) => entry.features),
     ...stories.flatMap((story) => story.members.map((member) => member.features)),
@@ -532,19 +706,25 @@ async function clusterPlace(geoKey, entries) {
   const assigned = new Map();
   const storyById = new Map(stories.map((story) => [story.id, story]));
   for (const entry of [...entries].sort((a, b) => a.at - b.at)) {
-    const known = byLink.get(entry.urlKey) || byLink.get(normalLink(entry.url));
+    const related = relatedOf.get(entry.bucket.geo_key);
+    const clusterKey = clusterKeys.get(entry.itemId);
+    const known = knownStory(entry, clusterKey, related, byKey, byLink);
     if (known) {
-      assigned.set(entry.itemId, known);
+      assigned.set(entry.itemId, known.id);
+      widen(storyById.get(known.id), entry);
       continue;
     }
     let best = null;
     if (!entry.isEvent && !entry.isRoad) {
       for (const story of storyById.values()) {
-        if (isEventStory(story) || isRoadStory(story) || entry.at - Date.parse(story.published_at) > LIVING_MS) continue;
+        if (!related.has(story.geo_key) || isEventStory(story) || isRoadStory(story)
+          || entry.at - Date.parse(story.published_at) > LIVING_MS) continue;
         for (const member of story.members) {
           const gap = Math.abs(entry.at - member.at);
           if (gap > LIVING_MS) continue;
-          const strict = gap > SAME_EVENT_MS || member.sourceId === entry.sourceId;
+          // Another tier's story needs the stricter test too: two outlets' areas overlap only in part, so a shared
+          // topic ("ski resorts" opening late, in Oregon and at Stevens Pass) is likelier to be two events.
+          const strict = gap > SAME_EVENT_MS || member.sourceId === entry.sourceId || story.geo_key !== entry.bucket.geo_key;
           const match = sameEvent(entry.features, member.features, weights, { strict });
           if (match.same && (!best || match.score > best.score)) best = { story, score: match.score };
         }
@@ -552,22 +732,30 @@ async function clusterPlace(geoKey, entries) {
     }
     if (best) {
       joinStory(best.story, entry);
+      widen(best.story, entry);
       assigned.set(entry.itemId, best.story.id);
       continue;
     }
     // A new story needs its anchor post; without it the item waits for the next pass.
     if (!posts.has(entry.postId)) continue;
     if (entry.isEvent && !entry.action) continue;
-    const story = newStory(entry);
+    const story = newStory(entry, clusterKey);
     if (storyById.has(story.id)) {
       // Made by another pass already (the same anchor link): this item is that story's.
       assigned.set(entry.itemId, story.id);
       continue;
     }
     storyById.set(story.id, story);
+    // Another tier's copy of the same item later in this pass joins this story.
+    if (!byKey.has(clusterKey)) byKey.set(clusterKey, []);
+    byKey.get(clusterKey).push({ id: story.id, geo_key: story.geo_key, geo_tier: story.geo_tier });
     assigned.set(entry.itemId, story.id);
   }
-  await writePlace([...storyById.values()], assigned);
+  // A story made in this pass and moved up by a later item is simply made in the wider tier.
+  for (const story of storyById.values()) {
+    if (story.isNew) story.widened = false;
+  }
+  await writeStories([...storyById.values()], assigned);
   return assigned;
 }
 
@@ -587,17 +775,20 @@ async function refile(region) {
 /**
  * Clusters the items of these sections that aren't in a story yet. `sections` are a page's or the history pass's
  * sections with post ids (their items keep the internal fields buildSections gives them), `rowsById` the queue rows
- * behind them, `regionOfItem` an item id → region id map, `regions` the seeder_config rows and `sourceRows` the
- * seeder_sources rows by source id (region-aware where the caller has them). Returns item id → story id for every item
- * that is in a story, the ones clustered before included. A place that fails is logged and left for the next pass.
+ * behind them, `regionOfItem` an item id → region id map, `regions` the seeder_config rows the items are from,
+ * `tierRegions` every active region (with county_fips and metro_code: which towns, counties and metro areas are one
+ * family; `regions` when not given) and `sourceRows` the seeder_sources rows by source id (region-aware where the
+ * caller has them). Returns item id → story id for every item that is in a story, the ones clustered before included.
+ * A family that fails is logged and left for the next pass.
  */
-async function clusterSections({ sections, rowsById, regionOfItem, regions, sourceRows, now = Date.now() }) {
+async function clusterSections({ sections, rowsById, regionOfItem, regions, tierRegions = null, sourceRows, now = Date.now() }) {
   const regionById = new Map(regions.map((region) => [region.region, region]));
   await Promise.all(regions.map((region) => refile(region).catch((err) => {
     logger.warn('Around you stories could not be refiled', { region: region.region, error: err.message });
   })));
+  const tiers = tiersOf(tierRegions || regions);
   const result = new Map();
-  const byPlace = new Map();
+  const byFamily = new Map();
   for (const section of sections) {
     if (!NEWS_SECTIONS.has(section.id) && section.id !== 'events' && section.id !== 'roads') continue;
     for (const item of section.items) {
@@ -613,21 +804,22 @@ async function clusterSections({ sections, rowsById, regionOfItem, regions, sour
       const sourceRow = sourceRows instanceof Map ? sourceRows.get(row.source) : null;
       const entry = entryOf(item, section.id, row, region, sourceRow, now);
       if (!entry.url) continue;
-      if (!byPlace.has(entry.bucket.geo_key)) byPlace.set(entry.bucket.geo_key, []);
-      byPlace.get(entry.bucket.geo_key).push(entry);
+      const root = tiers.rootOf(entry.bucket.geo_key);
+      if (!byFamily.has(root)) byFamily.set(root, []);
+      byFamily.get(root).push(entry);
     }
   }
-  for (const [geoKey, entries] of byPlace) {
-    const previous = running.get(geoKey) || Promise.resolve();
-    const work = previous.catch(() => {}).then(() => clusterPlace(geoKey, entries));
-    running.set(geoKey, work);
+  for (const [root, entries] of byFamily) {
+    const previous = running.get(root) || Promise.resolve();
+    const work = previous.catch(() => {}).then(() => clusterFamily(entries, tiers));
+    running.set(root, work);
     try {
       const assigned = await work;
       for (const [itemId, storyId] of assigned) result.set(itemId, storyId);
     } catch (err) {
-      logger.warn('Around you stories could not be clustered for a place', { geo_key: geoKey, error: err.message });
+      logger.warn('Around you stories could not be clustered for a place', { geo_key: root, error: err.message });
     } finally {
-      if (running.get(geoKey) === work) running.delete(geoKey);
+      if (running.get(root) === work) running.delete(root);
     }
   }
   return result;

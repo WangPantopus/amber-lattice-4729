@@ -112,7 +112,8 @@ async function activeRegions() {
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabaseAdmin
       .from('seeder_config')
-      .select('region, lat, lng, radius_meters, display_name, curator_user_id, timezone, state, county_name, provisioned_by, geo_tier, geo_key, last_opened_at')
+      .select('region, lat, lng, radius_meters, display_name, curator_user_id, timezone, state, county_name, county_fips, '
+        + 'metro_code, provisioned_by, geo_tier, geo_key, last_opened_at')
       .eq('active', true)
       .order('region', { ascending: true })
       .range(from, from + 999);
@@ -392,8 +393,11 @@ async function readPage(regions, geo = null) {
   // The Magazine (AYM): the items in stories (once their posts are made), and the edition they make. A failure leaves
   // the page as it was; the apps from before the magazine never read it.
   const rowsById = new Map(rows.map((row) => [row.id, row]));
+  // Which towns, counties and metro areas are one family (a town's item may join its county's story): every active
+  // region, as the hourly pass reads them.
+  const tierRegions = postsReady ? await activeRegions().catch(() => regions) : regions;
   const storyOfItem = postsReady
-    ? await clusterSections({ sections: echoes, rowsById, regionOfItem, regions, sourceRows, now }).catch((err) => {
+    ? await clusterSections({ sections: echoes, rowsById, regionOfItem, regions, tierRegions, sourceRows, now }).catch((err) => {
       logger.warn('Around you stories could not be clustered', { error: err.message });
       return new Map(rows.filter((row) => row.story_id).map((row) => [row.id, row.story_id]));
     })
@@ -764,7 +768,8 @@ async function archivePass({ sinceHours = 3 } = {}) {
       // The stories these items make (AYM), whether or not anyone opened the place.
       await clusterSections({
         sections: storySections,
-        rowsById: new Map(regionRows.map((row) => [row.id, row])), regionOfItem, regions: [region], sourceRows,
+        rowsById: new Map(regionRows.map((row) => [row.id, row])), regionOfItem, regions: [region], tierRegions: regions,
+        sourceRows,
       });
     } catch (err) {
       logger.warn('Around you history could not be kept for a region', { region: region.region, error: err.message });

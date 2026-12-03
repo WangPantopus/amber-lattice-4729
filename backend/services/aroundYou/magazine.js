@@ -70,6 +70,20 @@ async function sourcesOf(storyIds) {
   return byStory;
 }
 
+// One card per item, whichever tier holds it: a story filed twice (by a process that ran before towns, counties and
+// metro areas were clustered together) shows once, the wider tier's copy (more people read it) or the fuller one.
+const TIER_ORDER = { place: 0, county: 1, metro: 2, state: 3 };
+function onePerKey(stories) {
+  const best = new Map();
+  for (const story of stories) {
+    const kept = best.get(story.cluster_key);
+    const wider = kept && ((TIER_ORDER[story.geo_tier] ?? -1) - (TIER_ORDER[kept.geo_tier] ?? -1)
+      || (Number(story.source_count) || 0) - (Number(kept.source_count) || 0));
+    if (!kept || wider > 0) best.set(story.cluster_key, story);
+  }
+  return stories.filter((story) => best.get(story.cluster_key) === story);
+}
+
 // When a story last moved: its newest source's time (a brief written later doesn't count).
 function latestActivity(story, sources = []) {
   return Math.max(Date.parse(story.published_at) || 0,
@@ -141,7 +155,9 @@ async function editionFor({ regions, geo = null, sections, alertSections = null,
   ]);
   const failed = [local, state, events, topicRows, older].find((answer) => answer.error);
   if (failed) throw failed.error;
-  const all = [...(local.data || []), ...(state.data || []), ...(events.data || [])];
+  local.data = onePerKey(local.data || []);
+  events.data = onePerKey(events.data || []);
+  const all = [...local.data, ...(state.data || []), ...events.data];
   const sources = await sourcesOf(all.map((story) => story.id));
   const topicFeed = (sourceId) => {
     const row = sourceRows?.get?.(sourceId);
@@ -156,10 +172,12 @@ async function editionFor({ regions, geo = null, sections, alertSections = null,
     .map(({ story }) => story);
   const eventById = new Map((events.data || []).map((story) => [story.id, story]));
   const upcoming = [];
+  const listed = new Set();
   for (const item of sections.find((section) => section.id === 'events')?.items || []) {
     const story = eventById.get(storyOfItem.get(item.id));
     const action = story?.brief_json?.action_item;
-    if (!story || !action?.starts_at || Date.parse(action.starts_at) < now - EVENT_GRACE_MS) continue;
+    if (!story || listed.has(story.id) || !action?.starts_at || Date.parse(action.starts_at) < now - EVENT_GRACE_MS) continue;
+    listed.add(story.id);
     upcoming.push({ story, action, item });
   }
   upcoming.sort((a, b) => Date.parse(a.action.starts_at) - Date.parse(b.action.starts_at));
@@ -309,7 +327,11 @@ const MIN_LOCAL = 3;
  */
 function frontPage(edition, muted, town, shown = (story) => visible(story, muted)) {
   const local = localOrder(edition, muted, town, shown);
-  const state = edition.state.filter(shown);
+  // A local outlet that runs the state outlet's article ("Crying wolf: WA Emergency Management…") puts the same
+  // headline on the front page: Across <State> leaves it out.
+  const fold = (text) => String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const headlines = new Set(local.slice(0, FRONT_STORIES + 1).map((story) => fold(story.headline)));
+  const state = edition.state.filter((story) => shown(story) && !headlines.has(fold(story.headline)));
   if (local.length >= MIN_LOCAL) {
     return { main: local.slice(0, FRONT_STORIES + 1), across: state.slice(0, ACROSS_STATE) };
   }
@@ -451,7 +473,7 @@ async function listStories(edition, { list, before = null, muted = new Set(), ex
       .gte('published_at', new Date(now - TOPIC_WINDOW_MS).toISOString())
       .order('published_at', { ascending: false }).limit(500);
     if (error) throw error;
-    const coming = (data || [])
+    const coming = onePerKey(data || [])
       .filter((story) => Date.parse(story.brief_json?.action_item?.starts_at) >= now - EVENT_GRACE_MS)
       .sort((a, b) => Date.parse(a.brief_json.action_item.starts_at) - Date.parse(b.brief_json.action_item.starts_at));
     const stories = coming.slice(from, from + PAGE_SIZE);
@@ -475,10 +497,11 @@ async function listStories(edition, { list, before = null, muted = new Set(), ex
     .limit(PAGE_SIZE + 1);
   if (error) throw error;
   const rows = data || [];
-  const stories = rows.slice(0, PAGE_SIZE);
+  const page = rows.slice(0, PAGE_SIZE);
+  const stories = onePerKey(page);
   return {
     stories,
-    next: rows.length > PAGE_SIZE && stories.length ? encodeCursor(stories[stories.length - 1]) : null,
+    next: rows.length > PAGE_SIZE && page.length ? encodeCursor(page[page.length - 1]) : null,
     sources: await sourcesOf(stories.map((story) => story.id)),
   };
 }

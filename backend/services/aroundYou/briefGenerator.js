@@ -373,7 +373,7 @@ Shape:
 - sections: 1 to 3, each with a short heading and 1 or 2 short paragraphs.
 - key_facts: 2 to 4 label/value pairs taken from the sources (dates, amounts, places, agencies, votes).
 - action_item: only when a source gives a concrete date and time for a meeting, hearing, deadline, event or closure people can act on; otherwise null.
-- location: the most specific place the story is about that a map can find (a street, an intersection, a landmark), as a geocoder query with the town and state; null when the story is not about one place.
+- location: the one spot the story is about, when the sources name it: an address with its number, an intersection ("Broadway & 17th St"), a landmark by its full name ("Vancouver City Hall", "Battle Ground High School") or a part of town ("Downtown"), as a geocoder query with the town and state, and precision saying which. null when the story is about a whole town, a whole road or highway, or no one place.
 - hero_stat: only when the sources give one figure that sums the story up (a dollar amount, a vote, closure hours, a count); otherwise null.
 - topics: 1 to 3 of events, roads (roads and weather), politics (politics and government), kids (kids and schools), business (business and housing), crime (crime and public safety), sports.
 - is_sensitive: true for injuries, deaths, violent crime and missing people.
@@ -614,36 +614,132 @@ function metersBetween(a, b) {
   return 2 * 6_371_000 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 }
 
+// Words a landmark's name may add or leave out ("Burnt Bridge Creek Elementary School").
+const GENERIC_PLACE_WORDS = new Set(['the', 'of', 'and', 'at', 'a', 'school', 'building', 'center', 'centre', 'campus',
+  'complex', 'office', 'offices', 'facility']);
+const PIN_DEADLINE_MS = 6000;
+
+function placeWords(text) {
+  return String(text || '').toLowerCase().replace(/&/g, ' and ').replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ')
+    .split(' ').filter(Boolean);
+}
+
+// The box a pin must fall in: the story's region and as far around it as its stories reach.
+function boxAround(centre, rangeM) {
+  const dLat = rangeM / 111_320;
+  const dLng = rangeM / (111_320 * Math.max(0.2, Math.cos((centre.lat * Math.PI) / 180)));
+  const clamp = (value, limit) => Math.max(-limit, Math.min(limit, value));
+  return [clamp(centre.lng - dLng, 180), clamp(centre.lat - dLat, 90), clamp(centre.lng + dLng, 180), clamp(centre.lat + dLat, 90)]
+    .map((value) => value.toFixed(5));
+}
+
 /**
- * The story's map pin from the brief's place, looked up once with the backend's geocoder near the story's region: a
- * street, an intersection, a landmark or a part of town, never a whole city, and never farther than its region reaches.
+ * Mapbox's own match for a place (not a type-ahead guess), biased to the story's region and inside it:
+ * [{ kind, text, line, relevance, number, center, extentM }], best first.
+ */
+async function geocodePlace(query, { types, centre, rangeM }) {
+  const { GEO_SERVER_TOKEN } = require('../../config/geo');
+  if (!GEO_SERVER_TOKEN) return [];
+  const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(query)}.json`
+    + `?access_token=${encodeURIComponent(GEO_SERVER_TOKEN)}&autocomplete=false&limit=3&country=us`
+    + `&types=${encodeURIComponent(types)}&proximity=${centre.lng},${centre.lat}&bbox=${boxAround(centre, rangeM).join(',')}`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+  if (!res.ok) throw new Error(`Mapbox geocoding answered ${res.status}`);
+  const data = await res.json();
+  return (data.features || []).map((feature) => ({
+    kind: (feature.place_type || [])[0] || null,
+    text: String(feature.text || ''),
+    line: String(feature.place_name || '').split(',')[0].trim(),
+    relevance: Number(feature.relevance) || 0,
+    number: feature.address ? String(feature.address) : null,
+    center: Array.isArray(feature.center) ? { lat: Number(feature.center[1]), lng: Number(feature.center[0]) } : null,
+    extentM: Array.isArray(feature.bbox)
+      ? metersBetween({ lat: feature.bbox[1], lng: feature.bbox[0] }, { lat: feature.bbox[3], lng: feature.bbox[2] }) : 0,
+  })).filter((feature) => feature.center && Number.isFinite(feature.center.lat) && Number.isFinite(feature.center.lng));
+}
+
+// A landmark (a city hall, a school, a park) from OpenStreetMap's venues around the town the query names: only one
+// whose name is the landmark's (the town's name and words like "school" may differ). Mapbox has no landmarks: asked
+// for "Vancouver City Hall" it answers a street called Vancouver Way, or the middle of a part of town.
+async function landmarkPin(query, centre, rangeM) {
+  const parts = query.split(',').map((part) => part.trim()).filter(Boolean);
+  const name = parts[0] || '';
+  let around = centre;
+  let townWords = [];
+  if (parts.length > 1) {
+    const [town] = await geocodePlace(parts.slice(1).join(', '), { types: 'place', centre, rangeM });
+    if (town && town.relevance >= 0.9) {
+      around = town.center;
+      townWords = placeWords(town.text);
+    }
+  }
+  const core = (text) => placeWords(text).filter((word) => !GENERIC_PLACE_WORDS.has(word) && !townWords.includes(word));
+  const wanted = core(name);
+  if (!wanted.length) return null;
+  const venues = require('../geo/venues');
+  for (const q of [...new Set([name, wanted.join(' ')])]) {
+    const { places } = await venues.searchVenues({ q, latitude: around.lat, longitude: around.lng, limit: 5 });
+    const match = (places || []).find((place) => {
+      const have = core(place.name);
+      return have.length && wanted.every((word) => have.includes(word)) && have.every((word) => wanted.includes(word));
+    });
+    if (match) return { point: match.center, label: match.name, radiusM: 150 };
+  }
+  return null;
+}
+
+async function lookupPin(location, label, centre, rangeM) {
+  const query = cleanString(location.query, 200);
+  const first = query.split(',')[0];
+  if (location.precision === 'landmark') return landmarkPin(query, centre, rangeM);
+  if (location.precision === 'neighborhood') {
+    // A part of town by its own name, drawn as the area it covers.
+    const [found] = await geocodePlace(query, { types: 'neighborhood,locality', centre, rangeM });
+    const asked = placeWords(first);
+    if (!found || found.relevance < 0.9 || !placeWords(found.text).every((word) => asked.includes(word))) return null;
+    return { point: found.center, label: found.text, radiusM: Math.min(3000, Math.max(500, Math.round(found.extentM / 2) || 900)) };
+  }
+  // An address or a crossing, matched as a whole. A street alone is no pin: Mapbox's point for it is somewhere along
+  // its length (Fourth Plain Boulevard runs for miles), so the story's hero is its figure or its headline instead.
+  const [found] = await geocodePlace(query, { types: 'address', centre, rangeM });
+  if (!found || found.relevance < 0.9) return null;
+  if (found.number && new RegExp(`(^|\\s)${found.number.replace(/[^0-9a-z-]/gi, '')}(\\s|$)`, 'i').test(first)) {
+    return { point: found.center, label: label || found.line, radiusM: 120 };
+  }
+  if (/ and /i.test(found.line)) return { point: found.center, label: label || found.line, radiusM: 200 };
+  return null;
+}
+
+/**
+ * The story's map pin from the brief's place: an address, an intersection, a landmark or a part of town, each looked
+ * up where it is (never a street's or a town's middle under a landmark's name), inside the story's region. Null when
+ * the place can't be found as itself; the hero is then the source's picture, the figure or the headline.
  */
 async function pinFor(location, story, centre) {
-  if (!location || !centre || location.precision === 'city') return null;
-  const query = cleanString(location.query, 200);
-  if (!query) return null;
-  let found;
+  if (!location || !centre || !['address', 'intersection', 'street', 'landmark', 'neighborhood'].includes(location.precision)) {
+    return null;
+  }
+  if (!cleanString(location.query, 200)) return null;
+  const label = withoutNeighbor(cleanString(location.label, 80));
+  const rangeM = story.geo_tier === 'state' ? STATE_PIN_RANGE_M : PIN_RANGE_M;
+  let found = null;
   try {
-    const geo = require('../geo');
-    const answer = await geo.autocomplete(query, {
-      limit: 1, proximity: centre, types: 'address,poi,neighborhood,locality',
-    });
-    found = (answer?.suggestions || [])[0];
+    found = await Promise.race([
+      lookupPin(location, label, centre, rangeM),
+      new Promise((resolve) => { setTimeout(resolve, PIN_DEADLINE_MS, null).unref?.(); }),
+    ]);
   } catch (err) {
     logger.info('Around you: a story place was not found', { story: story.id, error: err.message });
     return null;
   }
-  if (!found || !['address', 'poi', 'neighborhood', 'locality'].includes(found.kind)) return null;
-  const point = { lat: Number(found.center?.lat), lng: Number(found.center?.lng) };
-  if (!Number.isFinite(point.lat) || !Number.isFinite(point.lng) || (point.lat === 0 && point.lng === 0)) return null;
-  const range = story.geo_tier === 'state' ? STATE_PIN_RANGE_M : PIN_RANGE_M;
-  if (metersBetween(centre, point) > range) return null;
+  if (!found || !Number.isFinite(found.point?.lat) || !Number.isFinite(found.point?.lng)) return null;
+  if (metersBetween(centre, found.point) > rangeM) return null;
   return {
     kind: 'map',
-    lat: Math.round(point.lat * 1e5) / 1e5,
-    lng: Math.round(point.lng * 1e5) / 1e5,
-    label: withoutNeighbor(cleanString(location.label, 80) || cleanString(found.primary_text, 80) || story.place_label),
-    radius_m: ['neighborhood', 'locality'].includes(found.kind) ? 900 : 250,
+    lat: Math.round(found.point.lat * 1e5) / 1e5,
+    lng: Math.round(found.point.lng * 1e5) / 1e5,
+    label: withoutNeighbor(cleanString(found.label, 80)) || story.place_label,
+    radius_m: found.radiusM,
   };
 }
 
@@ -757,8 +853,10 @@ async function writeBrief(story, sources, { timeZone = null, eager = false } = {
     dek: checked.dek || story.dek,
     topics,
     is_sensitive: sensitive,
-    hero_kind: hero?.kind || story.hero_kind || 'typography',
-    hero_json: hero || story.hero_json || null,
+    // A brief that finds no hero of its own stores none (the read draws the source's picture, a figure or the
+    // headline): an older brief's map is never kept under a place this brief doesn't confirm.
+    hero_kind: hero?.kind || 'typography',
+    hero_json: hero || null,
     timeline_json: timeline,
   };
 }
@@ -885,4 +983,7 @@ module.exports = {
   UNWRITTEN_MODELS,
   hostOf,
   joinNames,
+  // The map pin of a brief's place (also for re-checking stored pins).
+  pinFor,
+  regionCentre,
 };
