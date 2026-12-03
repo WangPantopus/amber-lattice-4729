@@ -567,7 +567,7 @@ async function businessRows(invoices) {
     const out = { ...inv, kind: way };
     delete out.checkout_payer_id;
     if (way === 'invoice') out.recipient = inv.recipient_user_id ? chatPersonRow(accountOf.get(inv.recipient_user_id) || { id: inv.recipient_user_id }, people) : null;
-    else out.recipient = inv.recipient_user_id ? { id: inv.recipient_user_id, name: short.get(String(inv.recipient_user_id))?.short || 'A customer' } : null;
+    else out.recipient = inv.recipient_user_id ? { id: inv.recipient_user_id, name: short.get(String(inv.recipient_user_id))?.first || 'A customer' } : null;
     out.pay_link_url = inv.pay_link_token && ['sent', 'viewed', 'overdue'].includes(inv.status) ? payLinkUrl(inv.pay_link_token) : null;
     delete out.pay_link_token;
     return out;
