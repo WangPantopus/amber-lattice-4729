@@ -258,6 +258,8 @@ object BusinessPermission {
     const val MAIL_VIEW = "mail.view"
     const val INSIGHTS_VIEW = "insights.view"
     const val SENSITIVE_VIEW = "sensitive.view"
+    const val FINANCE_VIEW = "finance.view"
+    const val FINANCE_MANAGE = "finance.manage"
 }
 
 /**

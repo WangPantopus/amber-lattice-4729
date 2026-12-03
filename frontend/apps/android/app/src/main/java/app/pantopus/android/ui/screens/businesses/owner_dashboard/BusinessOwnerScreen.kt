@@ -127,6 +127,8 @@ fun BusinessOwnerScreen(
     onOpenPayments: () -> Unit = {},
     onOpenInvoices: () -> Unit = {},
     onOpenLegal: () -> Unit = {},
+    /** Wave A — the Money hub (invoices and links, payments, statement, people you know, payouts). */
+    onOpenMoney: () -> Unit = {},
     /** Fast business onboarding: the claim banner (`business_claim`) and "Your business file" (`business_file`). */
     onClaim: () -> Unit = {},
     onOpenFile: () -> Unit = {},
@@ -216,6 +218,7 @@ fun BusinessOwnerScreen(
                                             onOpenPayments = onOpenPayments,
                                             onOpenInvoices = onOpenInvoices,
                                             onOpenLegal = onOpenLegal,
+                                            onOpenMoney = onOpenMoney,
                                             onPreview = { mode = OwnerViewMode.Preview },
                                             onManageCatalog = { mode = OwnerViewMode.Catalog },
                                             onOpenInbox = { mode = OwnerViewMode.Inbox },
@@ -308,6 +311,7 @@ internal fun OwnerEditFrame(
     onOpenPayments: () -> Unit = {},
     onOpenInvoices: () -> Unit = {},
     onOpenLegal: () -> Unit = {},
+    onOpenMoney: () -> Unit = {},
     /** C2 — opens the catalog manager frame ("Manage" / "Add a service"). */
     onManageCatalog: () -> Unit = {},
     /** Opens the business inbox frame (Messages + Mentions). */
@@ -362,6 +366,7 @@ internal fun OwnerEditFrame(
                         onOpenPayments = onOpenPayments,
                         onOpenInvoices = onOpenInvoices,
                         onOpenLegal = onOpenLegal,
+                        onOpenMoney = onOpenMoney,
                         onManageCatalog = onManageCatalog,
                         onOpenInbox = onOpenInbox,
                         onSubmitReply = onSubmitReply,
@@ -398,6 +403,7 @@ private fun OwnerSections(
     onOpenPayments: () -> Unit,
     onOpenInvoices: () -> Unit,
     onOpenLegal: () -> Unit,
+    onOpenMoney: () -> Unit,
     onManageCatalog: () -> Unit,
     onOpenInbox: () -> Unit,
     onSubmitReply: (String, String) -> Unit,
@@ -572,9 +578,22 @@ private fun OwnerSections(
         )
     }
 
-    if (access.canOpenPayments || access.canOpenInvoices || access.canOpenLegal) {
+    // Wave A: the Money hub when `GET /money` says this person may see the business's money. It holds the invoices,
+    // so the Invoices row shows only while the hub doesn't (the hub's answer not in yet, or an older server).
+    val showsMoney = content.money?.canView == true
+    val showsMoneyAndLegal = showsMoney || access.canOpenPayments || access.canOpenInvoices
+    if (showsMoneyAndLegal || access.canOpenLegal) {
         OwnerSectionHeader(title = "Money & legal")
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+            if (showsMoney) {
+                OwnerNavRow(
+                    icon = PantopusIcon.Wallet,
+                    title = "Money",
+                    subtitle = "Invoices, pay-links, refunds and your statement",
+                    testTagValue = "businessOwner.moneyRow",
+                    onOpen = onOpenMoney,
+                )
+            }
             if (access.canOpenPayments) {
                 OwnerNavRow(
                     icon = PantopusIcon.CreditCard,
@@ -584,7 +603,7 @@ private fun OwnerSections(
                     onOpen = onOpenPayments,
                 )
             }
-            if (access.canOpenInvoices) {
+            if (access.canOpenInvoices && !showsMoney) {
                 OwnerNavRow(
                     icon = PantopusIcon.ReceiptText,
                     title = "Invoices",

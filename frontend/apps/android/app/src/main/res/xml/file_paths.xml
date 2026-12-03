@@ -36,7 +36,7 @@
     <cache-path
         name="card_share_video"
         path="card-share-video/" />
-    <!-- Today's sky card and calendar invites, for the share sheet. -->
+    <!-- Today's sky card, calendar invites and a business's monthly statement (CSV), for the share sheet. -->
     <cache-path
         name="share"
         path="share/" />

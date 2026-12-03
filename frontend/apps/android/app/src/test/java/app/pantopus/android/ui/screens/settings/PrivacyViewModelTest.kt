@@ -312,6 +312,11 @@ class PrivacyViewModelTest {
             stepUp,
             account,
             io.mockk.mockk(relaxed = true),
+            // "Businesses that know me" is off (404), so the row stays hidden.
+            mockk<app.pantopus.android.data.businesses.BusinessMoneyRepository> {
+                io.mockk.coEvery { businessesThatKnowMe() } returns
+                    app.pantopus.android.data.api.net.NetworkResult.Failure(app.pantopus.android.data.api.net.NetworkError.NotFound)
+            },
         )
     }
 

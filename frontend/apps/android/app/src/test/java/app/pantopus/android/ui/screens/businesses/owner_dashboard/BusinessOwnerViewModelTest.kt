@@ -26,6 +26,7 @@ import app.pantopus.android.data.api.models.profile.PublicProfileDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessFinanceRepository
+import app.pantopus.android.data.businesses.BusinessMoneyRepository
 import app.pantopus.android.data.businesses.BusinessesRepository
 import app.pantopus.android.data.businessfounding.BusinessFoundingRepository
 import app.pantopus.android.data.files.FilesRepository
@@ -66,12 +67,15 @@ class BusinessOwnerViewModelTest {
     private val profiles: ProfileRepository = mockk()
     private val founding: BusinessFoundingRepository = mockk()
     private val prefs: SharedPreferences = mockk()
+    private val money: BusinessMoneyRepository = mockk()
 
     @Before fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         // Founding banner dismissed → the status fetch is short-circuited,
         // keeping these cases focused on the dashboard projection.
         every { prefs.getBoolean(any(), any()) } returns true
+        // The Money hub's switches are an overlay these cases don't look at.
+        coEvery { money.hub(any()) } returns NetworkResult.Failure(NetworkError.NotFound)
     }
 
     @After fun tearDown() {
@@ -85,6 +89,7 @@ class BusinessOwnerViewModelTest {
             founding = founding,
             prefs = prefs,
             savedStateHandle = SavedStateHandle(mapOf(BUSINESS_OWNER_BUSINESS_ID_KEY to "marlow")),
+            money = money,
         )
 
     private fun detail(): BusinessDetailResponse =
