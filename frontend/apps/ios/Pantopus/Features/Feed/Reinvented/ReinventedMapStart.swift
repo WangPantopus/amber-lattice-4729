@@ -55,30 +55,31 @@ extension ReinventedMapModel {
         let location = DeviceLocationProvider.shared
         guard location.isAuthorized || !RootTabOrder.knownNoHome() else { return }
         Self.locating.add(self)
-        defer {
-            Self.locating.remove(self)
+        let target = await Self.startPoint(location)
+        Self.locating.remove(self)
+        guard let target, !position.positionedByUser, !moving, !atlas, ReinventedSearchedPlace.shared.place == nil else {
+            // Stays where it opened: the first look waited for this, so it looks at the answers already in.
             Self.looks.object(forKey: self)?.check()
+            return
         }
-        let target: CLLocationCoordinate2D?
-        if location.isAuthorized {
-            if let cached = location.lastKnown() {
-                target = cached
-            } else if let fix = await location.requestCurrent(timeoutSeconds: 3) {
-                target = CLLocationCoordinate2D(latitude: fix.latitude, longitude: fix.longitude)
-            } else {
-                target = nil
-            }
-        } else if let home = await MomentsMapViewModel.homeCoordinate(store: ScreenStore.store(for: .shared)) {
-            target = CLLocationCoordinate2D(latitude: home.latitude, longitude: home.longitude)
-        } else {
-            target = nil
-        }
-        guard let target, !position.positionedByUser, !moving, !atlas, ReinventedSearchedPlace.shared.place == nil else { return }
+        // Moved: the first look looks at the answer for where the map lands (`answer(_:in:)`), never the old view's.
         if let open = ReinventedSearchedPlace.shared.lastOpen, shownRegion != nil {
             flyTown(to: target, into: open)
         } else {
             position = .region(Self.townRegion(around: target))
         }
+    }
+
+    /// Where a map that opened without a cached fix starts: the phone's fix when location is already allowed (never
+    /// asked here), else the person's Home; nil when neither is known.
+    private static func startPoint(_ location: DeviceLocationProvider) async -> CLLocationCoordinate2D? {
+        if location.isAuthorized {
+            if let cached = location.lastKnown() { return cached }
+            guard let fix = await location.requestCurrent(timeoutSeconds: 3) else { return nil }
+            return CLLocationCoordinate2D(latitude: fix.latitude, longitude: fix.longitude)
+        }
+        guard let home = await MomentsMapViewModel.homeCoordinate(store: ScreenStore.store(for: .shared)) else { return nil }
+        return CLLocationCoordinate2D(latitude: home.latitude, longitude: home.longitude)
     }
 
     /// Widens the map ~2.5x around its current center (used by the empty state's "Zoom out" button).
