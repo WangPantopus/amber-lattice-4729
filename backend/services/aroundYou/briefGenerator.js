@@ -1173,6 +1173,8 @@ module.exports = {
   UNWRITTEN_MODELS,
   hostOf,
   joinNames,
+  // A site's robots.txt for Pantopus's reader (also the picture-size step's: services/aroundYou/pictureSizes.js).
+  robotsLets,
   // The map pin of a brief's place (also for re-checking stored pins).
   pinFor,
   regionCentre,

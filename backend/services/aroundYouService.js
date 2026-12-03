@@ -60,6 +60,7 @@ const { pacedFetch } = require('./aroundYou/guardedFetch');
 const { ensureBrief, onBriefSaved, writerReady, budget } = require('./aroundYou/briefGenerator');
 const { storyCard, roadDates, laneImpact, LANE_WORDS, rowPictures } = require('./aroundYou/storyDto');
 const geoResolver = require('./aroundYou/geoResolver');
+const { lightenPictures } = require('./aroundYou/pictureSizes');
 
 const { resolveAround, markRegionsOpened } = geoResolver;
 
@@ -874,7 +875,8 @@ async function archivePass({ sinceHours = 3 } = {}) {
     rows.push(...(data || []));
     if ((data || []).length < 1000) break;
   }
-  if (!rows.length) return { regions: regions.length, stories: 0, quakes };
+  // Stories a page build made since the last run still get their lighter pictures in an hour with no new rows.
+  if (!rows.length) return { regions: regions.length, stories: 0, quakes, pictures: await lighterPictures() };
   const byRegion = new Map();
   for (const row of rows) {
     if (!byRegion.has(row.region)) byRegion.set(row.region, []);
@@ -911,12 +913,22 @@ async function archivePass({ sinceHours = 3 } = {}) {
       logger.warn('Around you history could not be kept for a region', { region: region.region, error: err.message });
     }
   }
+  const lighter = await lighterPictures();
   // Briefs ahead of time for the places people read (AYM): after the history, so new items are already in stories.
   const briefs = await eagerBriefs().catch((err) => {
     logger.warn('Around you briefs ahead of time failed', { error: err.message });
     return null;
   });
-  return { regions: byRegion.size, stories, briefs, quakes };
+  return { regions: byRegion.size, stories, briefs, quakes, pictures: lighter };
+}
+
+// The outlets' own lighter copies of big feed pictures, for the stories made since the last run
+// (services/aroundYou/pictureSizes.js: head metadata only, robots.txt, paced, once per source). Never fails the run.
+function lighterPictures() {
+  return lightenPictures().catch((err) => {
+    logger.warn('Around you lighter pictures failed', { error: err.message });
+    return null;
+  });
 }
 
 /**
