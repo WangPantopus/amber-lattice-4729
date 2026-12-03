@@ -128,6 +128,7 @@ async function logMailEvent(userId, eventType, mailId, metadata = {}) {
 // The Vault's folders: Me and Biz folders are each person's, Home folders belong to the Home (services/mailVault).
 const mailVault = require('../services/mailVault');
 const { ensureSystemFolders } = mailVault;
+const mailPrivateMedia = require('../services/mailPrivateMedia');
 
 function evaluateAutoFileRule(rule, item) {
   const { field, operator, value } = rule;
@@ -1287,7 +1288,15 @@ router.post('/package/:mailId/unboxing', validate(packageUnboxingSchema), async 
 
     const updates = {};
     if (conditionPhotoUrl) {
-      updates.condition_photo_url = conditionPhotoUrl;
+      // A photo kept privately is stored as its reference and handed out as a signed link (services/mailPrivateMedia);
+      // an older public address is kept as sent.
+      let reference;
+      try {
+        reference = await mailPrivateMedia.referenceFor(conditionPhotoUrl, req.user.id, 'mailbox_unboxing');
+      } catch (photoErr) {
+        return res.status(photoErr.status || 503).json({ error: photoErr.message });
+      }
+      updates.condition_photo_url = reference || conditionPhotoUrl;
       await logMailEvent(req.user.id, 'package_unboxing_photo_taken', mailId);
     }
     if (unboxingVideoUrl) {
@@ -1304,7 +1313,8 @@ router.post('/package/:mailId/unboxing', validate(packageUnboxingSchema), async 
       .update(updates)
       .eq('mail_id', mailId);
 
-    res.json({ message: 'Unboxing recorded', updates });
+    // The answer names the photo by the address the client sent, never the stored reference.
+    res.json({ message: 'Unboxing recorded', updates: conditionPhotoUrl ? { ...updates, condition_photo_url: conditionPhotoUrl } : updates });
   } catch (err) { next(err); }
 });
 
