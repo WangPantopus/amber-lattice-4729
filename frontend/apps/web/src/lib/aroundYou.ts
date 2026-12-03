@@ -134,12 +134,17 @@ export function aroundStoryKey(account: string | null, storyId: string) {
   return ['hub', 'around-story', account, storyId] as const;
 }
 
-/** A story as the reader opens it: the brief may still be pending (`wait` asks the server to hold until it's written). */
+/**
+ * A story as the reader opens it: the brief may still be pending (`wait` asks the server to hold until it's written).
+ * Read again each time the reader opens or switches to it (2026-12-03): the kept copy is drawn at once, with no
+ * spinner, and the fresh one replaces it. Its thread follows the post's own rule in usePostDetail (read again once
+ * its copy is over a minute old).
+ */
 export function aroundStoryQuery(account: string | null, storyId: string) {
   return {
     queryKey: aroundStoryKey(account, storyId),
     queryFn: (): Promise<StoryDetail> => api.aroundYou.getStory(storyId),
-    staleTime: 120_000,
+    staleTime: 0,
     retry: 1,
   };
 }
