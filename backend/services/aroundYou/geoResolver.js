@@ -22,6 +22,10 @@
  *   resolveAround({ latitude, longitude }) -> Promise<{ geo, regions }>: both at once.
  *   resetRegionCache()   forget the active regions (a region was made or turned on); the next read loads them again.
  *   markRegionsOpened(regionIds)  stamps seeder_config.last_opened_at, at most once an hour per region per process.
+ *   touchRegions(regionIds)  a region, or which of its sources are on, changed: its seeder_config.updated_at moves, so
+ *                         every process (API servers, the worker) reloads its regions within VERSION_CHECK_MS.
+ *   onRegionsChanged(fn)  fn() runs in this process whenever its regions are reloaded after such a change (Around
+ *                         you's page cache clears itself with it).
  */
 
 const fs = require('fs');
@@ -34,6 +38,8 @@ const DATA_DIR = path.join(__dirname, '..', '..', 'data');
 const CELL_DEG = 0.5; // the outline index's grid
 const NEAR_KM = 3; // a point in no outline (on the shore, between two simplified borders) takes a county this close
 const REGION_TTL_MS = 300_000;
+// How often a process asks whether any region changed elsewhere (one row read).
+const VERSION_CHECK_MS = 30_000;
 const DEFAULT_RADIUS_M = 25_000;
 const POINT_MEMO_MAX = 20_000;
 const OPENED_EVERY_MS = 3_600_000;
@@ -95,6 +101,46 @@ function countiesInState(code) {
     .map(countyInfo);
 }
 
+let placeTables = null; // { byGeoid: Map, byName: Map("name|ST" -> geoid), reach: {} }
+function placeData() {
+  if (placeTables) return placeTables;
+  const byGeoid = new Map();
+  const byName = new Map();
+  for (const [geoid, name, state, lat, lng, rank, alias] of require('../../data/travelTowns.json').places) {
+    byGeoid.set(geoid, { geoid, name, state, lat, lng, rank: rank || 0 });
+    for (const key of [name, alias].filter(Boolean).map((n) => `${n.toLowerCase()}|${state}`)) {
+      const kept = byName.get(key);
+      if (!kept || (rank || 0) > byGeoid.get(kept).rank) byName.set(key, geoid);
+    }
+  }
+  placeTables = { byGeoid, byName, reach: JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'placeReach.json'), 'utf8')).reach_km };
+  return placeTables;
+}
+
+/**
+ * A town by its 7-digit Census place GEOID: { geoid, name, state, lat, lng, reach_km, county_fips, metro_code, label,
+ * incorporated } or null. Its point is the Census internal point; reach_km its land area as a circle, widened (an
+ * incorporated place only; a census-designated place gets 3 km).
+ */
+function placeInfo(geoid) {
+  const { byGeoid, reach } = placeData();
+  const place = byGeoid.get(String(geoid || ''));
+  if (!place) return null;
+  const fips = countyAt(place.lat, place.lng);
+  const county = fips ? countyInfo(fips) : null;
+  return {
+    geoid: place.geoid, name: place.name, state: place.state, lat: place.lat, lng: place.lng,
+    reach_km: reach[place.geoid] || 3, incorporated: Boolean(reach[place.geoid]),
+    county_fips: county?.fips || null, county_name: county?.name || null, metro_code: county?.metro_code || null,
+    label: `${place.name}, ${place.state}`,
+  };
+}
+
+/** The GEOID of the town of that name in that state (the largest, when two share it), or null. */
+function placeIdFor(city, state) {
+  return placeData().byName.get(`${String(city || '').trim().toLowerCase()}|${String(state || '').trim().toUpperCase()}`) || null;
+}
+
 /** Every state, DC and Puerto Rico in the reference data, by code. */
 function stateCodes() {
   return Object.keys(referenceTables().states);
@@ -131,10 +177,10 @@ function cellKey(latCell, lngCell) {
   return `${latCell}:${lngCell}`;
 }
 
-function loadOutlines() {
-  if (outlines) return outlines;
+// Outlines from one bundled file: { rings, cells, byFips (by the file's own key), factor }.
+function readShapes(fileName) {
   const started = Date.now();
-  const file = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(DATA_DIR, 'countyShapes.json.gz'))).toString('utf8'));
+  const file = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(DATA_DIR, fileName))).toString('utf8'));
   const factor = 10 ** (file.precision || 5);
   const rings = [];
   const cells = new Map();
@@ -165,9 +211,38 @@ function loadOutlines() {
       }
     }
   }
-  outlines = { rings, cells, byFips, factor };
-  logger.info('Around you geography loaded', { rings: rings.length, cells: cells.size, ms: Date.now() - started });
+  logger.info('Around you geography loaded', { file: fileName, rings: rings.length, cells: cells.size, ms: Date.now() - started });
+  return { rings, cells, byFips, factor };
+}
+
+function loadOutlines() {
+  if (!outlines) outlines = readShapes('countyShapes.json.gz');
   return outlines;
+}
+
+let townOutlines = null; // the incorporated towns with their own government site (placeShapes.json.gz)
+function loadTownOutlines() {
+  if (!townOutlines) townOutlines = readShapes('placeShapes.json.gz');
+  return townOutlines;
+}
+
+/** The GEOID of the incorporated town (one with a government site) whose outline holds the point, or null. */
+function placeAt(latitude, longitude) {
+  const { rings, cells, factor } = loadTownOutlines();
+  const lat = Math.round(latitude * factor);
+  const lng = Math.round(longitude * factor);
+  const holding = new Map();
+  for (const at of cells.get(cellKey(Math.floor(latitude / CELL_DEG), Math.floor(longitude / CELL_DEG))) || []) {
+    const ring = rings[at];
+    if (ringHolds(ring, lat, lng)) holding.set(ring.fips, (holding.get(ring.fips) || 0) + 1);
+  }
+  const inside = [...holding].filter(([, count]) => count % 2 === 1).map(([geoid]) => geoid);
+  return inside[0] || null;
+}
+
+/** Whether the bundled outlines include this town (else its region is matched by its circle). */
+function hasTownOutline(geoid) {
+  return loadTownOutlines().byFips.has(String(geoid || ''));
 }
 
 // Even-odd ray cast on one ring, in the file's integer units.
@@ -328,7 +403,19 @@ function resolveGeo({ latitude, longitude } = {}) {
 
 // ── Regions ─────────────────────────────────────────────────────────────────
 
-let regionCache = { index: null, expires: 0, loading: null };
+let regionCache = { index: null, expires: 0, loading: null, version: null, checkedAt: 0 };
+const changeListeners = new Set();
+
+// The newest seeder_config.updated_at: every writer that makes, keys or turns on a region, or turns a region's source
+// on or off, moves it (touchRegions).
+// The regions' version: how many there are and the newest change, so a region added, changed (writers bump updated_at
+// through touchRegions) or deleted all count.
+async function regionsVersion() {
+  const { data, count, error } = await supabaseAdmin.from('seeder_config').select('updated_at', { count: 'exact' })
+    .order('updated_at', { ascending: false }).limit(1);
+  if (error) throw error;
+  return `${count ?? 0}:${data?.[0]?.updated_at || ''}`;
+}
 
 async function loadActiveRegions() {
   const rows = [];
@@ -357,11 +444,26 @@ async function loadActiveRegions() {
 
 async function regionIndex() {
   const now = Date.now();
-  if (regionCache.index && now < regionCache.expires) return regionCache.index;
+  if (regionCache.index && now < regionCache.expires) {
+    if (now - regionCache.checkedAt < VERSION_CHECK_MS) return regionCache.index;
+    // Another process may have changed a region: one row tells.
+    regionCache.checkedAt = now;
+    const version = await regionsVersion().catch(() => regionCache.version);
+    if (version === regionCache.version) return regionCache.index;
+    regionCache.expires = 0;
+  }
   if (regionCache.loading) return regionCache.loading;
-  const loading = loadActiveRegions()
-    .then((index) => {
-      if (regionCache.loading === loading) regionCache = { index, expires: Date.now() + REGION_TTL_MS, loading: null };
+  const hadIndex = Boolean(regionCache.index);
+  const loading = Promise.all([loadActiveRegions(), regionsVersion().catch(() => null)])
+    .then(([index, version]) => {
+      if (regionCache.loading === loading) {
+        regionCache = { index, expires: Date.now() + REGION_TTL_MS, loading: null, version, checkedAt: Date.now() };
+      }
+      if (hadIndex) {
+        for (const listener of changeListeners) {
+          try { listener(); } catch (err) { logger.warn('Around you region listener failed', { error: err.message }); }
+        }
+      }
       return index;
     })
     .catch((error) => {
@@ -374,7 +476,25 @@ async function regionIndex() {
 
 /** Forget the active regions; the next read loads them again (call after a region is made, keyed or turned on). */
 function resetRegionCache() {
-  regionCache = { index: null, expires: 0, loading: null };
+  regionCache = { index: null, expires: 0, loading: null, version: null, checkedAt: 0 };
+}
+
+/** Runs `fn` in this process whenever its regions are reloaded after a change. Returns a function that stops it. */
+function onRegionsChanged(fn) {
+  changeListeners.add(fn);
+  return () => changeListeners.delete(fn);
+}
+
+/**
+ * A region changed, or one of its sources was turned on or off: its updated_at moves so every process notices within
+ * VERSION_CHECK_MS, and this process forgets its regions now.
+ */
+async function touchRegions(regionIds) {
+  const ids = [...new Set((regionIds || []).filter(Boolean))];
+  if (!ids.length) return;
+  const { error } = await supabaseAdmin.from('seeder_config').update({ updated_at: new Date().toISOString() }).in('region', ids);
+  if (error) logger.warn('Around you regions not touched', { error: error.message });
+  resetRegionCache();
 }
 
 function metersTo(row, lat, lng) {
@@ -419,9 +539,17 @@ async function resolveAround({ latitude, longitude } = {}) {
     used.add(row.region);
     out.push(tagged(row, tier, matchedBy));
   };
-  // A place region: a city with its own sources, matched by its circle (the city's extent).
-  const place = holding(index.places, lat, lng).find((row) => !row.county_fips || row.county_fips === geo.county.fips);
-  add(place, 'place', 'circle');
+  // A town's region: the town whose outline holds the point; a town the outlines lack, by its circle.
+  if (index.places.length) {
+    const town = placeAt(lat, lng);
+    const byOutline = town ? index.byKey.get(`place:${town}`) : null;
+    if (byOutline) add(byOutline, 'place', 'key');
+    else {
+      const byCircle = holding(index.places.filter((row) => !hasTownOutline(String(row.geo_key || '').slice(6))), lat, lng)
+        .find((row) => !row.county_fips || row.county_fips === geo.county.fips);
+      add(byCircle, 'place', 'circle');
+    }
+  }
   // The county's region, then one region from before the tiers whose circle holds the point in this county.
   add(index.byKey.get(`county:${geo.county.fips}`), 'county', 'key');
   const legacy = holding(index.circles, lat, lng)
@@ -465,13 +593,18 @@ module.exports = {
   resolveAround,
   resolveAroundRegions,
   resetRegionCache,
+  touchRegions,
+  onRegionsChanged,
   markRegionsOpened,
   countyInfo,
   metroInfo,
   stateInfo,
   stateCodes,
   countiesInState,
+  placeInfo,
+  placeIdFor,
   countyAt,
+  placeAt,
   kmFromCounty,
   TIER_ORDER,
 };

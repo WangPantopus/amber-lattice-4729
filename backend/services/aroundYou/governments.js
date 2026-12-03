@@ -8,13 +8,16 @@
  * localGovernments.json lists it as a government's site.
  *
  * Towns in a county come from data/travelTowns.json (Census 2024 Gazetteer places, public domain) placed in their
- * county by the bundled county outlines (geoResolver.countyAt), largest first. Nothing here calls an outside service.
+ * county by the bundled county outlines (geoResolver.countyAt), largest first. School districts come from
+ * data/schoolDistricts.json.gz (NCES Common Core of Data 2023-24, public domain: open regular districts with a
+ * website), placed by their office's town. Nothing here calls an outside service.
  */
 
 const geoResolver = require('./geoResolver');
 const { siteOf } = require('./guardedFetch');
 
 let governments = null; // { sites: Set<site>, byCounty: Map<fips, [{ url, level, geoid, name }]> }
+let districts = null; // fips -> [{ leaid, name, city, state, url, geoid }]
 let towns = null; // fips -> [{ geoid, name, rank }]
 
 function hostOf(address) {
@@ -95,4 +98,28 @@ function townsIn(fips, limit = 12) {
   return (townTable().get(String(fips || '')) || []).slice(0, limit);
 }
 
-module.exports = { isGovernmentAddress, governmentSitesIn, townsIn, hostOf };
+function districtTable() {
+  if (districts) return districts;
+  districts = new Map();
+  const zlib = require('zlib');
+  const fs = require('fs');
+  const path = require('path');
+  const data = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, '..', '..', 'data', 'schoolDistricts.json.gz'))));
+  for (const [leaid, name, city, state, url] of data.districts) {
+    // A town's or county's school district, not a state-run special school ("School for the Blind").
+    if (!/district|schools|\bisd\b|\busd\b|\bsd\b|unified|union|public school|board of education|community school/i.test(name)) continue;
+    const geoid = geoResolver.placeIdFor(city, state);
+    const place = geoid ? geoResolver.placeInfo(geoid) : null;
+    if (!place?.county_fips) continue;
+    if (!districts.has(place.county_fips)) districts.set(place.county_fips, []);
+    districts.get(place.county_fips).push({ leaid, name, city, state, url, geoid });
+  }
+  return districts;
+}
+
+/** The open regular school districts with a website whose office is in a county (NCES CCD). */
+function schoolDistrictsIn(fips) {
+  return [...(districtTable().get(String(fips || '')) || [])];
+}
+
+module.exports = { isGovernmentAddress, governmentSitesIn, townsIn, schoolDistrictsIn, hostOf };
