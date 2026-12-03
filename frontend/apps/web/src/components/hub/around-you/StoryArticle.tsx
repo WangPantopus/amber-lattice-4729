@@ -12,7 +12,7 @@ import type {
 } from '@pantopus/api';
 import { dayLabel, publishedLabel, readTimeLabel, shortAgo, whenLabel } from '@/lib/aroundYou';
 import ProfileMenu from '@/components/profile/public/ProfileMenu';
-import StoryHero from './StoryHero';
+import StoryHero, { FromTablet, photoMasthead } from './StoryHero';
 import { addedToCalendar, downloadIcs, rememberAdded } from './calendar';
 import type { Paper } from './readerSettings';
 
@@ -212,11 +212,13 @@ function SourceMenu({ source, onFeedback }: {
   );
 }
 
-function Sources({ storyId, sources, now, onFeedback }: {
+function Sources({ storyId, sources, now, onFeedback, photosFromTablet = null }: {
   storyId: string;
   sources: StorySource[];
   now: number | null;
   onFeedback?: (source: StorySource, reason: SourceFeedbackReason) => Promise<boolean>;
+  /** A public page's photo hero, which a phone doesn't load: a source card showing the same picture waits for 768 px too. */
+  photosFromTablet?: Set<string> | null;
 }) {
   return (
     <section className="border-t border-[var(--p-border)] pt-4" aria-labelledby={`aym-sources-${storyId}`}>
@@ -255,7 +257,14 @@ function Sources({ storyId, sources, now, onFeedback }: {
                   </span>
                   <span className="block truncate text-xs text-[var(--p-ink-sec)]">{source.original_title}</span>
                 </span>
-                {source.thumbnail_url ? (
+                {source.thumbnail_url && photosFromTablet?.has(source.thumbnail_url) ? (
+                  <span className="hidden flex-shrink-0 md:block">
+                    <FromTablet on>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={source.thumbnail_url} alt="" className="h-11 w-11 rounded-lg object-cover" loading="lazy" referrerPolicy="no-referrer" />
+                    </FromTablet>
+                  </span>
+                ) : source.thumbnail_url ? (
                   // The outlet's own preview, linked from the outlet and shown only on its source card.
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={source.thumbnail_url} alt="" className="h-11 w-11 flex-shrink-0 rounded-lg object-cover" loading="lazy" referrerPolicy="no-referrer" />
@@ -303,11 +312,13 @@ export interface StoryArticleProps {
   onRetryBrief?: () => void;
   /** The heading level of the headline (1 on its own page). */
   headingLevel?: 1 | 2;
+  /** A public page: a photo hero shows from 768 px, with a typographic masthead on phones (CONTRACT §7a). */
+  photoFromTablet?: boolean;
 }
 
 export default function StoryArticle({
   story, brief, timeline, sources, writing, failed, paper, size, now, distanceLabel = null, badgeAction,
-  onSourceFeedback, onRetryBrief, headingLevel = 1,
+  onSourceFeedback, onRetryBrief, headingLevel = 1, photoFromTablet = false,
 }: StoryArticleProps) {
   const Heading = headingLevel === 1 ? 'h1' : 'h2';
   const readTime = readTimeLabel(story, brief?.read_minutes ?? null);
@@ -323,6 +334,10 @@ export default function StoryArticle({
     : null;
   const sensitive = story.is_sensitive;
   const action = brief?.action_item ?? story.action_item;
+  // A public page's photo hero shows from 768 px (a masthead on phones), and so does a source card's copy of it.
+  const phonePhotos = photoFromTablet && story.hero.kind === 'licensed_media'
+    ? new Set(story.hero.items.map((item) => item.url).filter(Boolean))
+    : null;
   return (
     // The article lays out by its own width (CSS container queries in aroundYou.css), so a page drawn on the server is
     // already laid out as the browser will keep it.
@@ -331,7 +346,13 @@ export default function StoryArticle({
       style={size ? ({ '--aym-size': `${size}px` } as React.CSSProperties) : undefined}
       data-testid="storyArticle"
     >
-      <StoryHero hero={story.hero} paper={paper} distanceLabel={distanceLabel} headline={story.headline} />
+      <StoryHero
+        hero={story.hero}
+        paper={paper}
+        distanceLabel={distanceLabel}
+        headline={story.headline}
+        phoneMasthead={phonePhotos ? photoMasthead(story, sources) : null}
+      />
 
       <header>
         <div className="mb-2 flex flex-wrap items-center gap-2 text-xs font-semibold">
@@ -442,7 +463,9 @@ export default function StoryArticle({
 
       {action ? <ActionCard item={action} uid={`${story.id}-action`} /> : null}
 
-      {sources.length ? <Sources storyId={story.id} sources={sources} now={now} onFeedback={onSourceFeedback} /> : null}
+      {sources.length ? (
+        <Sources storyId={story.id} sources={sources} now={now} onFeedback={onSourceFeedback} photosFromTablet={phonePhotos} />
+      ) : null}
     </div>
   );
 }
