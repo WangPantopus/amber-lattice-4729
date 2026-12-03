@@ -178,7 +178,8 @@ export const fetchNewsStoryByPost = cache(async (postId: string): Promise<Public
 export const fetchNewsHub = cache(async (state: string, city: string, before: string | null): Promise<PublicNewsHub | null> => {
   const query = before ? `?before=${encodeURIComponent(before)}` : '';
   const result = await fetchNewsJson<PublicNewsHub>(`/api/public/news/${state}/${city}${query}`);
-  if (result.status === 404) return null;
+  // 404: no page for the place; 400: a cursor the server can't read (a made-up ?before=).
+  if (result.status === 404 || result.status === 400) return null;
   if (!result.data || !Array.isArray(result.data.stories)) throw new Error(`The public news place answered ${result.status}`);
   return result.data;
 });

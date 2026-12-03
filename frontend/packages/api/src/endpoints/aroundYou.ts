@@ -46,6 +46,10 @@ export type StoryHero =
     distance_miles?: number;
     /** "2.1 mi from your area" */
     distance_label?: string;
+    /** Where the pin's place came from: 'osm' (a landmark) or 'mapbox' (an address, an intersection, part of town). */
+    source?: 'osm' | 'mapbox' | (string & Record<never, never>);
+    /** A credit the pin's place needs ("© OpenStreetMap contributors" for an OSM landmark), drawn with the map. */
+    attribution?: string;
   }
   | {
     kind: 'stat';

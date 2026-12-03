@@ -66,7 +66,17 @@ function MapHero({ hero, compact, paper, distanceLabel }: {
     <>
       <DrawnMap tone={tone} />
       {!drawn ? (
-        <StoryMap lat={hero.lat} lng={hero.lng} radius={hero.radius_m} tone={tone} paper={paper} zoomed={zoomed} onTilesFailed={() => setDrawn(true)} />
+        <StoryMap
+          lat={hero.lat}
+          lng={hero.lng}
+          radius={hero.radius_m}
+          tone={tone}
+          paper={paper}
+          zoomed={zoomed}
+          onTilesFailed={() => setDrawn(true)}
+          // The reader's map names the pin's source beside the tiles' credit; a card's tiles already credit OSM.
+          credit={compact ? null : hero.attribution ?? null}
+        />
       ) : null}
     </>
   );
@@ -89,6 +99,12 @@ function MapHero({ hero, compact, paper, distanceLabel }: {
           {map}
         </div>
       )}
+      {drawn && hero.attribution ? (
+        // No tiles, so no tile credit: the pin's own credit stands alone, where the tiles' would be.
+        <span className="pointer-events-none absolute bottom-0 right-0 z-[500] rounded-tl-md bg-white/80 px-1.5 text-[9px] font-medium leading-[1.4] text-slate-700">
+          {hero.attribution}
+        </span>
+      ) : null}
       <div className="pointer-events-none absolute left-3 top-3 z-[500] flex flex-wrap items-center gap-1.5">
         {distance ? <Pill dot={TONE[tone]}>{distance}</Pill> : null}
         {!compact && hero.corridor_label ? <Pill>{hero.corridor_label}</Pill> : null}

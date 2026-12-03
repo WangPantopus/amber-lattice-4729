@@ -19,7 +19,7 @@ function tileUrl(paper: Paper): string {
 }
 
 export default function StoryMap({
-  lat, lng, radius, tone, paper, zoomed, onTilesFailed,
+  lat, lng, radius, tone, paper, zoomed, onTilesFailed, credit,
 }: {
   lat: number;
   lng: number;
@@ -28,6 +28,8 @@ export default function StoryMap({
   paper: Paper;
   zoomed: boolean;
   onTilesFailed: () => void;
+  /** The pin's own credit, beside the tiles' ("© OpenStreetMap contributors" for an OSM landmark). */
+  credit?: string | null;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -44,6 +46,10 @@ export default function StoryMap({
     });
     mapRef.current = map;
     map.attributionControl.setPrefix(false);
+    if (credit) {
+      const text = credit.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      map.attributionControl.addAttribution(`<span>Place ${text}</span>`);
+    }
     const here: L.LatLngTuple = [lat, lng];
     const color = TONE_COLOR[tone] ?? TONE_COLOR.primary;
     let errors = 0;
@@ -76,7 +82,7 @@ export default function StoryMap({
       map.remove();
       mapRef.current = null;
     };
-  }, [lat, lng, radius, tone, paper]);
+  }, [lat, lng, radius, tone, paper, credit]);
 
   useEffect(() => {
     const map = mapRef.current;
