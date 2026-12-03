@@ -3,7 +3,6 @@ package app.pantopus.android.ui.screens.place.today.magazine
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.provider.CalendarContract
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.graphics.Color
@@ -12,9 +11,12 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.core.routing.ExternalLinks
 import app.pantopus.android.data.api.models.aroundyou.MagazineUpcomingDto
 import app.pantopus.android.data.api.models.aroundyou.StoryActionItemDto
 import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
+import app.pantopus.android.data.api.models.aroundyou.StoryHeroDto
+import app.pantopus.android.data.api.models.aroundyou.StoryMediaItemDto
 import app.pantopus.android.ui.theme.PantopusColors
 import java.time.Duration
 import java.time.Instant
@@ -182,23 +184,31 @@ private fun timeRange(
 
 /**
  * Opens [url] outside the app's own pages: a Chrome Custom Tab (`CONTRACT.md` §3.6), or the browser when there is no
- * Custom Tabs browser. Only http(s) addresses open; nothing happens on a phone with no browser.
+ * Custom Tabs browser. Only a web address with a host opens ([ExternalLinks], the app's one rule for addresses others
+ * set: an outlet's link, an official site, an alert's or a Coming up item's page); nothing happens on a phone with no
+ * browser.
  */
 fun openOutside(
     context: Context,
     url: String?,
 ) {
-    val link = url?.trim()?.takeIf { it.startsWith("https://") || it.startsWith("http://") } ?: return
+    val uri = ExternalLinks.webUri(url) ?: return
     try {
-        CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, Uri.parse(link))
+        CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, uri)
     } catch (_: ActivityNotFoundException) {
         try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
         } catch (_: ActivityNotFoundException) {
             // No browser on this phone: the story stays readable.
         }
     }
 }
+
+/** A photo hero's pictures that can be shown: web addresses only ([ExternalLinks]), each once (the server repeats some). */
+internal val StoryHeroDto.photos: List<StoryMediaItemDto>
+    get() = items.filter { ExternalLinks.isWeb(it.url) }.distinctBy { it.url }
 
 /**
  * "Add to Calendar" (`Intent.ACTION_INSERT` on the calendar provider): the event with its times, place and link. Returns

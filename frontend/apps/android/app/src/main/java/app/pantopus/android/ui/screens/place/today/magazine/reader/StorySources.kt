@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.core.routing.ExternalLinks
 import app.pantopus.android.data.api.models.aroundyou.StorySourceDto
 import app.pantopus.android.ui.screens.place.today.magazine.clockLabel
 import app.pantopus.android.ui.screens.place.today.magazine.openOutside
@@ -124,7 +125,7 @@ internal fun SourceCard(
         }
     }
     val shape = RoundedCornerShape(Radii.lg)
-    val link = source.originalUrl?.takeIf { it.startsWith("http") }
+    val link = source.originalUrl?.takeIf(ExternalLinks::isWeb)
     val access = accessBadge(source.access)
     Row(
         modifier =
@@ -195,7 +196,7 @@ internal fun SourceCard(
                 )
             }
         }
-        source.thumbnailUrl?.takeIf { it.startsWith("http") }?.let { thumb ->
+        source.thumbnailUrl?.takeIf(ExternalLinks::isWeb)?.let { thumb ->
             AsyncImage(
                 model = thumb,
                 contentDescription = null,

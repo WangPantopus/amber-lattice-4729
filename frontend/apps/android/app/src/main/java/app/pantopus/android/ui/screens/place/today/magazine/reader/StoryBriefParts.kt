@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.core.routing.ExternalLinks
 import app.pantopus.android.data.api.models.aroundyou.StoryActionItemDto
 import app.pantopus.android.data.api.models.aroundyou.StoryBriefSectionDto
 import app.pantopus.android.data.api.models.aroundyou.StoryKeyFactDto
@@ -562,7 +563,7 @@ internal fun ActionCard(
                     Text(text = "Add to Calendar", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.onAction)
                 }
             }
-            item.url?.takeIf { it.startsWith("http") }?.let { url ->
+            item.url?.takeIf(ExternalLinks::isWeb)?.let { url ->
                 Row(
                     modifier =
                         Modifier

@@ -471,7 +471,7 @@ private fun MagazineHeroPreview(
     val shape = RoundedCornerShape(Radii.xl)
     val lat = hero.lat
     val lng = hero.lng
-    val photo = hero.items.firstOrNull()
+    val photo = hero.photos.firstOrNull()
     when {
         hero.kind == StoryHeroDto.KIND_MAP && lat != null && lng != null -> MapPreview(hero, lat, lng, shape)
         hero.kind == StoryHeroDto.KIND_STAT -> StatPreview(hero, shape)

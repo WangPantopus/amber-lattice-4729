@@ -66,6 +66,7 @@ import app.pantopus.android.R
 import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
 import app.pantopus.android.data.api.models.aroundyou.StoryHeroDto
 import app.pantopus.android.ui.screens.place.today.magazine.EditorialSerif
+import app.pantopus.android.ui.screens.place.today.magazine.photos
 import app.pantopus.android.ui.screens.place.today.magazine.repeats
 import app.pantopus.android.ui.screens.place.today.magazine.topicWords
 import app.pantopus.android.ui.theme.Radii
@@ -110,7 +111,7 @@ internal fun StoryHero(
     when {
         hero != null && point != null -> MapHero(hero, point.first, point.second, wide, modifier)
         hero != null && hero.kind == StoryHeroDto.KIND_STAT && !hero.value.isNullOrBlank() -> StatHero(hero, modifier)
-        hero != null && hero.kind == StoryHeroDto.KIND_MEDIA && hero.items.isNotEmpty() -> MediaHero(hero, wide, modifier)
+        hero != null && hero.kind == StoryHeroDto.KIND_MEDIA && hero.photos.isNotEmpty() -> MediaHero(hero, wide, modifier)
         hero != null && hero.kind == StoryHeroDto.KIND_TYPOGRAPHY && !callout.isNullOrBlank() ->
             Masthead(
                 eyebrow = hero.eyebrow.orEmpty(),
@@ -593,8 +594,8 @@ private fun MediaHero(
     modifier: Modifier,
 ) {
     val colors = paper
-    // The server doesn't de-duplicate a source's images: each photo once, so the pager's keys stay unique.
-    val items = remember(hero.items) { hero.items.distinctBy { it.url } }
+    // Web addresses only, each photo once (the server doesn't de-duplicate a source's images): the pager's keys stay unique.
+    val items = remember(hero.items) { hero.photos }
     val pager = rememberPagerState { items.size }
     val shape = RoundedCornerShape(Radii.xl)
     Column(modifier = modifier.fillMaxWidth().testTag("storyReader.hero"), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {

@@ -58,6 +58,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.routing.ExternalLinks
 import app.pantopus.android.data.aroundyou.ReaderSettings
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
@@ -266,7 +267,7 @@ private fun ReaderFrame(
     val card = postId?.let { id -> cards.firstOrNull { it.id == id } }
     val share = rememberShareTextWithCompletion()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val shareUrl = story?.shareUrl?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+    val shareUrl = story?.shareUrl?.takeIf(ExternalLinks::isWeb)
     val onShare: (() -> Unit)? =
         when {
             shareUrl != null -> {
