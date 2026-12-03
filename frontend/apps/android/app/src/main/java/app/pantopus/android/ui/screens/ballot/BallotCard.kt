@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.core.routing.openWeb
 import app.pantopus.android.data.api.models.place.BallotCoverage
 import app.pantopus.android.data.api.models.place.BallotOfficialLink
 import app.pantopus.android.data.api.models.place.BallotPhase
@@ -290,9 +291,9 @@ fun BallotLinksWell(
     }
 }
 
-/** Opens an official site in the browser; with no browser to take it, nothing happens. */
+/** Opens an official site in the browser; with no browser to take it, or an address that isn't a web page, nothing happens. */
 internal fun UriHandler.openQuietly(url: String) {
-    runCatching { openUri(url) }
+    openWeb(url)
 }
 
 object BallotFormat {

@@ -146,6 +146,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.core.routing.DeepLinkRouter
+import app.pantopus.android.core.routing.ExternalLinks
 import app.pantopus.android.core.security.AppLockManager
 import app.pantopus.android.core.security.findFragmentActivity
 import app.pantopus.android.core.security.rememberAppLockManager
@@ -696,9 +697,8 @@ fun ChatConversationScreen(
                                 onReact = viewModel::react,
                                 linkPreviews = linkPreviews,
                                 onResolveLink = viewModel::resolveLinkPreview,
-                                onOpenUrl = { url ->
-                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                                },
+                                // Links in messages and their previews are anyone's: they open only as web pages.
+                                onOpenUrl = { url -> ExternalLinks.open(context, url) },
                                 onOpenPhotos = { urls, index -> viewerPhotos = urls to index },
                                 onOpenAttachment = { attachment ->
                                     val folder = ChatMediaUrl.openedFilesFolder(context.cacheDir).apply { mkdirs() }
