@@ -397,13 +397,15 @@ public struct BusinessTrustLine: Decodable, Sendable, Hashable, Identifiable {
     public let checkedOn: String?
     /// A second line under the text ("Active since 2014", "Ends December 4, 2026"), when the server sends one.
     public let detail: String?
+    /// The business's own dated answer to the line ("The business says, Dec 2: …").
+    public let response: BusinessOwnerResponse?
 
     public var id: String {
         "\(kind)|\(text)"
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, text, state, detail
+        case kind, text, state, detail, response
         case sourceLabel = "source_label"
         case checkedOn = "checked_on"
     }
@@ -414,7 +416,8 @@ public struct BusinessTrustLine: Decodable, Sendable, Hashable, Identifiable {
         state: String,
         sourceLabel: String? = nil,
         checkedOn: String? = nil,
-        detail: String? = nil
+        detail: String? = nil,
+        response: BusinessOwnerResponse? = nil
     ) {
         self.kind = kind
         self.text = text
@@ -422,6 +425,7 @@ public struct BusinessTrustLine: Decodable, Sendable, Hashable, Identifiable {
         self.sourceLabel = sourceLabel
         self.checkedOn = checkedOn
         self.detail = detail
+        self.response = response
     }
 
     public init(from decoder: Decoder) throws {
@@ -432,6 +436,28 @@ public struct BusinessTrustLine: Decodable, Sendable, Hashable, Identifiable {
         sourceLabel = c.lenient(String.self, forKey: .sourceLabel)
         checkedOn = c.lenient(String.self, forKey: .checkedOn)
         detail = c.lenient(String.self, forKey: .detail)
+        response = c.lenient(BusinessOwnerResponse.self, forKey: .response)
+    }
+}
+
+/// An owner's answer to an official line, 1–280 characters, with when it was written.
+public struct BusinessOwnerResponse: Decodable, Sendable, Hashable {
+    public let text: String
+    public let at: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case text, at
+    }
+
+    public init(text: String, at: String?) {
+        self.text = text
+        self.at = at
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        text = try c.decode(String.self, forKey: .text)
+        at = c.lenient(String.self, forKey: .at)
     }
 }
 
@@ -716,17 +742,23 @@ public struct BusinessFileLine: Decodable, Sendable, Hashable, Identifiable {
     public let sourceValue: String?
     public let ownerValue: String?
     public let at: String?
+    /// An official record's licence, bond or insurance line takes the owner's own answer under it.
+    public let canRespond: Bool
+    public let response: BusinessOwnerResponse?
+    /// Official lines: `good`, `warn` (ends within 30 days) or `bad`, as on the public page.
+    public let state: String?
 
     public var id: String {
         key
     }
 
     private enum CodingKeys: String, CodingKey {
-        case key, label, value, source, status, official, at
+        case key, label, value, source, status, official, at, response, state
         case sourceLabel = "source_label"
         case checkedOn = "checked_on"
         case canFix = "can_fix"
         case canHide = "can_hide"
+        case canRespond = "can_respond"
         case sourceValue = "source_value"
         case ownerValue = "owner_value"
     }
@@ -744,7 +776,10 @@ public struct BusinessFileLine: Decodable, Sendable, Hashable, Identifiable {
         canHide: Bool = true,
         sourceValue: String? = nil,
         ownerValue: String? = nil,
-        at: String? = nil
+        at: String? = nil,
+        canRespond: Bool = false,
+        response: BusinessOwnerResponse? = nil,
+        state: String? = nil
     ) {
         self.key = key
         self.label = label
@@ -759,6 +794,9 @@ public struct BusinessFileLine: Decodable, Sendable, Hashable, Identifiable {
         self.sourceValue = sourceValue
         self.ownerValue = ownerValue
         self.at = at
+        self.canRespond = canRespond
+        self.response = response
+        self.state = state
     }
 
     public init(from decoder: Decoder) throws {
@@ -776,13 +814,29 @@ public struct BusinessFileLine: Decodable, Sendable, Hashable, Identifiable {
         sourceValue = c.lenient(String.self, forKey: .sourceValue)
         ownerValue = c.lenient(String.self, forKey: .ownerValue)
         at = c.lenient(String.self, forKey: .at)
+        canRespond = c.lenient(Bool.self, forKey: .canRespond) ?? false
+        response = c.lenient(BusinessOwnerResponse.self, forKey: .response)
+        state = c.lenient(String.self, forKey: .state)
+    }
+
+    /// Kinds of official record line: grouped as "Licence, bond and insurance" and confirmed together.
+    static let officialKinds: Set<String> = [
+        "licence", "bond", "insurance", "registration", "nonprofit", "health_credential", "carrier"
+    ]
+
+    /// A licence, bond or insurance line from a linked record. Its key is `<kind>:<record id>`, `<kind>_2` or the
+    /// kind alone; an owner's answer is allowed only on these.
+    public var isTrustLine: Bool {
+        if canRespond { return true }
+        let kind = key.split { $0 == ":" || $0 == "_" }.first.map(String.init) ?? key
+        return Self.officialKinds.contains(kind) && !canFix && !canHide
     }
 }
 
 /// `PATCH …/file` body.
 public struct BusinessFileActionRequest: Encodable, Sendable {
     public let key: String
-    /// `confirm`, `fix`, `hide` or `unhide`.
+    /// `confirm`, `fix`, `hide`, `unhide`, `respond` or `unrespond`.
     public let action: String
     public let value: String?
 

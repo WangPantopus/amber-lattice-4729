@@ -12,7 +12,7 @@
 //
 //  Off: every business screen is exactly as before. The last answer is
 //  remembered per account, so the create wizard opens on the right first step
-//  after a relaunch; a failed check keeps the last answer.
+//  after a relaunch; a failed check turns the switch off until a check answers.
 //
 
 import Foundation
@@ -85,8 +85,10 @@ final class BusinessClaimFlags {
         let (claimOn, fileOn) = await (claimAnswer, fileAnswer)
         // An account switch while the check ran: its answer isn't this account's.
         guard account == checked else { return }
-        if claimOn != nil || fileOn != nil { lastChecked = Date() }
-        apply(claim: claimOn ?? claim, file: fileOn ?? file)
+        if claimOn != nil, fileOn != nil { lastChecked = Date() }
+        // A switch the server didn't answer for is off (as on the web): the screens never run on a guess. The
+        // remembered answer is left as it was, and the next check asks again.
+        apply(claim: claimOn ?? false, file: fileOn ?? false)
         if let claimOn { defaults.set(claimOn, forKey: Self.key(Self.claimFlag, checked)) }
         if let fileOn { defaults.set(fileOn, forKey: Self.key(Self.fileFlag, checked)) }
     }

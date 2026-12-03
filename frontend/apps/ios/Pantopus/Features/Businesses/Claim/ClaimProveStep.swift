@@ -73,7 +73,8 @@ struct ClaimProveStep: View {
             } else {
                 otherWaysCard(includeResend: false)
             }
-            if model.activeProofIsPhone {
+            // Only a record's number is masked; a listing's is public.
+            if model.proof == .registryPhone {
                 HStack(alignment: .top, spacing: Spacing.s2) {
                     Icon(.lock, size: 14, color: Theme.Color.appTextSecondary)
                         .accessibilityHidden(true)
@@ -87,8 +88,9 @@ struct ClaimProveStep: View {
         }
     }
 
+    /// `too_many_codes` stops new codes only: a code already sent can still be typed.
     private var blocksTyping: Bool {
-        ["too_many_codes", "record_linked", "no_phone_on_record", "proof_unavailable"].contains(model.refusal?.code ?? "")
+        ["record_linked", "no_phone_on_record", "proof_unavailable"].contains(model.refusal?.code ?? "")
     }
 
     @ViewBuilder private var whereItWent: some View {
@@ -172,7 +174,7 @@ struct ClaimProveStep: View {
                 }
                 Divider()
             }
-            if model.activeProofIsPhone, model.start?.channel != "call" {
+            if model.canCallInstead {
                 ClaimLinkRow(icon: .phone, title: "Call me instead", identifier: "businessClaim.callInstead") {
                     Task { await model.callInstead() }
                 }
@@ -194,7 +196,7 @@ struct ClaimProveStep: View {
     @ViewBuilder
     private func resendRow(now: Date) -> some View {
         let wait = model.resendWait(now: now)
-        let outOfCodes = model.outOfCodesToday
+        let outOfCodes = model.outOfCodesToday(now: now)
         Button {
             Task { await model.resend() }
         } label: {
@@ -207,7 +209,7 @@ struct ClaimProveStep: View {
                 if outOfCodes {
                     Text("tomorrow").scaledFont(16).foregroundStyle(Theme.Color.appTextSecondary)
                 } else if wait > 0 {
-                    Text("in \(wait / 60):\(String(format: "%02d", wait % 60))")
+                    Text(ClaimWait.text(wait))
                         .scaledFont(16)
                         .monospacedDigit()
                         .foregroundStyle(Theme.Color.appTextSecondary)
@@ -220,7 +222,7 @@ struct ClaimProveStep: View {
         .buttonStyle(.plain)
         .disabled(wait > 0 || outOfCodes)
         .accessibilityLabel("Send it again")
-        .accessibilityValue(outOfCodes ? "Tomorrow" : wait > 0 ? "In \(wait) seconds" : "")
+        .accessibilityValue(outOfCodes ? "Tomorrow" : wait > 0 ? ClaimWait.spoken(wait) : "")
         .accessibilityIdentifier("businessClaim.resend")
     }
 }
@@ -280,7 +282,7 @@ struct ClaimRefusalNotice: View {
             .accessibilityIdentifier("businessClaim.refusal.record_linked")
         case "could_not_send":
             ClaimNotice(tone: .warning, text: refusal.message) {
-                if model.activeProofIsPhone, model.start?.channel != "call" {
+                if model.canCallInstead {
                     ClaimOutlineButton(title: "Call me instead") { Task { await model.callInstead() } }
                 }
             }

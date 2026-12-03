@@ -26,7 +26,7 @@ struct ClaimConfirmStep: View {
         details
         whatYouDo
         whereYouWork
-        hours
+        ClaimHoursSection(model: model)
         if !model.page.items.isEmpty { starterServices }
         if !model.page.official.isEmpty { shownOnYourPage }
         if let failure = model.saveFailure {
@@ -100,6 +100,7 @@ struct ClaimConfirmStep: View {
                 label: "Business name",
                 text: $model.page.name,
                 source: model.page.nameSource,
+                extras: extras(.name),
                 identifier: "businessClaim.page.name"
             )
             BusinessTypeField(
@@ -110,6 +111,7 @@ struct ClaimConfirmStep: View {
                 label: "Phone",
                 text: $model.page.phone,
                 source: model.page.phoneSource,
+                extras: extras(.phone),
                 keyboard: .phonePad,
                 contentType: .telephoneNumber,
                 identifier: "businessClaim.page.phone"
@@ -118,6 +120,7 @@ struct ClaimConfirmStep: View {
                 label: "Email",
                 text: $model.page.email,
                 source: model.page.emailSource,
+                extras: extras(.email),
                 keyboard: .emailAddress,
                 contentType: .emailAddress,
                 identifier: "businessClaim.page.email"
@@ -126,6 +129,7 @@ struct ClaimConfirmStep: View {
                 label: "Website",
                 text: $model.page.website,
                 source: model.page.websiteSource,
+                extras: extras(.website),
                 keyboard: .URL,
                 contentType: .URL,
                 identifier: "businessClaim.page.website"
@@ -134,9 +138,21 @@ struct ClaimConfirmStep: View {
                 label: "About",
                 text: $model.page.description,
                 source: model.page.descriptionSource,
+                extras: extras(.description),
                 axis: .vertical,
                 identifier: "businessClaim.page.description"
             )
+        }
+    }
+
+    /// What else the sources say for a field, and whether the owner hid it in the business file.
+    private func extras(_ field: ClaimTextField) -> ClaimFieldExtras {
+        ClaimFieldExtras(
+            field: field,
+            options: model.page.otherOptions(field),
+            hidden: model.page.hiddenFields.contains(field) && model.page.text(field).isEmpty
+        ) { option in
+            model.useOption(option, for: field)
         }
     }
 
@@ -231,50 +247,6 @@ struct ClaimConfirmStep: View {
         }
     }
 
-    // MARK: - Hours
-
-    /// Hours belong to a location: the editor shows once the page has one or the owner gives a street.
-    private var hoursCanSave: Bool {
-        model.page.hasLocation || (model.page.servesAtAddress && model.page.street.trimmingCharacters(in: .whitespaces).count >= 3)
-    }
-
-    @ViewBuilder private var hours: some View {
-        if hoursCanSave {
-            hoursEditor
-        } else {
-            ClaimSection(title: "Hours") {
-                Text("Your hours show on your page once it has an address customers come to. You can add both from "
-                    + "your dashboard.")
-                    .scaledFont(16)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private var hoursEditor: some View {
-        ClaimSection(title: "Hours") {
-            if let source = model.page.hoursSource {
-                ClaimSourceFooter(icon: .clock, text: source.line)
-            } else if !model.page.hoursFound {
-                Text("No public record has your hours. Set them here and your page shows them.")
-                    .scaledFont(12)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            VStack(spacing: Spacing.s0) {
-                ForEach(model.page.hours) { day in
-                    ClaimHoursRow(day: day) {
-                        model.toggleDayClosed(day.dayOfWeek)
-                    } onTimes: { open, close in
-                        model.setHours(dayOfWeek: day.dayOfWeek, open: open, close: close)
-                    }
-                    if day.dayOfWeek < 6 { Divider() }
-                }
-            }
-        }
-    }
-
     // MARK: - Starter services
 
     private var starterServices: some View {
@@ -313,6 +285,78 @@ struct ClaimConfirmStep: View {
     }
 }
 
+/// Weekly hours on Confirm or fix, one row per opening; a note says when they had to be combined to fit.
+private struct ClaimHoursSection: View {
+    @Bindable var model: BusinessClaimModel
+
+    /// Hours belong to a location: the editor shows once the page has one or the owner gives a street.
+    private var hoursCanSave: Bool {
+        model.page.hasLocation || (model.page.servesAtAddress && model.page.street.trimmingCharacters(in: .whitespaces).count >= 3)
+    }
+
+    var body: some View {
+        if hoursCanSave {
+            hoursEditor
+        } else {
+            ClaimSection(title: "Hours") {
+                Text("Your hours show on your page once it has an address customers come to. You can add both from "
+                    + "your dashboard.")
+                    .scaledFont(16)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var hoursEditor: some View {
+        ClaimSection(title: "Hours") {
+            if let source = model.page.hoursSource {
+                ClaimSourceFooter(icon: .clock, text: source.line)
+            } else if !model.page.hoursFound {
+                Text("No public record has your hours. Set them here and your page shows them.")
+                    .scaledFont(12)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(spacing: Spacing.s0) {
+                ForEach(0..<7, id: \.self) { day in
+                    ClaimHoursDayRow(
+                        dayOfWeek: day,
+                        openings: model.page.hours.filter { $0.dayOfWeek == day },
+                        onToggle: { model.toggleDayClosed(day) },
+                        onTimes: { id, open, close in model.setHours(id, open: open, close: close) },
+                        onAdd: { model.addOpening(day) },
+                        onRemove: { model.removeOpening($0) }
+                    )
+                    if day < 6 { Divider() }
+                }
+            }
+            if model.page.hoursFound {
+                let saved = ClaimHours.save(model.page.hours)
+                if saved.folded {
+                    ClaimNotice(tone: .info, icon: .clock, text: foldedNote)
+                        .accessibilityIdentifier("businessClaim.hours.folded")
+                } else if saved.closedLeftOut {
+                    Text("Closed days are left unset so the open times fit in a week's seven rows.")
+                        .scaledFont(12)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("businessClaim.hours.closedLeftOut")
+                }
+            }
+        }
+    }
+
+    /// Said before Publish when split days don't fit the week's seven rows: nothing is dropped without saying so.
+    private var foldedNote: String {
+        let lead = model.page.hoursSource?.label == "Your website"
+            ? "Your website lists more than one opening on some days."
+            : "Some days have more than one opening."
+        return "\(lead) Pantopus keeps up to 7 a week, so each of those days is saved as one span with both times "
+            + "in its note; adjust them in Locations & Hours."
+    }
+}
+
 /// A titled card section.
 struct ClaimSection<Content: View>: View {
     let title: String
@@ -338,11 +382,20 @@ struct ClaimSection<Content: View>: View {
     }
 }
 
-/// A prefilled field: the value to change, and under it where it came from and when.
+/// The other sources' values for a field (offered as "Use …") and whether the owner hid it in the business file.
+private struct ClaimFieldExtras {
+    let field: ClaimTextField
+    let options: [ClaimFieldOption]
+    let hidden: Bool
+    let onUse: (ClaimFieldOption) -> Void
+}
+
+/// A prefilled field: the value to change, under it where it came from and when, and what other sources say.
 private struct ClaimEditableField: View {
     let label: String
     @Binding var text: String
     let source: ClaimSourceTag?
+    var extras: ClaimFieldExtras?
     var keyboard: UIKeyboardType = .default
     var contentType: UITextContentType?
     var axis: Axis = .horizontal
@@ -359,7 +412,17 @@ private struct ClaimEditableField: View {
                 axis: axis
             )
             .textInputAutocapitalization(keyboard == .default ? .sentences : .never)
-            if let source {
+            if extras?.hidden == true {
+                HStack(alignment: .firstTextBaseline, spacing: Spacing.s1) {
+                    Icon(.eyeOff, size: 11, color: Theme.Color.appTextSecondary)
+                        .accessibilityHidden(true)
+                    Text("You hid this in your business file")
+                        .scaledFont(12)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+            } else if let source {
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.s1) {
                     Icon(source.isSuggestion ? .sparkles : .shield, size: 11, color: Theme.Color.appTextSecondary)
                         .accessibilityHidden(true)
@@ -371,47 +434,104 @@ private struct ClaimEditableField: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("\(label) source: \(source.line)")
             }
+            if let extras {
+                ForEach(extras.options) { option in
+                    Button {
+                        extras.onUse(option)
+                    } label: {
+                        Text(useTitle(option))
+                            .scaledFont(13, weight: .semibold)
+                            .foregroundStyle(Theme.Color.businessDark)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(useTitle(option))
+                    .accessibilityIdentifier("businessClaim.page.use.\(extras.field.rawValue)")
+                }
+            }
         }
+    }
+
+    /// "Use “(360) 555-0142” (Business listing)", or for long text "Use the Your website version".
+    private func useTitle(_ option: ClaimFieldOption) -> String {
+        if axis == .vertical { return "Use the \(option.tag.label) version" }
+        let shown = option.value.count > 40 ? String(option.value.prefix(39)) + "…" : option.value
+        return "Use “\(shown)” (\(option.tag.label))"
     }
 }
 
-/// One weekday: open or closed, and its times; at the accessibility text sizes the times go under the day.
-private struct ClaimHoursRow: View {
-    let day: BusinessHoursDay
+/// One weekday: open or closed, and each opening's times (a day can have two, lunch and dinner). The first opening
+/// sits beside the day; a second goes under it, with a way to remove it. At the accessibility text sizes every
+/// opening goes under the day.
+private struct ClaimHoursDayRow: View {
+    let dayOfWeek: Int
+    let openings: [ClaimHoursRange]
     let onToggle: () -> Void
-    let onTimes: (String, String) -> Void
+    let onTimes: (UUID, String, String) -> Void
+    let onAdd: () -> Void
+    let onRemove: (UUID) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    private var isClosed: Bool {
+        openings.isEmpty
+    }
+
     var body: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: Spacing.s2) {
-                HStack(spacing: Spacing.s3) {
-                    dayToggle
-                    Spacer(minLength: Spacing.s1)
-                    if day.isClosed { closedLabel }
-                }
-                if !day.isClosed {
-                    HStack(spacing: Spacing.s2) { times }
-                }
-            }
-            .padding(.vertical, Spacing.s2)
-        } else {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
             HStack(spacing: Spacing.s3) {
                 dayToggle
                 Spacer(minLength: Spacing.s1)
-                if day.isClosed { closedLabel } else { times }
+                if isClosed {
+                    closedLabel
+                } else if !dynamicTypeSize.isAccessibilitySize, let first = openings.first {
+                    times(first, index: 0)
+                }
             }
-            .padding(.vertical, Spacing.s2)
+            ForEach(Array(openings.enumerated()), id: \.element.id) { index, opening in
+                if index > 0 || dynamicTypeSize.isAccessibilitySize {
+                    HStack(spacing: Spacing.s2) {
+                        if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                        times(opening, index: index)
+                        if index > 0 {
+                            Button {
+                                onRemove(opening.id)
+                            } label: {
+                                Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Remove \(Self.dayName(dayOfWeek))'s second opening")
+                        }
+                    }
+                }
+            }
+            if !isClosed, openings.count < ClaimHours.maxRangesADay {
+                Button(action: onAdd) {
+                    Text("Add a second time")
+                        .scaledFont(14, weight: .semibold)
+                        .foregroundStyle(Theme.Color.businessDark)
+                        .frame(maxWidth: .infinity, minHeight: 32, alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Add a second time on \(Self.dayName(dayOfWeek))")
+                .accessibilityIdentifier("businessClaim.hours.add.\(dayOfWeek)")
+            }
         }
+        .padding(.vertical, Spacing.s2)
     }
 
     private var dayToggle: some View {
         HStack(spacing: Spacing.s3) {
-            Toggle("", isOn: Binding(get: { !day.isClosed }, set: { _ in onToggle() }))
+            Toggle("", isOn: Binding(get: { !isClosed }, set: { _ in onToggle() }))
                 .labelsHidden()
                 .tint(Theme.Color.business)
-                .accessibilityLabel("\(Self.dayName(day.dayOfWeek)) open")
-            Text(day.shortLabel)
+                .accessibilityLabel("\(Self.dayName(dayOfWeek)) open")
+            Text(BusinessHoursDay.shortLabels[max(0, min(6, dayOfWeek))])
                 .scaledFont(16)
                 .frame(minWidth: 40, alignment: .leading)
                 .accessibilityHidden(true)
@@ -422,14 +542,24 @@ private struct ClaimHoursRow: View {
         Text("Closed").italic().scaledFont(16).foregroundStyle(Theme.Color.appTextSecondary)
     }
 
-    @ViewBuilder private var times: some View {
-        DatePicker("Opens", selection: time(day.openTime) { onTimes($0, day.closeTime) }, displayedComponents: .hourAndMinute)
-            .labelsHidden()
-            .accessibilityLabel("\(Self.dayName(day.dayOfWeek)) opens")
+    @ViewBuilder
+    private func times(_ opening: ClaimHoursRange, index: Int) -> some View {
+        let which = index > 0 ? " (second time)" : ""
+        DatePicker(
+            "Opens",
+            selection: time(opening.openTime) { onTimes(opening.id, $0, opening.closeTime) },
+            displayedComponents: .hourAndMinute
+        )
+        .labelsHidden()
+        .accessibilityLabel("\(Self.dayName(dayOfWeek)) opens\(which)")
         Text("–").accessibilityHidden(true)
-        DatePicker("Closes", selection: time(day.closeTime) { onTimes(day.openTime, $0) }, displayedComponents: .hourAndMinute)
-            .labelsHidden()
-            .accessibilityLabel("\(Self.dayName(day.dayOfWeek)) closes")
+        DatePicker(
+            "Closes",
+            selection: time(opening.closeTime) { onTimes(opening.id, opening.openTime, $0) },
+            displayedComponents: .hourAndMinute
+        )
+        .labelsHidden()
+        .accessibilityLabel("\(Self.dayName(dayOfWeek)) closes\(which)")
     }
 
     private func time(_ value: String, other: @escaping (String) -> Void) -> Binding<Date> {
@@ -468,25 +598,35 @@ struct BusinessTrustLinesList: View {
             ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
                 if index > 0 { Divider() }
                 HStack(alignment: .top, spacing: Spacing.s3) {
-                    Icon(icon(line), size: 20, color: color(line))
+                    Icon(BusinessTrustTone.icon(line.state), size: 20, color: BusinessTrustTone.color(line.state))
                         .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(line.text)
-                            .scaledFont(16, weight: .semibold)
-                            .foregroundStyle(Theme.Color.appText)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if let detail = line.detail?.claimTrimmed {
-                            Text(detail)
-                                .scaledFont(16)
-                                .foregroundStyle(line.state == "good" ? Theme.Color.appTextSecondary : color(line))
+                    VStack(alignment: .leading, spacing: Spacing.s1) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(line.text)
+                                .scaledFont(16, weight: .semibold)
+                                .foregroundStyle(Theme.Color.appText)
                                 .fixedSize(horizontal: false, vertical: true)
+                            if let detail = line.detail?.claimTrimmed {
+                                Text(detail)
+                                    .scaledFont(16)
+                                    .foregroundStyle(
+                                        line.state == "good" ? Theme.Color.appTextSecondary : BusinessTrustTone.color(line.state)
+                                    )
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel(a11y(line))
+                        // The business's own answer, most often under bad or ending news.
+                        if let response = line.response {
+                            BusinessOwnerAnswer(prefix: "The business says", response: response)
+                                .accessibilityIdentifier("businessTrustLines.answer")
                         }
                     }
                     Spacer(minLength: 0)
                 }
                 .padding(.vertical, Spacing.s3)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(a11y(line))
+                .accessibilityElement(children: .contain)
             }
             if let footer {
                 Divider()
@@ -505,29 +645,8 @@ struct BusinessTrustLinesList: View {
         return "\(label) · checked \(date.formatted(.dateTime.month(.abbreviated).day().year().locale(Locale(identifier: "en_US"))))"
     }
 
-    private func icon(_ line: BusinessTrustLine) -> PantopusIcon {
-        switch line.state {
-        case "warn": .clock
-        case "bad": .alertCircle
-        default: .checkCircle
-        }
-    }
-
-    private func color(_ line: BusinessTrustLine) -> Color {
-        switch line.state {
-        case "warn": Theme.Color.warning
-        case "bad": Theme.Color.error
-        default: Theme.Color.success
-        }
-    }
-
     private func a11y(_ line: BusinessTrustLine) -> String {
-        let state = switch line.state {
-        case "warn": "Ends soon"
-        case "bad": "Problem"
-        default: "Good"
-        }
-        return [state, line.text, line.detail].compactMap { $0?.claimTrimmed }.joined(separator: ". ")
+        [BusinessTrustTone.spoken(line.state), line.text, line.detail].compactMap { $0?.claimTrimmed }.joined(separator: ". ")
     }
 }
 

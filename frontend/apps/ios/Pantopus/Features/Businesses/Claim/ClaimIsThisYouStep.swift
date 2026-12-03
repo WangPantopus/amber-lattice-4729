@@ -37,6 +37,12 @@ struct ClaimIsThisYouStep: View {
                 text: "Someone has already proved this business is theirs. If it's yours, write to us and a person "
                     + "will look into it."
             )
+        } else if model.asksIfSameBusiness {
+            ClaimNotice(
+                tone: .warning,
+                icon: .info,
+                text: "The \(candidate.isPublicRecord ? "record" : "listing") says \(candidate.name). Is that this business?"
+            )
         } else if let refusal = model.refusal {
             ClaimRefusalNotice(refusal: refusal, model: model)
         } else if candidate.hasNoPhoneOnRecord, ClaimProof.offered(by: candidate).first?.isPhone != true {
@@ -135,10 +141,11 @@ struct ClaimRecordCard: View {
         if let what = candidate.whatTheyDo { rows.append(Row(label: "Type", value: what)) }
         if let status = candidate.statusLine { rows.append(Row(label: "Status", value: status, dot: isActive)) }
         if let street = candidate.street, !street.isEmpty { rows.append(Row(label: "Address", value: street)) }
-        if candidate.isPublicRecord {
-            rows.append(Row(label: "Phone on record", value: candidate.phoneDisplay?.claimTrimmed ?? "None"))
-        } else if let phone = candidate.phoneDisplay?.claimTrimmed {
-            rows.append(Row(label: "Phone", value: phone))
+        // "Phone on record" is a record's own (masked) number; a tied listing's public number is just "Phone".
+        if let phone = candidate.phoneDisplay?.claimTrimmed {
+            rows.append(Row(label: candidate.phoneMasked ? "Phone on record" : "Phone", value: phone))
+        } else if candidate.isPublicRecord {
+            rows.append(Row(label: "Phone on record", value: "None"))
         }
         if let domain = candidate.websiteDomain?.claimTrimmed { rows.append(Row(label: "Website", value: domain)) }
         return rows

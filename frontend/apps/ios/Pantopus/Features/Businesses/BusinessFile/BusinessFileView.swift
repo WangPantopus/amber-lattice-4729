@@ -16,6 +16,7 @@ import SwiftUI
 public struct BusinessFileView: View {
     @State private var viewModel: BusinessFileViewModel
     @State private var fixing: BusinessFileLine?
+    @State private var answering: BusinessFileLine?
     private let onEditPage: (@MainActor () -> Void)?
 
     public init(businessId: String, onEditPage: (@MainActor () -> Void)? = nil) {
@@ -39,6 +40,15 @@ public struct BusinessFileView: View {
                     Task { await viewModel.fix(line, value: value) }
                 } onCancel: {
                     fixing = nil
+                }
+                .presentationDetents([.medium, .large])
+            }
+            .sheet(item: $answering) { line in
+                BusinessFileAnswerSheet(line: line) { text in
+                    answering = nil
+                    Task { await viewModel.respond(line, text: text) }
+                } onCancel: {
+                    answering = nil
                 }
                 .presentationDetents([.medium, .large])
             }
@@ -99,9 +109,13 @@ public struct BusinessFileView: View {
                         + (left > 0 ? " \(left) of \(file.lines.count) lines still need a look." : "")
                 )
                 if !official.isEmpty {
-                    BusinessFileOfficialCard(lines: official, isWorking: viewModel.workingKey != nil) {
-                        Task { await viewModel.confirmOfficial(official) }
-                    }
+                    BusinessFileOfficialCard(
+                        lines: official,
+                        isWorking: viewModel.workingKey != nil,
+                        onConfirm: { Task { await viewModel.confirmOfficial(official) } },
+                        onAnswer: { answering = $0 },
+                        onRemoveAnswer: { line in Task { await viewModel.removeAnswer(line) } }
+                    )
                 }
                 ForEach(others) { line in
                     BusinessFileLineCard(
@@ -123,7 +137,8 @@ public struct BusinessFileView: View {
                 HStack(alignment: .top, spacing: Spacing.s2) {
                     Icon(.info, size: 16, color: Theme.Color.appTextSecondary).accessibilityHidden(true)
                     Text("Fixing a line changes what your page says, and it's shown as your answer. It doesn't change "
-                        + "the state's record. Licence, bond and insurance lines always show what the state says.")
+                        + "the state's record. Licence, bond and insurance lines always show what the state says; you "
+                        + "can add your own answer under one.")
                         .scaledFont(16)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -144,6 +159,8 @@ private struct BusinessFileOfficialCard: View {
     let lines: [BusinessFileLine]
     let isWorking: Bool
     let onConfirm: () -> Void
+    let onAnswer: (BusinessFileLine) -> Void
+    let onRemoveAnswer: (BusinessFileLine) -> Void
 
     private var allConfirmed: Bool {
         lines.allSatisfy { $0.status == "confirmed" }
@@ -160,16 +177,31 @@ private struct BusinessFileOfficialCard: View {
             }
             ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
                 if index > 0 { Divider() }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(line.label)
-                        .scaledFont(12)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                    Text(line.value ?? "—")
-                        .scaledFont(17, weight: .semibold)
-                        .foregroundStyle(Theme.Color.appText)
-                        .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .top, spacing: Spacing.s3) {
+                    Icon(BusinessTrustTone.icon(line.state), size: 18, color: BusinessTrustTone.color(line.state))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: Spacing.s1) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(line.label)
+                                .scaledFont(12)
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                            Text(line.value ?? line.sourceValue ?? "—")
+                                .scaledFont(17, weight: .semibold)
+                                .foregroundStyle(Theme.Color.appText)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel(
+                            "\(BusinessTrustTone.spoken(line.state)). \(line.label): \(line.value ?? line.sourceValue ?? "")"
+                        )
+                        if let response = line.response {
+                            BusinessOwnerAnswer(prefix: "Your answer", response: response)
+                                .accessibilityIdentifier("businessFile.\(line.key).answer")
+                        }
+                        if line.canRespond { answerButtons(line) }
+                    }
+                    Spacer(minLength: 0)
                 }
-                .accessibilityElement(children: .combine)
             }
             if allConfirmed, let day = BusinessFileDates.short(lines.compactMap(\.at).max()) {
                 Text("You confirmed these on \(day).")
@@ -184,6 +216,101 @@ private struct BusinessFileOfficialCard: View {
             }
         }
         .accessibilityIdentifier("businessFile.official")
+    }
+
+    /// "Add an answer" (or "Answer this line" on bad news), "Change your answer", "Remove it".
+    private func answerButtons(_ line: BusinessFileLine) -> some View {
+        let title = line.response != nil ? "Change your answer" : line.state == "good" ? "Add an answer" : "Answer this line"
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: Spacing.s4) { answerLinks(line, title: title) }
+            VStack(alignment: .leading, spacing: 0) { answerLinks(line, title: title) }
+        }
+        .disabled(isWorking)
+    }
+
+    @ViewBuilder
+    private func answerLinks(_ line: BusinessFileLine, title: String) -> some View {
+        Button { onAnswer(line) } label: {
+            Text(title)
+                .scaledFont(14, weight: .semibold)
+                .foregroundStyle(Theme.Color.businessDark)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("businessFile.\(line.key).respond")
+        if line.response != nil {
+            Button { onRemoveAnswer(line) } label: {
+                Text("Remove it")
+                    .scaledFont(14, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove your answer")
+            .accessibilityIdentifier("businessFile.\(line.key).unrespond")
+        }
+    }
+}
+
+/// "Your answer, Dec 2: …" in the file, "The business says, Dec 2: …" on the public page: the owner's words under an
+/// official line, with the day they wrote them.
+struct BusinessOwnerAnswer: View {
+    let prefix: String
+    let response: BusinessOwnerResponse
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Spacing.s2) {
+            Rectangle()
+                .fill(Theme.Color.appBorder)
+                .frame(width: 2)
+                .accessibilityHidden(true)
+            Text(attributed)
+                .scaledFont(16)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var lead: String {
+        ClaimDates.dayOf(response.at).map { "\(prefix), \($0):" } ?? "\(prefix):"
+    }
+
+    private var attributed: AttributedString {
+        var head = AttributedString(lead)
+        head.font = .body.weight(.semibold)
+        head.foregroundColor = Theme.Color.appTextStrong
+        return head + AttributedString(" \(response.text)")
+    }
+}
+
+/// Good, ends soon or bad: the icon, colour and spoken word of an official line, on P1, K4 and F1 alike.
+enum BusinessTrustTone {
+    static func icon(_ state: String?) -> PantopusIcon {
+        switch state {
+        case "warn": .clock
+        case "bad": .alertCircle
+        default: .checkCircle
+        }
+    }
+
+    static func color(_ state: String?) -> Color {
+        switch state {
+        case "warn": Theme.Color.warning
+        case "bad": Theme.Color.error
+        default: Theme.Color.success
+        }
+    }
+
+    static func spoken(_ state: String?) -> String {
+        switch state {
+        case "warn": "Ends soon"
+        case "bad": "Problem"
+        default: "Good"
+        }
     }
 }
 
@@ -498,6 +625,67 @@ private struct BusinessFileFixSheet: View {
                     Button("Save") { onSave(value) }
                         .disabled(value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityIdentifier("businessFile.fix.save")
+                }
+            }
+        }
+    }
+}
+
+/// The owner's own answer under an official line: 1 to 280 characters, shown on the page with its date.
+private struct BusinessFileAnswerSheet: View {
+    let line: BusinessFileLine
+    let onSave: (String) -> Void
+    let onCancel: () -> Void
+    @State private var text: String
+
+    init(line: BusinessFileLine, onSave: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
+        self.line = line
+        self.onSave = onSave
+        self.onCancel = onCancel
+        _text = State(initialValue: line.response?.text ?? "")
+    }
+
+    private var trimmed: String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    Text(line.value ?? line.sourceValue ?? line.label)
+                        .scaledFont(16, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Your answer shows under this line on your page, with the date. The state's record stays as it is.")
+                        .scaledFont(16)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    PantopusTextField(
+                        "Your answer",
+                        text: Binding(get: { text }, set: { text = String($0.prefix(BusinessFileViewModel.answerLimit)) }),
+                        placeholder: "e.g. The new bond starts December 20; the state's record will show it after.",
+                        identifier: "businessFile.respond.field",
+                        axis: .vertical
+                    )
+                    .textInputAutocapitalization(.sentences)
+                    Text("\(text.count)/\(BusinessFileViewModel.answerLimit)")
+                        .scaledFont(12)
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .accessibilityLabel("\(text.count) of \(BusinessFileViewModel.answerLimit) characters")
+                }
+                .padding(Spacing.s4)
+            }
+            .background(Theme.Color.appBg)
+            .navigationTitle(line.response == nil ? "Your answer" : "Change your answer")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { onSave(trimmed) }
+                        .disabled(trimmed.isEmpty)
+                        .accessibilityIdentifier("businessFile.respond.save")
                 }
             }
         }

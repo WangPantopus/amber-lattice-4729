@@ -16,36 +16,27 @@ enum ClaimPagePrefill {
         var page = ClaimPageDraft()
         let resultTag = ClaimSourceTag(label: candidate.sourceLabel, checkedOn: candidate.checkedOn)
 
-        let name = preview?.first("name")
-        page.name = name?.text ?? candidate.name
-        page.nameSource = ClaimSourceTag(name) ?? resultTag
+        // Each box takes the server's preferred line; every other source's value is offered beside it.
+        let shownPhone = candidate.phoneMasked ? nil : candidate.phoneDisplay?.claimTrimmed
+        let candidates: [ClaimTextField: String?] = [
+            .name: candidate.name,
+            .phone: shownPhone,
+            .website: candidate.websiteDomain?.claimTrimmed
+        ]
+        let fallbacks = candidates.compactMapValues { $0 }
+        for field in ClaimTextField.allCases {
+            var list = options(field, preview: preview, resultTag: resultTag)
+            if let fallback = fallbacks[field],
+               !list.contains(where: { ClaimNames.comparable($0.value) == ClaimNames.comparable(fallback) }) {
+                list.append(ClaimFieldOption(value: fallback, tag: resultTag))
+            }
+            page.options[field] = list
+            if let best = list.first { page.use(best, for: field) }
+        }
 
         page.categories = categoryChips(candidate: candidate, preview: preview)
         let typed = preview?.first("entity_type")?.text ?? preview?.suggestedEntityType
         page.businessType = BusinessEntityType(key: typed) ?? candidate.startingBusinessType
-
-        if let phone = preview?.first("public_phone"), let text = phone.text, !text.contains("•") {
-            page.phone = text
-            page.phoneSource = ClaimSourceTag(phone)
-        } else if !candidate.phoneMasked, let shown = candidate.phoneDisplay, !shown.isEmpty {
-            page.phone = shown
-            page.phoneSource = resultTag
-        }
-        if let email = preview?.first("public_email"), let text = email.text {
-            page.email = text
-            page.emailSource = ClaimSourceTag(email)
-        }
-        if let website = preview?.first("website"), let text = website.text {
-            page.website = text
-            page.websiteSource = ClaimSourceTag(website)
-        } else if let domain = candidate.websiteDomain {
-            page.website = domain
-            page.websiteSource = resultTag
-        }
-        if let description = preview?.first("description"), let text = description.text {
-            page.description = String(text.prefix(CreateBusinessFieldLimits.maxDescription))
-            page.descriptionSource = ClaimSourceTag(description)
-        }
 
         fillLocation(&page, candidate: candidate, preview: preview, resultTag: resultTag)
         fillHours(&page, preview: preview)
@@ -64,30 +55,50 @@ enum ClaimPagePrefill {
         return page
     }
 
-    /// The page's own values win over the sources' (shown as "Your page"); the sources fill only blanks.
+    /// Every source's non-empty value for a field, best first, each once. A record's masked phone is never offered.
+    private static func options(
+        _ field: ClaimTextField,
+        preview: BusinessEnrichPreview?,
+        resultTag: ClaimSourceTag
+    ) -> [ClaimFieldOption] {
+        var seen = Set<String>()
+        return (preview?.fields ?? []).filter { $0.key == field.rawValue }.compactMap { line -> ClaimFieldOption? in
+            guard let text = line.text?.claimTrimmed, !text.contains("•") else { return nil }
+            let value = field == .description ? String(text.prefix(CreateBusinessFieldLimits.maxDescription)) : text
+            guard seen.insert(ClaimNames.comparable(value)).inserted else { return nil }
+            return ClaimFieldOption(value: value, tag: ClaimSourceTag(line) ?? resultTag)
+        }
+    }
+
+    /// The page's own values win over the sources' (shown as "Your page"); the sources fill only blanks and are
+    /// offered beside the owner's. A line the owner hid in the business file stays hidden (empty) until they fill it.
     static func keepExisting(_ page: inout ClaimPageDraft, detail: BusinessDetailResponse) {
         let yours = ClaimSourceTag(label: "Your page", checkedOn: nil)
         let profile = detail.profile
-        if let name = detail.business.name?.claimTrimmed {
-            page.name = name
-            page.nameSource = yours
+        let overrides = profile?.attributes?["file_overrides"]?.dictValue ?? [:]
+        let hidden = Set(overrides.compactMap { key, value in
+            value.dictValue?["state"]?.stringValue == "hidden" ? ClaimTextField(rawValue: key) : nil
+        })
+        let saved: [ClaimTextField: String?] = [
+            .name: detail.business.name,
+            .phone: profile?.publicPhone,
+            .email: profile?.publicEmail,
+            .website: profile?.website,
+            .description: profile?.description
+        ]
+        let own = saved.compactMapValues { $0?.claimTrimmed }
+        for field in ClaimTextField.allCases {
+            if let value = own[field] {
+                page.use(ClaimFieldOption(value: value, tag: yours), for: field)
+            } else if hidden.contains(field) {
+                page.use(ClaimFieldOption(value: "", tag: yours), for: field)
+                page.hiddenFields.insert(field)
+            }
         }
-        if let phone = profile?.publicPhone?.claimTrimmed {
-            page.phone = phone
-            page.phoneSource = yours
-        }
-        if let email = profile?.publicEmail?.claimTrimmed {
-            page.email = email
-            page.emailSource = yours
-        }
-        if let website = profile?.website?.claimTrimmed {
-            page.website = website
-            page.websiteSource = yours
-        }
-        if let description = profile?.description?.claimTrimmed {
-            page.description = description
-            page.descriptionSource = yours
-        }
+        page.phoneSource = page.phone.isEmpty ? nil : page.phoneSource
+        page.emailSource = page.email.isEmpty ? nil : page.emailSource
+        page.websiteSource = page.website.isEmpty ? nil : page.websiteSource
+        page.descriptionSource = page.description.isEmpty ? nil : page.descriptionSource
         if let type = BusinessEntityType(key: profile?.businessType) { page.businessType = type }
         let existing = (profile?.categories ?? []).compactMap(\.claimTrimmed)
         if !existing.isEmpty {
@@ -95,6 +106,22 @@ enum ClaimPagePrefill {
                 .map { ClaimCategoryChip(name: $0.name, isOn: false) }
             page.categories = existing.map { ClaimCategoryChip(name: $0, isOn: true) } + others
         }
+    }
+
+    /// Claim mode: hours the page already has stay, marked as the page's own, and are saved again only if the owner
+    /// changes them.
+    static func keepExistingHours(_ page: inout ClaimPageDraft, rows: [BusinessHoursDTO]) {
+        guard !rows.isEmpty else { return }
+        page.hours = rows.filter { $0.isClosed != true }
+            .compactMap { row -> ClaimHoursRange? in
+                let open = String((row.openTime ?? "").prefix(5))
+                let close = String((row.closeTime ?? "").prefix(5))
+                guard open.count == 5, close.count == 5 else { return nil }
+                return ClaimHoursRange(dayOfWeek: row.dayOfWeek, openTime: open, closeTime: close)
+            }
+            .sorted { ($0.dayOfWeek, $0.openTime) < ($1.dayOfWeek, $1.openTime) }
+        page.hoursSource = ClaimSourceTag(label: "Your page", checkedOn: nil)
+        page.hoursFound = false
     }
 
     private static func categoryChips(candidate: BusinessFindCandidate, preview: BusinessEnrichPreview?) -> [ClaimCategoryChip] {
@@ -140,22 +167,11 @@ enum ClaimPagePrefill {
         page.locationSource = ClaimSourceTag(addressField) ?? resultTag
     }
 
+    /// A day can come with two openings (lunch and dinner): both stay, one row each, as Locations & Hours keeps them.
     private static func fillHours(_ page: inout ClaimPageDraft, preview: BusinessEnrichPreview?) {
         let suggested = preview?.suggestedHours ?? []
         guard !suggested.isEmpty else { return }
-        page.hours = (0..<7).map { day in
-            guard let row = suggested.first(where: { $0.dayOfWeek == day }) else {
-                return BusinessHoursDay(dayOfWeek: day, openTime: "", closeTime: "", isClosed: true)
-            }
-            let open = String((row.openTime ?? "").prefix(5))
-            let close = String((row.closeTime ?? "").prefix(5))
-            return BusinessHoursDay(
-                dayOfWeek: day,
-                openTime: open,
-                closeTime: close,
-                isClosed: row.isClosed || open.isEmpty || close.isEmpty
-            )
-        }
+        page.hours = ClaimHours.ranges(from: suggested)
         page.hoursFound = true
         if let label = suggested.first?.sourceLabel {
             page.hoursSource = ClaimSourceTag(
@@ -177,19 +193,11 @@ struct ClaimPageSaver {
         try await saveProfile(page)
         let locationId = try await saveLocation(page)
         if let locationId, page.hoursFound {
-            let rows = page.hours.map { day in
-                SetBusinessHoursDayRequest(
-                    dayOfWeek: day.dayOfWeek,
-                    openTime: day.isClosed ? nil : day.openTime.nilIfBlank,
-                    closeTime: day.isClosed ? nil : day.closeTime.nilIfBlank,
-                    isClosed: day.isClosed
-                )
-            }
             _ = try await api.request(
                 BusinessesEndpoints.setLocationHours(
                     businessId: businessId,
                     locationId: locationId,
-                    body: SetBusinessHoursRequest(hours: rows)
+                    body: SetBusinessHoursRequest(hours: ClaimHours.save(page.hours).rows)
                 ),
                 as: BusinessLocationHoursResponse.self
             )

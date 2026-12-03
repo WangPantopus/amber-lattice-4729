@@ -51,16 +51,18 @@ final class BusinessFileViewModel {
         }
     }
 
-    /// The lines drawn together as "Licence, bond and insurance" and confirmed together.
-    static let officialKeys: Set<String> = ["licence", "bond", "insurance"]
-
+    /// The lines drawn together as "Licence, bond and insurance" and confirmed together: an official record's
+    /// licence, bond and insurance lines, whose keys carry the record (`licence:<record id>`, `licence_2`).
     static func official(_ lines: [BusinessFileLine]) -> [BusinessFileLine] {
-        lines.filter { officialKeys.contains($0.key) }
+        lines.filter(\.isTrustLine)
     }
 
     static func others(_ lines: [BusinessFileLine]) -> [BusinessFileLine] {
-        lines.filter { !officialKeys.contains($0.key) }
+        lines.filter { !$0.isTrustLine }
     }
+
+    /// The longest owner's answer the page shows.
+    static let answerLimit = 280
 
     /// Lines the file can't change itself (categories, address, hours): the page editor adds them.
     static func isAddedInEditor(_ line: BusinessFileLine) -> Bool {
@@ -96,6 +98,18 @@ final class BusinessFileViewModel {
 
     func unhide(_ line: BusinessFileLine) async {
         await act(key: line.key, action: "unhide", value: nil, done: "Back on your page.")
+    }
+
+    /// The owner's own answer under an official line, shown on the page with its date. True when it saved.
+    @discardableResult
+    func respond(_ line: BusinessFileLine, text: String) async -> Bool {
+        let trimmed = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.answerLimit))
+        guard !trimmed.isEmpty else { return false }
+        return await act(key: line.key, action: "respond", value: trimmed, done: "Your answer is on your page.")
+    }
+
+    func removeAnswer(_ line: BusinessFileLine) async {
+        await act(key: line.key, action: "unrespond", value: nil, done: "Your answer is off your page.")
     }
 
     @discardableResult

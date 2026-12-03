@@ -44,9 +44,20 @@ final class BusinessClaimModel: WizardModel {
     private(set) var candidate: BusinessFindCandidate?
     private(set) var preview: BusinessEnrichPreview?
 
+    /// Claim mode: the business's own name, and the result the person said is this business though its name
+    /// reads differently (K2 asks first).
+    private(set) var existingName: String?
+    private(set) var nameConfirmedFor: String?
+
     // The business being proved: the draft made on "This is my business", or the existing one.
     private(set) var businessId: String?
     private var createdLocationId: String?
+    /// Create mode: the result the draft was made for. Its username comes from that name and can't change later.
+    private var draftFor: String?
+    /// The result the proof state below belongs to; picking another starts the proof over.
+    private var proofFor: String?
+    /// No new code until then (`too_many_codes`): the day's three were sent, or one was sent just now.
+    private(set) var codesLimitedUntil: Date?
 
     // K3 / K5 / K6
     private(set) var proof: ClaimProof?
@@ -98,12 +109,14 @@ final class BusinessClaimModel: WizardModel {
         area = await AddressSuggestions.anyHomePoint()
     }
 
-    /// Claim mode: a postcard on its way (or arrived) from an earlier visit.
+    /// Claim mode: a postcard on its way (or arrived) from an earlier visit, and the business's own name.
     private func loadPendingPostcard() async {
-        guard let existingBusinessId,
-              let status: ClaimStatusResponse = try? await api.request(BusinessClaimEndpoints.status(businessId: existingBusinessId))
-        else { return }
-        pendingPostcard = status.pending.first { $0.method == ClaimProof.mailCode.rawValue }
+        guard let existingBusinessId else { return }
+        let api = api
+        async let detail: BusinessDetailResponse? = try? api.request(BusinessesEndpoints.business(businessId: existingBusinessId))
+        async let status: ClaimStatusResponse? = try? api.request(BusinessClaimEndpoints.status(businessId: existingBusinessId))
+        existingName = await detail?.business.name?.claimTrimmed
+        pendingPostcard = await status?.pending.first { $0.method == ClaimProof.mailCode.rawValue }
     }
 
     /// "Enter the code from your postcard".
@@ -147,7 +160,9 @@ final class BusinessClaimModel: WizardModel {
             // The draft stays; going back shows the record again.
             move(to: .isThisYou)
         case .otherWays:
-            move(to: start != nil || phoneProofTried != nil ? .prove : .isThisYou)
+            // Back to the code (or website line) only when one was started for the way in hand; never a code screen
+            // for a way that didn't start.
+            move(to: start != nil && proof != nil ? .prove : .isThisYou)
         case .confirm:
             // Proved is proved: back from Confirm or fix leaves for the dashboard instead of re-proving.
             if let businessId { pendingEvent = .openBusiness(businessId: businessId) } else { move(to: .otherWays) }
@@ -169,6 +184,8 @@ final class BusinessClaimModel: WizardModel {
             }
         case .isThisYou:
             guard let candidate else { return }
+            // "Yes, it's this business" answers K2's question and goes on to the proof, as on the web.
+            if asksIfSameBusiness { nameConfirmedFor = candidate.candidateId }
             if candidate.alreadyClaimed, !candidate.claimedByThisBusiness {
                 writeToSupport()
             } else if candidate.hasNoPhoneOnRecord, ClaimProof.offered(by: candidate).first?.isPhone != true {
@@ -252,6 +269,10 @@ final class BusinessClaimModel: WizardModel {
     }
 
     func pick(_ candidate: BusinessFindCandidate) {
+        if proofFor != candidate.candidateId {
+            resetProof()
+            proofFor = candidate.candidateId
+        }
         self.candidate = candidate
         preview = nil
         previewTask?.cancel()
@@ -260,7 +281,29 @@ final class BusinessClaimModel: WizardModel {
         move(to: .isThisYou)
     }
 
+    /// Another result: nothing of the last one's proof carries over (its code, the way chosen, the page filled).
+    private func resetProof() {
+        proof = nil
+        start = nil
+        startedAt = nil
+        code = ""
+        domainEmail = ""
+        phoneProofTried = nil
+        otherWayChoice = nil
+        result = nil
+        page = ClaimPageDraft()
+    }
+
     // MARK: - K2 Is this you?
+
+    /// Claim mode: the picked result's name doesn't read like the business's own, and the person hasn't said yet
+    /// that it is this business. K2 asks first; "Not mine" goes back to the list.
+    var asksIfSameBusiness: Bool {
+        guard mode != .create, let candidate, let existingName, nameConfirmedFor != candidate.candidateId,
+              !candidate.alreadyClaimed || candidate.claimedByThisBusiness
+        else { return false }
+        return !ClaimNames.readAlike(candidate.name, existingName)
+    }
 
     /// "None of these": back to the list, the query kept.
     func notMine() {
@@ -338,9 +381,17 @@ final class BusinessClaimModel: WizardModel {
         return value
     }
 
-    /// Create mode makes the draft once; claim mode already has the business.
+    /// Create mode makes the draft once per pick; claim mode already has the business. A draft made for another
+    /// pick and never proved carries that pick's username, which can't change later: it is retired and a new one
+    /// made for this pick. If it can't be retired, it is kept under this pick's name instead.
     private func ensureBusiness(for candidate: BusinessFindCandidate) async -> Bool {
-        if businessId != nil { return true }
+        if let businessId {
+            guard mode == .create, let draftFor, draftFor != candidate.candidateId else { return true }
+            guard await retireDraft(businessId) else {
+                await renameDraft(businessId, for: candidate)
+                return true
+            }
+        }
         guard case let .signedIn(user) = AuthManager.shared.state else {
             refusal = ClaimRefusal(status: 401, code: nil, message: "Sign in again to carry on.")
             return false
@@ -377,6 +428,7 @@ final class BusinessClaimModel: WizardModel {
             }
             businessId = response.business.id
             createdLocationId = response.locationId
+            draftFor = candidate.candidateId
             // The draft is made with the person's sign-in email (the account needs one); the server puts it on the
             // page as its public email. Take it off at once, so a personal address is never shown unasked; K4's
             // Email field fills only from the website or a listing (as on the web).
@@ -390,6 +442,34 @@ final class BusinessClaimModel: WizardModel {
             logger.error("claim draft create failed", metadata: ["error": .string(String(describing: error))])
             return false
         }
+    }
+
+    /// Closes an unproved draft (`DELETE /api/businesses/:id`); true when it's gone.
+    private func retireDraft(_ id: String) async -> Bool {
+        do {
+            _ = try await api.request(BusinessesEndpoints.closeBusiness(businessId: id), as: BusinessMutationMessageResponse.self)
+        } catch {
+            logger.warning("claim draft retire failed", metadata: ["error": .string(String(describing: error))])
+            return false
+        }
+        businessId = nil
+        createdLocationId = nil
+        draftFor = nil
+        codesLimitedUntil = nil
+        return true
+    }
+
+    /// The draft that couldn't be retired takes this pick's name and type (its username stays the first one's).
+    private func renameDraft(_ id: String, for candidate: BusinessFindCandidate) async {
+        var patch = UpdateBusinessRequest()
+        patch.name = String(candidate.name.prefix(CreateBusinessFieldLimits.maxName))
+        patch.businessType = candidate.startingBusinessType.rawValue
+        if let what = candidate.whatTheyDo { patch.categories = [String(what.prefix(CreateBusinessFieldLimits.maxCategory))] }
+        _ = try? await api.request(
+            BusinessesEndpoints.updateBusiness(businessId: id, body: patch),
+            as: BusinessMutationMessageResponse.self
+        )
+        draftFor = candidate.candidateId
     }
 
     /// create-full's address check refused the street (`ADDRESS_REJECTED`, `ADDRESS_CONFLICT`).
@@ -429,7 +509,7 @@ final class BusinessClaimModel: WizardModel {
         isWorking = true
         defer { isWorking = false }
         refusal = nil
-        self.proof = proof
+        let before = ClaimProofInHand(proof: self.proof, start: start, startedAt: startedAt)
         let endpoint: Endpoint
         switch proof {
         case .registryPhone, .catalogPhone:
@@ -464,19 +544,46 @@ final class BusinessClaimModel: WizardModel {
             pendingEvent = .openDocumentUpload(businessId: businessId)
             return
         }
+        self.proof = proof
         switch await send(endpoint, as: ClaimStartResponse.self) {
         case let .success(answer):
             start = answer
             startedAt = Date()
             code = ""
+            codesLimitedUntil = nil
             move(to: .prove)
         case let .failure(refusal):
-            self.refusal = refusal
-            // A refusal at the start is said where it happened: on the code screen for a phone, on the form
-            // for an email address, on the list of ways for the rest.
-            if proof.isPhone || proof == .domainEmail { move(to: .prove) }
-            if refusal.code == "record_linked" { move(to: .isThisYou) }
+            refused(refusal, starting: proof, before: before)
         }
+    }
+
+    /// A start that was refused. Asking again for the same way (Send it again, Call me instead) keeps the code
+    /// already sent: it still works, a `too_many_codes` included.
+    private func refused(
+        _ refusal: ClaimRefusal,
+        starting proof: ClaimProof,
+        before: ClaimProofInHand
+    ) {
+        self.refusal = refusal
+        if refusal.code == "too_many_codes" {
+            codesLimitedUntil = Date().addingTimeInterval(TimeInterval(refusal.retryAfterS ?? 24 * 3600))
+        }
+        let isCodeScreen = proof.isPhone || proof == .domainEmail
+        if before.proof != proof, isCodeScreen {
+            // Nothing went out for this way, so no earlier way's code is shown under it.
+            start = nil
+            startedAt = nil
+            code = ""
+        } else if before.proof != proof {
+            // A postcard or a website line that didn't start: the code screen behind stays the one it was.
+            self.proof = before.proof
+            start = before.start
+            startedAt = before.startedAt
+        }
+        // A refusal at the start is said where it happened: on the code screen for a phone, on the form for an
+        // email address, on the list of ways for the rest.
+        if isCodeScreen { move(to: .prove) }
+        if refusal.code == "record_linked" { move(to: .isThisYou) }
     }
 
     /// The prove step's primary: Confirm a code, send the email code, or check the website.
@@ -543,15 +650,29 @@ final class BusinessClaimModel: WizardModel {
         await startProof(proof, channel: "call")
     }
 
-    /// Seconds until another code may be asked for; 0 when it may be now.
+    /// Seconds until another code may be asked for; 0 when it may be now. The wait after a send, or the one a
+    /// `too_many_codes` refusal gave (`retry_after_s`), whichever ends later.
     func resendWait(now: Date = Date()) -> Int {
-        guard let startedAt, let wait = start?.resendAfterS else { return 0 }
-        return max(0, wait - Int(now.timeIntervalSince(startedAt)))
+        var wait = 0
+        if let startedAt, let after = start?.resendAfterS {
+            wait = max(0, after - Int(now.timeIntervalSince(startedAt)))
+        }
+        if let codesLimitedUntil {
+            wait = max(wait, Int(codesLimitedUntil.timeIntervalSince(now).rounded(.up)))
+        }
+        return wait
     }
 
-    /// No more codes today (`too_many_codes` for the day, not the short cooldown).
-    var outOfCodesToday: Bool {
-        refusal?.code == "too_many_codes" && (refusal?.retryAfterS ?? 0) > 3600 || start?.sendsLeftToday == 0
+    /// No more codes today: the last send used the day's third, or a refusal's wait runs past six hours.
+    func outOfCodesToday(now: Date = Date()) -> Bool {
+        if start?.sendsLeftToday == 0 { return true }
+        guard let codesLimitedUntil else { return false }
+        return codesLimitedUntil.timeIntervalSince(now) > 6 * 3600
+    }
+
+    /// "Call me instead" is offered while a call can still be sent today.
+    var canCallInstead: Bool {
+        activeProofIsPhone && start?.channel != "call" && !outOfCodesToday()
     }
 
     // MARK: - K6 Other ways
@@ -559,8 +680,11 @@ final class BusinessClaimModel: WizardModel {
     func openOtherWays() {
         guard let candidate else { return }
         let offered = otherWays(for: candidate)
-        if otherWayChoice == nil || !offered.contains(otherWayChoice ?? .document) {
-            otherWayChoice = offered.first
+        // After the domain was refused (a chain's or a shared host's, or none on record), the listing's phone or the
+        // postcard comes first, not the website again.
+        let usable = refusal?.code == "no_domain_on_record" ? offered.filter { $0 != .domainEmail && $0 != .dnsTxt } : offered
+        if otherWayChoice == nil || !usable.contains(otherWayChoice ?? .document) {
+            otherWayChoice = usable.first ?? offered.first
         }
         refusal = nil
         move(to: .otherWays)
@@ -607,8 +731,22 @@ final class BusinessClaimModel: WizardModel {
            let detail: BusinessDetailResponse = try? await api.request(BusinessesEndpoints.business(businessId: existingBusinessId)) {
             ClaimPagePrefill.keepExisting(&filled, detail: detail)
             filled.hasLocation = detail.profile?.primaryLocation != nil || !detail.locations.isEmpty
+            let locationId = detail.profile?.primaryLocation?.id
+                ?? detail.locations.first { $0.isPrimary == true }?.id
+                ?? detail.locations.first?.id
+            if let locationId,
+               let saved: BusinessLocationHoursResponse = try? await api.request(
+                   BusinessesEndpoints.locationHours(businessId: existingBusinessId, locationId: locationId)
+               ) {
+                ClaimPagePrefill.keepExistingHours(&filled, rows: saved.hours)
+            }
         }
         page = filled
+    }
+
+    /// The source's value in a box, in place of what it holds ("Use … (Business listing)").
+    func useOption(_ option: ClaimFieldOption, for field: ClaimTextField) {
+        page.use(option, for: field)
     }
 
     func toggleCategory(_ chip: ClaimCategoryChip) {
@@ -626,22 +764,40 @@ final class BusinessClaimModel: WizardModel {
         }
     }
 
+    /// A closed day opens 9 to 5; an open day closes (its openings go).
     func toggleDayClosed(_ dayOfWeek: Int) {
-        guard let index = page.hours.firstIndex(where: { $0.dayOfWeek == dayOfWeek }) else { return }
-        page.hours[index].isClosed.toggle()
-        if !page.hours[index].isClosed {
-            if page.hours[index].openTime.isEmpty { page.hours[index].openTime = "09:00" }
-            if page.hours[index].closeTime.isEmpty { page.hours[index].closeTime = "17:00" }
+        if page.hours.contains(where: { $0.dayOfWeek == dayOfWeek }) {
+            page.hours.removeAll { $0.dayOfWeek == dayOfWeek }
+        } else {
+            page.hours.append(ClaimHoursRange(dayOfWeek: dayOfWeek, openTime: "09:00", closeTime: "17:00"))
+            sortHours()
         }
         page.hoursFound = true
     }
 
-    func setHours(dayOfWeek: Int, open: String, close: String) {
-        guard let index = page.hours.firstIndex(where: { $0.dayOfWeek == dayOfWeek }) else { return }
-        page.hours[index].isClosed = false
+    func setHours(_ rangeId: UUID, open: String, close: String) {
+        guard let index = page.hours.firstIndex(where: { $0.id == rangeId }) else { return }
         page.hours[index].openTime = open
         page.hours[index].closeTime = close
+        sortHours()
         page.hoursFound = true
+    }
+
+    /// A second opening on a day (lunch and dinner), 5 to 9 in the evening to start.
+    func addOpening(_ dayOfWeek: Int) {
+        guard page.hours.filter({ $0.dayOfWeek == dayOfWeek }).count < ClaimHours.maxRangesADay else { return }
+        page.hours.append(ClaimHoursRange(dayOfWeek: dayOfWeek, openTime: "17:00", closeTime: "21:00"))
+        sortHours()
+        page.hoursFound = true
+    }
+
+    func removeOpening(_ rangeId: UUID) {
+        page.hours.removeAll { $0.id == rangeId }
+        page.hoursFound = true
+    }
+
+    private func sortHours() {
+        page.hours.sort { ($0.dayOfWeek, $0.openTime) < ($1.dayOfWeek, $1.openTime) }
     }
 
     /// Why Publish can't go yet, said under the page; nil when it can.
@@ -711,6 +867,7 @@ final class BusinessClaimModel: WizardModel {
         case .isThisYou:
             guard let candidate else { return "This is my business" }
             if candidate.alreadyClaimed, !candidate.claimedByThisBusiness { return "Write to support" }
+            if asksIfSameBusiness { return "Yes, it's this business" }
             if candidate.hasNoPhoneOnRecord, ClaimProof.offered(by: candidate).first?.isPhone != true {
                 return "Prove it another way"
             }
@@ -750,11 +907,12 @@ final class BusinessClaimModel: WizardModel {
             }
             switch refusal?.code {
             case "could_not_send", "code_expired", "too_many_tries": return true
-            case "too_many_codes", "record_linked", "no_phone_on_record", "proof_unavailable": return false
+            case "record_linked", "no_phone_on_record", "proof_unavailable": return false
+            // `too_many_codes` stops new codes, not the one already sent: it can still be entered.
             default: break
             }
             if proof == .dnsTxt || proof == .mailCode && start == nil { return start != nil }
-            return codeIsComplete
+            return start != nil && codeIsComplete
         case .otherWays:
             return otherWayChoice != nil
         case .confirm:
@@ -767,7 +925,7 @@ final class BusinessClaimModel: WizardModel {
         case .find:
             return nil
         case .isThisYou:
-            return WizardSecondaryCTA(label: "None of these", identifier: "businessClaim.notMine")
+            return WizardSecondaryCTA(label: asksIfSameBusiness ? "Not mine" : "None of these", identifier: "businessClaim.notMine")
         case .prove:
             return nil
         case .otherWays:

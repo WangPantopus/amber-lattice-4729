@@ -86,6 +86,13 @@ enum ClaimProof: String, CaseIterable, Identifiable {
     }
 }
 
+/// The way being proved and its code, as they were before another start, to go back to if that start is refused.
+struct ClaimProofInHand {
+    let proof: ClaimProof?
+    let start: ClaimStartResponse?
+    let startedAt: Date?
+}
+
 /// Things the wizard's host does.
 enum ClaimOutboundEvent: Equatable {
     case dismiss
@@ -143,6 +150,33 @@ struct ClaimStarterItem: Equatable, Identifiable {
     let description: String?
 }
 
+/// A value another source gives for a field, offered beside the one in the box ("Use … (Business listing)").
+struct ClaimFieldOption: Equatable, Identifiable {
+    let value: String
+    let tag: ClaimSourceTag
+
+    var id: String {
+        "\(tag.label)|\(value)"
+    }
+}
+
+/// The text fields of Confirm or fix that a source can fill, by the preview's field keys.
+enum ClaimTextField: String, CaseIterable {
+    case name
+    case phone = "public_phone"
+    case email = "public_email"
+    case website
+    case description
+}
+
+/// One opening on one day, as "08:00"–"17:00". A day can have two (lunch and dinner); a day with none is closed.
+struct ClaimHoursRange: Equatable, Identifiable {
+    var id = UUID()
+    let dayOfWeek: Int
+    var openTime: String
+    var closeTime: String
+}
+
 /// The page as the Confirm or fix step edits it.
 struct ClaimPageDraft: Equatable {
     var name = ""
@@ -157,6 +191,10 @@ struct ClaimPageDraft: Equatable {
     var websiteSource: ClaimSourceTag?
     var description = ""
     var descriptionSource: ClaimSourceTag?
+    /// Every source's value for a field, best first, the ones that differ from the box offered beside it.
+    var options: [ClaimTextField: [ClaimFieldOption]] = [:]
+    /// Lines the owner hid in the business file (claim mode): they stay empty unless the owner fills them again.
+    var hiddenFields: Set<ClaimTextField> = []
     /// Customers come to the address (true), or the business goes to them (false: a service area, no street).
     var servesAtAddress = true
     var street = ""
@@ -168,8 +206,9 @@ struct ClaimPageDraft: Equatable {
     var locationSource: ClaimSourceTag?
     /// The record is at a home: the street is never shown, and service area is the start.
     var homeLike = false
-    /// Every day closed until a source or the owner opens it: nothing unasked is saved as the page's hours.
-    var hours: [BusinessHoursDay] = (0..<7).map { BusinessHoursDay(dayOfWeek: $0, openTime: "", closeTime: "", isClosed: true) }
+    /// The week's openings, earliest first; every day closed until a source or the owner opens it, so nothing
+    /// unasked is saved as the page's hours.
+    var hours: [ClaimHoursRange] = []
     var hoursSource: ClaimSourceTag?
     var hoursFound = false
     /// The business has a location for hours to hang on (hours belong to a location, on the server too).
@@ -183,6 +222,33 @@ struct ClaimPageDraft: Equatable {
 
     var locality: String {
         [city, state].map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    func text(_ field: ClaimTextField) -> String {
+        switch field {
+        case .name: name
+        case .phone: phone
+        case .email: email
+        case .website: website
+        case .description: description
+        }
+    }
+
+    /// Puts a source's value in the box, with that source under it.
+    mutating func use(_ option: ClaimFieldOption, for field: ClaimTextField) {
+        switch field {
+        case .name: (name, nameSource) = (option.value, option.tag)
+        case .phone: (phone, phoneSource) = (option.value, option.tag)
+        case .email: (email, emailSource) = (option.value, option.tag)
+        case .website: (website, websiteSource) = (option.value, option.tag)
+        case .description: (description, descriptionSource) = (option.value, option.tag)
+        }
+    }
+
+    /// The sources' values that differ from what the box holds, at most two.
+    func otherOptions(_ field: ClaimTextField) -> [ClaimFieldOption] {
+        let current = ClaimNames.comparable(text(field))
+        return Array((options[field] ?? []).filter { ClaimNames.comparable($0.value) != current }.prefix(2))
     }
 }
 
@@ -218,6 +284,17 @@ enum ClaimDates {
     static func long(_ value: String?) -> String? {
         guard let date = date(value) else { return nil }
         return date.formatted(.dateTime.month(.wide).day().year().locale(Locale(identifier: "en_US")))
+    }
+
+    /// "Dec 2": the day a moment (an owner's answer's `at`) fell on, on this phone's calendar.
+    static func dayOf(_ moment: String?) -> String? {
+        guard let moment else { return nil }
+        let precise = ISO8601DateFormatter()
+        precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let day = precise.date(from: moment) ?? ISO8601DateFormatter().date(from: moment) ?? date(moment) else {
+            return nil
+        }
+        return day.formatted(.dateTime.month(.abbreviated).day().locale(Locale(identifier: "en_US")))
     }
 }
 
