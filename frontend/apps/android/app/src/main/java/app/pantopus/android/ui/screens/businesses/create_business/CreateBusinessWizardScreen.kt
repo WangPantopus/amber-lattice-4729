@@ -5,12 +5,19 @@ package app.pantopus.android.ui.screens.businesses.create_business
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.AnalyticsEvent
+import app.pantopus.android.ui.screens.businesses.claim.BusinessClaimFlow
+import app.pantopus.android.ui.screens.businesses.claim.BusinessClaimGateHold
+import app.pantopus.android.ui.screens.businesses.claim.BusinessClaimViewModel
+import app.pantopus.android.ui.screens.businesses.claim.ClaimGate
 import app.pantopus.android.ui.screens.businesses.create_business.steps.ConfirmStep
 import app.pantopus.android.ui.screens.businesses.create_business.steps.LegalInfoStep
 import app.pantopus.android.ui.screens.businesses.create_business.steps.PickCategoryStep
@@ -27,12 +34,35 @@ const val CREATE_BUSINESS_SCREEN_TAG: String = "createBusinessWizard"
  * the four create-business steps and threads [WizardIdentity.Business]
  * through so the progress rail and the primary CTA render in violet.
  */
+@Suppress("LongMethod") // today's wizard, and the claim flow's gate ahead of it
 @Composable
 fun CreateBusinessWizardScreen(
     onDismiss: () -> Unit,
     onOpenBusiness: (String) -> Unit,
+    onUploadDocument: (String) -> Unit = onOpenBusiness,
     viewModel: CreateBusinessWizardViewModel = hiltViewModel(),
+    claimViewModel: BusinessClaimViewModel = hiltViewModel(),
 ) {
+    // While `business_claim` is on the wizard opens on Find your business (K1–K6); "enter it myself" comes here.
+    val gate by claimViewModel.gate.collectAsStateWithLifecycle()
+    var manual by rememberSaveable { mutableStateOf(false) }
+    when {
+        manual || gate == ClaimGate.Manual -> Unit
+        gate == ClaimGate.Checking -> {
+            BusinessClaimGateHold()
+            return
+        }
+        else -> {
+            BusinessClaimFlow(
+                viewModel = claimViewModel,
+                onDismiss = onDismiss,
+                onEnterManually = { manual = true },
+                onOpenBusiness = onOpenBusiness,
+                onUploadDocument = onUploadDocument,
+            )
+            return
+        }
+    }
     val state by viewModel.state.collectAsStateWithLifecycle()
     BusinessCreationNavigation(viewModel, onDismiss, onOpenBusiness)
 
@@ -69,6 +99,7 @@ fun CreateBusinessWizardScreen(
                     onUsernameChange = viewModel::setUsername,
                     onEmailChange = viewModel::setEmail,
                     onDescriptionChange = viewModel::setDescription,
+                    onEntityTypeChange = viewModel::setEntityType,
                 )
             CreateBusinessStep.Profile ->
                 ProfileStep(

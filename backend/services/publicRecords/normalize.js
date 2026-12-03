@@ -21,8 +21,13 @@ const clean = (value) => {
   return text || null;
 };
 
-/** 'MM/DD/YYYY', 'YYYY-MM-DD…', 'YYYYMMDD' → 'YYYY-MM-DD'; anything else (blank, "Until Canceled") → null. */
-function isoDate(value) {
+const MONTH_ABBREVIATIONS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+/**
+ * 'MM/DD/YYYY', 'YYYY-MM-DD…', 'YYYYMMDD', 'MMDDYYYY' (Florida), 'YYYY Mon DD …' (Oregon) → 'YYYY-MM-DD'; anything
+ * else (blank, "Until Canceled") → null.
+ */
+function isoDate(value, { order = 'ymd' } = {}) {
   const text = clean(value);
   if (!text) return null;
   let year;
@@ -31,8 +36,12 @@ function isoDate(value) {
   let match = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
   if (match) [, month, day, year] = match;
   else if ((match = text.match(/^(\d{4})-(\d{2})-(\d{2})/))) [, year, month, day] = match;
+  else if (order === 'mdy' && (match = text.match(/^(\d{2})(\d{2})(\d{4})$/))) [, month, day, year] = match;
   else if ((match = text.match(/^(\d{4})(\d{2})(\d{2})$/))) [, year, month, day] = match;
-  else return null;
+  else if ((match = text.match(/^(\d{4}) ([A-Za-z]{3}) (\d{1,2})\b/)) && MONTH_ABBREVIATIONS.includes(match[2].toLowerCase())) {
+    [, year, , day] = match;
+    month = String(MONTH_ABBREVIATIONS.indexOf(match[2].toLowerCase()) + 1);
+  } else return null;
   const y = Number(year);
   const m = Number(month);
   const d = Number(day);

@@ -52,6 +52,8 @@ export default function ClaimFlow({ mode, businessId: givenBusinessId = null, bu
   const [documentSent, setDocumentSent] = useState(false);
   const enrichFor = useRef<string | null>(null);
   const draftName = useRef<string | null>(null);
+  /** The pick the create-mode draft was made for (its username comes from that name). */
+  const draftFor = useRef<string | null>(null);
 
   useEffect(() => { if (initialQuery && !query) setQuery(initialQuery); }, [initialQuery]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -77,6 +79,15 @@ export default function ClaimFlow({ mode, businessId: givenBusinessId = null, bu
     }
     try {
       let id = businessId;
+      // A draft made for another pick and never proved has that pick's username, which can't change later: retire it
+      // and make one for this pick. If it can't be retired, keep it and rename it.
+      if (id && mode === 'create' && draftFor.current && draftFor.current !== candidate.candidate_id) {
+        const retired = await api.businesses.deleteBusiness(id).then(() => true).catch(() => false);
+        if (retired) {
+          id = null;
+          setBusinessId(null);
+        }
+      }
       if (!id) id = await createDraft(candidate);
       else if (mode === 'create' && draftName.current !== candidate.name) {
         await api.businesses.updateBusiness(id, { name: candidate.name, business_type: entityTypeFor(candidate) });
@@ -114,6 +125,7 @@ export default function ClaimFlow({ mode, businessId: givenBusinessId = null, bu
         // A sign-in email is never put on the page unasked; the owner adds a public email on the next screens.
         await api.businesses.updateBusiness(id, { public_email: '' }).catch(() => {});
         draftName.current = c.name;
+        draftFor.current = c.candidate_id;
         return id;
       } catch (e) {
         const r = refusalOf(e);

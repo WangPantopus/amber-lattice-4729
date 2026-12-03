@@ -31,6 +31,8 @@ public struct PantopusTextField: View {
     private let identifier: String?
     private let containerColor: Color
     private let axis: Axis
+    /// Drawn before the typed text, like the "$" of a price; VoiceOver reads it in the label instead.
+    private let leadingText: String?
 
     @FocusState private var isFocused: Bool
 
@@ -46,7 +48,8 @@ public struct PantopusTextField: View {
         contentType: UITextContentType? = nil,
         identifier: String? = nil,
         containerColor: Color = Theme.Color.appSurface,
-        axis: Axis = .horizontal
+        axis: Axis = .horizontal,
+        leadingText: String? = nil
     ) {
         self.label = label
         _text = text
@@ -60,6 +63,7 @@ public struct PantopusTextField: View {
         self.identifier = identifier
         self.containerColor = containerColor
         self.axis = axis
+        self.leadingText = leadingText
     }
 
     public var body: some View {
@@ -84,6 +88,12 @@ public struct PantopusTextField: View {
             }
 
             HStack(spacing: Spacing.s2) {
+                if let leadingText {
+                    Text(leadingText)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
                 input
                 trailingIcon
                     .allowsHitTesting(false)

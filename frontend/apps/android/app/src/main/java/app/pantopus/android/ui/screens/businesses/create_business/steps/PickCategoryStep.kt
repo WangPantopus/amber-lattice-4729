@@ -216,15 +216,16 @@ private fun CustomCategoryField(
 
 // MARK: - Business identity chip (violet)
 
+/** [isNew] false: the claim flow on an existing business, which says "BUSINESS" without "NEW". */
 @Composable
-internal fun BusinessIdentityChip() {
+internal fun BusinessIdentityChip(isNew: Boolean = true) {
     Row(
         modifier =
             Modifier
                 .clip(CircleShape)
                 .background(PantopusColors.businessBg)
                 .padding(horizontal = Spacing.s3, vertical = Spacing.s1)
-                .semantics { contentDescription = "Business, new" }
+                .semantics { contentDescription = if (isNew) "Business, new" else "Business" }
                 .testTag("createBusinessIdentityChip"),
         horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
         verticalAlignment = Alignment.CenterVertically,
@@ -236,7 +237,7 @@ internal fun BusinessIdentityChip() {
             tint = PantopusColors.business,
         )
         Text(
-            text = "BUSINESS · NEW",
+            text = if (isNew) "BUSINESS · NEW" else "BUSINESS",
             style = PantopusTextStyle.overline,
             color = PantopusColors.business,
         )

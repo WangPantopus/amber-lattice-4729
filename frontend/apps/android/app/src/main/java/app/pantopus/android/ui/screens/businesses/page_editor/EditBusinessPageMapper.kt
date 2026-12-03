@@ -86,6 +86,7 @@ internal object EditBusinessPageMapper {
                 website = field(stripUrlScheme(profile?.website.orEmpty()), "yoursite.com"),
                 bookingLink = field(stripUrlScheme(booking), "resy.com/…"),
                 location = locationState(location),
+                entityType = field(profile?.businessType),
             ),
         )
     }
@@ -111,6 +112,7 @@ internal object EditBusinessPageMapper {
         if (content.tagline.isDirty) count++
         if (content.category.isDirty) count++
         if (content.price.isDirty) count++
+        if (content.entityType.isDirty) count++
         val desc = content.description
         if (desc is EditBusinessPageDescriptionState.Field && desc.field.isDirty) count++
         if (content.phone.isDirty) count++

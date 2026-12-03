@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.business_profile
 
+import app.pantopus.android.data.api.models.businesses.BusinessTrustLineDto
 import app.pantopus.android.ui.screens.saved_places.PendingSavePlace
 import app.pantopus.android.ui.theme.PantopusIcon
 
@@ -185,6 +186,15 @@ data class BusinessProfileContent(
     val viewerIsOwner: Boolean,
     /** The business's public page (web `/b/:username`) is live, so Share can hand out that link. */
     val hasPublicPage: Boolean = false,
+    /** P1: licence, bond and insurance from the linked official record; null draws nothing. */
+    val trust: BusinessTrustCard? = null,
+)
+
+/** P1's card: each official line with its state, and the record's source and date. */
+data class BusinessTrustCard(
+    val lines: List<BusinessTrustLineDto>,
+    val source: String?,
+    val checkedOn: String?,
 )
 
 /** Observed UI state for the Business Profile screen. */

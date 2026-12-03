@@ -68,6 +68,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.AddressSuggestionList
+import app.pantopus.android.ui.components.ChipPicker
+import app.pantopus.android.ui.components.ChipPickerOption
+import app.pantopus.android.ui.components.ChipPickerStyle
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.Toast
@@ -77,6 +80,7 @@ import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.rememberAddressSuggestions
 import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.businesses.BusinessAccessNotice
+import app.pantopus.android.ui.screens.businesses.BusinessEntityType
 import app.pantopus.android.ui.screens.businesses.catalog.BusinessCatalogScreen
 import app.pantopus.android.ui.screens.businesses.page_editor.components.EditBusinessBannerLogoEditor
 import app.pantopus.android.ui.screens.businesses.page_editor.components.EditBusinessCompletionStrip
@@ -120,6 +124,7 @@ fun EditBusinessPageScreen(
     val closeError by viewModel.closeError.collectAsStateWithLifecycle()
     val businessClosed by viewModel.businessClosed.collectAsStateWithLifecycle()
     var showsCloseConfirm by remember { mutableStateOf(false) }
+    var showsUnpublishConfirm by remember { mutableStateOf(false) }
     var leaveAfterDiscard by remember { mutableStateOf(false) }
     val hasUnsavedEdits =
         (state as? EditBusinessPageUiState.Loaded)?.content?.let { EditBusinessPageMapper.unsavedCount(it) > 0 } == true
@@ -186,6 +191,12 @@ fun EditBusinessPageScreen(
                     onDayChange = viewModel::updateHoursDay,
                     onApplyWeekdays = viewModel::applyWeekdayHours,
                     onManageServices = viewModel::openCatalog,
+                    onUnpublish =
+                        if (access.canEditProfile && current.content.mode is EditBusinessPageMode.Published) {
+                            { showsUnpublishConfirm = true }
+                        } else {
+                            null
+                        },
                     onCloseBusiness =
                         if (access.canClose) {
                             {
@@ -245,6 +256,28 @@ fun EditBusinessPageScreen(
                 },
                 dismissButton = {
                     TextButton(onClick = cancelDiscard) { Text("Keep editing") }
+                },
+            )
+        }
+        if (showsUnpublishConfirm) {
+            // The words iOS and the web use (fast business onboarding, Phase 0).
+            AlertDialog(
+                onDismissRequest = { showsUnpublishConfirm = false },
+                title = { Text("Unpublish this page?") },
+                text = { Text(UNPUBLISH_BODY) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showsUnpublishConfirm = false
+                            viewModel.unpublish()
+                        },
+                        modifier = Modifier.testTag("editBusinessPage.unpublishConfirm"),
+                    ) {
+                        Text("Unpublish", color = PantopusColors.error)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showsUnpublishConfirm = false }) { Text("Cancel") }
                 },
             )
         }
@@ -320,6 +353,7 @@ internal fun EditBusinessPageLoadedFrame(
     onDayChange: (String, EditBusinessPageHoursRow.State) -> Unit = { _, _ -> },
     onApplyWeekdays: () -> Unit = {},
     onManageServices: () -> Unit = {},
+    onUnpublish: (() -> Unit)? = null,
     onCloseBusiness: (() -> Unit)? = null,
     uploadingMedia: EditBusinessMediaKind? = null,
     onPickMedia: (EditBusinessMediaKind) -> Unit = {},
@@ -378,6 +412,7 @@ internal fun EditBusinessPageLoadedFrame(
                     onPick = onPickMedia.takeUnless { profileMode == EditBusinessFieldMode.ReadOnly },
                 )
                 NameAndTaglineSection(content = content, mode = profileMode, onFieldChange = onFieldChange)
+                BusinessTypeSection(content = content, mode = profileMode, onFieldChange = onFieldChange)
                 DescriptionSection(
                     content = content,
                     mode = profileMode,
@@ -395,6 +430,18 @@ internal fun EditBusinessPageLoadedFrame(
                 // that did nothing, so it stays hidden until one exists (as on iOS).
                 ContactSection(content = content, mode = profileMode, onFieldChange = onFieldChange)
                 LocationSection(content = content, mode = modeFor(access.canEditLocation), onFieldChange = onFieldChange)
+                onUnpublish?.let { unpublish ->
+                    SectionWrapper(overline = "Your page is public") {
+                        Text(
+                            text = UNPUBLISH_BODY,
+                            style = TextStyle(fontSize = 13.sp),
+                            color = PantopusColors.appTextSecondary,
+                        )
+                        TextButton(onClick = unpublish, modifier = Modifier.testTag("editBusinessPage.unpublish")) {
+                            Text("Unpublish", color = PantopusColors.error)
+                        }
+                    }
+                }
                 onCloseBusiness?.let { close ->
                     TextButton(onClick = close, modifier = Modifier.padding(horizontal = Spacing.s4)) {
                         Text("Close business", color = PantopusColors.error)
@@ -601,6 +648,49 @@ private fun NameAndTaglineSection(
                     )
                 }
             }
+        }
+    }
+}
+
+private const val UNPUBLISH_BODY = "Your page goes offline right away. People can't find or view it until you publish it again."
+
+/**
+ * The legal kind of business (`business_type`), the eight the server takes,
+ * named as on the web. Saved with the rest of the page.
+ */
+@Composable
+private fun BusinessTypeSection(
+    content: EditBusinessPageContent,
+    mode: EditBusinessFieldMode,
+    onFieldChange: (EditBusinessPageFieldKey, String) -> Unit,
+) {
+    val picked = BusinessEntityType.from(content.entityType.current)
+    SectionWrapper(overline = "Business type") {
+        if (mode == EditBusinessFieldMode.ReadOnly) {
+            Text(
+                text = picked?.label ?: "Not set",
+                style = TextStyle(fontSize = 14.sp),
+                color = PantopusColors.appText,
+            )
+        } else {
+            ChipPicker(
+                options = BusinessEntityType.entries.map { ChipPickerOption(id = it.wire, label = it.label) },
+                selectedId = picked?.wire,
+                onSelectionChange = { id ->
+                    if (id != null && mode == EditBusinessFieldMode.Editable) {
+                        onFieldChange(EditBusinessPageFieldKey.EntityType, id)
+                    }
+                },
+                style = ChipPickerStyle.Tinted,
+                testTag = "editBusinessPage.businessType",
+            )
+        }
+        picked?.let {
+            Text(
+                text = it.detail,
+                style = TextStyle(fontSize = 12.sp),
+                color = PantopusColors.appTextSecondary,
+            )
         }
     }
 }

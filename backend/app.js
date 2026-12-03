@@ -732,6 +732,10 @@ server.listen(PORT, HOST, async () => {
 
   require('./services/chatPushDelivery').start();
 
+  // The national business catalog's search file (services/businessCatalog/watcher.js): opened from this host's disk
+  // and kept current from its bucket, hourly. Without BUSINESS_CATALOG_PATH or BUSINESS_CATALOG_BUCKET it stays off.
+  if (process.env.NODE_ENV !== 'test') require('./services/businessCatalog/watcher').start();
+
   // Start pg-boss queue workers (Tier 2 jobs)
   // Set PGBOSS_ENABLED=false when running a separate worker container.
   let pgBossBackedJobsStarted = false;

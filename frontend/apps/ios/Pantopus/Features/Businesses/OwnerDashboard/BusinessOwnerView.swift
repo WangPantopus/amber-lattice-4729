@@ -31,6 +31,7 @@ public struct BusinessOwnerView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var isVisible = false
     @State private var wasInBackground = false
+    @State private var claimFlags = BusinessClaimFlags.shared
 
     private let businessId: String
     private let onBack: @MainActor () -> Void
@@ -50,6 +51,10 @@ public struct BusinessOwnerView: View {
     private let onOpenPayments: @MainActor () -> Void
     private let onOpenInvoices: @MainActor () -> Void
     private let onOpenLegal: @MainActor () -> Void
+    /// Find your business and prove it's yours (`business_claim`), for an unverified page.
+    private let onOpenClaim: (@MainActor () -> Void)?
+    /// "Your business file" (`business_file`).
+    private let onOpenFile: (@MainActor () -> Void)?
     /// Business-inbox row taps — opens a chat room (`roomId`, counterpart
     /// name, counterpart handle) or a matched neighborhood post.
     private let onOpenChatRoom: @MainActor (String, String, String) -> Void
@@ -66,6 +71,8 @@ public struct BusinessOwnerView: View {
         onOpenPayments: @escaping @MainActor () -> Void = {},
         onOpenInvoices: @escaping @MainActor () -> Void = {},
         onOpenLegal: @escaping @MainActor () -> Void = {},
+        onOpenClaim: (@MainActor () -> Void)? = nil,
+        onOpenFile: (@MainActor () -> Void)? = nil,
         onOpenChatRoom: @escaping @MainActor (String, String, String) -> Void = { _, _, _ in },
         onOpenPost: @escaping @MainActor (String) -> Void = { _ in },
         content: BusinessOwnerContent? = nil
@@ -81,6 +88,8 @@ public struct BusinessOwnerView: View {
         self.onOpenPayments = onOpenPayments
         self.onOpenInvoices = onOpenInvoices
         self.onOpenLegal = onOpenLegal
+        self.onOpenClaim = onOpenClaim
+        self.onOpenFile = onOpenFile
         self.onOpenChatRoom = onOpenChatRoom
         self.onOpenPost = onOpenPost
     }
@@ -94,6 +103,7 @@ public struct BusinessOwnerView: View {
             // returns to it; a swipe from the edge would close the dashboard too.
             .swipeBackDisabled(mode != .owner)
             .task { await viewModel.load() }
+            .task { await claimFlags.refreshCurrent() }
             .onAppear { isVisible = true }
             .onDisappear { isVisible = false }
             // Access can change while the app is away (a removed teammate), so coming
@@ -132,6 +142,9 @@ public struct BusinessOwnerView: View {
                         onOpenPayments: onOpenPayments,
                         onOpenInvoices: onOpenInvoices,
                         onOpenLegal: onOpenLegal,
+                        onOpenClaim: claimFlags.claim && !payload.isVerified && payload.allows("profile.edit")
+                            ? onOpenClaim : nil,
+                        onOpenFile: claimFlags.file && payload.allows("profile.edit") ? onOpenFile : nil,
                         onPreview: { mode = .preview },
                         onManageCatalog: { mode = .catalog },
                         onOpenInbox: { mode = .inbox },
@@ -235,6 +248,10 @@ struct OwnerEditFrame: View {
     var onOpenPayments: @MainActor () -> Void = {}
     var onOpenInvoices: @MainActor () -> Void = {}
     var onOpenLegal: @MainActor () -> Void = {}
+    /// The claim banner, for an unverified page while `business_claim` is on; nil hides it.
+    var onOpenClaim: (@MainActor () -> Void)?
+    /// "Your business file" while `business_file` is on; nil hides its row.
+    var onOpenFile: (@MainActor () -> Void)?
     let onPreview: @MainActor () -> Void
     /// C2 — opens the catalog manager frame ("Manage" / "Add a service").
     var onManageCatalog: @MainActor () -> Void = {}
@@ -297,6 +314,10 @@ struct OwnerEditFrame: View {
 
     private func scrollBody(in profile: BusinessProfileContent) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
+            if let onOpenClaim {
+                ClaimBusinessBanner(onVerify: onOpenClaim)
+                    .padding(.top, 14)
+            }
             if let offer = content.foundingOffer, content.access.isOwner == true {
                 FoundingOfferBanner(
                     offer: offer,
@@ -385,6 +406,15 @@ struct OwnerEditFrame: View {
         if content.access.isOwner == true || content.allows("profile.edit") || content.allows("sensitive.view") {
             OwnerSectionHeader(title: "Money & legal")
             VStack(spacing: Spacing.s2) {
+                if let onOpenFile {
+                    OwnerNavRow(
+                        icon: .fileSearch,
+                        title: "Your business file",
+                        subtitle: "What public records say about you: confirm, fix or hide",
+                        identifier: "businessOwner.fileRow",
+                        onOpen: onOpenFile
+                    )
+                }
                 if content.access.isOwner == true {
                     OwnerNavRow(
                         icon: .creditCard,

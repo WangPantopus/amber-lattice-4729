@@ -30,9 +30,9 @@ const SERVER_COLUMNS = `id, source, source_id, kind, name, name_folded, address,
   gone_at, business_user_id, linked_at, link_method`;
 
 const PUBLIC_IDENTIFIERS = ['licence', 'ubi', 'ein', 'npi', 'usdot'];
-// Each has its own partial index (foundation migration). `state_entity_id` (a registry's own number) has none, and one
-// unindexed branch would turn the whole lookup into a table scan, so it waits for its index.
-const NUMBER_KEYS = ['licence', 'ubi', 'ein', 'npi', 'usdot'];
+// Each has its own partial index (the foundation migration; state_entity_id, a registry's own number, by
+// 20261203011500). One unindexed key would turn the whole lookup into a table scan.
+const NUMBER_KEYS = ['licence', 'ubi', 'ein', 'npi', 'usdot', 'state_entity_id'];
 const MAX_LIMIT = 25;
 
 let lastWarned = 0;

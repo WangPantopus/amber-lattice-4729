@@ -219,23 +219,25 @@ const blank = (value) => value == null || (typeof value === 'string' && value.tr
  * Fill only what the business left blank, from what the proof is about: the listing's public phone and website, the
  * record's website domain and legal name, and the listing's hours on a location that has none. The registry phone is
  * never written anywhere public. A street is never added here: locations go through the address checks of the
- * location routes, and the app's "Confirm or fix" step offers them.
+ * location routes, and the app's "Confirm or fix" step offers them. A line the owner hid in the business file is empty
+ * on purpose (the file keeps what it hid), so it stays empty.
  */
 async function fillBlanks(businessUserId, { record, place }) {
   const filled = [];
   const { data: profile, error } = await supabaseAdmin.from('BusinessProfile')
-    .select('public_phone, website, primary_location_id')
+    .select('public_phone, website, primary_location_id, attributes')
     .eq('business_user_id', businessUserId)
     .maybeSingle();
   if (error) throw error;
   if (!profile) return filled;
+  const hidden = (key) => profile.attributes?.file_overrides?.[key]?.state === 'hidden';
   const updates = {};
-  if (blank(profile.public_phone) && place?.phone_e164) {
+  if (blank(profile.public_phone) && !hidden('public_phone') && place?.phone_e164) {
     updates.public_phone = place.phone_e164;
     filled.push('public_phone');
   }
   const website = httpsUrl(place?.website) || httpsUrl(record?.website_domain);
-  if (blank(profile.website) && website) {
+  if (blank(profile.website) && !hidden('website') && website) {
     updates.website = website;
     filled.push('website');
   }

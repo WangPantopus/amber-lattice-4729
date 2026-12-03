@@ -236,6 +236,8 @@ data class EditBusinessPageContent(
     val website: EditBusinessPageField,
     val bookingLink: EditBusinessPageField?,
     val location: EditBusinessPageLocation,
+    /** `business_type` key ("for_profit", "home_service", …); blank when the server has none. */
+    val entityType: EditBusinessPageField = EditBusinessPageField(original = "", current = ""),
 ) {
     /** Publishing requires identity; the completeness checklist is advisory. */
     val missingPublishRequirements: Int
@@ -312,4 +314,5 @@ enum class EditBusinessPageFieldKey {
     City,
     State,
     Zip,
+    EntityType,
 }

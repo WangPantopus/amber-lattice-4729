@@ -276,6 +276,21 @@ function categoryOf(tags) {
 }
 
 /** "1213 U St NW" and "1213 U St NW, Washington, DC", from the address tags. */
+/**
+ * A venue's local facts, as mappers wrote them (fast business onboarding's prefill reads them for one place; the
+ * picker's answers don't carry them): the OSM `opening_hours` string, and wheelchair access and outdoor seating.
+ * Null when it has none of them. An index built before these tags existed gives none.
+ */
+function factsOf(tags) {
+  const text = (value, max) => (typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : null);
+  const facts = {
+    opening_hours: text(tags.opening_hours, 255),
+    wheelchair: text(tags.wheelchair, 20),
+    outdoor_seating: text(tags.outdoor_seating, 20),
+  };
+  return Object.values(facts).some((value) => value !== null) ? facts : null;
+}
+
 function addressOf(tags) {
   const street = [tags['addr:housenumber'], tags['addr:street']].filter(Boolean).join(' ');
   const full = [street, tags['addr:city'], tags['addr:state']].filter(Boolean).join(', ');
@@ -314,6 +329,7 @@ function toRecords(elements) {
       halfLng: Number.isFinite(halfLng) ? halfLng : 0,
       address,
       fullAddress,
+      facts: factsOf(tags),
     });
   }
   return records;
@@ -592,7 +608,8 @@ async function searchVenues({ q, latitude, longitude, limit = SEARCH_LIMIT }) {
  *
  * @returns {Promise<object|null>} a row in the GeoPlace shape (toPlace)
  */
-async function venueNear({ placeId, latitude, longitude, maxDistance }) {
+/** The ranked row for one venue id near a point, from the index or the cached Overpass answers; null if not there. */
+async function rowNear({ placeId, latitude, longitude, maxDistance }) {
   if (typeof placeId !== 'string' || !/^osm:(node|way|relation)\/\d+$/.test(placeId)) return null;
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || !(maxDistance > 0)) return null;
   let records = isSurelyInUS(latitude, longitude) ? await indexRecords(latitude, longitude, maxDistance) : null;
@@ -604,10 +621,24 @@ async function venueNear({ placeId, latitude, longitude, maxDistance }) {
     }));
     records = [...cached.flat(), ...(await indexRecords(latitude, longitude, maxDistance) || [])];
   }
-  const row = ranked(records.filter((record) => record.id === placeId), latitude, longitude, maxDistance)[0];
+  return ranked(records.filter((record) => record.id === placeId), latitude, longitude, maxDistance)[0] || null;
+}
+
+async function venueNear({ placeId, latitude, longitude, maxDistance }) {
+  const row = await rowNear({ placeId, latitude, longitude, maxDistance });
   return row ? toPlace(row) : null;
 }
 
+/**
+ * One venue's local facts ({ opening_hours, wheelchair, outdoor_seating }, each a mapper's string or null) from the
+ * same index and cache venueNear reads, with no Overpass call. Null when the venue isn't there or the index it came
+ * from predates these tags; a caller that needs the hours then may ask OpenStreetMap for the one place.
+ */
+async function venueFactsNear({ placeId, latitude, longitude, maxDistance }) {
+  const row = await rowNear({ placeId, latitude, longitude, maxDistance });
+  return row?.record?.facts || null;
+}
+
 module.exports = {
-  venuesNear, searchVenues, venueNear, categoryOf, toRecords, overpassQuery, ATTRIBUTION,
+  venuesNear, searchVenues, venueNear, venueFactsNear, categoryOf, toRecords, overpassQuery, ATTRIBUTION,
 };
