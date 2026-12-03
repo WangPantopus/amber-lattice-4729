@@ -52,6 +52,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.ui.components.EmptyState
+import app.pantopus.android.ui.screens.place.today.magazine.LocalBriefRows
+import app.pantopus.android.ui.screens.place.today.magazine.readerLink
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusElevations
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -252,6 +254,17 @@ internal fun TodayBriefing(
             modifier = Modifier.testTag("todayDetailSignals"),
         ) {
             SignalsList(content.signals, onOpenRoute = { route -> if (DeepLinkRouter.canRoute(route)) DeepLinkRouter.handle(route) })
+        }
+
+        if (content.localBriefs.isNotEmpty()) {
+            TodaySectionCard(title = "Top local briefs around you", modifier = Modifier.testTag("todayDetailLocalBriefs")) {
+                // The same rows as Today's At home; Open goes to the Story Reader.
+                LocalBriefRows(
+                    briefs = content.localBriefs,
+                    onOpen = { brief -> if (DeepLinkRouter.canRoute(brief.readerLink)) DeepLinkRouter.handle(brief.readerLink) },
+                    modifier = Modifier.padding(start = Spacing.s3, end = Spacing.s3, bottom = Spacing.s3),
+                )
+            }
         }
 
         if (content.around.isNotEmpty()) {

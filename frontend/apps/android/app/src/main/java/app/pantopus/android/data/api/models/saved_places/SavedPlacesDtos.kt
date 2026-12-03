@@ -2,6 +2,8 @@
 
 package app.pantopus.android.data.api.models.saved_places
 
+import app.pantopus.android.data.api.models.aroundyou.AroundYouMagazineDto
+import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
 import app.pantopus.android.data.api.models.feed.FeedPost
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
@@ -110,12 +112,21 @@ data class AroundYouDto(
      * from a server before the lists (and when the posts could not be made): no chips show then.
      */
     val lists: List<AroundYouListDto>? = null,
+    /**
+     * Around you as a local magazine (founder, 2026-12-02; `CONTRACT.md` §3.2): the edition, chips, alert, lead story,
+     * rows and shelves. Sent whenever [available] is true by a server with the redesign; null from an older one.
+     */
+    val magazine: AroundYouMagazineDto? = null,
 ) {
     /** The server sent the items as posts (one from before the posts sends only the rows). */
     val hasPosts: Boolean get() = sections.any { it.posts != null }
 
     /** Every section's posts, in page order. */
     val posts: List<FeedPost> get() = sections.flatMap { it.posts.orEmpty() }
+
+    /** Every post the page's cards act on: the sections' and the magazine's stories', each once. */
+    val cardPosts: List<FeedPost>
+        get() = (posts + magazine?.allStories?.mapNotNull { it.post }.orEmpty()).distinctBy { it.id }
 }
 
 /** A list Around you offers as a chip: `all`, `talked` (what people replied or reacted to) or a topic. */
@@ -138,6 +149,8 @@ data class AroundYouListPageDto(
     val list: String? = null,
     val posts: List<FeedPost> = emptyList(),
     val next: String? = null,
+    /** The page's stories as magazine cards, in the order of [posts] (`CONTRACT.md` §3.2); empty from an older server. */
+    val stories: List<StoryCardDto> = emptyList(),
 )
 
 /**

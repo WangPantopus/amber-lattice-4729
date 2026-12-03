@@ -206,6 +206,8 @@ data class TodayTabParts(
     val pickup: PickupJourney = PickupJourney(),
     /** The house on Today (the server's switch on): the picture's things and the card under it; null: Today as it was. */
     val house: TodayHouse? = null,
+    /** "Top local briefs around you" (Around you redesign), under the sky; null: none. */
+    val localBriefs: (@Composable () -> Unit)? = null,
 )
 
 /**
@@ -338,6 +340,8 @@ fun PlaceTodayDetailContent(
     TodaySunCard(intel)
     // Share, under the sun card: today's sky as a picture or a clip.
     TodaySkyShare(intel, now, tab.skyShare)
+    // The best local stories around this place, under the sky (as on the web).
+    tab.localBriefs?.invoke()
     // 5. Coming up at home, with the full calendar one tap away.
     PickupEditorRequestEffect(tab.pickup, ready = viewModel != null && shownCalendar != null, open = openPickup)
     PickupLitRequestEffect(

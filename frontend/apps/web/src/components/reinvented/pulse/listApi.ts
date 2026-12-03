@@ -214,6 +214,8 @@ export interface Nearest {
   box: Box | null;
   miles?: number;
   within?: number;
+  /** Set when the server widened time (`week` or `all`) from a quiet Live view before flying farther away. */
+  time?: MapTime;
 }
 /** The wider first look's distance: "within 1 mile", "within 5 miles" up to 25 (the list's own bands), else "about 30 miles away". */
 export function nearestDistance(miles: number): string {
@@ -224,7 +226,12 @@ export function nearestDistance(miles: number): string {
 export function readNearest(point: Point | null, time: MapTime, filters: Record<string, string> | null, signal?: AbortSignal): Promise<Nearest> {
   return get<Nearest>(
     '/api/reinvented/nearest',
-    { ...(point ? { latitude: point.latitude, longitude: point.longitude } : {}), time, ...(filters || {}) },
+    {
+      ...(point ? { latitude: point.latitude, longitude: point.longitude } : {}),
+      time,
+      ...(time === 'live' && !filters ? { widen_time: '1' } : {}),
+      ...(filters || {}),
+    },
     { signal },
   );
 }

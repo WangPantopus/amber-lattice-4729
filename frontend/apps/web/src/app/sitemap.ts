@@ -4,6 +4,7 @@ import { isLaunchCutPath } from '@/lib/featureFlags';
 import { fetchPublicCardDesigns, openThankYou, publicShelvesOn } from '@/lib/publicShare';
 import { GUIDE_PAGES } from '@/lib/site/guidePages';
 import { GUIDES } from '@/lib/site/guides';
+import { fetchNewsSitemap, isNewsPagePath } from '@/lib/site/news';
 import { PILLAR_PAGES } from '@/lib/site/pillarPages';
 
 // The pages search engines may read, at the address every page's canonical link uses. robots.ts points to this file
@@ -17,14 +18,14 @@ const SITE_URL = 'https://pantopus.com';
 
 // Public pages anyone can read, signed in or not (robots.ts keeps the private paths out).
 const PUBLIC_PAGES = [
-  '/', '/start', '/tax-check', '/cards', '/download', '/pricing', '/help', '/register', '/login',
+  '/', '/start', '/tax-check', '/cards', '/news', '/download', '/pricing', '/help', '/register', '/login',
   '/verify-claim', '/verify-residency',
   '/about', '/about/data-sources', '/contact', '/privacy', '/terms', '/child-safety', '/delete-account',
 ];
 
-// The day each guide's facts were last read again (its own `checked` date, printed on the page): the one "last
-// changed" date the site can state truthfully. Other pages carry none; a date that only says "today" teaches a search
-// engine to ignore the field.
+// The day each guide's facts were last read again (its own `checked` date, printed on the page): a "last changed" date
+// the site can state truthfully, as is a news page's `updated_at` (newsPages below). Other pages carry none; a date
+// that only says "today" teaches a search engine to ignore the field.
 const GUIDE_CHECKED = new Map(GUIDES.map((guide) => [`/guides/${guide.slug}`, guide.checked]));
 
 type GuideIndex = {
@@ -72,22 +73,36 @@ async function cardPages(): Promise<{ paths: string[]; pictures: Map<string, str
   };
 }
 
+// The local news pages (Around you, 2026-12-02): every story whose brief is ready and each place's page that may be
+// indexed, from the backend's one list (kept ten minutes), never a call per story. Their `updated_at` is the day the
+// page last changed (a new source, an update to the brief), so each entry carries it.
+async function newsPages(): Promise<{ paths: string[]; changed: Map<string, string> }> {
+  const data = await fetchNewsSitemap();
+  if (!data) return { paths: [], changed: new Map() };
+  const entries = [...data.hubs, ...data.stories].filter((entry) => typeof entry?.path === 'string' && isNewsPagePath(entry.path));
+  return {
+    paths: entries.map((entry) => entry.path),
+    changed: new Map(entries.filter((entry) => Number.isFinite(Date.parse(entry.updated_at))).map((entry) => [entry.path, entry.updated_at])),
+  };
+}
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const [cards, counties] = await Promise.all([cardPages(), countyPages()]);
+  const [cards, counties, news] = await Promise.all([cardPages(), countyPages(), newsPages()]);
   const pages = [
     ...PUBLIC_PAGES,
     ...PILLAR_PAGES.map((page) => page.path),
     ...GUIDE_PAGES.map((page) => page.path),
     ...cards.paths,
     ...counties,
+    ...news.paths,
   ];
   // A page listed twice (a pillar page also named in PUBLIC_PAGES) is listed once; a switched-off feature's pages,
   // which redirect home, not at all.
   return [...new Set(pages)]
     .filter((path) => !isLaunchCutPath(path))
     .map((path) => {
-      const checked = GUIDE_CHECKED.get(path);
+      const changed = GUIDE_CHECKED.get(path) ?? news.changed.get(path);
       const picture = cards.pictures.get(path);
-      return { url: `${SITE_URL}${path}`, ...(checked ? { lastModified: checked } : {}), ...(picture ? { images: [picture] } : {}) };
+      return { url: `${SITE_URL}${path}`, ...(changed ? { lastModified: changed } : {}), ...(picture ? { images: [picture] } : {}) };
     });
 }

@@ -206,6 +206,12 @@ public enum BusinessesEndpoints {
         )
     }
 
+    /// `POST /api/businesses/:businessId/locations` — add a location; the address check runs on the server and
+    /// refuses a home's street (`422`). Route `backend/routes/businesses.js:1882`.
+    public static func createLocation(businessId: String, body: CreateBusinessLocationRequest) -> Endpoint {
+        Endpoint(method: .post, path: "/api/businesses/\(businessId)/locations", body: body)
+    }
+
     /// `GET /api/businesses/check-username` — username availability check
     /// (no auth). Returns `{ available, reason? }`.
     /// Route `backend/routes/businesses.js:358`.

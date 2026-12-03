@@ -597,6 +597,22 @@ export interface HubToday {
   fetched_at: string;
   expires_at: string;
   meta: HubTodayMeta;
+  /**
+   * The top one or two local Pantopus Briefs for the place (Around you Magazine, 2026-12-02), the person's muted
+   * topics left out; drawn in the At home card as "Top local briefs around you". Absent from servers before them.
+   */
+  local_briefs?: HubTodayLocalBrief[];
+}
+
+/** One "Top local briefs around you" row: opens the story in Today → Around you's Story Reader. */
+export interface HubTodayLocalBrief {
+  story_id: string;
+  post_id: string;
+  headline: string;
+  topic_label: string;
+  source_count: number;
+  /** "/app/today/around/<story_id>" */
+  link: string;
 }
 
 // ─── Notification Preferences ───────────────────────────────

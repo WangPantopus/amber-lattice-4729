@@ -293,9 +293,8 @@ public struct PulseTabRoot: View {
             path.replaceNavigationPath(NavigationPath())
             _ = router.consume()
         case let .post(id):
-            path.replaceNavigationPath(NavigationPath())
-            path.append(.post(postId: id))
             _ = router.consume()
+            openLinkedPost(id)
         default:
             break
         }
@@ -556,6 +555,22 @@ private extension PulseTabRoot {
         switch feed.state {
         case .loaded, .empty: return true
         case .loading, .error: return false
+        }
+    }
+}
+
+private extension PulseTabRoot {
+    /// A post link: an Around you story's post opens the Story Reader in Today (AYM contract §3.6); any other post is
+    /// pushed on this stack, as always.
+    func openLinkedPost(_ id: String) {
+        Task { @MainActor in
+            if await AroundYouStoryProbe.isStory(postId: id) {
+                router.completePostArrival(id: id)
+                router.handle(path: "/app/today/around/\(id)")
+            } else {
+                path.replaceNavigationPath(NavigationPath())
+                path.append(.post(postId: id))
+            }
         }
     }
 }
