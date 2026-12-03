@@ -9,7 +9,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const { writeAuditLog } = require('../../utils/businessPermissions');
 const { calculateAndStoreCompleteness } = require('../../utils/businessCompleteness');
 const sources = require('./sources');
-const { displayPhone, domainOf, isoDay } = require('./proofs');
+const { displayPhone, domainOf, isoDay, httpsUrl } = require('./proofs');
 const { linkedRecordCandidates } = require('./ladder');
 const { ClaimError } = require('./evidence');
 
@@ -94,7 +94,7 @@ async function sourceFacts(businessUserId, profile) {
         checked_on: day(place.source_date), official: false };
       put('name', { value: place.name, ...base });
       if (place.phone_e164) put('public_phone', { value: displayPhone(place.phone_e164), ...base });
-      if (place.website) put('website', { value: place.website, ...base });
+      if (httpsUrl(place.website)) put('website', { value: httpsUrl(place.website), ...base });
       if (!place.home_like && place.street) {
         put('address', { value: addressText({ street: place.street, city: place.city, state: place.state,
           zipcode: place.zipcode }), ...base });

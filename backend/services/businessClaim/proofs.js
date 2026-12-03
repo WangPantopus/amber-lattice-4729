@@ -42,6 +42,14 @@ function domainOf(urlOrDomain) {
   return host;
 }
 
+/** A full http(s) URL for a website given as a URL or a bare domain ("lacamas.com" → "https://lacamas.com"), or null. */
+function httpsUrl(value) {
+  const text = String(value || '').trim();
+  if (!text) return null;
+  const withScheme = /^https?:\/\//i.test(text) ? text : `https://${text.replace(/^\/+/, '')}`;
+  return domainOf(withScheme) ? withScheme : null;
+}
+
 /** A domain on a site that hosts many businesses (a Facebook page, a Wix subdomain). */
 function isSharedSite(domain) {
   return Boolean(domain) && SHARED_SITES.some((site) => onSite(domain, site));
@@ -86,15 +94,17 @@ const PROOF_ORDER = ['registry_phone', 'domain_email', 'dns_txt', 'catalog_phone
  * The proofs a found business can use, fastest first. `members` are the tied entries of one result:
  * { source: 'public_record'|'catalog'|'map_place', has_phone, website_domain, website, street, home_like }.
  */
-function availableProofs(members) {
+function availableProofs(members, chainDomains = new Set()) {
   const proofs = new Set(['document']);
   const registryPhone = members.some((m) => m.source === 'public_record' && m.has_phone);
   if (registryPhone) proofs.add('registry_phone');
-  if (members.some((m) => ownDomain(m.website_domain || m.website))) proofs.add('domain_email');
-  if (members.some((m) => {
+  // A chain's domain (many locations, or a brand) proves a job at the chain, not this store.
+  const usable = (m) => {
     const domain = domainOf(m.website_domain || m.website);
-    return domain && !isSharedSite(domain);
-  })) proofs.add('dns_txt');
+    return domain && !isSharedSite(domain) && !chainDomains.has(domain) && !m.brand ? domain : null;
+  };
+  if (members.some((m) => usable(m) && ownDomain(usable(m)))) proofs.add('domain_email');
+  if (members.some((m) => usable(m))) proofs.add('dns_txt');
   if (!registryPhone && members.some((m) => m.source !== 'public_record' && m.has_phone)) proofs.add('catalog_phone');
   if (members.some((m) => m.street) && !members.some((m) => m.home_like)) proofs.add('mail_code');
   return PROOF_ORDER.filter((proof) => proofs.has(proof));
@@ -110,6 +120,9 @@ function isoDay(value) {
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString().slice(0, 10);
 }
 
+// A domain on this many listings or more is a chain's: its email or DNS proves a job there, not one store.
+const CHAIN_LISTINGS = 3;
+
 module.exports = {
-  isoDay, domainOf, ownDomain, isSharedSite, isFreeEmailDomain, maskPhone, displayPhone, maskEmail, availableProofs, PROOF_ORDER,
+  CHAIN_LISTINGS, httpsUrl, isoDay, domainOf, ownDomain, isSharedSite, isFreeEmailDomain, maskPhone, displayPhone, maskEmail, availableProofs, PROOF_ORDER,
 };

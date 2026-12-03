@@ -7,12 +7,14 @@
 const { tie, normalizePhone, namesAgree } = require('../../utils/businessTieRule');
 const sources = require('./sources');
 const { recordIdOf, catalogRefOf } = require('./link');
-const { domainOf, displayPhone, isoDay } = require('./proofs');
+const { domainOf, displayPhone, isoDay, httpsUrl } = require('./proofs');
 const { osmHoursNear, osmHoursFor } = require('./osmHours');
 
 const CACHE_TTL_MS = 15 * 60 * 1000;
 const CACHE_MAX = 500;
-const WEBSITE_DEADLINE_MS = 8000;
+// The reader fetches for up to ~6 s and its Claude draft can take up to 12 s more; the apps call this in the
+// background ("This is my business") and use it at "Confirm or fix".
+const WEBSITE_DEADLINE_MS = 20000;
 const cache = new Map();
 
 function cached(key) {
@@ -111,7 +113,7 @@ function placeFields(place) {
       zipcode: place.zipcode || null }, ...base });
   }
   if (place.phone_e164) fields.push({ key: 'public_phone', value: displayPhone(place.phone_e164), ...base });
-  if (place.website) fields.push({ key: 'website', value: place.website, ...base });
+  if (httpsUrl(place.website)) fields.push({ key: 'website', value: httpsUrl(place.website), ...base });
   const socials = place.socials && Object.fromEntries(Object.entries(place.socials).filter(([, v]) => v));
   if (socials && Object.keys(socials).length) fields.push({ key: 'social_links', value: socials, ...base });
   const categories = Array.isArray(place.categories) && place.categories.length ? place.categories
@@ -154,9 +156,11 @@ async function recordsForPlace(place) {
 
 // ─── The answer ─────────────────────────────────────────────────────────────
 
-async function websitePart(url, userId, known) {
+async function websitePart(url, userId, known, requestSignal) {
   if (!url) return { website: { url: null, fetched: false, reason: 'no_website' } };
-  const signal = AbortSignal.timeout(WEBSITE_DEADLINE_MS);
+  // Ends when the app hangs up, or at the deadline.
+  const signal = requestSignal ? AbortSignal.any([requestSignal, AbortSignal.timeout(WEBSITE_DEADLINE_MS)])
+    : AbortSignal.timeout(WEBSITE_DEADLINE_MS);
   const { ok, value } = await sources.call('enrichment', 'enrichFromWebsite', [{ url, userId, signal, ai: true, known }], null);
   if (!ok || !value) return { website: { url, fetched: false, reason: 'fetch_failed' } };
   return value;
@@ -166,7 +170,7 @@ async function websitePart(url, userId, known) {
  * @param {{ candidate_id: string, website_url?: string }} body
  * @param {{ userId: string }} ctx
  */
-async function enrichPreview(body, { userId }) {
+async function enrichPreview(body, { userId, signal }) {
   const candidateId = String(body.candidate_id || '');
   const websiteInput = body.website_url ? String(body.website_url).slice(0, 2048) : '';
   const key = `${userId}|${candidateId}|${websiteInput}`;
@@ -216,18 +220,21 @@ async function enrichPreview(body, { userId }) {
     }
   }
 
-  const websiteUrl = websiteInput || listing?.website || (officialRecord?.website_domain
-    ? `https://${officialRecord.website_domain}` : null) || osm?.website || null;
+  const websiteUrl = httpsUrl(websiteInput) || httpsUrl(listing?.website) || (officialRecord?.website_domain
+    ? `https://${officialRecord.website_domain}` : null) || httpsUrl(osm?.website) || null;
   // What the website reader is told we already know (it reads the page either way; the AI draft fills only gaps).
   const site = await websitePart(websiteUrl, userId, {
     phone_e164: listing?.phone_e164 || null,
     city: listing?.city || officialRecord?.city || null,
     has_hours: suggestedHours.length > 0,
     has_description: false,
-  });
+  }, signal);
   if (!suggestedHours.length && Array.isArray(site.suggested_hours)) suggestedHours = site.suggested_hours;
 
-  const websiteFields = (site.fields || []).map((f) => ({ ...f, official: false }))
+  const websiteFields = (site.fields || [])
+    .map((f) => (f.key === 'website' ? { ...f, value: httpsUrl(f.value) } : f))
+    .filter((f) => f.key !== 'website' || f.value)
+    .map((f) => ({ ...f, official: false }))
     .sort((a, b) => (a.source === 'website_ai_draft') - (b.source === 'website_ai_draft'));
   const fields = [
     ...(officialRecord ? recordFields(officialRecord) : []),

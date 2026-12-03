@@ -13,6 +13,7 @@ const { namesAgree } = require('../../utils/businessTieRule');
 const { grantVerifiedTypeFee } = require('../businessEntityService');
 const sources = require('./sources');
 const { ClaimError } = require('./evidence');
+const { CHAIN_LISTINGS, domainOf, httpsUrl } = require('./proofs');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SUPPORT_URL = `${String(process.env.WEB_APP_URL || process.env.APP_URL || 'https://pantopus.com').replace(/\/+$/, '')}/support`;
@@ -114,6 +115,23 @@ async function reloadTarget(businessUserId, ids) {
   }, { required: false });
 }
 
+/**
+ * The domains among these that belong to a chain: on CHAIN_LISTINGS or more catalog listings, or on a branded one.
+ * A chain's email or DNS proves a job at the chain, not ownership of one store (S2's finding). Unknown when the
+ * catalog can't be read: then nothing counts as a chain here, and the proofs still need the domain on the record.
+ */
+async function chainDomainsOf(domains) {
+  const unique = [...new Set(domains.map(domainOf).filter(Boolean))];
+  const answers = await Promise.all(unique.map((domain) => sources.call('catalog', 'byDomain',
+    [domain, { limit: CHAIN_LISTINGS }], [])));
+  const chains = new Set();
+  unique.forEach((domain, i) => {
+    const listings = answers[i].value || [];
+    if (listings.length >= CHAIN_LISTINGS || listings.some((p) => p && p.brand)) chains.add(domain);
+  });
+  return chains;
+}
+
 // ─── Linking ────────────────────────────────────────────────────────────────
 
 /** Link the record to this business, atomically: a record another business holds is never taken over. */
@@ -176,7 +194,7 @@ async function fillBlanks(businessUserId, { record, place }) {
     updates.public_phone = place.phone_e164;
     filled.push('public_phone');
   }
-  const website = place?.website || (record?.website_domain ? `https://${record.website_domain}` : null);
+  const website = httpsUrl(place?.website) || httpsUrl(record?.website_domain);
   if (blank(profile.website) && website) {
     updates.website = website;
     filled.push('website');
@@ -200,14 +218,18 @@ async function fillBlanks(businessUserId, { record, place }) {
   const hours = Array.isArray(place?.hours) ? place.hours.filter((h) => Number.isInteger(h.day_of_week)
     && h.day_of_week >= 0 && h.day_of_week <= 6 && /^\d{2}:\d{2}$/.test(h.open_time || '')
     && /^\d{2}:\d{2}$/.test(h.close_time || '')) : [];
-  if (hours.length && profile.primary_location_id) {
+  // Through the weekly-hours function the hours editor uses (one location's 1–7 rows, atomically). A week of split days
+  // (lunch and dinner) has more rows than it takes, so it is left to the owner's "Confirm or fix" step.
+  if (hours.length && hours.length <= 7 && profile.primary_location_id) {
     const { count, error: countError } = await supabaseAdmin.from('BusinessHours')
       .select('id', { count: 'exact', head: true }).eq('location_id', profile.primary_location_id);
     if (!countError && (count || 0) === 0) {
-      const { error: hoursError } = await supabaseAdmin.from('BusinessHours').insert(hours.map((h) => ({
-        location_id: profile.primary_location_id, day_of_week: h.day_of_week,
-        open_time: h.open_time, close_time: h.close_time, is_closed: false,
-      })));
+      const { error: hoursError } = await supabaseAdmin.rpc('replace_business_weekly_hours', {
+        p_business_id: businessUserId,
+        p_location_id: profile.primary_location_id,
+        p_hours: hours.map((h) => ({ day_of_week: h.day_of_week, open_time: h.open_time, close_time: h.close_time,
+          is_closed: false, notes: null })),
+      });
       if (!hoursError) filled.push('hours');
       else logger.warn('businessClaim.fill_hours_failed', { businessUserId, error: hoursError.message });
     }
@@ -332,6 +354,6 @@ async function completeProof({ businessUserId, actorUserId, method, target, evid
 }
 
 module.exports = {
-  METHODS, SUPPORT_URL, recordIdOf, catalogRefOf, resolveTarget, reloadTarget, targetIds, linkRecord, upgradeStatus,
+  chainDomainsOf, METHODS, SUPPORT_URL, recordIdOf, catalogRefOf, resolveTarget, reloadTarget, targetIds, linkRecord, upgradeStatus,
   fillBlanks, approveNonprofitByEin, completeProof, placeLinkedElsewhere, linkedRefusal,
 };

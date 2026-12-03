@@ -78,7 +78,10 @@ const body = (req) => (req.body && typeof req.body === 'object' ? req.body : {})
 router.get('/find', verifyToken, claimOn, findLimiter, answer('find', (req) => find(req.query || {})));
 
 router.post('/enrich-preview', verifyToken, claimOn, enrichLimiter, answer('enrich', async (req) => {
-  const result = await enrichPreview(body(req), { userId: A(req) });
+  // The website reader stops when the app hangs up.
+  const hangUp = new AbortController();
+  req.res.on('close', () => { if (!req.res.writableFinished) hangUp.abort(); });
+  const result = await enrichPreview(body(req), { userId: A(req), signal: hangUp.signal });
   if (result && result.unavailable) {
     throw new ClaimError(503, 'proof_unavailable', 'We can\'t look that business up right now. Try again soon.');
   }

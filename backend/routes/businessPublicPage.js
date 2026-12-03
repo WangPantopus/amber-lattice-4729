@@ -16,6 +16,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const optionalAuth = require('../middleware/optionalAuth');
 const { trustFor } = require('../services/businessClaim/trust');
+const { withoutServerKeys } = require('../services/businessClaim/attributes');
 const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../services/businessAddressService');
 
 
@@ -52,6 +53,8 @@ router.get('/:username/:slug', async (req, res) => {
     if (!profile) {
       return res.status(404).json({ error: 'Business profile not published' });
     }
+    // The server's own attributes (proofs, the owner's business-file answers) are never public.
+    if (profile.attributes) profile.attributes = withoutServerKeys(profile.attributes);
 
     const { data: locationRows } = await supabaseAdmin
       .from('BusinessLocation')
@@ -235,6 +238,8 @@ router.get('/:username', optionalAuth, async (req, res) => {
     if (!profile) {
       return res.status(404).json({ error: 'Business profile not published' });
     }
+    // The server's own attributes (proofs, the owner's business-file answers) are never public.
+    if (profile.attributes) profile.attributes = withoutServerKeys(profile.attributes);
 
     // 3. Get active locations
     const { data: locationRows } = await supabaseAdmin

@@ -207,6 +207,9 @@ async function domainStart(businessUserId, actorUserId, body) {
   const target = await link.resolveTarget(businessUserId, body);
   const siteDomain = targetDomain(target);
   if (!siteDomain) throw new ClaimError(422, 'no_domain_on_record', 'This record doesn\'t list a website of the business\'s own. Try another way.');
+  if (target.place?.brand || (await link.chainDomainsOf([siteDomain])).has(siteDomain)) {
+    throw new ClaimError(422, 'no_domain_on_record', "This website is shared by a chain's many locations, so it can't prove this one. Use this location's phone or a postcard.", { chain: true });
+  }
   if (!sameSite(emailDomain, siteDomain)) {
     throw new ClaimError(422, 'domain_mismatch', `Use an email ending in @${siteDomain}, the website on this record.`,
       { domain: siteDomain });
@@ -252,9 +255,12 @@ const domainConfirm = (b, a, body) => codeConfirm(b, a, body, 'domain_code', 'do
 
 async function dnsStart(businessUserId, actorUserId, body) {
   const target = await link.resolveTarget(businessUserId, body);
-  const listed = [target.record?.website_domain, target.place?.website_domain || target.place?.website]
+  const named = [target.record?.website_domain, target.place?.website_domain || target.place?.website]
     .map(domainOf).filter((d) => d && !isSharedSite(d));
-  if (!listed.length) throw new ClaimError(422, 'no_domain_on_record', 'This record doesn\'t list a website of the business\'s own. Try another way.');
+  if (!named.length) throw new ClaimError(422, 'no_domain_on_record', 'This record doesn\'t list a website of the business\'s own. Try another way.');
+  const chains = target.place?.brand ? new Set(named) : await link.chainDomainsOf(named);
+  const listed = named.filter((d) => !chains.has(d));
+  if (!listed.length) throw new ClaimError(422, 'no_domain_on_record', "This website is shared by a chain's many locations, so it can't prove this one. Use this location's phone or a postcard.", { chain: true });
   let domain = listed[0];
   if (body.domain) {
     const asked = domainOf(body.domain);

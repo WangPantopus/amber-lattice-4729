@@ -99,6 +99,7 @@ const {
   internalBusinessEmail, isInternalBusinessEmail, businessContactEmail,
 } = require('../services/businessClaim/internalEmail');
 const { trustFor } = require('../services/businessClaim/trust');
+const { withoutServerKeys, keepServerKeys } = require('../services/businessClaim/attributes');
 const { loadChatPeople, chatPersonRow, reviewerRow } = require('../services/chatPeople');
 
 
@@ -1349,6 +1350,7 @@ router.get('/:businessId', verifyToken, async (req, res) => {
       if (profile) {
         publicProfile = { ...profile };
         for (const field of PRIVATE_PROFILE_FIELDS) delete publicProfile[field];
+        if (publicProfile.attributes) publicProfile.attributes = withoutServerKeys(publicProfile.attributes);
         publicProfile.primary_location = publicLocations.find((l) => l.is_primary) || publicLocations[0] || null;
       }
       return res.json({
@@ -1592,6 +1594,21 @@ router.patch('/:businessId', verifyToken, validate(updateBusinessSchema), async 
         .eq('business_user_id', businessId)
         .maybeSingle();
       previousType = current?.business_type || null;
+    }
+
+    // The attributes a proof and the business file keep (catalog_ids, claim, file_overrides) are the server's: a
+    // client's attributes replace the rest and never set or clear those.
+    if (profileFields.attributes !== undefined) {
+      const { data: current, error: attributesError } = await supabaseAdmin
+        .from('BusinessProfile')
+        .select('attributes')
+        .eq('business_user_id', businessId)
+        .maybeSingle();
+      if (attributesError) {
+        logger.error('Error reading business attributes', { error: attributesError.message });
+        return res.status(500).json({ error: 'Failed to update profile' });
+      }
+      profileFields.attributes = keepServerKeys(current?.attributes, profileFields.attributes);
     }
 
     // Update BusinessProfile
@@ -3833,6 +3850,8 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
     if (!profile) {
       return res.status(404).json({ error: 'Business profile not published' });
     }
+    // The server's own attributes (proofs, the owner's business-file answers) are never public.
+    if (profile.attributes) profile.attributes = withoutServerKeys(profile.attributes);
 
     // Get active locations, as anyone outside the business may see them
     const { data: locationRows } = await supabaseAdmin

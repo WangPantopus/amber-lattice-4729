@@ -9,6 +9,7 @@ const logger = require('../../utils/logger');
 const { tie, namesAgree, foldName, normalizePhone } = require('../../utils/businessTieRule');
 const sources = require('./sources');
 const { availableProofs, maskPhone, displayPhone, domainOf, isoDay } = require('./proofs');
+const { chainDomainsOf } = require('./link');
 
 const MAX_RESULTS = 8;
 const MAP_DEADLINE_MS = 400;
@@ -136,6 +137,7 @@ function fromCatalog(p, exact) {
     public_phone: p.phone_e164 || null,
     website_domain: p.website_domain || domainOf(p.website),
     website: p.website || null,
+    brand: p.brand || null,
     checked_on: day(p.source_date),
     claimed_by: null,
     home_like: Boolean(p.home_like),
@@ -272,7 +274,7 @@ async function linkedPlaces(entries) {
 
 // ─── The answer ────────────────────────────────────────────────────────────
 
-function resultOf(group, businessId) {
+function resultOf(group, businessId, chainDomains) {
   const members = [...group.members].sort((a, b) => LEAD[a.source] - LEAD[b.source]);
   const lead = members[0];
   const homeLike = members.some((m) => m.home_like);
@@ -312,7 +314,7 @@ function resultOf(group, businessId) {
     maybe_also: group.maybe.map(({ entry, reason }) => ({
       candidate_id: entry.candidate_id, name: entry.name, source_label: entry.source_label, reason,
     })),
-    available_proofs: availableProofs(members.map((m) => ({ ...m, home_like: homeLike }))),
+    available_proofs: availableProofs(members.map((m) => ({ ...m, home_like: homeLike })), chainDomains),
   };
 }
 
@@ -391,11 +393,12 @@ async function find(params) {
 
   entries.sort((a, b) => compareRanks(rankOf(a, { query, city, state }), rankOf(b, { query, city, state })));
   const groups = groupEntries(entries).slice(0, MAX_RESULTS);
+  const chainDomains = await chainDomainsOf(groups.flatMap((g) => g.members.map((m) => m.website_domain)));
 
   const recordsOk = recordAnswers.length ? recordAnswers.some((a) => a.ok) : Boolean(sources.records());
   const catalogOk = catalogAnswers.length ? catalogAnswers.some((a) => a.ok) : await sources.catalogAvailable();
   return {
-    results: groups.map((group) => resultOf(group, businessId)),
+    results: groups.map((group) => resultOf(group, businessId, chainDomains)),
     sources: {
       records: recordsOk ? 'ok' : 'unavailable',
       catalog: catalogOk ? 'ok' : 'unavailable',
