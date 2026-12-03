@@ -539,6 +539,7 @@ app.use('/api/businesses', businessFoundingRoutes); // Founding business offer (
 app.use('/api/businesses', businessSeatRoutes); // Business Seats — MUST be before businessRoutes (static: /my-seats, /seats/*)
 app.use('/api/businesses', businessVerificationRoutes); // Business verification (param: /:businessId/verify/*)
 app.use('/api/businesses', require('./routes/businessClaim')); // Find your business, proofs, business file (switches business_claim, business_file)
+app.use('/api/businesses', require('./routes/businessMoney')); // Invoices, pay-links, refunds, statement, customers (Wave A)
 app.use('/api/businesses', businessRoutes);   // Business profile + CRUD (has /:businessId catch-all)
 app.use('/api/businesses', businessIamRoutes); // Business IAM (team, roles)
 app.use('/api/b', businessPublicPageRoutes);  // Public business page (SEO-friendly)

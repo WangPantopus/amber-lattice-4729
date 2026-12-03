@@ -99,6 +99,51 @@ async function gatherPlanEvidence(payment) {
 }
 
 /**
+ * A business sale's own record for a disputed payment (Wave A): an invoice, pay-link or counter payment (what was
+ * asked for, the tax and tip, when it was sent and paid, the task it came from), a booking (when, what, its status and
+ * cancellation terms), or a session package (the pack, and the sessions used and when). Null for anything else.
+ */
+async function gatherBusinessEvidence(payment) {
+  const businessId = payment.metadata?.business_user_id || payment.payee_id;
+  const { data: business } = businessId
+    ? await supabaseAdmin.from('User').select('id, name, username').eq('id', businessId).maybeSingle() : { data: null };
+  if (payment.metadata?.type === 'invoice_payment' && payment.metadata?.invoice_id) {
+    const { data: invoice, error } = await supabaseAdmin.from('BusinessInvoice')
+      .select('id, line_items, subtotal_cents, tax_cents, tip_cents, total_cents, refunded_cents, status, way_in, memo, due_date, created_at, paid_at, gig_id, plan_post_id')
+      .eq('id', payment.metadata.invoice_id).maybeSingle();
+    if (error) throw new Error(`Unable to load dispute invoice: ${error.message}`);
+    if (!invoice || invoice.plan_post_id) return null;
+    const leadId = payment.metadata?.lead_gig_id || invoice.gig_id;
+    const { data: lead } = leadId
+      ? await supabaseAdmin.from('Gig').select('id, title, status, owner_confirmed_at, worker_completed_at').eq('id', leadId).maybeSingle()
+      : { data: null };
+    return { kind: invoice.way_in === 'counter_qr' ? 'counter' : invoice.way_in === 'pay_link' ? 'pay_link' : 'invoice', business, invoice, lead };
+  }
+  if (payment.payment_type === 'booking_payment' && (payment.booking_id || payment.metadata?.booking_id)) {
+    const { data: booking, error } = await supabaseAdmin.from('Booking')
+      .select('id, start_at, end_at, status, created_at, created_via, policy_snapshot, event_type_id, cancelled_at')
+      .eq('id', payment.booking_id || payment.metadata.booking_id).maybeSingle();
+    if (error) throw new Error(`Unable to load dispute booking: ${error.message}`);
+    if (!booking) return null;
+    const { data: eventType } = booking.event_type_id
+      ? await supabaseAdmin.from('EventType').select('name').eq('id', booking.event_type_id).maybeSingle() : { data: null };
+    return { kind: 'booking', business, booking, eventType };
+  }
+  if (payment.payment_type === 'package_payment') {
+    const { data: credit, error } = await supabaseAdmin.from('PackageCredit')
+      .select('id, total, remaining, purchased_at, package_id').eq('payment_id', payment.id).maybeSingle();
+    if (error) throw new Error(`Unable to load dispute package: ${error.message}`);
+    if (!credit) return null;
+    const [{ data: pkg }, { data: used }] = await Promise.all([
+      supabaseAdmin.from('BookingPackage').select('name, sessions_count').eq('id', credit.package_id).maybeSingle(),
+      supabaseAdmin.from('Booking').select('start_at, status').eq('package_credit_id', credit.id).order('start_at').limit(50),
+    ]);
+    return { kind: 'package', business, credit, pkg, used: used || [] };
+  }
+  return null;
+}
+
+/**
  * Gather all evidence for a disputed payment.
  *
  * @param {string} paymentId - Payment UUID
@@ -208,6 +253,8 @@ async function gatherEvidence(paymentId) {
   // A plan payment's own record (B2 to B6): the plan, the guest's place, the check, the plan's chat.
   const planEvidence = await gatherPlanEvidence(payment);
   if (planEvidence?.chatMessages?.length) chatMessages = planEvidence.chatMessages;
+  // An invoice, pay-link, counter payment, booking or package's own record (Wave A).
+  const businessEvidence = planEvidence ? null : await gatherBusinessEvidence(payment);
 
   return {
     payment,
@@ -218,6 +265,7 @@ async function gatherEvidence(paymentId) {
     review,
     chatMessages,
     plan: planEvidence,
+    business: businessEvidence,
   };
 }
 
@@ -275,6 +323,51 @@ function buildStripeEvidence(evidence) {
     if (check) {
       docParts.push(`Check made: ${new Date(check.created_at).toISOString()}, started by ${check.started_by === 'guest' ? 'the guest' : 'the business'}`);
       if (check.paid_at) docParts.push(`Check paid: ${new Date(check.paid_at).toISOString()}, total ${usd(check.total_cents)}`);
+    }
+  }
+
+  // ─── A business sale (Wave A): an invoice, pay-link, counter payment, booking or package ───
+  if (evidence.business) {
+    const b = evidence.business;
+    const usd = (cents) => `${currency} ${(Number(cents || 0) / 100).toFixed(2)}`;
+    const seller = b.business?.name || b.business?.username || 'the business';
+    if (b.invoice) {
+      const inv = b.invoice;
+      const items = (Array.isArray(inv.line_items) ? inv.line_items : []).slice(0, 20)
+        .map((item) => `${String(item?.description || 'Item').slice(0, 120)} x${Number(item?.quantity || 1)}: ${usd(Number(item?.amount_cents || 0) * Number(item?.quantity || 1))}`);
+      const how = { invoice: 'an invoice sent to the customer by name', pay_link: 'a payment link the business sent', counter: 'the business\'s counter, paid in person by the signed-in customer' }[b.kind];
+      stripeEvidence.product_description = [
+        `In-person goods or services from ${seller}, paid through ${how}.`,
+        ...items,
+        `Subtotal ${usd(inv.subtotal_cents)}${inv.tax_cents ? `, sales tax ${usd(inv.tax_cents)}` : ''}${inv.tip_cents ? `, tip chosen by the customer ${usd(inv.tip_cents)}` : ''}; total paid ${usd(inv.total_cents)}.`,
+      ].join('\n').substring(0, 1500);
+      if (inv.paid_at) stripeEvidence.service_date = new Date(inv.paid_at).toISOString().split('T')[0];
+      docParts.push('BUSINESS PAYMENT RECORD');
+      docParts.push(`Request made: ${new Date(inv.created_at).toISOString()}${inv.due_date ? `, due ${String(inv.due_date).slice(0, 10)}` : ''}`);
+      if (inv.paid_at) docParts.push(`Paid by the signed-in customer: ${new Date(inv.paid_at).toISOString()}`);
+      if (inv.memo) docParts.push(`Note on the request: "${String(inv.memo).substring(0, 300)}"`);
+      if (inv.refunded_cents) docParts.push(`Already refunded by the business: ${usd(inv.refunded_cents)}`);
+      if (b.lead) {
+        docParts.push(`From the task "${b.lead.title}" (status ${b.lead.status})${b.lead.owner_confirmed_at ? `, the customer confirmed the work on ${new Date(b.lead.owner_confirmed_at).toISOString()}` : ''}`);
+      }
+    } else if (b.booking) {
+      const bk = b.booking;
+      stripeEvidence.product_description = `In-person appointment with ${seller}: "${b.eventType?.name || 'Appointment'}", ${usd(payment.amount_total)}.`;
+      stripeEvidence.service_date = new Date(bk.start_at).toISOString().split('T')[0];
+      docParts.push('BOOKING RECORD');
+      docParts.push(`Booked: ${new Date(bk.created_at).toISOString()} (${bk.created_via === 'in_app' ? 'in the Pantopus app' : 'through the business\'s booking link'}) by the signed-in customer`);
+      docParts.push(`Appointment: ${new Date(bk.start_at).toISOString()} to ${new Date(bk.end_at).toISOString()}; status ${bk.status}`);
+      if (bk.cancelled_at) docParts.push(`Cancelled: ${new Date(bk.cancelled_at).toISOString()}`);
+      const policy = bk.policy_snapshot || {};
+      if (policy.refund_policy) docParts.push(`Cancellation terms shown at booking: refund policy "${policy.refund_policy}", free cancellation until ${policy.cancellation_window_min || 0} minutes before the start`);
+    } else if (b.credit) {
+      const used = b.used.filter((x) => ['confirmed', 'completed'].includes(x.status));
+      stripeEvidence.product_description = `A pack of ${b.credit.total} in-person sessions with ${seller}: "${b.pkg?.name || 'Sessions'}", ${usd(payment.amount_total)}.`;
+      stripeEvidence.service_date = new Date(b.credit.purchased_at).toISOString().split('T')[0];
+      docParts.push('SESSION PACKAGE RECORD');
+      docParts.push(`Bought by the signed-in customer: ${new Date(b.credit.purchased_at).toISOString()}`);
+      docParts.push(`Sessions: ${b.credit.total} in the pack, ${b.credit.remaining} unused`);
+      if (used.length) docParts.push(`Sessions booked with it: ${used.map((x) => new Date(x.start_at).toISOString()).join(', ')}`);
     }
   }
 

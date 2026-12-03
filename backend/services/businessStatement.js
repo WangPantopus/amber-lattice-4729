@@ -25,11 +25,19 @@ function monthRange(month) {
   return { month: value, from: new Date(Date.UTC(y, m - 1, 1)).toISOString(), to: new Date(Date.UTC(y, m, 1)).toISOString() };
 }
 
-/** The card fee the business bears on a payment (0 where Pantopus pays it, and on a full refund). */
+/**
+ * The card fee the business bears on a payment: all of it where it pays the card fee, a tip's share
+ * (round(fee × tip ÷ total), WA L&I) where Pantopus pays the sale's, 0 otherwise and on a full refund. The figure
+ * settled from the charge (metadata.business_card_fee_cents) once known; the estimate until then.
+ */
 function businessCardFee(p) {
   if (p.payment_status === 'refunded_full') return 0;
   if (p.metadata?.business_card_fee_cents != null) return Number(p.metadata.business_card_fee_cents);
-  return p.metadata?.card_fee_by === 'business' ? Number(p.metadata?.card_fee_cents ?? p.amount_processing_fee ?? 0) : 0;
+  const whole = Number(p.metadata?.card_fee_cents ?? p.amount_processing_fee ?? 0);
+  if (p.metadata?.card_fee_by === 'business') return whole;
+  const tip = p.tip_cents || 0;
+  if (p.metadata?.tip_card_fee_by === 'business' && tip > 0 && p.amount_total > 0) return Math.round((whole * tip) / p.amount_total);
+  return 0;
 }
 
 async function statementFor(businessId, monthParam) {

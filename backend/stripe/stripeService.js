@@ -651,7 +651,10 @@ class StripeService {
         gigId: payment.gig_id, payerId: payment.payer_id, payeeId: payment.payee_id, amount: payment.amount_total,
       });
     }
-    if (payment.payment_status !== PAYMENT_STATES.AUTHORIZE_PENDING || !payment.stripe_payment_intent_id) {
+    // A declined card the payer replaced on the same intent (authorization_failed) is read the same way: Stripe says
+    // whether the new card's hold is there.
+    if (![PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED].includes(payment.payment_status)
+      || !payment.stripe_payment_intent_id) {
       return { payment_status: payment.payment_status };
     }
     const intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id);
@@ -765,70 +768,89 @@ class StripeService {
   }
 
   /**
-   * One way to price a sale (the business graph's shared piece 4, as Plans for the holidays' contract 10.1 changes it).
-   * `basis` is who brought the customer: 'pantopus' (today's rate, which every existing payment uses) or 'own'.
+   * One way to price a sale (the business graph's shared piece 4, as Plans for the holidays' contract 10.1 and Wave A,
+   * spec section 3, change it). `basis` is who brought the customer: 'pantopus' or 'own'.
    *
-   *   anything but a plan, 'pantopus'   getEffectiveFeeRate, card fee paid by Pantopus: exactly calculateFees today
-   *   plan_spot 'pantopus'              the same
-   *   plan_spot 'own'                   5%, or the business's own rate if lower; 0 for a founding business in its
-   *                                     founding year; card fee paid by the business
-   *   plan_bill 'pantopus'              5%, or the business's own rate if lower; card fee paid by the business
-   *   plan_bill 'own'                   1%, or the business's own rate if lower; 0 in the founding year; card fee by
-   *                                     the business
-   *   plan_tip                          nothing; card fee paid by the business
+   *   sold_type   'pantopus'                               'own'                                    sale's card fee
+   *   plan_spot   the business's rate                      5% or lower (0 in the founding year)     Pantopus / business
+   *   plan_bill   5% or lower                              1% or lower (0 in the founding year)     business
+   *   invoice     the business's rate                      2% or lower (0 in the founding year)     Pantopus / business
+   *   pay_link    5% or lower                              1% or lower (0 in the founding year)     business
+   *   booking,    the business's rate                      5% or lower (0 in the founding year)     Pantopus / business
+   *   package
+   *   plan_tip, invoice_tip, booking_tip: nothing; the whole card fee is the business's
+   *   anything else (a task, a cancellation fee): the business's rate, card fee by Pantopus; 'own' is refused
    *
-   * `amountCents` never includes a tip; `tipCents` rides beside it, takes no rate, and only enters the charge (and so
-   * its card fee). Where the business pays the card fee, `amountToPayeeCents` uses the estimate until the charge's
-   * real fee is known (contract K9), and `cardFeeEstimateCents` says so.
+   * `amountCents` is the sale alone: never the tip, never the pass-through tax. Pantopus's percent is taken on it only.
+   * `tipCents` and `taxCents` ride beside it and only enter the charge (and so its card fee). A tip's share of the card
+   * fee is always the business's, in proportion: round(card fee × tip ÷ charge) (WA L&I). Where Pantopus pays the sale's
+   * card fee, the business pays only that tip share; where the business pays the card fee, it pays the whole fee.
+   * `amountToPayeeCents` uses the 2.9% + 30¢ estimate until the charge's real fee is known (contract K9).
+   *
+   *   charge          = sale + tax + tip
+   *   platform fee    = floor(sale × rate ÷ 100)
+   *   tip card fee    = round(whole card fee × tip ÷ charge)        (0 without a tip)
+   *   business's fee  = whole card fee (business pays) or tip card fee (Pantopus pays the sale's)
+   *   to the business = charge − platform fee − business's fee
    *
    * @returns {Promise<{ feePct: number, feeBasis: 'pantopus'|'own', platformFeeCents: number,
-   *   cardFeeBorneBy: 'pantopus'|'business', amountToPayeeCents: number, cardFeeEstimateCents: number|null }>}
+   *   cardFeeBorneBy: 'pantopus'|'business', amountToPayeeCents: number, cardFeeEstimateCents: number|null,
+   *   chargeCents: number, businessCardFeeCents: number, tipCardFeeCents: number }>}
    */
-  async priceSale({ businessUserId, soldType, amountCents, basis = 'pantopus', tipCents = 0 }) {
+  async priceSale({ businessUserId, soldType, amountCents, basis = 'pantopus', tipCents = 0, taxCents = 0 }) {
     if (!Number.isSafeInteger(amountCents) || amountCents < 0) throw new Error('priceSale: amountCents must be whole cents');
     if (!Number.isSafeInteger(tipCents) || tipCents < 0) throw new Error('priceSale: tipCents must be whole cents');
+    if (!Number.isSafeInteger(taxCents) || taxCents < 0) throw new Error('priceSale: taxCents must be whole cents');
     const feeBasis = basis === 'own' ? 'own' : 'pantopus';
-    const planKind = ['plan_spot', 'plan_bill', 'plan_tip'].includes(soldType);
-    if (feeBasis === 'own' && !planKind) throw new Error(`priceSale: the own basis is for plans, not ${soldType}`);
+    const tipKind = ['plan_tip', 'invoice_tip', 'booking_tip'].includes(soldType);
+    const priced = ['plan_spot', 'plan_bill', 'invoice', 'pay_link', 'booking', 'package'].includes(soldType);
+    if (feeBasis === 'own' && !priced && !tipKind) throw new Error(`priceSale: the own basis is not for ${soldType}`);
 
     let feePct;
     let cardFeeBorneBy = 'business';
-    if (soldType === 'plan_tip') {
+    if (tipKind) {
       feePct = 0;
     } else {
       const businessRate = await this.getEffectiveFeeRate(businessUserId);
-      if (!planKind || (soldType === 'plan_spot' && feeBasis === 'pantopus')) {
+      // What Pantopus takes on the business's own customer, and on one Pantopus brought where that is not the full rate.
+      const own = { plan_spot: 5, plan_bill: 1, invoice: 2, pay_link: 1, booking: 5, package: 5 }[soldType];
+      const pantopusCeiling = { plan_bill: 5, pay_link: 5 }[soldType];
+      if (!priced || (feeBasis === 'pantopus' && pantopusCeiling === undefined)) {
+        // Pantopus brought the customer (or this isn't a business sale): the full rate, card fee included.
         feePct = businessRate;
         cardFeeBorneBy = 'pantopus';
       } else if (feeBasis === 'own' && await this._inFoundingYear(businessUserId)) {
         feePct = 0;
       } else {
-        const ceiling = soldType === 'plan_bill' && feeBasis === 'own' ? 1 : 5;
-        feePct = Math.min(ceiling, businessRate);
+        feePct = Math.min(feeBasis === 'own' ? own : pantopusCeiling, businessRate);
       }
     }
 
+    const chargeCents = amountCents + taxCents + tipCents;
     const platformFeeCents = Math.floor(amountCents * feePct / 100);
-    if (cardFeeBorneBy === 'pantopus') {
-      return { feePct, feeBasis, platformFeeCents, cardFeeBorneBy,
-        amountToPayeeCents: amountCents - platformFeeCents, cardFeeEstimateCents: null };
-    }
-    // The card fee is on the whole charge, the tip included.
-    const chargeCents = amountCents + tipCents;
-    const cardFeeEstimateCents = this.estimateCardFeeCents(chargeCents);
-    return { feePct, feeBasis, platformFeeCents, cardFeeBorneBy,
-      amountToPayeeCents: chargeCents - platformFeeCents - cardFeeEstimateCents, cardFeeEstimateCents };
+    const wholeCardFeeCents = this.estimateCardFeeCents(chargeCents);
+    const tipCardFeeCents = tipCents > 0 && chargeCents > 0 ? Math.round((wholeCardFeeCents * tipCents) / chargeCents) : 0;
+    const businessCardFeeCents = cardFeeBorneBy === 'business' ? wholeCardFeeCents : tipCardFeeCents;
+    return {
+      feePct, feeBasis, platformFeeCents, cardFeeBorneBy, chargeCents, businessCardFeeCents, tipCardFeeCents,
+      amountToPayeeCents: chargeCents - platformFeeCents - businessCardFeeCents,
+      // The estimate stands in until the charge reports its fee, wherever the business pays any of it.
+      cardFeeEstimateCents: businessCardFeeCents > 0 ? wholeCardFeeCents : null,
+    };
   }
 
   /**
-   * Where the business pays the card fee (a sale priced with cardFeeBorneBy 'business'), fixes its share once the card
-   * company has reported the charge's fee (contract K9): amount_to_payee = total - Pantopus's fee - the card fee.
-   * Answers the payment when the share is fixed (now or before), null while the fee isn't reported yet. Any other
-   * payment is answered as it is, untouched.
+   * Where the business pays a card fee (the whole of it: metadata.card_fee_by 'business'; or a tip's share of it:
+   * metadata.tip_card_fee_by 'business'), fixes its share once the card company has reported the charge's fee
+   * (contract K9): amount_to_payee = total − Pantopus's fee − the business's fee, the tip's share being
+   * round(fee × tip ÷ total). Answers the payment when the share is fixed (now or before), null while the fee isn't
+   * reported yet. Any other payment is answered as it is, untouched.
    */
   async settleCardFeeShare(paymentId) {
     const payment = await this._readPayment(paymentId);
-    if (payment.metadata?.card_fee_by !== 'business' || payment.metadata?.card_fee_reported_at) return payment;
+    const whole = payment.metadata?.card_fee_by === 'business';
+    const tipShare = !whole && payment.metadata?.tip_card_fee_by === 'business' && (payment.tip_cents || 0) > 0;
+    if ((!whole && !tipShare) || payment.metadata?.card_fee_reported_at) return payment;
     if (!payment.stripe_charge_id) return null;
     const charge = await stripe.charges.retrieve(payment.stripe_charge_id, { expand: ['balance_transaction'] });
     const reported = charge?.balance_transaction?.fee;
@@ -838,12 +860,16 @@ class StripeService {
     // and the payment says where the figure came from.
     const fee = reported > 0 ? reported : this.estimateCardFeeCents(payment.amount_total);
     const source = reported > 0 ? 'reported' : 'standard_rate';
-    const toPayee = payment.amount_total - payment.amount_platform_fee - fee;
+    const tip = payment.tip_cents || 0;
+    const tipFee = tip > 0 && payment.amount_total > 0 ? Math.round((fee * tip) / payment.amount_total) : 0;
+    const businessFee = whole ? fee : tipFee;
+    const toPayee = payment.amount_total - payment.amount_platform_fee - businessFee;
     if (toPayee < 0) throw new Error('Card fee exceeds the business share');
     const { data, error } = await supabaseAdmin.from('Payment').update({
       amount_processing_fee: fee,
       amount_to_payee: toPayee,
-      metadata: { ...payment.metadata, card_fee_cents: fee, card_fee_source: source, card_fee_reported_at: new Date().toISOString() },
+      metadata: { ...payment.metadata, card_fee_cents: fee, business_card_fee_cents: businessFee, tip_card_fee_cents: tipFee,
+        card_fee_source: source, card_fee_reported_at: new Date().toISOString() },
     }).eq('id', paymentId).is('metadata->>card_fee_reported_at', null).select().maybeSingle();
     if (error) throw error;
     return data || this._readPayment(paymentId);
@@ -1055,11 +1081,14 @@ class StripeService {
     // Whose platform fee rate prices this payment, when that is not the payee (an invoice is priced for its business
     // but paid to the business's owner).
     feeRateSubjectId,
-    // What was sold, for a payment that records it (shared piece 4): { soldType, soldId, basis, tipCents,
+    // What was sold, for a payment that records it (shared piece 4): { soldType, soldId, basis, tipCents, taxCents,
     // payoutAfter }. The payment is then priced by priceSale for feeRateSubjectId (or the payee); without it, as before.
+    // `amount` is the whole charge: the sale plus its tax plus its tip.
     sale,
     // The Payment row's payment_type: 'gig_payment' unless a caller names its own (a paid plan spot is 'plan_payment').
     paymentType = 'gig_payment',
+    // The end of the payer's card statement line ("PANTOPUS* <suffix>"), for a business's own payments.
+    statementDescriptorSuffix = null,
   }) {
     try {
       if (existingPaymentId) {
@@ -1080,8 +1109,9 @@ class StripeService {
       let saleColumns = {};
       if (sale) {
         const tipCents = sale.tipCents || 0;
+        const taxCents = sale.taxCents || 0;
         const priced = await this.priceSale({ businessUserId: feeRateSubjectId || payeeId, soldType: sale.soldType,
-          amountCents: amount - tipCents, basis: sale.basis, tipCents });
+          amountCents: amount - tipCents - taxCents, basis: sale.basis, tipCents, taxCents });
         fees = {
           platformFee: priced.platformFeeCents,
           amountToPayee: priced.amountToPayeeCents,
@@ -1089,8 +1119,11 @@ class StripeService {
           // the charge reports its real fee.
           estimatedStripeFee: priced.cardFeeEstimateCents ?? this.calculateFees(amount).estimatedStripeFee,
         };
-        // Where the business pays the card fee, its share is fixed once the charge reports that fee (contract K9).
+        // Where the business pays the card fee (all of it, or a tip's share), its share is fixed once the charge
+        // reports that fee (contract K9).
         if (priced.cardFeeBorneBy === 'business') metadata = { ...metadata, card_fee_by: 'business' };
+        else if (priced.tipCardFeeCents > 0) metadata = { ...metadata, card_fee_by: 'pantopus', tip_card_fee_by: 'business' };
+        if (taxCents > 0) metadata = { ...metadata, tax_cents: taxCents };
         saleColumns = {
           sold_type: sale.soldType,
           sold_id: sale.soldId || null,
@@ -1133,15 +1166,30 @@ class StripeService {
       if (paymentMethodId) {
         piParams.payment_method = paymentMethodId;
       }
+      if (statementDescriptorSuffix) {
+        piParams.statement_descriptor_suffix = statementDescriptorSuffix;
+      }
       if (offSession) {
         piParams.off_session = true;
         piParams.confirm = true;
         piParams.metadata.off_session = 'true';
       }
 
-      const paymentIntent = idempotencyKey
-        ? await stripe.paymentIntents.create(piParams, { idempotencyKey })
-        : await stripe.paymentIntents.create(piParams);
+      let paymentIntent;
+      try {
+        paymentIntent = idempotencyKey
+          ? await stripe.paymentIntents.create(piParams, { idempotencyKey })
+          : await stripe.paymentIntents.create(piParams);
+      } catch (err) {
+        // The statement line is a nicety: Stripe refuses a suffix that makes the account's descriptor too long or
+        // otherwise invalid, and a payment must never fail for it. Retried once without it, under its own key.
+        if (!piParams.statement_descriptor_suffix || !/statement_descriptor/i.test(`${err?.param || ''} ${err?.message || ''}`)) throw err;
+        logger.warn('PaymentIntent statement suffix refused; creating without it', { error: err.message });
+        delete piParams.statement_descriptor_suffix;
+        paymentIntent = idempotencyKey
+          ? await stripe.paymentIntents.create(piParams, { idempotencyKey: `${idempotencyKey}:nodesc` })
+          : await stripe.paymentIntents.create(piParams);
+      }
 
       // Determine initial status based on Stripe response
       let initialStatus = PAYMENT_STATES.AUTHORIZE_PENDING;

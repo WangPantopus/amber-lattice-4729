@@ -1,0 +1,154 @@
+'use strict';
+
+/**
+ * Wave A, unified business money: the small rules every business rail asks the same way (invoices, pay-links, the
+ * counter QR, bookings, packages).
+ *
+ *  - isBusinessInsider: nobody pays their own business (money invariant 6). The business itself, and anyone on its
+ *    active team or holding one of its active seats, is refused as a payer. A failed check refuses too.
+ *  - feeBasisFor: who brought the customer, which sets the rate (spec section 3A; founder decision W1). Pantopus
+ *    brought them when the sale comes from a Pantopus lead (a task or Crew Day), or when the customer's record says
+ *    Pantopus brought them and this is their first paid purchase; a customer Pantopus surfaced with no record yet
+ *    (`discovered`) counts too. Everything else is the business's own. A failed read answers 'own', so nobody is
+ *    charged a newcomer's rate on a guess (as isNewToBusiness).
+ *  - payoutAccountReady: a business takes card payments only into its own Stripe payout account, once Stripe has
+ *    enabled both its charges and its payouts (founder decision W4): money never lands in a business wallet nobody
+ *    can open.
+ */
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+
+function money(cents) {
+  const n = Number(cents || 0);
+  const sign = n < 0 ? '−' : '';
+  return `${sign}$${(Math.abs(n) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/** "Dec 5" for a time, in `timeZone` (the business's own; UTC when it has none). Null for no or a bad time. */
+function dayText(at, timeZone = 'UTC') {
+  const t = at ? new Date(at) : null;
+  if (!t || Number.isNaN(t.getTime())) return null;
+  try {
+    return t.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone });
+  } catch (_) {
+    return t.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  }
+}
+
+/** The business's own time zone (its primary location's), or UTC. Never throws. */
+async function businessTimeZone(businessUserId) {
+  try {
+    const { data } = await supabaseAdmin.from('BusinessLocation').select('timezone')
+      .eq('business_user_id', businessUserId).eq('is_active', true).order('is_primary', { ascending: false }).limit(1).maybeSingle();
+    return data?.timezone || 'UTC';
+  } catch (_) {
+    return 'UTC';
+  }
+}
+
+/**
+ * True when the person is the business, or on its active team or seats. Throws (503) when it can't be checked, so a
+ * caller never lets a payment through on a guess.
+ */
+async function isBusinessInsider(businessUserId, userId) {
+  if (!businessUserId || !userId) return false;
+  if (String(businessUserId).toLowerCase() === String(userId).toLowerCase()) return true;
+  const { data, error } = await supabaseAdmin.rpc('business_insider', { p_business_user_id: businessUserId, p_user_id: userId });
+  if (error) {
+    logger.warn('businessMoney.insider_check_failed', { businessUserId, error: error.message });
+    throw Object.assign(new Error("We couldn't check this payment right now. Please try again."), { statusCode: 503, code: 'INSIDER_CHECK_UNAVAILABLE' });
+  }
+  return data === true;
+}
+
+const OWN_BUSINESS = { status: 400, code: 'OWN_BUSINESS', error: "You can't pay your own business." };
+
+/**
+ * 'pantopus' or 'own' for a sale to `customerUserId` (see the file's notes).
+ * @param {{ businessUserId: string, customerUserId: string|null, lead?: boolean, discovered?: boolean }} opts
+ */
+async function feeBasisFor({ businessUserId, customerUserId, lead = false, discovered = false }) {
+  if (lead) return 'pantopus';
+  if (!businessUserId || !customerUserId) return discovered ? 'pantopus' : 'own';
+  const { data, error } = await supabaseAdmin.from('BusinessCustomer').select('first_basis, paid_count')
+    .eq('business_user_id', businessUserId).eq('user_id', customerUserId).maybeSingle();
+  if (error) {
+    logger.warn('businessMoney.fee_basis_read_failed', { businessUserId, error: error.message });
+    return 'own';
+  }
+  if (data) return data.first_basis === 'pantopus' && Number(data.paid_count || 0) === 0 ? 'pantopus' : 'own';
+  return discovered ? 'pantopus' : 'own';
+}
+
+/** The business's Stripe payout account when Stripe has enabled its charges and payouts; null otherwise. */
+async function payoutAccountReady(businessUserId) {
+  const { data, error } = await supabaseAdmin.from('StripeAccount')
+    .select('stripe_account_id, charges_enabled, payouts_enabled').eq('user_id', businessUserId).maybeSingle();
+  if (error) throw Object.assign(new Error("We couldn't check this business's payout account. Please try again."), { statusCode: 503, code: 'PAYOUT_CHECK_UNAVAILABLE' });
+  return data && data.stripe_account_id && data.charges_enabled === true && data.payouts_enabled === true ? data : null;
+}
+
+const CANNOT_RECEIVE = {
+  status: 409, code: 'BUSINESS_CANNOT_RECEIVE',
+  error: "This business can't take card payments yet. Its owner needs to finish setting up payouts.",
+};
+
+/** True when the user row is a business account. Null when it can't be read. */
+async function isBusinessAccount(userId) {
+  if (!userId) return false;
+  const { data, error } = await supabaseAdmin.from('User').select('account_type').eq('id', userId).maybeSingle();
+  if (error) return null;
+  return data?.account_type === 'business';
+}
+
+/**
+ * How a business sees its customers (money invariant 8): a first name ("Priya") and, on a live alert, a last initial
+ * ("Dana L."). Someone with a Local Profile goes by its name, never the private account's; a business by its name.
+ * Never a last name, address, phone or email. Map of user id → { first, short }; people it can't read are left out.
+ */
+async function personNames(userIds) {
+  const ids = [...new Set((userIds || []).filter(Boolean).map(String))];
+  const out = new Map();
+  for (let offset = 0; offset < ids.length; offset += 100) {
+    const batch = ids.slice(offset, offset + 100);
+    const [{ data: users, error: e1 }, { data: profiles, error: e2 }] = await Promise.all([
+      supabaseAdmin.from('User').select('id, first_name, last_name, name, account_type').in('id', batch),
+      supabaseAdmin.from('LocalProfile').select('user_id, display_name').in('user_id', batch),
+    ]);
+    if (e1 || e2) {
+      logger.warn('businessMoney.names_unread', { error: (e1 || e2).message });
+      continue;
+    }
+    const local = new Map((profiles || []).map((p) => [String(p.user_id), p.display_name]));
+    for (const u of users || []) {
+      let first;
+      let initial = '';
+      const display = u.account_type === 'business' ? null : local.get(String(u.id));
+      if (u.account_type === 'business') {
+        first = (u.name || '').trim();
+      } else if (display) {
+        const words = String(display).trim().split(/\s+/);
+        first = words[0];
+        initial = words.length > 1 ? words[words.length - 1].charAt(0) : '';
+      } else {
+        first = (u.first_name || u.name || '').trim().split(/\s+/)[0];
+        initial = (u.last_name || '').trim().charAt(0);
+      }
+      first = first || 'Customer';
+      out.set(String(u.id), { first, short: initial ? `${first} ${initial.toUpperCase()}.` : first });
+    }
+  }
+  return out;
+}
+
+/** "Dana L." (first name and last initial) for the business's live alerts; "A customer" when unknown. */
+async function payerShortName(userId) {
+  if (!userId) return 'A customer';
+  return (await personNames([userId])).get(String(userId))?.short || 'A customer';
+}
+
+module.exports = {
+  money, dayText, businessTimeZone, isBusinessInsider, OWN_BUSINESS, feeBasisFor, payoutAccountReady, CANNOT_RECEIVE, isBusinessAccount, payerShortName,
+  personNames,
+};

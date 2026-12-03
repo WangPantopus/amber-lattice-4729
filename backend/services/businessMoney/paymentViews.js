@@ -1,0 +1,160 @@
+'use strict';
+
+/**
+ * How a business sees one of its payments (Wave A: the payment detail and refund sheet, the payments list). Every
+ * figure is the server's, in cents with its text: what the customer paid (subtotal, tax, tip), what was refunded,
+ * Pantopus's fee, the business's card fee, and what is the business's, which is paid out or on its way:
+ *
+ *   paid − refunded − Pantopus's fee − the business's card fee = the business's share (paid out, on its way, or held
+ *   while disputed)
+ *
+ * The customer is a first name and last initial (money invariant 8).
+ */
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const { businessCardFee } = require('../businessStatement');
+const shared = require('./shared');
+const refunds = require('./refunds');
+
+const CAPTURED = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full', 'refund_pending', 'disputed'];
+const KIND_LABEL = { invoice: 'Invoice', pay_link: 'Pay-link', counter_qr: 'Counter QR', booking: 'Booking', package: 'Package',
+  plan_spot: 'Plan spot', plan_bill: 'Plan bill', plan_tip: 'Plan tip' };
+
+function kindOf(payment) {
+  const kind = refunds.kindOf(payment);
+  if (kind === 'pay_link' && payment.metadata?.way_in === 'counter_qr') return 'counter_qr';
+  return kind || 'sale';
+}
+
+/** paid_out | on_its_way | disputed | refunded */
+function payoutState(p) {
+  if (p.payment_status === 'refunded_full') return 'refunded';
+  if (p.dispute_id && p.dispute_status !== 'won') return 'disputed';
+  if (p.payment_status === 'transferred' || p.transfer_completed_at) return 'paid_out';
+  return 'on_its_way';
+}
+
+function payoutText(p, timeZone = 'UTC') {
+  const state = payoutState(p);
+  if (state === 'refunded') return 'Refunded in full; nothing is paid out.';
+  if (state === 'disputed') return 'Held while the customer\'s bank reviews a dispute.';
+  if (state === 'paid_out') {
+    const on = shared.dayText(p.transfer_completed_at, timeZone);
+    return on ? `Paid out on ${on}.` : 'Paid out.';
+  }
+  const times = [p.cooling_off_ends_at, p.payout_after].filter(Boolean).map((t) => Date.parse(t)).filter(Number.isFinite);
+  const when = times.length ? shared.dayText(Math.max(...times), timeZone) : null;
+  return when ? `On its way: paid out after ${when}.` : 'On its way.';
+}
+
+/** The figures of one payment, as the business sees them. Pure over the row. */
+function figures(p) {
+  const full = p.payment_status === 'refunded_full';
+  const tip = p.tip_cents || 0;
+  const tax = Number(p.metadata?.tax_cents || 0);
+  const refunded = p.refunded_amount || 0;
+  const pantopusFee = full ? 0 : (p.amount_platform_fee || 0);
+  const cardFee = businessCardFee(p);
+  const share = full ? 0 : p.amount_total - refunded - pantopusFee - cardFee;
+  return { subtotal: p.amount_total - tip - tax, tax, tip, paid: p.amount_total, refunded, pantopusFee, cardFee, share };
+}
+
+function lines(p) {
+  const f = figures(p);
+  const out = [{ key: 'subtotal', label: 'Subtotal', cents: f.subtotal, text: shared.money(f.subtotal) }];
+  if (f.tax) out.push({ key: 'tax', label: 'Sales tax (passed through)', cents: f.tax, text: shared.money(f.tax) });
+  if (f.tip) out.push({ key: 'tip', label: 'Tip', cents: f.tip, text: shared.money(f.tip) });
+  out.push({ key: 'paid', label: 'Customer paid', cents: f.paid, text: shared.money(f.paid) });
+  if (f.refunded) out.push({ key: 'refunded', label: 'Refunded', cents: -f.refunded, text: `−${shared.money(f.refunded)}` });
+  const rate = p.fee_pct !== null && p.fee_pct !== undefined ? ` (${Number(p.fee_pct)}%)` : '';
+  out.push({ key: 'pantopus_fee', label: `Pantopus fee${rate}`, cents: -f.pantopusFee, text: `−${shared.money(f.pantopusFee)}` });
+  if (f.cardFee) {
+    const tipOnly = p.metadata?.card_fee_by !== 'business';
+    out.push({ key: 'card_fee', label: tipOnly ? 'Card fee on the tip' : 'Card fee', cents: -f.cardFee, text: `−${shared.money(f.cardFee)}` });
+  }
+  out.push({ key: 'yours', label: 'Yours', cents: f.share, text: shared.money(f.share) });
+  return out;
+}
+
+/** A business sees its customers' first names only (spec principle 8); the last initial is for live alerts. */
+async function payerNames(ids) {
+  const people = await shared.personNames(ids);
+  return new Map([...people].map(([id, n]) => [id, n.first]));
+}
+
+function summary(p, names) {
+  const f = figures(p);
+  const kind = kindOf(p);
+  return {
+    id: p.id,
+    kind,
+    kind_text: KIND_LABEL[kind] || 'Sale',
+    customer: { user_id: p.payer_id, name: names.get(p.payer_id) || 'A customer' },
+    brought_by: p.fee_basis === 'pantopus' ? 'pantopus' : 'own',
+    paid_cents: f.paid, paid_text: shared.money(f.paid),
+    tip_cents: f.tip, refunded_cents: f.refunded, yours_cents: f.share, yours_text: shared.money(f.share),
+    payment_status: p.payment_status,
+    payout: payoutState(p),
+    captured_at: p.captured_at,
+    invoice_id: p.metadata?.type === 'invoice_payment' ? p.metadata.invoice_id : null,
+    booking_id: p.booking_id || p.metadata?.booking_id || null,
+  };
+}
+
+/** A business's payment in full: its lines, payout and what can be refunded now. */
+async function detail(payment) {
+  if (payment.metadata?.package_refund_holds) {
+    // Sessions held for a refund that has since failed come back before the business sees what it can refund.
+    await refunds.settlePackageHolds(payment);
+    const { data: fresh } = await supabaseAdmin.from('Payment').select('*').eq('id', payment.id).maybeSingle();
+    if (fresh) payment = fresh;
+  }
+  const names = await payerNames([payment.payer_id]);
+  const credit = await refunds.packageCreditOf(payment);
+  return {
+    ...summary(payment, names),
+    lines: lines(payment),
+    payout_text: payoutText(payment, await shared.businessTimeZone(refunds.businessOf(payment))),
+    method_text: payment.metadata?.method_text || 'Card',
+    receipt_mail_id: payment.metadata?.receipt_mail_id || null,
+    refundable: refunds.refundableOf(payment, credit),
+    tip_note: payment.tip_cents ? 'A partial refund leaves the tip with you; a full refund returns it.' : null,
+  };
+}
+
+/** The business's payment `paymentId`, or null when it isn't this business's. */
+async function readBusinessPayment(businessId, paymentId) {
+  const { data, error } = await supabaseAdmin.from('Payment').select('*').eq('id', paymentId).maybeSingle();
+  if (error) throw Object.assign(new Error("We couldn't load this payment. Please try again."), { statusCode: 503, code: 'PAYMENT_UNAVAILABLE' });
+  if (!data || data.gig_id || String(refunds.businessOf(data)).toLowerCase() !== String(businessId).toLowerCase()) return null;
+  if (!CAPTURED.includes(data.payment_status)) return null;
+  return data;
+}
+
+/**
+ * A page of the business's captured payments, newest first: paid to it, or for it (an invoice paid to its owner's
+ * wallet before it had a payout account). Never a task's payment. `before` is the last row's captured_at.
+ */
+async function list(businessId, { kind = null, before = null, limit = 30 } = {}) {
+  const page = Math.min(100, Math.max(1, Number(limit) || 30));
+  const base = (q) => {
+    let out = q.in('payment_status', CAPTURED).is('gig_id', null).not('captured_at', 'is', null)
+      .order('captured_at', { ascending: false }).limit(page + 1);
+    if (before) out = out.lt('captured_at', before);
+    return out;
+  };
+  const [{ data: toIt, error: e1 }, { data: forIt, error: e2 }] = await Promise.all([
+    base(supabaseAdmin.from('Payment').select('*').eq('payee_id', businessId)),
+    base(supabaseAdmin.from('Payment').select('*').eq('metadata->>business_user_id', businessId)),
+  ]);
+  if (e1 || e2) throw new Error(`Failed to read payments: ${(e1 || e2).message}`);
+  const byId = new Map([...(toIt || []), ...(forIt || [])].map((p) => [p.id, p]));
+  let rows = [...byId.values()].sort((a, b) => String(b.captured_at).localeCompare(String(a.captured_at)));
+  if (kind) rows = rows.filter((p) => kindOf(p) === kind);
+  const more = rows.length > page;
+  rows = rows.slice(0, page);
+  const names = await payerNames(rows.map((p) => p.payer_id));
+  return { payments: rows.map((p) => summary(p, names)), next_before: more ? rows[rows.length - 1].captured_at : null };
+}
+
+module.exports = { figures, lines, detail, list, readBusinessPayment, payoutState, kindOf, CAPTURED };
