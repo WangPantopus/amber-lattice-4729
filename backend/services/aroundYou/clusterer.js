@@ -22,10 +22,10 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { featuresOf, weightsOf, sameEvent } = require('./storyMatch');
 const { storyTopicsOf, capTopics } = require('./topics');
-const { kindOf, webLink } = require('./sections');
+const { kindOf, webLink, plainText } = require('./sections');
 const {
   uuidFrom, slugify, bucketOfRegion, stateBucket, hostOf, rightsOfSource, accessOf, storyRights, isEventStory,
-  dateParts,
+  isRoadStory, dateParts, roadDates, routeName,
 } = require('./storyDto');
 
 const HOUR_MS = 3_600_000;
@@ -89,8 +89,14 @@ function eventTitle(title) {
 
 // "At Camas Public Library, 625 NE 4th Ave. From Camas Public Library." → the event's place (AYM-SOURCES' calendar rows).
 function eventPlace(row) {
-  const match = /^\s*At (.{2,140}?)\.\s+From\s/i.exec(String(row?.raw_body || ''));
-  return match ? match[1].trim() : null;
+  const match = /^\s*At (.{2,400}?)\.\s+From\s/i.exec(String(row?.raw_body || ''));
+  return match ? cleanPlace(match[1]) : null;
+}
+
+// A calendar's place as plain words: some calendars send HTML ("<p>Manor City Hall</p>") or a styled paragraph.
+function cleanPlace(text) {
+  const plain = plainText(text).replace(/\s+-\s+-\s+/g, ' - ').replace(/^[\s,–—-]+|[\s,–—-]+$/g, '');
+  return plain && plain.length <= 140 && !/[<>{}]|font-|rgb\(/i.test(plain) ? plain : null;
 }
 
 function eventAction(item, row, region) {
@@ -107,6 +113,58 @@ function eventAction(item, row, region) {
     place_label: eventPlace(row),
     detail: null,
     url: item.url || null,
+  };
+}
+
+// A road project's name, dates and closure action, from its row: "014: Contract - XE3708 Cape Horn area" with
+// "Started Nov 29; ends Dec 2, 2026." → "SR 14: Cape Horn area", Nov 29 – Dec 2.
+function roadOf(item, row, region) {
+  const title = String(item.title || '');
+  const match = /^0*(\d{1,3}[A-Z]?):\s*(?:contract\s*-\s*\S+\s*)?(.*)$/i.exec(title);
+  const route = match ? routeName(match[1], region?.state) : null;
+  const where = match ? match[2].trim() : '';
+  const name = route ? `${route}${where ? `: ${where}` : ' roadwork'}` : title;
+  const zone = region?.timezone || 'America/Los_Angeles';
+  const { start, end } = roadDates(item.summary || row.raw_body, zone);
+  return {
+    name,
+    route,
+    where: where || null,
+    when: item.summary || null,
+    action: start || end ? {
+      kind: 'closure',
+      title: `${name} roadwork`.replace(/ roadwork roadwork$/, ' roadwork'),
+      starts_at: start || end,
+      ends_at: start && end && end > start ? end : null,
+      all_day: true,
+      timezone: zone,
+      place_label: where || null,
+      detail: item.summary || null,
+      url: item.url || null,
+    } : null,
+  };
+}
+
+/** The facts of a road project as a brief: where, when, who reports it. Ready at once; no model writes it. */
+function roadBrief(road, outlet, now) {
+  const host = outlet || 'The state transportation department';
+  return {
+    in_15_seconds: [
+      `${road.name}: ${road.when || 'road work is listed'} [1]`.replace(/\.\s*\[1\]$/, ' [1]'),
+      `${host} lists this work zone in the national work zone registry [1].`,
+      'Check the department\'s traffic map before you drive.',
+    ],
+    sections: [{ heading: 'The work zone', paragraphs: [`${host} lists road work on ${road.name}. ${road.when || ''} [1]`.replace(/\s+\[1\]$/, ' [1]')] }],
+    key_facts: [
+      ...(road.route ? [{ label: 'Road', value: road.route }] : []),
+      ...(road.where ? [{ label: 'Where', value: road.where }] : []),
+      ...(road.when ? [{ label: 'When', value: road.when.replace(/\.$/, '') }] : []),
+      { label: 'Listed by', value: host },
+    ].slice(0, 4),
+    action_item: road.action,
+    read_minutes: 1,
+    model: 'official-data',
+    generated_at: new Date(now).toISOString(),
   };
 }
 
@@ -132,6 +190,7 @@ function eventBrief(action, outlet, now) {
 
 function importanceOf(story) {
   if (isEventStory(story)) return 0.5;
+  if (isRoadStory(story)) return 0.6;
   const outlets = new Set((story.sources || []).map((source) => source.outlet_name)).size || 1;
   const official = (story.sources || []).some((source) => source.access === 'official');
   const entries = Array.isArray(story.timeline_json) ? story.timeline_json.length : 0;
@@ -171,9 +230,11 @@ function entryOf(item, sectionId, row, region, sourceRow, now) {
   const kind = kindOf(row);
   const link = webLink(row.source_url) || item.url;
   const isEvent = sectionId === 'events';
+  // A state road project (the feeds job's work-zone rows): a story of its own, from public DOT data.
+  const isRoad = sectionId === 'roads' && kind === 'roadwork';
   const bucket = String(row.source || '').startsWith('rss:state_') && region?.state
     ? stateBucket(region.state) : bucketOfRegion(region);
-  const rights = rightsOfSource(sourceRow, link);
+  const rights = isRoad ? 'civic_full' : rightsOfSource(sourceRow, link);
   return {
     itemId: item.id,
     postId: item.post_id,
@@ -183,7 +244,7 @@ function entryOf(item, sectionId, row, region, sourceRow, now) {
     urlKey: normalLink(link),
     sourceId: row.source,
     outlet: item._outlet || String(item.source || '').replace(/\s+\(subscription\)$/, '') || hostOf(link) || 'Local outlet',
-    access: accessOf(sourceRow, rights),
+    access: isRoad ? 'official' : accessOf(sourceRow, rights),
     rights,
     // The fetcher's calm-policy reason names the topic it kept the item for ('around_you_only:crime').
     legacyTopics: [...(item._topics || []), ...calmTopic(row)],
@@ -192,6 +253,8 @@ function entryOf(item, sectionId, row, region, sourceRow, now) {
     thumbnail: Array.isArray(row.media_urls) ? (row.media_urls.find((link2) => /^https:\/\//.test(String(link2))) || null) : null,
     at: publishedAt(row, item),
     isEvent,
+    isRoad,
+    road: isRoad ? roadOf(item, row, region) : null,
     action: isEvent ? eventAction(item, row, region) : null,
     bucket,
     region,
@@ -218,13 +281,17 @@ function sourceRowOf(story, entry, citation) {
 
 function newStory(entry) {
   const { bucket } = entry;
-  const clusterKey = `${entry.isEvent ? 'event' : 'news'}:${sha1(entry.isEvent
-    ? `${entry.urlKey}|${entry.action?.starts_at || ''}|${entry.title}` : entry.urlKey || entry.itemId)}`;
+  // Road projects share their state's map link, so a project is known by its source and title.
+  const clusterKey = entry.isRoad ? `road:${sha1(`${entry.sourceId}|${entry.title}`)}`
+    : `${entry.isEvent ? 'event' : 'news'}:${sha1(entry.isEvent
+      ? `${entry.urlKey}|${entry.action?.starts_at || ''}|${entry.title}` : entry.urlKey || entry.itemId)}`;
   const id = uuidFrom(`pantopus:around-you-story:v1:${bucket.geo_key}:${clusterKey}`);
-  const headline = entry.isEvent ? (entry.action?.title || eventTitle(entry.title)) : entry.title;
-  const { topics, isSensitive } = storyTopicsOf({
+  const headline = entry.isRoad ? entry.road.name
+    : entry.isEvent ? (entry.action?.title || eventTitle(entry.title)) : entry.title;
+  const { topics: found, isSensitive } = storyTopicsOf({
     legacyTopics: entry.legacyTopics, titles: [entry.title], kind: entry.isEvent ? 'event' : null,
   });
+  const topics = entry.isRoad ? ['roads'] : found;
   const story = {
     id,
     post_id: entry.postId,
@@ -238,10 +305,10 @@ function newStory(entry) {
     slug: `${slugify(headline) || 'story'}-${id.slice(0, 8)}`,
     rights_tier: storyRights([entry.rights]),
     headline,
-    dek: entry.isEvent ? null : entry.summary,
+    dek: entry.isEvent ? null : (entry.isRoad ? entry.road.when : entry.summary),
     brief_status: 'pending',
     brief_json: null,
-    timeline_json: entry.isEvent ? [] : [{
+    timeline_json: entry.isEvent || entry.isRoad ? [] : [{
       at: new Date(entry.at).toISOString(), label: 'First reported', summary: entry.title, citation_indexes: [1],
     }],
     hero_kind: 'typography',
@@ -262,6 +329,12 @@ function newStory(entry) {
   if (entry.isEvent && entry.action) {
     story.brief_status = 'ready';
     story.brief_json = eventBrief(entry.action, entry.outlet, entry.now);
+    story.brief_updated_at = new Date(entry.now).toISOString();
+    story.hero_kind = 'stat';
+  }
+  if (entry.isRoad) {
+    story.brief_status = 'ready';
+    story.brief_json = roadBrief(entry.road, entry.outlet, entry.now);
     story.brief_updated_at = new Date(entry.now).toISOString();
     story.hero_kind = 'stat';
   }
@@ -465,9 +538,9 @@ async function clusterPlace(geoKey, entries) {
       continue;
     }
     let best = null;
-    if (!entry.isEvent) {
+    if (!entry.isEvent && !entry.isRoad) {
       for (const story of storyById.values()) {
-        if (isEventStory(story) || entry.at - Date.parse(story.published_at) > LIVING_MS) continue;
+        if (isEventStory(story) || isRoadStory(story) || entry.at - Date.parse(story.published_at) > LIVING_MS) continue;
         for (const member of story.members) {
           const gap = Math.abs(entry.at - member.at);
           if (gap > LIVING_MS) continue;
@@ -526,7 +599,7 @@ async function clusterSections({ sections, rowsById, regionOfItem, regions, sour
   const result = new Map();
   const byPlace = new Map();
   for (const section of sections) {
-    if (!NEWS_SECTIONS.has(section.id) && section.id !== 'events') continue;
+    if (!NEWS_SECTIONS.has(section.id) && section.id !== 'events' && section.id !== 'roads') continue;
     for (const item of section.items) {
       const row = rowsById.get(item.id);
       if (!row || !item.post_id) continue;
@@ -561,6 +634,7 @@ async function clusterSections({ sections, rowsById, regionOfItem, regions, sour
 }
 
 module.exports = {
+  cleanPlace,
   clusterSections, eventTitle, eventBrief, normalLink, publishedAt, addToTimeline, STORY_COLUMNS, SOURCE_COLUMNS,
   NOT_A_STORY,
 };
