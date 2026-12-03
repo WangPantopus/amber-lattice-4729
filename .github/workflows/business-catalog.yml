@@ -1,0 +1,164 @@
+name: Business Catalog
+
+# The national business catalog (plan Layer A; scripts/business-catalog/build.cjs): every United States place from
+# Overture, AllThePlaces' chain stores with their opening hours, and Foursquare's open places when its token is set,
+# folded into one row per business and written as the search file the API reads (backend/services/businessCatalog).
+# Monthly, a few days after Overture's release, and by hand.
+#
+# It publishes to the private bucket only from master, and only when the bucket and its key are set
+# (vars.BUSINESS_CATALOG_BUCKET, secrets.BUSINESS_CATALOG_AWS_ACCESS_KEY_ID / _SECRET_ACCESS_KEY; the founder creates
+# them). Without them it builds and checks, and uploads nothing. A build the checks refuse goes to the bucket's
+# quarantine/ and the run fails, which is the alert; the last good build stays current. This repository is public, and
+# so are its logs: the build prints counts only, and nothing it builds is uploaded as an artifact.
+#
+# A pull request that changes the build runs it on two small states and publishes nothing.
+
+on:
+  schedule:
+    # Overture releases around the third week of each month.
+    - cron: "17 9 26 * *"
+  workflow_dispatch:
+    inputs:
+      states:
+        description: "State codes, comma separated (empty: the whole country)"
+        required: false
+        default: ""
+      publish:
+        description: "Publish to the bucket (master only, and only when the bucket is set)"
+        type: boolean
+        default: true
+      accept_changes:
+        description: "Publish a build the checks refuse, after reading its report in quarantine/"
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - scripts/business-catalog/**
+      - backend/services/businessCatalog/**
+      - backend/utils/businessTieRule.js
+      - backend/utils/businessNameMatch.js
+      - .github/workflows/business-catalog.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: business-catalog-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Build two small states and read them back
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: pnpm
+      # The build itself needs no packages; the reader that reads the file back uses the backend's logger.
+      - name: Install the backend's packages
+        run: pnpm install --filter pantopus-backend --frozen-lockfile
+      - name: Install DuckDB
+        run: |
+          curl -fsSL -o duckdb.zip https://github.com/duckdb/duckdb/releases/download/v1.5.6/duckdb_cli-linux-amd64.zip
+          echo "6e89deac1ebbc36eed0291caf8b567b030c7b86ac35998f71854e22b3c5d5e2f  duckdb.zip" | sha256sum -c -
+          unzip -q duckdb.zip -d "$RUNNER_TEMP/duckdb"
+          echo "DUCKDB=$RUNNER_TEMP/duckdb/duckdb" >> "$GITHUB_ENV"
+      - name: Every source loads
+        run: |
+          for source in scripts/business-catalog/sources/*.cjs; do
+            node -e "require('./$source')"
+          done
+      - name: Build Rhode Island and DC
+        run: |
+          df -h "$RUNNER_TEMP" | tail -1
+          node scripts/business-catalog/build.cjs --states DC,RI --out "$RUNNER_TEMP/catalog"
+          # A second build from the same raw copies compares with the first: every id kept, the checks passed.
+          report=$(ls "$RUNNER_TEMP"/catalog/build/*/report.json)
+          OVERTURE_RELEASE=$(node -p "require('$report').sources.overture.release") \
+          ATP_RUN=$(node -p "require('$report').sources.alltheplaces.run") \
+            node scripts/business-catalog/build.cjs --states DC,RI --out "$RUNNER_TEMP/catalog"
+          node -e '
+            const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+            console.log(JSON.stringify({ businesses: r.counts.businesses, ids: r.ids, checks: r.checks.passed }));
+            if (!r.checks.passed || r.ids.vanished !== 0 || r.ids.new_ids !== 0) process.exit(1);
+          ' "$(ls "$RUNNER_TEMP"/catalog/build/*/report.json)"
+      - name: Read it back
+        run: node scripts/business-catalog/measure.cjs "$RUNNER_TEMP/catalog/catalog.sqlite"
+      - name: Publishing without a bucket does nothing
+        run: node scripts/business-catalog/publish.cjs publish --out "$RUNNER_TEMP/catalog"
+
+  build:
+    name: Build, check and publish
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      # Only master publishes: staging and production servers follow the same bucket.
+      BUSINESS_CATALOG_BUCKET: ${{ github.ref == 'refs/heads/master' && (github.event_name == 'schedule' || inputs.publish) && vars.BUSINESS_CATALOG_BUCKET || '' }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.BUSINESS_CATALOG_AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.BUSINESS_CATALOG_AWS_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: us-west-2
+      FSQ_PORTAL_TOKEN: ${{ secrets.FSQ_PORTAL_TOKEN }}
+      # The runner has 16 GB of memory and 4 cores; DuckDB spills past this to the disk.
+      BUSINESS_CATALOG_DUCK_MEMORY: 10GB
+    steps:
+      - uses: actions/checkout@v5
+      # The build needs no packages (no pnpm install, so no package cache).
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Make room
+        # The whole country needs about 30 GB at its peak (the raw files, DuckDB's working file, the search file and its
+        # compressed copy); the runner's tools take most of its disk.
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h "$RUNNER_TEMP" | tail -1
+      - name: Install DuckDB
+        run: |
+          curl -fsSL -o duckdb.zip https://github.com/duckdb/duckdb/releases/download/v1.5.6/duckdb_cli-linux-amd64.zip
+          echo "6e89deac1ebbc36eed0291caf8b567b030c7b86ac35998f71854e22b3c5d5e2f  duckdb.zip" | sha256sum -c -
+          unzip -q duckdb.zip -d "$RUNNER_TEMP/duckdb"
+          echo "DUCKDB=$RUNNER_TEMP/duckdb/duckdb" >> "$GITHUB_ENV"
+      - name: Fetch the last good build's ids
+        run: node scripts/business-catalog/publish.cjs previous --out "$RUNNER_TEMP/catalog"
+      - name: Build
+        id: build
+        env:
+          STATES: ${{ inputs.states }}
+          ACCEPT: ${{ github.event_name == 'workflow_dispatch' && inputs.accept_changes && '1' || '' }}
+        run: |
+          set +e
+          node --max-old-space-size=6144 scripts/business-catalog/build.cjs --out "$RUNNER_TEMP/catalog" \
+            --previous "$RUNNER_TEMP/catalog/previous" ${STATES:+--states "$STATES"} ${ACCEPT:+--accept-changes}
+          code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          df -h "$RUNNER_TEMP" | tail -1
+          # 2 is a build the checks refused: it is still published, to quarantine, below.
+          [[ $code == 0 || $code == 2 ]]
+      - name: Summary
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          report=$(ls "$RUNNER_TEMP"/catalog/build/*/report.json "$RUNNER_TEMP"/catalog/quarantine/build/*/report.json 2>/dev/null | head -1)
+          node -e '
+            const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+            const lines = [`## Business catalog ${r.month}`, "",
+              `${r.counts.businesses} businesses from ${JSON.stringify(r.counts.by_source)}; ${r.counts.home_like} home-like, ${r.counts.with_hours} with hours, ${r.counts.folded} folded from several listings.`,
+              `Sources: Overture ${r.sources.overture.release}, AllThePlaces ${r.sources.alltheplaces ? r.sources.alltheplaces.run : "none"}, Foursquare ${r.sources.foursquare ? r.sources.foursquare.date : "none"}.`,
+              `Ids: ${r.ids.new_ids} new, ${r.ids.vanished} of ${r.ids.previous_live} gone, ${r.ids.folded_ids} folded.`,
+              `Search file: ${(r.search_file.bytes / 1e9).toFixed(2)} GB, ${(r.search_file.gz_bytes / 1e9).toFixed(2)} GB compressed; built in ${r.seconds} s.`,
+              "", r.checks.passed ? "Checks passed." : `**Refused:** ${r.checks.refused.join(" ")}${r.checks.accepted ? " Published anyway (accept_changes)." : ""}`];
+            console.log(lines.join("\n"));
+          ' "$report" >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish
+        run: node scripts/business-catalog/publish.cjs publish --out "$RUNNER_TEMP/catalog"
+      - name: Refused
+        if: steps.build.outputs.code == '2'
+        run: |
+          echo "The checks refused this build (see the run's summary); the last good build stays current." >&2
+          exit 1
