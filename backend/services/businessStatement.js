@@ -20,6 +20,7 @@
  */
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
+const { readAllRows, readByIds } = require('./businessMoney/shared');
 
 const CAPTURED = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full',
   'refund_pending', 'disputed'];
@@ -100,14 +101,22 @@ function lineOf(p) {
 
 /** The month's payments to and for the business (deduplicated), never a task's payment. */
 async function monthPayments(businessId, range) {
-  const [{ data: toBusiness, error: e1 }, { data: forBusiness, error: e2 }] = await Promise.all([
-    supabaseAdmin.from('Payment').select(PAYMENT_COLUMNS).eq('payee_id', businessId).in('payment_status', CAPTURED)
-      .gte('captured_at', range.from).lt('captured_at', range.to).limit(5000),
-    supabaseAdmin.from('Payment').select(PAYMENT_COLUMNS).eq('metadata->>business_user_id', businessId).in('payment_status', CAPTURED)
-      .gte('captured_at', range.from).lt('captured_at', range.to).limit(5000),
-  ]);
-  if (e1 || e2) throw new Error(`Failed to read the month's sales: ${(e1 || e2).message}`);
-  const byId = new Map([...(toBusiness || []), ...(forBusiness || [])].map((p) => [p.id, p]));
+  // Every payment of the month, however many: read in ranges (the database's API answers at most 1,000 rows at a
+  // time), so a busy month is never cut short and still said to add up.
+  const read = (whose) => readAllRows((from, to) => whose(supabaseAdmin.from('Payment').select(PAYMENT_COLUMNS, { count: 'exact' }))
+    .in('payment_status', CAPTURED).gte('captured_at', range.from).lt('captured_at', range.to)
+    .order('captured_at').order('id').range(from, to));
+  let toBusiness;
+  let forBusiness;
+  try {
+    [toBusiness, forBusiness] = await Promise.all([
+      read((q) => q.eq('payee_id', businessId)),
+      read((q) => q.eq('metadata->>business_user_id', businessId)),
+    ]);
+  } catch (err) {
+    throw new Error(`Failed to read the month's sales: ${err.message}`);
+  }
+  const byId = new Map([...toBusiness, ...forBusiness].map((p) => [p.id, p]));
   return [...byId.values()].sort((a, b) => String(a.captured_at).localeCompare(String(b.captured_at)));
 }
 
@@ -116,21 +125,32 @@ async function monthPayments(businessId, range) {
  * to its owner's own wallet for it before it had a payout account (legacy owner-wallet invoice payments).
  */
 async function monthPayouts(businessId, range) {
-  const [{ data: sent, error: e1 }, { data: legacy, error: e2 }] = await Promise.all([
-    supabaseAdmin.from('WalletTransaction').select('amount, created_at, type')
-      .eq('user_id', businessId).eq('direction', 'debit').eq('type', 'withdrawal').gte('created_at', range.from).lt('created_at', range.to),
-    supabaseAdmin.from('Payment').select('id, payee_id, transfer_completed_at')
-      .eq('metadata->>business_user_id', businessId).neq('payee_id', businessId).not('transfer_completed_at', 'is', null)
-      .gte('transfer_completed_at', range.from).lt('transfer_completed_at', range.to).limit(2000),
-  ]);
-  if (e1 || e2) throw new Error(`Failed to read the month's payouts: ${(e1 || e2).message}`);
-  const out = (sent || []).map((t) => ({ sent_on: String(t.created_at).slice(0, 10), cents: Number(t.amount), to: 'payout_account' }));
-  const legacyIds = (legacy || []).map((p) => p.id);
+  let sent;
+  let legacy;
+  try {
+    [sent, legacy] = await Promise.all([
+      readAllRows((from, to) => supabaseAdmin.from('WalletTransaction').select('amount, created_at, type', { count: 'exact' })
+        .eq('user_id', businessId).eq('direction', 'debit').eq('type', 'withdrawal').gte('created_at', range.from).lt('created_at', range.to)
+        .order('created_at').order('id').range(from, to)),
+      readAllRows((from, to) => supabaseAdmin.from('Payment').select('id, payee_id, transfer_completed_at', { count: 'exact' })
+        .eq('metadata->>business_user_id', businessId).neq('payee_id', businessId).not('transfer_completed_at', 'is', null)
+        .gte('transfer_completed_at', range.from).lt('transfer_completed_at', range.to)
+        .order('transfer_completed_at').order('id').range(from, to)),
+    ]);
+  } catch (err) {
+    throw new Error(`Failed to read the month's payouts: ${err.message}`);
+  }
+  const out = sent.map((t) => ({ sent_on: String(t.created_at).slice(0, 10), cents: Number(t.amount), to: 'payout_account' }));
+  const legacyIds = legacy.map((p) => p.id);
   if (legacyIds.length) {
-    const { data: credits, error } = await supabaseAdmin.from('WalletTransaction').select('amount, created_at, payment_id')
-      .in('payment_id', legacyIds).eq('type', 'gig_income').eq('direction', 'credit');
-    if (error) throw new Error(`Failed to read the owner-wallet payouts: ${error.message}`);
-    for (const t of credits || []) out.push({ sent_on: String(t.created_at).slice(0, 10), cents: Number(t.amount), to: 'owner_wallet', legacy: true });
+    let credits;
+    try {
+      credits = await readByIds(legacyIds, (ids) => supabaseAdmin.from('WalletTransaction').select('amount, created_at, payment_id')
+        .in('payment_id', ids).eq('type', 'gig_income').eq('direction', 'credit'));
+    } catch (err) {
+      throw new Error(`Failed to read the owner-wallet payouts: ${err.message}`);
+    }
+    for (const t of credits) out.push({ sent_on: String(t.created_at).slice(0, 10), cents: Number(t.amount), to: 'owner_wallet', legacy: true });
   }
   return out.sort((a, b) => a.sent_on.localeCompare(b.sent_on));
 }
@@ -174,11 +194,11 @@ async function statementFor(businessId, monthParam) {
   // What deals took off: a check's discount, a spot's saving or money back.
   const billIds = payments.filter((p) => p.sold_type === 'plan_bill' && p.sold_id).map((p) => p.sold_id);
   const spotIds = payments.filter((p) => p.sold_type === 'plan_spot' && p.sold_id).map((p) => p.sold_id);
-  const [{ data: checks }, { data: spots }] = await Promise.all([
-    billIds.length ? supabaseAdmin.from('BusinessInvoice').select('id, discount_cents').in('id', billIds) : { data: [] },
-    spotIds.length ? supabaseAdmin.from('PlanRequest').select('id, deal_cents').in('id', spotIds) : { data: [] },
+  const [checks, spots] = await Promise.all([
+    readByIds(billIds, (ids) => supabaseAdmin.from('BusinessInvoice').select('id, discount_cents').in('id', ids)),
+    readByIds(spotIds, (ids) => supabaseAdmin.from('PlanRequest').select('id, deal_cents').in('id', ids)),
   ]);
-  const discountOf = new Map([...(checks || []).map((c) => [c.id, c.discount_cents || 0]), ...(spots || []).map((r) => [r.id, r.deal_cents || 0])]);
+  const discountOf = new Map([...checks.map((c) => [c.id, c.discount_cents || 0]), ...spots.map((r) => [r.id, r.deal_cents || 0])]);
 
   const totals = { sales: 0, customers: 0, paid_cents: 0, refunded_cents: 0, pantopus_fee_cents: 0, card_fee_cents: 0, paid_out_cents: 0,
     waiting_cents: 0, disputed_held_cents: 0, tax_cents: 0, tips_cents: 0, tip_card_fee_cents: 0, deal_cents: 0, yours_cents: 0 };
@@ -230,10 +250,9 @@ async function statementFor(businessId, monthParam) {
   if (left !== right || drift.length) await alertOff(businessId, range.month, totals, left - right, drift);
 
   // Who brought each customer, from the customer record.
-  const { data: customers } = payers.size
-    ? await supabaseAdmin.from('BusinessCustomer').select('user_id, first_met_at, first_way_in, first_basis, first_feature')
-      .eq('business_user_id', businessId).in('user_id', [...payers]) : { data: [] };
-  const customerOf = new Map((customers || []).map((c) => [c.user_id, c]));
+  const customers = await readByIds([...payers], (ids) => supabaseAdmin.from('BusinessCustomer')
+    .select('user_id, first_met_at, first_way_in, first_basis, first_feature').eq('business_user_id', businessId).in('user_id', ids));
+  const customerOf = new Map(customers.map((c) => [c.user_id, c]));
   const isNew = (c) => c && c.first_met_at >= range.from && c.first_met_at < range.to;
   const wayRows = new Map();
   for (const p of payments) {
@@ -251,8 +270,8 @@ async function statementFor(businessId, monthParam) {
   const newIds = [...pantopusPayers].filter((id) => isNew(customerOf.get(id)));
   const names = await require('./businessMoney/shared').personNames([...payers]);
   const planIds = [...new Set(payments.map((p) => p.metadata?.plan_id).filter(Boolean))];
-  const { data: posts } = planIds.length ? await supabaseAdmin.from('Post').select('id, title').in('id', planIds) : { data: [] };
-  const titleOf = new Map((posts || []).map((x) => [x.id, x.title]));
+  const posts = await readByIds(planIds, (ids) => supabaseAdmin.from('Post').select('id, title').in('id', ids));
+  const titleOf = new Map(posts.map((x) => [x.id, x.title]));
   const whatOf = (p) => titleOf.get(p?.metadata?.plan_id)
     || ({ invoice: 'An invoice', pay_link: p?.metadata?.way_in === 'counter_qr' ? 'At the counter' : 'A payment link', booking: 'A booking',
       package: 'A package', tip: 'A tip', task: 'A task' }[featureOf(p || {})] || 'A sale');

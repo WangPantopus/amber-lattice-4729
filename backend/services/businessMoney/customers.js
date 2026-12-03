@@ -136,10 +136,16 @@ async function listCustomers(businessId, { q = '', filter = 'all', cursor = null
 
 /** The chips' numbers: everyone, new this month, from Pantopus, yours, repeat (blocked and hidden people left out). */
 async function customerCounts(businessId, blocked) {
-  const { data, error } = await supabaseAdmin.from('BusinessCustomer').select('user_id, first_basis, paid_count, first_met_at')
-    .eq('business_user_id', businessId).is('hidden_at', null).limit(10000);
-  if (error) throw new Error(`Failed to count customers: ${error.message}`);
-  const rows = (data || []).filter((r) => !blocked.has(String(r.user_id)));
+  // Every customer, however many (read in ranges: the database's API answers at most 1,000 rows at a time).
+  let data;
+  try {
+    data = await shared.readAllRows((from, to) => supabaseAdmin.from('BusinessCustomer')
+      .select('user_id, first_basis, paid_count, first_met_at', { count: 'exact' })
+      .eq('business_user_id', businessId).is('hidden_at', null).order('user_id').range(from, to));
+  } catch (err) {
+    throw new Error(`Failed to count customers: ${err.message}`);
+  }
+  const rows = data.filter((r) => !blocked.has(String(r.user_id)));
   const since = monthStart();
   return {
     all: rows.length,
@@ -169,7 +175,9 @@ async function history(businessId, userId) {
     supabaseAdmin.from('Payment').select('id, amount_total, refunded_amount, tip_cents, payment_status, sold_type, payment_type, captured_at, metadata, booking_id')
       .eq('payer_id', userId).eq('metadata->>business_user_id', businessId).not('captured_at', 'is', null).limit(200),
     supabaseAdmin.from('BusinessInvoice').select('id, status, total_cents, way_in, created_at, memo, payment_id, plan_post_id')
-      .eq('business_user_id', businessId).eq('recipient_user_id', userId).in('status', ['sent', 'viewed', 'overdue']).is('plan_post_id', null).limit(100),
+      .eq('business_user_id', businessId).eq('recipient_user_id', userId).in('status', ['sent', 'viewed', 'overdue']).is('plan_post_id', null)
+      // A counter payment the customer started and left is nothing the business asked for: never an open item.
+      .or('way_in.is.null,way_in.neq.counter_qr').limit(100),
     supabaseAdmin.from('Booking').select('id, start_at, status, payment_id, created_at').eq('owner_type', 'business')
       .eq('owner_id', businessId).eq('invitee_user_id', userId).order('start_at', { ascending: false }).limit(100),
   ]);

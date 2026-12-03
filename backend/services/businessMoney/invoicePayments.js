@@ -334,14 +334,39 @@ async function sheetFor(payment, clientSecret, priced, invoice) {
 
 // ── Capturing and finalizing ─────────────────────────────────
 
-/** Syncs the payment with Stripe, captures a placed hold, and answers its status. Only Stripe says it is paid. */
+/**
+ * Syncs the payment with Stripe, captures a placed hold, and answers its status. Only Stripe says it is paid.
+ *
+ * The payer's confirm, the webhook and the sweep can all be here for one payment at once. Only one of them moves each
+ * step (authorize_pending → authorized → capture_pending → captured_hold); the others' step is refused. A caller whose
+ * step was taken by another answers where the payment stands now (being captured, or captured) instead of failing, so
+ * a payer never sees an error for a payment that went through. An error with the payment still where it was is thrown.
+ */
 async function captureNow(paymentId) {
   const svc = stripeService();
-  const synced = await svc.syncPaymentAuthorizationStatus(paymentId);
-  if (synced?.payment_status === PAYMENT_STATES.AUTHORIZED) await svc.capturePayment(paymentId);
-  const { data, error } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', paymentId).maybeSingle();
-  if (error) throw error;
-  return data?.payment_status || null;
+  const statusNow = async () => {
+    const { data, error } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', paymentId).maybeSingle();
+    if (error) throw error;
+    return data?.payment_status || null;
+  };
+  let status;
+  try {
+    status = (await svc.syncPaymentAuthorizationStatus(paymentId))?.payment_status;
+  } catch (err) {
+    status = await statusNow();
+    if (status !== PAYMENT_STATES.AUTHORIZED && status !== PAYMENT_STATES.CAPTURE_PENDING && !PAID_STATES.has(status)) throw err;
+  }
+  if (status === PAYMENT_STATES.AUTHORIZED) {
+    try {
+      await svc.capturePayment(paymentId);
+    } catch (err) {
+      status = await statusNow();
+      if (status !== PAYMENT_STATES.CAPTURE_PENDING && !PAID_STATES.has(status)) throw err;
+      logger.info('invoicePayments.capture_in_other_hands', { paymentId, status, error: err.message });
+      return status;
+    }
+  }
+  return statusNow();
 }
 
 /**
@@ -641,8 +666,45 @@ async function sweepAuthorized({ olderThanMs = 10 * 60 * 1000, limit = 50 } = {}
   return paid;
 }
 
+/**
+ * Counter payments a customer started and left a day ago (they backed out of the card form, or changed the amount and
+ * paid another): closed, and their unfinished payment let go at Stripe. Such a row is never listed while it waits (the
+ * invoice lists leave unpaid counter rows out); this keeps them from piling up, each with a payment that could still
+ * be completed by its id. Stripe says first whether it was paid after all; one being captured right now is left for
+ * the next run. Run by the hourly payout job. Answers how many were closed.
+ */
+async function sweepAbandonedCounter({ olderThanMs = 24 * 60 * 60 * 1000, limit = 50 } = {}) {
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('id, payment_id')
+    .eq('way_in', 'counter_qr').in('status', ['sent', 'viewed', 'overdue']).is('paid_at', null).is('plan_post_id', null)
+    .lte('created_at', new Date(Date.now() - olderThanMs).toISOString()).order('created_at').limit(limit);
+  if (error) {
+    logger.warn('invoicePayments.counter_sweep_unread', { error: error.message });
+    return 0;
+  }
+  let closed = 0;
+  for (const invoice of data || []) {
+    try {
+      if (invoice.payment_id) {
+        const check = await finalize(invoice.id, { source: 'counter_sweep' });
+        if (check.outcome === 'paid') continue;
+        if (check.outcome === 'not_paid' && RETRY_STATES.has(check.paymentStatus)) continue;
+      }
+      // Conditional on it still being unpaid: a payment confirmed meanwhile keeps it paid.
+      const { data: rows, error: closeError } = await supabaseAdmin.from('BusinessInvoice').update({ status: 'void' })
+        .eq('id', invoice.id).eq('way_in', 'counter_qr').in('status', ['sent', 'viewed', 'overdue']).select('id, payment_id');
+      if (closeError || !rows?.length) continue;
+      closed += 1;
+      // Its unfinished payment is let go; a capture that lands anyway is refunded in full (finalize, as a void does).
+      if (rows[0].payment_id) await finalize(invoice.id, { paymentId: rows[0].payment_id, source: 'void' });
+    } catch (err) {
+      logger.warn('invoicePayments.counter_sweep_item_failed', { invoiceId: invoice.id, error: err.message });
+    }
+  }
+  return closed;
+}
+
 module.exports = {
   TIP_PERCENTS, MIN_CARD_CENTS, MAX_INVOICE_CENTS, PAID_STATES,
   wayOf, soldTypeOf, checkedTip, quote, businessNameOf, payeeFor, statementSuffix,
-  startPayment, captureNow, finalize, onPaymentAuthorized, sweepAuthorized, undoPayment, readInvoice, uuidFrom,
+  startPayment, captureNow, finalize, onPaymentAuthorized, sweepAuthorized, sweepAbandonedCounter, undoPayment, readInvoice, uuidFrom,
 };

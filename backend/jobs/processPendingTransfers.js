@@ -259,6 +259,13 @@ async function captureMissedHolds() {
   } catch (err) {
     logger.warn('processPendingTransfers: invoice hold sweep failed', { error: err.message });
   }
+  // Counter payments a customer started and left a day ago are closed, and their unfinished payment let go.
+  try {
+    const closed = await invoicePayments.sweepAbandonedCounter();
+    if (closed > 0) logger.info('processPendingTransfers: closed abandoned counter payments', { count: closed });
+  } catch (err) {
+    logger.warn('processPendingTransfers: abandoned counter sweep failed', { error: err.message });
+  }
   try {
     const packages = require('../services/scheduling/packageService');
     const taken = await packages.sweepAuthorized();

@@ -126,7 +126,7 @@ async function gatherBusinessEvidence(payment) {
     if (error) throw new Error(`Unable to load dispute booking: ${error.message}`);
     if (!booking) return null;
     const { data: eventType } = booking.event_type_id
-      ? await supabaseAdmin.from('EventType').select('name, duration_min').eq('id', booking.event_type_id).maybeSingle() : { data: null };
+      ? await supabaseAdmin.from('EventType').select('name').eq('id', booking.event_type_id).maybeSingle() : { data: null };
     return { kind: 'booking', business, booking, eventType };
   }
   if (payment.payment_type === 'package_payment') {
