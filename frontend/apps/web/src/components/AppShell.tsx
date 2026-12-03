@@ -29,6 +29,7 @@ import { showsMyHomesCopy, useAfterRecheck } from '@/lib/householdCopy';
 import { HomePermissionsProvider, useHomePermissions } from '@/components/home/useHomePermissions';
 import { businessAccessQuery } from '@/components/business/useBusinessData';
 import { businessTabHref, businessTabsFor, isBusinessDashboard, type BusinessTab, type BusinessTabKey } from '@/components/business/workspaceTabs';
+import { moneyHubOn, useMoneyHub } from '@/components/business/money/useMoneyHub';
 import { useConversationEvents } from '@/lib/conversationEvents';
 import type { PostComposerSubmitData } from '@/components/feed/PostComposer';
 import { withFreshFix } from '@/lib/freshPostFix';
@@ -1140,8 +1141,9 @@ function BusinessSidebarContent({ businessId, currentTab, showLabels, onNavigate
 
   const onDash = isBusinessDashboard(pathname, businessId);
   const businessFile = useFeatureFlag('business_file', { enabled: access?.hasAccess === true });
+  const moneyHub = useMoneyHub(businessId, access?.hasAccess === true);
   // The dashboard's own tab bar draws the same list (components/business/workspaceTabs).
-  const tabs = businessTabsFor(access, { business_file: businessFile });
+  const tabs = businessTabsFor(access, { business_file: businessFile, business_money: moneyHubOn(moneyHub.data) });
 
   const goTab = (tab: BusinessTabKey) => {
     router.push(businessTabHref(businessId, tab));

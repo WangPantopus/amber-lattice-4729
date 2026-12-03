@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, ChevronRight, Shield, Eye, Search, UserX } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Shield, Eye, Search, Store, UserX } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
@@ -214,6 +215,9 @@ export default function PrivacySettingsPage() {
             {saving ? 'Saving…' : 'Save Privacy Settings'}
           </button>
 
+          {/* Businesses that know me (Wave A, U1): shown while the server lists them (business_statement). */}
+          <KnownBusinessesCard onOpen={() => router.push('/app/profile/settings/privacy/businesses')} />
+
           {/* Blocked Users */}
           <div className="bg-surface rounded-xl border border-app p-6">
             <div className="flex items-center gap-2 mb-4">
@@ -285,6 +289,29 @@ function SelectSetting({
           <option key={opt.value} value={opt.value}>{opt.label}</option>
         ))}
       </select>
+    </div>
+  );
+}
+
+function KnownBusinessesCard({ onOpen }: { onOpen: () => void }) {
+  const { data } = useQuery({ queryKey: ['my-businesses'], queryFn: () => api.businessMoney.getMyBusinesses(), retry: false, staleTime: 60_000 });
+  if (!data) return null;
+  const visible = data.businesses.filter((b) => !b.hidden_at).length;
+  return (
+    <div className="bg-surface rounded-xl border border-app p-6">
+      <div className="flex items-center gap-2 mb-4">
+        <Store className="w-5 h-5 text-app-secondary" />
+        <h2 className="text-lg font-semibold text-app">Businesses that know me</h2>
+      </div>
+      <p className="text-sm text-app-secondary mb-4">{data.note}</p>
+      <button
+        type="button"
+        onClick={onOpen}
+        className="w-full flex items-center justify-between rounded-lg border border-app px-4 py-3 text-sm font-medium text-app hover:bg-surface-muted transition"
+      >
+        {visible === 1 ? 'See the 1 business that knows you' : `See the ${visible} businesses that know you`}
+        <ChevronRight className="w-4 h-4 text-app-secondary" />
+      </button>
     </div>
   );
 }
