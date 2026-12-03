@@ -4,11 +4,19 @@
  * 'federal_recalls' source is on:
  *
  *  - recalls:fda   FDA enforcement reports for food and drugs (openFDA, api.fda.gov), the last 14 days, Class I and
- *                  II, one row per recall event (its products together). A recall whose distribution names states
- *                  goes to those states; one distributed nationwide goes to every state only when it is Class I (a
- *                  reasonable chance of serious harm), not sold online only, at most NATIONWIDE_PER_RUN, newest first.
+ *                  II, one row per recall event (its products together). Where it goes is read from the record's own
+ *                  distribution_pattern (December 3, 2026):
+ *                    · it names up to NAMED_AT_MOST states (names or postal codes): those states, Class I or II (also
+ *                      when it says nationwide too: "online nationwide and stores in WA" is Washington's recall);
+ *                    · it says nationwide ("Nationwide", "U.S. nationwide", "throughout the United States", "all 50
+ *                      states"): every other state too, only when Class I (a reasonable chance of serious harm) and not
+ *                      sold online only, at most NATIONWIDE_PER_RUN a run, newest first;
+ *                    · it names more states than NAMED_AT_MOST: as nationwide, but only to the states it names;
+ *                    · it names no state and doesn't say nationwide ("Unknown at this time"): no state.
+ *                  Each state's row says first where the recall went ("Distributed in Washington and 22 other states",
+ *                  "Distributed nationwide"), so a firm's own town ("Lakewood, CO") never reads as the reach.
  *  - recalls:cpsc  Consumer product recalls (CPSC, saferproducts.gov), the last 14 days; these are nationwide, so
- *                  every state gets them, at most CPSC_PER_RUN, newest first.
+ *                  every state gets them, at most CPSC_PER_RUN, newest first, each saying "Nationwide recall" first.
  *
  * Not read: USDA FSIS (its API answers 403 to automated readers; never worked around) and NHTSA (its public API answers
  * per vehicle only, with no state or date listing).
@@ -26,11 +34,35 @@ const FDA_KINDS = [
 const FDA_PAGE = 'https://www.fda.gov/safety/recalls-market-withdrawals-safety-alerts';
 const CPSC_PER_RUN = 3;
 const NATIONWIDE_PER_RUN = 3;
-// A seller that ships only online is not a local store's shelf.
-const ONLINE_ONLY = /\b(amazon|e-?commerce|online|internet|website|web ?site|mail order|direct to consumers?)\b/i;
+// A distribution naming more states than this is read as nationwide.
+const NAMED_AT_MOST = 25;
+// A seller that ships only online is not a local store's shelf...
+const ONLINE_ONLY = /\b(amazon|ebay|etsy|e-?commerce|online|internet|website|web ?site|mail order|direct to consumers?)\b/i;
+// ...unless the record also names places people buy or are served in person.
+const IN_PERSON = /\b(retail(ers?)?|stores?|grocer(s|y|ies)?|supermarkets?|distributors?|wholesal\w*|restaurants?|pharmac(y|ies)|hospitals?|clinics?|food ?service)\b/i;
 const MAX_TITLE = 180;
+const MAX_DISTRIBUTION = 300;
 
-const NAMES = new Map([...STATE_CODES].map((code) => [String(stateName(code) || '').toLowerCase(), code]));
+// Longest names first, so "West Virginia" is read before "Virginia" can match inside it.
+const NAMES = [...STATE_CODES]
+  .map((code) => [String(stateName(code) || '').toLowerCase(), code])
+  .filter(([name]) => name)
+  .sort((a, b) => b[0].length - a[0].length)
+  .map(([name, code]) => [new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+')}\\b`, 'gi'), code]);
+// "Washington, D.C." is the District of Columbia, not Washington state.
+const CAPITAL = /\bwashington,?\s*d\.?\s*c\b\.?/gi;
+// A postal code counts only where a list or a place puts it: after a comma, slash, colon or "in", "to", "and"…, or
+// before a comma or "only" ("AR, AZ, and WY", "Distributed in OR.", "TX only"); "OR", "IN" or "ME" in a sentence don't,
+// nor "LA County" or "a CO area".
+const CODE_BEFORE = /(?:^|[,;/:(&]|\b(?:in|to|into|within|of|and|or|including|plus))\s*$/i;
+const CODE_AFTER = /^\s*(?:[,;/)&]|only\b|and\b|or\b)/i;
+const NOT_A_STATE_AFTER = /^\s*(?:county|area|metro\w*|city|region)\b/i;
+const NATIONWIDE = new RegExp([
+  /\bnation\s*-?\s*wide\b/,
+  /\bnationally\b/,
+  /\ball\s+(?:50\s+|fifty\s+)?states\b/,
+  /\b(?:in|within|across|throughout)\s+(?:the\s+)?(?:u\.?\s?s\.?a?|united\s+states)(?![a-z])(?!\.?\s+states?\b)/,
+].map((part) => part.source).join('|'), 'i');
 
 function clip(text, max) {
   const value = String(text || '').replace(/\s+/g, ' ').trim();
@@ -67,27 +99,53 @@ function ymd(ms) {
 }
 
 /**
- * The states a distribution pattern names: { nationwide, states:Set<code> }. "Nationwide", "nationally", "all 50
- * states", "throughout the US" count as nationwide; a pattern naming more than 25 states does too.
+ * Where a distribution pattern says a recall went: { nationwide, everywhere, states:Set<code> }. `everywhere`: the
+ * pattern says so ("Nationwide", "nationally", "all 50 states", "throughout the United States", "in the USA").
+ * `nationwide`: that, or more than NAMED_AT_MOST states named.
  */
 function statesOf(pattern) {
-  const text = String(pattern || '');
   const states = new Set();
-  const lower = text.toLowerCase();
+  let text = String(pattern || '').replace(CAPITAL, ' District of Columbia ');
   for (const [name, code] of NAMES) {
-    if (name && new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(lower)) states.add(code);
+    text = text.replace(name, () => {
+      states.add(code);
+      return ' ; ';
+    });
   }
-  for (const match of text.matchAll(/\b([A-Z]{2})\b/g)) {
-    if (STATE_CODES.has(match[1]) && !['IN', 'OR', 'ME', 'OK', 'HI', 'DE', 'AS'].includes(match[1])) states.add(match[1]);
-    // Two-letter codes that are also words count only in a list ("WA, OR, and CA").
-    else if (STATE_CODES.has(match[1]) && /[A-Z]{2}\s*[,;/]|[,;/]\s*[A-Z]{2}|and\s+[A-Z]{2}\b/.test(text)) states.add(match[1]);
+  for (const match of text.matchAll(/\b[A-Z]{2}\b/g)) {
+    const code = match[0];
+    if (!STATE_CODES.has(code) || states.has(code)) continue;
+    const before = text.slice(Math.max(0, match.index - 16), match.index);
+    const after = text.slice(match.index + 2, match.index + 16);
+    if (NOT_A_STATE_AFTER.test(after)) continue;
+    if (CODE_BEFORE.test(before) || CODE_AFTER.test(after)) states.add(code);
   }
-  const nationwide = /\bnation\s*-?\s*wide\b|\bnationally\b|\ball 50 states\b|\bthroughout the (u\.?s\.?|united states)\b/i.test(text)
-    || states.size > 25;
-  return { nationwide, states };
+  const everywhere = NATIONWIDE.test(String(pattern || ''));
+  return { nationwide: everywhere || states.size > NAMED_AT_MOST, everywhere, states };
 }
 
-/** FDA enforcement reports of the last DAYS days: [{ id, title, body, classification, nationwide, states }]. */
+// Where a recall went, said first: the alert strip shows a recall's first sentence.
+function reachOf(recall, state) {
+  if (recall.everywhere) return 'Distributed nationwide';
+  const named = (code) => (code === 'DC' ? 'the District of Columbia' : stateName(code) || code);
+  const name = named(state);
+  const others = [...recall.states].filter((code) => code !== state);
+  if (!others.length) return `Distributed in ${name}`;
+  if (others.length === 1) return `Distributed in ${name} and ${named(others[0])}`;
+  return `Distributed in ${name} and ${others.length} other states`;
+}
+
+// One state's text of an FDA recall: where it went, its class and firm, the record's own words, its numbers.
+function fdaBody(recall, state) {
+  const who = recall.firmPlace ? `${recall.firm} (${recall.firmPlace})` : recall.firm.replace(/\.+$/, '');
+  return clip(`${reachOf(recall, state)}. ${recall.classification} recall by ${who}. Distribution: ${recall.distribution}.`
+    + `${recall.numbers ? ` FDA recall ${recall.numbers}.` : ''}`, 600);
+}
+
+/**
+ * FDA enforcement reports of the last DAYS days: [{ id, title, classification, nationwide, everywhere, states,
+ * onlineOnly, firm, firmPlace, distribution, numbers, url }]; recallRows writes each state's text.
+ */
 async function readFda({ robotsFor = null, now = Date.now() } = {}) {
   const out = [];
   for (const kind of FDA_KINDS) {
@@ -105,7 +163,10 @@ async function readFda({ robotsFor = null, now = Date.now() } = {}) {
     }
     for (const [id, rows] of events) {
       const row = rows[0];
-      const { nationwide, states } = statesOf(rows.map((r) => r.distribution_pattern).join('; '));
+      // Every product's own distribution: one event's products can go to different states.
+      const distribution = [...new Set(rows.map((r) => String(r.distribution_pattern || '').replace(/\s+/g, ' ').trim()
+        .replace(/\.+$/, '')).filter(Boolean))].join('; ');
+      const { nationwide, everywhere, states } = statesOf(distribution);
       const products = [...new Set(rows.map((r) => productName(r.product_description)).filter(Boolean))];
       const product = products.length > 1 ? `${products[0]} and ${products.length - 1} more` : products[0] || 'a product';
       const reason = words(row.reason_for_recall, 90).replace(/\.+$/, '');
@@ -114,13 +175,17 @@ async function readFda({ robotsFor = null, now = Date.now() } = {}) {
         id,
         classification,
         nationwide,
+        everywhere,
         states,
-        onlineOnly: (ONLINE_ONLY.test(row.distribution_pattern || '') || /\.(com|net|shop|store)\b/i.test(row.recalling_firm || ''))
-          && !states.size,
+        onlineOnly: (ONLINE_ONLY.test(distribution) || /\.(com|net|shop|store)\b/i.test(row.recalling_firm || ''))
+          && !IN_PERSON.test(distribution) && !states.size,
         reported: String(row.report_date || ''),
         title: clip(`${kind.label} recall: ${product}${reason ? ` — ${reason}` : ''}`, MAX_TITLE),
-        body: clip(`${classification} · ${row.recalling_firm || 'The firm'}${row.city ? `, ${row.city}` : ''}${row.state ? `, ${row.state}` : ''}. `
-          + `Distributed: ${words(row.distribution_pattern, 140).replace(/\.+$/, '')}. FDA recall ${rows.map((r) => r.recall_number).filter(Boolean).slice(0, 3).join(', ')}.`, 600),
+        firm: clip(row.recalling_firm || 'the firm', 100).replace(/[\s,;]+$/, ''),
+        firmPlace: [row.city, row.state || (/^united states$/i.test(String(row.country || '').trim()) ? '' : row.country)]
+          .map((part) => String(part || '').trim()).filter(Boolean).join(', '),
+        distribution: words(distribution, MAX_DISTRIBUTION).replace(/\.+$/, '') || 'not given',
+        numbers: rows.map((r) => r.recall_number).filter(Boolean).slice(0, 3).join(', '),
         url: FDA_PAGE,
       });
     }
@@ -155,17 +220,21 @@ function recallRows(region, { fda = null, cpsc = null }) {
   const rows = [];
   let nationwide = 0;
   for (const recall of fda || []) {
-    const here = recall.states.has(state) && !recall.nationwide;
-    const everywhere = recall.nationwide && recall.classification === 'Class I' && !recall.onlineOnly
-      && nationwide < NATIONWIDE_PER_RUN;
-    if (!here && !everywhere) continue;
+    const named = recall.states.has(state);
+    // Named in the record's short list of states ("online nationwide and retail stores in WA" names WA too): this
+    // state's recall, Class I or II.
+    const here = named && recall.states.size <= NAMED_AT_MOST;
+    // Distributed nationwide (or to most states, this one named): Class I, not online only, a few a run.
+    const wide = recall.nationwide && (recall.everywhere || named) && recall.classification === 'Class I'
+      && !recall.onlineOnly && nationwide < NATIONWIDE_PER_RUN;
+    if (!here && !wide) continue;
     if (!here) nationwide += 1;
     rows.push({ source: 'recalls:fda', feedId: recall.id, category: 'safety', priority: here ? 1 : 2, rank: here ? 0 : nationwide,
-      title: recall.title, body: recall.body, url: recall.url });
+      title: recall.title, body: fdaBody(recall, state), url: recall.url });
   }
   for (const [index, recall] of (cpsc || []).slice(0, CPSC_PER_RUN).entries()) {
     rows.push({ source: 'recalls:cpsc', feedId: recall.id, category: 'safety', priority: 2, rank: index,
-      title: recall.title, body: recall.body, url: recall.url });
+      title: recall.title, body: clip(`Nationwide recall. ${recall.body || ''}`, 600), url: recall.url });
   }
   return rows;
 }
