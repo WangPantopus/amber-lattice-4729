@@ -1,17 +1,23 @@
 /**
- * Civic sources for a county, found on its governments' own sites (Around you Magazine build, December 2, 2026;
- * spec section 3.5). For each county region the hourly feeds job hands it (two a run, each again after 30 days), it
- * reads the county's and its largest incorporated places' official sites as backend/data/localGovernments.json lists
- * them (governments.js), and:
+ * Civic sources for a county, found on its governments' and school districts' own sites (Around you Magazine build,
+ * December 2, 2026; spec sections 3.2 and 3.5). For each county region the hourly feeds job hands it (two a run, each
+ * again after 30 days, new counties first), it reads the county's and its largest incorporated places' official sites
+ * as backend/data/localGovernments.json lists them, and its school districts' as the NCES directory lists them
+ * (governments.js), and:
  *
  *  - on a CivicPlus / CivicEngage site (most US city and county sites): the platform's own News Flash and Alert
  *    Center feeds (/RSSFeed.aspx?ModID=1&CID=All-newsflash.xml, ModID=63) and the calendars its iCalendar page lists
  *    (/iCalendar.aspx -> /common/modules/iCalendar/iCalendar.aspx?catID=…&feed=calendar), chosen by the calendar's own
  *    name (events, meetings, closures; not permits or staff calendars);
- *  - on any other site: the feeds and calendars its home page names, and where most sites keep one (the source
- *    finder's own discovery);
+ *  - on any other site: the feeds and calendars its home page names, where most sites keep one (the source finder's
+ *    own discovery), and the calendar files (.ics, webcal:) its home page or its own "Calendar"/"Events" page links;
  *  - Legistar: a link from the site to <client>.legistar.com names the government's public meeting system; its
  *    public API (webapi.legistar.com/v1/<client>) becomes a 'legistar' source (feeds/legistar.js reads it).
+ *
+ * A town's sources go to the town's own region (the place tier: made here when the town has any, with the town's
+ * sources moved in from its county's region); a school district named for its town is the town's; the county's
+ * sources, and a district serving more than its town, stay with the county. A school district's sources carry the
+ * topic 'kids'.
  *
  * Every address is read through the fetch guard after robots.txt allows it (a site that refuses automated readers is
  * left alone, never worked around). A government's own feed that reads with a recent item (a calendar: an event in
@@ -23,9 +29,11 @@
 const supabaseAdmin = require('../../../config/supabaseAdmin');
 const logger = require('../../../utils/logger');
 const { checkedUrl } = require('../guardedFetch');
-const { governmentSitesIn } = require('../governments');
+const { governmentSitesIn, schoolDistrictsIn } = require('../governments');
+const geoResolver = require('../geoResolver');
 
 const MAX_GOVERNMENTS = 8;
+const MAX_DISTRICTS = 6;
 const MAX_CALENDARS = 3;
 const FRESH_DAYS = 60;
 const DUE_DAYS = 30;
@@ -130,88 +138,168 @@ async function checkLegistar(client, robotsFor) {
   }
 }
 
+// Links on a page to calendar files: .ics, webcal:, an Events Calendar export. Same site only, at most MAX_CALENDARS.
+function calendarFileLinks(html, base) {
+  const site = new URL(base).hostname.replace(/^www\./, '');
+  const seen = new Set();
+  return links(html, base)
+    .map((link) => ({ ...link, href: link.href.replace(/^webcal:\/\//i, 'https://') }))
+    .filter((link) => /\.ics(\?|$)|[?&](ical|outlook-ical)=1|\/ical\/?(\?|$)|feed=ical/i.test(link.href))
+    .filter((link) => { try { return new URL(link.href).hostname.replace(/^www\./, '') === site; } catch { return false; } })
+    .filter((link) => !seen.has(link.href) && seen.add(link.href))
+    .slice(0, MAX_CALENDARS);
+}
+
+// The site's own calendar pages: links on its home page named "Calendar" or "Events", same site, at most 2.
+function calendarPages(html, base) {
+  const site = new URL(base).hostname.replace(/^www\./, '');
+  const seen = new Set();
+  return links(html, base)
+    .filter((link) => /^(calendars?|events?|event calendar|community calendar|district calendar|school calendars?)$/i.test(link.text))
+    .filter((link) => { try { return new URL(link.href).hostname.replace(/^www\./, '') === site; } catch { return false; } })
+    .map((link) => link.href)
+    .filter((href) => !seen.has(href) && seen.add(href))
+    .slice(0, 2);
+}
+
 /**
- * Finds and turns on one county region's civic sources. Resolves to a summary: { governments, on, noted, legistar }.
+ * Reads one official site (a government's or a school district's) and checks every feed and calendar it offers:
+ * { name, home, live: [{ candidate, result }], noted: [...], legistar: [clients], civicplus }.
+ */
+async function readSite(site, { kind, topic = null, checkPlace, robotsFor, now }) {
+  const sf = finder();
+  const out = { name: site.name, live: [], noted: [], legistar: [], civicplus: false, read: 'not read' };
+  const home = await readPage(site.url, robotsFor);
+  out.read = home.status;
+  if (home.status !== 'ok') return out;
+  const name = site.displayName || governmentName(site, home.html);
+  out.name = name;
+  out.home = home.url;
+  const check = async (candidate) => {
+    const result = await sf.checkCandidate(candidate, checkPlace, robotsFor, now);
+    if (result.status === 'proposed' && alive(result, now)) out.live.push({ candidate, result });
+    else {
+      out.noted.push({ name: candidate.name, url: result.url || candidate.feed_url || candidate.home_page,
+        reason: result.status === 'proposed' ? 'no recent item' : (result.reason || result.status) });
+    }
+  };
+  out.civicplus = /\/common\/modules\/|civicplus/i.test(home.html);
+  const origin = new URL(home.url).origin;
+  if (out.civicplus) {
+    for (const feed of PLATFORM_FEEDS) {
+      // Cards read "From City of Ridgefield": each source carries the government's own name.
+      await check({ kind, name, home_page: '', feed_url: `${origin}${feed.path}`, why: `${name}'s own site`, topic });
+    }
+    const calendarPage = await readPage(`${origin}/iCalendar.aspx`, robotsFor);
+    for (const calendar of calendarPage.status === 'ok' ? civicCalendars(calendarPage.html, calendarPage.url) : []) {
+      await check({ kind: 'city_calendar', name, home_page: '', feed_url: calendar.href,
+        why: `${name}'s own calendar: ${calendar.text}`.slice(0, 200), topic });
+    }
+  } else {
+    await check({ kind, name, home_page: home.url, feed_url: '', why: `${name}'s own site`, topic });
+    // Calendar files the site links, on its home page or on its own calendar pages.
+    const files = calendarFileLinks(home.html, home.url);
+    for (const page of files.length ? [] : calendarPages(home.html, home.url)) {
+      const read = await readPage(page, robotsFor);
+      if (read.status === 'ok') files.push(...calendarFileLinks(read.html, read.url));
+    }
+    for (const file of files.slice(0, MAX_CALENDARS)) {
+      await check({ kind: 'city_calendar', name, home_page: '', feed_url: file.href,
+        why: `${name}'s own calendar${file.text ? `: ${file.text}` : ''}`.slice(0, 200), topic });
+    }
+  }
+  // A public meeting system the site links to.
+  for (const client of legistarClients(home.html)) {
+    if (await checkLegistar(client, robotsFor)) out.legistar.push(client);
+  }
+  return out;
+}
+
+/**
+ * Finds and turns on one county region's civic sources: its governments' (the county's and its largest incorporated
+ * places') and its school districts'. A town's own sources go to the town's region (made when the town has any, with
+ * any of the town's sources moved in from the county's); the county's, and a district not named for its town, to the
+ * county region. Resolves to a summary: { governments, districts, on, noted, legistar, places }.
  */
 async function discoverCounty(region, { now = new Date() } = {}) {
   const sf = finder();
+  const provisioning = require('../../seederProvisioningService');
   const sites = governmentSitesIn(region.county_fips).slice(0, MAX_GOVERNMENTS);
-  const { checkPlace, placeWordsText } = await sf.regionContext(region);
-  const rows = await sf.regionSources(region.region);
+  const schools = schoolDistrictsIn(region.county_fips).slice(0, MAX_DISTRICTS);
+  const { checkPlace } = await sf.regionContext(region);
   const robotsFor = sf.robotsReader();
-  const summary = { governments: sites.length, on: [], noted: [], legistar: [], sites: [] };
+  const summary = { governments: sites.length, districts: schools.length, on: [], noted: [], legistar: [], places: [], sites: [] };
+  const rowsOf = new Map();
+  const rowsFor = async (regionId) => {
+    if (!rowsOf.has(regionId)) rowsOf.set(regionId, await sf.regionSources(regionId));
+    return rowsOf.get(regionId);
+  };
+  const touched = new Set();
 
-  const write = async (candidate, result) => {
-    const live = result.status === 'proposed' && alive(result, now);
-    if (!live) {
-      summary.noted.push({ name: candidate.name, url: result.url || candidate.feed_url || candidate.home_page,
-        reason: result.status === 'proposed' ? 'no recent item' : (result.reason || result.status) });
-      return;
-    }
-    const outcome = await sf.writeResult(region.region, rows, { ...candidate, placeWords: placeWordsText }, result, now, {
-      decision: {
-        tier: 'A', active: true, review_state: 'approved', rights_tier: 'civic_full',
-        gates: { rule: 'government_site' }, reason: null,
-      },
-    });
-    if (outcome === 'approved') summary.on.push({ name: candidate.name, url: result.url });
+  // Where a site's sources go: its town's region for a town's government, or a district named for its town.
+  const targetOf = async (site, read) => {
+    if (!site.geoid || !read.live.length) return region;
+    const place = await provisioning.ensurePlaceRegion(site.geoid);
+    if (!place) return region;
+    if (!summary.places.includes(place.region)) summary.places.push(place.region);
+    const hosts = [site.url, read.home].map((url) => { try { return new URL(url).hostname; } catch { return null; } }).filter(Boolean);
+    await provisioning.moveSourcesToPlace(place, region.region, hosts);
+    rowsOf.delete(place.region);
+    rowsOf.delete(region.region);
+    return place;
   };
 
-  const one = async (site) => {
-    const home = await readPage(site.url, robotsFor);
-    const entry = { url: site.url, level: site.level, read: home.status };
-    summary.sites.push(entry);
-    if (home.status !== 'ok') return;
-    const name = governmentName(site, home.html);
-    const kind = site.level === 'county' ? 'county_news' : 'city_news';
-    entry.civicplus = /\/common\/modules\/|civicplus/i.test(home.html);
-    const origin = new URL(home.url).origin;
-    if (entry.civicplus) {
-      for (const feed of PLATFORM_FEEDS) {
-        // Cards read "From City of Ridgefield": each source carries the government's own name.
-        const candidate = { kind, name, home_page: '', feed_url: `${origin}${feed.path}`, why: `${name}'s own site` };
-        await write(candidate, await sf.checkCandidate(candidate, checkPlace, robotsFor, now));
+  const write = async (target, read) => {
+    const rows = await rowsFor(target.region);
+    for (const { candidate, result } of read.live) {
+      const outcome = await sf.writeResult(target.region, rows, { ...candidate, placeWords: target.display_name }, result, now, {
+        decision: {
+          tier: 'A', active: true, review_state: 'approved', rights_tier: 'civic_full',
+          gates: { rule: 'government_site' }, reason: null,
+        },
+      });
+      if (outcome === 'approved') {
+        summary.on.push({ name: candidate.name, url: result.url, region: target.region });
+        touched.add(target.region);
       }
-      const calendarPage = await readPage(`${origin}/iCalendar.aspx`, robotsFor);
-      for (const calendar of calendarPage.status === 'ok' ? civicCalendars(calendarPage.html, calendarPage.url) : []) {
-        const candidate = {
-          kind: 'city_calendar', name, home_page: '', feed_url: calendar.href,
-          why: `${name}'s own calendar: ${calendar.text}`.slice(0, 200),
-        };
-        await write(candidate, await sf.checkCandidate(candidate, checkPlace, robotsFor, now));
-      }
-    } else {
-      const candidate = { kind, name, home_page: home.url, feed_url: '', why: `${name}'s own site` };
-      await write(candidate, await sf.checkCandidate(candidate, checkPlace, robotsFor, now));
     }
-    // A public meeting system the site links to.
-    for (const client of legistarClients(home.html)) {
-      if (!(await checkLegistar(client, robotsFor))) continue;
+    for (const client of read.legistar) {
       const record = {
-        source_id: `legistar:${client}`,
-        source_type: 'legistar',
-        url: `${LEGISTAR_API}/${client}`,
-        category: 'event',
-        display_name: name.slice(0, 80),
-        region: region.region,
-        active: true,
-        priority: 2,
-        auto_approved: true,
-        review_state: 'approved',
-        rights_tier: 'civic_full',
-        access: 'free',
+        source_id: `legistar:${client}`, source_type: 'legistar', url: `${LEGISTAR_API}/${client}`, category: 'event',
+        display_name: read.name.slice(0, 80), region: target.region, active: true, priority: 2, auto_approved: true,
+        review_state: 'approved', rights_tier: 'civic_full', access: 'free',
         check_note: JSON.stringify({ v: 1, status: 'proposed', checked_at: now.toISOString(), tier: 'A',
-          gates: { rule: 'government_site' }, kind: 'city_calendar', home_page: home.url, why: `Linked from ${name}'s own site` }),
+          gates: { rule: 'government_site' }, kind: 'city_calendar', home_page: read.home, why: `Linked from ${read.name}'s own site` }),
       };
-      const { error } = await supabaseAdmin.from('seeder_sources')
-        .upsert(record, { onConflict: 'source_id,region', ignoreDuplicates: true });
-      if (!error) summary.legistar.push(client);
+      const { error } = await supabaseAdmin.from('seeder_sources').upsert(record, { onConflict: 'source_id,region', ignoreDuplicates: true });
+      if (!error) { summary.legistar.push(client); touched.add(target.region); }
     }
+    summary.noted.push(...read.noted);
   };
 
-  for (let i = 0; i < sites.length; i += PARALLEL_SITES) {
-    await Promise.all(sites.slice(i, i + PARALLEL_SITES).map((site) => one(site).catch((error) => {
-      summary.noted.push({ name: site.url, reason: error.message });
+  const plans = [
+    ...sites.map((site) => ({
+      site: { ...site, geoid: site.level === 'place' ? site.geoid : null },
+      kind: site.level === 'county' ? 'county_news' : 'city_news', topic: null,
+    })),
+    ...schools.map((district) => {
+      // A district named for its town ("Washougal School District") is the town's; another one serves the county.
+      const town = district.geoid ? geoResolver.placeInfo(district.geoid) : null;
+      const named = town?.incorporated && new RegExp(`\\b${town.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(district.name);
+      return {
+        site: { url: district.url, level: 'district', name: district.name, displayName: district.name, geoid: named ? district.geoid : null },
+        kind: 'school_district', topic: 'kids',
+      };
+    }),
+  ];
+  const one = async ({ site, kind, topic }) => {
+    const read = await readSite(site, { kind, topic, checkPlace, robotsFor, now });
+    summary.sites.push({ url: site.url, level: site.level, read: read.read, civicplus: read.civicplus });
+    await write(await targetOf(site, read), read);
+  };
+  for (let i = 0; i < plans.length; i += PARALLEL_SITES) {
+    await Promise.all(plans.slice(i, i + PARALLEL_SITES).map((plan) => one(plan).catch((error) => {
+      summary.noted.push({ name: plan.site.url, reason: error.message });
     })));
   }
 
@@ -220,20 +308,20 @@ async function discoverCounty(region, { now = new Date() } = {}) {
   const { error } = await supabaseAdmin.from('seeder_sources').upsert({
     source_id: `civic_plus:${region.region}`,
     source_type: 'civic_plus',
-    url: county?.url || sites[0]?.url || null,
+    url: county?.url || sites[0]?.url || schools[0]?.url || null,
     category: 'community_resource',
-    display_name: 'Civic sources (looked for on government sites)',
+    display_name: 'Civic sources (looked for on government and school sites)',
     region: region.region,
     active: false,
     priority: 4,
     check_note: JSON.stringify({ v: 1, checked_at: now.toISOString(), governments: summary.sites,
-      on: summary.on, noted: summary.noted.slice(0, 40), legistar: summary.legistar }),
+      on: summary.on, noted: summary.noted.slice(0, 60), legistar: summary.legistar, places: summary.places }),
   }, { onConflict: 'source_id,region' });
   if (error) throw error;
-  if (summary.on.length || summary.legistar.length) require('../geoResolver').resetRegionCache();
+  if (touched.size) await geoResolver.touchRegions([...touched]);
   logger.info('Around you civic sources', {
-    region: region.region, governments: sites.length, on: summary.on.length, noted: summary.noted.length,
-    legistar: summary.legistar.length,
+    region: region.region, governments: sites.length, districts: schools.length, on: summary.on.length,
+    noted: summary.noted.length, legistar: summary.legistar.length, places: summary.places.length,
   });
   return summary;
 }
@@ -259,10 +347,13 @@ async function runDue({ limit = 2, now = new Date() } = {}) {
     try { at = Date.parse(JSON.parse(row.check_note || '{}').checked_at); } catch { /* no note */ }
     return [row.region, at];
   }));
-  const due = regions.filter((region) => {
-    const at = lastChecked.get(region.region);
-    return !Number.isFinite(at) || now - at > DUE_DAYS * DAY_MS;
-  }).filter((region) => governmentSitesIn(region.county_fips).length > 0).slice(0, limit);
+  // Counties never looked at first (a person just arrived there), newest first; then the stale ones people read most.
+  const never = (region) => !Number.isFinite(lastChecked.get(region.region));
+  const due = regions.filter((region) => never(region) || now - lastChecked.get(region.region) > DUE_DAYS * DAY_MS)
+    .sort((a, b) => (never(b) - never(a))
+      || (never(a) ? String(b.created_at).localeCompare(String(a.created_at)) : 0))
+    .filter((region) => governmentSitesIn(region.county_fips).length + schoolDistrictsIn(region.county_fips).length > 0)
+    .slice(0, limit);
   const ran = [];
   for (const region of due) {
     try {

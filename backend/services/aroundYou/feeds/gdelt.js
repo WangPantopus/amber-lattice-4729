@@ -4,8 +4,8 @@
  * feed — small-town papers, television stations — found by the metro's own place names in the last 24 hours.
  *
  * Only metro regions whose 'gdelt' source is on are read, people's places first (seeder_config.last_opened_at), at
- * most MAX_PER_RUN a run, one request every SPACING_MS at least (GDELT asks for one every 5 seconds); after a 429 the
- * process waits BACKOFF_MS before asking again. Kept: English articles from US outlets whose title names one of the
+ * most MAX_PER_RUN a run, each SPACING_MS at least after the previous answer (GDELT asks for one every 5 seconds);
+ * after a 429 the process waits BACKOFF_MS before asking again. Kept: English articles from US outlets whose title names one of the
  * metro's places, not from a blocked site (social networks, aggregators) or a national outlet, at most 10 a metro,
  * newest first. A row is the outlet's own headline with a link to the story at the outlet (rights: brief-only). The
  * articles themselves are never fetched.
@@ -71,8 +71,14 @@ async function readMetro(region, { robotsFor = null } = {}) {
   if (robotsFor && !(await robotsFor(checked)).allowed) throw new Error('robots.txt disallows api.gdeltproject.org');
   const wait = nextAt - Date.now();
   if (wait > 0) await new Promise((resolve) => { setTimeout(resolve, wait); });
-  nextAt = Date.now() + SPACING_MS;
-  const answer = await guardedFetch(checked.href, { accept: 'application/json' });
+  let answer;
+  try {
+    answer = await guardedFetch(checked.href, { accept: 'application/json' });
+  } finally {
+    // GDELT counts its five seconds from the end of the last answer: a request sent as soon as a slow answer (16 s on
+    // the rig) arrived was refused on 2026-12-03, so the next one waits SPACING_MS from here.
+    nextAt = Date.now() + SPACING_MS;
+  }
   if (answer.status === 429) {
     pausedUntil = Date.now() + BACKOFF_MS;
     return null;
@@ -87,13 +93,47 @@ async function readMetro(region, { robotsFor = null } = {}) {
   }));
 }
 
+// A town's name that is part of a street's elsewhere ("Austin Bluffs Parkway" in Colorado Springs, "Manhattan Drive" in
+// Burlington, Vermont) does not make a story the metro's.
+const STREET_TYPES = new Set(['street', 'st', 'avenue', 'ave', 'road', 'rd', 'drive', 'dr', 'boulevard', 'blvd', 'parkway',
+  'pkwy', 'lane', 'ln', 'highway', 'hwy', 'court', 'ct', 'circle', 'terrace', 'expressway', 'freeway', 'turnpike', 'pike']);
+
+function streetAfter(rest) {
+  const words = /^\s+([A-Za-z][\w'-]*)\.?(?:\s+([A-Za-z][\w'-]*))?/.exec(rest);
+  if (!words) return false;
+  const [, first, second] = words;
+  if (STREET_TYPES.has(first.toLowerCase())) return true;
+  return /^[A-Z]/.test(first) && Boolean(second) && STREET_TYPES.has(second.toLowerCase());
+}
+
+// Whether a headline names one of the metro's places other than as part of a street's name.
+function namesPlace(title, pattern) {
+  for (const match of title.matchAll(pattern)) {
+    if (!streetAfter(title.slice(match.index + match[0].length))) return true;
+  }
+  return false;
+}
+
+// GDELT's headlines come with spaces before punctuation and the outlet's name after " :: " ("Rosa Parks Day , a woman
+// took a seat on Austin No . 4 bus :: WRAL . com").
+function cleanTitle(title) {
+  return String(title || '')
+    .replace(/\s+::\s+.*$/, '')
+    .replace(/\s+([,.;:!?)%])/g, '$1')
+    .replace(/([($])\s+/g, '$1')
+    .replace(/\s+'\s*(s|t|re|ve|ll|d)\b/g, "'$1")
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 /** The rows for one metro region from its read. */
 function gdeltRows(region, source, articles) {
-  const pattern = new RegExp(`\\b(${localWords(region).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\b`, 'i');
+  const pattern = new RegExp(`\\b(${localWords(region).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\b`, 'gi');
   const seen = new Set();
   return (articles || [])
     .filter((article) => /^https:\/\//i.test(String(article.url || '')) && article.title && !skipped(article.domain))
-    .filter((article) => pattern.test(article.title))
+    .map((article) => ({ ...article, title: cleanTitle(article.title) }))
+    .filter((article) => article.title && namesPlace(article.title, pattern))
     .filter((article) => {
       const key = article.title.toLowerCase().replace(/\W+/g, ' ').trim();
       if (seen.has(key)) return false;
@@ -113,4 +153,4 @@ function gdeltRows(region, source, articles) {
     }));
 }
 
-module.exports = { readMetro, gdeltRows, queryWords, MAX_PER_RUN, SKIP_SITES };
+module.exports = { readMetro, gdeltRows, queryWords, cleanTitle, namesPlace, MAX_PER_RUN, SKIP_SITES };

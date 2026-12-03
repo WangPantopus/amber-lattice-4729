@@ -22,7 +22,7 @@ const { createHash } = require('crypto');
 const { parseFeed } = require('htmlparser2');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
-const { guardedFetch } = require('./guardedFetch');
+const { pacedFetch } = require('./guardedFetch');
 const { isGovernmentAddress } = require('./governments');
 const { STATE_OUTLETS } = require('./stateOutlets');
 
@@ -66,9 +66,12 @@ function hostOf(address) {
   }
 }
 
-/** 100 for a healthy source, less for failed reads in a row and for days without a new item past a week. */
-function healthScore({ failures, lastItemAt, now = Date.now() }) {
-  let score = 100 - 20 * Math.min(failures, 5);
+/**
+ * 100 for a healthy source, less for failed reads in a row, for days without a new item past a week, and for readers'
+ * reports since its last review (4 each, at most 40).
+ */
+function healthScore({ failures, lastItemAt, flags = 0, now = Date.now() }) {
+  let score = 100 - 20 * Math.min(failures, 5) - 4 * Math.min(flags || 0, 10);
   const last = lastItemAt ? Date.parse(lastItemAt) : NaN;
   if (Number.isFinite(last)) score -= Math.max(0, Math.floor((now - last) / DAY_MS) - 7) * 2;
   return Math.max(0, Math.min(100, score));
@@ -96,7 +99,7 @@ async function recordRead(row, read, now = new Date()) {
   };
   const update = {
     consecutive_failures: Math.min(failures, 32767),
-    health_score: healthScore({ failures, lastItemAt, now: now.getTime() }),
+    health_score: healthScore({ failures, lastItemAt, flags: row.user_flag_count, now: now.getTime() }),
     ...(lastItemAt ? { last_item_at: lastItemAt } : {}),
   };
   let outcome = read.ok ? 'ok' : 'failed';
@@ -142,7 +145,7 @@ async function readFeedHealth(row, robotsFor) {
   if (!(await robotsFor(url)).allowed) return { ok: false, refused: true, error: 'robots.txt asks automated readers to stay out' };
   let answer;
   try {
-    answer = await guardedFetch(url.href, { accept: FEED_ACCEPT });
+    answer = await pacedFetch(url.href, { accept: FEED_ACCEPT });
   } catch (error) {
     return { ok: false, error: `${error.code || 'error'}: ${error.message}` };
   }
@@ -196,6 +199,7 @@ async function probeSources({ now = new Date(), only = null } = {}) {
   }
   const robotsFor = robotsReader();
   const summary = { feeds: all.length, read: 0, ok: 0, failed: 0, paused: 0, resumed: 0 };
+  const changed = new Set();
   const hosts = [...byHost.values()];
   const work = async (rows) => {
     for (const [i, row] of rows.entries()) {
@@ -207,6 +211,7 @@ async function probeSources({ now = new Date(), only = null } = {}) {
         if (outcome === 'failed' || outcome === 'paused') summary.failed += 1;
         if (outcome === 'paused') summary.paused += 1;
         if (outcome === 'resumed') summary.resumed += 1;
+        if (outcome === 'paused' || outcome === 'resumed') changed.add(row.region);
       } catch (error) {
         logger.warn('Around you source health not recorded', { region: row.region, source: row.source_id, error: error.message });
       }
@@ -215,9 +220,7 @@ async function probeSources({ now = new Date(), only = null } = {}) {
   for (let i = 0; i < hosts.length; i += PROBE_PARALLEL_HOSTS) {
     await Promise.all(hosts.slice(i, i + PROBE_PARALLEL_HOSTS).map(work));
   }
-  if (summary.paused || summary.resumed) {
-    require('./geoResolver').resetRegionCache();
-  }
+  if (changed.size) await require('./geoResolver').touchRegions([...changed]);
   return summary;
 }
 
@@ -287,7 +290,11 @@ async function flagSource({ sourceId, region = null, reason, reporterKey = null 
   let quarantined = false;
   for (const row of rows) {
     const flags = (row.user_flag_count || 0) + 1;
-    const update = { user_flag_count: flags };
+    // Each report lowers the source's health too (the admin page shows it), whatever the reads say.
+    const update = {
+      user_flag_count: flags,
+      health_score: healthScore({ failures: row.consecutive_failures || 0, lastItemAt: row.last_item_at, flags }),
+    };
     if (row.active && flags >= QUARANTINE_AT) {
       const note = parsedNote(row.check_note);
       Object.assign(update, {
@@ -306,6 +313,7 @@ async function flagSource({ sourceId, region = null, reason, reporterKey = null 
       logger.info('Around you source quarantined', { region: row.region, source: row.source_id, reports: flags });
     }
   }
+  if (quarantined) await require('./geoResolver').touchRegions(rows.map((row) => row.region));
   return { counted: true, quarantined };
 }
 

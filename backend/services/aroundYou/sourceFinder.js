@@ -36,7 +36,7 @@ const {
 } = require('../ai/llm');
 const { aroundYouSourceFinderEnabled } = require('../../utils/featureFlags');
 const { stateName, resolveUsState } = require('../../utils/usState');
-const { guardedFetch, checkedUrl, siteOf } = require('./guardedFetch');
+const { pacedFetch, checkedUrl, siteOf } = require('./guardedFetch');
 const { stateOutlet } = require('./stateOutlets');
 const { placeName } = require('./feeds/place');
 const {
@@ -76,6 +76,8 @@ const KINDS = Object.freeze({
   radio: { label: 'Radio', category: 'local_news' },
   television: { label: 'Television', category: 'local_news' },
   nonprofit_news: { label: 'Nonprofit newsroom', category: 'local_news' },
+  // A local newsletter (Substack, Beehiiv, Ghost and the like): its feed is the one its own page names.
+  newsletter: { label: 'Local newsletter', category: 'local_news' },
   state_outlet: { label: 'State capitol outlet', category: 'local_news' },
   chamber_calendar: { label: 'Chamber calendar', category: 'event' },
   library_calendar: { label: 'Library calendar', category: 'event' },
@@ -124,6 +126,7 @@ Look, with web search, for this county's and this city's own:
 - public school district news;
 - the electric utility's outage or news page;
 - local outlets: daily and weekly papers, radio and television stations, and nonprofit newsrooms that cover this county;
+- local newsletters (on Substack, Beehiiv, Ghost or their own site) written about this county or one of its towns;
 - event calendars: always look for the chamber of commerce's or visitor bureau's, the public library's and the \
 city's, and give their events page as the home page.
 
@@ -293,23 +296,6 @@ function robotsAllows(rules, url) {
 const CONVENTIONAL_FEEDS = ['/feed/', '/search/?f=rss'];
 // Where most chamber, library and city sites keep their calendar file (The Events Calendar for WordPress).
 const CONVENTIONAL_CALENDARS = ['/events/?ical=1', '/events/list/?ical=1'];
-
-// At least a second between two requests to one site, so a check never reads like a burst.
-const SITE_SPACING_MS = 1000;
-const lastRequestAt = new Map();
-async function pacedFetch(address, options) {
-  let host = '';
-  try {
-    host = new URL(address).host.toLowerCase();
-  } catch { /* the guard refuses it below */ }
-  if (host) {
-    const wait = (lastRequestAt.get(host) || 0) + SITE_SPACING_MS - Date.now();
-    lastRequestAt.set(host, Date.now() + Math.max(wait, 0));
-    if (wait > 0) await new Promise((resolve) => { setTimeout(resolve, wait); });
-    if (lastRequestAt.size > 2000) lastRequestAt.clear();
-  }
-  return guardedFetch(address, options);
-}
 
 const FEED_ACCEPT = 'application/rss+xml, application/atom+xml, text/calendar, application/xml;q=0.9, text/xml;q=0.9, */*;q=0.5';
 const PAYWALL_SIGNS = [
@@ -822,6 +808,8 @@ async function writeResult(regionId, rows, candidate, result, now, { proposedBy 
     ...(decision?.rights_tier ? { rights_tier: decision.rights_tier } : {}),
     ...(asked === true ? { access: 'subscription' } : asked === false ? { access: 'free' } : {}),
     ...(result.numbers?.newest_at ? { last_item_at: result.numbers.newest_at } : {}),
+    // A source about one thing (a school district's news: kids).
+    ...(candidate.topic ? { topic: candidate.topic } : {}),
   };
   const { data, error } = await supabaseAdmin.from('seeder_sources').upsert(record, { onConflict: 'source_id,region' })
     .select('id, source_id, source_type, url, display_name, active, review_state, proposed_by, check_note').single();
@@ -1011,7 +999,9 @@ async function findSources(regionId, { trigger = 'button' } = {}) {
     screen_output_tokens: summary.screen?.output ?? 0,
     ms: summary.ms,
   });
-  if (summary.approved) require('./geoResolver').resetRegionCache();
+  // Sources turned on: every process reads the regions again (their pages follow).
+  const changed = summary.results.filter((result) => result.outcome === 'approved').map((result) => result.region);
+  if (changed.length) await require('./geoResolver').touchRegions(changed);
   return summary;
 }
 
@@ -1040,42 +1030,76 @@ function lastRun(regionId) {
   return runs.get(regionId) || null;
 }
 
-/**
- * The feeds job's hand-off: one active region made for a person (not by hand) whose sources were never checked and
- * which the job has placed in a county, at most RUNS_PER_DAY a day. Resolves to the region id it ran, or null. Off, it hands nothing,
- * so a region waits until the switch is on.
- */
-async function runNextRegion() {
-  if (!aroundYouSourceFinderEnabled()) return null;
-  const since = new Date(Date.now() - DAY_MS).toISOString();
-  const { count, error: countError } = await supabaseAdmin.from('seeder_config')
-    .select('region', { count: 'exact', head: true }).gte('sources_checked_at', since);
-  if (countError) throw countError;
-  if ((count || 0) >= runsPerDay()) return null;
+// Each hourly run stops starting finder runs after this long, so the feeds job stays inside its hour.
+const RUN_BUDGET_MS = 25 * 60_000;
+
+async function dueRegions(limit) {
   const { data, error } = await supabaseAdmin.from('seeder_config')
     .select('region')
     .eq('active', true)
     .is('sources_checked_at', null)
     .neq('provisioned_by', 'manual')
+    .in('geo_tier', ['county', 'place'])
     .not('state', 'is', null)
     .not('county_fips', 'is', null)
     .order('created_at', { ascending: true })
-    .limit(1);
+    .limit(limit);
   if (error) throw error;
-  const regionId = data?.[0]?.region;
-  if (!regionId || runs.get(regionId)?.state === 'running' || runningCount() >= MAX_RUNNING) return null;
+  return (data || []).map((row) => row.region);
+}
+
+async function runOne(regionId) {
   const entry = { state: 'running', trigger: 'job', started_at: new Date().toISOString(), finished_at: null, summary: null, error: null };
   runs.set(regionId, entry);
   try {
     entry.summary = await findSources(regionId, { trigger: 'job' });
     entry.state = 'done';
+    return regionId;
   } catch (err) {
     Object.assign(entry, { state: 'failed', error: err.message });
-    throw err;
+    logger.warn('Around you source finder run failed', { region: regionId, error: err.message });
+    return null;
   } finally {
     entry.finished_at = new Date().toISOString();
   }
-  return regionId;
+}
+
+/**
+ * The feeds job's hand-off, each hourly run: active regions made for a person (not by hand), placed in a county, whose
+ * sources were never looked for, oldest first. A day's budget is RUNS_PER_DAY (AROUND_YOU_SOURCE_FINDER_RUNS_PER_DAY,
+ * default 100), handed out about evenly: RUNS_PER_DAY / 24 a run, MAX_RUNNING at a time, none started after
+ * RUN_BUDGET_MS. Off, it hands nothing, so a region waits until the switch is on. Resolves to the region ids it ran.
+ */
+async function runDueRegions({ timeBudgetMs = RUN_BUDGET_MS } = {}) {
+  if (!aroundYouSourceFinderEnabled()) return [];
+  const started = Date.now();
+  const since = new Date(Date.now() - DAY_MS).toISOString();
+  // Runs are counted on county and place regions only: a state's or a metro made by the tiers is stamped when it is
+  // made, never looked for.
+  const { count, error: countError } = await supabaseAdmin.from('seeder_config')
+    .select('region', { count: 'exact', head: true }).gte('sources_checked_at', since).in('geo_tier', ['county', 'place']);
+  if (countError) throw countError;
+  const left = runsPerDay() - (count || 0);
+  if (left <= 0) return [];
+  const queue = (await dueRegions(Math.min(left, Math.ceil(runsPerDay() / 24))))
+    .filter((regionId) => runs.get(regionId)?.state !== 'running');
+  const ran = [];
+  const worker = async () => {
+    while (queue.length && Date.now() - started < timeBudgetMs) {
+      const regionId = queue.shift();
+      if (runningCount() >= MAX_RUNNING) break;
+      const done = await runOne(regionId);
+      if (done) ran.push(done);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, MAX_RUNNING - runningCount()) }, worker));
+  return ran;
+}
+
+/** One region, the way the job hands them before the daily budget (kept for callers). Resolves to its id or null. */
+async function runNextRegion() {
+  const ran = await runDueRegions();
+  return ran[0] || null;
 }
 
 /**
@@ -1112,6 +1136,7 @@ module.exports = {
   startRun,
   lastRun,
   runNextRegion,
+  runDueRegions,
   addByHand,
   parsedNote,
   noteFor,

@@ -11,6 +11,10 @@
  *    waits, paused, for the next check. ensureStateRegions() runs from the feeds job once a day.
  *  - Metro regions (`metro:<CBSA>`, region id `metro_<cbsa>`), made when a county in the metro gets its region. Their
  *    outlets come from the bundled directories and the GDELT backstop (services/aroundYou/directories, feeds/gdelt).
+ *  - Place regions (`place:<GEOID>`, region id like `camas_wa`): a town with sources of its own (its government's news
+ *    and calendars, its school district's, its library's), made by the civic discovery when it finds them
+ *    (feeds/civicPlus.js), centred on the town's Census point with a circle as wide as the town. People inside it read
+ *    the town first, then its county.
  *  - County regions (`county:<fips>`, region id like `travis_county_tx`): one per county, centred on the county's
  *    Census internal point (never a person's point) and wide enough to hold the whole county, with weather alerts,
  *    earthquakes, seasonal notes and local history. The source finder (services/aroundYou/sourceFinder.js) then looks
@@ -95,9 +99,14 @@ function forgetCooldowns(map, windowMs) {
   }
 }
 
-// The regions changed: the resolver and Around you read them again (this process now; others within five minutes).
-function afterRegionChange() {
-  geoResolver.resetRegionCache();
+// The regions changed: every process reads them again (this one now, the others within half a minute: the changed
+// regions' updated_at moves, see geoResolver.touchRegions), and Around you's pages follow.
+function afterRegionChange(regionIds = []) {
+  if (regionIds.length) {
+    geoResolver.touchRegions(regionIds).catch((err) => logger.warn('Around you regions not touched', { error: err.message }));
+  } else {
+    geoResolver.resetRegionCache();
+  }
   try {
     // Required here, not at the top: aroundYouService requires this file.
     require('./aroundYouService').resetAroundYouCache();
@@ -200,7 +209,7 @@ function countySources(regionId, county) {
 // is left as it is.
 async function ensureRuleSources(regionId, sources) {
   const now = new Date().toISOString();
-  await addSources(regionId, sources.map((source) => ({
+  return addSources(regionId, sources.map((source) => ({
     active: true,
     auto_approved: true,
     review_state: 'approved',
@@ -351,11 +360,11 @@ async function ensureStateRegion(code, { force = false } = {}) {
   const { error: writeError } = await supabaseAdmin.from('seeder_sources').upsert(row, { onConflict: 'source_id,region' });
   if (writeError) throw writeError;
   if (check.ok) await retireCopies(region.region, sourceId);
+  afterRegionChange([region.region]);
   logger.info('Around you state region', {
     region: region.region, geo_key: geoKey, made, feed: check.ok ? 'on' : 'paused',
     ...(check.ok ? {} : { reason: check.result.reason || check.result.status }),
   });
-  afterRegionChange();
   return region;
 }
 
@@ -390,6 +399,7 @@ async function ensureCheckedFeed(region, { sourceId, name, feed, rights, kind, s
     ...(check.ok && check.result.numbers?.newest_at ? { last_item_at: check.result.numbers.newest_at } : {}),
   }, { onConflict: 'source_id,region' });
   if (writeError) throw writeError;
+  if (check.ok) afterRegionChange([region.region]);
   return check.ok ? 'on' : 'paused';
 }
 
@@ -411,7 +421,7 @@ async function retireCopies(stateRegionId, sourceId) {
     if (updateError) throw updateError;
     logger.info('Around you state outlet now read by its state region', { region: row.region, source: sourceId, read_by: stateRegionId });
   }
-  if (data?.length) afterRegionChange();
+  if (data?.length) afterRegionChange(data.map((row) => row.region));
   return (data || []).length;
 }
 
@@ -502,20 +512,135 @@ async function ensureMetroRegion(code) {
  * The sources a rule gives every state and metro region (recalls, GDELT), for regions made before those sources
  * existed. Runs with the daily state check. Resolves to how many regions were looked at.
  */
-async function ensureTierSources() {
-  const { data, error } = await supabaseAdmin.from('seeder_config').select('region, geo_tier, provisioned_by')
-    .eq('active', true).in('geo_tier', ['state', 'metro']);
-  if (error) throw error;
-  for (const region of data || []) {
-    if (region.geo_tier === 'state') {
-      await ensureRuleSources(region.region, RECALL_SOURCES.map((source) => ({
-        ...source, source_type: 'federal_recalls', category: 'safety', priority: 1, rights_tier: 'civic_full',
-      })));
-    } else if (region.provisioned_by === 'tiers') {
-      await ensureRuleSources(region.region, [gdeltSource(region.region)]);
-    }
+const TIER_PAGE = 1000;
+
+// Every row of a query, read past PostgREST's 1,000-row page (a region for each of the 935 metro and micro areas and
+// each state is near that already).
+async function allRows(query) {
+  const rows = [];
+  for (let from = 0; ; from += TIER_PAGE) {
+    const { data, error } = await query().range(from, from + TIER_PAGE - 1);
+    if (error) throw error;
+    rows.push(...(data || []));
+    if (!data || data.length < TIER_PAGE) return rows;
   }
-  return (data || []).length;
+}
+
+async function ensureTierSources() {
+  const regions = await allRows(() => supabaseAdmin.from('seeder_config').select('region, geo_tier, provisioned_by')
+    .eq('active', true).in('geo_tier', ['state', 'metro']).order('region', { ascending: true }));
+  // The rule sources there already, read once, so a daily check of a thousand regions writes only what is missing.
+  const have = new Set((await allRows(() => supabaseAdmin.from('seeder_sources').select('id, source_id, region')
+    .in('source_type', ['federal_recalls', 'gdelt']).order('id', { ascending: true })))
+    .map((row) => `${row.region}|${row.source_id}`));
+  for (const region of regions) {
+    let wanted = [];
+    if (region.geo_tier === 'state') {
+      wanted = RECALL_SOURCES.map((source) => ({
+        ...source, source_type: 'federal_recalls', category: 'safety', priority: 1, rights_tier: 'civic_full',
+      }));
+    } else if (region.provisioned_by === 'tiers') {
+      wanted = [gdeltSource(region.region)];
+    }
+    const missing = wanted.filter((source) => !have.has(`${region.region}|${source.source_id}`));
+    if (missing.length) await ensureRuleSources(region.region, missing);
+  }
+  await ensurePilotTowns().catch((err) => logger.warn('Around you pilot towns not checked', { error: err.message }));
+  return regions.length;
+}
+
+// ── Place regions ───────────────────────────────────────────────────────────
+
+/**
+ * A town's region (`place:<GEOID>`), made if missing. Resolves to the region row, or null for an unknown town.
+ */
+async function ensurePlaceRegion(geoid) {
+  const place = geoResolver.placeInfo(geoid);
+  if (!place || !place.county_fips) return null;
+  const geoKey = `place:${place.geoid}`;
+  const existing = await regionByKey(geoKey);
+  if (existing) return existing;
+  const curator = await curatorUserId();
+  if (!curator) {
+    logger.error('No curator user found — cannot make a place region');
+    return null;
+  }
+  const regionId = await freeRegionId(slugify(`${place.name} ${place.state}`), place.geoid);
+  const { row, made } = await insertRegion({
+    region: regionId,
+    curator_user_id: curator,
+    active: true,
+    active_sources: [],
+    lat: place.lat,
+    lng: place.lng,
+    radius_meters: Math.round(Math.max(place.reach_km, 1) * 1000),
+    timezone: timezoneFromLng(place.lat, place.lng),
+    display_name: place.label,
+    provisioned_by: 'tiers',
+    geo_tier: 'place',
+    geo_key: geoKey,
+    metro_code: place.metro_code,
+    state: place.state,
+    county_fips: place.county_fips,
+    county_name: place.county_name,
+    // The county's finder run looks for the town's sources too.
+    sources_checked_at: new Date().toISOString(),
+  });
+  if (made) {
+    logger.info('Around you place region made', { region: row.region, geo_key: geoKey });
+    afterRegionChange();
+  }
+  return row;
+}
+
+/**
+ * Moves sources into a town's region from its county's: rows whose address is on one of `hosts` (the town's own
+ * sites). A row already in the town's region under the same id stays where it was. Resolves to the ids moved.
+ */
+async function moveSourcesToPlace(placeRegion, countyRegionId, hosts) {
+  const sites = new Set(hosts.map((host) => String(host).toLowerCase().replace(/^www\./, '')));
+  const { data, error } = await supabaseAdmin.from('seeder_sources').select('id, source_id, url')
+    .eq('region', countyRegionId);
+  if (error) throw error;
+  const moved = [];
+  for (const row of data || []) {
+    let host = '';
+    try { host = new URL(row.url).hostname.toLowerCase().replace(/^www\./, ''); } catch { continue; }
+    if (!sites.has(host)) continue;
+    const { error: moveError } = await supabaseAdmin.from('seeder_sources').update({ region: placeRegion.region }).eq('id', row.id);
+    if (moveError) {
+      if (moveError.code !== '23505') throw moveError;
+      continue;
+    }
+    moved.push(row.source_id);
+  }
+  if (moved.length) {
+    logger.info('Around you sources moved to their town', { region: placeRegion.region, from: countyRegionId, sources: moved.length });
+    afterRegionChange([placeRegion.region, countyRegionId]);
+  }
+  return moved;
+}
+
+// The pilot's towns (Clark County, WA) and the sources of theirs that were read in the county region before the place
+// tier: each town's own sites, its library's and its downtown association's calendars, its school district's news.
+const PILOT_TOWNS = Object.freeze([
+  { geoid: '5309480', county: 'clark_county', hosts: ['cityofcamas.us', 'camaspl.librarycalendar.com', 'downtowncamas.com', 'camas.wednet.edu'] },
+  { geoid: '5374060', county: 'clark_county', hosts: ['cityofvancouver.us', 'vansd.org'] },
+  { geoid: '5304475', county: 'clark_county', hosts: ['cityofbg.org', 'battlegroundps.org'] },
+  { geoid: '5358410', county: 'clark_county', hosts: ['ridgefieldwa.us', 'ridgefieldsd.org'] },
+  { geoid: '5376405', county: 'clark_county', hosts: ['cityofwashougal.us', 'washougal.k12.wa.us'] },
+]);
+
+/** The pilot towns' regions, with their sources moved in from Clark County's. Runs with the daily tier check. */
+async function ensurePilotTowns() {
+  const { data: county } = await supabaseAdmin.from('seeder_config').select('region').eq('region', 'clark_county').maybeSingle();
+  if (!county) return 0;
+  let moved = 0;
+  for (const town of PILOT_TOWNS) {
+    const region = await ensurePlaceRegion(town.geoid);
+    if (region) moved += (await moveSourcesToPlace(region, town.county, town.hosts)).length;
+  }
+  return moved;
 }
 
 // ── County regions ──────────────────────────────────────────────────────────
@@ -543,6 +668,7 @@ async function makeCountyRegion(county) {
   const [legacy] = await keylessRegionsIn(county.fips);
   if (legacy) {
     const { data, error } = await supabaseAdmin.from('seeder_config').update({
+      updated_at: new Date().toISOString(),
       geo_tier: 'county',
       geo_key: geoKey,
       metro_code: county.metro_code,
@@ -685,6 +811,9 @@ module.exports = {
   ensureCountyCoverage,
   ensureCountyRegion,
   ensureMetroRegion,
+  ensurePlaceRegion,
+  moveSourcesToPlace,
+  ensurePilotTowns,
   ensureStateRegion,
   ensureStateRegions,
   ensureTierSources,

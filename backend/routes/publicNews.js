@@ -74,12 +74,14 @@ router.get('/story/:state/:city/:slug', async (req, res) => {
 router.get('/:state/:city', async (req, res) => {
   try {
     const { state, city } = req.params;
-    const before = typeof req.query.before === 'string' && req.query.before.length <= 240 ? req.query.before : null;
+    // Any `before` but the cursor a page gave out (a list, an empty one, a long one) is a page that doesn't exist.
+    const before = req.query.before === undefined ? null : (typeof req.query.before === 'string' ? req.query.before : '');
     const answer = await publicNews.hubAt(state, city, { before });
     if (!answer) return res.status(404).json({ code: 'HUB_NOT_FOUND' });
     cached(res);
     return res.json(answer);
   } catch (err) {
+    if (err.code === 'BAD_CURSOR') return res.status(400).json({ code: 'BAD_CURSOR' });
     logger.error('Public news hub error', { error: err.message });
     return res.status(500).json({ error: 'Failed to load this place\'s news' });
   }

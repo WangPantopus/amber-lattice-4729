@@ -17,6 +17,7 @@ const {
 } = require('./topics');
 const {
   bucketOfRegion, stateBucket, storyCard, sourceDto, isEventStory, isRoadStory, placeOf, roadworkWhen, routeName,
+  shortPlace, calendarTownOf,
 } = require('./storyDto');
 const { STORY_COLUMNS, SOURCE_COLUMNS, cleanPlace } = require('./clusterer');
 const { ensureBrief } = require('./briefGenerator');
@@ -33,7 +34,8 @@ const FRONT_WINDOW_MS = 72 * HOUR_MS;
 const STATE_WINDOW_MS = 7 * DAY_MS;
 const FRONT_STORIES = 12;
 const ACROSS_STATE = 4;
-const UPCOMING = 12;
+// The Coming up shelf: about eight cards fit a phone's swipe without becoming a list.
+const UPCOMING = 8;
 const PAGE_SIZE = 20;
 const TOPIC_WINDOW_MS = 30 * DAY_MS;
 // A calendar listing stays on Coming up until three hours after it starts.
@@ -54,20 +56,64 @@ function chunks(list, size = 100) {
 // Reads
 // ---------------------------------------------------------------------------------------------------------------
 
-/** The sources of these stories, in citation order: story id → [source rows]. */
+/**
+ * The sources readers' reports have quarantined (AYM-SOURCES' sourceHealth: active false, review_state 'quarantined',
+ * and no region still carrying them): their items leave every story until a person approves them again.
+ */
+async function quarantinedSources(sourceIds) {
+  const found = new Set();
+  const ids = [...new Set(sourceIds.filter(Boolean))];
+  for (const batch of chunks(ids, 100)) {
+    const { data, error } = await supabaseAdmin.from('seeder_sources').select('source_id, active, review_state')
+      .in('source_id', batch);
+    if (error) throw error;
+    const active = new Set((data || []).filter((row) => row.active !== false).map((row) => row.source_id));
+    for (const row of data || []) {
+      if (row.review_state === 'quarantined' && row.active === false && !active.has(row.source_id)) found.add(row.source_id);
+    }
+  }
+  return found;
+}
+
+/**
+ * The sources of these stories, in citation order: story id → [source rows]. A quarantined source's rows are left
+ * out, so a story it alone reported has none (every reader leaves such a story out) and a story others reported
+ * lists only theirs.
+ */
 async function sourcesOf(storyIds) {
   const byStory = new Map();
   const ids = [...new Set(storyIds.filter(Boolean))];
+  const rows = [];
   for (const batch of chunks(ids, 100)) {
     const { data, error } = await supabaseAdmin.from('around_you_story_sources').select(SOURCE_COLUMNS)
       .in('story_id', batch).order('citation_index', { ascending: true });
     if (error) throw error;
-    for (const row of data || []) {
-      if (!byStory.has(row.story_id)) byStory.set(row.story_id, []);
-      byStory.get(row.story_id).push(row);
-    }
+    rows.push(...(data || []));
+  }
+  const quarantined = rows.length ? await quarantinedSources(rows.map((row) => row.source_id)) : new Set();
+  for (const row of rows) {
+    if (quarantined.has(row.source_id)) continue;
+    if (!byStory.has(row.story_id)) byStory.set(row.story_id, []);
+    byStory.get(row.story_id).push(row);
   }
   return byStory;
+}
+
+// A story some source still stands behind (one whose sources were all quarantined is no story to show).
+const sourced = (sources) => (story) => (sources.get(story.id) || []).length > 0;
+
+// One card per item, whichever tier holds it: a story filed twice (by a process that ran before towns, counties and
+// metro areas were clustered together) shows once, the wider tier's copy (more people read it) or the fuller one.
+const TIER_ORDER = { place: 0, county: 1, metro: 2, state: 3 };
+function onePerKey(stories) {
+  const best = new Map();
+  for (const story of stories) {
+    const kept = best.get(story.cluster_key);
+    const wider = kept && ((TIER_ORDER[story.geo_tier] ?? -1) - (TIER_ORDER[kept.geo_tier] ?? -1)
+      || (Number(story.source_count) || 0) - (Number(kept.source_count) || 0));
+    if (!kept || wider > 0) best.set(story.cluster_key, story);
+  }
+  return stories.filter((story) => best.get(story.cluster_key) === story);
 }
 
 // When a story last moved: its newest source's time (a brief written later doesn't count).
@@ -141,8 +187,14 @@ async function editionFor({ regions, geo = null, sections, alertSections = null,
   ]);
   const failed = [local, state, events, topicRows, older].find((answer) => answer.error);
   if (failed) throw failed.error;
-  const all = [...(local.data || []), ...(state.data || []), ...(events.data || [])];
+  local.data = onePerKey(local.data || []);
+  events.data = onePerKey(events.data || []);
+  const all = [...local.data, ...(state.data || []), ...events.data];
   const sources = await sourcesOf(all.map((story) => story.id));
+  // A story whose every source was quarantined leaves the edition; one with others keeps them only.
+  local.data = local.data.filter(sourced(sources));
+  state.data = (state.data || []).filter(sourced(sources));
+  events.data = events.data.filter(sourced(sources));
   const topicFeed = (sourceId) => {
     const row = sourceRows?.get?.(sourceId);
     return Boolean(row?.topic) && String(row?.source_type || 'rss') === 'rss';
@@ -156,14 +208,22 @@ async function editionFor({ regions, geo = null, sections, alertSections = null,
     .map(({ story }) => story);
   const eventById = new Map((events.data || []).map((story) => [story.id, story]));
   const upcoming = [];
+  const listed = new Set();
   for (const item of sections.find((section) => section.id === 'events')?.items || []) {
     const story = eventById.get(storyOfItem.get(item.id));
     const action = story?.brief_json?.action_item;
-    if (!story || !action?.starts_at || Date.parse(action.starts_at) < now - EVENT_GRACE_MS) continue;
+    if (!story || listed.has(story.id) || !action?.starts_at || Date.parse(action.starts_at) < now - EVENT_GRACE_MS
+      || !forThePublic(story, action)) continue;
+    listed.add(story.id);
     upcoming.push({ story, action, item });
   }
   upcoming.sort((a, b) => Date.parse(a.action.starts_at) - Date.parse(b.action.starts_at));
-  const coming = calendarMix(upcoming, sources);
+  // A listing is the town's own when its calendar is the town region's (the Camas library's in a Camas edition).
+  const homeRegion = regions.find((region) => tierOf(region) === 'place')?.region || null;
+  const coming = calendarMix(upcoming, sources, {
+    home: (entry) => Boolean(homeRegion) && (sources.get(entry.story.id) || [])
+      .some((source) => sourceRows?.get?.(source.source_id)?.region === homeRegion),
+  });
   const topics = new Set((topicRows.data || []).flatMap((row) => row.topics || []));
   // "Edition sources active": each tier that feeds this edition, named as people say it — the town, the county, the
   // metro area ("Portland area"), the state.
@@ -206,14 +266,43 @@ async function editionFor({ regions, geo = null, sections, alertSections = null,
   };
 }
 
-// Coming up: one listing per recurring event (its next date), at most three from one calendar, official calendars'
-// listings first when there are more than the shelf holds, then soonest first.
+// Listings that aren't for people to come to: a court's sessions, a closed or executive session, a staff-only or
+// internal meeting, a cancelled or postponed one. Public hearings and council meetings stay.
+const NOT_FOR_PUBLIC = /\b(municipal court|court (sessions?|day|docket|calendar|hearings?)|executive session|closed session|staff[- ]only|staff meeting|internal (meeting|training)|employees? only|cancel+ed|postponed)\b|^\s*court\b/i;
+// What the shelf leads with: public hearings and the town's own events (a parade, a tree lighting, a market, a
+// concert); then council meetings and other listings; then commissions', boards' and committees' meetings; a
+// library's routine programs (storytimes, crafts, clubs, support groups) last.
+const ROUTINE = /\b(story ?time|bab(y|ies)|toddlers?|preschool|lapsit|tweens?|teens?|book (sale|club)|knit\w*|crochet|crafts?|lego|drop[- ]in|support group|tutoring|homework|chess|coding|esl|conversation (club|group)|bingo|yoga|tai chi|exercise|fitness)\b/i;
+const HEARING = /\bpublic hearing\b/i;
+const COUNCIL = /\b(city|town|village|county) council\b|\bcouncil (regular |special |work )?(meeting|session)\b|\bboard of (county )?commissioners\b|\bschool board\b/i;
+const MEETING = /\b(commission|board|committee|advisory|authority|corporation|district|task force|meeting)\b/i;
+const COMMUNITY = /\b(festival|parade|tree lighting|lighting|lights|celebration|market|fair|concert|sings?|show|performance|fireworks|holiday|christmas|hanukkah|menorah|kwanzaa|new year|clean-?up|ribbon cutting|grand opening|open house|town hall|community)\b/i;
+function shelfRank(entry) {
+  const text = String(entry.action.title || entry.story.headline || '');
+  if (ROUTINE.test(text)) return 3;
+  if (HEARING.test(text)) return 0;
+  if (COUNCIL.test(text)) return 1;
+  if (MEETING.test(text)) return 2;
+  return COMMUNITY.test(text) ? 0 : 1;
+}
+
+function forThePublic(story, action = story?.brief_json?.action_item) {
+  return !NOT_FOR_PUBLIC.test(String(action?.title || story?.headline || ''));
+}
+
+// Coming up: hearings, meetings and the town's events before routine programs (official calendars first among
+// equals, then soonest), one listing per recurring event (its next date), at most three from one calendar, eight in
+// all; shown soonest first.
 const PER_CALENDAR = 3;
-function calendarMix(upcoming, sources) {
+function calendarMix(upcoming, sources, { home = () => false } = {}) {
   const seen = new Set();
   const perCalendar = new Map();
+  const official = (entry) => (sources.get(entry.story.id) || []).some((source) => source.access === 'official');
+  const ranked = [...upcoming].sort((a, b) => (shelfRank(a) - shelfRank(b))
+    || (Number(official(b)) - Number(official(a))) || (Date.parse(a.action.starts_at) - Date.parse(b.action.starts_at)));
   const kept = [];
-  for (const entry of upcoming) {
+  for (const entry of ranked) {
+    if (kept.length >= UPCOMING) break;
     const calendar = entry.item?.source || (sources.get(entry.story.id) || [])[0]?.source_id || '';
     const name = String(entry.action.title || entry.story.headline || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     if (seen.has(`${calendar}|${name}`)) continue;
@@ -223,9 +312,12 @@ function calendarMix(upcoming, sources) {
     perCalendar.set(calendar, count + 1);
     kept.push(entry);
   }
-  const official = (entry) => (sources.get(entry.story.id) || []).some((source) => source.access === 'official');
-  const chosen = [...kept.filter(official), ...kept.filter((entry) => !official(entry))].slice(0, UPCOMING);
-  return chosen.sort((a, b) => Date.parse(a.action.starts_at) - Date.parse(b.action.starts_at));
+  // The edition's own town keeps a place on its shelf: when none of the eight is its, its best listing takes the last.
+  if (kept.length >= UPCOMING && !kept.some(home)) {
+    const own = ranked.find((entry) => home(entry) && !kept.includes(entry));
+    if (own) kept[kept.length - 1] = own;
+  }
+  return kept.sort((a, b) => Date.parse(a.action.starts_at) - Date.parse(b.action.starts_at));
 }
 
 // The alert strip: a wildfire, a federal disaster notice or an earthquake first, then road work. Not a story.
@@ -309,7 +401,11 @@ const MIN_LOCAL = 3;
  */
 function frontPage(edition, muted, town, shown = (story) => visible(story, muted)) {
   const local = localOrder(edition, muted, town, shown);
-  const state = edition.state.filter(shown);
+  // A local outlet that runs the state outlet's article ("Crying wolf: WA Emergency Management…") puts the same
+  // headline on the front page: Across <State> leaves it out.
+  const fold = (text) => String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const headlines = new Set(local.slice(0, FRONT_STORIES + 1).map((story) => fold(story.headline)));
+  const state = edition.state.filter((story) => shown(story) && !headlines.has(fold(story.headline)));
   if (local.length >= MIN_LOCAL) {
     return { main: local.slice(0, FRONT_STORIES + 1), across: state.slice(0, ACROSS_STATE) };
   }
@@ -368,7 +464,11 @@ function magazineFor(edition, { muted = new Set(), postsById = new Map(), postsO
       story_id: story.id,
       post_id: story.post_id || null,
       title: action.title || story.headline,
-      place_label: action.place_label ? cleanPlace(action.place_label) : null,
+      // The venue as a card says it ("Papa Pete's Pizza, Ridgefield"); the calendar entry keeps the whole LOCATION.
+      place_label: shortPlace(action.place_label ? cleanPlace(action.place_label) : null, {
+        homeTown: String(placeLabel || '').split(',')[0].trim() || null,
+        calendarTown: calendarTownOf(item.source || (edition.sources.get(story.id) || [])[0]?.outlet_name),
+      }),
       starts_at: action.starts_at,
       ends_at: action.ends_at || null,
       all_day: Boolean(action.all_day),
@@ -439,9 +539,10 @@ async function listStories(edition, { list, before = null, muted = new Set(), ex
       .in('post_id', talkedPostIds.slice(0, 100));
     if (error) throw error;
     const order = new Map(talkedPostIds.map((id, index) => [id, index]));
-    const stories = (data || []).filter((story) => visible(story, muted))
+    const shown = (data || []).filter((story) => visible(story, muted))
       .sort((a, b) => order.get(a.post_id) - order.get(b.post_id));
-    return { stories, next: null, sources: await sourcesOf(stories.map((story) => story.id)) };
+    const sources = await sourcesOf(shown.map((story) => story.id));
+    return { stories: shown.filter(sourced(sources)), next: null, sources };
   }
   if (list === 'events') {
     const from = typeof before === 'string' && before.startsWith(EVENT_CURSOR_PREFIX)
@@ -451,14 +552,15 @@ async function listStories(edition, { list, before = null, muted = new Set(), ex
       .gte('published_at', new Date(now - TOPIC_WINDOW_MS).toISOString())
       .order('published_at', { ascending: false }).limit(500);
     if (error) throw error;
-    const coming = (data || [])
-      .filter((story) => Date.parse(story.brief_json?.action_item?.starts_at) >= now - EVENT_GRACE_MS)
+    const coming = onePerKey(data || [])
+      .filter((story) => Date.parse(story.brief_json?.action_item?.starts_at) >= now - EVENT_GRACE_MS && forThePublic(story))
       .sort((a, b) => Date.parse(a.brief_json.action_item.starts_at) - Date.parse(b.brief_json.action_item.starts_at));
-    const stories = coming.slice(from, from + PAGE_SIZE);
+    const slice = coming.slice(from, from + PAGE_SIZE);
+    const sources = await sourcesOf(slice.map((story) => story.id));
     return {
-      stories,
+      stories: slice.filter(sourced(sources)),
       next: from + PAGE_SIZE < coming.length ? `${EVENT_CURSOR_PREFIX}${from + PAGE_SIZE}` : null,
-      sources: await sourcesOf(stories.map((story) => story.id)),
+      sources,
     };
   }
   const topics = list === ALL ? null : (LIST_TOPICS[list] || []).filter((topic) => !muted.has(topic));
@@ -475,11 +577,12 @@ async function listStories(edition, { list, before = null, muted = new Set(), ex
     .limit(PAGE_SIZE + 1);
   if (error) throw error;
   const rows = data || [];
-  const stories = rows.slice(0, PAGE_SIZE);
+  const page = rows.slice(0, PAGE_SIZE);
+  const sources = await sourcesOf(page.map((story) => story.id));
   return {
-    stories,
-    next: rows.length > PAGE_SIZE && stories.length ? encodeCursor(stories[stories.length - 1]) : null,
-    sources: await sourcesOf(stories.map((story) => story.id)),
+    stories: onePerKey(page).filter(sourced(sources)),
+    next: rows.length > PAGE_SIZE && page.length ? encodeCursor(page[page.length - 1]) : null,
+    sources,
   };
 }
 
@@ -566,6 +669,8 @@ async function readStory(key, { readPost = async () => null, waitMs = 0 } = {}) 
   let story = await findStory(key);
   if (!story) return null;
   const sources = (await sourcesOf([story.id])).get(story.id) || [];
+  // Every source behind it was quarantined: there is no story to open until one is approved again.
+  if (!sources.length) return null;
   if (story.brief_status !== 'ready') {
     // Opening a story starts its brief (once, however many open it); ?wait=1 holds the answer up to `waitMs` for it,
     // otherwise the reader gets the story as it is and asks again.
@@ -678,13 +783,16 @@ async function eagerCandidates(region, now = Date.now()) {
   // In front-page order: the lead and the first rows first, so what people see first is written first.
   ranked.slice(0, EAGER_TOP).forEach((story, rank) => { if (unwritten(story)) chosen.set(story.id, { story, rank }); });
   stories.forEach((story) => {
-    if (Number(story.source_count) >= 2 && unwritten(story) && !chosen.has(story.id)) chosen.set(story.id, { story, rank: EAGER_TOP });
+    if (Number(story.source_count) >= 2 && unwritten(story) && !chosen.has(story.id) && (sources.get(story.id) || []).length) {
+      chosen.set(story.id, { story, rank: EAGER_TOP });
+    }
   });
   return [...chosen.values()].map(({ story, rank }) => ({ story, rank, sources: sources.get(story.id) || [] }));
 }
 
 module.exports = {
   topLocal,
+  quarantinedSources,
   roadworkWhen,
   eagerCandidates,
   SURFACE,
