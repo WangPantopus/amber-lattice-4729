@@ -71,7 +71,7 @@ const MAX_REGIONS = 2;
 const MAX_ROWS = 400;
 // The hourly history pass reads this many of the fetcher's rows at most, newest first.
 const MAX_ARCHIVE_ROWS = 5000;
-const QUEUE_COLUMNS = 'id, source, source_url, raw_title, raw_body, region, category, fetched_at, created_at, scheduled_for, media_urls, media_types, outlet_tags, published_at, story_id, failure_reason';
+const QUEUE_COLUMNS = 'id, source, source_url, raw_title, raw_body, region, category, fetched_at, created_at, scheduled_for, media_urls, media_types, outlet_tags, published_at, story_id, failure_reason, source_priority';
 const SOURCE_COLUMNS = 'source_id, source_type, display_name, region, active, keep_hours, access, topic';
 // AYM-SOURCES' seeder_sources.rights_tier (what Pantopus may show of a source), read once it exists.
 const RIGHTS_PROBE_MS = 600_000;
@@ -92,8 +92,9 @@ const SHOWN_STATUSES = 'status.in.(queued,humanized,posted,failed),and(status.eq
 // The fetcher keeps at most four pictures for a story; a link longer than this is not one a card should load.
 const MAX_PICTURES = 4;
 const MAX_PICTURE_LINK_LENGTH = 2048;
-// Rows whose post text follows the row: a fire's acres, a project's dates, a notice's help.
-const STATUS_KINDS = new Set(['wildfire', 'fema', 'roadwork']);
+// Rows whose post text follows the row: a fire's acres, a project's dates, a notice's help, a river's reading, the
+// forecast office's newest discussion.
+const STATUS_KINDS = new Set(['wildfire', 'fema', 'roadwork', 'rivers', 'forecast']);
 // Around you is counted at most once an hour per person (per server process).
 const OPEN_COUNT_MS = HOUR_MS;
 
@@ -366,7 +367,11 @@ async function readPage(regions, geo = null) {
       .eq('scope', 'local')
       .or(SHOWN_STATUSES)
       .gte('fetched_at', since)
+      // One feeds-job run gives all its rows the same time: the newest first, then a fixed order, so a page reads its
+      // rows the same way every time (not in whatever order the table last stored them).
       .order('fetched_at', { ascending: false })
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: true })
       .limit(MAX_ROWS))),
     supabaseAdmin.from('seeder_sources').select(columns).in('region', regionIds),
     readChecked(),

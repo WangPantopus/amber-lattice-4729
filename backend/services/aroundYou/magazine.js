@@ -16,8 +16,8 @@ const {
   STORY_TOPICS, STORY_TOPIC_IDS, MUTABLE_TOPICS, LIST_TOPICS, ALL, TALKED, storyTopicLabel, primaryTopic,
 } = require('./topics');
 const {
-  bucketOfRegion, stateBucket, storyCard, sourceDto, isEventStory, isRoadStory, placeOf, roadworkWhen, routeName,
-  shortPlace, calendarTownOf,
+  bucketOfRegion, stateBucket, storyCard, sourceDto, isEventStory, isRoadStory, isWeatherStory, placeOf, roadworkWhen,
+  routeName, shortPlace, calendarTownOf,
 } = require('./storyDto');
 const { STORY_COLUMNS, SOURCE_COLUMNS, cleanPlace } = require('./clusterer');
 const { ensureBrief } = require('./briefGenerator');
@@ -32,6 +32,8 @@ const DAY_MS = 24 * HOUR_MS;
 const FRONT_WINDOW_MS = 72 * HOUR_MS;
 // A state outlet writes about homes a few times a week: Across <State> looks back a week.
 const STATE_WINDOW_MS = 7 * DAY_MS;
+// The forecast a thin edition may show: the office's discussion of the last day and a half.
+const WEATHER_WINDOW_MS = 30 * HOUR_MS;
 const FRONT_STORIES = 12;
 const ACROSS_STATE = 4;
 // The Coming up shelf: about eight cards fit a phone's swipe without becoming a list.
@@ -250,12 +252,16 @@ async function editionFor({ regions, geo = null, sections, alertSections = null,
     timeZone: nearest?.timezone || 'America/Los_Angeles',
     localKeys,
     stateKey,
-    local: rank((local.data || []).filter((story) => !isEventStory(story) && !isRoadStory(story))),
+    local: rank((local.data || []).filter((story) => !isEventStory(story) && !isRoadStory(story) && !isWeatherStory(story))),
     // Road projects: the Roads chip and Earlier list them; the front page shows them only when the place's news is thin.
     roads: rank((local.data || []).filter((story) => isRoadStory(story))),
+    // The forecast office's newest discussion: in Roads & weather and Earlier; on the front page only when the place's
+    // news is thin (after its road projects).
+    weather: (local.data || []).filter((story) => isWeatherStory(story) && Date.parse(story.published_at) >= now - WEATHER_WINDOW_MS)
+      .sort((a, b) => Date.parse(b.updated_at || b.published_at) - Date.parse(a.updated_at || a.published_at)).slice(0, 1),
     eligible: new Set((local.data || []).filter(frontEligible).map((story) => story.id)),
     // A statewide road project is in the Roads chip, not Across <State>.
-    state: rank((state.data || []).filter((story) => !isRoadStory(story))),
+    state: rank((state.data || []).filter((story) => !isRoadStory(story) && !isWeatherStory(story))),
     upcoming: coming,
     sources,
     topics,
@@ -320,9 +326,29 @@ function calendarMix(upcoming, sources, { home = () => false } = {}) {
   return kept.sort((a, b) => Date.parse(a.action.starts_at) - Date.parse(b.action.starts_at));
 }
 
-// The alert strip: a wildfire, a federal disaster notice or an earthquake first, then road work. Not a story.
+// A river gauge's row (AYM-SOURCES' feeds/rivers.js): "<gauge>: minor flooding (12.3 ft), major flooding forecast",
+// "<gauge>: near flood stage (11.2 ft)", "<gauge>: moderate flooding forecast". Flooding now is the first case.
+const RIVER_FLOODING_NOW = /^[^:]{2,}:\s*(minor|moderate|major) flooding\b(?!\s+forecast)/i;
+const RIVER_NEAR = /^[^:]{2,}:\s*near flood stage\b/i;
+
+// How urgent an alert is, most urgent first: a river flooding now, a wildfire or a federal disaster notice; an
+// earthquake; a river near flood stage or forecast to flood; a recall naming the place's state. A recall that only
+// reaches the place as one of the whole country's (most are sold online) stays in the Alerts list, off the strip.
+function alertRank(item) {
+  if (item._kind === 'rivers') return RIVER_FLOODING_NOW.test(item.title || '') ? 0 : 2;
+  if (item._kind === 'wildfire' || item._kind === 'fema') return 0;
+  if (item._kind === 'recalls') return item._priority === 1 ? 3 : null;
+  return 1;
+}
+
+// The alert strip: the most urgent alert (a river flooding now, a wildfire, a federal disaster notice, an earthquake),
+// then road work. Not a story.
 function alertOf(sections, region) {
-  const alerts = sections.find((section) => section.id === 'alerts')?.items || [];
+  const alerts = (sections.find((section) => section.id === 'alerts')?.items || [])
+    .map((item, index) => ({ item, index, rank: alertRank(item) }))
+    .filter(({ rank }) => rank !== null)
+    .sort((a, b) => (a.rank - b.rank) || (a.index - b.index))
+    .map(({ item }) => item);
   const roads = sections.find((section) => section.id === 'roads')?.items || [];
   const pick = alerts[0] || roads[0];
   if (!pick) return null;
@@ -332,6 +358,14 @@ function alertOf(sections, region) {
   let title = String(pick.title || '');
   let eyebrow = kind === 'roadwork' ? 'Roadwork' : kind === 'wildfire' ? 'Wildfire nearby'
     : kind === 'fema' ? 'Federal disaster notice' : kind === 'recall' ? 'Recall' : 'Alert';
+  if (pick._kind === 'rivers') {
+    // A river is a weather alert (the kinds every app knows): red while it floods, amber near flood stage or when
+    // flooding is forecast; the eyebrow says which and when the gauge read it ("River flooding · Wed 3:40 PM").
+    const now = RIVER_FLOODING_NOW.test(title);
+    const read = /\bReading [\d.]+ \w+ at ([^.]+?)\./.exec(String(pick.summary || ''))?.[1];
+    eyebrow = `${now ? 'River flooding' : (RIVER_NEAR.test(title) ? 'River near flood stage' : 'River flooding forecast')}${read ? ` · ${read}` : ''}`;
+    return { id: String(pick.id), kind: 'weather', tone: now ? 'red' : 'amber', eyebrow, title, story_id: null, url: pick.url || null };
+  }
   if (kind === 'roadwork') {
     // "014: Contract - XE3708 Cape Horn area" → "SR 14: Cape Horn area", "205: Contract - XE3747" → "I-205 roadwork";
     // its dates go in the eyebrow.
@@ -396,8 +430,9 @@ function localOrder(edition, muted, town, shown = (story) => visible(story, mute
 const MIN_LOCAL = 3;
 
 /**
- * The front page for this person: { main, across } — `main` the lead and the rows (local news first; road projects
- * and then state stories when the news is thin), `across` the Across <State> shelf (state stories `main` didn't use).
+ * The front page for this person: { main, across } — `main` the lead and the rows (local news first; road projects,
+ * the day's forecast and then state stories when the news is thin), `across` the Across <State> shelf (state stories
+ * `main` didn't use).
  */
 function frontPage(edition, muted, town, shown = (story) => visible(story, muted)) {
   const local = localOrder(edition, muted, town, shown);
@@ -410,7 +445,8 @@ function frontPage(edition, muted, town, shown = (story) => visible(story, muted
     return { main: local.slice(0, FRONT_STORIES + 1), across: state.slice(0, ACROSS_STATE) };
   }
   const roads = (edition.roads || []).filter(shown);
-  const fill = [...local, ...roads];
+  const weather = (edition.weather || []).filter(shown);
+  const fill = [...local, ...roads, ...weather];
   const needed = Math.max(0, MIN_LOCAL - fill.length);
   const main = [...fill, ...state.slice(0, needed)].slice(0, FRONT_STORIES + 1);
   const used = new Set(main.map((story) => story.id));
@@ -469,6 +505,8 @@ function magazineFor(edition, { muted = new Set(), postsById = new Map(), postsO
         homeTown: String(placeLabel || '').split(',')[0].trim() || null,
         calendarTown: calendarTownOf(item.source || (edition.sources.get(story.id) || [])[0]?.outlet_name),
       }),
+      // The whole LOCATION, as the story's action item has it, for "+ Cal" (CONTRACT §3.2, coordinator 2026-12-03).
+      location: action.place_label || null,
       starts_at: action.starts_at,
       ends_at: action.ends_at || null,
       all_day: Boolean(action.all_day),
@@ -477,7 +515,8 @@ function magazineFor(edition, { muted = new Set(), postsById = new Map(), postsO
       url: action.url || item.url || null,
     }));
   const total = edition.local.filter((story) => visible(story, muted)).length + edition.state.filter((story) => visible(story, muted)).length
-    + (edition.roads || []).filter((story) => visible(story, muted)).length;
+    + (edition.roads || []).filter((story) => visible(story, muted)).length
+    + (edition.weather || []).filter((story) => visible(story, muted)).length;
   const onFront = (lead ? 1 : 0) + rows.length + across.length;
   return {
     edition_label: `${placeLabel} Edition`,
