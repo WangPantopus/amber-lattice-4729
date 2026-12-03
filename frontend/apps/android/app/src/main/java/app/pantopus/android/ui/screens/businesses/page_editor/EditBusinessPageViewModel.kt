@@ -369,6 +369,8 @@ class EditBusinessPageViewModel
                         content.copy(category = content.category.copy(current = value))
                     EditBusinessPageFieldKey.Price ->
                         content.copy(price = content.price.copy(current = value))
+                    EditBusinessPageFieldKey.EntityType ->
+                        content.copy(entityType = content.entityType.copy(current = value))
                     EditBusinessPageFieldKey.Description -> {
                         val desc = content.description as? EditBusinessPageDescriptionState.Field ?: return
                         content.copy(
@@ -514,6 +516,34 @@ class EditBusinessPageViewModel
                     is NetworkResult.Failure -> {
                         _toast.value = result.error.message
                     }
+                }
+            }
+        }
+
+        /**
+         * Takes a published page offline (`POST /:businessId/unpublish`, the
+         * route the web's settings use). The page and its draft stay; Publish
+         * brings it back.
+         */
+        fun unpublish() {
+            viewModelScope.launch {
+                if (_state.value !is EditBusinessPageUiState.Loaded || isSaving) return@launch
+                val access = currentAccess()
+                if (access == null) {
+                    showAccessNotice(accessFailure())
+                    return@launch
+                }
+                if (!access.allows(BusinessPermission.PROFILE_EDIT)) {
+                    showAccessNotice(NO_PROFILE_ACCESS)
+                    return@launch
+                }
+                when (val result = businesses.unpublishBusiness(businessId)) {
+                    is NetworkResult.Success -> {
+                        _toast.value = "Your page is hidden. Publish it again any time."
+                        fetch(showLoading = false)
+                    }
+                    is NetworkResult.Failure ->
+                        _toast.value = result.error.displayMessage("Couldn't unpublish the page. Please try again.")
                 }
             }
         }
@@ -886,6 +916,9 @@ class EditBusinessPageViewModel
                                 .filter { it.isNotEmpty() },
                     )
             }
+            if (content.entityType.isDirty && content.entityType.current.isNotBlank()) {
+                request = request.copy(businessType = content.entityType.current)
+            }
             val desc = content.description
             if (desc is EditBusinessPageDescriptionState.Field && desc.field.isDirty) {
                 request = request.copy(description = desc.field.current)
@@ -935,6 +968,7 @@ class EditBusinessPageViewModel
                 patch.tagline != null ||
                 patch.description != null ||
                 patch.categories != null ||
+                patch.businessType != null ||
                 patch.publicEmail != null ||
                 patch.publicPhone != null ||
                 patch.website != null ||
@@ -950,6 +984,7 @@ class EditBusinessPageViewModel
                 tagline = content.tagline.reverted(),
                 category = content.category.reverted(),
                 price = content.price.reverted(),
+                entityType = content.entityType.reverted(),
                 description = content.description.reverted(),
                 hours = savedHours ?: content.hours.cleaned(),
                 services = content.services.cleaned(),
@@ -997,6 +1032,7 @@ private fun promoteCurrentToOriginal(content: EditBusinessPageContent): EditBusi
         tagline = content.tagline.cleaned(),
         category = content.category.cleaned(),
         price = content.price.cleaned(),
+        entityType = content.entityType.cleaned(),
         description = content.description.cleaned(),
         hours = content.hours.cleaned(),
         services = content.services.cleaned(),

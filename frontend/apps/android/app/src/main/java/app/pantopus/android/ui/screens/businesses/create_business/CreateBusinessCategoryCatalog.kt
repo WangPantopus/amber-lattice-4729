@@ -2,18 +2,22 @@
 
 package app.pantopus.android.ui.screens.businesses.create_business
 
+import app.pantopus.android.ui.screens.businesses.create_business.BusinessCategory.Beauty
 import app.pantopus.android.ui.screens.businesses.create_business.BusinessCategory.Delivery
+import app.pantopus.android.ui.screens.businesses.create_business.BusinessCategory.Food
 import app.pantopus.android.ui.screens.businesses.create_business.BusinessCategory.Goods
 import app.pantopus.android.ui.screens.businesses.create_business.BusinessCategory.Home
 import app.pantopus.android.ui.screens.businesses.create_business.BusinessCategory.Other
 import app.pantopus.android.ui.screens.businesses.create_business.BusinessCategory.Personal
 import app.pantopus.android.ui.screens.businesses.create_business.BusinessCategory.Rentals
+import app.pantopus.android.ui.screens.businesses.create_business.BusinessCategory.Shops
 import app.pantopus.android.ui.screens.businesses.create_business.BusinessCategory.Tech
 import app.pantopus.android.ui.screens.businesses.create_business.BusinessCategory.Vehicles
+import app.pantopus.android.ui.screens.businesses.create_business.BusinessCategory.Venues
 
 /**
  * The listed business categories the Create Business wizard's search finds,
- * each filed under one of the eight tiles. A pick saves its name in
+ * each filed under one of the tiles. A pick saves its name in
  * `categories[]` (business pages show it as written). Anything not listed is
  * added as the owner's own category, which the server stores the same way
  * (`categories` is free text, `backend/routes/businesses.js:650`).
@@ -104,30 +108,10 @@ internal object CreateBusinessCategoryCatalog {
             hit("dog-walking", Personal, "Dog walking", null, "dog walker"),
             hit("pet-grooming", Personal, "Pet grooming", null, "dog grooming", "groomer"),
             hit("dog-training", Personal, "Dog training", null, "dog trainer", "obedience", "puppy training"),
-            hit("personal-training", Personal, "Personal training", null, "personal trainer", "fitness coach", "gym"),
-            hit("fitness-classes", Personal, "Fitness classes", "yoga, pilates & dance", "yoga", "pilates", "dance", "zumba", "bootcamp"),
-            hit("massage", Personal, "Massage", null, "massage therapist", "bodywork"),
-            hit("hair-salon", Personal, "Hair salon", "cuts, color & styling", "hairdresser", "hair stylist", "salon", "haircut"),
-            hit("barber", Personal, "Barber", null, "barbershop", "haircut", "shave"),
-            hit("nail-salon", Personal, "Nail salon", null, "manicure", "pedicure", "nails"),
-            hit(
-                "beauty",
-                Personal,
-                "Beauty & skincare",
-                "makeup, lashes & brows",
-                "esthetician",
-                "facial",
-                "makeup artist",
-                "lashes",
-                "brows",
-                "waxing",
-                "spa",
-            ),
             hit("photography", Personal, "Photography", null, "photographer", "photos", "portraits", "headshots"),
             hit("videography", Personal, "Videography", null, "videographer", "video production", "filming"),
             hit("event-planning", Personal, "Event planning", null, "event planner", "party planning", "wedding planner"),
             hit("entertainment", Personal, "DJ & entertainment", null, "dj", "entertainer", "magician", "band", "live music"),
-            hit("catering", Personal, "Catering", null, "caterer", "event food"),
             hit("personal-chef", Personal, "Personal chef", "meal prep", "chef", "private chef", "cooking"),
             hit("tailoring", Personal, "Tailoring & alterations", null, "tailor", "alterations", "seamstress", "sewing"),
             hit("coaching", Personal, "Coaching", "life & career", "life coach", "career coach", "coach"),
@@ -147,15 +131,38 @@ internal object CreateBusinessCategoryCatalog {
             hit("delivery-grocery", Delivery, "Grocery delivery", null, "groceries", "grocery shopping"),
             hit("errands", Delivery, "Errand running", null, "errands", "personal assistant", "concierge", "personal shopping"),
             hit("meal-delivery", Delivery, "Meal delivery", null, "food delivery"),
-            // Goods & retail
-            hit("bakery", Goods, "Bakery", null, "baker", "cakes", "pastries", "bread", "cookies"),
-            hit("restaurant", Goods, "Restaurant", null, "food", "dining", "takeout"),
-            hit("coffee-shop", Goods, "Coffee shop", null, "cafe", "café", "coffee", "tea"),
-            hit("food-truck", Goods, "Food truck", null, "street food"),
-            hit("farm-stand", Goods, "Farm stand", "produce, eggs & honey", "farmers market", "produce", "eggs", "honey", "farm"),
-            hit("grocery-store", Goods, "Grocery store", null, "market", "corner store", "deli"),
-            hit("florist", Goods, "Florist", null, "flowers", "floral"),
-            hit("clothing", Goods, "Clothing boutique", null, "clothing", "boutique", "apparel", "fashion"),
+            // Food & drink
+            hit("bakery", Food, "Bakery", null, "baker", "cakes", "pastries", "bread", "cookies"),
+            hit("restaurant", Food, "Restaurant", null, "food", "dining", "takeout"),
+            hit("coffee-shop", Food, "Coffee shop", null, "cafe", "café", "coffee", "tea"),
+            hit("food-truck", Food, "Food truck", null, "street food"),
+            hit("bar", Food, "Bar", "pub, brewery, wine bar", "pub", "tavern", "brewery", "wine bar", "cocktails", "drinks"),
+            hit("catering", Food, "Catering", null, "caterer", "event food"),
+            // Beauty & wellness
+            hit("hair-salon", Beauty, "Hair salon", "cuts, color & styling", "hairdresser", "hair stylist", "salon", "haircut"),
+            hit("barber", Beauty, "Barber", null, "barbershop", "haircut", "shave"),
+            hit("nail-salon", Beauty, "Nail salon", null, "manicure", "pedicure", "nails"),
+            hit(
+                "beauty",
+                Beauty,
+                "Beauty & skincare",
+                "makeup, lashes & brows",
+                "esthetician",
+                "facial",
+                "makeup artist",
+                "lashes",
+                "brows",
+                "waxing",
+            ),
+            hit("massage", Beauty, "Massage", null, "massage therapist", "bodywork"),
+            hit("gym", Beauty, "Gym", null, "fitness center", "health club", "weights", "crossfit", "yoga studio"),
+            hit("fitness-classes", Beauty, "Fitness classes", "yoga, pilates & dance", "yoga", "pilates", "dance", "zumba", "bootcamp"),
+            hit("personal-training", Beauty, "Personal training", null, "personal trainer", "fitness coach"),
+            // Shops & markets
+            hit("farm-stand", Shops, "Farm stand", "produce, eggs & honey", "farmers market", "produce", "eggs", "honey", "farm"),
+            hit("grocery-store", Shops, "Grocery store", null, "market", "corner store", "deli"),
+            hit("florist", Shops, "Florist", null, "flowers", "floral"),
+            hit("clothing", Shops, "Clothing boutique", null, "clothing", "boutique", "apparel", "fashion"),
             hit(
                 "thrift",
                 Goods,
@@ -171,13 +178,20 @@ internal object CreateBusinessCategoryCatalog {
             hit("handmade", Goods, "Handmade crafts", null, "crafts", "artisan"),
             hit("jewelry", Goods, "Jewelry", null, "jeweler", "accessories"),
             hit("art-prints", Goods, "Art & prints", null, "artist", "art gallery", "paintings"),
-            hit("bookstore", Goods, "Bookstore", null, "books"),
-            hit("gift-shop", Goods, "Gift shop", null, "gifts"),
-            hit("plant-nursery", Goods, "Plant nursery", null, "plants", "garden center"),
-            hit("pet-supplies", Goods, "Pet supplies", null, "pet store"),
-            hit("hardware-store", Goods, "Hardware store", null, "tools", "hardware"),
-            hit("furniture", Goods, "Furniture", null, "furniture store", "home goods"),
-            hit("antiques", Goods, "Antiques", null, "antique", "collectibles"),
+            hit("bookstore", Shops, "Bookstore", null, "books"),
+            hit("gift-shop", Shops, "Gift shop", null, "gifts"),
+            hit("plant-nursery", Shops, "Plant nursery", null, "plants", "garden center"),
+            hit("pet-supplies", Shops, "Pet supplies", null, "pet store"),
+            hit("hardware-store", Shops, "Hardware store", null, "tools", "hardware"),
+            hit("furniture", Shops, "Furniture", null, "furniture store", "home goods"),
+            hit("antiques", Shops, "Antiques", null, "antique", "collectibles"),
+            hit("farmers-market", Shops, "Farmers market", null, "market", "flea market", "craft fair"),
+            // Clubs & venues
+            hit("music-venue", Venues, "Music venue", null, "concerts", "live music", "concert hall"),
+            hit("nightclub", Venues, "Nightclub", null, "club", "dance club", "lounge"),
+            hit("event-space", Venues, "Event space", null, "venue", "event venue", "hall", "banquet hall"),
+            hit("social-club", Venues, "Social club", null, "club", "lodge", "members club"),
+            hit("bowling", Venues, "Bowling & games", null, "bowling alley", "arcade", "escape room"),
             // Rentals
             hit("equipment-rental", Rentals, "Equipment rental", null, "tool rental", "equipment"),
             hit(
@@ -205,7 +219,6 @@ internal object CreateBusinessCategoryCatalog {
                 "ski rental",
             ),
             hit("car-rental", Rentals, "Car rental", null, "vehicle rental", "truck rental", "van rental"),
-            hit("event-space", Rentals, "Event space", null, "venue", "event venue", "hall"),
             // Vehicles & rideshare
             hit("rideshare", Vehicles, "Rideshare driving", null, "driver", "rides", "uber", "lyft"),
             hit("auto-repair", Vehicles, "Auto repair", null, "mechanic", "car repair", "auto shop", "oil change", "brakes"),
