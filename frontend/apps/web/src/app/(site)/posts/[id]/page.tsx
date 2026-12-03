@@ -150,7 +150,7 @@ export default async function PublicPostPage({
 }) {
   const { id } = await params;
   const [result, newsStory] = await Promise.all([fetchPublicPost(id), newsStoryOf(id)]);
-  if (newsStory) return <NewsStoryPage data={newsStory.data} where={newsStory.where} pagePath={buildPostPath(id)} />;
+  if (newsStory) return <NewsStoryPage data={newsStory.data} where={newsStory.where} />;
   const post = result.data;
   const userAgent = (await headers()).get('user-agent') || '';
   // Getting the app from this page carries the post's link through the install.

@@ -52,5 +52,5 @@ export default async function NewsStoryRoute({ params }: Params) {
   // One address per story: a story the server files under another place is sent to its own page.
   const own = newsStoryWhereOfAnswer(data);
   if (own && own.path !== where.path) permanentRedirect(own.path);
-  return <NewsStoryPage data={data} where={where} pagePath={where.path} />;
+  return <NewsStoryPage data={data} where={where} />;
 }

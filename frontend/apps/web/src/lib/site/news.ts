@@ -8,8 +8,8 @@
 import { cache } from 'react';
 import type { Metadata } from 'next';
 import type { PublicNewsHub, PublicNewsSitemap, PublicNewsStory, StoryActionItem, StoryCard } from '@pantopus/api';
-import { API_BASE_URL, US_STATES } from '@pantopus/utils';
-import { buildShareMetadata, fetchPublicJson, summarizeText } from '@/lib/publicShare';
+import { API_BASE_URL, US_STATES, buildPostAppUrl } from '@pantopus/utils';
+import { buildShareMetadata, summarizeText, type PublicFetchResult } from '@/lib/publicShare';
 import { ORGANIZATION_ID, SITE_URL, WEBSITE_ID } from './jsonLd';
 
 const API = API_BASE_URL.replace(/\/+$/, '');
@@ -128,6 +128,26 @@ export function hubLinkOf(path: string, label?: string | null): { path: string; 
 
 // ── Reads (the backend's public answers, kept a minute like the other public pages) ──────────────────────────────
 
+/**
+ * The web's own server reading the public news: one read serves every visitor for a minute, so it carries the edge
+ * secret and no visitor's address, and the public limit (per visitor) doesn't count the web's server
+ * (backend/middleware/edgeClientIp.js). Server only: the secret is never in a browser's bundle.
+ */
+function newsReadHeaders(): Record<string, string> {
+  const edgeSecret = process.env.EDGE_PROXY_SECRET;
+  return edgeSecret ? { Accept: 'application/json', 'x-pantopus-edge': edgeSecret } : { Accept: 'application/json' };
+}
+
+async function fetchNewsJson<T>(path: string, revalidate = 60): Promise<PublicFetchResult<T>> {
+  try {
+    const response = await fetch(`${API}${path}`, { next: { revalidate }, headers: newsReadHeaders() });
+    if (!response.ok) return { data: null, status: response.status };
+    return { data: (await response.json()) as T, status: response.status };
+  } catch {
+    return { data: null, status: 500 };
+  }
+}
+
 function isStoryAnswer(data: unknown): data is PublicNewsStory {
   const answer = data as PublicNewsStory | null;
   return Boolean(answer?.story?.id && answer.story.headline && answer.brief && Array.isArray(answer.sources));
@@ -138,7 +158,7 @@ function isStoryAnswer(data: unknown): data is PublicNewsStory {
  * other failure throws, so a page rebuilt while the backend is down keeps its last copy.
  */
 export const fetchNewsStory = cache(async (state: string, city: string, slug: string): Promise<PublicNewsStory | null> => {
-  const result = await fetchPublicJson<PublicNewsStory>(`/api/public/news/story/${state}/${city}/${slug}`);
+  const result = await fetchNewsJson<PublicNewsStory>(`/api/public/news/story/${state}/${city}/${slug}`);
   if (result.status === 404) return null;
   if (!isStoryAnswer(result.data)) throw new Error(`The public news story answered ${result.status}`);
   return result.data;
@@ -150,14 +170,14 @@ export const fetchNewsStory = cache(async (state: string, city: string, slug: st
  */
 export const fetchNewsStoryByPost = cache(async (postId: string): Promise<PublicNewsStory | null> => {
   if (!POST_ID.test(postId)) return null;
-  const result = await fetchPublicJson<PublicNewsStory>(`/api/public/news/by-post/${encodeURIComponent(postId)}`);
+  const result = await fetchNewsJson<PublicNewsStory>(`/api/public/news/by-post/${encodeURIComponent(postId)}`);
   return isStoryAnswer(result.data) ? result.data : null;
 });
 
 /** A place's page (`before`: the page after that cursor); null while the place has fewer than three ready briefs. */
 export const fetchNewsHub = cache(async (state: string, city: string, before: string | null): Promise<PublicNewsHub | null> => {
   const query = before ? `?before=${encodeURIComponent(before)}` : '';
-  const result = await fetchPublicJson<PublicNewsHub>(`/api/public/news/${state}/${city}${query}`);
+  const result = await fetchNewsJson<PublicNewsHub>(`/api/public/news/${state}/${city}${query}`);
   if (result.status === 404) return null;
   if (!result.data || !Array.isArray(result.data.stories)) throw new Error(`The public news place answered ${result.status}`);
   return result.data;
@@ -168,14 +188,8 @@ export const fetchNewsHub = cache(async (state: string, city: string, before: st
  * sitemap, the /news page's places and the breadcrumbs read it, never a call per story. Null when it can't be read.
  */
 export const fetchNewsSitemap = cache(async (): Promise<PublicNewsSitemap | null> => {
-  try {
-    const res = await fetch(`${API}/api/public/news/sitemap`, { next: { revalidate: 600 }, headers: { Accept: 'application/json' } });
-    if (!res.ok) return null;
-    const data = (await res.json()) as PublicNewsSitemap;
-    return Array.isArray(data?.stories) && Array.isArray(data?.hubs) ? data : null;
-  } catch {
-    return null;
-  }
+  const { data } = await fetchNewsJson<PublicNewsSitemap>('/api/public/news/sitemap', 600);
+  return Array.isArray(data?.stories) && Array.isArray(data?.hubs) ? data : null;
 });
 
 /** The place pages in the list, by path; null when the list couldn't be read (every place is then linked). */
@@ -259,7 +273,8 @@ export function newsStoryMetadata(data: PublicNewsStory, where: NewsStoryWhere):
     description,
     path: where.path,
     image,
-    appArgument: `pantopus://${storyAppPath(story.id)}`,
+    // Safari's app banner opens the story's post, a link every store app routes (CONTRACT §3.6).
+    appArgument: buildPostAppUrl(story.post_id),
   });
   return {
     ...base,

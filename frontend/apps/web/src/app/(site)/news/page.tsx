@@ -56,7 +56,7 @@ const QUESTIONS = [
   },
   {
     q: 'How is a Pantopus Brief written?',
-    a: 'Pantopus gathers the reports about one story from its local sources and writes a short brief from them with AI, in its own words: the story in 15 seconds, the key facts and the details, each fact numbered to its source. The full reporting stays with each outlet, one tap away.',
+    a: 'Pantopus gathers the reports about one story from its local sources and writes a short brief with AI from those cited local sources, in its own words: the story in 15 seconds, the key facts and the details, each fact numbered to its source. The full reporting stays with each outlet, one tap away.',
   },
   {
     q: 'Which places have local news on Pantopus?',

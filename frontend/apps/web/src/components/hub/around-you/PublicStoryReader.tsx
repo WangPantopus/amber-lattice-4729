@@ -27,8 +27,6 @@ import './aroundYou.css';
 const loadReader = () => import('./StoryReader');
 const ReaderControls = dynamic(() => loadReader().then((reader) => reader.ReaderControls), { ssr: false, loading: () => null });
 
-const SITE_URL = 'https://pantopus.com';
-
 /** The article's column (68ch of body text, with the page's side padding), which the top bar lines up with. */
 const COLUMN = 'mx-auto max-w-[calc(68ch+2.5rem)] px-5 sm:max-w-[calc(68ch+4rem)] sm:px-8';
 
@@ -46,12 +44,17 @@ export interface PublicStoryReaderProps {
   sources: StorySource[];
   /** Home › News › <State> › <Town>. */
   crumbs: PublicStoryCrumb[];
-  /** This page's own path: the story's /news page, or /posts/<id> for its post. */
-  pagePath: string;
   /** The story's canonical page, which Share hands out. */
   canonicalUrl: string;
-  /** The in-app Story Reader's path (/app/today/around/<id>), which "Open in Pantopus" opens. */
+  /** The in-app Story Reader's path (/app/today/around/<id>): "Open in Pantopus" on a computer opens it on the web. */
   appPath: string;
+  /**
+   * The story's post (/posts/<id>), its app link and its shared link: on a phone "Open in Pantopus" opens the post by
+   * the link the store apps already claim (an older app shows the post, a newer one the Story Reader).
+   */
+  postPath: string;
+  postAppUrl: string;
+  postShareUrl: string;
   appStoreUrl: string | null;
   /** Google Play, carrying the story through the install. */
   playStoreUrl: string | null;
@@ -77,7 +80,7 @@ function ChromeButton({ children, className = '', ...props }: React.ButtonHTMLAt
 }
 
 export default function PublicStoryReader({
-  story, brief, timeline, sources, crumbs, pagePath, canonicalUrl, appPath, appStoreUrl, playStoreUrl,
+  story, brief, timeline, sources, crumbs, canonicalUrl, appPath, postPath, postAppUrl, postShareUrl, appStoreUrl, playStoreUrl,
 }: PublicStoryReaderProps) {
   const { paper, attribute, size } = useReaderSettings();
   const hydrated = useHydrated();
@@ -254,10 +257,10 @@ export default function PublicStoryReader({
             {phone ? (
               // On a phone: the app opens at the story, or the store does after a moment, carrying the story.
               <OpenInAppButton
-                appUrl={`pantopus://${appPath}`}
-                linkHref={`${SITE_URL}${pagePath}`}
+                appUrl={postAppUrl}
+                linkHref={postShareUrl}
                 fallbackUrl={phone === 'ios' ? appStoreUrl : playStoreUrl}
-                copyPath={phone === 'ios' ? appPath : null}
+                copyPath={phone === 'ios' ? postPath : null}
                 className={openClass}
               >
                 Open in Pantopus
@@ -274,7 +277,7 @@ export default function PublicStoryReader({
             <div className="flex flex-wrap items-center gap-3">
               <span className="basis-full text-xs font-semibold text-[var(--p-ink-sec)] sm:basis-auto">Free on iPhone and Android:</span>
               {appStoreUrl ? (
-                <StoreLink href={appStoreUrl} copyPath={phone === 'ios' ? appPath : null} className="inline-flex rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--p-primary)]">
+                <StoreLink href={appStoreUrl} copyPath={phone === 'ios' ? postPath : null} className="inline-flex rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--p-primary)]">
                   <Image src={badge('appstore')} alt="Download on the App Store" width={120} height={40} />
                 </StoreLink>
               ) : null}
