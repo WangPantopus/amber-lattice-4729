@@ -14,6 +14,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessPublicResponse
 import app.pantopus.android.data.api.models.businesses.BusinessReviewRespondRequest
 import app.pantopus.android.data.api.models.businesses.CreateBusinessFullRequest
 import app.pantopus.android.data.api.models.businesses.CreateBusinessFullResponse
+import app.pantopus.android.data.api.models.businesses.CreateBusinessLocationRequest
 import app.pantopus.android.data.api.models.businesses.MyBusinessesResponse
 import app.pantopus.android.data.api.models.businesses.SetBusinessHoursRequest
 import app.pantopus.android.data.api.models.businesses.StartBusinessInquiryRequest
@@ -99,6 +100,13 @@ open class BusinessesRepository
         ): NetworkResult<StartBusinessInquiryResponse> = safeApiCall { api.startInquiry(businessId, StartBusinessInquiryRequest(subject)) }
 
         /** Owner/staff list of active business locations. */
+
+        /** Adds the business's primary location (`POST /:businessId/locations`). */
+        open suspend fun createLocation(
+            businessId: String,
+            body: CreateBusinessLocationRequest,
+        ): NetworkResult<BusinessLocationUpdateResponse> = safeApiCall { api.createLocation(businessId, body) }
+
         open suspend fun locations(businessId: String): NetworkResult<BusinessLocationsResponse> = safeApiCall { api.locations(businessId) }
 
         /** A13.10 — PATCH profile fields for the edit-business page. */
@@ -110,6 +118,10 @@ open class BusinessesRepository
         /** A13.10 — publish profile. */
         open suspend fun publishBusiness(businessId: String): NetworkResult<BusinessMutationMessageResponse> =
             safeApiCall { api.publishBusiness(businessId) }
+
+        /** Take a published page offline. */
+        open suspend fun unpublishBusiness(businessId: String): NetworkResult<BusinessMutationMessageResponse> =
+            safeApiCall { api.unpublishBusiness(businessId) }
 
         open suspend fun closeBusiness(businessId: String): NetworkResult<BusinessMutationMessageResponse> =
             safeApiCall { api.closeBusiness(businessId) }

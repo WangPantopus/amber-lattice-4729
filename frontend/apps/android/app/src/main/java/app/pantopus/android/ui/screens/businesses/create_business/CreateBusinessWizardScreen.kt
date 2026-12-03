@@ -69,6 +69,7 @@ fun CreateBusinessWizardScreen(
                     onUsernameChange = viewModel::setUsername,
                     onEmailChange = viewModel::setEmail,
                     onDescriptionChange = viewModel::setDescription,
+                    onEntityTypeChange = viewModel::setEntityType,
                 )
             CreateBusinessStep.Profile ->
                 ProfileStep(

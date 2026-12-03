@@ -530,6 +530,8 @@ data class CreateBusinessFullRequest(
     @Json(name = "business_type") val businessType: String? = null,
     val categories: List<String>? = null,
     val description: String? = null,
+    @Json(name = "public_phone") val publicPhone: String? = null,
+    val website: String? = null,
     val location: CreateBusinessLocationPayload? = null,
     val hours: List<CreateBusinessHoursPayload>? = null,
 )
@@ -561,6 +563,8 @@ data class UpdateBusinessRequest(
     val tagline: String? = null,
     val description: String? = null,
     val categories: List<String>? = null,
+    /** One of the server's `ENTITY_TYPES` keys. */
+    @Json(name = "business_type") val businessType: String? = null,
     @Json(name = "public_email") val publicEmail: String? = null,
     @Json(name = "public_phone") val publicPhone: String? = null,
     val website: String? = null,
@@ -568,6 +572,20 @@ data class UpdateBusinessRequest(
     /** Untyped so non-string attribute values round-trip unchanged. */
     val attributes: JsonValue? = null,
     @Json(name = "is_published") val isPublished: Boolean? = null,
+    /** `{ city, state, zipcode }` for a business that goes to its customers. */
+    @Json(name = "service_area") val serviceArea: JsonValue? = null,
+)
+
+/** Body for `POST /api/businesses/:businessId/locations` (`createLocationSchema`). */
+@JsonClass(generateAdapter = true)
+data class CreateBusinessLocationRequest(
+    val address: String,
+    val city: String,
+    val state: String? = null,
+    val zipcode: String? = null,
+    val country: String = "US",
+    val label: String? = null,
+    @Json(name = "is_primary") val isPrimary: Boolean = true,
 )
 
 /** Generic `{ message }` envelope from publish / update success paths. */
