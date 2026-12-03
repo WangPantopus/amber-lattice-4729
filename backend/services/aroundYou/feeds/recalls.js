@@ -15,8 +15,11 @@
  *                    · it names no state and doesn't say nationwide ("Unknown at this time"): no state.
  *                  Each state's row says first where the recall went ("Distributed in Washington and 22 other states",
  *                  "Distributed nationwide"), so a firm's own town ("Lakewood, CO") never reads as the reach.
- *  - recalls:cpsc  Consumer product recalls (CPSC, saferproducts.gov), the last 14 days; these are nationwide, so
- *                  every state gets them, at most CPSC_PER_RUN, newest first, each saying "Nationwide recall" first.
+ *  - recalls:cpsc  Consumer product recalls (CPSC, saferproducts.gov), the last 14 days, by the same rule from where
+ *                  the record says it was sold: "Sold At: … dealers in Utah, Ohio, …" goes to the states named
+ *                  ("Sold in Utah and 9 other states"); in stores with no state named or "nationwide", to every state
+ *                  ("Sold nationwide", "Nationwide recall"), at most CPSC_PER_RUN a run, newest first; "Sold Online At:"
+ *                  only (Amazon, a firm's own site) to none, as with the FDA's.
  *
  * Not read: USDA FSIS (its API answers 403 to automated readers; never worked around) and NHTSA (its public API answers
  * per vehicle only, with no state or date listing).
@@ -42,6 +45,9 @@ const ONLINE_ONLY = /\b(amazon|ebay|etsy|e-?commerce|online|internet|website|web
 const IN_PERSON = /\b(retail(ers?)?|stores?|grocer(s|y|ies)?|supermarkets?|distributors?|wholesal\w*|restaurants?|pharmac(y|ies)|hospitals?|clinics?|food ?service)\b/i;
 const MAX_TITLE = 180;
 const MAX_DISTRIBUTION = 300;
+// CPSC's own words for where a product was sold.
+const SOLD_AT = /^\s*sold\s+at\s*:\s*/i;
+const SOLD_ONLINE_AT = /^\s*sold\s+online\s+at\s*:\s*/i;
 
 // Longest names first, so "West Virginia" is read before "Virginia" can match inside it.
 const NAMES = [...STATE_CODES]
@@ -124,15 +130,17 @@ function statesOf(pattern) {
   return { nationwide: everywhere || states.size > NAMED_AT_MOST, everywhere, states };
 }
 
-// Where a recall went, said first: the alert strip shows a recall's first sentence.
+// Where a recall went, said first: the alert strip shows a recall's first sentence. FDA records say where a product
+// was distributed, CPSC's where it was sold.
 function reachOf(recall, state) {
-  if (recall.everywhere) return 'Distributed nationwide';
+  if (recall.everywhere) return recall.nationwideText || 'Distributed nationwide';
+  const verb = recall.verb || 'Distributed';
   const named = (code) => (code === 'DC' ? 'the District of Columbia' : stateName(code) || code);
   const name = named(state);
   const others = [...recall.states].filter((code) => code !== state);
-  if (!others.length) return `Distributed in ${name}`;
-  if (others.length === 1) return `Distributed in ${name} and ${named(others[0])}`;
-  return `Distributed in ${name} and ${others.length} other states`;
+  if (!others.length) return `${verb} in ${name}`;
+  if (others.length === 1) return `${verb} in ${name} and ${named(others[0])}`;
+  return `${verb} in ${name} and ${others.length} other states`;
 }
 
 // One state's text of an FDA recall: where it went, its class and firm, the record's own words, its numbers.
@@ -193,7 +201,11 @@ async function readFda({ robotsFor = null, now = Date.now() } = {}) {
   return out.sort((a, b) => b.reported.localeCompare(a.reported));
 }
 
-/** CPSC recalls of the last DAYS days, newest first: [{ id, title, body, url }]. */
+/**
+ * CPSC recalls of the last DAYS days, newest first: [{ id, title, nationwide, everywhere, states, onlineOnly, details,
+ * url }]. Where it was sold is read from the record's retailers in CPSC's own words: "Sold At: …" (stores, dealers;
+ * the states they name, else everywhere) and "Sold Online At: …" (online only when that is all there is).
+ */
 async function readCpsc({ robotsFor = null, now = Date.now() } = {}) {
   const since = new Date(now - DAYS * DAY_MS).toISOString().slice(0, 10);
   const data = await readJson(`https://www.saferproducts.gov/RestWebServices/Recall?format=json&RecallDateStart=${since}`, robotsFor);
@@ -201,14 +213,28 @@ async function readCpsc({ robotsFor = null, now = Date.now() } = {}) {
     .filter((row) => row.Title && /^https:\/\//i.test(String(row.URL || '')))
     .sort((a, b) => String(b.RecallDate).localeCompare(String(a.RecallDate)))
     .map((row) => {
-      const units = row.Products?.[0]?.NumberOfUnits;
-      const injuries = row.Injuries?.map((injury) => injury.Name).filter(Boolean).join('; ');
-      const sold = row.Retailers?.map((retailer) => retailer.Name).filter(Boolean).join('; ');
+      const units = String(row.Products?.[0]?.NumberOfUnits || '').trim().replace(/\.+$/, '');
+      const injuries = (row.Injuries || []).map((injury) => String(injury?.Name || '').trim().replace(/\.+$/, ''))
+        .filter(Boolean).join('; ');
+      const lines = (row.Retailers || []).map((retailer) => String(retailer?.Name || '').replace(/\s+/g, ' ').trim())
+        .filter(Boolean);
+      const inStores = lines.filter((line) => SOLD_AT.test(line)).map((line) => line.replace(SOLD_AT, ''));
+      const online = lines.some((line) => SOLD_ONLINE_AT.test(line));
+      const where = statesOf(inStores.join('; '));
+      // A recall sold in stores that names no state is national, as CPSC's recalls are.
+      const everywhere = where.everywhere || !where.states.size;
+      const sold = lines.map((line) => line.replace(SOLD_ONLINE_AT, 'online at ').replace(SOLD_AT, '')).join('; ');
       return {
         id: `cpsc:${row.RecallNumber || row.RecallID}`,
         title: clip(row.Title, MAX_TITLE),
-        body: clip([units ? `Units: ${units}.` : null, injuries ? `Injuries: ${injuries}.` : null,
-          sold ? `Sold at: ${sold}.` : null].filter(Boolean).join(' '), 600) || null,
+        nationwide: everywhere || where.states.size > NAMED_AT_MOST,
+        everywhere,
+        states: where.states,
+        onlineOnly: online && !inStores.length,
+        verb: 'Sold',
+        nationwideText: where.everywhere ? 'Sold nationwide' : 'Nationwide recall',
+        details: [units ? `Units: ${units}.` : null, injuries ? `Injuries: ${injuries}.` : null,
+          sold ? `Sold at: ${sold.replace(/\.+$/, '')}.` : null].filter(Boolean).join(' '),
         url: row.URL,
       };
     });
@@ -232,9 +258,18 @@ function recallRows(region, { fda = null, cpsc = null }) {
     rows.push({ source: 'recalls:fda', feedId: recall.id, category: 'safety', priority: here ? 1 : 2, rank: here ? 0 : nationwide,
       title: recall.title, body: fdaBody(recall, state), url: recall.url });
   }
-  for (const [index, recall] of (cpsc || []).slice(0, CPSC_PER_RUN).entries()) {
-    rows.push({ source: 'recalls:cpsc', feedId: recall.id, category: 'safety', priority: 2, rank: index,
-      title: recall.title, body: clip(`Nationwide recall. ${recall.body || ''}`, 600), url: recall.url });
+  // CPSC: the same rule, by where it was sold (any hazard class; CPSC has none), at most CPSC_PER_RUN nationwide ones.
+  let nationwideCpsc = 0;
+  for (const recall of cpsc || []) {
+    if (recall.onlineOnly) continue;
+    const named = recall.states.has(state);
+    const here = named && recall.states.size <= NAMED_AT_MOST;
+    const wide = recall.nationwide && (recall.everywhere || named) && nationwideCpsc < CPSC_PER_RUN;
+    if (!here && !wide) continue;
+    if (!here) nationwideCpsc += 1;
+    rows.push({ source: 'recalls:cpsc', feedId: recall.id, category: 'safety', priority: here ? 1 : 2,
+      rank: here ? 0 : nationwideCpsc, title: recall.title, body: clip(`${reachOf(recall, state)}. ${recall.details}`, 600),
+      url: recall.url });
   }
   return rows;
 }
