@@ -17,6 +17,10 @@ DEDUP_QUERY_CHUNK_SIZE = 50
 # which the checks below leave out, so the next fetch queued the same story again, freshest first, and the poster
 # spent its tries on it at every slot. It counts as already seen.
 AI_GATE_SKIPPED_REASON = "ai_quality_gate:skipped"
+# Items the fetcher keeps for Around you only (relevance_filter.calm_editorial_check) are `skipped` too, so the poster
+# never takes them; they count as already seen, or every fetch would add the same story again.
+AROUND_YOU_ONLY_REASONS = ("around_you_only:crime", "around_you_only:politics")
+SEEN_SKIPPED_REASONS = [AI_GATE_SKIPPED_REASON, *AROUND_YOU_ONLY_REASONS]
 
 
 def compute_dedup_hash(item: RawContentItem) -> str:
@@ -59,7 +63,7 @@ def is_duplicate(dedup_hash: str, supabase_client) -> bool:
             .select("id")
             .eq("dedup_hash", dedup_hash)
             .eq("status", "skipped")
-            .eq("failure_reason", AI_GATE_SKIPPED_REASON)
+            .in_("failure_reason", SEEN_SKIPPED_REASONS)
             .limit(1)
             .execute()
         )
@@ -104,7 +108,7 @@ def find_duplicate_hashes(
                 .select("dedup_hash")
                 .in_("dedup_hash", chunk)
                 .eq("status", "skipped")
-                .eq("failure_reason", AI_GATE_SKIPPED_REASON)
+                .in_("failure_reason", SEEN_SKIPPED_REASONS)
                 .execute()
             )
             for row in gated.data or []:

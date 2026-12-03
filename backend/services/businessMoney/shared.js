@@ -148,7 +148,37 @@ async function payerShortName(userId) {
   return (await personNames([userId])).get(String(userId))?.short || 'A customer';
 }
 
+/**
+ * Every row of a read. The database's API answers at most its row cap at a time (1,000 here), whatever `limit` asks
+ * for, so a read that may be longer is taken in ranges until the count it reports is reached. `page(from, to)` builds
+ * the query for one range: ordered by a unique key, selected with `{ count: 'exact' }`. Throws on a read error, and
+ * past `maxRows` rather than answering part of the rows as if they were all.
+ */
+async function readAllRows(page, { size = 1000, maxRows = 200000 } = {}) {
+  const out = [];
+  for (;;) {
+    const { data, error, count } = await page(out.length, out.length + size - 1);
+    if (error) throw new Error(error.message);
+    const rows = data || [];
+    out.push(...rows);
+    if (rows.length === 0) return out;
+    if (typeof count === 'number' ? out.length >= count : rows.length < size) return out;
+    if (out.length >= maxRows) throw new Error('Too many rows to read at once');
+  }
+}
+
+/** Rows for a long list of ids, read a hundred ids at a time (a longer `in` list overruns the request's URL). */
+async function readByIds(ids, read, size = 100) {
+  const unique = [...new Set((ids || []).filter(Boolean))];
+  const chunks = [];
+  for (let i = 0; i < unique.length; i += size) chunks.push(unique.slice(i, i + size));
+  const answers = await Promise.all(chunks.map((chunk) => read(chunk)));
+  const failed = answers.find((a) => a.error);
+  if (failed) throw new Error(failed.error.message);
+  return answers.flatMap((a) => a.data || []);
+}
+
 module.exports = {
   money, dayText, businessTimeZone, isBusinessInsider, OWN_BUSINESS, feeBasisFor, payoutAccountReady, CANNOT_RECEIVE, isBusinessAccount, payerShortName,
-  personNames,
+  personNames, readAllRows, readByIds,
 };

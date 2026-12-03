@@ -92,6 +92,12 @@ function payerView(invoice) {
 
 const payLinkUrl = (token) => payLinks.payLinkUrl(token);
 
+// A counter payment is a row the customer starts for themselves when they tap Pay. One they left unpaid (they backed
+// out, or changed the amount) is nothing the business asked for and nothing they owe: it is never listed as an invoice,
+// to them or to the business, and never makes them someone the business "invoiced". Once paid it is listed like any
+// other (and stays listed if it is later refunded).
+const NOT_AN_UNPAID_COUNTER_ROW = 'way_in.is.null,way_in.neq.counter_qr,paid_at.not.is.null';
+
 // ============ THE PAYER'S SIDE ============
 
 router.get('/invoices/received', verifyToken, async (req, res) => {
@@ -106,6 +112,7 @@ router.get('/invoices/received', verifyToken, async (req, res) => {
       .in('status', ['sent', 'viewed', 'overdue', 'paid'])
       // A check at a plan (Plans for the holidays B5) is paid on the plan, never listed as an invoice.
       .is('plan_post_id', null)
+      .or(NOT_AN_UNPAID_COUNTER_ROW)
       .order('created_at', { ascending: false })
       .range((page - 1) * pageSize, page * pageSize - 1);
     if (error) {
@@ -262,7 +269,7 @@ async function knownInvoiceRecipients(businessId, senderId, onlyUserId = null) {
   const connected = supabaseAdmin.from('Relationship').select('requester_id, addressee_id').eq('status', 'accepted');
   const sources = await Promise.all([
     recent(supabaseAdmin.from('BusinessInvoice').select('recipient_user_id')
-      .eq('business_user_id', businessId).not('recipient_user_id', 'is', null), 'recipient_user_id', 'created_at'),
+      .eq('business_user_id', businessId).not('recipient_user_id', 'is', null).or(NOT_AN_UNPAID_COUNTER_ROW), 'recipient_user_id', 'created_at'),
     recent(supabaseAdmin.from('Booking').select('invitee_user_id').eq('owner_type', 'business')
       .eq('owner_id', businessId).not('invitee_user_id', 'is', null), 'invitee_user_id', 'created_at'),
     recent(supabaseAdmin.from('Gig').select('user_id').eq('accepted_by', businessId), 'user_id', 'accepted_at'),
@@ -285,8 +292,10 @@ async function knownInvoiceRecipients(businessId, senderId, onlyUserId = null) {
     onlyUserId
       ? supabaseAdmin.from('BusinessCustomer').select('user_id').eq('business_user_id', businessId).eq('user_id', onlyUserId)
         .not('hidden_at', 'is', null).limit(1)
-      : supabaseAdmin.from('BusinessCustomer').select('user_id').eq('business_user_id', businessId).not('hidden_at', 'is', null)
-        .limit(10000),
+      // Every one of them, however many (read in ranges: the database's API answers at most 1,000 rows at a time).
+      : shared.readAllRows((from, to) => supabaseAdmin.from('BusinessCustomer').select('user_id', { count: 'exact' })
+        .eq('business_user_id', businessId).not('hidden_at', 'is', null).order('user_id').range(from, to))
+        .then((data) => ({ data, error: null }), (error) => ({ data: null, error })),
   ]);
   const failed = sources.find((r) => r.error);
   if (failed) throw failed.error;
@@ -601,6 +610,7 @@ router.get('/:businessId/invoices', verifyToken, async (req, res) => {
       .eq('business_user_id', businessId)
       // Checks at a plan (B5) are on the plan's guest list, not here.
       .is('plan_post_id', null)
+      .or(NOT_AN_UNPAID_COUNTER_ROW)
       .order('created_at', { ascending: false })
       .range((page - 1) * pageSize, page * pageSize - 1);
     if (req.query.status) query = query.eq('status', String(req.query.status));
@@ -652,6 +662,10 @@ router.patch('/:businessId/invoices/:invoiceId', verifyToken, async (req, res) =
     if (invoice.payment_id) {
       const check = await invoicePayments.finalize(invoiceId, { source: 'void_check' });
       if (check.outcome === 'paid') return res.status(400).json({ error: 'This was just paid, so it can\'t be voided. Refund it instead.', code: 'ALREADY_PAID' });
+      // A capture is under way (the payer's confirm or the webhook has it): it is paid in a moment, or not at all.
+      if (check.outcome === 'not_paid' && ['authorized', 'capture_pending'].includes(check.paymentStatus)) {
+        return res.status(409).json({ error: 'A payment for this is going through right now. Try again in a moment.', code: 'PAYMENT_IN_PROGRESS' });
+      }
     }
 
     // Conditional on the invoice still being unpaid: a payment confirmed meanwhile keeps it paid.
@@ -889,6 +903,8 @@ const refundSchema = Joi.object({
   reason: Joi.string().valid('requested_by_customer', 'duplicate', 'other').default('requested_by_customer'),
   note: Joi.string().max(500).allow('', null),
   client_request_id: Joi.string().uuid().required(),
+  // What the business's screen showed as already refunded: a new refund from a stale screen is refused (409).
+  expected_refunded_cents: Joi.number().integer().min(0).optional(),
 });
 
 /**
@@ -905,6 +921,7 @@ router.post('/:businessId/payments/:paymentId/refund', verifyToken, validate(ref
     const result = await businessRefunds.refundBusinessPayment({
       businessId, paymentId, amountCents: req.body.amount_cents ?? null, reason: req.body.reason, note: req.body.note || null,
       clientRequestId: req.body.client_request_id, actorId: req.user.id,
+      expectedRefundedCents: req.body.expected_refunded_cents ?? null,
     });
     res.json({ refund: result.refund, payment: await paymentViews.detail(result.payment) });
   } catch (err) {

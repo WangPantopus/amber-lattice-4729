@@ -46,14 +46,17 @@ const NAV_ITEMS: Array<{ key: string; href: string; label: string; icon: LucideI
 ];
 
 export default function PlaceNavRail({ active, hidden = [] }: PlaceNavRailProps) {
-  const homeQuery = placeHomeQuery(useContext(PlaceHomeContext));
+  const switchedHome = useContext(PlaceHomeContext);
+  const homeQuery = placeHomeQuery(switchedHome);
   return (
     <nav aria-label="Place sections" className="sticky top-[72px] self-start">
       <div className="text-[11px] font-bold tracking-[0.08em] uppercase text-app-text-muted px-3 mb-2">
         Your place
       </div>
       <ul className="flex flex-col gap-0.5">
-        {NAV_ITEMS.filter(({ key }) => !hidden.includes(key)).map(({ key, href, label, icon: Icon }) => {
+        {/* Your main home's Today is the Today tab (one Today, 2026-12-03): the rail keeps a Today of its own only
+            for another of your homes. */}
+        {NAV_ITEMS.filter(({ key }) => !hidden.includes(key) && (key !== 'today' || !!switchedHome)).map(({ key, href, label, icon: Icon }) => {
           const isActive = active === key;
           return (
             <li key={key}>

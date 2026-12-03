@@ -106,7 +106,7 @@ export type KindsUsed = Partial<Record<Kind, number>>;
  * then this visit is written as the next "last visit"). Also how often each kind was turned on, so the card's What lists
  * the most used first (LEAD-8, 10:13: PHASE-5 B's quick taps live at the top of the Filters card, not on the map).
  */
-export function useKeptFilters(account: string | null, time: MapTime, setTime: (t: MapTime) => void) {
+export function useKeptFilters(account: string | null, time: MapTime, setTime: (t: MapTime) => void, persistTime = true) {
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [used, setUsed] = useState<KindsUsed>({});
   const usedNow = useRef(used);
@@ -153,8 +153,9 @@ export function useKeptFilters(account: string | null, time: MapTime, setTime: (
   }, [account, setTime]);
   useEffect(() => {
     if (!account || loaded.current !== account) return;
-    store.write(`pantopus.pulse.filters.${account}`, JSON.stringify({ ...filters, time }));
-  }, [account, filters, time]);
+    // Do not overwrite the user's saved When preference when First Look widens time automatically for one visit.
+    store.write(`pantopus.pulse.filters.${account}`, JSON.stringify({ ...filters, time: persistTime ? time : 'live' }));
+  }, [account, filters, time, persistTime]);
   // A kind turned on in the card counts once more for this person.
   const countKind = useCallback(
     (k: Kind) => {

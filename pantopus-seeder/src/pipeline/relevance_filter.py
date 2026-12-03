@@ -335,11 +335,14 @@ def _blocklist_pattern(term: str) -> re.Pattern[str]:
     return re.compile(rf"(?<!\w){re.escape(term.lower())}(?!\w)", re.IGNORECASE)
 
 
-def filter_item(item: RawContentItem) -> tuple[bool, str | None]:
+def filter_item(
+    item: RawContentItem, *, allow_terms: frozenset[str] = frozenset()
+) -> tuple[bool, str | None]:
     """Check if a content item passes relevance filtering.
 
     Returns (True, None) if the item passes all checks.
     Returns (False, reason_string) if the item fails any check.
+    ``allow_terms`` are blocklist terms to let through (Around you's calm policy, ``calm_editorial_check``).
     """
     # Pass 1 — Content blocklist (word-boundary match to avoid false positives
     # like "shooting percentage" for basketball coverage).
@@ -350,6 +353,8 @@ def filter_item(item: RawContentItem) -> tuple[bool, str | None]:
         # Skip ambiguous terms for sports coverage where they have innocuous
         # secondary meanings in sports writing.
         if item.category == "sports" and term.lower() in _SPORTS_BLOCKLIST_ALLOWLIST:
+            continue
+        if term.lower() in allow_terms:
             continue
         pattern = _blocklist_pattern(term)
         if pattern.search(title_text) or pattern.search(body_text):
@@ -424,3 +429,119 @@ def filter_item(item: RawContentItem) -> tuple[bool, str | None]:
                 return False, "quality:sports_low_signal"
 
     return True, None
+
+
+# -----------------------------------------------------------------------------
+# Around you's calm editorial policy (AYM, December 2, 2026; founder decisions 4 and 5)
+# -----------------------------------------------------------------------------
+# Local crime and public safety, and local and state politics, are news for Around you, written calmly (the backend
+# marks a story sensitive where someone is hurt or killed). They stay out of the Pulse poster: such an item is queued
+# as status 'skipped' with failure_reason 'around_you_only:<crime|politics>', which the poster never picks and Around
+# you reads (backend/services/aroundYouService.js). Still out everywhere: obituaries, legal notices, advertorials,
+# opinion and letters, paywalled teasers, graphic detail, sex crimes, national culture-war policy fights and national
+# partisan fights with no local or state angle.
+
+AROUND_YOU_ONLY = "around_you_only"
+_CALM_CATEGORIES = frozenset({"local_news", "community_resource", "safety"})
+_CALM_CRIME_TERMS = frozenset({
+    "arrest", "arrested", "arrests", "charged", "charges", "murder", "murdered", "murders", "shooting", "shootings",
+    "stabbing", "stabbings", "assault", "assaulted", "robbery", "robbed", "homicide", "homicides", "manslaughter",
+    "indicted", "indictment", "sentenced",
+})
+_CALM_POLITICS_TERMS = frozenset({"democrat", "democrats", "democratic", "partisan", "conservative", "liberal"})
+_CALM_TERMS = _CALM_CRIME_TERMS | _CALM_POLITICS_TERMS
+
+_GRAPHIC_RE = re.compile(
+    r"\b(decapitat\w*|dismember\w*|mutilat\w*|gruesome|grisly|graphic (video|images?|footage|photos?)|bloodbath|"
+    r"tortured?|torturing)\b",
+    re.IGNORECASE,
+)
+_SEXUAL_RE = re.compile(
+    r"\b(rape[ds]?|raping|sexual(ly)? (assault|abuse|assaulted|abused)|sex abuse|child (sex|pornography|porn)|"
+    r"molest\w*|sexualized|sex offenders?|predators?|human trafficking|sex trafficking)\b",
+    re.IGNORECASE,
+)
+_NATIONAL_RE = re.compile(
+    r"\b(trump|biden|maga|white house|congress(ional)?|u\.?s\.? (senate|house)|supreme court|impeach\w*|"
+    r"schumer|mcconnell|jeffries|pelosi|senate majority|majority leader|minority leader|attorneys general)\b",
+    re.IGNORECASE,
+)
+_STATE_NAMES = {
+    "AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas", "CA": "California", "CO": "Colorado",
+    "CT": "Connecticut", "DE": "Delaware", "FL": "Florida", "GA": "Georgia", "HI": "Hawaii", "ID": "Idaho",
+    "IL": "Illinois", "IN": "Indiana", "IA": "Iowa", "KS": "Kansas", "KY": "Kentucky", "LA": "Louisiana",
+    "ME": "Maine", "MD": "Maryland", "MA": "Massachusetts", "MI": "Michigan", "MN": "Minnesota", "MS": "Mississippi",
+    "MO": "Missouri", "MT": "Montana", "NE": "Nebraska", "NV": "Nevada", "NH": "New Hampshire", "NJ": "New Jersey",
+    "NM": "New Mexico", "NY": "New York", "NC": "North Carolina", "ND": "North Dakota", "OH": "Ohio",
+    "OK": "Oklahoma", "OR": "Oregon", "PA": "Pennsylvania", "RI": "Rhode Island", "SC": "South Carolina",
+    "SD": "South Dakota", "TN": "Tennessee", "TX": "Texas", "UT": "Utah", "VT": "Vermont", "VA": "Virginia",
+    "WA": "Washington", "WV": "West Virginia", "WI": "Wisconsin", "WY": "Wyoming",
+}
+# A headline about local or state government: the words a council, county, school board or statehouse story uses.
+_GOV_TITLE_RE = re.compile(
+    r"\b(count(y|ies)|cit(y|ies)|towns?|councils?|commission(ers?)?|mayors?|school boards?|school districts?|"
+    r"legislature|legislative|legislators?|lawmakers?|statehouse|state (senate|house|representatives?|senators?|"
+    r"budget|capitol|leaders|officials)|governor|gov\.|ballot|measures?|initiatives?|referendum|levy|levies|"
+    r"precincts?|sheriff|police|deputies|fire (district|department)|port of|downtown|neighbou?rhood)\b",
+    re.IGNORECASE,
+)
+
+
+def _local_angle(title: str, state: str | None) -> bool:
+    """Whether a headline is about local or state matters: local government words, or the region's own state."""
+    if _GOV_TITLE_RE.search(title):
+        return True
+    code = (state or "").strip().upper()
+    name = _STATE_NAMES.get(code)
+    if not name:
+        return False
+    if re.search(rf"\b{re.escape(name)}\b", title, re.IGNORECASE):
+        return True
+    # The state's postal code in capitals before a government word: "WA House", "OR lawmakers", "WA Gov.".
+    return re.search(rf"\b{code}\b(?=\s+(house|senate|gov|lawmakers|legislators|leaders|officials|governor))",
+                     title, re.IGNORECASE) is not None and re.search(rf"\b{code}\b", title) is not None
+
+
+_NOT_NEWS_TITLE_RE = re.compile(
+    r"^\s*(letters?( to the editor)?|opinion|commentary|editorial|column|readers? respond|guest view|in our view|"
+    r"sponsored|advertorial|paid content|partner content)\b",
+    re.IGNORECASE,
+)
+_LEGAL_NOTICE_RE = re.compile(
+    r"\b(notice to creditors|probate notice|summons by publication|trustee'?s sale|notice of trustee|legal notice)\b",
+    re.IGNORECASE,
+)
+
+
+def calm_editorial_check(
+    item: RawContentItem, reason: str | None, *, state: str | None = None
+) -> str | None:
+    """For an item the Pulse filter turned down, the Around you topic it is still news for ('crime' or 'politics').
+
+    Returns None when it stays out everywhere. Only local news, community and safety items; only when the term that
+    turned it down is a crime or a party-politics word; and only when every other check passes. ``state`` is the
+    region's two-letter state: its name in a headline counts as a state angle.
+    """
+    if item.category not in _CALM_CATEGORIES or not reason or not reason.startswith("blocklist:"):
+        return None
+    term = reason.split(":", 1)[1].lower()
+    if term not in _CALM_TERMS:
+        return None
+    passed, _ = filter_item(item, allow_terms=_CALM_TERMS)
+    if not passed:
+        return None
+    title = item.title or ""
+    text = f"{title}\n{item.body or ''}"
+    if _NOT_NEWS_TITLE_RE.search(title) or _LEGAL_NOTICE_RE.search(text):
+        return None
+    if _GRAPHIC_RE.search(text) or _SEXUAL_RE.search(text):
+        return None
+    local = _local_angle(title, state)
+    # A national fight with nothing local or state-level in its headline.
+    if _NATIONAL_RE.search(title) and not local:
+        return None
+    politics = any(_blocklist_pattern(t).search(text.lower()) for t in _CALM_POLITICS_TERMS)
+    if politics and not local:
+        return None
+    crime = any(_blocklist_pattern(t).search(text.lower()) for t in _CALM_CRIME_TERMS)
+    return "crime" if crime else "politics"

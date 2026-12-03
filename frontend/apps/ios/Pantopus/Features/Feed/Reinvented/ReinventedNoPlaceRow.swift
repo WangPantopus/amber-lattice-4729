@@ -49,3 +49,69 @@ struct ReinventedNoPlaceRow: View {
         return "\(count)\(more ? "+" : "") from your people, without a place"
     }
 }
+
+/// Recovery actions inside Pulse's empty state so a quiet area or narrow time window is never a dead end.
+struct ReinventedEmptyActions: View {
+    let model: ReinventedPulseModel
+    let map: ReinventedMapModel?
+    let onClearFilters: () -> Void
+    let onWiden: () -> Void
+
+    var body: some View {
+        let following = model.box != nil
+        let nextTime = model.reach == "around" ? Self.nextTime(from: map?.time) : nil
+        if model.reach == "around" || model.narrowed {
+            HStack(spacing: Spacing.s2) {
+                if model.reach == "around", following, let map {
+                    pill("Zoom out", primary: true, id: "reinventedPulse.empty.zoomOut") {
+                        map.lookMoved()
+                        map.zoomOut()
+                    }
+                }
+                if let next = nextTime, let map {
+                    pill(next.title, primary: !following, id: "reinventedPulse.empty.widenTime") {
+                        map.lookMoved()
+                        map.pick(time: next.key)
+                    }
+                }
+                if model.narrowed {
+                    pill("Clear filters", primary: false, id: "reinventedPulse.empty.clearFilters", action: onClearFilters)
+                    if !following {
+                        pill("Look wider", primary: false, id: "reinventedPulse.empty.wider", action: onWiden)
+                    }
+                } else if model.reach == "around" {
+                    pill("Post here", primary: false, id: "reinventedPulse.empty.post") {
+                        ReinventedCreateSwitch.shared.ask()
+                    }
+                }
+            }
+            .padding(.top, Spacing.s1)
+        }
+    }
+
+    private func pill(_ title: String, primary: Bool, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .pulseFont(13.5, weight: .semibold)
+                .foregroundStyle(primary ? Theme.Color.primary600 : Theme.Color.appText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .padding(.horizontal, Spacing.s3)
+                .frame(height: 36)
+                .background(Capsule().fill(primary ? Theme.Color.primary50 : Theme.Color.appSurface))
+                .overlay(Capsule().stroke(primary ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+                .frame(minHeight: 44)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
+    }
+
+    private static func nextTime(from current: String?) -> (key: String, title: String)? {
+        switch current {
+        case "live", "today": ("week", "This week")
+        case "week": ("all", "All time")
+        default: nil
+        }
+    }
+}

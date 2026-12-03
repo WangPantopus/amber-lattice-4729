@@ -199,7 +199,6 @@ def _provision_region(
     geo = reverse_geocode(candidate.lat, candidate.lng)
     region_id = geo["region_id"]
     display_name = geo["display_name"]
-    query = geo["query"]
 
     # Ensure unique region_id (append number if collision)
     base_id = region_id
@@ -220,11 +219,12 @@ def _provision_region(
     # pilot's source does; with no place name the region gets none.
     history_keywords = ",".join(k for k in (geo.get("city"), state_name(geo.get("state", ""))) if k)
 
-    # Create seeder_config row
+    # Create seeder_config row. No Google News search (Around you, December 2026): its feed is for personal
+    # readers and Around you never shows it; a region's own outlets come from the backend's source finder and
+    # directories, and the backend gives every county, metro and state its own region.
     active_source_ids = [
         f"nws_alerts:{region_id}",
         f"usgs_earthquakes:{region_id}",
-        f"google_news:{region_id}",
         f"seasonal:{region_id}",
     ]
     if history_keywords:
@@ -269,17 +269,7 @@ def _provision_region(
             "active": True,
             "priority": 1,
         },
-        # P2: Core — local news + seasonal
-        {
-            "source_id": f"google_news:{region_id}",
-            "source_type": "google_news",
-            "url": query,
-            "category": "local_news",
-            "display_name": f"Google News ({display_name})",
-            "region": region_id,
-            "active": True,
-            "priority": 2,
-        },
+        # P2: Core — seasonal
         {
             "source_id": f"seasonal:{region_id}",
             "source_type": "seasonal",
@@ -321,6 +311,5 @@ def _provision_region(
         "lat": candidate.lat,
         "lng": candidate.lng,
         "user_count": candidate.user_count,
-        "google_news_query": query,
         "timezone": timezone,
     }

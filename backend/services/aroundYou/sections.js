@@ -4,13 +4,15 @@
  * the sources and the regions, and makes the posts.
  *
  * Sections, in the order they show: Alerts · Roads · Headlines · Events · Around town · Across <State> · This season ·
- * On this day · On watch. ("More" holds the topic feeds' stories and never shows on the first page.) Each item also
+ * On this day · On watch. ("More" holds the topic feeds' stories and "Weather" the forecast offices' discussions; neither
+ * shows on the first page, so the apps from before the magazine never see them.) Each item also
  * gets its topics (services/aroundYou/topics.js). `hours` is how long an item stays after the fetcher or the feeds job last saw it; a source's
  * own `keep_hours` replaces it (a weekly paper keeps its stories 168 hours).
  */
 
 const { stateName } = require('../../utils/usState');
 const { roadAgency } = require('./feeds/roadwork');
+const { termsForbid, TERMS_FORBID } = require('./stateOutlets');
 const { topicsOf, leftOutByTags, STORY_SECTIONS } = require('./topics');
 
 const HOUR_MS = 3_600_000;
@@ -29,17 +31,23 @@ const QUIET_SECTIONS = ['alerts', 'roads', 'headlines', 'events'];
 const QUIET_AT_MOST = 2;
 // The feeds job's rows (services/aroundYou/feeds/): not news, so the news word lists never run on them ("Dead Horse
 // Fire", "Flu shot clinic"), and their own body line shows under the title as an outlet's summary does.
-const FEED_KINDS = new Set(['wildfire', 'fema', 'roadwork', 'ical']);
-const BODY_LINE_KINDS = new Set(['rss', 'wildfire', 'fema', 'roadwork']);
+const FEED_KINDS = new Set(['wildfire', 'fema', 'roadwork', 'ical', 'legistar', 'recalls', 'rivers', 'forecast']);
+const BODY_LINE_KINDS = new Set(['rss', 'wildfire', 'fema', 'roadwork', 'recalls', 'rivers', 'forecast']);
+// How long a feeds-job row stays after the job last saw it, where its section's own time is too long: a river gauge's
+// row is seen every hour while the river is high, so one the job no longer sees is a river that dropped.
+const FEED_KEEP_HOURS = { rivers: 6 };
 // Rows that may share a link and still be different things: road projects share their state's map, a calendar's
-// events without their own page share the calendar's site.
-const OWN_LINK_KINDS = new Set(['roadwork', 'ical', 'wildfire']);
+// events without their own page share the calendar's site, every FDA recall links to the FDA's one recalls page.
+const OWN_LINK_KINDS = new Set(['roadwork', 'ical', 'wildfire', 'recalls']);
 
 const SECTIONS = [
   { id: 'alerts', title: 'Alerts', hours: 48, max: 4,
     takes: (row) => row.category === 'earthquake'
-      || (row.category === 'safety' && ['wildfire', 'fema', 'usgs_earthquakes'].includes(row.kind)) },
+      || (row.category === 'safety' && ['wildfire', 'fema', 'usgs_earthquakes', 'recalls', 'rivers'].includes(row.kind)) },
   { id: 'roads', title: 'Roads', hours: 48, max: 4, takes: (row) => row.kind === 'roadwork' },
+  // The forecast office's discussion of the coming weather (one a day per office, rewritten as the office issues new
+  // ones): a story of its own in the magazine's Roads & weather, never on the first page.
+  { id: 'weather', title: 'Weather', hours: 30, max: 0, takes: (row) => row.category === 'weather' && row.kind === 'forecast' },
   { id: 'headlines', title: 'Headlines', hours: 48, max: 8,
     takes: (row) => row.category === 'local_news' && !row.stateOutlet && !row.topicFeed },
   { id: 'events', title: 'Events', hours: 72, max: 5, takes: (row) => row.category === 'event' },
@@ -53,22 +61,32 @@ const SECTIONS = [
   { id: 'season', title: 'This season', hours: 168, max: 1, takes: (row) => row.category === 'seasonal' },
   { id: 'history', title: 'On this day', hours: 24, max: 1, takes: (row) => row.category === 'history' },
 ];
-const CATEGORIES = ['earthquake', 'safety', 'community_resource', 'local_news', 'event', 'seasonal', 'history'];
+// 'weather' is read for the forecast offices' discussions only (the Weather section takes nothing else).
+const CATEGORIES = ['earthquake', 'safety', 'community_resource', 'local_news', 'event', 'seasonal', 'history', 'weather'];
 const LONGEST_HOURS = 168;
 
-// The fetcher's filter already drops crime, obituaries and party politics by a word list
-// (pantopus-seeder/src/config/constants.py BLOCKLIST_TERMS). The same kinds of story under words that list misses
-// stay off this page too; whole words only, headline only.
+// Calm editorial policy (AYM, December 2, 2026; founder decisions 4 and 5): local crime and public safety, and local and
+// state politics, are news here, written calmly (a story is marked sensitive where someone is hurt; people can mute
+// both topics). Still left out, by whole words in the headline: obituaries, graphic detail, sex crimes, and national
+// partisan fights with no local or state angle. Letters, opinion and legal notices are left out below. The fetcher's
+// own filter (pantopus-seeder relevance_filter.py) keeps such items out of the Pulse poster's queue
+// ('around_you_only').
 const LEFT_OUT = new RegExp(`\\b(${[
-  'police say', 'suspect', 'suspects', 'killed', 'kills', 'killing', 'dead', 'die', 'dies', 'died', 'death', 'deaths', 'fatal',
-  'fatally', 'fentanyl', 'overdose', 'overdoses', 'rape', 'raped', 'gunman', 'gunfire', 'shot', 'stabbed', 'victim',
-  'victims', 'kidnapped', 'kidnapping', 'sexual assault', 'sex abuse', 'sexual abuse', 'trafficking', 'sexualized',
-  'child pornography', 'molested', 'molestation', 'sex offenders?', 'predators?',
-  'republican', 'republicans', 'gop', 'maga', 'trump', 'biden',
+  'obituar(y|ies)', 'death notices?', 'passed away', 'in memoriam',
+  'decapitat\\w*', 'dismember\\w*', 'mutilat\\w*', 'gruesome', 'grisly', 'graphic (video|images?|footage|photos?)',
+  'rape', 'raped', 'raping', 'sexual (assault|abuse)', 'sexually (assaulted|abused)', 'sex abuse',
+  'child pornography', 'child sex', 'molested', 'molestation', 'sexualized', 'sex offenders?', 'predators?',
+  'trafficking',
 ].join('|')})\\b`, 'i');
+// A national fight: these names and bodies in a headline with nothing local or state-level beside them.
+const NATIONAL = /\b(trump|biden|maga|gop|white house|congress(ional)?|u\.?s\.? (senate|house)|supreme court|impeach\w*|schumer|mcconnell|jeffries|pelosi)\b/i;
+const LOCAL_ANGLE = /\b(count(y|ies)|cit(y|ies)|towns?|councils?|commission(ers?)?|mayors?|school boards?|school districts?|legislature|legislators?|lawmakers?|governor|gov\.|ballot|measures?|levy|levies|sheriff|police|port of)\b/i;
 // Letters and opinion pieces are not news about the place; nor are a paper's legal notices.
-const OPINION = /^\s*(letters?|opinion|commentary|editorial|column|poll)\s*:/i;
+const OPINION = /^\s*(letters?|opinion|commentary|editorial|column|poll|pov|viewpoints?|op-?ed|guest (column|opinion|commentary|view)|my turn|other views?|in my opinion|perspective)\s*:/i;
 const NOTICE = /\b(notice to creditors|probate notice|summons by publication|trustee'?s sale|notice of trustee)\b/i;
+// An official's own column: a governor's or a mayor's monthly letter in first person ("Governor's Message",
+// "Message from the Mayor") is opinion, however the office files it.
+const COLUMN = /\b(governor|mayor|county executive|superintendent|commissioner|chair)['’]?s (monthly )?(message|letter|column|corner)\b|\b(message|letter) from the (governor|mayor|county executive|superintendent|chair)\b/i;
 // A topic feed mixes in wire stories; its story waits this long for the outlet's own labels (the hourly job reads
 // them), which say whether it is local. A feed without labels shows after the wait.
 const TOPIC_FEED_WAIT_MS = 90 * 60_000;
@@ -99,10 +117,15 @@ function escapeRegExp(text) {
 }
 
 // The outlet's headline. Google News ends a title with " - Outlet"; the fetcher removes most of those, and what it
-// leaves (a lower-case site name) goes here, since the outlet shows on its own line.
-function headline(row, outlet) {
+// leaves (a lower-case site name) goes here, since the outlet shows on its own line. A page's row cuts a very long one;
+// `whole` keeps all of it (the magazine's story headline never trails off).
+function headline(row, outlet, { whole = false } = {}) {
   let text = plainText(row.raw_title);
   if (outlet) text = text.replace(new RegExp(`\\s+[-–—|]\\s+${escapeRegExp(outlet)}$`, 'i'), '').trim();
+  // An office's label on its own title ("News Release: Waiāhole Elementary School Teacher Receives …") is not its
+  // headline.
+  text = text.replace(/^\s*((news|press|media) release|for immediate release)\s*[:–—-]\s*/i, '').trim() || text;
+  if (whole) return text;
   return text.length > MAX_TITLE_LENGTH ? `${text.slice(0, MAX_TITLE_LENGTH - 1).trimEnd()}…` : text;
 }
 
@@ -117,8 +140,14 @@ function outletSummary(row, title) {
     .trim();
   if (!text || text.length < 25) return null;
   const bare = (value) => value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  if (bare(text).startsWith(bare(title))) {
-    text = text.slice(title.length).replace(/^[\s.:–—-]+/, '');
+  // A headline the feed cut ("… for the Hill Country, I-35 corridor, and Coa…") that the summary goes on to repeat:
+  // the summary starts after the sentence the cut was in, never in the middle of a word.
+  const titleCut = /(…|\.\.\.)$/.test(title);
+  const head = title.replace(/\s*(…|\.\.\.)$/, '');
+  if (head && bare(text).startsWith(bare(head))) {
+    let rest = text.slice(head.length);
+    if (titleCut) rest = rest.replace(/^.*?[.!?](\s+|$)/, '');
+    text = rest.replace(/^[\s.:–—-]+/, '');
     if (text.length < 25) return null;
   }
   if (text.length <= MAX_SUMMARY_LENGTH) return text;
@@ -142,9 +171,55 @@ function hostName(link) {
   return new URL(link).hostname.replace(/^www\./, '') || null;
 }
 
+/**
+ * A source whose items leave the page, every list and every story until a person approves it again: one readers'
+ * reports quarantined (AYM-SOURCES' sourceHealth: active false, review_state 'quarantined'), or one paused because its
+ * site's own terms forbid what Pantopus does with a feed (active false, review_state 'paused', health.paused_by
+ * 'terms' in its check note; any paused row on a site stateOutlets' TERMS_FORBID names). A source paused for going
+ * quiet or failing keeps what it fetched before.
+ */
+function leftOutSource(source) {
+  if (!source || source.active !== false) return false;
+  if (source.review_state === 'quarantined') return true;
+  return source.review_state === 'paused' && (pausedByTerms(source.check_note) || Boolean(termsForbid(source.url)));
+}
+
+// Whether an item's own link is on a site whose terms forbid our use (stateOutlets' TERMS_FORBID): a quick test of the
+// text first, so a page's hundreds of links are not each parsed.
+const FORBIDDEN_LINK = new RegExp(Object.keys(TERMS_FORBID).map((site) => site.replace(/\./g, '\\.')).join('|'), 'i');
+function forbiddenLink(link) {
+  return Boolean(link) && FORBIDDEN_LINK.test(String(link)) && Boolean(termsForbid(link));
+}
+
+// Whether a source row's check note (JSON text) says its site's own terms paused it.
+function pausedByTerms(note) {
+  if (!note) return false;
+  try {
+    return (typeof note === 'string' ? JSON.parse(note) : note)?.health?.paused_by === 'terms';
+  } catch {
+    return false;
+  }
+}
+
 // The kind of source a row came from: 'rss', 'google_news', 'wildfire', 'roadwork', 'ical', …
 function kindOf(row) {
   return String(row.source || '').split(':')[0];
+}
+
+// A forecast discussion's office and when it was issued, from the credit the feeds job ends its text with:
+// "… (National Weather Service Portland OR, forecast discussion of 340 PM PST Wed Dec 2 2026.)" → { office:
+// "National Weather Service Portland, OR", issued: "340 PM PST Wed Dec 2 2026", at: the credit's index }, or null.
+function forecastCredit(text) {
+  const plain = plainText(text);
+  const match = /\s*\((National Weather Service [^()]*?)(?:,\s*forecast discussion(?: of ([^()]+?))?)?\.?\)\s*$/.exec(plain);
+  if (!match) return null;
+  // "Portland OR" → "Portland, OR"; "Austin/San Antonio TX" → "Austin/San Antonio, TX".
+  const office = match[1].replace(/\s+/g, ' ').trim().replace(/^(National Weather Service .*\S),?\s+([A-Z]{2})$/, '$1, $2');
+  return { office, issued: match[2] ? match[2].trim() : null, at: match.index, text: plain };
+}
+
+function forecastOffice(text) {
+  return forecastCredit(text)?.office || null;
 }
 
 // Who published it. Google News names the outlet in its summary (<font>Outlet</font>); a feed's items carry the feed's
@@ -162,6 +237,19 @@ function outletName(row, link, source) {
   if (kind === 'wildfire') return /(^|\.)inciweb\.wildfire\.gov$/.test(hostName(link) || '') ? 'InciWeb' : 'AirNow Fire and Smoke Map';
   if (kind === 'fema') return 'FEMA';
   if (kind === 'roadwork') return roadAgency(row.source);
+  // River gauges: the National Water Prediction Service's page for the gauge (readings mostly by the USGS).
+  if (kind === 'rivers') return 'National Water Prediction Service';
+  // A forecast discussion names its office at the end: "(National Weather Service Portland OR, forecast discussion …)".
+  if (kind === 'forecast') return forecastOffice(row.raw_body) || 'National Weather Service';
+  // A calendar whose source row this read doesn't hold (it moved to a town's region) is named by its own body:
+  // "At <place>. From City of Battle Ground."
+  if (kind === 'ical' && !source?.display_name) {
+    const from = /\bFrom ([^.]{2,80})\.\s*$/.exec(plainText(row.raw_body || ''))?.[1];
+    if (from) return from.trim();
+  }
+  // A GDELT row is an article found for the metro: its outlet is the article's own site, not the finder's name. The
+  // feeds job names it at the end of the row ("From St. Louis Post-Dispatch."), else its domain.
+  if (kind === 'gdelt') return /\bFrom (.{2,80}?)\.\s*$/.exec(plainText(row.raw_body || ''))?.[1]?.trim() || hostName(link) || null;
   return source?.display_name || hostName(link) || null;
 }
 
@@ -191,8 +279,10 @@ function dayIn(at, timeZone) {
  * topic); `regions` are the page's regions, nearest first. `everything` lifts the sections' sizes and the outlets'
  * shares: every item the rules let through, for the lists behind the first page (a topic's list, Earlier). `anyAge`
  * also lifts how long a story stays, and returns only the sections that hold stories: what the history keeps.
+ * `echoes` keeps a second outlet's identical headline (the clusterer files it as another source of the same story);
+ * `stateNews` keeps every story the state outlet runs in Across <State>, not only those about homes.
  */
-function buildSections(rows, sources, regions = [], now = Date.now(), { everything = false, anyAge = false } = {}) {
+function buildSections(rows, sources, regions = [], now = Date.now(), { everything = false, anyAge = false, echoes = false, stateNews = false } = {}) {
   const regionIndex = new Map(regions.map((region, index) => [region.region, index]));
   const regionById = new Map(regions.map((region) => [region.region, region]));
   const words = new Map(regions.map((region) => [region.region, placeWords(region)]));
@@ -201,6 +291,7 @@ function buildSections(rows, sources, regions = [], now = Date.now(), { everythi
   const nearestOutlet = nearest?.state ? `rss:state_${nearest.state.toLowerCase()}` : null;
   const seen = new Set();
   const sections = [];
+  const forbidden = new Set(rows.filter((row) => forbiddenLink(row.source_url)).map((row) => row.id));
   // The outlets that label their stories (the hourly job found labels for at least one of these rows).
   const labelled = new Set(rows.filter((row) => Array.isArray(row.outlet_tags) && row.outlet_tags.length)
     .map((row) => row.source));
@@ -212,6 +303,10 @@ function buildSections(rows, sources, regions = [], now = Date.now(), { everythi
       const kind = kindOf(row);
       const source = sources.get(row.source);
       if (kind === 'google_news' && !GOOGLE_NEWS_ON_PAGE) continue;
+      // Readers' reports quarantined the source, or its site's own terms paused it: its items wait for a person's review.
+      if (leftOutSource(source)) continue;
+      // An item whose own link is on a site whose terms forbid our use (a GDELT row pointing at it) is never shown.
+      if (forbidden.has(row.id)) continue;
       const facts = {
         category: row.category,
         kind,
@@ -222,7 +317,7 @@ function buildSections(rows, sources, regions = [], now = Date.now(), { everythi
       if (!spec.takes(facts)) continue;
       const seenAt = Date.parse(row.fetched_at);
       const keepHours = Number(source?.keep_hours) > 0 ? Number(source.keep_hours)
-        : (kind === 'ical' ? CALENDAR_KEEP_HOURS : spec.hours);
+        : (kind === 'ical' ? CALENDAR_KEEP_HOURS : (FEED_KEEP_HOURS[kind] || spec.hours));
       if (!Number.isFinite(seenAt) || (!anyAge && now - seenAt > keepHours * HOUR_MS)) continue;
       if (facts.topicFeed && !Array.isArray(row.outlet_tags) && now - seenAt < TOPIC_FEED_WAIT_MS) continue;
       // An outlet that labels its stories, and a story of its the job looked for and found no labels for: the
@@ -233,11 +328,16 @@ function buildSections(rows, sources, regions = [], now = Date.now(), { everythi
       if (!link && row.category !== 'seasonal') continue;
       const outlet = outletName(row, link, source);
       const title = headline(row, outlet);
-      if (!title || (!FEED_KINDS.has(kind) && (LEFT_OUT.test(title) || OPINION.test(title) || NOTICE.test(title)))) continue;
+      if (!title || (!FEED_KINDS.has(kind) && (LEFT_OUT.test(title) || OPINION.test(title) || COLUMN.test(title) || NOTICE.test(title)
+        || (NATIONAL.test(title) && !LOCAL_ANGLE.test(title)
+          && !(words.get(row.region) || []).some((word) => word.test(title)))))) continue;
       // The outlet's own labels for the story (a notice, an obituary, a wire story from elsewhere).
       if (!FEED_KINDS.has(kind) && leftOutByTags(row.outlet_tags, words.get(row.region))) continue;
-      if (spec.id === 'across_state' && !HOME_WORDS.test(title)) continue;
-      const key = titleKey(title);
+      // `stateNews` (the magazine's stories): every story the state outlet runs; the first page keeps to homes.
+      if (spec.id === 'across_state' && !stateNews && !HOME_WORDS.test(title)) continue;
+      // `echoes` (the story clusterer's read, AYM): two outlets' identical headlines are two sources of one story, so only
+      // the same outlet's repeat of a headline is left out.
+      const key = echoes ? `${titleKey(title)}|${row.source}` : titleKey(title);
       // A story is one link; road projects, fires and calendar events can share one, so they are told apart by title.
       const linkKey = OWN_LINK_KINDS.has(kind) ? null : link;
       if (seen.has(key) || taken.has(key) || (linkKey && (seen.has(linkKey) || taken.has(linkKey)))) continue;
@@ -262,10 +362,14 @@ function buildSections(rows, sources, regions = [], now = Date.now(), { everythi
         _link: linkKey,
         _kind: kind,
         _outlet: outlet,
+        // The whole headline, for the magazine's story (the row's `title` is cut past 180 characters).
+        _title: title.endsWith('…') ? headline(row, outlet, { whole: true }) : title,
         _region: regionIndex.get(row.region) ?? 0,
         _own: ownTown,
         _day: dayIn(Date.parse(row.created_at) || seenAt, region?.timezone),
         _free: !subscription,
+        // The feeds job's priority: 1 for what is most this place's (a recall naming its state, a river flooding now).
+        _priority: Number(row.source_priority) || 2,
         _starts: Date.parse(row.scheduled_for) || Infinity,
         _order: candidates.length,
       });
@@ -281,6 +385,9 @@ function buildSections(rows, sources, regions = [], now = Date.now(), { everythi
     }
     // Events: soonest first (a calendar row carries its start in scheduled_for); others keep the order they came in.
     if (spec.id === 'events') candidates.sort((a, b) => (a._starts - b._starts) || (a._order - b._order));
+    // Alerts: the nearest region's first, and within it what the feeds job marked most this place's (a recall naming
+    // its state before a nationwide one), then newest first.
+    if (spec.id === 'alerts') candidates.sort((a, b) => (a._region - b._region) || (a._priority - b._priority) || (a._order - b._order));
     // First what fits with each outlet held to its share, then the rest in order if there is room. In Headlines and
     // Events each of the nearest region's outlets (calendars) gets an equal share first, so a weekly paper's story is
     // not pushed off by a daily's newer ones, nor a small calendar's event by a library's many.
@@ -329,6 +436,7 @@ function checkedList(region, sources, checked) {
     has('usgs_earthquakes') && 'earthquakes',
     facts.fema && 'federal disaster notices',
     facts.roads && 'state road projects',
+    facts.rivers && 'river gauges',
   ].filter(Boolean);
 }
 
@@ -342,8 +450,9 @@ function onWatch(sections, regions, sources, checked, now = Date.now()) {
   const stamp = Number.isFinite(checkedAt) && checkedAt <= now ? checkedAt : now;
   const region = regions[0];
   if (!region) return null;
+  // A recall reaches every place in its state (most are sold online): it says nothing about this place being busy.
   const busy = sections.filter((section) => QUIET_SECTIONS.includes(section.id))
-    .reduce((count, section) => count + section.items.length, 0);
+    .reduce((count, section) => count + section.items.filter((item) => item._kind !== 'recalls').length, 0);
   if (busy > QUIET_AT_MOST) return null;
   const list = checkedList(region, sources, checked);
   if (!list.length) return null;
@@ -370,6 +479,9 @@ function publicItem(item) {
 }
 
 module.exports = {
+  leftOutSource,
+  pausedByTerms,
+  forbiddenLink,
   SECTIONS,
   CATEGORIES,
   LONGEST_HOURS,
@@ -379,6 +491,7 @@ module.exports = {
   outletSummary,
   publicItem,
   kindOf,
+  forecastCredit,
   plainText,
   webLink,
   HOME_WORDS,

@@ -120,12 +120,15 @@ export function resolveWebNotificationPath(link: string | null | undefined, noti
     return `/app${path}`;
   }
   // Place: '/place?section=money' → the web group-detail route.
+  // Today's section is the Today tab (one Today, 2026-12-03).
   if (path === '/place' || path.startsWith('/place?')) {
     const section = path.match(/[?&]section=([a-z-]+)/i);
+    if (section?.[1].toLowerCase() === 'today') return '/app/today';
     return section ? `/app/place/${section[1]}` : '/app/place';
   }
-  // ...and the apps' section paths, e.g. Today's '/place/today'.
+  // ...and the apps' section paths, e.g. the calendar signal's '/place/today'.
   const placeSection = path.match(/^\/place\/([a-z-]+)(?=$|[?#])/i);
+  if (placeSection?.[1].toLowerCase() === 'today') return `/app/today${path.slice(placeSection[0].length)}`;
   if (placeSection) return `/app/place/${placeSection[1]}${path.slice(placeSection[0].length)}`;
 
   return path;

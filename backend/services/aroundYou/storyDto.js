@@ -1,0 +1,707 @@
+/**
+ * Around you's stories as the apps receive them (AYM, December 2, 2026; CONTRACT.md §3.1): the StoryCard of a story
+ * row and its sources, and the pieces a card is made of that are worked out rather than stored: the place a story is
+ * filed under, its rights (what Pantopus may show of it, and the badge that says so), its hero when it has none of its
+ * own, the reactions it offers and its public link. Pure: the reads are in services/aroundYou/magazine.js.
+ */
+
+const { createHash } = require('crypto');
+const { stateName } = require('../../utils/usState');
+const { haversineM } = require('../seederProvisioningService');
+const { storyTopicLabel, primaryTopic } = require('./topics');
+
+const MILE_M = 1609.344;
+// The public site a story's link opens (its /news page). A staging or local backend sets PUBLIC_WEB_URL.
+const PUBLIC_SITE = () => String(process.env.PUBLIC_WEB_URL || 'https://pantopus.com').trim().replace(/\/+$/, '');
+
+// Reactions are the post's own emoji (utils/postReaction.js); the magazine names them, and a sensitive story offers
+// only the calm ones.
+const REACTIONS = Object.freeze([
+  { emoji: '👍', label: 'Helpful' },
+  { emoji: '🎉', label: 'Great news' },
+  { emoji: '😮', label: 'Surprising' },
+  { emoji: '❤️', label: 'Love this' },
+]);
+const SENSITIVE_REACTIONS = Object.freeze([
+  { emoji: '🙏', label: 'Care' },
+  { emoji: '👍', label: 'Helpful' },
+  { emoji: '😢', label: 'Sad' },
+]);
+
+// The brief a calendar listing, a road project, a forecast or a fact sheet makes without Claude: a story's reader
+// works, but it has no public page (publicNews.js serves none) and so no share link, until a written brief.
+const UNWRITTEN_MODELS = new Set(['facts-only', 'calendar', 'official-data']);
+
+const ACCENTS = { roads: 'amber', crime: 'red', politics: 'primary', business: 'emerald', kids: 'emerald',
+  sports: 'primary', events: 'primary', local: 'primary' };
+
+/** A uuid made from a text: the same story id on every server for the same place and cluster. */
+function uuidFrom(text) {
+  const hex = createHash('sha256').update(text).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${(8 + (parseInt(hex[16], 16) % 4)).toString(16)}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+function slugify(text, max = 70) {
+  const slug = String(text || '')
+    .normalize('NFKD').replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[’'`]/g, '')
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  if (slug.length <= max) return slug;
+  return slug.slice(0, max).replace(/-[^-]*$/, '') || slug.slice(0, max);
+}
+
+/** "Clark County, WA", "Portland, OR" ("Portland Metro" in seeder_config), "Washington" for a state region. */
+function placeOf(region) {
+  const state = String(region?.state || '').toUpperCase();
+  if (region?.geo_tier === 'state') return stateName(state) || state || 'Statewide';
+  const name = String(region?.display_name || '').trim();
+  if (!name) return stateName(state) || '';
+  if (name.includes(',')) return name;
+  const town = name.replace(/\s+metro(politan)?( area)?$/i, '').trim() || name;
+  return state ? `${town}, ${state}` : town;
+}
+
+/** The place a region's stories are filed under: { geo_tier, geo_key, state_code, city_slug, place_label }. */
+function bucketOfRegion(region) {
+  const state = String(region?.state || '').toUpperCase() || null;
+  if (region?.geo_tier === 'state') {
+    return { geo_tier: 'state', geo_key: region.geo_key || `state:${state}`, state_code: state, city_slug: 'statewide',
+      place_label: placeOf(region) };
+  }
+  const tier = ['place', 'county', 'metro'].includes(region?.geo_tier) ? region.geo_tier
+    : (/\bmetro\b/i.test(String(region?.display_name || '')) ? 'metro' : 'county');
+  const label = placeOf(region);
+  return {
+    geo_tier: tier,
+    geo_key: region?.geo_key || `region:${region?.region}`,
+    state_code: state,
+    city_slug: slugify(label.split(',')[0]) || slugify(region?.region) || null,
+    place_label: label,
+  };
+}
+
+/** A state's bucket: where a state outlet's stories (rss:state_xx) are filed, whichever region read them. */
+function stateBucket(state) {
+  const code = String(state || '').toUpperCase();
+  return { geo_tier: 'state', geo_key: `state:${code}`, state_code: code, city_slug: 'statewide',
+    place_label: stateName(code) || code };
+}
+
+function hostOf(link) {
+  try {
+    return new URL(String(link)).hostname.replace(/^www\./, '').toLowerCase() || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What Pantopus may show of a source's stories: seeder_sources.rights_tier when the column is there (AYM-SOURCES),
+ * otherwise an official site (.gov, a locality's .xx.us, a k12 district) is 'civic_full' and anything else
+ * 'commercial_brief'.
+ */
+function rightsOfSource(sourceRow, link) {
+  const stored = sourceRow?.rights_tier;
+  if (['civic_full', 'open_license', 'commercial_brief', 'partner_full'].includes(stored)) return stored;
+  const host = hostOf(sourceRow?.url) || hostOf(link) || '';
+  // A .gov, a locality's .xx.us (ci.camas.wa.us) or a school district's k12 site; a plain .us anyone can register.
+  if (/\.gov$/.test(host) || /\.[a-z]{2}\.us$/.test(host) || /(^|\.)k12\./.test(host)) return 'civic_full';
+  return 'commercial_brief';
+}
+
+/** A source card's badge: Official for a civic source, Subscription for a metered outlet, else Free. */
+function accessOf(sourceRow, rights) {
+  if (rights === 'civic_full') return 'official';
+  return String(sourceRow?.access || '').toLowerCase() === 'subscription' ? 'subscription' : 'free';
+}
+
+/** A story's rights from its sources': civic only when every source is official, and so on down. */
+function storyRights(tiers) {
+  const list = (tiers || []).filter(Boolean);
+  if (!list.length) return 'commercial_brief';
+  if (list.every((tier) => tier === 'civic_full')) return 'civic_full';
+  if (list.every((tier) => tier === 'partner_full')) return 'partner_full';
+  if (list.every((tier) => ['civic_full', 'open_license'].includes(tier))) return 'open_license';
+  return 'commercial_brief';
+}
+
+function joinNames(names) {
+  const list = [...new Set(names.filter(Boolean))];
+  if (list.length <= 1) return list[0] || '';
+  if (list.length === 2) return `${list[0]} & ${list[1]}`;
+  return `${list.slice(0, -1).join(', ')} & ${list[list.length - 1]}`;
+}
+
+/** "Pantopus Local Brief · 3 sources", "Official Civic Brief · WSDOT & C-TRAN", "Full Story · Oregon Capital Chronicle (Free)". */
+function rightsBadge(story, sources) {
+  const outlets = [...new Set(sources.map((source) => source.outlet_name).filter(Boolean))];
+  const count = Math.max(Number(story.source_count) || 0, sources.length, 1);
+  if (isEventStory(story)) return `Event listing · ${outlets[0] || 'Local calendar'}`;
+  if (story.rights_tier === 'civic_full') return `Official Civic Brief · ${joinNames(outlets.slice(0, 2)) || 'Official source'}`;
+  if ((story.rights_tier === 'open_license' || story.rights_tier === 'partner_full') && outlets.length === 1) {
+    const access = sources[0]?.access === 'subscription' ? 'Subscription' : 'Free';
+    return `Full Story · ${outlets[0]} (${access})`;
+  }
+  return `Pantopus Local Brief · ${count} ${count === 1 ? 'source' : 'sources'}`;
+}
+
+function isEventStory(story) {
+  return String(story?.cluster_key || '').startsWith('event:');
+}
+
+// A state road project as a story (the clusterer's 'road:' stories, from the feeds job's work-zone rows).
+function isRoadStory(story) {
+  return String(story?.cluster_key || '').startsWith('road:');
+}
+
+// A forecast office's discussion of the weather as a story (the clusterer's 'weather:' stories, one a day per office).
+function isWeatherStory(story) {
+  return String(story?.cluster_key || '').startsWith('weather:');
+}
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+// A road project's dates as the strip says them, short enough for one line: "Roadwork · Nov 30 – Dec 2", "Roadwork ·
+// ends today", "Roadwork tonight · 9 PM – 5 AM" when the feed gives the hours. No year unless it isn't this year's.
+function roadworkWhen(summary, timeZone, now = Date.now()) {
+  const text = String(summary || '');
+  const zone = timeZone || 'America/Los_Angeles';
+  const hours = /\b(\d{1,2}(?::\d{2})?\s?[AP]M)\s*(?:-|–|to)\s*(\d{1,2}(?::\d{2})?\s?[AP]M)\b/i.exec(text);
+  const nowParts = new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric', month: 'numeric', day: 'numeric' })
+    .formatToParts(new Date(now)).reduce((acc, part) => ({ ...acc, [part.type]: Number(part.value) }), {});
+  const day = (month, date, year) => {
+    const index = MONTHS.indexOf(String(month).slice(0, 3).toLowerCase());
+    return index < 0 ? null : { month: index + 1, date: Number(date), year: Number(year) || null };
+  };
+  const startMatch = /\bstart(?:s|ed)?\s+([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:,\s*(\d{4}))?/i.exec(text);
+  const endMatch = /\bends?\s+([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:,\s*(\d{4}))?/i.exec(text);
+  const start = startMatch ? day(startMatch[1], startMatch[2], startMatch[3]) : null;
+  const end = endMatch ? day(endMatch[1], endMatch[2], endMatch[3]) : null;
+  const isToday = (d) => d && d.month === nowParts.month && d.date === nowParts.day && (!d.year || d.year === nowParts.year);
+  const label = (d) => `${MONTHS[d.month - 1][0].toUpperCase()}${MONTHS[d.month - 1].slice(1)} ${d.date}${d.year && d.year !== nowParts.year ? `, ${d.year}` : ''}`;
+  if (hours) {
+    const tonight = /PM$/i.test(hours[1].trim()) && /AM$/i.test(hours[2].trim());
+    return `Roadwork ${tonight ? 'tonight' : 'today'} · ${hours[1].toUpperCase()} – ${hours[2].toUpperCase()}`;
+  }
+  if (end && isToday(end)) return 'Roadwork · ends today';
+  if (start && isToday(start) && !end) return 'Roadwork · starts today';
+  // One day says it once ("Roadwork · Dec 10"), never "Dec 10 – Dec 10".
+  if (start && end && label(start) === label(end)) return `Roadwork · ${label(start)}`;
+  if (start && end) return `Roadwork · ${label(start)} – ${label(end)}`;
+  if (end) return `Roadwork · until ${label(end)}`;
+  if (start) return `Roadwork · from ${label(start)}`;
+  return 'Roadwork';
+}
+
+// How far a time zone is ahead of UTC at an instant, in ms (Los Angeles in December: -8 h).
+function zoneOffsetMs(at, timeZone) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    }).formatToParts(new Date(at));
+    const get = (type) => Number(parts.find((part) => part.type === type)?.value);
+    return Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second')) - at;
+  } catch {
+    return 0;
+  }
+}
+
+// A road project's start and end days from its row ("Started Nov 29; ends Dec 2, 2026."): { start, end } as ISO
+// instants at the start of each day in the region's time, either one null when the row doesn't say it. A day the feeds
+// job writes without its year is this year's, unless that would put a start it calls past ("Started Dec 29", read in
+// January) after today or one it calls coming ("Starts Jan 4", read in December) before today.
+function roadDates(summary, timeZone = 'America/Los_Angeles', now = Date.now()) {
+  const text = String(summary || '');
+  const year = Number(new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric' }).format(new Date(now)));
+  // Midnight in the region's time: that day's 00:00 there, as a UTC instant.
+  const midnight = (y, month, date) => Date.UTC(y, month, date) - zoneOffsetMs(Date.UTC(y, month, date, 12), timeZone);
+  const pick = (pattern) => {
+    const match = pattern.exec(text);
+    if (!match) return null;
+    const month = MONTHS.indexOf(match[1].slice(0, 3).toLowerCase());
+    if (month < 0) return null;
+    const date = Number(match[2]);
+    let at = midnight(Number(match[3]) || year, month, date);
+    if (!match[3] && /^started\b/i.test(match[0]) && at > now + 2 * 86_400_000) at = midnight(year - 1, month, date);
+    if (!match[3] && /^starts?\b/i.test(match[0]) && !/^started/i.test(match[0]) && at < now - 2 * 86_400_000) {
+      at = midnight(year + 1, month, date);
+    }
+    return new Date(at).toISOString();
+  };
+  return {
+    start: pick(/\bstart(?:s|ed)?\s+([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:,\s*(\d{4}))?/i),
+    end: pick(/\bends?\s+([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:,\s*(\d{4}))?/i),
+  };
+}
+
+// What a road project's row says its lanes do: the feeds job's words for WZDx's vehicle_impact after the dates
+// ("Starts Dec 10; ends Dec 10, 2026. All lanes open."), the most closed first; null when the row doesn't say.
+const LANE_WORDS = Object.freeze(['All lanes closed', 'Some lanes closed', 'One lane, taking turns',
+  'A temporary traffic signal', 'Flaggers on the road', 'All lanes open']);
+function laneImpact(text) {
+  const said = String(text || '');
+  return LANE_WORDS.find((words) => said.includes(`${words}.`)) || null;
+}
+
+// A state road project's route as people say it: interstates as I-5, US highways as US 101, the rest as the state's own
+// (SR 14 in Washington, OR 217 in Oregon, Route 9 elsewhere).
+const INTERSTATES = new Set(['5', '8', '10', '15', '25', '29', '35', '40', '44', '55', '64', '65', '70', '75', '80', '81',
+  '82', '84', '85', '90', '94', '95', '182', '205', '405', '705', '105', '215', '235', '270', '275', '285', '295', '435',
+  '465', '494', '635', '680', '694', '805', '880']);
+const US_ROUTES = { WA: new Set(['2', '12', '97', '101', '195', '395', '730']), OR: new Set(['20', '26', '30', '95', '97', '101', '197', '199', '395', '730']) };
+function routeName(number, state) {
+  const code = String(state || '').toUpperCase();
+  const bare = String(number).replace(/^0+/, '');
+  if (INTERSTATES.has(bare)) return `I-${bare}`;
+  if (US_ROUTES[code]?.has(bare)) return `US ${bare}`;
+  if (code === 'WA') return `SR ${bare}`;
+  if (code === 'OR') return `OR ${bare}`;
+  return `Route ${bare}`;
+}
+
+
+function reactionPalette(isSensitive) {
+  return (isSensitive ? SENSITIVE_REACTIONS : REACTIONS).map((reaction) => ({ ...reaction }));
+}
+
+function briefIsWritten(story) {
+  return story?.brief_status === 'ready' && story?.brief_json && !UNWRITTEN_MODELS.has(story.brief_json.model);
+}
+
+// The [n] citations a brief's own text makes (In 15 Seconds and its sections).
+function citationsIn(brief) {
+  const found = new Set();
+  const texts = [...(Array.isArray(brief?.in_15_seconds) ? brief.in_15_seconds : []),
+    ...(Array.isArray(brief?.sections) ? brief.sections : []).flatMap((section) => (Array.isArray(section?.paragraphs) ? section.paragraphs : []))];
+  for (const text of texts) for (const match of String(text).matchAll(/\[(\d{1,3})\]/g)) found.add(Number(match[1]));
+  return found;
+}
+
+/**
+ * A brief as the sources still listed under it stand behind it (`sources`: the story's sources once the left-out
+ * ones are gone: quarantined, paused by their site's terms, on a site whose terms forbid our use): a [n] whose source
+ * is gone is taken out, and so is an In 15 Seconds line only such sources stood behind. Until the brief is written
+ * again (briefGenerator's rewrite on the next open), no reader sees a citation that leads nowhere.
+ */
+function briefWithSources(brief, sources) {
+  if (!brief || typeof brief !== 'object') return brief;
+  const kept = new Set((sources || []).map((source) => Number(source.citation_index)));
+  const gone = [...citationsIn(brief)].filter((n) => !kept.has(n));
+  if (!gone.length) return brief;
+  // The space before a gone citation goes with it: "… in its report [1]." → "… in its report."
+  const without = (text) => String(text).replace(/\s*\[(\d{1,3})\]/g, (all, n) => (kept.has(Number(n)) ? all : ''));
+  const onlyGone = (text) => {
+    const cited = [...String(text).matchAll(/\[(\d{1,3})\]/g)].map((match) => Number(match[1]));
+    return cited.length > 0 && cited.every((n) => !kept.has(n));
+  };
+  return {
+    ...brief,
+    in_15_seconds: (Array.isArray(brief.in_15_seconds) ? brief.in_15_seconds : []).filter((line) => !onlyGone(line)).map(without),
+    sections: (Array.isArray(brief.sections) ? brief.sections : []).map((section) => ({
+      ...section, paragraphs: (Array.isArray(section?.paragraphs) ? section.paragraphs : []).map(without),
+    })),
+  };
+}
+
+// A story's living timeline as the sources still listed under it stand behind it, where it is read (it stays whole in
+// the table, so a source approved again brings its entries back): an entry only left-out sources reported goes; the
+// others keep only the citations that still lead somewhere, and the first one left is where the story was first
+// reported.
+function timelineWithSources(timeline, sources) {
+  const kept = new Set((sources || []).map((source) => Number(source.citation_index)));
+  const shown = [];
+  let firstAt = -1;
+  (Array.isArray(timeline) ? timeline : []).forEach((entry, index) => {
+    const cited = Array.isArray(entry?.citation_indexes) ? entry.citation_indexes.map(Number) : [];
+    const still = cited.filter((n) => kept.has(n));
+    if (cited.length && !still.length) return;
+    if (firstAt < 0) firstAt = index;
+    shown.push({ ...entry, citation_indexes: still });
+  });
+  // The story's first report was a left-out source's: the first entry shown is where the listed sources first reported.
+  if (firstAt > 0 && shown[0]?.label === 'Update') shown[0] = { ...shown[0], label: 'First reported' };
+  return shown;
+}
+
+/** The public page's path, "/news/wa/clark-county/<slug>", once there is a written brief to show there. */
+function publicPath(story) {
+  if (!briefIsWritten(story) || !story.slug || !story.city_slug || !story.state_code) return null;
+  return `/news/${String(story.state_code).toLowerCase()}/${story.city_slug}/${story.slug}`;
+}
+
+function shareUrl(story) {
+  const path = publicPath(story);
+  return path ? `${PUBLIC_SITE()}${path}` : null;
+}
+
+const MONEY = /\$\s?\d[\d,]*(?:\.\d+)?\s*(?:billion|million|thousand|[BMK])?\b/i;
+const ROAD = /\b(?:I|SR|US|Hwy|Highway|State Route|Interstate)[\s-]*(\d{1,3})\b/;
+const VOTE = /\b(\d{1,2})\s?[-–]\s?(\d{1,2})\s+vote\b/i;
+const PERCENT = /\b\d{1,3}(?:\.\d+)?\s?%/;
+
+function shortMoney(text) {
+  const match = MONEY.exec(text);
+  if (!match) return null;
+  return match[0].replace(/\s+/g, ' ').replace(/\s?(billion)\b/i, 'B').replace(/\s?(million)\b/i, 'M')
+    .replace(/\s?(thousand)\b/i, 'K').replace(/\$\s/, '$').trim();
+}
+
+function roadLabel(text) {
+  const match = ROAD.exec(text);
+  if (!match) return null;
+  const prefix = /^(I|Interstate)\b/i.test(match[0]) ? 'I' : (/^US\b/.test(match[0]) ? 'US' : 'SR');
+  return `${prefix}-${match[1]}`;
+}
+
+function shortLine(text, max = 64) {
+  const plain = String(text || '').replace(/\s+/g, ' ').trim();
+  if (plain.length <= max) return plain;
+  const cut = plain.slice(0, max - 1);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 30)).replace(/[\s,;:.–—-]+$/, '')}…`;
+}
+
+function dateParts(at, timeZone) {
+  const date = new Date(at);
+  const zone = timeZone || 'America/Los_Angeles';
+  try {
+    return {
+      day: new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', month: 'short', day: 'numeric' }).format(date),
+      short: new Intl.DateTimeFormat('en-US', { timeZone: zone, month: 'short', day: 'numeric' }).format(date),
+      time: new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' }).format(date)
+        .replace(':00', ''),
+    };
+  } catch {
+    const iso = date.toISOString();
+    return { day: iso.slice(0, 10), short: iso.slice(5, 10), time: iso.slice(11, 16) };
+  }
+}
+
+// The same site: an official source's own picture ("www.cityofx.gov" and "cityofx.gov" are one site).
+function sameSite(a, b) {
+  const x = String(a || '').replace(/^www\./, '');
+  const y = String(b || '').replace(/^www\./, '');
+  return Boolean(x && y) && (x === y || x.endsWith(`.${y}`) || y.endsWith(`.${x}`));
+}
+
+// Only a web address leaves the server in an Around you payload (the apps open an outlet's link only when it is an
+// http(s) address; dev's security audit, December 2026): a feed or a model never hands them a javascript:, data: or
+// intent: link. The address is returned as stored, or null.
+function httpUrl(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  try {
+    const { protocol } = new URL(value.trim());
+    return protocol === 'https:' || protocol === 'http:' ? value.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** An action item as it leaves the server: its link only when it is a web address. */
+function safeAction(action) {
+  if (!action || typeof action !== 'object') return null;
+  return { ...action, url: httpUrl(action.url) };
+}
+
+/**
+ * Licensed media for a story: an official source's own picture, from its own site (a city's or an agency's photo of
+ * its own work), credited to it. A commercial outlet's photo never leads a story; it shows only on its source card.
+ */
+function officialMedia(sources = []) {
+  const items = [];
+  for (const source of sources) {
+    if (source.access !== 'official' || !source.thumbnail_url) continue;
+    let host;
+    try {
+      const url = new URL(source.thumbnail_url);
+      if (url.protocol !== 'https:') continue;
+      host = url.hostname.toLowerCase();
+    } catch {
+      continue;
+    }
+    if (!sameSite(host, source.outlet_domain || hostOf(source.original_url))) continue;
+    items.push({ url: source.thumbnail_url, alt: source.original_title, credit: source.outlet_name, license: 'Official source' });
+    if (items.length >= 3) break;
+  }
+  return items.length ? { kind: 'licensed_media', items } : null;
+}
+
+/**
+ * A story's hero when it has none of its own (hero_json is written by the brief, which may find a place to map): a
+ * calendar card for an event, an official source's own picture (licensed media), a stat card when its headline
+ * carries a figure (a dollar amount, a road, a vote, a share), otherwise the typographic masthead. A commercial
+ * outlet's photo is shown only on its own source card.
+ */
+function defaultHero(story, sources = [], timeZone = null) {
+  const topic = primaryTopic(story.topics || [], story.headline);
+  const label = storyTopicLabel(topic) || 'Local news';
+  const place = String(story.place_label || '').split(',')[0];
+  const eyebrow = `${label}${place ? ` · ${place}` : ''}`.toUpperCase();
+  const accent = story.is_sensitive ? 'red' : (ACCENTS[topic] || 'primary');
+  const outlets = joinNames(sources.map((source) => source.outlet_name).slice(0, 3));
+  const action = story.brief_json?.action_item;
+  if (isEventStory(story) && action?.starts_at) {
+    const when = dateParts(action.starts_at, action.timezone || timeZone);
+    return {
+      kind: 'stat',
+      eyebrow: `EVENT${place ? ` · ${place.toUpperCase()}` : ''}`,
+      value: action.all_day ? when.day : `${when.day} · ${when.time}`,
+      sub_value: outlets || null,
+      accent: 'primary',
+      chips: [action.all_day ? 'All day' : when.time, action.place_label].filter(Boolean),
+      tile_value: when.short,
+      tile_caption: action.all_day ? 'All day' : when.time,
+    };
+  }
+  const media = officialMedia(sources);
+  if (media) return media;
+  const text = `${story.headline || ''}`;
+  const money = shortMoney(text);
+  const road = roadLabel(text);
+  const vote = VOTE.exec(text);
+  const percent = PERCENT.exec(text);
+  const value = money || road || (vote ? `${vote[1]}–${vote[2]} vote` : null) || (percent ? percent[0].replace(/\s/g, '') : null);
+  const count = Math.max(Number(story.source_count) || 0, sources.length, 1);
+  if (value) {
+    // The line under the figure says what it is, never the headline again (it is right below): a road project's dates.
+    const dates = isRoadStory(story) ? String(story.dek || '').replace(/\.\s*$/, '').trim() : '';
+    return {
+      kind: 'stat',
+      eyebrow,
+      value,
+      sub_value: dates && dates.length <= 80 ? dates : null,
+      accent,
+      chips: [`${count} ${count === 1 ? 'source' : 'sources'}`, outlets].filter(Boolean),
+      tile_value: value.length > 8 ? value.split(' ')[0] : value,
+      tile_caption: road ? 'Roadwork' : label,
+    };
+  }
+  return {
+    kind: 'typography',
+    eyebrow,
+    callout: shortLine(story.headline, 72),
+    caption: outlets ? `Reported by ${outlets}` : label,
+  };
+}
+
+/** The story's hero as stored (a map pin, a stat the brief found, licensed media) or its default; a map gets the
+ * viewer's distance when the read knows where they are. */
+function heroOf(story, sources, { viewerPoint = null, timeZone = null } = {}) {
+  const stored = story.hero_json && typeof story.hero_json === 'object' ? story.hero_json : null;
+  if (!stored || !['map', 'stat', 'licensed_media', 'typography'].includes(stored.kind)) {
+    return defaultHero(story, sources, timeZone);
+  }
+  const hero = { ...stored };
+  if (hero.kind === 'licensed_media') {
+    // Pictures only from web addresses; none left and the story takes its default hero.
+    hero.items = (Array.isArray(hero.items) ? hero.items : []).filter((item) => httpUrl(item?.url));
+    if (!hero.items.length) return defaultHero(story, sources, timeZone);
+  }
+  if (hero.kind === 'map') {
+    delete hero.distance_miles;
+    delete hero.distance_label;
+    const lat = Number(hero.lat);
+    const lng = Number(hero.lng);
+    if (viewerPoint && Number.isFinite(lat) && Number.isFinite(lng)) {
+      const meters = haversineM(Number(viewerPoint.latitude), Number(viewerPoint.longitude), lat, lng);
+      if (Number.isFinite(meters)) {
+        const miles = Math.round((meters / MILE_M) * 10) / 10;
+        hero.distance_miles = miles;
+        hero.distance_label = miles < 0.2 ? 'In your area' : `${miles} mi from your area`;
+      }
+    }
+  }
+  return hero;
+}
+
+/** A source as the reader lists it, or null when its link is not a web address (the reader leaves it out). */
+function sourceDto(source) {
+  const link = httpUrl(source.original_url);
+  if (!link) return null;
+  return {
+    id: source.id,
+    citation_index: Number(source.citation_index) || 1,
+    outlet_name: source.outlet_name,
+    outlet_domain: source.outlet_domain || null,
+    access: source.access || 'free',
+    original_title: source.original_title,
+    original_url: link,
+    thumbnail_url: httpUrl(source.thumbnail_url),
+    published_at: source.published_at || null,
+  };
+}
+
+// An outlet's summary the feed cut ("… Officials say … mitigation strategies…"): its whole sentences, when it has
+// some (never cut after a short form: "Army Maj. Nidal Hasan", "the U.S. military").
+const SHORT_FORM_END = /(?:\b(?:St|Mt|Ft|No|Co|Jr|Sr|Dr|Gov|Sen|Rep|Rd|Ave|Blvd|Hwy|Pkwy|Maj|Gen|Col|Capt|Lt|Sgt|Mr|Mrs|Ms|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec|vs|etc|Inc|Corp)|\b[A-Z]|U\.S)\.$/;
+function wholeSentences(text) {
+  const plain = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!plain || !/(…|\.\.\.)$/.test(plain)) return plain || null;
+  const parts = [];
+  for (const part of plain.split(/(?<=[.!?])\s+(?=["“‘(A-Z0-9])/)) {
+    if (parts.length && SHORT_FORM_END.test(parts[parts.length - 1])) parts[parts.length - 1] += ` ${part}`;
+    else parts.push(part);
+  }
+  const kept = parts.slice(0, -1).join(' ');
+  return parts.length > 1 && kept.length >= 40 ? kept : plain;
+}
+
+function latestOf(values) {
+  return values.map((value) => Date.parse(value)).filter(Number.isFinite).reduce((max, at) => Math.max(max, at), 0);
+}
+
+/**
+ * The StoryCard (CONTRACT §3.1) of a story row and its sources (in citation order). `post` is the anchor post in the
+ * feed's shape as the viewer sees it, or null; `viewerPoint` ({ latitude, longitude }) adds a map hero's distance.
+ */
+function storyCard(story, sources = [], { post = null, viewerPoint = null, timeZone = null } = {}) {
+  const ordered = [...sources].sort((a, b) => (a.citation_index - b.citation_index));
+  const topic = primaryTopic(story.topics || [], story.headline);
+  const ready = story.brief_status === 'ready' && story.brief_json;
+  // Updated: the newest source's time (a story that gains a source moves; a brief written later doesn't).
+  const updated = latestOf([story.published_at, ...ordered.map((source) => source.published_at || source.added_at)]);
+  const timeline = Array.isArray(story.timeline_json) ? story.timeline_json : [];
+  return {
+    id: story.id,
+    post_id: story.post_id || null,
+    slug: story.slug || null,
+    share_url: httpUrl(shareUrl(story)),
+    headline: story.headline,
+    dek: wholeSentences(story.dek),
+    topic,
+    topic_label: storyTopicLabel(topic) || 'Local news',
+    topics: Array.isArray(story.topics) ? story.topics : [],
+    geo_tier: story.geo_tier,
+    place_label: story.place_label || '',
+    rights_tier: story.rights_tier || 'commercial_brief',
+    rights_badge: rightsBadge(story, ordered),
+    brief_status: story.brief_status || 'pending',
+    is_sensitive: Boolean(story.is_sensitive),
+    source_count: Math.max(Number(story.source_count) || 0, ordered.length),
+    sources_preview: ordered.slice(0, 3).map((source) => ({ outlet_name: source.outlet_name, access: source.access || 'free' })),
+    has_official: ordered.some((source) => source.access === 'official'),
+    read_minutes: ready ? (Number(story.brief_json.read_minutes) || 1) : null,
+    timeline_count: timeline.length,
+    published_at: new Date(story.published_at).toISOString(),
+    updated_at: new Date(updated || Date.parse(story.updated_at) || Date.now()).toISOString(),
+    hero: heroOf(story, ordered, { viewerPoint, timeZone }),
+    action_item: ready ? safeAction(story.brief_json.action_item) : null,
+    reaction_palette: reactionPalette(story.is_sensitive),
+    post,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// A listing's place on a shelf card
+// ---------------------------------------------------------------------------------------------------------------
+
+const STREET_END = /^(street|st|avenue|ave|road|rd|drive|dr|lane|ln|boulevard|blvd|way|court|ct|place|pl|parkway|pkwy|highway|hwy|circle|cir|terrace|ter|trail|trl|loop|crossing|xing|square|sq|plaza|run|pike|row)\.?$/i;
+const SUITE = /^(suite|ste\.?|unit|apt\.?|#\S*|room|rm\.?)$/i;
+
+// "109 SW 1st Street Battle Ground WA 98604" → { street: '109 SW 1st Street', town: 'Battle Ground' }; the town is
+// what follows the street's last word (or its suite) before the state and ZIP, or `knownTown` when the address ends
+// with it. Null when the text isn't an address.
+function addressParts(text, knownTown = null) {
+  // "… Camas WA 98607", "… Camas, WA, 98607" (some calendars put a comma before the ZIP), "… Camas, WA".
+  const match = /^(.*?)[,\s]+([A-Z]{2}),?\s+\d{5}(?:-\d{4})?\s*$/.exec(text) || /^(.*?),\s*([A-Z]{2})\s*$/.exec(text);
+  const body = (match ? match[1] : text).replace(/,\s*$/, '').trim();
+  const words = body.split(/[\s,]+/).filter(Boolean);
+  let cut = -1;
+  for (let index = 0; index < words.length; index += 1) {
+    const word = words[index];
+    if (STREET_END.test(word) || /\d/.test(word)) cut = index;
+    else if (SUITE.test(word) && index + 1 < words.length) { cut = index + 1; index += 1; }
+  }
+  let town = match ? words.slice(cut + 1).join(' ') : '';
+  let street = words.slice(0, cut + 1).join(' ');
+  if (knownTown && body.toLowerCase().endsWith(knownTown.toLowerCase()) && (!town || town.length > knownTown.length)) {
+    town = knownTown;
+    street = body.slice(0, body.length - knownTown.length).replace(/[\s,]+$/, '');
+  }
+  street = street.replace(/\s+(suite|ste\.?|unit|apt\.?|room|rm\.?)\s+\S+$/i, '').trim();
+  if (!street && !town) return null;
+  return { street: /^\d/.test(street) ? street : '', town: town || null };
+}
+
+/**
+ * A listing's place as a shelf card says it: the venue's name ("Battle Ground City Hall – City Council Chambers (2nd
+ * Floor) - 109 SW 1st Street Battle Ground WA 98604" → "Battle Ground City Hall"), with its town when that isn't the
+ * edition's and the name doesn't say it ("Playmakers Sports Bar & Grill, Ridgefield"); a bare address as "<street>,
+ * <town>" without the ZIP; a town alone as the town. `place` is the calendar's LOCATION as plain words (the calendar
+ * entry keeps all of it), `homeTown` the edition's town, `calendarTown` the calendar's own ("City of Lakeway" →
+ * "Lakeway"), used when the address doesn't name one.
+ */
+function shortPlace(place, { homeTown = null, calendarTown = null } = {}) {
+  const text = String(place || '').replace(/\s+/g, ' ').replace(/[\s…]+$/, '').trim();
+  if (!text) return null;
+  let parts = text.split(/\s+[-–—]\s+/);
+  // A venue run straight into its address ("The Black Pearl on the Columbia 56 S. First Street Washougal WA 98671").
+  const runOn = parts.length === 1 && /^(\D*?[a-z])\s+(\d{1,6}\s+\S.*\s[A-Z]{2}\s+\d{5}(?:-\d{4})?)$/.exec(text);
+  if (runOn && addressParts(runOn[2])?.street) parts = [runOn[1], runOn[2]];
+  const first = parts[0].split(/\s*\(/)[0].trim();
+  const venue = /^\d/.test(first) ? null : first;
+  const address = addressParts(venue ? parts.slice(1).join(' - ') : text, calendarTown);
+  // The address's own town, else the calendar's (a cut LOCATION may have lost it).
+  const town = address?.town || calendarTown || null;
+  const same = (a, b) => Boolean(a && b) && a.toLowerCase() === b.toLowerCase();
+  if (venue && !addressParts(venue)?.street) {
+    // A venue that is only a town ("Jonestown TX 78645") reads as the town.
+    const only = /^(.*?)[,\s]+[A-Z]{2}\s+\d{5}/.exec(venue)?.[1];
+    if (only && !/\d/.test(only)) return only;
+    const named = town && !same(town, homeTown) && !venue.toLowerCase().includes(town.toLowerCase());
+    return named ? `${venue}, ${town}` : venue;
+  }
+  if (address?.street) return town ? `${address.street}, ${town}` : address.street;
+  return town || (venue || text);
+}
+
+/** The town a calendar is the government of: "City of Lakeway", "Town of Yacolt" → "Lakeway", "Yacolt". */
+function calendarTownOf(name) {
+  const town = /^(?:city|town|village|borough|township) of (.+)$/i.exec(String(name || '').trim())?.[1]?.trim();
+  // "City of Pflugerville meetings" is a calendar of Pflugerville's.
+  return town ? town.replace(/\s+(meetings?|events?|calendars?|agendas?|community|main|news|closures?)(\s+calendar)?$/i, '').trim() || null : null;
+}
+
+module.exports = {
+  citationsIn,
+  briefWithSources,
+  timelineWithSources,
+  REACTIONS,
+  shortPlace,
+  calendarTownOf,
+  SENSITIVE_REACTIONS,
+  UNWRITTEN_MODELS,
+  uuidFrom,
+  slugify,
+  placeOf,
+  bucketOfRegion,
+  stateBucket,
+  hostOf,
+  rightsOfSource,
+  accessOf,
+  storyRights,
+  rightsBadge,
+  isEventStory,
+  isRoadStory,
+  isWeatherStory,
+  roadworkWhen,
+  roadDates,
+  laneImpact,
+  LANE_WORDS,
+  routeName,
+  reactionPalette,
+  briefIsWritten,
+  publicPath,
+  shareUrl,
+  defaultHero,
+  officialMedia,
+  heroOf,
+  sourceDto,
+  httpUrl,
+  safeAction,
+  storyCard,
+  dateParts,
+  joinNames,
+};

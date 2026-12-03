@@ -8,17 +8,21 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -186,7 +190,7 @@ private fun LoadedRows(
         if (state.items.all { it.band == ReinventedPulseViewModel.ELSEWHERE_BAND }) {
             item(key = "empty") {
                 Column {
-                    EmptyNote(state.reach, state.following, state.plansHere)
+                    EmptyNote(state.reach, state.following, state.plansHere, actions)
                     ReinventedNoPlaceRow(state, actions.onOpenNoPlace, Modifier.padding(horizontal = Spacing.s5).padding(top = Spacing.s3))
                 }
             }
@@ -300,7 +304,7 @@ private fun EndLine(
         return
     }
     val end = state.end ?: return
-    if (state.reach == ReinventedPulseViewModel.EXPLORE && state.items.isEmpty()) return
+    if (state.items.isEmpty()) return
     // "Caught up around you. Keep exploring?": the words open Explore.
     val opensExplore = state.reach != ReinventedPulseViewModel.EXPLORE && end.endsWith("Keep exploring?")
     Text(
@@ -361,11 +365,13 @@ internal fun WhyLine(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EmptyNote(
     reach: String,
     following: Boolean,
     plans: Int = 0,
+    actions: ReinventedListActions? = null,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s5).padding(top = Spacing.s5).testTag("reinventedPulse.empty"),
@@ -378,6 +384,62 @@ private fun EmptyNote(
             fontSize = 14.sp,
             color = PantopusColors.appTextSecondary,
             textAlign = TextAlign.Center,
+        )
+        if (reach == ReinventedPulseViewModel.AROUND && actions != null) {
+            val onZoomOut = actions.onZoomOut?.takeIf { following }
+            val widenLabel = actions.widenTimeLabel
+            val onWidenTime = actions.onWidenTime?.takeIf { widenLabel != null }
+            val onCreate = actions.onCreate
+            if (onZoomOut != null || onWidenTime != null || onCreate != null) {
+                FlowRow(
+                    modifier = Modifier.padding(top = Spacing.s2),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.s2, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+                ) {
+                    if (onZoomOut != null) {
+                        EmptyActionPill("Zoom out", primary = true, tag = "reinventedPulse.empty.zoomOut", onClick = onZoomOut)
+                    }
+                    if (onWidenTime != null && widenLabel != null) {
+                        EmptyActionPill(
+                            label = widenLabel,
+                            primary = onZoomOut == null,
+                            tag = "reinventedPulse.empty.widenTime",
+                            onClick = onWidenTime,
+                        )
+                    }
+                    if (onCreate != null) {
+                        EmptyActionPill("Post here", primary = false, tag = "reinventedPulse.empty.post", onClick = onCreate)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyActionPill(
+    label: String,
+    primary: Boolean,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier =
+            Modifier
+                .heightIn(min = 38.dp)
+                .clip(CircleShape)
+                .background(if (primary) PantopusColors.primary50 else PantopusColors.appSurface)
+                .then(if (primary) Modifier else Modifier.border(1.dp, PantopusColors.appBorder, CircleShape))
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = Spacing.s3, vertical = Spacing.s2)
+                .testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (primary) PantopusColors.primary600 else PantopusColors.appText,
         )
     }
 }
