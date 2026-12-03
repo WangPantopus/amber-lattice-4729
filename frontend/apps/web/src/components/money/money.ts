@@ -31,11 +31,13 @@ export function requestId(): string {
 }
 
 /** The server's error message and code from a failed API call. */
-export function apiError(error: unknown): { message: string; code?: string; quote?: unknown } {
-  const e = error as { data?: { error?: string; message?: string; code?: string; quote?: unknown }; message?: string; code?: string };
+export function apiError(error: unknown): { message: string; code?: string; quote?: unknown; status?: number } {
+  const e = error as { data?: { error?: string; message?: string; code?: string; quote?: unknown }; message?: string; code?: string;
+    statusCode?: number; status?: number };
   return {
     message: e?.data?.error || e?.data?.message || e?.message || 'Something went wrong. Please try again.',
     code: e?.data?.code || e?.code,
     quote: e?.data?.quote,
+    status: typeof e?.statusCode === 'number' ? e.statusCode : typeof e?.status === 'number' ? e.status : undefined,
   };
 }

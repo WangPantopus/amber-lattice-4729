@@ -208,6 +208,8 @@ export const refundPayment = (businessId: string, paymentId: string, data: {
   reason?: 'requested_by_customer' | 'duplicate' | 'other';
   note?: string | null;
   client_request_id: string;
+  /** What the screen showed as already refunded; a new refund from a stale screen answers 409 REFUND_STATE_CHANGED. */
+  expected_refunded_cents?: number;
 }) => post<{ refund: unknown; payment: PaymentDetail }>(`/api/businesses/${businessId}/payments/${paymentId}/refund`, data);
 
 // ---- The statement ----

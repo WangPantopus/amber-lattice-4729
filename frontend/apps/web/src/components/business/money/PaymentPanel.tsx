@@ -40,6 +40,12 @@ export default function PaymentPanel({ businessId, paymentId, canRefund, onClose
   }, [businessId, paymentId]);
 
   const refundable = payment?.refundable;
+  // Full or Part, whichever the server allows now (after a refund or a reload the other may have closed).
+  useEffect(() => {
+    if (!refundable) return;
+    if (mode === 'full' && !refundable.full_allowed && refundable.can_partial) setMode('part');
+    if (mode === 'part' && !refundable.can_partial && refundable.full_allowed) setMode('full');
+  }, [refundable, mode]);
   const partCents = mode === 'part' ? parseDollars(amountText) : null;
   const partOk = mode === 'full' ? Boolean(refundable?.full_allowed)
     : partCents !== null && partCents >= 50 && partCents <= (refundable?.max_partial_cents || 0);
@@ -51,7 +57,9 @@ export default function PaymentPanel({ businessId, paymentId, canRefund, onClose
     if (pending.current?.draft !== draft) pending.current = { draft, id: requestId() };
     setBusy(true); setMessage('');
     try {
-      const r = await businessMoney.refundPayment(businessId, payment.id, { ...body, client_request_id: pending.current.id });
+      const r = await businessMoney.refundPayment(businessId, payment.id, {
+        ...body, client_request_id: pending.current.id, expected_refunded_cents: payment.refunded_cents,
+      });
       pending.current = null;
       setPayment(r.payment);
       setAmountText(''); setNote('');
@@ -60,8 +68,13 @@ export default function PaymentPanel({ businessId, paymentId, canRefund, onClose
     } catch (e) {
       const problem = apiError(e);
       setMessage(problem.message);
-      // Anything but "still going through" is final for this request; a new tap is a new refund.
-      if (problem.code !== 'refund_pending') pending.current = null;
+      // A refusal (4xx) means nothing was refunded: a new tap is a new refund. A server or network failure may have
+      // refunded already, so the next tap repeats this same request (the server answers it once), as does one still
+      // going through.
+      const refused = typeof problem.status === 'number' && problem.status >= 400 && problem.status < 500;
+      if (refused && problem.code !== 'refund_pending') pending.current = null;
+      // Show what is true now: what was refunded and what can still be.
+      businessMoney.getPayment(businessId, payment.id).then((r) => setPayment(r.payment)).catch(() => undefined);
     } finally {
       setBusy(false);
     }
