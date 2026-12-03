@@ -29,6 +29,7 @@
  */
 
 const { createHash } = require('crypto');
+const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { featuresOf, weightsOf, sameEvent } = require('./storyMatch');
@@ -37,7 +38,7 @@ const { kindOf, webLink, plainText, forecastCredit } = require('./sections');
 const { STATE_CODES } = require('../../utils/usState');
 const {
   uuidFrom, slugify, bucketOfRegion, stateBucket, hostOf, rightsOfSource, accessOf, storyRights, isEventStory,
-  isRoadStory, isWeatherStory, dateParts, roadDates, routeName, laneImpact,
+  isRoadStory, isWeatherStory, dateParts, roadDates, routeName, laneImpact, rowPictures,
 } = require('./storyDto');
 
 const HOUR_MS = 3_600_000;
@@ -129,7 +130,19 @@ function publishedAt(row, item) {
 
 // "Toddler Storytime · Wednesday, Dec 2, 10:30 AM" → "Toddler Storytime".
 function eventTitle(title) {
-  return String(title || '').replace(/\s+·\s+(mon|tues|wednes|thurs|fri|satur|sun)day,\s.*$/i, '').trim() || title;
+  return String(title || '').replace(/\s+·\s+(through\s+)?(mon|tues|wednes|thurs|fri|satur|sun)day,\s.*$/i, '').trim() || title;
+}
+
+// The last day of an event under way (AYM-SOURCES' calendar rows for a multi-day event that started before today:
+// "At <place>. From <calendar>. Through Sunday, January 4, 2027."): the end of that day in the calendar's zone, as
+// ISO, or null when the row says no such day (coordinator, 2026-12-03: Coming up lists them as "Through <day>").
+const THROUGH_DAY = new RegExp('\\bThrough (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), '
+  + '(January|February|March|April|May|June|July|August|September|October|November|December) (\\d{1,2}), (\\d{4})\\.');
+function eventEnd(row, zone) {
+  const match = THROUGH_DAY.exec(String(row?.raw_body || ''));
+  if (!match) return null;
+  const day = DateTime.fromFormat(`${match[1]} ${match[2]} ${match[3]}`, 'LLLL d yyyy', { zone, locale: 'en-US' });
+  return day.isValid ? day.endOf('day').toUTC().toISO() : null;
 }
 
 // "At Camas Public Library, 625 NE 4th Ave. From Camas Public Library." → the event's place (AYM-SOURCES' calendar rows).
@@ -150,14 +163,17 @@ function cleanPlace(text) {
 function eventAction(item, row, region) {
   const start = Date.parse(row?.scheduled_for);
   if (!Number.isFinite(start)) return null;
-  const allDay = !/\d{1,2}(:\d{2})?\s?(am|pm)\b/i.test(String(item.title || ''));
+  const zone = region?.timezone || 'America/Los_Angeles';
+  // An event under way runs whole days until its last one.
+  const end = eventEnd(row, zone);
+  const allDay = Boolean(end) || !/\d{1,2}(:\d{2})?\s?(am|pm)\b/i.test(String(item.title || ''));
   return {
     kind: 'event',
     title: eventTitle(item.title),
     starts_at: new Date(start).toISOString(),
-    ends_at: null,
+    ends_at: end,
     all_day: allDay,
-    timezone: region?.timezone || 'America/Los_Angeles',
+    timezone: zone,
     place_label: eventPlace(row),
     detail: null,
     url: item.url || null,
@@ -366,16 +382,21 @@ function roadBrief(road, outlet, now) {
 /** The facts of a calendar listing as a brief: what, when, who lists it. Ready at once; no model writes it. */
 function eventBrief(action, outlet, now) {
   const when = dateParts(action.starts_at, action.timezone);
-  const at = action.all_day ? when.day : `${when.day}, ${when.time}`;
   const host = outlet || 'A local calendar';
+  // An event under way says until when it runs.
+  const last = action.ends_at ? dateParts(action.ends_at, action.timezone).day : null;
+  const at = last ? `${when.day} – ${last}` : (action.all_day ? when.day : `${when.day}, ${when.time}`);
   return {
     in_15_seconds: [
-      `${action.title} is ${action.all_day ? 'on' : 'at'} ${at}.`,
+      last ? `${action.title} runs through ${last}.` : `${action.title} is ${action.all_day ? 'on' : 'at'} ${at}.`,
       `${host} lists it on its public calendar [1].`,
       'Add it to your calendar, or open the listing for details.',
     ],
-    sections: [{ heading: 'The listing', paragraphs: [`${host} lists ${action.title} on ${at} [1].`] }],
-    key_facts: [{ label: 'When', value: at }, { label: 'Listed by', value: host }],
+    sections: [{
+      heading: 'The listing',
+      paragraphs: [last ? `${host} lists ${action.title}, running through ${last} [1].` : `${host} lists ${action.title} on ${at} [1].`],
+    }],
+    key_facts: [{ label: 'When', value: last ? `Through ${last}` : at }, { label: 'Listed by', value: host }],
     action_item: action,
     read_minutes: 1,
     model: 'calendar',
@@ -580,7 +601,8 @@ function entryOf(item, sectionId, row, region, sourceRow, now) {
     legacyTopics: [...(item._topics || []), ...calmTopic(row)],
     topicFeed: Boolean(sourceRow?.topic) && kind === 'rss',
     own: Boolean(item._own),
-    thumbnail: Array.isArray(row.media_urls) ? (row.media_urls.find((link2) => /^https:\/\//.test(String(link2))) || null) : null,
+    // The first picture the outlet's feed gave the item: an image an app can load as is (storyDto's rowPictures).
+    thumbnail: rowPictures(row)[0] || null,
     at: (weather && Number.isFinite(weather.issuedAt) && weather.issuedAt <= now + HOUR_MS ? weather.issuedAt : null)
       || publishedAt(row, item),
     isEvent,
@@ -1085,22 +1107,33 @@ function officialNow(entry) {
   return null;
 }
 
+// A listing's story as refreshOfficial reads it, with its sources' pictures.
+const REFRESH_COLUMNS = 'id, cluster_key, headline, dek, brief_status, brief_json, hero_json, updated_at, '
+  + 'around_you_story_sources(id, queue_row_id, thumbnail_url)';
 const sameJson = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const withoutTime = (brief) => (brief && typeof brief === 'object' ? { ...brief, generated_at: null } : brief);
 
 /**
  * Lets the stories of these rows follow them (story id → the row's entry as the row reads now): a listing's place or
- * time, a road project's dates, a forecast office's newest discussion. Only what changed is written; reactions,
- * replies, the slug and the post stay. A forecast's story also takes the discussion's time as its update.
+ * time, a road project's dates, a forecast office's newest discussion, and the picture the row's feed gives now (a
+ * calendar that adds an event's image gives its story the picture; one that drops it takes it away: CONTRACT §7b).
+ * Only what changed is written; reactions, replies, the slug and the post stay. A forecast's story also takes the
+ * discussion's time as its update.
  */
 async function refreshOfficial(entries) {
   const changed = [];
+  const pictures = [];
   for (const batch of chunks([...entries.keys()], 100)) {
     const { data, error } = await supabaseAdmin.from('around_you_stories')
-      .select('id, cluster_key, headline, dek, brief_status, brief_json, hero_json, updated_at').in('id', batch);
+      .select(REFRESH_COLUMNS).in('id', batch);
     if (error) throw error;
     for (const story of data || []) {
       const entry = entries.get(story.id);
+      // The row's own source card (same item): its picture as the row has it now.
+      const own = entry && (story.around_you_story_sources || []).find((source) => source.queue_row_id === entry.itemId);
+      if (own && (own.thumbnail_url || null) !== (entry.thumbnail || null)) {
+        pictures.push({ id: own.id, thumbnail_url: entry.thumbnail || null });
+      }
       const now = entry && officialNow(entry);
       // Only a story of the row's own kind: a row filed into a news story never rewrites it.
       if (!now || !String(story.cluster_key || '').startsWith(now.kind)) continue;
@@ -1134,7 +1167,13 @@ async function refreshOfficial(entries) {
     const failed = results.find((result) => result.error);
     if (failed) throw failed.error;
   }
-  return changed.length;
+  for (const batch of chunks(pictures, 20)) {
+    const results = await Promise.all(batch.map(({ id, thumbnail_url: picture }) => supabaseAdmin
+      .from('around_you_story_sources').update({ thumbnail_url: picture }).eq('id', id)));
+    const failed = results.find((result) => result.error);
+    if (failed) throw failed.error;
+  }
+  return changed.length + pictures.length;
 }
 
 // A region that gained a geo_key (AYM-SOURCES' tiers) takes its stories filed under 'region:<id>' along, once per

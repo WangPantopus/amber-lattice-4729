@@ -191,6 +191,11 @@ function forbiddenLink(link) {
   return Boolean(link) && FORBIDDEN_LINK.test(String(link)) && Boolean(termsForbid(link));
 }
 
+// Events soonest first, the ones already under way after the new listings.
+function eventOrder(a, b) {
+  return (Number(Boolean(a._underWay)) - Number(Boolean(b._underWay))) || (a._starts - b._starts) || (a._order - b._order);
+}
+
 // Whether a source row's check note (JSON text) says its site's own terms paused it.
 function pausedByTerms(note) {
   if (!note) return false;
@@ -371,6 +376,8 @@ function buildSections(rows, sources, regions = [], now = Date.now(), { everythi
         // The feeds job's priority: 1 for what is most this place's (a recall naming its state, a river flooding now).
         _priority: Number(row.source_priority) || 2,
         _starts: Date.parse(row.scheduled_for) || Infinity,
+        // A multi-day event already under way (its calendar row says "Through <day>") comes after the new listings.
+        _underWay: kind === 'ical' && Date.parse(row.scheduled_for) < now - CALENDAR_KEEP_HOURS * HOUR_MS,
         _order: candidates.length,
       });
     }
@@ -384,7 +391,7 @@ function buildSections(rows, sources, regions = [], now = Date.now(), { everythi
         || (Number(b._free) - Number(a._free)) || (a._order - b._order));
     }
     // Events: soonest first (a calendar row carries its start in scheduled_for); others keep the order they came in.
-    if (spec.id === 'events') candidates.sort((a, b) => (a._starts - b._starts) || (a._order - b._order));
+    if (spec.id === 'events') candidates.sort(eventOrder);
     // Alerts: the nearest region's first, and within it what the feeds job marked most this place's (a recall naming
     // its state before a nationwide one), then newest first.
     if (spec.id === 'alerts') candidates.sort((a, b) => (a._region - b._region) || (a._priority - b._priority) || (a._order - b._order));
@@ -412,7 +419,7 @@ function buildSections(rows, sources, regions = [], now = Date.now(), { everythi
       }
     }
     items.push(...held.slice(0, Math.max(max - items.length, 0)));
-    if (spec.id === 'events') items.sort((a, b) => (a._starts - b._starts) || (a._order - b._order));
+    if (spec.id === 'events') items.sort(eventOrder);
     for (const item of items) {
       seen.add(item._key);
       if (item._link) seen.add(item._link);

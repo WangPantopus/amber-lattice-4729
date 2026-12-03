@@ -1,14 +1,15 @@
 /**
  * Around you's stories as the apps receive them (AYM, December 2, 2026; CONTRACT.md §3.1): the StoryCard of a story
  * row and its sources, and the pieces a card is made of that are worked out rather than stored: the place a story is
- * filed under, its rights (what Pantopus may show of it, and the badge that says so), its hero when it has none of its
- * own, the reactions it offers and its public link. Pure: the reads are in services/aroundYou/magazine.js.
+ * filed under, its rights (what Pantopus may show of it, and the badge that says so), its pictures and its hero, the
+ * reactions it offers and its public link. Pure: the reads are in services/aroundYou/magazine.js.
  */
 
 const { createHash } = require('crypto');
 const { stateName } = require('../../utils/usState');
 const { haversineM } = require('../seederProvisioningService');
 const { storyTopicLabel, primaryTopic } = require('./topics');
+const { TERMS_FORBID } = require('./stateOutlets');
 
 const MILE_M = 1609.344;
 // The public site a story's link opens (its /news page). A staging or local backend sets PUBLIC_WEB_URL.
@@ -405,34 +406,114 @@ function safeAction(action) {
   return { ...action, url: httpUrl(action.url) };
 }
 
-/**
- * Licensed media for a story: an official source's own picture, from its own site (a city's or an agency's photo of
- * its own work), credited to it. A commercial outlet's photo never leads a story; it shows only on its source card.
- */
-function officialMedia(sources = []) {
-  const items = [];
-  for (const source of sources) {
-    if (source.access !== 'official' || !source.thumbnail_url) continue;
-    let host;
-    try {
-      const url = new URL(source.thumbnail_url);
-      if (url.protocol !== 'https:') continue;
-      host = url.hostname.toLowerCase();
-    } catch {
-      continue;
-    }
-    if (!sameSite(host, source.outlet_domain || hostOf(source.original_url))) continue;
-    items.push({ url: source.thumbnail_url, alt: source.original_title, credit: source.outlet_name, license: 'Official source' });
-    if (items.length >= 3) break;
+// A story's pictures (CONTRACT §7b; founder, 2026-12-03: "they need to come back all of them everywhere"): the
+// pictures its sources' own feeds gave, shown from the outlet's own https address (never copied, resized or re-hosted),
+// credited to the outlet and linked to its article, the way the curator's posts showed them (founder, 2026-11-15).
+const MAX_STORY_PICTURES = 4;
+const MAX_PICTURE_LINK = 2048;
+// A picture whose address says it is smaller than this on its longer side (a feed's 150 px thumbnail) comes after the
+// full-size ones: it fills a row's tile, not a hero.
+const SMALL_PICTURE_PX = 300;
+// A picture from a site whose own terms forbid what Pantopus does (stateOutlets' TERMS_FORBID) never shows, wherever
+// its address names the site: on the site itself or through a photo service ("i0.wp.com/www.civilbeat.org/…").
+const FORBIDDEN_PICTURE = new RegExp(`(?:^|[^a-z0-9-])(?:${Object.keys(TERMS_FORBID)
+  .map((site) => site.replace(/\./g, '\\.')).join('|')})(?:[^a-z0-9-]|$)`, 'i');
+
+/** Whether a picture's address is on (or names) a site whose terms forbid our use. */
+function forbiddenPicture(link) {
+  return FORBIDDEN_PICTURE.test(String(link || ''));
+}
+
+/** A picture's address when an app may load it as is: a secure web address, never one on a forbidden site; else null. */
+function securePicture(value) {
+  if (typeof value !== 'string') return null;
+  const link = value.trim();
+  if (!link || link.length > MAX_PICTURE_LINK || /\s/.test(link)) return null;
+  try {
+    if (new URL(link).protocol !== 'https:') return null;
+  } catch {
+    return null;
   }
-  return items.length ? { kind: 'licensed_media', items } : null;
+  return forbiddenPicture(link) ? null : link;
+}
+
+// The size a picture's address says it is, its longer side in pixels ("…-1024x683.jpg", "?w=800", "&height=1200",
+// "?fit=1024%2C683"), or null when it doesn't say.
+function pictureSize(link) {
+  const sides = [];
+  const named = /-(\d{2,5})x(\d{2,5})\.(?:jpe?g|png|webp|gif|avif)(?:$|[?#])/i.exec(link);
+  if (named) sides.push(Number(named[1]), Number(named[2]));
+  for (const match of link.matchAll(/[?&](?:w|width|h|height)=(\d{2,5})(?=&|#|$)/gi)) sides.push(Number(match[1]));
+  const fit = /[?&](?:fit|resize)=(\d{2,5})(?:%2C|,)(\d{2,5})/i.exec(link);
+  if (fit) sides.push(Number(fit[1]), Number(fit[2]));
+  return sides.length ? Math.max(...sides) : null;
 }
 
 /**
- * A story's hero when it has none of its own (hero_json is written by the brief, which may find a place to map): a
- * calendar card for an event, an official source's own picture (licensed media), a stat card when its headline
- * carries a figure (a dollar amount, a road, a vote, a share), otherwise the typographic masthead. A commercial
- * outlet's photo is shown only on its own source card.
+ * A story's pictures, best first, at most 4 and one per source: an official site's own photo of its work first, then
+ * each source's picture in the story's source order (citation order), a picture its address says is small after the
+ * full-size ones. `sources` are the story's sources as a read has them (left-out ones already gone); a source whose
+ * own link is on a forbidden site, or that has no web link, gives none. Each is { url, alt, credit: "Photo: <Outlet>",
+ * license: "Shown from <outlet's site>", link: the outlet's article }.
+ */
+function storyPictures(sources = []) {
+  const seen = new Set();
+  const found = [];
+  for (const source of sources) {
+    const url = securePicture(source?.thumbnail_url);
+    // Credited and linked: a source the reader can't link (no web address) lends no picture.
+    const link = httpUrl(source?.original_url);
+    if (!url || !link || seen.has(url) || forbiddenPicture(link)) continue;
+    const site = source.outlet_domain || hostOf(link);
+    const outlet = String(source.outlet_name || '').replace(/\s+/g, ' ').trim() || site;
+    if (!outlet || !site) continue;
+    seen.add(url);
+    const size = pictureSize(url);
+    found.push({
+      official: source.access === 'official' && sameSite(hostOf(url), site),
+      small: size !== null && size < SMALL_PICTURE_PX,
+      order: Number(source.citation_index) || found.length + 1,
+      item: {
+        url,
+        alt: shortLine(source.original_title, 160) || `Photo from ${outlet}`,
+        credit: `Photo: ${outlet}`,
+        license: `Shown from ${String(site).replace(/^www\./, '')}`,
+        link,
+      },
+    });
+  }
+  return found
+    .sort((a, b) => (Number(b.official) - Number(a.official)) || (Number(a.small) - Number(b.small)) || (a.order - b.order))
+    .slice(0, MAX_STORY_PICTURES)
+    .map(({ item }) => item);
+}
+
+/**
+ * The pictures an outlet's feed gave one item (a queue row's media_urls, with media_types beside them), as its post
+ * carries them: images only, each a secure web address an app can load as is and never on a forbidden site; at most 4.
+ */
+function rowPictures(row) {
+  const types = Array.isArray(row?.media_types) ? row.media_types : [];
+  const links = Array.isArray(row?.media_urls) ? row.media_urls : [];
+  const kept = [];
+  links.forEach((value, index) => {
+    if ((types[index] || 'image') !== 'image') return;
+    const link = securePicture(value);
+    if (link && !kept.includes(link)) kept.push(link);
+  });
+  return kept.slice(0, MAX_STORY_PICTURES);
+}
+
+/** A story's first picture as a row's tile, a shelf card or a briefing row draws it: { url, credit }, or null. */
+function storyThumbnail(sources = []) {
+  const [first] = storyPictures(sources);
+  return first ? { url: first.url, credit: first.credit } : null;
+}
+
+/**
+ * A story's hero when it has no picture and none of its own (hero_json is written by the brief, which may find a
+ * place to map or a figure): a calendar card for an event, a stat card when its headline carries a figure (a dollar
+ * amount, a road, a vote, a share), otherwise the typographic masthead.
  */
 function defaultHero(story, sources = [], timeZone = null) {
   const topic = primaryTopic(story.topics || [], story.headline);
@@ -444,6 +525,21 @@ function defaultHero(story, sources = [], timeZone = null) {
   const action = story.brief_json?.action_item;
   if (isEventStory(story) && action?.starts_at) {
     const when = dateParts(action.starts_at, action.timezone || timeZone);
+    // An event under way (started before now, with a last day): until when it runs.
+    const last = action.ends_at && Date.parse(action.starts_at) < Date.now()
+      ? dateParts(action.ends_at, action.timezone || timeZone) : null;
+    if (last) {
+      return {
+        kind: 'stat',
+        eyebrow: `EVENT${place ? ` · ${place.toUpperCase()}` : ''}`,
+        value: `Through ${last.day}`,
+        sub_value: outlets || null,
+        accent: 'primary',
+        chips: ['Under way', action.place_label].filter(Boolean),
+        tile_value: last.short,
+        tile_caption: 'Through',
+      };
+    }
     return {
       kind: 'stat',
       eyebrow: `EVENT${place ? ` · ${place.toUpperCase()}` : ''}`,
@@ -455,8 +551,6 @@ function defaultHero(story, sources = [], timeZone = null) {
       tile_caption: action.all_day ? 'All day' : when.time,
     };
   }
-  const media = officialMedia(sources);
-  if (media) return media;
   const text = `${story.headline || ''}`;
   const money = shortMoney(text);
   const road = roadLabel(text);
@@ -486,19 +580,22 @@ function defaultHero(story, sources = [], timeZone = null) {
   };
 }
 
-/** The story's hero as stored (a map pin, a stat the brief found, licensed media) or its default; a map gets the
- * viewer's distance when the read knows where they are. */
-function heroOf(story, sources, { viewerPoint = null, timeZone = null } = {}) {
+/**
+ * The story's hero: its pictures when its sources gave any (CONTRACT §7b: a picture wins over a stored map or figure,
+ * which stay on the row for when no picture is left), else the hero as stored (a map pin, a stat the brief found) or its
+ * default; a map gets the viewer's distance when the read knows where they are. `pictures` are storyPictures(sources)
+ * when the caller has them already.
+ */
+function heroOf(story, sources, { viewerPoint = null, timeZone = null, pictures = null } = {}) {
+  const items = pictures || storyPictures(sources);
+  if (items.length) return { kind: 'licensed_media', items };
   const stored = story.hero_json && typeof story.hero_json === 'object' ? story.hero_json : null;
-  if (!stored || !['map', 'stat', 'licensed_media', 'typography'].includes(stored.kind)) {
+  // A stored licensed_media hero (an official photo an older brief kept) is its sources' picture: with none of them
+  // left, the story takes its default.
+  if (!stored || !['map', 'stat', 'typography'].includes(stored.kind)) {
     return defaultHero(story, sources, timeZone);
   }
   const hero = { ...stored };
-  if (hero.kind === 'licensed_media') {
-    // Pictures only from web addresses; none left and the story takes its default hero.
-    hero.items = (Array.isArray(hero.items) ? hero.items : []).filter((item) => httpUrl(item?.url));
-    if (!hero.items.length) return defaultHero(story, sources, timeZone);
-  }
   if (hero.kind === 'map') {
     delete hero.distance_miles;
     delete hero.distance_label;
@@ -528,7 +625,8 @@ function sourceDto(source) {
     access: source.access || 'free',
     original_title: source.original_title,
     original_url: link,
-    thumbnail_url: httpUrl(source.thumbnail_url),
+    // The outlet's picture as the hero shows it: a secure address, never on a site whose terms forbid our use.
+    thumbnail_url: securePicture(source.thumbnail_url),
     published_at: source.published_at || null,
   };
 }
@@ -563,6 +661,7 @@ function storyCard(story, sources = [], { post = null, viewerPoint = null, timeZ
   // Updated: the newest source's time (a story that gains a source moves; a brief written later doesn't).
   const updated = latestOf([story.published_at, ...ordered.map((source) => source.published_at || source.added_at)]);
   const timeline = Array.isArray(story.timeline_json) ? story.timeline_json : [];
+  const pictures = storyPictures(ordered);
   return {
     id: story.id,
     post_id: story.post_id || null,
@@ -586,7 +685,9 @@ function storyCard(story, sources = [], { post = null, viewerPoint = null, timeZ
     timeline_count: timeline.length,
     published_at: new Date(story.published_at).toISOString(),
     updated_at: new Date(updated || Date.parse(story.updated_at) || Date.now()).toISOString(),
-    hero: heroOf(story, ordered, { viewerPoint, timeZone }),
+    hero: heroOf(story, ordered, { viewerPoint, timeZone, pictures }),
+    // The story's first picture for a row's tile, a shelf card and the lead (CONTRACT §7b), or null.
+    thumbnail: pictures.length ? { url: pictures[0].url, credit: pictures[0].credit } : null,
     action_item: ready ? safeAction(story.brief_json.action_item) : null,
     reaction_palette: reactionPalette(story.is_sensitive),
     post,
@@ -634,7 +735,9 @@ function addressParts(text, knownTown = null) {
  * "Lakeway"), used when the address doesn't name one.
  */
 function shortPlace(place, { homeTown = null, calendarTown = null } = {}) {
-  const text = String(place || '').replace(/\s+/g, ' ').replace(/[\s…]+$/, '').trim();
+  // A calendar that names its venue twice ("Downtown Camas, Downtown Camas") names it once.
+  const text = [...new Set(String(place || '').replace(/\s+/g, ' ').replace(/[\s…]+$/, '').trim()
+    .split(/\s*,\s*/).map((part) => part.trim()))].join(', ');
   if (!text) return null;
   let parts = text.split(/\s+[-–—]\s+/);
   // A venue run straight into its address ("The Black Pearl on the Columbia 56 S. First Street Washougal WA 98671").
@@ -696,7 +799,11 @@ module.exports = {
   publicPath,
   shareUrl,
   defaultHero,
-  officialMedia,
+  storyPictures,
+  storyThumbnail,
+  rowPictures,
+  securePicture,
+  forbiddenPicture,
   heroOf,
   sourceDto,
   httpUrl,
