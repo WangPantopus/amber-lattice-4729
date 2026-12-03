@@ -252,7 +252,7 @@ struct MagazineStoryTile: View {
                 }
             }
         case let .media(items):
-            CachedAsyncImage(url: URL(string: items[0].url), maxPixelSize: 256) { phase in
+            CachedAsyncImage(url: ExternalLink.webURL(items[0].url), maxPixelSize: 256) { phase in
                 if case let .success(image) = phase {
                     image.resizable().scaledToFill()
                 } else {

@@ -89,6 +89,11 @@ private struct StorySourceCard: View {
     @State private var flashing = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// The original story's address, only as a web page: without one the card shows its words and opens nothing.
+    private var link: URL? {
+        ExternalLink.webURL(source.originalURL)
+    }
+
     var body: some View {
         HStack(spacing: Spacing.s3) {
             Button(action: open) {
@@ -120,7 +125,7 @@ private struct StorySourceCard: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    if let thumb = source.thumbnailURL.flatMap(URL.init(string:)) {
+                    if let thumb = ExternalLink.webURL(source.thumbnailURL) {
                         CachedAsyncImage(url: thumb, maxPixelSize: 160) { phase in
                             if case let .success(image) = phase {
                                 image.resizable().scaledToFill()
@@ -132,17 +137,20 @@ private struct StorySourceCard: View {
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                         .accessibilityHidden(true)
                     }
-                    Text("↗")
-                        .scaledFont(13, weight: .bold, relativeTo: .footnote)
-                        .foregroundStyle(ink.primary)
-                        .accessibilityHidden(true)
+                    if link != nil {
+                        Text("↗")
+                            .scaledFont(13, weight: .bold, relativeTo: .footnote)
+                            .foregroundStyle(ink.primary)
+                            .accessibilityHidden(true)
+                    }
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .disabled(link == nil)
             .accessibilityElement(children: .combine)
             .accessibilityLabel(accessibilityText)
-            .accessibilityHint("Opens the original story.")
+            .accessibilityHint(link == nil ? "" : "Opens the original story.")
             .accessibilityIdentifier("storySource_\(source.citationIndex)")
             menu
         }
@@ -203,8 +211,8 @@ private struct StorySourceCard: View {
     }
 
     private func open() {
-        guard let url = URL(string: source.originalURL), MagazineLink.opens(url) else { return }
-        onOpen(url)
+        guard let link else { return }
+        onOpen(link)
     }
 
     /// Two pulses of the border, as the design's citation flash (one steady highlight with Reduce Motion on).

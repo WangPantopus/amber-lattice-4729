@@ -448,7 +448,7 @@ private struct StoryMediaHero: View {
         VStack(alignment: .leading, spacing: Spacing.s1 + 2) {
             TabView(selection: $page) {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                    CachedAsyncImage(url: URL(string: item.url), maxPixelSize: 1600) { phase in
+                    CachedAsyncImage(url: ExternalLink.webURL(item.url), maxPixelSize: 1600) { phase in
                         switch phase {
                         case let .success(image):
                             image.resizable().scaledToFill()

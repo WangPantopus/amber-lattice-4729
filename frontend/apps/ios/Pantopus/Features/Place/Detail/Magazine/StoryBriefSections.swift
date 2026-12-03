@@ -337,7 +337,7 @@ struct StoryActionCard: View {
         .buttonStyle(.plain)
         .accessibilityLabel(added ? "Added to your calendar" : "Add \(action.title) to your calendar")
         .accessibilityIdentifier("storyAddToCalendar")
-        if let url = action.url.flatMap(URL.init(string:)), MagazineLink.opens(url), let onOpenSite {
+        if let url = ExternalLink.webURL(action.url), let onOpenSite {
             Button {
                 onOpenSite(url)
             } label: {

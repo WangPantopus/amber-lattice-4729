@@ -38,7 +38,7 @@ struct MagazineCalendarEvent: Identifiable, Hashable {
         // The whole location where the server gives it, else the short venue.
         location = upcoming.location ?? upcoming.placeLabel
         notes = upcoming.sourceName.map { "From \($0), via Pantopus Around you." }
-        url = upcoming.url.flatMap(URL.init(string:))
+        url = ExternalLink.webURL(upcoming.url)
     }
 
     @MainActor
@@ -52,7 +52,7 @@ struct MagazineCalendarEvent: Identifiable, Hashable {
         timezone = action.timezone.flatMap(TimeZone.init(identifier:))
         location = action.placeLabel
         notes = action.detail
-        url = (action.url ?? storyURL).flatMap(URL.init(string:))
+        url = ExternalLink.webURL(action.url ?? storyURL)
     }
 
     @MainActor

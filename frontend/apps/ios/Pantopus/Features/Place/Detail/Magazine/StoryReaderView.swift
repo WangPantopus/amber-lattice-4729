@@ -205,7 +205,7 @@ struct StoryReaderView: View {
     }
 
     private var shareURL: URL? {
-        reader.story?.shareURL.flatMap(URL.init(string:)) ?? reader.talk?.shareURL
+        ExternalLink.webURL(reader.story?.shareURL) ?? reader.talk?.shareURL
     }
 
     // MARK: - Content

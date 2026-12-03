@@ -120,6 +120,8 @@ struct AroundYouMagazineView: View {
                     chips: model.chips.map { FeedChipItem(id: $0.id, label: $0.label) },
                     activeId: model.list
                 ) { model.select(list: $0) }
+                    // The chips stay on the page: on the folded iPhone Duo the system's column is beside it.
+                    .clipped()
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("aroundYouLists")
             }
@@ -280,7 +282,7 @@ struct AroundYouMagazineView: View {
     private func open(_ alert: AroundYouAlertDTO) {
         if let storyId = alert.storyId {
             open(storyId)
-        } else if let url = alert.url.flatMap(URL.init(string:)), MagazineLink.opens(url) {
+        } else if let url = ExternalLink.webURL(alert.url) {
             openedLink = MagazineLink(url: url)
         }
     }
@@ -288,7 +290,7 @@ struct AroundYouMagazineView: View {
     private func open(_ event: AroundYouUpcomingDTO) {
         if let storyId = event.storyId {
             open(storyId)
-        } else if let url = event.url.flatMap(URL.init(string:)), MagazineLink.opens(url) {
+        } else if let url = ExternalLink.webURL(event.url) {
             openedLink = MagazineLink(url: url)
         }
     }
@@ -354,9 +356,9 @@ struct MagazineLink: Identifiable {
         url.absoluteString
     }
 
-    /// Only web pages open in the browser sheet.
+    /// Only web pages open in the browser sheet (http(s) with a host, as every outside link in the app).
     static func opens(_ url: URL) -> Bool {
-        ["https", "http"].contains(url.scheme?.lowercased() ?? "")
+        ExternalLink.isWeb(url)
     }
 }
 
