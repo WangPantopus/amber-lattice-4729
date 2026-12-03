@@ -285,13 +285,33 @@ export default async function PublicPostPage({
 
         <article className="overflow-hidden rounded-3xl border border-app bg-surface shadow-sm">
           {image ? (
-            <div className="aspect-[16/9] w-full bg-surface-muted">
-              <img
-                src={image}
-                alt={post.title || 'Pantopus post'}
-                className="h-full w-full object-cover"
-              />
-            </div>
+            story ? (
+              <div className="relative aspect-[16/9] w-full overflow-hidden bg-surface-muted">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={image}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-0 h-full w-full scale-110 object-cover opacity-50 blur-2xl"
+                />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={image}
+                  alt={story.headline || post.title || 'Pantopus local news'}
+                  referrerPolicy="no-referrer"
+                  className="relative h-full w-full object-contain"
+                />
+              </div>
+            ) : (
+              <div className="aspect-[16/9] w-full bg-surface-muted">
+                <img
+                  src={image}
+                  alt={post.title || 'Pantopus post'}
+                  className="h-full w-full object-cover"
+                />
+              </div>
+            )
           ) : null}
 
           <div className="space-y-5 p-6 sm:p-8">
@@ -353,9 +373,9 @@ export default async function PublicPostPage({
         <div className="mt-6 rounded-3xl border border-app bg-surface p-6 shadow-sm">
           <p className="text-sm leading-6 text-app-text-secondary" data-testid="publicPostInvite">
             {story && replies > 0
-              ? `${replies === 1 ? '1 reply' : `${replies} replies`} from people around here so far. Open it in Pantopus to read ${replies === 1 ? 'it' : 'them'} and add yours.`
+              ? `${replies === 1 ? '1 local reply' : `${replies} local replies`} so far. Join in to read ${replies === 1 ? 'it' : 'them'} and add yours.`
               : story
-                ? 'Open this story in Pantopus to say what you think; people around here will see your reply.'
+                ? 'Join the local conversation on Pantopus — you can even reply with a made-up name.'
                 : moment
                   ? 'Open this Moment in Pantopus to react, reply, and see what else is happening nearby.'
                   : 'Open this post in Pantopus to reply, react, and keep up with the conversation.'}
@@ -363,7 +383,9 @@ export default async function PublicPostPage({
           <div className="mt-4 flex flex-col gap-3 sm:flex-row">
             <Link
               href={authPageHref('/login', signInTo)}
-              className="rounded-full border border-app px-5 py-2.5 text-center text-sm font-semibold text-app hover:bg-surface-muted"
+              className={story
+                ? 'rounded-full bg-primary-600 px-5 py-2.5 text-center text-sm font-semibold text-white hover:bg-primary-700'
+                : 'rounded-full border border-app px-5 py-2.5 text-center text-sm font-semibold text-app hover:bg-surface-muted'}
             >
               {moment ? 'See more Moments' : 'Join the conversation'}
             </Link>
@@ -372,11 +394,13 @@ export default async function PublicPostPage({
               linkHref={linkHref}
               fallbackUrl={fallbackUrl}
               copyPath={copyPath}
-              className="rounded-full bg-primary-600 px-5 py-2.5 text-center text-sm font-semibold text-white hover:bg-primary-700"
+              className={story
+                ? 'rounded-full border border-app px-5 py-2.5 text-center text-sm font-semibold text-app hover:bg-surface-muted'
+                : 'rounded-full bg-primary-600 px-5 py-2.5 text-center text-sm font-semibold text-white hover:bg-primary-700'}
             >
               Open In Pantopus
             </OpenInAppButton>
-            {storeCta ? (
+            {storeCta && !story ? (
               <StoreLink
                 href={storeCta.href}
                 copyPath={copyPath}
@@ -385,13 +409,22 @@ export default async function PublicPostPage({
                 {storeCta.label}
               </StoreLink>
             ) : null}
-            <Link
-              href="/"
-              className="rounded-full border border-app px-5 py-2.5 text-center text-sm font-semibold text-app hover:bg-surface-muted"
-            >
-              Back To Pantopus
-            </Link>
+            {!story ? (
+              <Link
+                href="/"
+                className="rounded-full border border-app px-5 py-2.5 text-center text-sm font-semibold text-app hover:bg-surface-muted"
+              >
+                Back To Pantopus
+              </Link>
+            ) : null}
           </div>
+          {storeCta && story ? (
+            <div className="mt-3 text-xs text-app-text-secondary">
+              <StoreLink href={storeCta.href} copyPath={copyPath} className="font-semibold text-primary-600 hover:underline">
+                {storeCta.label}
+              </StoreLink>
+            </div>
+          ) : null}
           {storeCta ? <div className="mt-4"><JustInstalledHint what={moment ? 'this Moment' : 'this post'} platform={storePlatform(userAgent)} /></div> : null}
         </div>
       </div>

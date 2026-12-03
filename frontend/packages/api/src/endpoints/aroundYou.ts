@@ -72,6 +72,18 @@ export type StoryHero =
   }
   | { kind: 'typography'; eyebrow: string; callout: string; caption: string };
 
+/** Future-ready validated outlet/civic video clip attached to a story. */
+export interface StoryMediaVideo {
+  url: string;
+  poster_url: string | null;
+  duration_sec: number | null;
+  captions_url: string | null;
+  title: string;
+  credit: string;
+  license: string;
+  link?: string | null;
+}
+
 /** Something a story asks of the reader: an event, a hearing, a deadline or a closure, for the calendar. */
 export interface StoryActionItem {
   kind: 'event' | 'hearing' | 'deadline' | 'closure';
@@ -125,6 +137,10 @@ export interface StoryCard {
   published_at: string;
   updated_at: string;
   hero: StoryHero;
+  /** Map or stat context retained alongside a photo hero so the reader can switch between Photos and Map/Key figure. */
+  context_hero?: Extract<StoryHero, { kind: 'map' | 'stat' }> | null;
+  /** Future-ready outlet/civic video clips attached to this story (empty when none). */
+  videos?: StoryMediaVideo[];
   action_item: StoryActionItem | null;
   /** The reactions to offer, in order (a sensitive story offers a quieter set). */
   reaction_palette: StoryReaction[];
@@ -291,13 +307,31 @@ export async function sendSourceFeedback(storySourceId: string, reason: SourceFe
 
 // ── Public news pages (no sign-in): read by the web's server for /news/… and /posts/<id> ──
 
+/** Public-safe local comment shown on a public Around you story page (curator stories only). */
+export interface PublicStoryComment {
+  id: string;
+  parent_comment_id: string | null;
+  comment: string;
+  created_at: string;
+  like_count: number;
+  author_name: string;
+  author_avatar_url: string | null;
+  is_pen_name: boolean;
+}
+
 /** GET /api/public/news/story/:state/:city/:slug — only a story whose brief is ready. */
 export interface PublicNewsStory {
-  /** Its post carries counts only. */
+  /** Its post carries public counts and per-emoji reaction counts. */
   story: StoryCard;
   brief: StoryBrief;
   timeline: StoryTimelineEntry[];
   sources: StorySource[];
+  /** Live-moderated public-safe comments on this curator story (absent on older servers). */
+  comments?: PublicStoryComment[];
+  /** Sibling written stories from the same town/state for the public right rail. */
+  related_stories?: StoryCard[];
+  /** Topic-aware 1-tap conversation starters for the public Draft-First reply composer. */
+  conversation_starters?: string[];
   canonical_url: string;
   /** The server's structured data for the page (NewsArticle, or Event for an action item). */
   json_ld: Record<string, unknown> | null;
