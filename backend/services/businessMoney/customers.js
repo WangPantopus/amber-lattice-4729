@@ -40,7 +40,27 @@ async function blockedWith(businessId) {
   return blockedUserIds(businessId);
 }
 
-function rowView(c, names) {
+// An invoice-rail sale's words by how it was paid (BusinessInvoice.way_in): the customer record keeps 'invoice' for all.
+const INVOICE_WAY_WORDS = { invoice: 'an invoice', pay_link: 'a payment link', counter_qr: 'a counter payment' };
+
+/** For customers whose last dealing was on the invoice rail: user id → how their latest paid one was paid, in words. */
+async function lastInvoiceWords(businessId, rows) {
+  const ids = rows.filter((c) => c.last_feature === 'invoice').map((c) => c.user_id);
+  if (!ids.length) return new Map();
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('recipient_user_id, way_in, pay_link_token, paid_at')
+    .eq('business_user_id', businessId).eq('status', 'paid').in('recipient_user_id', ids)
+    .order('paid_at', { ascending: false }).limit(1000);
+  if (error) return new Map();
+  const out = new Map();
+  for (const inv of data || []) {
+    if (out.has(inv.recipient_user_id)) continue;
+    const way = inv.way_in || (inv.pay_link_token ? 'pay_link' : 'invoice');
+    out.set(inv.recipient_user_id, INVOICE_WAY_WORDS[way] || INVOICE_WAY_WORDS.invoice);
+  }
+  return out;
+}
+
+function rowView(c, names, lastWords = null) {
   return {
     user_id: c.user_id,
     first_name: names.get(String(c.user_id))?.first || 'Customer',
@@ -54,7 +74,7 @@ function rowView(c, names) {
     paid_text: shared.money(Number(c.paid_cents || 0)),
     last_activity: c.last_activity_at ? String(c.last_activity_at).slice(0, 10) : null,
     last_feature: c.last_feature,
-    last_text: `${c.paid_count > 1 ? 'last ' : ''}${FEATURE_WORDS[c.last_feature] || 'a sale'}, ${c.last_activity_at
+    last_text: `${c.paid_count > 1 ? 'last ' : ''}${lastWords?.get(c.user_id) || FEATURE_WORDS[c.last_feature] || 'a sale'}, ${c.last_activity_at
       ? new Date(c.last_activity_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : ''}`.trim(),
     can_invoice: true,
   };
@@ -95,10 +115,10 @@ async function listCustomers(businessId, { q = '', filter = 'all', cursor = null
     if (!rows.length) break;
     scanFrom = { at: new Date(rows[rows.length - 1].last_activity_at).toISOString(), id: rows[rows.length - 1].user_id };
     const visible = rows.filter((r) => !blocked.has(String(r.user_id)));
-    const names = await shared.personNames(visible.map((r) => r.user_id));
+    const [names, lastWords] = await Promise.all([shared.personNames(visible.map((r) => r.user_id)), lastInvoiceWords(businessId, visible)]);
     for (const r of visible) {
       if (query && !(names.get(String(r.user_id))?.first || '').toLowerCase().startsWith(query)) continue;
-      out.push(rowView(r, names));
+      out.push(rowView(r, names, lastWords));
       if (out.length >= page) {
         scanFrom = { at: new Date(r.last_activity_at).toISOString(), id: r.user_id };
         exhausted = false;
@@ -178,7 +198,7 @@ async function history(businessId, userId) {
   }
   items.sort((a, b) => String(b.at).localeCompare(String(a.at)));
   const names = await shared.personNames([userId]);
-  return { customer: rowView(record, names), history: items };
+  return { customer: rowView(record, names, await lastInvoiceWords(businessId, [record])), history: items };
 }
 
 // ── The person's side (U1) ───────────────────────────────────
