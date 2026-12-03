@@ -109,6 +109,15 @@ const riskAppealSchema = Joi.object({
   appealText: Joi.string().max(2000).required(),
 });
 
+const updateRiskSchema = Joi.object({
+  sessionId: Joi.string().uuid().allow(null).optional(),
+  offerId: Joi.string().uuid().allow(null).optional(),
+  dwellMs: Joi.number().integer().min(0).max(3600000).optional(),
+  advertiserId: Joi.string().uuid().allow(null).optional(),
+  saved: Joi.boolean().optional(),
+  revealed: Joi.boolean().optional(),
+});
+
 // ============ HELPERS ============
 
 async function logMailEvent(userId, eventType, mailId, metadata = {}) {
@@ -815,10 +824,23 @@ router.post('/party/join', validate(joinPartySchema), async (req, res, next) => 
   } catch (err) { next(err); }
 });
 
+// A party session of one of the caller's Homes (the rule /party/join and GET /party/active use), or null.
+async function householdPartySession(sessionId, userId) {
+  const [{ data: session, error }, homeIds] = await Promise.all([
+    supabaseAdmin.from('MailPartySession').select('id, home_id').eq('id', sessionId).maybeSingle(),
+    getAccessibleHomeIds(userId),
+  ]);
+  if (error) throw error;
+  return session && homeIds.includes(session.home_id) ? session : null;
+}
+
 // POST /party/decline — decline party invite
 router.post('/party/decline', validate(joinPartySchema), async (req, res, next) => {
   try {
     const { sessionId } = req.body;
+    if (!(await householdPartySession(sessionId, req.user.id))) {
+      return res.status(404).json({ error: 'Session not found or expired' });
+    }
     await logMailEvent(req.user.id, 'mail_party_declined', null, { session_id: sessionId });
     res.json({ message: 'Declined. You can still open the item solo.' });
   } catch (err) { next(err); }
@@ -828,6 +850,9 @@ router.post('/party/decline', validate(joinPartySchema), async (req, res, next) 
 router.post('/party/reaction', validate(partyReactionSchema), async (req, res, next) => {
   try {
     const { sessionId, reaction } = req.body;
+    if (!(await householdPartySession(sessionId, req.user.id))) {
+      return res.status(404).json({ error: 'Session not found or expired' });
+    }
     await logMailEvent(req.user.id, 'mail_party_reaction', null, {
       session_id: sessionId, reaction,
     });
@@ -1490,7 +1515,7 @@ router.get('/earn/risk-status', async (req, res, next) => {
 });
 
 // POST /earn/update-risk — update risk session (called per earn open)
-router.post('/earn/update-risk', async (req, res, next) => {
+router.post('/earn/update-risk', validate(updateRiskSchema), async (req, res, next) => {
   try {
     const { sessionId, offerId, dwellMs, advertiserId } = req.body;
 
@@ -1508,13 +1533,14 @@ router.post('/earn/update-risk', async (req, res, next) => {
       return res.status(403).json({ error: 'Earn suspended', suspended: true });
     }
 
-    // Get or create session
+    // Get or create session: a session is only ever read or changed by the person it belongs to.
     let session;
     if (sessionId) {
       const { data } = await supabaseAdmin
         .from('EarnRiskSession')
         .select('*')
         .eq('id', sessionId)
+        .eq('user_id', req.user.id)
         .single();
       session = data;
     }
@@ -1553,7 +1579,8 @@ router.post('/earn/update-risk', async (req, res, next) => {
     await supabaseAdmin
       .from('EarnRiskSession')
       .update(updates)
-      .eq('id', session.id);
+      .eq('id', session.id)
+      .eq('user_id', req.user.id);
 
     // Act on risk thresholds
     let action = 'normal';
