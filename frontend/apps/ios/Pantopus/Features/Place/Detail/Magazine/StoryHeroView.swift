@@ -223,6 +223,9 @@ private struct StoryMapHero: View {
                     placeLabel
                 }
                 .padding(Spacing.s3)
+                // VoiceOver reads the map as where it is and how far, then reaches Expand and Directions on their own.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(accessibilityText)
             }
             .overlay(alignment: .bottomTrailing) {
                 if !compact { buttons.padding(Spacing.s3) }
@@ -231,7 +234,6 @@ private struct StoryMapHero: View {
             .contentShape(Rectangle())
             .onTapGesture { if !compact { onExpand() } }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel(accessibilityText)
     }
 
     private var accessibilityText: String {
