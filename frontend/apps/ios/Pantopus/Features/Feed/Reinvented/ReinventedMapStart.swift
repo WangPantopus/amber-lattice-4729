@@ -11,15 +11,89 @@
 
 import MapKit
 import SwiftUI
+import UIKit
 
 extension ReinventedMapModel {
     /// The maps whose first answer has been looked at (kept here, weakly: the model's own file is at its length limit).
     private static let opened = NSHashTable<ReinventedMapModel>.weakObjects()
+    /// Maps currently resolving their initial town center asynchronously (First Look waits until this completes).
+    private static let locating = NSHashTable<ReinventedMapModel>.weakObjects()
     /// Wider than this (degrees of latitude, about 220 km) is far out: nothing in reach fills it.
     private static let farOut = 2.0
 
     /// The wider first look hearing this map's answers (2026-11-29, `ReinventedFirstLook`).
     private static let looks = NSMapTable<ReinventedMapModel, ReinventedFirstLook>.weakToWeakObjects()
+
+    /// Whether the map is still resolving its starting town coordinate (so First Look waits for it).
+    var isLocatingStart: Bool {
+        Self.locating.contains(self)
+    }
+
+    /// Initial camera position: town scale centered on the phone's cached fix (shifted up into the open half on phones),
+    /// matching Android's `OPEN_ZOOM` and Web's zoom 12 instead of MapKit's ~0.7 mi street-level `.userLocation` default.
+    static func initialPosition() -> MapCameraPosition {
+        guard let here = DeviceLocationProvider.shared.lastKnown() else {
+            return .userLocation(fallback: .automatic)
+        }
+        return .region(townRegion(around: here))
+    }
+
+    /// A town-sized region around `coordinate`; on phones, shifted south so the point rests in the open top half above the sheet.
+    static func townRegion(around coordinate: CLLocationCoordinate2D) -> MKCoordinateRegion {
+        let shift = UIDevice.current.userInterfaceIdiom == .phone ? townSpan.latitudeDelta * 0.18 : 0
+        let center = CLLocationCoordinate2D(
+            latitude: min(max(coordinate.latitude - shift, -85), 85),
+            longitude: coordinate.longitude
+        )
+        return MKCoordinateRegion(center: center, span: townSpan)
+    }
+
+    /// If the map couldn't open directly at town scale (no cached fix yet, or location off for a homeowner), resolve the
+    /// phone's fix (only if already authorized, never prompting) or primary Home once and settle at town scale.
+    func centerIfNeeded() async {
+        guard position.region == nil, !Self.locating.contains(self) else { return }
+        let location = DeviceLocationProvider.shared
+        guard location.isAuthorized || !RootTabOrder.knownNoHome() else { return }
+        Self.locating.add(self)
+        defer {
+            Self.locating.remove(self)
+            Self.looks.object(forKey: self)?.check()
+        }
+        let target: CLLocationCoordinate2D?
+        if location.isAuthorized {
+            if let cached = location.lastKnown() {
+                target = cached
+            } else if let fix = await location.requestCurrent(timeoutSeconds: 3) {
+                target = CLLocationCoordinate2D(latitude: fix.latitude, longitude: fix.longitude)
+            } else {
+                target = nil
+            }
+        } else if let home = await MomentsMapViewModel.homeCoordinate(store: ScreenStore.store(for: .shared)) {
+            target = CLLocationCoordinate2D(latitude: home.latitude, longitude: home.longitude)
+        } else {
+            target = nil
+        }
+        guard let target, !position.positionedByUser, !moving, !atlas, ReinventedSearchedPlace.shared.place == nil else { return }
+        if let open = ReinventedSearchedPlace.shared.lastOpen, shownRegion != nil {
+            flyTown(to: target, into: open)
+        } else {
+            position = .region(Self.townRegion(around: target))
+        }
+    }
+
+    /// Widens the map ~2.5x around its current center (used by the empty state's "Zoom out" button).
+    func zoomOut() {
+        guard let current = shownRegion else { return }
+        let latDelta = min(max(current.span.latitudeDelta * 2.5, Self.townSpan.latitudeDelta), 120)
+        let lngDelta = min(max(current.span.longitudeDelta * 2.5, Self.townSpan.longitudeDelta), 180)
+        let next = MKCoordinateRegion(
+            center: current.center,
+            span: MKCoordinateSpan(latitudeDelta: latDelta, longitudeDelta: lngDelta)
+        )
+        withAnimation(.easeInOut(duration: 0.5)) {
+            position = .region(next)
+        }
+    }
 
     func watch(_ look: ReinventedFirstLook) {
         Self.looks.setObject(look, forKey: self)

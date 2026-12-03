@@ -131,7 +131,7 @@ struct ReinventedPulseList: View {
                 // Places you follow (CONTRACT 9c, phase 4): at the top of Explore.
                 if model.reach == "explore" { ReinventedFollowedPlacesSection(pulse: model, moment: onOpenMoment, post: onOpenPost) }
                 if model.reach == "close" { ReinventedWindowsRow() } // phase 4: homes talk to homes (CONTRACT 9f)
-                if model.isEmpty {
+                if model.isLocallyEmpty {
                     emptyNote
                 }
                 ForEach(lines) { line in
@@ -192,7 +192,7 @@ struct ReinventedPulseList: View {
                 // Once per page: a row that stays on screen after a page came (or after the area's first page came back)
                 // reads the next one, instead of spinning.
                 .task(id: model.nextPage) { await model.loadMore() }
-        } else if let end = model.end, !(model.reach == "explore" && model.isEmpty) {
+        } else if let end = model.end, !model.isEmpty {
             Text(end)
                 .pulseFont(14, weight: .semibold)
                 .foregroundStyle(Theme.Color.appTextSecondary)
@@ -244,16 +244,12 @@ struct ReinventedPulseList: View {
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)
             ReinventedNoPlaceRow(model: model).padding(.top, Spacing.s1)
-            if model.narrowed {
-                // Nothing passed the filters: clear them, or look wider.
-                HStack(spacing: Spacing.s3) {
-                    Button("Clear the filters", action: onClearFilters)
-                        .accessibilityIdentifier("reinventedPulse.empty.clearFilters")
-                    Button("Look wider") { Task { await widen() } }
-                        .accessibilityIdentifier("reinventedPulse.empty.wider")
-                }
-                .pulseFont(14, weight: .semibold)
-                .frame(minHeight: 44)
+            ReinventedEmptyActions(
+                model: model,
+                map: nearMeMap,
+                onClearFilters: onClearFilters
+            ) {
+                Task { await widen() }
             }
         }
         .frame(maxWidth: .infinity)

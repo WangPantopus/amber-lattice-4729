@@ -67,12 +67,12 @@ struct ReinventedNearMeChip: View {
         }
         found = true
         map.lookMoved()
-        let region = MKCoordinateRegion(
-            center: CLLocationCoordinate2D(latitude: here.latitude, longitude: here.longitude),
-            latitudinalMeters: Self.span,
-            longitudinalMeters: Self.span
-        )
-        withAnimation(.easeInOut(duration: 0.5)) { map.position = .region(region) }
+        let coordinate = CLLocationCoordinate2D(latitude: here.latitude, longitude: here.longitude)
+        if let open = ReinventedSearchedPlace.shared.lastOpen, map.shownRegion != nil {
+            map.flyTown(to: coordinate, into: open)
+        } else {
+            withAnimation(.easeInOut(duration: 0.5)) { map.position = .region(ReinventedMapModel.townRegion(around: coordinate)) }
+        }
     }
 
     /// About a town across: the first view around where they are.
@@ -97,8 +97,8 @@ extension ReinventedMapModel {
     /// system's own question the first time, then the map flies to where they are; refused, the chip's words say so.
     func goToPhone() {
         let location = DeviceLocationProvider.shared
-        guard !location.isAuthorized else {
-            withAnimation(.easeInOut(duration: 0.5)) { position = .userLocation(fallback: .automatic) }
+        if location.isAuthorized, let here = location.lastKnown() {
+            flyTown(to: here, into: ReinventedSearchedPlace.shared.lastOpen)
             return
         }
         Task {
@@ -108,16 +108,12 @@ extension ReinventedMapModel {
                 return
             }
             lookMoved()
-            // Allowed, but no fix within the wait: the map follows the phone, and goes there when one comes.
-            var next = MapCameraPosition.userLocation(fallback: .automatic)
             if let here {
-                next = .region(MKCoordinateRegion(
-                    center: CLLocationCoordinate2D(latitude: here.latitude, longitude: here.longitude),
-                    latitudinalMeters: ReinventedNearMeChip.span,
-                    longitudinalMeters: ReinventedNearMeChip.span
-                ))
+                let coordinate = CLLocationCoordinate2D(latitude: here.latitude, longitude: here.longitude)
+                flyTown(to: coordinate, into: ReinventedSearchedPlace.shared.lastOpen)
+            } else {
+                withAnimation(.easeInOut(duration: 0.5)) { position = .userLocation(fallback: .automatic) }
             }
-            withAnimation(.easeInOut(duration: 0.5)) { position = next }
         }
     }
 }

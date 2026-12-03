@@ -93,6 +93,8 @@ class ReinventedFirstLook(
     private val read: suspend () -> NetworkResult<ReinventedNearestResponse>,
     /** Filters (or another time than Live) are on: their own empty words say it, so no "Be the first." */
     private val filtered: () -> Boolean,
+    /** Server widened time (`week` or `all`) from a quiet Live view before flying farther away. */
+    private val onTime: (String) -> Unit = {},
 ) {
     private enum class Stage { Waiting, Asked, Done }
 
@@ -135,9 +137,16 @@ class ReinventedFirstLook(
             if (moves != asked) return@launch
             val box = found.box
             if (box != null) {
+                found.time?.let(onTime)
                 _fly.tryEmit(ReinventedBox(box.south, box.west, box.north, box.east))
                 val away = lookDistance(found.miles ?: 0)
-                _note.value = ReinventedLookNote("Nothing nearby yet. Showing the closest posts, $away.", FOUND_MS)
+                val line =
+                    when (found.time) {
+                        "week" -> "Quiet in the last 24h. Showing posts from this week, $away."
+                        "all" -> "Quiet right now. Showing earlier posts, $away."
+                        else -> "Nothing nearby yet. Showing the closest posts, $away."
+                    }
+                _note.value = ReinventedLookNote(line, FOUND_MS)
             } else if (!filtered()) {
                 _note.value = ReinventedLookNote("No posts here yet. Be the first.", NONE_MS)
             }
@@ -184,7 +193,10 @@ internal fun ReinventedFirstLookHooks(
     LaunchedEffect(ready, box, answered) {
         // Explore's "Alive elsewhere" shelf after a thin list (2026-11-30) isn't anything nearby: the look looks past it.
         val listEmpty = follow.list.items.all { it.band == ReinventedPulseViewModel.ELSEWHERE_BAND }
-        if (ready) look.settled(listEmpty = listEmpty, mapEmpty = map.items.isEmpty())
+        // Only check pins inside the visible open part above the sheet, never pins hidden underneath the sheet.
+        val openMapEmpty =
+            box != null && map.items.none { it.latitude in box.south..box.north && it.longitude in box.west..box.east }
+        if (ready) look.settled(listEmpty = listEmpty, mapEmpty = openMapEmpty)
     }
     val density = LocalDensity.current.density
     val openNow by rememberUpdatedState(open)
