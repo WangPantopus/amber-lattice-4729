@@ -501,6 +501,16 @@ Sessions you start for one job (Instant Screens, Nearby Plans, single fixes) wor
 
 - [x] A Moment, a letter and a Christmas card the assistant writes open on the app's own screen, filled in, and the person sends them there, as a Pulse post draft already does. Nothing is posted, sent or spent from the chat, so the Moment's place and 18+ step, the letter's address and seal, the card's stamps and "Seal and send", and the phones' Face ID or passcode before Mail all still apply. Sending from the chat in one tap would be a new decision of yours.
 
+**Made by the founder on November 11 (the business graph).** You asked for a business catalog and claim flow that is the best in the world, approved step 1 the same day, and that evening said the app should connect as one graph where a business does business wherever it can. The whole picture is in [docs/product/business-graph](docs/product/business-graph/README.md).
+
+- [x] Step 1 of the business file is live ([3938](https://github.com/WangPantopus/skinny-pantopus/pull/3938)): an unverified business no longer holds an address, and a verified one keeps its name at its address.
+- [x] The four shared pieces, and the one new table for the customer record (`BusinessCustomer`).
+
+**Made by the founder on December 2 (fast business onboarding).** You confirmed [the plan](docs/product/fast-business-onboarding/PLAN.md) and asked for all of it to be built at once: every kind of business nationwide from the start; the new table `PublicBusinessRecord`, a private S3 bucket, about 20 GB of disk on the API server and Twilio Verify keys; reading a business's own website, with an optional Claude draft the owner always reviews. Progress is in "Fast business onboarding" below.
+
+- [x] Approved: `PublicBusinessRecord` (the second new table of the business track), the bucket, the disk and Twilio Verify as the text-message and voice provider.
+- [x] Everything new is behind two switches that stay off, `business_claim` and `business_file`; the Phase 0 fixes (a business can use its owner's own email, catalog prices in dollars, the business type, Unpublish and the new categories on the phones, the web dashboard's menu) need no switch.
+
 **Still open. The brief builds the default until you decide.**
 
 - [ ] Confirm the September 26 promise and pilot shape: "Know what matters for your home, and stay on top of it"; first-time homeowners in Vancouver, Camas and Washougal; five households, then 30 to 50, for eight weeks each. Default: as written.
@@ -1697,6 +1707,23 @@ You asked on November 27 that Pantopus be one of the choices when someone shares
   1. On a real iPhone, after the next TestFlight build: send a message in a Pantopus chat, then open Photos → Share. That person should be offered in the top row with the Pantopus mark. The simulator never shows that row, so nobody has seen it yet.
   2. On a phone where Pantopus has never been shared to, it can sit further along the row of apps, or under "More" on iPhone, until it is used once or twice. Nothing in the code can change that.
 - [ ] Not checked: the suggested-people row on an iPhone (above); Mail on Android (the emulator's server had Christmas cards off; iPhone's was tried against a second local server with cards on, up to the photo sitting on the card, and the card was not sent); the signed-out screen on iPhone (Android's was seen); the Studio path while "Pulse, reinvented" is on; physical phones; a signed Release archive with the fourth iPhone target.
+
+## Fast business onboarding (added December 2)
+
+The plan is [docs/product/fast-business-onboarding](docs/product/fast-business-onboarding/README.md); the background is [the business graph](docs/product/business-graph/README.md) and [the business file plan](docs/product/business-catalog-claim-plan-2026-11-11.md). Built by parallel sessions into `dev`, each behind `business_claim` or `business_file`; none is switched on anywhere.
+
+- [ ] Build, in progress: the foundation (the table, the two switches, the tie rule); the registry loaders and record search; the national catalog build and its reader; the website reader; the claim routes, the proofs, the business file and trust lines; the web, iPhone and Android screens.
+
+These steps are yours, when you want staging, then production:
+
+- [ ] Create the private S3 bucket `pantopus-business-catalog` in `us-west-2`, set `BUSINESS_CATALOG_BUCKET`, give the monthly GitHub build write access and the API server read-only access to `search/*`.
+- [ ] Attach a 20 GB encrypted gp3 volume to the API server, mounted at `/var/lib/pantopus/business-catalog`.
+- [ ] Put `TWILIO_ACCOUNT_SID`, `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET` and `TWILIO_VERIFY_SERVICE_SID` in the staging and production settings (shared with faster home verification).
+- [ ] Optional: a free Foursquare Places Portal account and token for Foursquare's open places data.
+- [ ] A Lob or PostGrid key on the hosted servers, if not active yet, for the storefront postcard.
+- [ ] Legal, before production: the licence of the Washington L&I bond file (it shows none); reading businesses' own websites; the privacy policy and terms if website text goes to Anthropic during onboarding.
+- [ ] Ask five crews whether the phone on their state licence record is one they answer. The phone proof stands on it.
+- [ ] Switch on `business_claim` on staging, try it with five real local businesses (a restaurant or café, a gym or salon, a contractor, a shop, a nonprofit), then promote `dev` to `master` and switch it on in production. `business_file` the same way.
 
 ## Retiring CloudWatch for Grafana Cloud (added December 1)
 

@@ -11,6 +11,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import ErrorState from '@/components/ui/ErrorState';
 import { failureMessage } from './share/shareFailure';
 import { useHomePermissions } from './useHomePermissions';
+import { safeHttpUrl } from '@/lib/safeHttpUrl';
 
 export default function VendorsTab({ homeId }: { homeId: string }) {
   type BusinessLinkKind = HomeBusinessLink['kind'];
@@ -333,9 +334,7 @@ export default function VendorsTab({ homeId }: { homeId: string }) {
                       {v.email && (
                         <a href={`mailto:${v.email}`} className="text-violet-600 hover:underline">{v.email}</a>
                       )}
-                      {v.website && (
-                        <a href={v.website} target="_blank" rel="noopener noreferrer" className="text-violet-600 hover:underline">Website</a>
-                      )}
+                      {v.website && <VendorWebsite value={v.website} />}
                     </div>
                     {v.notes && (
                       <div className="text-xs text-app-muted mt-1">{v.notes}</div>
@@ -362,4 +361,12 @@ export default function VendorsTab({ homeId }: { homeId: string }) {
       )}
     </div>
   );
+}
+
+/** A vendor's website as a link when it is a web address; anything else shows as typed, without a link. */
+function VendorWebsite({ value }: { value: string }) {
+  const href = safeHttpUrl(value);
+  return href
+    ? <a href={href} target="_blank" rel="noopener noreferrer" className="text-violet-600 hover:underline">Website</a>
+    : <span>{value}</span>;
 }

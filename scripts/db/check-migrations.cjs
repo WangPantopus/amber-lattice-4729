@@ -41,9 +41,9 @@ function enablesRowLevelSecurity(sql, table) {
 // From this version on, a migration that creates or replaces a SECURITY DEFINER function in
 // public must revoke EXECUTE on it from PUBLIC, anon and authenticated in the same file.
 // PostgREST exposes every function a client role can execute as /rest/v1/rpc/<name>, a DEFINER
-// function runs as its owner past row-level security, and the project's default privileges grant
-// new functions to anon and authenticated explicitly, so revoking PUBLIC alone is not enough
-// (#996). An explicit GRANT to anon or authenticated in the same file marks a deliberate
+// function runs as its owner past row-level security, and the project's default privileges granted
+// new functions to anon and authenticated explicitly until 20261202200200, so revoking PUBLIC alone
+// was not enough (#996). An explicit GRANT to anon or authenticated in the same file marks a deliberate
 // exception, such as a boolean helper that row-level-security policies call.
 const DEFINER_REVOKE_REQUIRED_FROM = '20260930176000';
 // Row-level-security policies call these boolean helpers, so client roles must keep EXECUTE on them.
@@ -72,7 +72,7 @@ function clientsCannotExecute(sql, fn) {
   const named = list => [...list.matchAll(new RegExp(String.raw`(?:${IDENT}\s*\.\s*)?${IDENT}\s*\(`, 'g'))]
     .some(match => (!match[1] || identifier(match[1]) === 'public') && identifier(match[2]) === fn);
   const revoked = new Set();
-  for (const match of text.matchAll(/\bREVOKE\s+(?:ALL(?:\s+PRIVILEGES)?|EXECUTE)\s+ON\s+(?:FUNCTION|ROUTINE)\s+([\s\S]*?)\s+FROM\s+([^;]*);/gi)) {
+  for (const match of text.matchAll(/\bREVOKE\s+(?:ALL(?:\s+PRIVILEGES)?|EXECUTE)\s+ON\s+(?:FUNCTION|PROCEDURE|ROUTINE)\s+([\s\S]*?)\s+FROM\s+([^;]*);/gi)) {
     if (named(match[1])) for (const role of match[2].split(',')) revoked.add(role.trim().toLowerCase());
   }
   if (['public', 'anon', 'authenticated'].every(role => revoked.has(role))) return true;
@@ -81,8 +81,80 @@ function clientsCannotExecute(sql, fn) {
 function grantedToClients(text, fn) {
   const named = list => [...list.matchAll(new RegExp(String.raw`(?:${IDENT}\s*\.\s*)?${IDENT}\s*\(`, 'g'))]
     .some(match => (!match[1] || identifier(match[1]) === 'public') && identifier(match[2]) === fn);
-  return [...text.matchAll(/\bGRANT\s+(?:ALL(?:\s+PRIVILEGES)?|EXECUTE)\s+ON\s+(?:FUNCTION|ROUTINE)\s+([\s\S]*?)\s+TO\s+([^;]*);/gi)]
+  return [...text.matchAll(/\bGRANT\s+(?:ALL(?:\s+PRIVILEGES)?|EXECUTE)\s+ON\s+(?:FUNCTION|PROCEDURE|ROUTINE)\s+([\s\S]*?)\s+TO\s+([^;]*);/gi)]
     .some(match => named(match[1]) && /\b(?:anon|authenticated)\b/i.test(match[2]));
+}
+
+// From this version on, every SECURITY DEFINER function or procedure a migration creates, replaces or turns into one
+// (ALTER ... SECURITY DEFINER) must set its search_path in the same file, ending in pg_temp, as in
+// `SET search_path = public, pg_temp` or `public, extensions, pg_temp`. Without it the routine resolves names with its
+// caller's search_path, where the session's temporary schema comes first unless it is listed. The revoke rule above
+// covers these procedures and ALTER statements too. Older files are left as they are: 20261202200200 set every
+// existing DEFINER function's search_path.
+const DEFINER_SEARCH_PATH_REQUIRED_FROM = '20261202200200';
+const SEARCH_PATH_ITEM = String.raw`(?:'(?:[^']|'')*'|"(?:[^"]|"")*"|[A-Za-z_][A-Za-z0-9_$]*)`;
+const SEARCH_PATH_SETTING = new RegExp(String.raw`\bSET\s+search_path\s*(?:=|\bTO\b)\s*(${SEARCH_PATH_ITEM}(?:\s*,\s*${SEARCH_PATH_ITEM})*)|\bSET\s+search_path\s+FROM\s+CURRENT\b|\bRESET\s+(?:search_path|ALL)\b`, 'gi');
+function searchPathEndsInTemp(value) {
+  if (value === undefined) return false;
+  const last = [...value.matchAll(new RegExp(SEARCH_PATH_ITEM, 'g'))].at(-1)?.[0] || '';
+  const name = /^['"]/.test(last) ? last.slice(1, -1) : last.toLowerCase();
+  return name === 'pg_temp';
+}
+// Skips a parenthesised argument list starting at `i` and returns the index after it.
+function skipParens(text, i) {
+  let depth = 0;
+  for (; i < text.length; i++) {
+    if (text[i] === '(') depth++;
+    else if (text[i] === ')' && --depth === 0) return i + 1;
+  }
+  return i;
+}
+// The clauses of a CREATE FUNCTION/PROCEDURE statement, from the end of its arguments: the header before the body and,
+// for an AS $tag$ or AS '...' body, the options after it up to the statement's end.
+function routineClauses(text, from) {
+  const rest = text.slice(from);
+  const body = /\bAS\s+(\$[A-Za-z0-9_]*\$)|\bAS\s+'|\bBEGIN\s+ATOMIC\b|\bRETURN\b|;/i.exec(rest);
+  if (!body) return rest;
+  const header = rest.slice(0, body.index);
+  let after = -1;
+  if (body[1]) {
+    const end = rest.indexOf(body[1], body.index + body[0].length);
+    after = end < 0 ? -1 : end + body[1].length;
+  } else if (/^AS\s+'$/i.test(body[0])) {
+    const string = /^'(?:[^']|'')*'/.exec(rest.slice(body.index + body[0].length - 1));
+    after = string ? body.index + body[0].length - 1 + string[0].length : -1;
+  }
+  if (after < 0) return header;
+  const semicolon = rest.indexOf(';', after);
+  return header + ' ' + rest.slice(after, semicolon < 0 ? undefined : semicolon);
+}
+// SECURITY DEFINER routines a migration creates, replaces or alters into one, each with every search_path setting the
+// file gives it (CREATE clauses and ALTER statements; FROM CURRENT and RESET count as settings without pg_temp).
+function definerRoutines(sql) {
+  const text = withoutLineComments(sql);
+  const routines = new Map();
+  const entry = (schema, name) => {
+    const key = `${schema}.${name}`;
+    if (!routines.has(key)) routines.set(key, { schema, name, definer: false, searchPaths: [] });
+    return routines.get(key);
+  };
+  const settings = clauses => [...clauses.matchAll(SEARCH_PATH_SETTING)].map(match => match[1]);
+  const create = new RegExp(String.raw`\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\s+(?:${IDENT}\s*\.\s*)?${IDENT}\s*(?=\()`, 'gi');
+  const alter = new RegExp(String.raw`\bALTER\s+(?:FUNCTION|PROCEDURE|ROUTINE)\s+(?:${IDENT}\s*\.\s*)?${IDENT}\s*`, 'gi');
+  for (const [kind, pattern] of [['create', create], ['alter', alter]]) {
+    for (const match of text.matchAll(pattern)) {
+      let at = match.index + match[0].length;
+      if (text[at] === '(') at = skipParens(text, at);
+      else if (kind === 'create') continue;
+      let clauses;
+      if (kind === 'create') clauses = routineClauses(text, at);
+      else { const end = text.indexOf(';', at); clauses = text.slice(at, end < 0 ? undefined : end); }
+      const routine = entry(match[1] ? identifier(match[1]) : 'public', identifier(match[2]));
+      if (/\bSECURITY\s+DEFINER\b/i.test(clauses)) routine.definer = true;
+      routine.searchPaths.push(...settings(clauses));
+    }
+  }
+  return [...routines.values()].filter(routine => routine.definer);
 }
 
 // From this version on, a SECURITY DEFINER function with a parameter that defaults to auth.uid() may be granted to
@@ -170,7 +242,17 @@ function validate(policy, files) {
         errors.push(`Document compatibility with the currently deployed app: ${name}`);
       }
       if (!/lock_timeout/i.test(sql)) errors.push(`Set a bounded lock_timeout: ${name}`);
-      if (match[1] >= DEFINER_REVOKE_REQUIRED_FROM) {
+      if (match[1] >= DEFINER_SEARCH_PATH_REQUIRED_FROM) {
+        for (const routine of definerRoutines(sql)) {
+          const label = `${routine.schema}."${routine.name}"`;
+          if (!routine.searchPaths.length || !routine.searchPaths.every(searchPathEndsInTemp)) {
+            errors.push(`Set search_path on SECURITY DEFINER routine ${label} in the same migration, ending in pg_temp (SET search_path = public, pg_temp): ${name}`);
+          }
+          if (routine.schema === 'public' && !RLS_POLICY_HELPERS.has(routine.name) && !clientsCannotExecute(sql, routine.name)) {
+            errors.push(`Revoke EXECUTE on SECURITY DEFINER routine ${label} from PUBLIC, anon and authenticated in the same migration: ${name}`);
+          }
+        }
+      } else if (match[1] >= DEFINER_REVOKE_REQUIRED_FROM) {
         for (const fn of definerFunctions(sql)) {
           if (!RLS_POLICY_HELPERS.has(fn) && !clientsCannotExecute(sql, fn)) {
             errors.push(`Revoke EXECUTE on SECURITY DEFINER function public."${fn}" from PUBLIC, anon and authenticated in the same migration: ${name}`);

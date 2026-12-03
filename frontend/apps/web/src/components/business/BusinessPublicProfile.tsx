@@ -32,6 +32,7 @@ import { queryKeys } from '@/lib/query-keys';
 import ErrorState from '@/components/ui/ErrorState';
 import { chosenUsername } from '@pantopus/utils';
 import { streetLine } from './shared/streetLine';
+import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import TrustLinesList from './claim/TrustLines';
 import type { TrustLine } from './claim/claimApi';
 
@@ -271,6 +272,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     onSendMessage: handleSendContactMessage,
     canContact: !!currentUser,
   };
+  const websiteHref = safeHttpUrl(profile.website);
 
   return (
     <div className="bg-app-surface-raised min-h-screen">
@@ -470,9 +472,13 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
               </div>
               {profile.website && (
                 <InfoCard icon="🌐" label="Website">
-                  <a href={profile.website} target="_blank" rel="noopener noreferrer" className="text-violet-600 hover:underline text-sm truncate">
-                    {profile.website.replace(/^https?:\/\//, '')}
-                  </a>
+                  {websiteHref ? (
+                    <a href={websiteHref} target="_blank" rel="noopener noreferrer" className="text-violet-600 hover:underline text-sm truncate">
+                      {profile.website.replace(/^https?:\/\//, '')}
+                    </a>
+                  ) : (
+                    <span className="text-sm truncate">{profile.website}</span>
+                  )}
                 </InfoCard>
               )}
               {profile.public_email && (

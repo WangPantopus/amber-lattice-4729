@@ -183,7 +183,10 @@ describe('Existing standalone upload types', () => {
   ])('stores existing caller type %s within the existing File schema', async (requested, stored, context, mime, name) => {
     let req = request(app).post('/api/files/upload');
     if (requested) req = req.field('file_type', requested);
-    const bytes = mime.startsWith('image/') ? jpeg : mime.startsWith('audio/') ? m4a : Buffer.from('synthetic standalone attachment');
+    // A .doc is an OLE compound file: its upload is checked for that signature.
+    const doc = Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(504)]);
+    const bytes = mime.startsWith('image/') ? jpeg : mime.startsWith('audio/') ? m4a
+      : mime === 'application/msword' ? doc : Buffer.from('synthetic standalone attachment');
     const response = await req.attach('file', bytes, { filename: name, contentType: mime });
     expect(response.status).toBe(201);
     expect(db.getTable('File').at(-1)).toMatchObject({

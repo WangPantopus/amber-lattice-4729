@@ -15,6 +15,7 @@
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
+const { PROPERTY_AUTHORITY_ROLES } = require('../utils/authorityResolution');
 
 async function requireAuthority(req, res, next) {
   const userId = req.user?.id;
@@ -66,8 +67,9 @@ async function requireAuthority(req, res, next) {
 }
 
 /**
- * Check if the user is a member of a business that holds authority
- * over the given home. Checks SeatBinding first, then BusinessTeam (legacy).
+ * Check if the user is an owner or admin of a business that holds authority
+ * over the given home (utils/authorityResolution.js PROPERTY_AUTHORITY_ROLES).
+ * Checks SeatBinding first, then BusinessTeam (legacy).
  */
 async function _findBusinessAuthority(userId, homeId) {
   try {
@@ -84,7 +86,8 @@ async function _findBusinessAuthority(userId, homeId) {
         .from('BusinessSeat')
         .select('id, business_user_id')
         .in('id', seatIds)
-        .eq('is_active', true);
+        .eq('is_active', true)
+        .in('role_base', PROPERTY_AUTHORITY_ROLES);
 
       if (seats && seats.length > 0) {
         const seatBizIds = [...new Set(seats.map((s) => s.business_user_id))];
@@ -107,7 +110,8 @@ async function _findBusinessAuthority(userId, homeId) {
       .from('BusinessTeam')
       .select('business_user_id')
       .eq('user_id', userId)
-      .eq('is_active', true);
+      .eq('is_active', true)
+      .in('role_base', PROPERTY_AUTHORITY_ROLES);
 
     if (!memberships || memberships.length === 0) return null;
 

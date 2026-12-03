@@ -21,7 +21,6 @@ import {
   SlotPicker,
   decodeError,
   asSlotConflict,
-  saveManageToken,
   type Pillar,
 } from "@/components/scheduling";
 import { webFeatureFlags } from "@/lib/featureFlags";
@@ -98,7 +97,6 @@ export default function OneOffLanding({
         phone: phone.trim() || null,
         timezone: tz,
       });
-      saveManageToken(`oneoff:${token}`, res.manageToken);
       const next: CreatedState = {
         manageToken: res.manageToken,
         clientSecret: res.clientSecret,

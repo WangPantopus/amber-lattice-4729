@@ -22,13 +22,14 @@ import okhttp3.Response
  *   the extras. Without it a plan still picking its date does not exist, and every other plan reads without the
  *   extras' fields.
  *
- * Nothing else changes for a person without the server's switches: the server answers them exactly as before.
+ * Nothing else changes for a person without the server's switches: the server answers them exactly as before. Only
+ * requests for the API's origin ([ApiOrigin]) are marked.
  */
-class PlansBizInterceptor : Interceptor {
+class PlansBizInterceptor(private val origin: ApiOrigin) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         val url = request.url
-        if (!wantsBiz(url.encodedPath, url.queryParameter("layers"))) return chain.proceed(request)
+        if (!origin.matches(url) || !wantsBiz(url.encodedPath, url.queryParameter("layers"))) return chain.proceed(request)
         val markers = if (PLANS.matches(url.encodedPath)) PLANS_MARKERS else MARKERS
         val missing = markers.filter { url.queryParameter(it) == null }
         if (missing.isEmpty()) return chain.proceed(request)

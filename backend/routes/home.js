@@ -12,7 +12,7 @@ const multer = require('multer');
 const validate = require('../middleware/validate');
 const Joi = require('joi');
 const logger = require('../utils/logger');
-const { escapeIlike } = require('../utils/escapeIlike');
+const { ilikeContains } = require('../utils/escapeIlike');
 const { computeAddressHash, expandAbbreviations } = require('../utils/normalizeAddress');
 const homeAuthorityService = require('../services/homeAuthorityService');
 const homeListService = require('../services/homeListService');
@@ -1809,8 +1809,8 @@ router.get('/discover', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'Query must be at least 2 characters' });
     }
 
-    const fullSearchTerm = `%${escapeIlike(queryText)}%`;
-    const broadSearchTerm = `%${escapeIlike(primaryToken)}%`;
+    const fullSearchTerm = ilikeContains(queryText);
+    const broadSearchTerm = ilikeContains(primaryToken);
     const candidateLimit = Math.min(Math.max((safeOffset + safeLimit) * 8, 80), 400);
 
     const { data: homes, error } = await supabaseAdmin
@@ -3938,6 +3938,24 @@ router.get('/:id/vendors', verifyToken, requireSharedHomeContent, async (req, re
 });
 
 /**
+ * Whether a vendor's website can be kept: empty (no website), or an http or https address, since the apps open it
+ * as a link.
+ */
+function isVendorWebsite(value) {
+  if (value === undefined || value === null || value === '') return true;
+  if (typeof value !== 'string') return false;
+  const text = value.trim();
+  if (!/^https?:\/\/\S+$/i.test(text)) return false;
+  try {
+    return ['http:', 'https:'].includes(new URL(text).protocol);
+  } catch {
+    return false;
+  }
+}
+
+const VENDOR_WEBSITE_REFUSAL = { error: 'website must be an http:// or https:// address' };
+
+/**
  * POST /api/homes/:id/vendors
  */
 router.post('/:id/vendors', verifyToken, requireSharedHomeContent, async (req, res) => {
@@ -3951,6 +3969,7 @@ router.post('/:id/vendors', verifyToken, requireSharedHomeContent, async (req, r
     const { name, service_category, phone, email, website, contact, rating, notes } = req.body;
 
     if (!name) return res.status(400).json({ error: 'name is required' });
+    if (!isVendorWebsite(website)) return res.status(400).json(VENDOR_WEBSITE_REFUSAL);
 
     const { data, error } = await supabaseAdmin
       .from('HomeVendor')
@@ -3960,7 +3979,7 @@ router.post('/:id/vendors', verifyToken, requireSharedHomeContent, async (req, r
         service_category: service_category || null,
         phone: phone || null,
         email: email || null,
-        website: website || null,
+        website: website ? website.trim() : null,
         contact: contact || {},
         rating: rating || null,
         notes: notes || null,
@@ -3997,6 +4016,8 @@ router.put('/:id/vendors/:vendorId', verifyToken, requireSharedHomeContent, asyn
     for (const key of allowed) {
       if (req.body[key] !== undefined) updates[key] = req.body[key];
     }
+    if (!isVendorWebsite(updates.website)) return res.status(400).json(VENDOR_WEBSITE_REFUSAL);
+    if (updates.website) updates.website = updates.website.trim();
     updates.updated_at = new Date().toISOString();
 
     const { data, error } = await supabaseAdmin
@@ -4252,7 +4273,7 @@ router.get('/:id/businesses/search', verifyToken, requireSharedHomeContent, asyn
       .from('User')
       .select('id, username, name, profile_picture_url, average_rating, review_count')
       .eq('account_type', 'business')
-      .or(`name.ilike.%${escapeIlike(q)}%,username.ilike.%${escapeIlike(q)}%`)
+      .or(`name.ilike.${ilikeContains(q)},username.ilike.${ilikeContains(q)}`)
       .limit(10);
 
     // Also get profile info for results

@@ -919,6 +919,7 @@ const supabaseAdmin = {
     if (_rpcMock) return _rpcMock(...args);
     if (CHAT_RPCS[args[0]]) return CHAT_RPCS[args[0]](args[1] || {});
     if (args[0] === 'reconcile_payment_wallet_release') return require('./walletRelease')(args[1], getTable);
+    if (args[0] === 'claim_persona_dm_thread_quota') return require('./personaDmQuota')(args[1], getTable);
     // Read-only capability defaults closed in unrelated Home route fixtures.
     // Deletion/authority behavior itself is covered by real SQL contracts.
     if (args[0] === 'home_delete_eligibility') return { data: { allowed: false, deleted: false, code: 'HOME_DELETE_ACCESS_DENIED' }, error: null };

@@ -714,7 +714,10 @@ export default function ManageSupportTrainPage() {
                     >
                       <td className="px-4 py-3 text-app-text font-medium">
                         {r.user?.name || r.guest_name || '—'}
-                        {!r.user && r.guest_email && <div className="text-xs font-normal text-app-text-muted">{r.guest_email} · by email</div>}
+                        {!r.user && r.guest_email && (
+                          // Only organizers receive a guest's address; anyone else gets a private stand-in.
+                          <div className="text-xs font-normal text-app-text-muted">{r.guest_email.includes('@') ? `${r.guest_email} · by email` : 'Signed up by email'}</div>
+                        )}
                         {r.private_note_to_organizer && (
                           <div className="text-xs font-normal text-app-text-muted mt-0.5">Note to you: “{r.private_note_to_organizer}”</div>
                         )}

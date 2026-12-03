@@ -2,7 +2,6 @@
 
 package app.pantopus.android.ui.screens.status.waiting_room
 
-import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -27,6 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import timber.log.Timber
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -164,7 +164,7 @@ class WaitingRoomViewModel
             when (val result = homesRepo.myOwnershipClaims()) {
                 is NetworkResult.Success -> applyClaims(result.data.claims.firstOrNull { it.homeId == homeId })
                 is NetworkResult.Failure -> {
-                    Log.w(TAG, "waitingRoom.load failed: ${result.error.message}")
+                    Timber.tag(TAG).w("waitingRoom.load failed: %s", result.error.message)
                     _leavesToMyHomes.value = false
                     _phase.value = WaitingRoomPhase.Notice(WaitingRoomNotice.LoadFailed)
                 }
@@ -457,8 +457,9 @@ class WaitingRoomViewModel
             }
         }
 
+        /** Debug builds only: a release build keeps no log of which home this is. */
         private fun log(action: String) {
-            Log.i(TAG, "waitingRoom.action home=$homeId action=$action")
+            Timber.tag(TAG).d("waitingRoom.action home=%s action=%s", homeId, action)
         }
 
         companion object {
