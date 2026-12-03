@@ -230,15 +230,17 @@ function gdeltSource(regionId) {
 // ── State regions ───────────────────────────────────────────────────────────
 
 // DC has no States Newsroom outlet: The 51st, the District's nonprofit newsroom on its own government (its feed read
-// through the fetch guard on 2026-12-02: 15 items, 4 in the last week, free). Not an open licence, so its stories
+// through the fetch guard on 2026-12-02: 15 items, 4 in the last week, free). No licence offered, so its stories
 // are brief-only.
 const DC_OUTLET = Object.freeze({ name: 'The 51st', feed: 'https://51st.news/rss/', rights: 'commercial_brief' });
 
 function stateFeed(code) {
   if (code === 'DC') return DC_OUTLET;
   const outlet = stateOutlet(code);
-  // States Newsroom's outlets and its partners offer their stories for free republication with credit.
-  return outlet ? { ...outlet, rights: 'open_license' } : null;
+  // Brief-only, as every outlet's stories are: States Newsroom's outlets are CC BY-NC-ND 4.0 (not for commercial use),
+  // and the partners that allow commercial republication allow it word for word only (licences read December 3, 2026;
+  // see sourceHealth.js).
+  return outlet ? { ...outlet, rights: 'commercial_brief' } : null;
 }
 
 /** The states (and DC) that get a state region: those with a capitol outlet. */
@@ -332,6 +334,40 @@ async function ensureStateRegion(code, { force = false } = {}) {
     .eq('region', region.region).eq('source_id', sourceId).maybeSingle();
   if (error) throw error;
   const note = parsedNote(existing?.check_note);
+  // An outlet its own terms keep us from reading (stateOutlets.js `paused`): written as paused by its terms, never read
+  // and never turned on by a rule. A person who turns it on on /app/admin/sources (with the outlet's written
+  // permission) decides: that row stays as they left it.
+  if (feed.paused) {
+    const personOn = Boolean(existing?.active && existing.auto_approved === false && note?.reviewed_at);
+    const alreadyPaused = existing && !existing.active && note?.health?.paused_by === 'terms';
+    if (!personOn && !alreadyPaused) {
+      const now = new Date().toISOString();
+      const { error: pauseError } = await supabaseAdmin.from('seeder_sources').upsert({
+        source_id: sourceId,
+        source_type: 'rss',
+        url: existing?.url || feed.feed,
+        category: 'local_news',
+        display_name: feed.name,
+        region: region.region,
+        active: false,
+        priority: 2,
+        access: 'free',
+        auto_approved: false,
+        rights_tier: feed.rights,
+        review_state: 'paused',
+        check_note: JSON.stringify({
+          ...(note || {}), v: 1, status: 'paused',
+          health: { ...(note?.health || {}), paused_at: now, paused_by: 'terms', paused_reason: feed.paused },
+        }),
+      }, { onConflict: 'source_id,region' });
+      if (pauseError) throw pauseError;
+      afterRegionChange([region.region]);
+      logger.info('Around you state outlet paused by its terms', { region: region.region, source: sourceId });
+    } else if (made) {
+      afterRegionChange();
+    }
+    return region;
+  }
   const checkedRecently = note?.checked_at && Date.now() - Date.parse(note.checked_at) < STATE_RECHECK_MS;
   // A row a person turned off or decided on stays as they left it; a rule's paused row is checked again daily.
   const ruleOwned = !existing || (existing.auto_approved && !existing.active && existing.review_state === 'paused');
