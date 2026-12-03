@@ -34,13 +34,16 @@ function payoutState(p) {
   return 'on_its_way';
 }
 
-function payoutText(p) {
+function payoutText(p, timeZone = 'UTC') {
   const state = payoutState(p);
   if (state === 'refunded') return 'Refunded in full; nothing is paid out.';
   if (state === 'disputed') return 'Held while the customer\'s bank reviews a dispute.';
-  if (state === 'paid_out') return `Paid out${p.transfer_completed_at ? ` on ${String(p.transfer_completed_at).slice(0, 10)}` : ''}.`;
+  if (state === 'paid_out') {
+    const on = shared.dayText(p.transfer_completed_at, timeZone);
+    return on ? `Paid out on ${on}.` : 'Paid out.';
+  }
   const times = [p.cooling_off_ends_at, p.payout_after].filter(Boolean).map((t) => Date.parse(t)).filter(Number.isFinite);
-  const when = times.length ? new Date(Math.max(...times)).toISOString().slice(0, 10) : null;
+  const when = times.length ? shared.dayText(Math.max(...times), timeZone) : null;
   return when ? `On its way: paid out after ${when}.` : 'On its way.';
 }
 
@@ -111,7 +114,7 @@ async function detail(payment) {
   return {
     ...summary(payment, names),
     lines: lines(payment),
-    payout_text: payoutText(payment),
+    payout_text: payoutText(payment, await shared.businessTimeZone(refunds.businessOf(payment))),
     method_text: payment.metadata?.method_text || 'Card',
     receipt_mail_id: payment.metadata?.receipt_mail_id || null,
     refundable: refunds.refundableOf(payment, credit),

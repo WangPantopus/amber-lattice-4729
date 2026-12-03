@@ -22,7 +22,29 @@ const logger = require('../../utils/logger');
 function money(cents) {
   const n = Number(cents || 0);
   const sign = n < 0 ? '−' : '';
-  return `${sign}$${(Math.abs(n) / 100).toFixed(2)}`;
+  return `${sign}$${(Math.abs(n) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/** "Dec 5" for a time, in `timeZone` (the business's own; UTC when it has none). Null for no or a bad time. */
+function dayText(at, timeZone = 'UTC') {
+  const t = at ? new Date(at) : null;
+  if (!t || Number.isNaN(t.getTime())) return null;
+  try {
+    return t.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone });
+  } catch (_) {
+    return t.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  }
+}
+
+/** The business's own time zone (its primary location's), or UTC. Never throws. */
+async function businessTimeZone(businessUserId) {
+  try {
+    const { data } = await supabaseAdmin.from('BusinessLocation').select('timezone')
+      .eq('business_user_id', businessUserId).eq('is_active', true).order('is_primary', { ascending: false }).limit(1).maybeSingle();
+    return data?.timezone || 'UTC';
+  } catch (_) {
+    return 'UTC';
+  }
 }
 
 /**
@@ -127,6 +149,6 @@ async function payerShortName(userId) {
 }
 
 module.exports = {
-  money, isBusinessInsider, OWN_BUSINESS, feeBasisFor, payoutAccountReady, CANNOT_RECEIVE, isBusinessAccount, payerShortName,
+  money, dayText, businessTimeZone, isBusinessInsider, OWN_BUSINESS, feeBasisFor, payoutAccountReady, CANNOT_RECEIVE, isBusinessAccount, payerShortName,
   personNames,
 };
