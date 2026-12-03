@@ -67,7 +67,7 @@ import {
 } from '@/lib/feedComposerEvents';
 import { launchFeatures, webFeatureFlags } from '@/lib/featureFlags';
 import { isSwitchedOff } from '@/components/reinvented/switchOff';
-import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
+import { useFeatureFlag, useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import { useShellReadsReleased } from '@/lib/shellReads';
 import { hubTodayQuery } from '@/lib/hubToday';
 import { useCardsOpenInChrome, useChristmasMail, useWaitingCardLanding } from '@/components/mailbox/cards/cardDoors';
@@ -1139,8 +1139,9 @@ function BusinessSidebarContent({ businessId, currentTab, showLabels, onNavigate
   const can = (permission: string) => access?.hasAccess === true && (access.isOwner || access.permissions.includes(permission));
 
   const onDash = isBusinessDashboard(pathname, businessId);
+  const businessFile = useFeatureFlag('business_file', { enabled: access?.hasAccess === true });
   // The dashboard's own tab bar draws the same list (components/business/workspaceTabs).
-  const tabs = businessTabsFor(access);
+  const tabs = businessTabsFor(access, { business_file: businessFile });
 
   const goTab = (tab: BusinessTabKey) => {
     router.push(businessTabHref(businessId, tab));

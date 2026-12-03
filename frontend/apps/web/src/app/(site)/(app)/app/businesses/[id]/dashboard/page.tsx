@@ -21,6 +21,9 @@ import {
   ActivityTab,
   InboxTab,
 } from '@/components/business/tabs';
+import ClaimBanner from '@/components/business/claim/ClaimBanner';
+import BusinessFileTab from '@/components/business/tabs/BusinessFileTab';
+import { useFeatureFlag } from '@/hooks/useFeatureFlag';
 import { BUSINESS_TABS, businessTabHref, businessTabsFor, isBusinessTabKey, type BusinessTabKey } from '@/components/business/workspaceTabs';
 
 export default function BusinessDashboardPage() {
@@ -49,7 +52,8 @@ export default function BusinessDashboardPage() {
   const can = (permission: string) => access.hasAccess && (access.isOwner || access.permissions.includes(permission));
 
   // The sidebar draws the same tabs, for the same roles (components/business/workspaceTabs).
-  const tabs = businessTabsFor(access);
+  const businessFile = useFeatureFlag('business_file', { enabled: access.hasAccess });
+  const tabs = businessTabsFor(access, { business_file: businessFile });
   const tabAllowed = tabs.some((t) => t.key === tab);
   const blockedTabLabel = BUSINESS_TABS.find((t) => t.key === tab)?.label || 'this section';
 
@@ -168,6 +172,14 @@ export default function BusinessDashboardPage() {
           <p className="text-sm text-app-secondary">Your role can&apos;t open {blockedTabLabel}. Ask the business owner for access.</p>
         )}
         {tabAllowed && tab === 'overview' && business && profile && (
+          <ClaimBanner
+            businessId={businessId}
+            businessName={business.name || 'your business'}
+            verificationStatus={profile.verification_status}
+            canEdit={can('profile.edit')}
+          />
+        )}
+        {tabAllowed && tab === 'overview' && business && profile && (
           <OverviewTab
             business={business}
             profile={profile}
@@ -181,6 +193,7 @@ export default function BusinessDashboardPage() {
             onUpdate={refresh}
           />
         )}
+        {tabAllowed && tab === 'file' && <BusinessFileTab businessId={businessId} />}
         {tabAllowed && tab === 'profile' && business && profile && (
           <ProfileTab
             business={business}

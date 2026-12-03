@@ -12,6 +12,8 @@ import {
   savedCategoryName,
 } from '@/components/business/businessCategories';
 import type { EntityType } from '@pantopus/types';
+import ClaimFlow from '@/components/business/claim/ClaimFlow';
+import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
 
 const STEPS = ['Type', 'Basic Info', 'Location', 'Hours', 'Media', 'Review'] as const;
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
@@ -25,7 +27,28 @@ const DEFAULT_HOURS: HoursEntry[] = DAY_NAMES.map((_, i) => ({
   is_closed: i === 0 || i === 6,
 }));
 
+// With `business_claim` on, the wizard opens on "Find your business" (K1–K6); "My business isn't listed — enter
+// manually" opens the wizard below, as it is with the switch off.
 export default function BusinessOnboardingPage() {
+  const router = useRouter();
+  const claim = useFeatureFlagState('business_claim');
+  const [manualName, setManualName] = useState<string | null>(null);
+
+  if (manualName !== null || claim.error || (claim.isFetched && !claim.enabled)) {
+    return <ManualBusinessWizard initialName={manualName || ''} />;
+  }
+  if (!claim.isFetched) return <div className="min-h-screen bg-app-surface-raised" data-testid="business-onboarding" />;
+  return (
+    <ClaimFlow
+      mode="create"
+      onManual={(query) => setManualName(query.trim())}
+      onExit={() => router.push('/app/businesses')}
+      onDone={(businessId) => router.push(`/app/businesses/${businessId}/dashboard`)}
+    />
+  );
+}
+
+function ManualBusinessWizard({ initialName }: { initialName: string }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -39,7 +62,7 @@ export default function BusinessOnboardingPage() {
   const [categoryKey, setCategoryKey] = useState<string | null>(null);
   const [entityType, setEntityType] = useState<EntityType>('for_profit');
   const [entityTypeChosen, setEntityTypeChosen] = useState(false);
-  const [name, setName] = useState('');
+  const [name, setName] = useState(initialName);
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [description, setDescription] = useState('');
