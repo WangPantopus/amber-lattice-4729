@@ -231,7 +231,8 @@ struct BallotLinksWell: View {
             VStack(spacing: Spacing.s0) {
                 ForEach(Array(links.enumerated()), id: \.offset) { index, link in
                     Button {
-                        if let url = URL(string: link.url) { openURL(url) }
+                        // An official site opens only as a web page (`ExternalLink`).
+                        if let url = ExternalLink.webURL(link.url) { openURL(url) }
                     } label: {
                         row(link)
                     }

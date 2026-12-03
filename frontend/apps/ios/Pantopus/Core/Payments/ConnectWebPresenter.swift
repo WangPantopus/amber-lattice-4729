@@ -31,7 +31,8 @@ public final class ConnectWebPresenter: NSObject, ConnectWebPresenting, SFSafari
     }
 
     public func present(url: URL) async {
-        guard let host = Self.topViewController() else { return }
+        // The in-app browser shows web pages only; any other address is not opened.
+        guard ExternalLink.isWeb(url), let host = Self.topViewController() else { return }
         await withCheckedContinuation { continuation in
             self.continuation = continuation
             let safari = SFSafariViewController(url: url)
