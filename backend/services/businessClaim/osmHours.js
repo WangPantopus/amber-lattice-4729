@@ -10,7 +10,9 @@ const { namesAgree } = require('../../utils/businessTieRule');
 const { parse } = require('../plans/placeHours');
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-const DEADLINE_MS = 2500;
+// How long a prefill waits for OSM. It runs beside the website reader (which can take several seconds), so this adds
+// little; a slower answer is kept for the next prefill.
+const DEADLINE_MS = 8000;
 const SAME_PLACE_M = 100;
 const cache = new Map();
 
@@ -58,35 +60,50 @@ function withDeadline(promise, ms) {
   ]);
 }
 
-/** One OSM element's hours, website and name by its ref ('node/123'). Null when OSM can't be asked in time. */
-async function osmHoursFor(ref) {
-  const match = String(ref || '').match(/^(node|way|relation)\/(\d+)$/);
-  if (!match) return null;
-  const hit = cache.get(ref);
-  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
-  let value = null;
-  try {
-    // eslint-disable-next-line global-require
-    const { askServers } = require('../plans/planPlaces');
-    const elements = await withDeadline(askServers(`[out:json][timeout:5];${match[1]}(${match[2]});out tags center;`,
-      { logPrefix: 'businessClaim.osm', userAgent: 'Pantopus/1.0 (business claim prefill)' }), DEADLINE_MS);
-    const element = (elements || [])[0];
-    if (element) {
-      const tags = element.tags || {};
-      value = {
+const inflight = new Map();
+
+/** Ask OSM once for a ref; the answer is kept a day whenever it comes, even after a caller stopped waiting. */
+function fetchOsm(ref, match) {
+  if (inflight.has(ref)) return inflight.get(ref);
+  // eslint-disable-next-line global-require
+  const { askServers } = require('../plans/planPlaces');
+  const promise = askServers(`[out:json][timeout:25];${match[1]}(${match[2]});out tags center;`,
+    { logPrefix: 'businessClaim.osm', userAgent: 'Pantopus/1.0 (business claim prefill)' })
+    .then((elements) => {
+      const element = (elements || [])[0];
+      const tags = element?.tags || {};
+      const value = element ? {
         name: tags.name || null,
         website: tags.website || tags['contact:website'] || null,
         hours: tags.opening_hours ? weeklyHours(tags.opening_hours) : null,
         lat: element.lat ?? element.center?.lat ?? null,
         lng: element.lon ?? element.center?.lon ?? null,
-      };
-    }
-  } catch (err) {
-    logger.info('businessClaim.osm_hours_unavailable', { error: err.message });
-    return null;
-  }
-  cache.set(ref, { at: Date.now(), value });
-  return value;
+      } : null;
+      cache.set(ref, { at: Date.now(), value });
+      return value;
+    })
+    .catch((err) => {
+      logger.info('businessClaim.osm_hours_unavailable', { error: err.message });
+      return null;
+    })
+    .finally(() => inflight.delete(ref));
+  inflight.set(ref, promise);
+  return promise;
+}
+
+/**
+ * One OSM element's hours, website and name by its ref ('node/123'), waiting at most `waitMs`. The public servers can
+ * take half a minute when busy; the answer still arrives and is kept a day, so the next prefill of this place has it.
+ * Null when it isn't here in time.
+ */
+async function osmHoursFor(ref, { waitMs = DEADLINE_MS } = {}) {
+  const match = String(ref || '').match(/^(node|way|relation)\/(\d+)$/);
+  if (!match) return null;
+  const hit = cache.get(ref);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(() => resolve(null), waitMs); });
+  return Promise.race([fetchOsm(ref, match), late]).finally(() => clearTimeout(timer));
 }
 
 /** The hours of the map place with the listing's name at the listing's spot (within 100 m), if there is one. */
@@ -95,7 +112,7 @@ async function osmHoursNear(listing) {
     // eslint-disable-next-line global-require
     const { searchVenues } = require('../geo/venues');
     const { places } = await withDeadline(searchVenues({ q: listing.name, latitude: listing.lat, longitude: listing.lng,
-      limit: 3 }), DEADLINE_MS);
+      limit: 3 }), 2500);
     const venue = (places || []).find((p) => namesAgree(p.name, listing.name) && p.distance_m <= SAME_PLACE_M);
     return venue ? osmHoursFor(venue.place_id.replace(/^osm:/, '')) : null;
   } catch (err) {
