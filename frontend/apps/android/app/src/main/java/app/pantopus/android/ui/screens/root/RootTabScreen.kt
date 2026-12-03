@@ -432,9 +432,10 @@ import app.pantopus.android.ui.screens.place.privacy.PlacePrivacyMirrorScreen
 import app.pantopus.android.ui.screens.place.pulse.PLACE_PULSE_HOME_ID_KEY
 import app.pantopus.android.ui.screens.place.pulse.PlacePulseScreen
 import app.pantopus.android.ui.screens.place.today.TodayTabScreen
-import app.pantopus.android.ui.screens.place.today.magazine.reader.StoryReaderScreen
-import app.pantopus.android.ui.screens.place.today.magazine.reader.StoryReaderPane
+import app.pantopus.android.ui.screens.place.today.magazine.AroundYouLinkResolverViewModel
 import app.pantopus.android.ui.screens.place.today.magazine.STORY_READER_KEY
+import app.pantopus.android.ui.screens.place.today.magazine.reader.StoryReaderPane
+import app.pantopus.android.ui.screens.place.today.magazine.reader.StoryReaderScreen
 import app.pantopus.android.ui.screens.place.verify.BillVerifiedScreen
 import app.pantopus.android.ui.screens.place.verify.LocationCheckScreen
 import app.pantopus.android.ui.screens.place.verify.PLACE_VERIFY_ADDRESS_KEY
@@ -2922,6 +2923,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     val pendingDeepLink by DeepLinkRouter.pending.collectAsStateWithLifecycle()
     // Fetches nothing until a chat link needs its direct room's other person.
     val deepLinkChatResolver: DeepLinkChatResolverViewModel = hiltViewModel()
+    val aroundYouLinks: AroundYouLinkResolverViewModel = hiltViewModel()
     val assistantLinks: AssistantLinkViewModel = hiltViewModel()
     val reinventedLink =
         if (pulseReinvented) {
@@ -3050,8 +3052,17 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.Post -> {
-                openPulseTab()
-                navController.navigate(ChildRoutes.pulsePost(pending.id))
+                // An Around you story's post (a public story page's "Open in Pantopus", a notice about it): the Story
+                // Reader over Today. Any other post, or no answer in time: its page, as before.
+                val storyId = aroundYouLinks.storyForPost(pending.id)
+                if (storyId != null) {
+                    navController.navigateToRootTab(PantopusRoute.Today)
+                    navController.navigate(ChildRoutes.aroundStory(storyId))
+                    DeepLinkRouter.completeArrival(pending)
+                } else {
+                    openPulseTab()
+                    navController.navigate(ChildRoutes.pulsePost(pending.id))
+                }
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.Conversation -> {
