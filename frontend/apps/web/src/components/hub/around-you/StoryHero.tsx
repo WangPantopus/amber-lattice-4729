@@ -6,13 +6,20 @@
 import dynamic from 'next/dynamic';
 import { useState } from 'react';
 import { ChevronLeft, ChevronRight, Navigation, ZoomIn, ZoomOut } from 'lucide-react';
-import type { StoryHero as Hero } from '@pantopus/api';
+import type { StoryHero as Hero, StoryCard, StorySource } from '@pantopus/api';
 import { MAP_PUBLIC_TOKEN } from '@/components/map/constants';
 import type { Paper } from './readerSettings';
 
 const StoryMap = dynamic(() => import('./StoryMap'), { ssr: false, loading: () => null });
 
 const TONE = { primary: '#0369A1', amber: '#B45309', red: '#B91C1C' } as const;
+
+type Masthead = Extract<Hero, { kind: 'typography' }>;
+
+// Below the md breakpoint (768 px): the complement of Tailwind's `md:`, which every browser reads.
+const PHONE = 'not all and (min-width: 768px)';
+// A 1×1 clear GIF, written into the page: what a phone's <picture> picks instead of the photo, so nothing is fetched.
+const NO_PICTURE = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
 const ACCENT: Record<string, { bg: string; fg: string; border: string }> = {
   amber: { bg: 'var(--p-amber-tint)', fg: 'var(--p-amber)', border: 'var(--p-amber-border)' },
@@ -166,7 +173,26 @@ function StatHero({ hero }: { hero: Extract<Hero, { kind: 'stat' }> }) {
   );
 }
 
-function MediaHero({ hero, compact }: { hero: Extract<Hero, { kind: 'licensed_media' }>; compact: boolean }) {
+/**
+ * A picture from 768 px up: below that the page draws a masthead instead, and the picture picks the blank above, so a
+ * phone never asks for the outlet's file. (An <img> under `display: none` is still fetched; a <picture> source isn't.)
+ */
+export function FromTablet({ on, children }: { on: boolean; children: React.ReactElement }) {
+  if (!on) return children;
+  return (
+    <picture className="contents">
+      <source media={PHONE} srcSet={NO_PICTURE} />
+      {children}
+    </picture>
+  );
+}
+
+function MediaHero({ hero, compact, fromTablet = false }: {
+  hero: Extract<Hero, { kind: 'licensed_media' }>;
+  compact: boolean;
+  /** Only from 768 px (a public page, which draws a masthead on phones). */
+  fromTablet?: boolean;
+}) {
   const [index, setIndex] = useState(0);
   const items = hero.items.filter((item) => item.url);
   if (!items.length) return null;
@@ -180,10 +206,14 @@ function MediaHero({ hero, compact }: { hero: Extract<Hero, { kind: 'licensed_me
       <div className={`relative overflow-hidden rounded-2xl border border-[var(--p-border)] bg-[var(--p-surface-sunken)] ${compact ? 'h-40' : 'h-56 md:h-72'}`}>
         {/* Licensed or public-domain pictures from the story's own record (any host). An official source's picture is
             often a flyer with words on it, so the whole picture shows, over a soft blur of itself. */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={item.url} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-2xl" decoding="async" referrerPolicy="no-referrer" {...load} />
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={item.url} alt={item.alt} className="relative h-full w-full object-contain" decoding="async" referrerPolicy="no-referrer" {...load} />
+        <FromTablet on={fromTablet}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={item.url} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-2xl" decoding="async" referrerPolicy="no-referrer" {...load} />
+        </FromTablet>
+        <FromTablet on={fromTablet}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={item.url} alt={item.alt} className="relative h-full w-full object-contain" decoding="async" referrerPolicy="no-referrer" {...load} />
+        </FromTablet>
         {/* A card shows the first picture only: the card itself opens the story. */}
         {items.length > 1 && !compact ? (
           <>
@@ -224,7 +254,7 @@ function sameWords(a: string, b: string): boolean {
   return Boolean(x) && (x === y || (x.length > 24 && y.startsWith(x)));
 }
 
-function TypographyHero({ hero, headline }: { hero: Extract<Hero, { kind: 'typography' }>; headline?: string }) {
+function TypographyHero({ hero, headline }: { hero: Masthead; headline?: string }) {
   // A callout that only repeats the headline leaves a slim masthead: the eyebrow and the caption.
   const callout = headline && sameWords(hero.callout, headline) ? null : hero.callout;
   const size = !callout ? '' : callout.length > 60 ? 'text-xl' : callout.length > 28 ? 'text-2xl' : 'text-3xl';
@@ -241,8 +271,25 @@ function TypographyHero({ hero, headline }: { hero: Extract<Hero, { kind: 'typog
   );
 }
 
+/**
+ * The typographic masthead a public page shows on a phone in place of a story's photo (coordinator, 2026-12-03): the
+ * photo is the outlet's own file, never copied or resized (founder, 2026-11-15), so on a phone's connection it would be
+ * the page's slowest part. Worded as the server words a story's own masthead: topic and place, and who reported it.
+ */
+export function photoMasthead(story: StoryCard, sources: StorySource[]): Masthead {
+  const place = (story.place_label || '').split(',')[0].trim();
+  const outlets = [...new Set(sources.map((source) => source.outlet_name).filter(Boolean))].slice(0, 3);
+  const reported = outlets.length > 1 ? `${outlets.slice(0, -1).join(', ')} & ${outlets[outlets.length - 1]}` : outlets[0];
+  return {
+    kind: 'typography',
+    eyebrow: `${story.topic_label}${place ? ` · ${place}` : ''}`.toUpperCase(),
+    callout: story.headline,
+    caption: reported ? `Reported by ${reported}` : story.rights_badge,
+  };
+}
+
 /** The story's hero. `compact` is the magazine's lead card (no buttons; the card opens the story). */
-export default function StoryHero({ hero, compact = false, paper, distanceLabel = null, headline }: {
+export default function StoryHero({ hero, compact = false, paper, distanceLabel = null, headline, phoneMasthead = null }: {
   hero: Hero;
   compact?: boolean;
   paper: Paper;
@@ -250,11 +297,26 @@ export default function StoryHero({ hero, compact = false, paper, distanceLabel 
   distanceLabel?: string | null;
   /** The story's headline, so a masthead doesn't say it twice. */
   headline?: string;
+  /** A public page: below 768 px this masthead stands in for a photo hero, and the photo shows from 768 px. */
+  phoneMasthead?: Masthead | null;
 }) {
   switch (hero.kind) {
     case 'map': return <MapHero hero={hero} compact={compact} paper={paper} distanceLabel={distanceLabel} />;
     case 'stat': return <StatHero hero={hero} />;
-    case 'licensed_media': return <MediaHero hero={hero} compact={compact} />;
+    case 'licensed_media':
+      if (phoneMasthead && !compact) {
+        return (
+          <div>
+            <div className="md:hidden" data-testid="storyHeroPhoneMasthead">
+              <TypographyHero hero={phoneMasthead} headline={headline} />
+            </div>
+            <div className="hidden md:block">
+              <MediaHero hero={hero} compact={compact} fromTablet />
+            </div>
+          </div>
+        );
+      }
+      return <MediaHero hero={hero} compact={compact} />;
     case 'typography': return <TypographyHero hero={hero} headline={headline} />;
     default: return null;
   }

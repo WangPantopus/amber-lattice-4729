@@ -60,7 +60,7 @@ import LocalBriefs from '@/components/hub/around-you/LocalBriefs';
 import StoryReader from '@/components/hub/around-you/StoryReader';
 import { townOf } from '@/components/hub/around-you/AroundYouMagazine';
 import {
-  aroundYouQuery, leaveStory, pushStoryPath, replaceStoryPath, storyIdFromPath, storyPath, type TodayHalf,
+  aroundYouQuery, briefsFromEdition, leaveStory, pushStoryPath, replaceStoryPath, storyIdFromPath, storyPath, type TodayHalf,
 } from '@/lib/aroundYou';
 import GuidanceScreen from '@/components/guidance/GuidanceScreen';
 import {
@@ -269,6 +269,13 @@ export default function HubTodayPage() {
   const showAround = !!aroundData && half === 'around';
   // The magazine (2026-12-02); a server from before it sends the headlines alone, drawn as they were.
   const magazine = aroundData?.magazine ?? null;
+  // At home's "Top local briefs around you": the server's two for your place. In area view (a kept point, no address)
+  // Today's answer has none, so the same two (the lead and the first row) come from the area's own edition, as the
+  // apps draw them (2026-12-03).
+  const localBriefs = useMemo(
+    () => (briefing?.local_briefs?.length ? briefing.local_briefs : areaView ? briefsFromEdition(magazine) : []),
+    [briefing, areaView, magazine],
+  );
   const wide = useWideLayout();
   const viewer = useMe();
   const viewerId = viewer.data?.id ?? null;
@@ -653,7 +660,7 @@ export default function HubTodayPage() {
               )}
 
               {/* Top local briefs around you (2026-12-02): open in Around you's Story Reader */}
-              {briefing.local_briefs?.length ? <LocalBriefs briefs={briefing.local_briefs} onOpen={openBrief} /> : null}
+              {localBriefs.length ? <LocalBriefs briefs={localBriefs} onOpen={openBrief} /> : null}
 
               {/* Actions */}
               {briefing.actions.length > 0 && (

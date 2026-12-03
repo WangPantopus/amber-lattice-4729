@@ -73,7 +73,7 @@ function PaymentSettingsPageContent() {
     try {
       const result = await api.payments.connectStripeDashboard();
       if (result.dashboardUrl) {
-        window.open(result.dashboardUrl, "_blank");
+        window.open(result.dashboardUrl, "_blank", "noopener,noreferrer");
       }
     } catch (err) {
       console.error("Failed to open Stripe dashboard:", err);

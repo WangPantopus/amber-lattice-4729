@@ -103,15 +103,29 @@ function pdfBlock(bytes) {
 // A page object's dictionary names its type: /Type /Page (not /Pages, the tree above them).
 const PAGE_TYPE = /\/Type\s*\/Page(?![A-Za-z])/;
 
-/** The object numbers of the page objects packed in a compressed object stream (PDF 1.5+). */
-function pagesInObjectStream(dictionary, data) {
+// How much a PDF's object streams may expand to while its pages are counted: one stream, and all of them together.
+// An object stream holds small dictionaries (a few hundred bytes each), so a real file stays far below both; a
+// stream that would go past either is skipped, never inflated in full.
+const MAX_OBJECT_STREAM_BYTES = 8 * 1024 * 1024;
+const MAX_INFLATED_BYTES_PER_PDF = 32 * 1024 * 1024;
+
+/**
+ * The object numbers of the page objects packed in a compressed object stream (PDF 1.5+). `budget.left` is how many
+ * more bytes this PDF's streams may inflate to; it shrinks by what this one used.
+ */
+function pagesInObjectStream(dictionary, data, budget = { left: MAX_INFLATED_BYTES_PER_PDF }) {
   const count = Number(/\/N\s+(\d+)/.exec(dictionary)?.[1]);
   const first = Number(/\/First\s+(\d+)/.exec(dictionary)?.[1]);
   if (!Number.isInteger(count) || !Number.isInteger(first) || !/\/FlateDecode\b/.test(dictionary)) return [];
+  const limit = Math.min(MAX_OBJECT_STREAM_BYTES, budget.left);
+  if (limit <= 0) return [];
   let text;
   try {
-    text = zlib.inflateSync(data, { finishFlush: zlib.constants.Z_SYNC_FLUSH }).toString('latin1');
+    const inflated = zlib.inflateSync(data, { finishFlush: zlib.constants.Z_SYNC_FLUSH, maxOutputLength: limit });
+    budget.left -= inflated.length;
+    text = inflated.toString('latin1');
   } catch {
+    // Not a stream zlib reads, or one larger than its share (zlib stops at the limit).
     return [];
   }
   // The stream starts with pairs of numbers: each object's number and its offset after `first`.
@@ -135,6 +149,7 @@ function pdfFacts(bytes) {
   if (!isPdf(bytes)) return null;
   const text = bytes.toString('latin1');
   const pages = new Set();
+  const inflateBudget = { left: MAX_INFLATED_BYTES_PER_PDF };
   for (const object of text.matchAll(/(\d+)\s+\d+\s+obj\b/g)) {
     const at = object.index + object[0].length;
     const end = text.indexOf('endobj', at);
@@ -146,7 +161,7 @@ function pdfFacts(bytes) {
     if (streamAt >= 0 && /\/Type\s*\/ObjStm\b/.test(dictionary)) {
       const dataAt = at + streamAt + /\bstream\r?\n/.exec(body.slice(streamAt))[0].length;
       const dataEnd = text.lastIndexOf('endstream', end);
-      for (const page of pagesInObjectStream(dictionary, bytes.subarray(dataAt, dataEnd))) pages.add(page);
+      for (const page of pagesInObjectStream(dictionary, bytes.subarray(dataAt, dataEnd), inflateBudget)) pages.add(page);
     }
   }
   return { pages: pages.size, encrypted: /\/Encrypt\s*(?:\d+\s+\d+\s+R|<<)/.test(text) };

@@ -15,6 +15,7 @@
 const nodemailer = require('nodemailer');
 const logger = require('../utils/logger');
 const { isLaunchFeatureEnabled, areLaunchFeaturesEnabled } = require('../utils/featureFlags');
+const { isInternalBusinessEmail } = require('./businessClaim/internalEmail');
 
 const APP_URL = process.env.APP_URL || 'http://localhost:3000';
 const SMTP_FROM = process.env.SMTP_FROM || 'Pantopus <hello@pantopus.com>';
@@ -76,6 +77,12 @@ async function checkDeliveryAvailability() {
  * @returns {Promise<{ success: boolean, messageId?: string }>}
  */
 async function sendEmail({ to, subject, html, text, attachments, headers }) {
+  // A business made with its owner's own email has an internal account address (biz+<id>@internal.pantopus.com)
+  // that nothing is ever sent to; its mail goes to the business's public email or its owners.
+  if ([].concat(to || []).some((address) => isInternalBusinessEmail(address))) {
+    logger.warn('Email to an internal business address not sent', { status: 'internal_address' });
+    return { success: false, error: 'EMAIL_INTERNAL_ADDRESS' };
+  }
   const mailOptions = {
     from: SMTP_FROM,
     to,

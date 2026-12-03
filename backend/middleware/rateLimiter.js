@@ -16,12 +16,6 @@ function chatTrafficKind(req) {
   return null;
 }
 
-/**
- * Whether the request carries sign-in credentials (the app's bearer token, or the web's
- * access or refresh cookie, so a session refresh counts as signed in). Checked before
- * authentication, so it's only a claim: it picks a larger per-IP budget, and the verified
- * user is then held to their own budget (userWriteLimits).
- */
 function hasBriefingCredential(req) {
   if (!/^\/api\/internal\/briefing(?:\/|$)/.test(req.originalUrl || req.url || '')) return false;
   const supplied = req.headers?.['x-internal-api-key'];
@@ -32,11 +26,43 @@ function hasBriefingCredential(req) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-const hasCredential = (req) => String(req.headers?.authorization || '').startsWith('Bearer ')
-  || Boolean(req.cookies?.pantopus_access || req.cookies?.pantopus_refresh)
+let accessTokenVerifier = null;
+const signedInByRequest = new WeakMap();
+
+/**
+ * Whether the request carries sign-in credentials this server can vouch for: the app's bearer token or the web's
+ * access cookie, its signature checked here with the keys this process already holds (no network call, no database
+ * read; services/accessTokenVerifier signedWithHeldKeys). A token past its expiry still counts, since the app is
+ * about to refresh it. When this process holds no key that could decide (just started, before any token was
+ * verified), the credential counts as it always has. The web's refresh cookie counts on the refresh route, the only
+ * one browsers send it to, which refreshLimiter caps on its own. Decided once per request.
+ */
+function hasCredential(req) {
   // A scheduler sends many recipients through one IP. Its verified internal
   // key uses the existing authenticated budget, not the anonymous 30/min cap.
-  || hasBriefingCredential(req);
+  if (hasBriefingCredential(req)) return Promise.resolve(true);
+  let decided = signedInByRequest.get(req);
+  if (!decided) {
+    decided = signedInCredential(req);
+    signedInByRequest.set(req, decided);
+  }
+  return decided;
+}
+
+async function signedInCredential(req) {
+  const header = String(req.headers?.authorization || '');
+  const token = header.startsWith('Bearer ') ? header.slice(7) : (req.cookies?.pantopus_access || null);
+  if (token) {
+    try {
+      accessTokenVerifier ||= require('../services/accessTokenVerifier');
+      if ((await accessTokenVerifier.signedWithHeldKeys(token)) !== false) return true;
+    } catch {
+      return true;
+    }
+  }
+  return Boolean(req.cookies?.pantopus_refresh)
+    && String(req.originalUrl || req.url || '').split('?')[0] === '/api/users/refresh';
+}
 
 /**
  * App-level write limiters run before authentication, so they only see the client's IP. Many
@@ -44,7 +70,7 @@ const hasCredential = (req) => String(req.headers?.authorization || '').startsWi
  * each limiter has two parts, as large APIs do (per-user quotas once authenticated, per-IP
  * caps before that):
  * - here, a per-IP cap (IPv6 by /64): the product's limit for anonymous requests, and ten
- *   times it for requests that carry credentials, which fail at verifyToken if forged;
+ *   times it for requests whose sign-in token this server signed (hasCredential);
  * - `userWriteLimits`, run by verifyToken once the user is verified: the product's limit per
  *   person.
  * Reads (GET/HEAD/OPTIONS) are never counted. Counters are per process (MemoryStore).
@@ -52,10 +78,10 @@ const hasCredential = (req) => String(req.headers?.authorization || '').startsWi
 function perIpWriteCap({ name, limit, windowMs, message, skip = isRead }) {
   return rateLimit({
     windowMs,
-    limit: (req) => (hasCredential(req) ? limit * 10 : limit),
+    limit: async (req) => ((await hasCredential(req)) ? limit * 10 : limit),
     standardHeaders: 'draft-7',
     legacyHeaders: false,
-    keyGenerator: (req) => `${name}:${hasCredential(req) ? 'signed-in' : 'anonymous'}:${clientIpKey(req)}`,
+    keyGenerator: async (req) => `${name}:${(await hasCredential(req)) ? 'signed-in' : 'anonymous'}:${clientIpKey(req)}`,
     skip,
     message: { error: message },
   });

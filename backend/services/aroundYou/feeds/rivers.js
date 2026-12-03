@@ -11,6 +11,11 @@
  * post while it stays high (its feed id is the gauge's) and leaves the page some hours after the river drops.
  *
  * Link: the gauge's page on water.noaa.gov, the service's own public page (hydrograph, forecast, flood stages).
+ *
+ * Priority: 1 for a gauge flooding now inside the region's own county outline; 2 for one just across the county line
+ * (within EDGE_KM: still the county's river), near flood stage or only forecast to flood. The magazine's alert strip
+ * takes priority 1 first within a severity (December 3, 2026). A gauge on a river that is itself the county line can
+ * fall inside either county's outline: both St. Johns gauges by Lake County, FL (Astor, DeLand) are Lake County's.
  */
 
 const { pacedFetch, checkedUrl } = require('../guardedFetch');
@@ -188,8 +193,12 @@ function riverRows(region, gauges) {
       impact ? `At ${amount(impact.stage, 'ft')}: ${impact.text}` : null,
       `National Water Prediction Service (NOAA)${gauge.usgs ? '; readings by the U.S. Geological Survey' : ''}.`,
     ].filter(Boolean).join(' ');
+    // Priority 1 (the alert strip's first pick within a severity): flooding now inside the region's own county (a
+    // region from before the tiers: within its reach). A gauge across the county line, near flood stage or only
+    // forecast to flood is listed at 2.
+    const own = !byCounty || distance === 0;
     rows.push({
-      source: SOURCE, feedId: gauge.lid, category: 'safety', priority: nowLevel >= LEVEL.minor ? 1 : 2,
+      source: SOURCE, feedId: gauge.lid, category: 'safety', priority: nowLevel >= LEVEL.minor && own ? 1 : 2,
       rank: byCounty ? km(region, gauge.lat, gauge.lng) : distance, title, body, url: `${PAGE}${encodeURIComponent(gauge.lid)}`,
     });
   }

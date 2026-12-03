@@ -27,8 +27,33 @@ const optionalAuth = require('../middleware/optionalAuth');
 const validate = require('../middleware/validate');
 const Joi = require('joi');
 const logger = require('../utils/logger');
-const { canViewProfessionalProfile, isBlocked } = require('../utils/visibilityPolicy');
+const { canViewProfessionalProfile, isBlocked, isScopedBlocked, canViewProfileField } = require('../utils/visibilityPolicy');
+const { hasBlocked } = require('../services/blockService');
 const { loadChatPeople, reviewerRow } = require('../services/chatPeople');
+
+// Where a professional lives (the account's city and state) shows as on their profile (routes/users.js
+// canSeeProfileArea): to the people their Neighborhood privacy setting names, to themselves, and always for a business.
+async function canSeeArea(viewerId, user) {
+  if ((viewerId && viewerId === user.id) || user.account_type === 'business') return true;
+  return canViewProfileField(viewerId, user.id, 'neighborhood');
+}
+
+// The same rule for someone signed out, for many people in one read: only a setting that shows the area to everyone.
+async function areasShownToEveryone(users) {
+  const ids = [...new Set(users.filter((u) => u?.id && u.account_type !== 'business').map((u) => u.id))];
+  const shown = new Set(users.filter((u) => u?.account_type === 'business').map((u) => String(u.id)));
+  if (ids.length === 0) return shown;
+  const { data, error } = await supabaseAdmin
+    .from('UserPrivacySettings')
+    .select('user_id, show_neighborhood')
+    .in('user_id', ids);
+  if (error) throw error;
+  const level = new Map((data || []).map((row) => [String(row.user_id), row.show_neighborhood]));
+  for (const id of ids) {
+    if (!['followers', 'connections', 'private'].includes(level.get(String(id)) || 'followers')) shown.add(String(id));
+  }
+  return shown;
+}
 
 // ============ VALIDATION ============
 
@@ -263,7 +288,7 @@ router.get('/discover', async (req, res) => {
       .from('UserProfessionalProfile')
       .select(`
         *,
-        user:user_id (id, username, name, first_name, last_name, profile_picture_url, city, state, average_rating)
+        user:user_id (id, username, name, first_name, last_name, profile_picture_url, city, state, average_rating, account_type)
       `)
       .eq('is_active', true)
       .eq('is_public', true)
@@ -283,8 +308,17 @@ router.get('/discover', async (req, res) => {
       return res.status(500).json({ error: 'Failed to discover professionals' });
     }
 
+    // A person's own city and state only where their privacy setting shows them to everyone (this list is public).
+    const rows = profiles || [];
+    const [areaShown, people] = await Promise.all([
+      areasShownToEveryone(rows.map((p) => p.user)),
+      loadChatPeople(rows.map((p) => p.user?.id)),
+    ]);
+    const withAreas = rows.map((p) => (p.user && !areaShown.has(String(p.user.id))
+      ? { ...p, user: { ...p.user, city: null, state: null } } : p));
+
     // Filter by city/state at app level (for flexibility)
-    let filtered = profiles || [];
+    let filtered = withAreas;
     if (city) {
       filtered = filtered.filter(p =>
         p.user?.city?.toLowerCase().includes(city.toLowerCase()) ||
@@ -300,7 +334,6 @@ router.get('/discover', async (req, res) => {
 
     // Each professional goes by their Local Profile's name, handle and photo, as neighbors see them elsewhere, without
     // the account's first and last name (services/chatPeople.js reviewerRow). Anyone without one keeps the account row.
-    const people = await loadChatPeople(filtered.map(p => p.user?.id));
     res.json({ professionals: filtered.map(p => ({ ...p, user: reviewerRow(p.user, people) })) });
   } catch (err) {
     logger.error('Discover professionals error', { error: err.message });
@@ -412,7 +445,7 @@ router.get('/:username', optionalAuth, async (req, res) => {
     // Get user by username
     const { data: user } = await supabaseAdmin
       .from('User')
-      .select('id, username, name, first_name, last_name, profile_picture_url, city, state, average_rating')
+      .select('id, username, name, first_name, last_name, profile_picture_url, city, state, average_rating, account_type')
       .eq('username', username)
       .single();
 
@@ -431,15 +464,21 @@ router.get('/:username', optionalAuth, async (req, res) => {
       return res.status(404).json({ error: 'Professional profile not found or inactive' });
     }
 
-    // Check visibility
+    // Check visibility: the profile's audience and the blocks the person's profile honours (routes/users.js
+    // canAccessPublicUserProfile): a profile or connection block either way, and the owner's personal block on the
+    // viewer. Where they live is read alongside.
     const viewerId = req.user?.id ?? null;
-    if (viewerId) {
-      const canView = await canViewProfessionalProfile(viewerId, profile);
-      if (!canView) {
-        return res.status(403).json({ error: 'Cannot view this profile' });
-      }
-    } else if (!profile.is_public) {
+    if (!viewerId && !profile.is_public) {
       return res.status(404).json({ error: 'Professional profile not found' });
+    }
+    const [canView, profileBlocked, blockedByOwner, areaShown] = await Promise.all([
+      viewerId ? canViewProfessionalProfile(viewerId, profile) : true,
+      viewerId ? isScopedBlocked(viewerId, user.id, 'any') : false,
+      viewerId ? hasBlocked(user.id, viewerId) : false,
+      canSeeArea(viewerId, user),
+    ]);
+    if (!canView || profileBlocked || blockedByOwner) {
+      return res.status(403).json({ error: 'Cannot view this profile' });
     }
 
     // Get portfolio items
@@ -478,8 +517,8 @@ router.get('/:username', optionalAuth, async (req, res) => {
         first_name: named.first_name,
         last_name: named.last_name,
         profile_picture_url: named.profile_picture_url,
-        city: user.city,
-        state: user.state,
+        city: areaShown ? user.city : null,
+        state: areaShown ? user.state : null,
       },
       professional: {
         headline: profile.headline,

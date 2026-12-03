@@ -31,6 +31,23 @@ public struct AppForegroundReturn: Equatable, Sendable {
     public let awayFor: TimeInterval
 }
 
+/// A clock that only moves forward and keeps counting while the phone sleeps
+/// (`CLOCK_MONOTONIC`); it starts again at boot. Grace windows and time away
+/// read it, so setting the phone's clock back never stretches them.
+enum MonotonicClock {
+    /// Seconds since boot.
+    static func now() -> TimeInterval {
+        TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC)) / 1_000_000_000
+    }
+
+    /// Seconds from `start` (a `now()` reading) until now; nil when `start` is
+    /// ahead of now, which means it was read before the phone restarted.
+    static func elapsed(since start: TimeInterval) -> TimeInterval? {
+        let elapsed = now() - start
+        return elapsed >= 0 ? elapsed : nil
+    }
+}
+
 /// Outcome of a one-shot re-auth gate in front of an irreversible action
 /// (account deletion today). Mirrors the RN `useSensitiveActionGuard`
 /// contract and the Android `AppLockManager.SensitiveActionOutcome`.
@@ -83,10 +100,11 @@ public final class AppLockManager {
     /// the next sensitive screen straight through.
     public static let sensitiveAuthGrace: TimeInterval = 5 * 60
 
-    /// In-memory (never persisted, exactly like RN's `useRef`) timestamp of
-    /// the last *successful* sensitive-action check, moved up when someone
-    /// leaves a sensitive screen. Feeds `isWithinSensitiveGracePeriod(_:)`.
-    private var lastSensitiveAuthAt: Date?
+    /// In-memory (never persisted, exactly like RN's `useRef`) reading of
+    /// `MonotonicClock` at the last *successful* sensitive-action check, moved
+    /// up when someone leaves a sensitive screen. Feeds
+    /// `isWithinSensitiveGracePeriod(_:)`.
+    private var lastSensitiveAuthAt: TimeInterval?
     /// The sensitive-screen check under way: guards that ask while it is up
     /// share it, so two of them never raise two prompts.
     private var sensitiveScreenCheck: Task<SensitiveActionOutcome, Never>?
@@ -164,7 +182,7 @@ public final class AppLockManager {
     private func armBackground() {
         guard let userID else { return }
         didEnterBackground = true
-        defaults.set(Date().timeIntervalSince1970, forKey: key("backgroundAt", userID))
+        defaults.set(MonotonicClock.now(), forKey: key("backgroundAt", userID))
         if preferenceEnabled {
             isLocked = true
             attemptedCurrentLock = false
@@ -176,14 +194,15 @@ public final class AppLockManager {
         guard didEnterBackground else { return }
         didEnterBackground = false
         guard let userID else { return }
+        // A reading from before a restart counts as long gone.
         let elapsed: TimeInterval = if let backgroundAt = defaults.object(forKey: key("backgroundAt", userID)) as? TimeInterval {
-            max(0, Date().timeIntervalSince1970 - backgroundAt)
+            MonotonicClock.elapsed(since: backgroundAt) ?? .infinity
         } else {
             0
         }
         foregroundReturn = AppForegroundReturn(count: (foregroundReturn?.count ?? 0) &+ 1, awayFor: elapsed)
         guard preferenceEnabled else { return }
-        if Int(elapsed * 1000) >= lockAfterMs {
+        if elapsed * 1000 >= Double(lockAfterMs) {
             isLocked = true
         }
     }
@@ -227,7 +246,7 @@ public final class AppLockManager {
         if await authenticate(reason: "Unlock Pantopus") {
             isLocked = false
             lastError = nil
-            lastSensitiveAuthAt = Date()
+            lastSensitiveAuthAt = MonotonicClock.now()
             recordUnlock()
         }
     }
@@ -257,7 +276,7 @@ public final class AppLockManager {
             return .failed(message: "Your account changed. Please verify again.")
         }
         if verified {
-            lastSensitiveAuthAt = Date()
+            lastSensitiveAuthAt = MonotonicClock.now()
             return .verified
         }
         let message = lastError ?? "We couldn't verify your identity. Please try again."
@@ -757,7 +776,7 @@ public extension AppLockManager {
             return .failed("Your account changed. Please verify again.")
         }
         if succeeded {
-            lastSensitiveAuthAt = Date()
+            lastSensitiveAuthAt = MonotonicClock.now()
             return .verified
         }
         let message = lastError ?? "We couldn't verify your identity. Please try again."
@@ -792,7 +811,7 @@ public extension AppLockManager {
     /// back from a quick look at another tab.
     func noteSensitiveScreenLeft() {
         guard lastSensitiveAuthAt != nil else { return }
-        lastSensitiveAuthAt = Date()
+        lastSensitiveAuthAt = MonotonicClock.now()
     }
 
     /// `true` when a successful sensitive-action check happened inside the
@@ -800,8 +819,8 @@ public extension AppLockManager {
     func isWithinSensitiveGracePeriod(
         _ grace: TimeInterval = AppLockManager.sensitiveAuthGrace
     ) -> Bool {
-        guard let lastSensitiveAuthAt else { return false }
-        return Date().timeIntervalSince(lastSensitiveAuthAt) < grace
+        guard let lastSensitiveAuthAt, let elapsed = MonotonicClock.elapsed(since: lastSensitiveAuthAt) else { return false }
+        return elapsed < grace
     }
 
     /// Whether a sensitive screen (Mail, the Wallet) would let the person in

@@ -5,9 +5,17 @@ import { useRouter } from 'next/navigation';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import BusinessAddressFlow from '@/components/business/BusinessAddressFlow';
+import {
+  BUSINESS_CATEGORY_CHOICES,
+  BUSINESS_TYPE_CHOICES,
+  businessTypeLabel,
+  savedCategoryName,
+} from '@/components/business/businessCategories';
+import type { EntityType } from '@pantopus/types';
+import ClaimFlow from '@/components/business/claim/ClaimFlow';
+import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
 
 const STEPS = ['Type', 'Basic Info', 'Location', 'Hours', 'Media', 'Review'] as const;
-const BIZ_TYPES = ['restaurant', 'service', 'retail', 'professional', 'creative', 'wellness', 'other'] as const;
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 
 type HoursEntry = { day_of_week: number; open_time: string; close_time: string; is_closed: boolean };
@@ -19,7 +27,28 @@ const DEFAULT_HOURS: HoursEntry[] = DAY_NAMES.map((_, i) => ({
   is_closed: i === 0 || i === 6,
 }));
 
+// With `business_claim` on, the wizard opens on "Find your business" (K1–K6); "My business isn't listed — enter
+// manually" opens the wizard below, as it is with the switch off.
 export default function BusinessOnboardingPage() {
+  const router = useRouter();
+  const claim = useFeatureFlagState('business_claim');
+  const [manualName, setManualName] = useState<string | null>(null);
+
+  if (manualName !== null || claim.error || (claim.isFetched && !claim.enabled)) {
+    return <ManualBusinessWizard initialName={manualName || ''} />;
+  }
+  if (!claim.isFetched) return <div className="min-h-screen bg-app-surface-raised" data-testid="business-onboarding" />;
+  return (
+    <ClaimFlow
+      mode="create"
+      onManual={(query) => setManualName(query.trim())}
+      onExit={() => router.push('/app/businesses')}
+      onDone={(businessId) => router.push(`/app/businesses/${businessId}/dashboard`)}
+    />
+  );
+}
+
+function ManualBusinessWizard({ initialName }: { initialName: string }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -28,8 +57,12 @@ export default function BusinessOnboardingPage() {
   const [createdBusinessId, setCreatedBusinessId] = useState<string | null>(null);
   const [createdLocationId, setCreatedLocationId] = useState<string | null>(null);
 
-  const [businessType, setBusinessType] = useState<string>('service');
-  const [name, setName] = useState('');
+  // What the business does (saved as its first category) and its legal entity type. Picking what it does sets the
+  // type it starts with until the owner picks a type themselves.
+  const [categoryKey, setCategoryKey] = useState<string | null>(null);
+  const [entityType, setEntityType] = useState<EntityType>('for_profit');
+  const [entityTypeChosen, setEntityTypeChosen] = useState(false);
+  const [name, setName] = useState(initialName);
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [description, setDescription] = useState('');
@@ -80,20 +113,19 @@ export default function BusinessOnboardingPage() {
     setSaving(true);
     setError('');
     try {
-      // The type chips describe what the business does, not its legal entity:
-      // `business_type` only accepts entity types (for_profit, nonprofit_501c3,
-      // …), so every chip used to fail with a 400. Leave the entity to the
-      // server default (for_profit) and keep the chip as the first category.
+      // The chosen tile is the first category; `business_type` is the legal entity picked beside it.
       const typedCategories = categories
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean);
+      const chosenCategory = savedCategoryName(BUSINESS_CATEGORY_CHOICES.find((c) => c.key === categoryKey));
       const profile = {
         name: name.trim(),
+        business_type: entityType,
         description: description.trim(),
-        categories: businessType === 'other' || typedCategories.includes(businessType)
+        categories: !chosenCategory || typedCategories.includes(chosenCategory)
           ? typedCategories
-          : [businessType, ...typedCategories],
+          : [chosenCategory, ...typedCategories],
         public_phone: phone.trim(),
         website: website.trim(),
       };
@@ -238,24 +270,52 @@ export default function BusinessOnboardingPage() {
 
           {currentStep === 'Type' && (
             <div className="space-y-4">
-              <label id="business-type-label" className="block text-sm font-medium text-app-text-strong">Business type</label>
-              <div className="flex flex-wrap gap-2" role="group" aria-labelledby="business-type-label">
-                {BIZ_TYPES.map((t) => (
+              <label id="business-category-label" className="block text-sm font-medium text-app-text-strong">What does your business do?</label>
+              <div className="flex flex-wrap gap-2" role="group" aria-labelledby="business-category-label">
+                {BUSINESS_CATEGORY_CHOICES.map((c) => (
                   <button
-                    key={t}
+                    key={c.key}
                     type="button"
-                    onClick={() => setBusinessType(t)}
-                    aria-pressed={businessType === t}
+                    onClick={() => {
+                      setCategoryKey(c.key);
+                      if (!entityTypeChosen) setEntityType(c.entityType);
+                    }}
+                    aria-pressed={categoryKey === c.key}
                     className={`px-3 py-1.5 rounded-full text-sm border transition ${
-                      businessType === t
+                      categoryKey === c.key
                         ? 'bg-violet-600 text-white border-violet-600'
                         : 'bg-app-surface text-app-text-strong border-app-border hover:border-gray-400'
                     }`}
                   >
-                    {t}
+                    {c.label}
                   </button>
                 ))}
               </div>
+              {categoryKey && (
+                <p className="text-xs text-app-text-secondary" data-testid="business-category-subline">
+                  {BUSINESS_CATEGORY_CHOICES.find((c) => c.key === categoryKey)?.subline}
+                  {categoryKey === 'other' ? ' in Categories on the next step.' : ''}
+                </p>
+              )}
+              <label className="block">
+                <span className="block text-sm font-medium text-app-text-strong mb-1">Business type</span>
+                <select
+                  value={entityType}
+                  data-testid="business-entity-type"
+                  onChange={(e) => {
+                    setEntityType(e.target.value as EntityType);
+                    setEntityTypeChosen(true);
+                  }}
+                  className="w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-sm focus:ring-2 focus:ring-violet-500 focus:border-violet-500"
+                >
+                  {BUSINESS_TYPE_CHOICES.map((t) => (
+                    <option key={t.value} value={t.value}>{t.label}</option>
+                  ))}
+                </select>
+                <span className="mt-1 block text-xs text-app-text-secondary">
+                  {BUSINESS_TYPE_CHOICES.find((t) => t.value === entityType)?.description}
+                </span>
+              </label>
               <Field label="Business Name *" value={name} onChange={setName} placeholder="My Business" />
             </div>
           )}
@@ -263,7 +323,7 @@ export default function BusinessOnboardingPage() {
           {currentStep === 'Basic Info' && (
             <div className="space-y-4">
               <Field label="Username *" disabled={!!createdBusinessId} value={username} onChange={(v) => setUsername(v.toLowerCase())} placeholder="mybusiness" />
-              <Field label="Email *" disabled={!!createdBusinessId} value={email} onChange={setEmail} type="email" placeholder="business@email.com" />
+              <Field label="Email *" disabled={!!createdBusinessId} value={email} onChange={setEmail} type="email" placeholder="business@email.com" hint="Customers can write to you here. Your own email is fine." />
               {createdBusinessId && <p className="text-xs text-app-text-secondary">Username and account email are fixed for this draft. You can still edit its profile below.</p>}
               <Field label="Description" value={description} onChange={setDescription} placeholder="What does your business do?" />
               <Field label="Categories (comma separated)" value={categories} onChange={setCategories} placeholder="Plumber, Emergency Repair" />
@@ -350,7 +410,8 @@ export default function BusinessOnboardingPage() {
 
           {currentStep === 'Review' && (
             <div className="space-y-3 text-sm">
-              <ReviewRow label="Business Type" value={businessType} />
+              <ReviewRow label="What it does" value={BUSINESS_CATEGORY_CHOICES.find((c) => c.key === categoryKey && c.key !== 'other')?.label || 'Not set'} />
+              <ReviewRow label="Business Type" value={businessTypeLabel(entityType)} />
               <ReviewRow label="Business Name" value={name} />
               <ReviewRow label="Username" value={`@${username}`} />
               <ReviewRow label="Email" value={email} />
@@ -406,6 +467,7 @@ function Field({
   placeholder,
   type = 'text',
   disabled = false,
+  hint,
 }: {
   label: string;
   value: string;
@@ -413,6 +475,7 @@ function Field({
   placeholder?: string;
   type?: string;
   disabled?: boolean;
+  hint?: string;
 }) {
   return (
     <label className="block">
@@ -425,6 +488,7 @@ function Field({
         placeholder={placeholder}
         className="w-full rounded-lg border border-app-border px-3 py-2 text-sm focus:ring-2 focus:ring-violet-500 focus:border-violet-500"
       />
+      {hint && <span className="mt-1 block text-xs text-app-text-secondary">{hint}</span>}
     </label>
   );
 }

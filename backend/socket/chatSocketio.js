@@ -11,7 +11,7 @@ const notificationService = require('../services/notificationService');
 const syncChangedService = require('../services/syncChangedService');
 const chatRealtime = require('../services/chatRealtime');
 const chatPresence = require('../services/chatPresence');
-const { isBlocked } = require('../services/blockService');
+const { isBlocked, blockCheckUnavailable } = require('../services/blockService');
 const { isUuid } = require('../utils/pagingValues');
 const { closedGigRoomIds, gigRoomRecipients, isGigRoomClosedTo, isRoomClosedForWrites } = require('../services/chatGigRoomAccess');
 const { chatAccessUnavailable, actingBusinessInRoom, UNPUBLISHED_BUSINESS_REFUSAL } = require('../services/chatBusinessAccess');
@@ -219,7 +219,13 @@ const socketRateLimits = {
   'message:react': { max: 60, windowMs: 60_000 },
   'typing:start':  { max: 30, windowMs: 60_000 },
   'typing:stop':   { max: 30, windowMs: 60_000 },
+  // Starting a conversation is a person's tap; the apps start them over REST.
+  'chat:create_direct': { max: 30, windowMs: 60_000 },
 };
+
+// Task pages a socket follows at once. A page leaves its room as it closes, so only a client that never leaves
+// reaches this; its oldest room is let go so the page it opened last still gets live updates.
+const MAX_GIG_ROOMS_PER_SOCKET = 50;
 
 // Map<socketId, Map<eventName, { count, resetAt }>>
 const socketCounters = new Map();
@@ -530,15 +536,19 @@ module.exports = (io) => {
 
     // Join a gig detail room for real-time updates
     on('gig:join', ({ gigId }) => {
-      if (!gigId) return;
+      if (typeof gigId !== 'string' || !CHAT_UUID.test(gigId)) return;
       const room = `gig:${gigId}`;
+      if (!socket.rooms.has(room)) {
+        const gigRooms = [...socket.rooms].filter((name) => name.startsWith('gig:'));
+        if (gigRooms.length >= MAX_GIG_ROOMS_PER_SOCKET) socket.leave(gigRooms[0]);
+      }
       socket.join(room);
       logger.info('User joined gig room', { sessionId, userId, gigId, room });
     });
 
     // Leave a gig detail room
     on('gig:leave', ({ gigId }) => {
-      if (!gigId) return;
+      if (typeof gigId !== 'string' || !CHAT_UUID.test(gigId)) return;
       const room = `gig:${gigId}`;
       socket.leave(room);
       logger.info('User left gig room', { sessionId, userId, gigId, room });
@@ -804,14 +814,21 @@ module.exports = (io) => {
           return callback({ error: 'Message not found' });
         }
 
-        // Verify user is an active participant of the room
-        const { data: participant } = await supabaseAdmin
-          .from('ChatParticipant')
-          .select('id')
-          .eq('room_id', message.room_id)
-          .eq('user_id', userId)
-          .eq('is_active', true)
-          .maybeSingle();
+        // Verify user is an active participant of the room. The room and its other members are read alongside: in a
+        // direct chat, a block either way stops reactions as it stops messages, whether or not the other person is
+        // still active in it (as POST /api/chat/messages/:id/react).
+        const [{ data: participant }, { data: room, error: roomError }, { data: others, error: othersError }] = await Promise.all([
+          supabaseAdmin
+            .from('ChatParticipant')
+            .select('id')
+            .eq('room_id', message.room_id)
+            .eq('user_id', userId)
+            .eq('is_active', true)
+            .maybeSingle(),
+          supabaseAdmin.from('ChatRoom').select('type, is_active').eq('id', message.room_id).maybeSingle(),
+          supabaseAdmin.from('ChatParticipant').select('user_id')
+            .eq('room_id', message.room_id).neq('user_id', userId).limit(2),
+        ]);
 
         if (!participant) {
           return callback({ error: 'Not authorized' });
@@ -819,8 +836,15 @@ module.exports = (io) => {
         if (await isGigRoomClosedTo(message.room_id, userId)) {
           return callback({ error: 'Not authorized' });
         }
-        if (await isRoomClosedForWrites(message.room_id)) {
+        if (roomError) throw blockCheckUnavailable();
+        if (await isRoomClosedForWrites(message.room_id, room)) {
           return callback({ error: 'This chat has closed.', code: 'ROOM_INACTIVE' });
+        }
+        if (room?.type === 'direct') {
+          if (othersError || !Array.isArray(others)) throw blockCheckUnavailable();
+          for (const other of others) {
+            if (await isBlocked(userId, other.user_id)) return callback({ error: 'Unable to message this user' });
+          }
         }
 
         const { data: existing, error: existingError } = await supabaseAdmin
@@ -859,6 +883,7 @@ module.exports = (io) => {
         callback({ success: true, reactions });
 
       } catch (err) {
+        if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return callback({ error: err.message, code: err.code });
         logger.error('Toggle reaction error', { sessionId, userId, messageId, error: err.message });
         callback({ error: 'Failed to toggle reaction' });
       }
@@ -871,6 +896,10 @@ module.exports = (io) => {
      */
     on('message:unreact', async ({ reactionId }, callback) => {
       try {
+        if (socketRateLimited(socket.id, 'message:react')) {
+          return callback({ error: 'Rate limit exceeded' });
+        }
+
         // Get reaction details before deleting
         const { data: reactionRow } = await supabaseAdmin
           .from('MessageReaction')
@@ -883,27 +912,62 @@ module.exports = (io) => {
           return callback({ error: 'Reaction not found' });
         }
 
+        // Verify the message and the caller's active access/block status before mutating or broadcasting
+        // (matching message:react above).
+        const { data: message, error: msgErr } = await supabaseAdmin
+          .from('ChatMessage')
+          .select('id, room_id')
+          .eq('id', reactionRow.message_id)
+          .eq('deleted', false)
+          .maybeSingle();
+
+        if (msgErr || !message) {
+          return callback({ error: 'Message not found' });
+        }
+
+        const [{ data: participant }, { data: room, error: roomError }, { data: others, error: othersError }] = await Promise.all([
+          supabaseAdmin
+            .from('ChatParticipant')
+            .select('id')
+            .eq('room_id', message.room_id)
+            .eq('user_id', userId)
+            .eq('is_active', true)
+            .maybeSingle(),
+          supabaseAdmin.from('ChatRoom').select('type, is_active').eq('id', message.room_id).maybeSingle(),
+          supabaseAdmin.from('ChatParticipant').select('user_id')
+            .eq('room_id', message.room_id).neq('user_id', userId).limit(2),
+        ]);
+
+        if (!participant) {
+          return callback({ error: 'Not authorized' });
+        }
+        if (await isGigRoomClosedTo(message.room_id, userId)) {
+          return callback({ error: 'Not authorized' });
+        }
+        if (roomError) throw blockCheckUnavailable();
+        if (await isRoomClosedForWrites(message.room_id, room)) {
+          return callback({ error: 'This chat has closed.', code: 'ROOM_INACTIVE' });
+        }
+        if (room?.type === 'direct') {
+          if (othersError || !Array.isArray(others)) throw blockCheckUnavailable();
+          for (const other of others) {
+            if (await isBlocked(userId, other.user_id)) return callback({ error: 'Unable to message this user' });
+          }
+        }
+
         const { error: deleteError } = await supabaseAdmin
           .from('MessageReaction')
           .delete()
           .eq('id', reactionId);
         if (deleteError) throw deleteError;
 
-        // Get room ID for broadcast
-        const { data: message } = await supabaseAdmin
-          .from('ChatMessage')
-          .select('room_id')
-          .eq('id', reactionRow.message_id)
-          .maybeSingle();
-
-        if (message) {
-          const { data: current } = await supabaseAdmin.from('ChatMessage').select('sync_version').eq('id', reactionRow.message_id).maybeSingle();
-          if (current) chatRealtime.announce({ t: 'ChatMessage', r: message.room_id, m: reactionRow.message_id, op: 'UPDATE', v: current.sync_version });
-        }
+        const { data: current } = await supabaseAdmin.from('ChatMessage').select('sync_version').eq('id', reactionRow.message_id).maybeSingle();
+        if (current) chatRealtime.announce({ t: 'ChatMessage', r: message.room_id, m: reactionRow.message_id, op: 'UPDATE', v: current.sync_version });
 
         callback({ success: true });
 
       } catch (err) {
+        if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return callback({ error: err.message, code: err.code });
         logger.error('Remove reaction error', { sessionId, userId, reactionId, error: err.message });
         callback({ error: 'Failed to remove reaction' });
       }
@@ -916,6 +980,7 @@ module.exports = (io) => {
       // Compared as the database returns ids (lower case); anything that isn't an id reaches no query.
       const otherUserId = isUuid(rawOtherUserId) ? rawOtherUserId.toLowerCase() : null;
       try {
+        if (socketRateLimited(socket.id, 'chat:create_direct')) return callback({ error: 'Rate limit exceeded' });
         if (!otherUserId) return callback({ error: 'User not found' });
         // As POST /api/chat/direct, read together: no block either way, a curator account neither messages nor is
         // messaged, and a draft or closed business neither starts a conversation as itself nor is reached.

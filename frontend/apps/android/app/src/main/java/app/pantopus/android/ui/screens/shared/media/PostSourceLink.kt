@@ -3,7 +3,6 @@
 package app.pantopus.android.ui.screens.shared.media
 
 import android.content.ActivityNotFoundException
-import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.core.routing.ExternalLinks
 import app.pantopus.android.data.api.models.posts.PostSource
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -53,8 +53,10 @@ fun PostSourceLink(
                 .background(PantopusColors.appSurfaceSunken)
                 .border(1.dp, PantopusColors.appBorder, shape)
                 .clickable(role = Role.Button, onClickLabel = "Open the story where it was published") {
+                    // Only a web address opens: the source's URL comes from the server.
+                    val uri = ExternalLinks.webUri(source.url) ?: return@clickable
                     try {
-                        CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, Uri.parse(source.url))
+                        CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, uri)
                     } catch (_: ActivityNotFoundException) {
                         // No browser on this phone: the post stays readable.
                     }

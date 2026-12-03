@@ -272,7 +272,8 @@ function UpcomingShelf({ items, town, onOpenStory }: { items: MagazineUpcoming[]
                 <button
                   type="button"
                   onClick={() => {
-                    downloadIcs({ ...item, detail: item.source_name }, `upcoming-${item.id}`);
+                    // The calendar gets the whole LOCATION (a street address a maps app can find); the card shows the venue.
+                    downloadIcs({ ...item, place_label: item.location ?? item.place_label, detail: item.source_name }, `upcoming-${item.id}`);
                     rememberAdded(`upcoming-${item.id}`);
                     setAdded((prev) => new Set(prev).add(`upcoming-${item.id}`));
                   }}

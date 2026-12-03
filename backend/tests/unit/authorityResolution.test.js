@@ -71,7 +71,7 @@ describe('resolveVerifiedAuthorityForActor', () => {
     // No seat bindings — should fall through to BusinessTeam path
     seedTable('SeatBinding', []);
     seedTable('BusinessTeam', [
-      { business_user_id: BIZ_1, user_id: USER_A, is_active: true },
+      { business_user_id: BIZ_1, user_id: USER_A, role_base: 'owner', is_active: true },
     ]);
 
     const result = await resolveVerifiedAuthorityForActor({ userId: USER_A, homeId: HOME_1 });

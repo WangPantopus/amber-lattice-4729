@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.routing.openWeb
 import app.pantopus.android.data.api.models.place.UnlistedBroker
 import app.pantopus.android.data.api.models.place.UnlistedGroup
 import app.pantopus.android.data.api.models.place.UnlistedProfile
@@ -656,7 +657,7 @@ private fun openUrl(
     uriHandler: UriHandler,
     url: String,
 ) {
-    runCatching { uriHandler.openUri(url) }
+    uriHandler.openWeb(url)
 }
 
 private fun stateName(state: String?): String = state?.trim()?.takeIf { it.isNotEmpty() }?.uppercase() ?: "your state"

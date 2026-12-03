@@ -7,6 +7,7 @@ const { Parser } = require('htmlparser2');
 const db = require('../config/supabaseAdmin');
 const s3 = require('./s3Service');
 const holidayCards = require('./holidayCards');
+const mailPrivateMedia = require('./mailPrivateMedia');
 
 const PROVIDER = 'supabase-storage';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -129,6 +130,8 @@ async function hydrateMail(mail) {
     return { ...mail, content_format: format, content_text: textContent(mail.content, format) };
   }
   const { metadata, payload } = await readPayload(mail.object_id);
+  // A private voice postscript is handed out as a signed link (services/mailPrivateMedia).
+  await mailPrivateMedia.signLetterVoice(payload);
   const content = payload?.body?.content ?? payload?.content;
   const attachments = payload?.envelope?.attachments ?? payload?.attachments;
   const format = [payload?.body?.payload?.bodyFormat, payload?.objectFormat, metadata?.format]

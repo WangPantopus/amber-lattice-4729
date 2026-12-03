@@ -6,6 +6,7 @@ import { plans } from '@pantopus/api';
 import { useRouter } from 'next/navigation';
 import type { PublicPlan, PublicPlanBring, PublicPlanChipIn, PublicPlanDates, PublicPlanGift, PublicPlanGuestState } from '@/lib/publicShare';
 import { Icon, KindGlyph, kindColors } from '@/components/plans/planKind';
+import { safeHttpUrl } from '@/lib/safeHttpUrl';
 
 // Plans for the holidays, H1: the plan's page for a guest without an account (docs/product/plans-holidays/
 // 06-screens.md, W1 to W3). W1 is the invitation and its form; W2 the wait after "I'm in" (for the host's yes, or for
@@ -1055,6 +1056,8 @@ function GuestAnswerPage(props: GuestAnswerProps) {
       );
     }
     const place = forGuest.place;
+    // An online plan's link opens only as a web address; anything else is shown as text.
+    const placeHref = safeHttpUrl(place.link);
     const location = [place.name, place.address].filter(Boolean).join(' · ');
     const mapsQuery = encodeURIComponent(place.address || place.name);
     const directions = place.link ? null : mapsBase === 'apple'
@@ -1077,8 +1080,10 @@ function GuestAnswerPage(props: GuestAnswerProps) {
               {place.address ? ` · ${place.address}` : null}
             </span>
           </p>
-          {place.link ? (
-            <a href={place.link} target="_blank" rel="noopener noreferrer" className="break-all text-sm font-semibold text-app-link">{place.link}</a>
+          {placeHref ? (
+            <a href={placeHref} target="_blank" rel="noopener noreferrer" className="break-all text-sm font-semibold text-app-link">{place.link}</a>
+          ) : place.link ? (
+            <p className="break-all text-sm font-semibold text-app-text-strong">{place.link}</p>
           ) : null}
           <div className="grid grid-cols-2 gap-[10px] pt-1">
             {directions ? (

@@ -1,7 +1,6 @@
 package app.pantopus.android.ui.screens.plans.detail
 
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,6 +30,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.routing.ExternalLinks
 import app.pantopus.android.data.api.models.plans.PlanChipInDto
 import app.pantopus.android.data.api.models.plans.PlanDto
 import app.pantopus.android.data.api.net.NetworkResult
@@ -232,7 +232,9 @@ private fun openOutside(
     context: android.content.Context,
     link: String,
 ) {
+    // A payment link opens only over https.
+    val uri = ExternalLinks.httpsUri(link) ?: return
     runCatching {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }

@@ -647,8 +647,8 @@ final class DeepLinkRouter {
         case "plan-link":
             // `/plan-link/:id?open=` or `?spot=` (the web's address for the open link and a buyer's link): the plan.
             guard let id = segments.dropFirst().first, !id.isEmpty, segments.count == 2 else { return .unknown(url) }
-            let open = queryValue("open", in: comps).flatMap { $0.isEmpty ? nil : $0 }
-            let spot = queryValue("spot", in: comps).flatMap { $0.isEmpty ? nil : $0 }
+            let open = planToken("open", in: comps)
+            let spot = planToken("spot", in: comps)
             guard open != nil || spot != nil else { return .unknown(url) }
             return .plan(id: id, invite: nil, open: open, spot: open == nil ? spot : nil)
         case "plans", "plan":
@@ -663,9 +663,9 @@ final class DeepLinkRouter {
             // account. Signed out it waits through sign-in like any plan link.
             return .plan(
                 id: id,
-                invite: queryValue("invite", in: comps).flatMap { $0.isEmpty ? nil : $0 },
-                open: queryValue("open", in: comps).flatMap { $0.isEmpty ? nil : $0 },
-                spot: queryValue("spot", in: comps).flatMap { $0.isEmpty ? nil : $0 }
+                invite: planToken("invite", in: comps),
+                open: planToken("open", in: comps),
+                spot: planToken("spot", in: comps)
             )
         case "notifications":
             return .notifications
@@ -905,18 +905,35 @@ final class DeepLinkRouter {
             segments.insert(host, at: 0)
         }
         // A link's ids go into API paths, decoded: one carrying `/` (`%2F`),
-        // a `.` or `..` segment, a control character or an overlong id would
-        // send the request to another route, so the link resolves to nothing.
+        // a `.` or `..` segment, a control character, an escape still left
+        // after decoding (`%252F`) or an overlong id would send the request
+        // to another route, so the link resolves to nothing.
         guard segments.allSatisfy(Self.isSafeSegment) else { return [] }
         return segments
     }
 
     /// Whether `value`, once in an API path, stays one segment of its route.
+    /// Ids are read decoded once; one that still holds an escape (`%2F`,
+    /// `%2E`) could become `/`, `.` or `..` when decoded again, so it is
+    /// refused. A lone `%` starts no escape and stays.
     private nonisolated static func isSafeSegment(_ value: String) -> Bool {
         value.count <= 128 && value != "." && value != ".."
             && !value.contains("/") && !value.contains("\\")
+            && value.range(of: "%[0-9A-Fa-f]{2}", options: .regularExpression) == nil
             && !value.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
     }
+
+    /// A Plans token as it rides in `?invite=`, `?open=` or `?spot=`: 43
+    /// base64url characters (32 random bytes, `planInvites.js`), as Android's
+    /// `isInviteToken` reads it. Anything else is no token.
+    private func planToken(_ name: String, in components: URLComponents?) -> String? {
+        guard let value = queryValue(name, in: components), value.utf8.count == 43 else { return nil }
+        return value.unicodeScalars.allSatisfy { Self.base64URLCharacters.contains($0) } ? value : nil
+    }
+
+    private nonisolated static let base64URLCharacters = CharacterSet(
+        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    )
 
     /// A query value that names an id (`?id=`, `?post=`, `?pageSlug=`), when it is one.
     private func idValue(_ name: String, in components: URLComponents?) -> String? {
@@ -1096,7 +1113,7 @@ final class DeepLinkRouter {
         // the Christmas card ads, carried through an install by the page's
         // store button. On with Christmas cards; `card_table` isn't needed.
         case "cards" where LaunchFeatures.mailbox && LaunchFeatures.holidayCards && segments.count == 2:
-            return .mailCards(design: queryValue("design", in: URLComponents(url: url, resolvingAgainstBaseURL: false)))
+            return .mailCards(design: idValue("design", in: URLComponents(url: url, resolvingAgainstBaseURL: false)))
         default:
             guard segments.count == 2, UUID(uuidString: sub) != nil else { return .unknown(url) }
             return .mailItem(mailId: sub)

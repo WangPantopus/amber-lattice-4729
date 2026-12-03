@@ -36,7 +36,7 @@ const {
   STORY_TOPIC_IDS, storyTopicLabel, primaryTopic, capTopics,
 } = require('./topics');
 const {
-  dateParts, joinNames, isEventStory, rightsOfSource, hostOf, officialMedia, UNWRITTEN_MODELS,
+  dateParts, joinNames, isEventStory, rightsOfSource, hostOf, officialMedia, UNWRITTEN_MODELS, slugify,
 } = require('./storyDto');
 
 const FACTS_ONLY = 'facts-only';
@@ -137,7 +137,7 @@ function factsOnlyBrief(story, sources, { now = Date.now(), timeZone = null } = 
     { label: 'First reported', value: when(first) },
   ];
   if (last - first >= 3_600_000) facts.push({ label: 'Latest update', value: when(last) });
-  facts.push({ label: 'Topic', value: storyTopicLabel(primaryTopic(story.topics || [])) || 'Local news' });
+  facts.push({ label: 'Topic', value: storyTopicLabel(primaryTopic(story.topics || [], story.headline)) || 'Local news' });
   return {
     in_15_seconds: bullets.length ? bullets : [`${story.headline}`],
     sections: [{
@@ -156,6 +156,15 @@ function factsOnlyBrief(story, sources, { now = Date.now(), timeZone = null } = 
 }
 
 async function saveFactsOnly(story, sources, timeZone) {
+  // A story whose brief Claude already wrote keeps it when a new one can't be written (a new source joined, then the
+  // call failed or the day's budget ran out): its public page and its slug stay, and the next brief takes the source in.
+  if (story.brief_json && !UNWRITTEN_MODELS.has(story.brief_json.model)) {
+    const { data } = await supabaseAdmin.from('around_you_stories').update({ brief_status: 'ready' })
+      .eq('id', story.id).neq('brief_status', 'ready').select(STORY_COLUMNS).maybeSingle();
+    if (data) return saved(data);
+    const again = await supabaseAdmin.from('around_you_stories').select(STORY_COLUMNS).eq('id', story.id).maybeSingle();
+    return again.data || { ...story, brief_status: 'ready' };
+  }
   const brief = factsOnlyBrief(story, sources, { timeZone });
   const now = new Date().toISOString();
   // updated_at is when the story last gained a source (the clusterer's); a brief doesn't move it.
@@ -320,7 +329,7 @@ const BRIEF_SCHEMA = {
       required: ['kind', 'title', 'starts_at', 'ends_at', 'all_day', 'place_label', 'detail', 'url'],
       properties: {
         kind: { type: 'string', enum: ['event', 'hearing', 'deadline', 'closure'] },
-        title: { type: 'string' },
+        title: { type: 'string', description: 'What people can act on, in a few words: "Public hearing on the 2027 budget", "Broadway closed at 17th St". Never just the kind.' },
         starts_at: { type: 'string', description: 'ISO-8601 with the offset of the story\'s time zone.' },
         ends_at: nullable({ type: 'string' }),
         all_day: { type: 'boolean' },
@@ -329,7 +338,7 @@ const BRIEF_SCHEMA = {
         url: nullable({ type: 'string' }),
       },
     }),
-    topics: { type: 'array', items: { type: 'string', enum: STORY_TOPIC_IDS } },
+    topics: { type: 'array', items: { type: 'string', enum: STORY_TOPIC_IDS }, description: 'The story\'s main topic first.' },
     is_sensitive: { type: 'boolean' },
     location: nullable({
       type: 'object',
@@ -348,7 +357,7 @@ const BRIEF_SCHEMA = {
       properties: {
         eyebrow: { type: 'string' },
         value: { type: 'string', description: 'The figure: "$8.4M", "6–1 vote", "9 PM – 5 AM".' },
-        sub_value: nullable({ type: 'string' }),
+        sub_value: nullable({ type: 'string', description: 'What the figure is, in at most 10 words of your own, never the headline: "more a year on a county tax bill".' }),
         chips: { type: 'array', items: { type: 'string' } },
         tile_value: { type: 'string', description: 'At most 6 characters: "$8.4M", "SR-14".' },
         tile_caption: { type: 'string', description: 'At most 12 characters.' },
@@ -382,15 +391,17 @@ Never write how far anything is from the reader ("2 miles from you"): the brief 
 
 Shape:
 - headline: at most 12 words. dek: one sentence, at most 28 words.
-- in_15_seconds: exactly 3 bullets, each at most 22 words.
+- in_15_seconds: exactly 3 bullets, each at most 22 words, each saying something in your own words: never an outlet's headline or your own headline again.
 - sections: 1 to 3, each with a short heading and 1 or 2 short paragraphs.
 - key_facts: 2 to 4 label/value pairs taken from the sources (dates, amounts, places, agencies, votes).
 - action_item: only when a source gives a concrete date and time for a meeting, hearing, deadline, event or closure people can act on; otherwise null.
 - location: the one spot the story is about, when the sources name it: an address with its number, an intersection ("Broadway & 17th St"), a landmark by its full name ("Vancouver City Hall", "Battle Ground High School") or a part of town ("Downtown"), as a geocoder query with the town and state, and precision saying which. null when the story is about a whole town, a whole road or highway, or no one place.
-- hero_stat: only when the sources give one figure that sums the story up (a dollar amount, a vote, closure hours, a count); otherwise null.
-- topics: 1 to 3 of events, roads (roads and weather), politics (politics and government), kids (kids and schools), business (business and housing), crime (crime and public safety), sports.
+- hero_stat: only when the sources give one figure that sums the story up (a dollar amount, a vote, closure hours, a count), with sub_value saying what the figure is; otherwise null.
+- topics: 1 to 3 of events, roads (roads and weather), politics (politics and government), kids (kids and schools), business (business and housing), crime (crime and public safety), sports; the story's main topic first.
 - is_sensitive: true for injuries, deaths, violent crime and missing people.
 - timeline: one entry per source, by its number, saying in at most 15 words what that report added.
+
+Finish every line: no headline, bullet, paragraph or fact ends with "…" or in the middle of a phrase.
 
 Keep to the word limit the request gives for the whole brief (bullets and paragraphs together).`;
 
@@ -428,7 +439,7 @@ function requestText(story, material, { timeZone, limit, problems = [] }) {
     place_label: story.place_label,
     time_zone: timeZone || 'America/Los_Angeles',
     today: parts.day,
-    topic_label: storyTopicLabel(primaryTopic(story.topics || [])) || 'Local news',
+    topic_label: storyTopicLabel(primaryTopic(story.topics || [], story.headline)) || 'Local news',
     topics: story.topics || [],
     headline: story.headline,
     sources: material.map((source) => ({
@@ -494,6 +505,38 @@ function cleanString(value, max = 400) {
   return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
 }
 
+// A line that trails off ("… mitigation strategies… [1].", a feed's "… led the bump, as […] [1]."), its citations and
+// final stop aside.
+function trailsOff(text) {
+  return /(…|\.\.\.)\]?$/.test(String(text || '').replace(/(\s*\[\d+\])+\s*[.!?]?\s*$/, '').trim());
+}
+
+// A headline that stops mid-phrase ("… a woman took a seat on Austin No", "… Coalition to"): it ends on a word that
+// always leads somewhere, or on a short form.
+const DANGLING_WORD = /\b(a|an|the|of|to|for|with|and|or|at|by|from|as|into|onto|than|its|their|his|her|our|your|these|those)$/i;
+const DANGLING_SHORT_FORM = /\b(No|St|Mt|Dr|Ave|Gov|Rep|Sen)\.?$/;
+function dangles(text) {
+  const plain = String(text || '').trim().replace(/[,;:–—-]+$/, '').trim();
+  return DANGLING_WORD.test(plain) || DANGLING_SHORT_FORM.test(plain);
+}
+
+// A line that only repeats a headline (the brief's own or an outlet's): five or more of its words, word for word.
+function restates(text, headlines) {
+  const words = normalWords(text);
+  const line = ` ${words.join(' ')} `;
+  return headlines.some((title) => {
+    const own = normalWords(title);
+    if (own.length < 5) return false;
+    const head = ` ${own.join(' ')} `;
+    return line.includes(head) || (words.length >= 5 && head.includes(line));
+  });
+}
+
+function sameWords(a, b) {
+  const left = normalWords(a).join(' ');
+  return Boolean(left) && left === normalWords(b).join(' ');
+}
+
 /**
  * The model's reply as a brief, with the rules applied: { brief, problems }. `problems` lists what broke a rule (to ask
  * for a rewrite); with `trim` the offending parts are cut instead and what is left is returned.
@@ -525,6 +568,18 @@ function guard(reply, story, material, { limit, trim = false }) {
   if (headlineWords > 16) problems.push(`the headline has ${headlineWords} words; write one of at most 12`);
   // A headline that trails off reads as cut from someone else's: it is written again, whole.
   if (/(…|\.\.\.)\s*$/.test(headline)) problems.push('the headline ends with an ellipsis; write a complete one of at most 12 words');
+  // An outlet's headline cut short ("… Coalition to Strengthen Lago Vista's" of "… Lago Vista's Voice at the Capitol")
+  // stops mid-phrase as surely as one ending on "to".
+  const headlineWordList = normalWords(headline);
+  const cutFromTitle = headlineWordList.length >= 3 && material.some((source) => {
+    const title = normalWords(source.title);
+    return headlineWordList.length < title.length && title.slice(0, headlineWordList.length).join(' ') === headlineWordList.join(' ');
+  });
+  const headlineDangles = dangles(headline) || cutFromTitle;
+  if (headlineDangles) problems.push('the headline ends mid-phrase or is an outlet\'s headline cut short; write a complete one of your own, at most 12 words');
+  if (trailsOff(dek)) problems.push('the dek trails off with "…"; finish it');
+  // What a bullet or the figure's line must not just repeat: the brief's headline, the story's, an outlet's.
+  const headlines = [headline, story.headline, ...material.map((source) => source.title)].filter(Boolean);
   const wordRule = [headline, dek, ...(reply?.in_15_seconds || []),
     ...(reply?.sections || []).flatMap((section) => [section?.heading, ...(section?.paragraphs || [])])]
     .some((text) => NEIGHBOR_WORDS.test(String(text || '')));
@@ -537,6 +592,12 @@ function guard(reply, story, material, { limit, trim = false }) {
     if (!kept) continue;
     if (!cited) { problems.push('a bullet has no [n] citation'); if (trim) continue; }
     if (!copyCheck(kept, 'A bullet') && trim) continue;
+    // In 15 Seconds says what happened; a headline over again tells the reader nothing new.
+    if (restates(kept, headlines)) {
+      problems.push('a bullet repeats a headline word for word; say what happened in your own words');
+      if (trim) continue;
+    }
+    if (trailsOff(kept)) { problems.push('a bullet trails off with "…"; finish it'); if (trim) continue; }
     bullets.push(kept);
   }
   if ((reply?.in_15_seconds || []).length > MAX_BULLETS) problems.push(`there are more than ${MAX_BULLETS} bullets`);
@@ -548,6 +609,7 @@ function guard(reply, story, material, { limit, trim = false }) {
       if (!kept) continue;
       if (!cited) { problems.push('a paragraph has no [n] citation'); if (trim) continue; }
       if (!copyCheck(kept, 'A paragraph') && trim) continue;
+      if (trailsOff(kept)) { problems.push('a paragraph trails off with "…"; finish it'); if (trim) continue; }
       paragraphs.push(kept);
     }
     if (paragraphs.length) sections.push({ heading: cleanString(section?.heading, 80) || 'What happened', paragraphs });
@@ -569,33 +631,49 @@ function guard(reply, story, material, { limit, trim = false }) {
   if (!sections.length) problems.push('there is no cited paragraph');
   const keyFacts = (Array.isArray(reply?.key_facts) ? reply.key_facts : []).slice(0, 4)
     .map((fact) => ({ label: cleanString(fact?.label, 40), value: cleanString(fact?.value, 80) }))
-    .filter((fact) => fact.label && fact.value && !copiedIn(fact.value, runs));
+    .filter((fact) => fact.label && fact.value && !copiedIn(fact.value, runs) && !trailsOff(fact.value));
+  // A figure says what it is: its line is the brief's own words, not the headline again ("$30" under the headline
+  // alone says nothing).
+  let heroStat = reply?.hero_stat && typeof reply.hero_stat === 'object' ? reply.hero_stat : null;
+  if (heroStat && cleanString(heroStat.value, 40)) {
+    const line = cleanString(heroStat.sub_value, 120);
+    if (!line || restates(line, headlines) || headlines.some((title) => sameWords(line, title)) || trailsOff(line)) {
+      problems.push('hero_stat.sub_value must say what the figure is in your own words, never the headline');
+      if (trim) heroStat = null;
+    }
+  }
+  const finalHeadline = headlineOk && headline && headlineWords <= 16 && !/(…|\.\.\.)\s*$/.test(headline) && !headlineDangles
+    ? withoutNeighbor(headline) : null;
   const brief = {
     in_15_seconds: bullets.slice(0, MAX_BULLETS).map(withoutNeighbor),
     sections: sections.map((section) => ({
       heading: withoutNeighbor(section.heading), paragraphs: section.paragraphs.map(withoutNeighbor),
     })),
     key_facts: keyFacts.map((fact) => ({ label: withoutNeighbor(fact.label), value: withoutNeighbor(fact.value) })),
-    action_item: actionOf(reply?.action_item, story),
+    action_item: actionOf(reply?.action_item, story, { fallbackTitle: finalHeadline || story.headline }),
     read_minutes: Math.max(1, Math.round(words / 200)),
   };
   return {
     brief,
-    // A headline still too long or trailing off after the rewrite is dropped, never cut: the outlet's own stays.
-    headline: headlineOk && headline && headlineWords <= 16 && !/(…|\.\.\.)\s*$/.test(headline) ? withoutNeighbor(headline) : null,
-    dek: dekOk && dek ? withoutNeighbor(dek) : null,
+    // A headline still too long, trailing off or ending mid-phrase after the rewrite is dropped, never cut: the
+    // outlet's own stays.
+    headline: finalHeadline,
+    dek: dekOk && dek && !trailsOff(dek) ? withoutNeighbor(dek) : null,
     topics: capTopics((Array.isArray(reply?.topics) ? reply.topics : []).filter((topic) => STORY_TOPIC_IDS.includes(topic))),
     isSensitive: reply?.is_sensitive === true,
     location: reply?.location && typeof reply.location === 'object' ? reply.location : null,
-    heroStat: reply?.hero_stat && typeof reply.hero_stat === 'object' ? reply.hero_stat : null,
+    heroStat,
     timeline: Array.isArray(reply?.timeline) ? reply.timeline : [],
-    problems,
+    problems: [...new Set(problems)],
     // A copied headline falls back to the outlet's own (attributed) one; the body must stand on its own.
     usable: sections.length > 0 && bullets.length > 0,
   };
 }
 
-function actionOf(raw, story) {
+// An action's title that only names its kind ("Closure", "Deadline"): every card already says the kind above it.
+const KIND_ONLY = /^(event|hearing|public hearing|meeting|deadline|closure|road closure|closed)$/i;
+
+function actionOf(raw, story, { fallbackTitle = null } = {}) {
   if (!raw || typeof raw !== 'object') return null;
   const start = Date.parse(raw.starts_at);
   if (!['event', 'hearing', 'deadline', 'closure'].includes(raw.kind) || !Number.isFinite(start)) return null;
@@ -607,7 +685,10 @@ function actionOf(raw, story) {
   } catch { /* no link */ }
   return {
     kind: raw.kind,
-    title: cleanString(raw.title, 140) || story.headline,
+    title: (() => {
+      const given = cleanString(raw.title, 140);
+      return given && !KIND_ONLY.test(given) ? given : (fallbackTitle || story.headline);
+    })(),
     starts_at: new Date(start).toISOString(),
     ends_at: Number.isFinite(end) && end >= start ? new Date(end).toISOString() : null,
     all_day: raw.all_day === true,
@@ -775,7 +856,8 @@ function statHero(raw, story) {
   if (!value) return null;
   return {
     kind: 'stat',
-    eyebrow: withoutNeighbor(cleanString(raw.eyebrow, 60)).toUpperCase() || (storyTopicLabel(primaryTopic(story.topics)) || 'Local news').toUpperCase(),
+    eyebrow: withoutNeighbor(cleanString(raw.eyebrow, 60)).toUpperCase()
+      || (storyTopicLabel(primaryTopic(story.topics, story.headline)) || 'Local news').toUpperCase(),
     value,
     sub_value: withoutNeighbor(cleanString(raw.sub_value, 120)) || null,
     // A chip never says how far the reader is ("3.8 mi from your area"): the story is the same for everyone (a map
@@ -788,16 +870,17 @@ function statHero(raw, story) {
   };
 }
 
-function heroTone(story, topics) {
-  if (story.is_sensitive || topics.includes('crime')) return 'red';
-  if (topics.includes('roads')) return 'amber';
+// A hero's colour is its story's own topic's (a budget story that a sheriff's comment joined is not red).
+function heroTone(story, primary) {
+  if (story.is_sensitive || primary === 'crime') return 'red';
+  if (primary === 'roads') return 'amber';
   return 'primary';
 }
 
-function accentOf(story, topics) {
-  if (story.is_sensitive || topics.includes('crime')) return 'red';
-  if (topics.includes('roads')) return 'amber';
-  if (topics.includes('business') || topics.includes('kids')) return 'emerald';
+function accentOf(story, primary) {
+  if (story.is_sensitive || primary === 'crime') return 'red';
+  if (primary === 'roads') return 'amber';
+  if (primary === 'business' || primary === 'kids') return 'emerald';
   return 'primary';
 }
 
@@ -853,19 +936,22 @@ async function writeBrief(story, sources, { timeZone = null, eager = false } = {
   if (!checked || !checked.usable) throw Object.assign(new Error('The brief did not pass the rules'), { code: 'UNUSABLE' });
   const topics = isEventStory(story) ? (story.topics || []) : (checked.topics.length ? checked.topics : story.topics || []);
   const sensitive = Boolean(story.is_sensitive || checked.isSensitive);
+  const headline = checked.headline || story.headline;
+  const primary = primaryTopic(topics, headline);
   const pin = await pinFor(checked.location, story, centre);
   // The hero: a map of the place, else an official source's own picture, else the brief's figure.
   let hero = null;
-  if (pin) hero = { ...pin, tone: heroTone({ is_sensitive: sensitive }, topics) };
+  const stat = !pin && !officialMedia(sources) && checked.heroStat ? statHero(checked.heroStat, { ...story, topics, headline }) : null;
+  if (pin) hero = { ...pin, tone: heroTone({ is_sensitive: sensitive }, primary) };
   else if (officialMedia(sources)) hero = officialMedia(sources);
-  else if (checked.heroStat) hero = { ...statHero(checked.heroStat, { ...story, topics }), accent: accentOf({ is_sensitive: sensitive }, topics) };
+  else if (stat) hero = { ...stat, accent: accentOf({ is_sensitive: sensitive }, primary) };
   const runs = runsOf(material);
   // The living timeline keeps its dates and citations; the brief may say better what each report added.
   const said = new Map();
   for (const entry of checked.timeline) {
     const n = Number(entry?.citation_index);
     const summary = cleanString(entry?.summary, 160);
-    if (Number.isFinite(n) && summary && !copiedIn(summary, runs) && !said.has(n)) {
+    if (Number.isFinite(n) && summary && !copiedIn(summary, runs) && !trailsOff(summary) && !said.has(n)) {
       said.set(n, { label: withoutNeighbor(cleanString(entry?.label, 40)), summary: withoutNeighbor(summary) });
     }
   }
@@ -876,7 +962,7 @@ async function writeBrief(story, sources, { timeZone = null, eager = false } = {
   });
   return {
     brief_json: { ...checked.brief, model: BRIEF_MODEL, generated_at: new Date().toISOString() },
-    headline: checked.headline || story.headline,
+    headline,
     dek: checked.dek || story.dek,
     topics,
     is_sensitive: sensitive,
@@ -922,7 +1008,15 @@ async function waitForOther(id, waitMs) {
 }
 
 async function saveWritten(leased, written, { upgrade = false } = {}) {
+  // A story's first written brief names its public page: until now it had none (only written briefs are public), so
+  // no one holds a link to it, and the slug follows the headline people will see ("clark-county-council-adopts-…",
+  // not the first outlet's "sheriff-questions-…"). Once public, the slug never changes: a written brief is never
+  // replaced by a facts-only one (saveFactsOnly), so a story that was public always arrives here with its written brief.
+  const firstWritten = !leased.brief_json || UNWRITTEN_MODELS.has(leased.brief_json.model);
+  const slug = firstWritten && written.headline && !isEventStory(leased)
+    ? `${slugify(written.headline) || 'story'}-${String(leased.id).slice(0, 8)}` : null;
   let query = supabaseAdmin.from('around_you_stories').update({
+    ...(slug && slug !== leased.slug ? { slug } : {}),
     brief_status: 'ready',
     brief_json: written.brief_json,
     brief_updated_at: new Date().toISOString(),

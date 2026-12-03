@@ -81,7 +81,7 @@ const LEFT_OUT = new RegExp(`\\b(${[
 const NATIONAL = /\b(trump|biden|maga|gop|white house|congress(ional)?|u\.?s\.? (senate|house)|supreme court|impeach\w*|schumer|mcconnell|jeffries|pelosi)\b/i;
 const LOCAL_ANGLE = /\b(count(y|ies)|cit(y|ies)|towns?|councils?|commission(ers?)?|mayors?|school boards?|school districts?|legislature|legislators?|lawmakers?|governor|gov\.|ballot|measures?|levy|levies|sheriff|police|port of)\b/i;
 // Letters and opinion pieces are not news about the place; nor are a paper's legal notices.
-const OPINION = /^\s*(letters?|opinion|commentary|editorial|column|poll)\s*:/i;
+const OPINION = /^\s*(letters?|opinion|commentary|editorial|column|poll|pov|viewpoints?|op-?ed|guest (column|opinion|commentary|view)|my turn|other views?|in my opinion|perspective)\s*:/i;
 const NOTICE = /\b(notice to creditors|probate notice|summons by publication|trustee'?s sale|notice of trustee)\b/i;
 // A topic feed mixes in wire stories; its story waits this long for the outlet's own labels (the hourly job reads
 // them), which say whether it is local. A feed without labels shows after the wait.
@@ -210,8 +210,9 @@ function outletName(row, link, source) {
     const from = /\bFrom ([^.]{2,80})\.\s*$/.exec(plainText(row.raw_body || ''))?.[1];
     if (from) return from.trim();
   }
-  // A GDELT row is an article found for the metro: its outlet is the article's own site, not the finder's name.
-  if (kind === 'gdelt') return hostName(link) || null;
+  // A GDELT row is an article found for the metro: its outlet is the article's own site, not the finder's name. The
+  // feeds job names it at the end of the row ("From St. Louis Post-Dispatch."), else its domain.
+  if (kind === 'gdelt') return /\bFrom (.{2,80}?)\.\s*$/.exec(plainText(row.raw_body || ''))?.[1]?.trim() || hostName(link) || null;
   return source?.display_name || hostName(link) || null;
 }
 
@@ -409,8 +410,9 @@ function onWatch(sections, regions, sources, checked, now = Date.now()) {
   const stamp = Number.isFinite(checkedAt) && checkedAt <= now ? checkedAt : now;
   const region = regions[0];
   if (!region) return null;
+  // A recall reaches every place in its state (most are sold online): it says nothing about this place being busy.
   const busy = sections.filter((section) => QUIET_SECTIONS.includes(section.id))
-    .reduce((count, section) => count + section.items.length, 0);
+    .reduce((count, section) => count + section.items.filter((item) => item._kind !== 'recalls').length, 0);
   if (busy > QUIET_AT_MOST) return null;
   const list = checkedList(region, sources, checked);
   if (!list.length) return null;
