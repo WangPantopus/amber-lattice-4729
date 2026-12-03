@@ -3,7 +3,6 @@ import { ANDROID_PLAY_STORE_URL, IOS_APP_STORE_URL, buildPostAppUrl, buildPostPa
 import PublicStoryReader from '@/components/hub/around-you/PublicStoryReader';
 import SiteFooter from '@/components/site/SiteFooter';
 import { playStoreUrlCarrying } from '@/lib/publicShare';
-import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { jsonLd } from '@/lib/site/jsonLd';
 import {
   fetchNewsSitemap, hubPathsOf, newsStoryLd, newsStoryModified, storyAppPath, storyCrumbs, type NewsStoryWhere,
@@ -21,13 +20,9 @@ export default async function NewsStoryPage({ data, where }: {
   where: NewsStoryWhere;
 }) {
   // A photo hero is the page's largest thing at every width, phones included (CONTRACT §7b, founder 2026-12-03; it
-  // replaces §7a's phone masthead), so its first picture is asked for with the page, first. The outlet's own file is
-  // shown, never copied or resized: the box is drawn at its size before the picture arrives, so nothing moves.
-  const hero = data.story.hero;
-  // The same address the hero's <img> loads (safeHttpUrl in StoryHero), so the browser uses the preloaded copy.
-  const heroPhoto = hero.kind === 'licensed_media'
-    ? hero.items.map((item) => safeHttpUrl(item.url)).find((url): url is string => Boolean(url)) ?? null
-    : null;
+  // replaces §7a's phone masthead). Its first picture is an <img fetchPriority="high">, which React preloads at the top
+  // of the page's <head> (same address, same referrer policy), so the page adds no preload of its own. The outlet's own
+  // file is shown, never copied or resized; its box is drawn at its size first, so nothing moves.
   const crumbs = storyCrumbs(where, data.story, hubPathsOf(await fetchNewsSitemap()));
   const appPath = storyAppPath(data.story.id);
   // On a phone, "Open in Pantopus" opens the story's post by the link every store app already claims (/posts/<id>):
@@ -35,9 +30,6 @@ export default async function NewsStoryPage({ data, where }: {
   const postPath = buildPostPath(data.story.post_id);
   return (
     <>
-      {heroPhoto ? (
-        <link rel="preload" as="image" href={heroPhoto} fetchPriority="high" referrerPolicy="no-referrer" />
-      ) : null}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(newsStoryLd(data, where, crumbs)) }} />
       {/* The paper and text size this browser kept (the reader's Aa), set before the article is drawn, so a returning
           reader's page doesn't change once it loads. */}

@@ -6,7 +6,7 @@
 // own previews). Its box has its size before the picture arrives, so nothing moves; its credit ("Photo: <Outlet>") is
 // read by screen readers; and a picture that can't load gives way to a tile in the same box, never a broken picture.
 // Web, iOS and Android draw the same slots (agreed 2026-12-03).
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   Briefcase, CalendarDays, Construction, GraduationCap, Landmark, Newspaper, ShieldAlert, Trophy, type LucideIcon,
 } from 'lucide-react';
@@ -92,31 +92,62 @@ export function GlyphTile({ glyph: Glyph, box }: { glyph: LucideIcon; box: strin
   );
 }
 
-/** The picture cropped to its box (`box`: size, corners, border), its credit for screen readers, else `fallback`. */
+/**
+ * Whether a box is on the screen or within 300 px of it, from then on. The outlets' files are never made smaller, so a
+ * phone would otherwise fetch every list picture its browser's own lazy loading reaches (well over a screen ahead):
+ * 899 KB on a place's news page (2026-12-03) for 64 px tiles nobody scrolled to.
+ */
+function useNearScreen(watching: boolean) {
+  const [box, setBox] = useState<HTMLElement | null>(null);
+  const [near, setNear] = useState(!watching);
+  useEffect(() => {
+    if (near || !box) return undefined;
+    if (typeof IntersectionObserver === 'undefined') {
+      setNear(true);
+      return undefined;
+    }
+    const watch = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      setNear(true);
+      watch.disconnect();
+    }, { rootMargin: '300px' });
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, [near, box]);
+  return { near, ref: setBox };
+}
+
+/**
+ * The picture cropped to its box (`box`: size, corners, border), its credit for screen readers, else `fallback`.
+ * Asked for once the box nears the screen (`eager`: at once); until then the box shows its plain surface.
+ */
 export function PictureBox({ src, credit, box, fallback, eager = false }: {
   src: string | null | undefined;
   credit?: string | null;
   box: string;
   fallback: ReactNode;
-  /** The picture is near the top of the page: asked for at once. */
+  /** The picture is at the top of the page: asked for at once. */
   eager?: boolean;
 }) {
   const url = safeHttpUrl(src);
   const { failed, onError, ref } = usePictureFailed(url);
+  const screen = useNearScreen(!eager);
   if (!url || failed) return <>{fallback}</>;
   return (
-    <span className={`relative block flex-shrink-0 overflow-hidden bg-surface-muted ${box}`} data-testid="storyPicture">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        ref={ref}
-        src={url}
-        alt=""
-        className="h-full w-full object-cover"
-        loading={eager ? 'eager' : 'lazy'}
-        decoding="async"
-        referrerPolicy="no-referrer"
-        onError={onError}
-      />
+    <span ref={screen.ref} className={`relative block flex-shrink-0 overflow-hidden bg-surface-muted ${box}`} data-testid="storyPicture">
+      {screen.near ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          ref={ref}
+          src={url}
+          alt=""
+          className="h-full w-full object-cover"
+          loading={eager ? 'eager' : 'lazy'}
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={onError}
+        />
+      ) : null}
       {credit ? <span className="sr-only">{credit}</span> : null}
     </span>
   );
