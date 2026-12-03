@@ -62,6 +62,14 @@ public enum AroundYouEndpoints {
         )
     }
 
+    /// `GET /api/around-you/stories/:postId` as a link's quick check: is this post an Around you story? One try within
+    /// `seconds` (no retry), so an ordinary post's link is never held up; a 404 means it isn't. Route
+    /// `backend/routes/aroundYou.js` (AYM contract §3.6).
+    public static func storyCheck(postId: String, seconds: TimeInterval) -> Endpoint {
+        let encoded = postId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? postId
+        return Endpoint(method: .get, path: "/api/around-you/stories/\(encoded)", timeout: seconds, retries: false)
+    }
+
     /// `GET /api/around-you/preferences` — the viewer's muted Around you topics. Route
     /// `backend/routes/aroundYou.js` (AYM contract §3.3).
     public static func preferences() -> Endpoint {

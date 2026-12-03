@@ -69,11 +69,29 @@ enum AroundYouStoryProbe {
     private static var reads: [String: (story: AroundYouStoryDetailDTO, at: Date)] = [:]
     /// How long a check's read stands in for the reader's own.
     private static let freshFor: TimeInterval = 60
+    /// The longest a link waits on the check (one try, coordinator 2026-12-03): past it the link opens as a post page,
+    /// as it always did, so a slow network never holds up an ordinary post's link.
+    private static let budget: Duration = .seconds(1)
 
     static func isStory(postId: String, api: APIClient = .shared) async -> Bool {
         if let known = answers[postId] { return known }
+        let check = Task { @MainActor in await ask(postId: postId, api: api) }
+        let deadline = Task { @MainActor in
+            try? await Task.sleep(for: budget)
+            check.cancel()
+        }
+        let answer = await check.value
+        deadline.cancel()
+        return answer
+    }
+
+    /// One read of the story by its post's id: a story's read is kept for the reader that opens next.
+    private static func ask(postId: String, api: APIClient) async -> Bool {
         do {
-            let story = try await api.request(AroundYouEndpoints.story(key: postId), as: AroundYouStoryDetailDTO.self)
+            let story = try await api.request(
+                AroundYouEndpoints.storyCheck(postId: postId, seconds: 1),
+                as: AroundYouStoryDetailDTO.self
+            )
             answers[postId] = true
             reads[postId] = (story, Date())
             return true
@@ -84,7 +102,8 @@ enum AroundYouStoryProbe {
             answers[postId] = false
             return false
         } catch {
-            // Offline or a server error: the post page, which says what went wrong.
+            // Offline, a server error or past the budget: the post page, which says what went wrong. Not remembered,
+            // so the next tap asks again.
             return false
         }
     }
