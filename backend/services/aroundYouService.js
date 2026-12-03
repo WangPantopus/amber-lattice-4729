@@ -638,9 +638,28 @@ function countOpen(userId, page) {
  * feature is off, where no content region covers the point, and when the region has nothing to show. A failed read
  * answers the same way: Today's first half never waits on this.
  */
-// The person's own town for a read that didn't name one, from what the request already knows — never an outside
-// call: their saved address's city (GET /api/hub/today/around on a saved place), a viewing location named "Bozeman, MT",
-// or the city POST /area/today just looked up for this point (kept five minutes in geoCache, routes/savedPlaces.js).
+// The person's own town for a read that didn't name one: their saved address's city (GET /api/hub/today/around on a
+// saved place), a viewing location named "Bozeman, MT", else the city around the point, as POST /area/today names it:
+// the same reverse lookup, kept the same way (five minutes in memory, routes/savedPlaces.js; Mapbox's temporary
+// geocoding is never stored), so a point's edition has one name whichever route reads it ("Astor, FL Edition" on the
+// web's Today and in the apps' area read alike, not the county on one of them). A lookup made by a person opening
+// Around you; nothing is logged.
+const AREA_LOOKUP_TTL_MS = 300_000;
+async function areaAround(latitude, longitude) {
+  const { geoCache } = require('../utils/geoCache');
+  const key = `area:${Number(latitude).toFixed(2)}:${Number(longitude).toFixed(2)}`;
+  const kept = geoCache.get(key);
+  if (kept) return kept;
+  try {
+    const found = await require('./geo').reverseGeocode(Number(Number(latitude).toFixed(2)), Number(Number(longitude).toFixed(2)));
+    const area = { city: (found?.city || '').trim() || null, state: (found?.state || '').trim() || null };
+    geoCache.set(key, area, AREA_LOOKUP_TTL_MS);
+    return area;
+  } catch (err) {
+    if (/No address found/.test(err.message || '')) geoCache.set(key, { city: null, state: null }, AREA_LOOKUP_TTL_MS);
+    return { city: null, state: null };
+  }
+}
 const savedTowns = new Map(); // saved place id → { town, at }
 async function townFor({ town, savedPlaceId, label, source, latitude, longitude }) {
   if (typeof town === 'string' && town.trim()) return town.trim();
@@ -656,8 +675,7 @@ async function townFor({ town, savedPlaceId, label, source, latitude, longitude 
   if (typeof source === 'string' && source.startsWith('viewing') && typeof label === 'string'
     && /^[A-Za-z .'-]{2,40}, [A-Z]{2}$/.test(label.trim())) return label.trim();
   try {
-    const { geoCache } = require('../utils/geoCache');
-    const area = geoCache.get(`area:${Number(latitude).toFixed(2)}:${Number(longitude).toFixed(2)}`);
+    const area = await areaAround(latitude, longitude);
     if (area?.city) {
       const { STATE_CODES } = require('../utils/usState');
       const state = String(area.state || '').toUpperCase();
@@ -678,6 +696,9 @@ async function aroundYou({
   const lng = Number(longitude);
   if (!hasUsableCoordinates(lat, lng)) return nothing;
   try {
+    // The person's own town ("Camas, WA": their Home's or saved place's; else the city around the point), for the
+    // edition's name, looked up while the page is read; never logged.
+    const naming = townFor({ town, savedPlaceId, label, source, latitude: lat, longitude: lng }).catch(() => null);
     // The point's place, county, metro and state regions (services/aroundYou/geoResolver.js); a failure there reads the
     // circles that hold the point, as before the tiers.
     const around = await resolveAround({ latitude: lat, longitude: lng }).catch(async (err) => {
@@ -690,8 +711,7 @@ async function aroundYou({
     if (!page.available) return nothing;
     // Where the person reads from, for a mapped story's distance (rounded, never kept or logged).
     const viewerPoint = { latitude: Math.round(lat * 100) / 100, longitude: Math.round(lng * 100) / 100 };
-    // The person's own town ("Camas, WA": their Home's or saved place's), for the edition's name; never logged.
-    const named = await townFor({ town, savedPlaceId, label, source, latitude: lat, longitude: lng }).catch(() => null);
+    const named = await naming;
     const ownTown = typeof named === 'string' && named.length >= 2 && named.length <= 80 ? named : null;
     if (list) {
       return await listPage(page, {
