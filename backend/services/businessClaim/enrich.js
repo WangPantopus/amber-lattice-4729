@@ -42,6 +42,15 @@ const LISTING_SOURCES = { overture: 'overture', foursquare: 'foursquare', allthe
 
 // ─── Official lines from a record (before it is linked) ────────────────────
 
+// The state that issued a record, from its source ('or_ccb' → Oregon): never the business's mailing address, which
+// can be anywhere (an Oregon licence held by a contractor in Missouri).
+const ISSUING_STATES = {
+  wa: 'Washington', or: 'Oregon', ny: 'New York', co: 'Colorado', ct: 'Connecticut', fl: 'Florida', ca: 'California',
+};
+function issuingState(source) {
+  return ISSUING_STATES[String(source || '').split('_')[0]] || null;
+}
+
 /** S1's trust-line builder for one record when it has one; otherwise the licence/nonprofit status in plain words. */
 async function officialLines(record) {
   // No `today`: the records module takes the day in the record's own state, as YYYY-MM-DD (a Date never matched).
@@ -61,7 +70,7 @@ async function officialLines(record) {
     const since = yearOf(licence?.since || record.valid_from);
     lines.push({
       kind: 'licence',
-      text: `${record.state ? `${record.state} ` : ''}contractor licence ${licence?.number || record.identifiers.licence}`
+      text: `${issuingState(record.source) ? `${issuingState(record.source)} ` : ''}contractor licence ${licence?.number || record.identifiers.licence}`
         + `${status ? ` · ${status[0].toUpperCase()}${status.slice(1)}` : ''}${since ? ` since ${since}` : ''}`,
       state: status === 'active' ? 'good' : 'warn',
       source_label: label,
