@@ -391,6 +391,11 @@ public struct BusinessProfileContent: Sendable, Hashable {
     /// The business's public page (web `/b/:username`) is live, so Share can
     /// hand out that link.
     public let hasPublicPage: Bool
+    /// P1: licence, bond and insurance lines from the official record the business proved (`business_claim`).
+    /// Empty draws no card.
+    public let trustLines: [BusinessTrustLine]
+    public let trustSource: String?
+    public let trustCheckedOn: String?
 
     public init(
         businessId: String,
@@ -413,7 +418,10 @@ public struct BusinessProfileContent: Sendable, Hashable {
         phoneNumber: String?,
         websiteURL: URL?,
         viewerIsOwner: Bool,
-        hasPublicPage: Bool = false
+        hasPublicPage: Bool = false,
+        trustLines: [BusinessTrustLine] = [],
+        trustSource: String? = nil,
+        trustCheckedOn: String? = nil
     ) {
         self.businessId = businessId
         self.header = header
@@ -436,6 +444,9 @@ public struct BusinessProfileContent: Sendable, Hashable {
         self.websiteURL = websiteURL
         self.viewerIsOwner = viewerIsOwner
         self.hasPublicPage = hasPublicPage
+        self.trustLines = trustLines
+        self.trustSource = trustSource
+        self.trustCheckedOn = trustCheckedOn
     }
 }
 
