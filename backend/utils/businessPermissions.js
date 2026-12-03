@@ -480,37 +480,47 @@ function assertCanMutateTarget(actorRoleBase, targetRoleBase) {
  *
  * Rules:
  *   - Owner bypasses this check (can grant anything).
- *   - Non-owner can only grant permissions that their own role tier already has.
+ *   - Non-owner can only grant permissions that their own role tier already has, and that they hold themselves:
+ *     a permission someone denied them (a per-person override) can't be handed on.
  *
- * Queries BusinessRolePermission to resolve the actor's role permission set.
+ * Queries BusinessRolePermission for the actor's role tier and hasPermission (role default + the actor's own
+ * overrides) at the business, side by side.
  *
  * @param {string} actorRoleBase - The acting user's role_base
  * @param {string} permission - The permission being granted, e.g. 'profile.edit'
+ * @param {{ businessUserId: string, actorUserId: string }} actor - The business and the acting user; without them a
+ *   non-owner is refused
  * @returns {Promise<{ allowed: boolean, reason?: string }>}
  */
-async function assertCanGrantPermission(actorRoleBase, permission) {
+async function assertCanGrantPermission(actorRoleBase, permission, { businessUserId, actorUserId } = {}) {
   // Owner can grant any permission
   if (actorRoleBase === 'owner') {
     return { allowed: true };
   }
 
-  // Query the actor's role permission set
-  const { data: rolePerm, error } = await supabaseAdmin
-    .from('BusinessRolePermission')
-    .select('allowed')
-    .eq('role_base', actorRoleBase)
-    .eq('permission', permission)
-    .maybeSingle();
-
-  if (error) throw authorizationUnavailable();
-  if (rolePerm?.allowed === true) {
-    return { allowed: true };
-  }
-
-  return {
+  const refused = {
     allowed: false,
     reason: `Cannot grant permission '${permission}' that exceeds your own role's permission set`,
   };
+  if (!businessUserId || !actorUserId) return refused;
+
+  // The actor's role tier, and whether they hold the permission now (role default + their own overrides)
+  const [{ data: rolePerm, error }, actorHolds] = await Promise.all([
+    supabaseAdmin
+      .from('BusinessRolePermission')
+      .select('allowed')
+      .eq('role_base', actorRoleBase)
+      .eq('permission', permission)
+      .maybeSingle(),
+    hasPermission(businessUserId, actorUserId, permission, { throwOnError: true }),
+  ]);
+
+  if (error) throw authorizationUnavailable();
+  if (rolePerm?.allowed !== true) return refused;
+  if (!actorHolds) {
+    return { allowed: false, reason: `Cannot grant permission '${permission}' that you don't hold yourself` };
+  }
+  return { allowed: true };
 }
 
 /**

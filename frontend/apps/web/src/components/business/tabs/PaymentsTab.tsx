@@ -61,7 +61,7 @@ export default function PaymentsTab({ businessId }: { businessId: string }) {
     try {
       const result = await api.businesses.getBusinessStripeDashboardLink(businessId);
       if (result.dashboardUrl) {
-        window.open(result.dashboardUrl, '_blank');
+        window.open(result.dashboardUrl, '_blank', 'noopener,noreferrer');
       }
     } catch (err) {
       setError(errorMessage(err, "Couldn't open the Stripe dashboard. Please try again."));

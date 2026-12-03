@@ -1,7 +1,7 @@
 // W6 · D1 + D2 — the public booking commit flow. Owns the intake → review →
-// (payment) → create path. STOPS at create: on success it persists the one-time
-// manageToken (W0 helper, keyed by page slug) and routes to D3 (/booking/:token/
-// confirmed). 409 conflicts surface the W0 SlotConflictAlternatives (never a dead
+// (payment) → create path. STOPS at create: on success it routes to D3
+// (/booking/:token/confirmed); the manage link is the guest's way back (nothing
+// is kept in the browser beyond this tab). 409 conflicts surface the W0 SlotConflictAlternatives (never a dead
 // end); 400 validation maps to field errors; the paid path (behind
 // schedulingPaid + Stripe TEST) confirms a PaymentIntent before routing.
 //
@@ -37,7 +37,6 @@ import {
   fieldErrors,
   pillarForOwner,
   pillarTokens,
-  saveManageToken,
   SlotConflictAlternatives,
   TimezoneSelector,
 } from "@/components/scheduling";
@@ -209,7 +208,6 @@ export default function ConfirmFlow({
           eventTypeSlug,
           body,
         );
-        saveManageToken(slug, res.manageToken);
         setManageToken(res.manageToken);
         // Stash one-shot context for the confirmed screen (confetti + message).
         try {

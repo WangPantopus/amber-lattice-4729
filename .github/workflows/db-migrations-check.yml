@@ -14,14 +14,14 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
           cache: pnpm
       - name: Install backend integration dependencies
         run: pnpm --filter pantopus-backend... install --frozen-lockfile
-      - uses: supabase/setup-cli@v3
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
         with:
           version: ${{ inputs.cli-version }}
       - name: Keep the local Supabase ports out of the ephemeral range

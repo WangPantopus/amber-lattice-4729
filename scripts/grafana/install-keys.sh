@@ -11,7 +11,8 @@ set -Eeuo pipefail
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 GITHUB_REPO=WangPantopus/amber-lattice-4729
-SSH_OPTS=(-o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 -o LogLevel=ERROR)
+# Only a host whose key is already in ~/.ssh/known_hosts, whatever ~/.ssh/config says.
+SSH_OPTS=(-o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o LogLevel=ERROR)
 HOSTS=(
   "staging 52.33.104.201 $HOME/.config/pantopus/credentials/pantopus-staging-ec2-20261102"
   "production 52.40.196.166 $HOME/.ssh/test_1.pem"

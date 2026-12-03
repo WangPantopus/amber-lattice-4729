@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.core.routing.openWeb
 import app.pantopus.android.data.api.models.place.PlaceWeatherAlert
 import app.pantopus.android.data.api.models.place.WeatherAlertSeverity
 import app.pantopus.android.data.plans.PlanFormat
@@ -239,7 +240,7 @@ private fun AdvisoryDetail(
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             color = PantopusColors.primary600,
-            modifier = Modifier.clickable(role = Role.Button) { links.openUri(url) }.heightIn(min = 48.dp).padding(vertical = 14.dp),
+            modifier = Modifier.clickable(role = Role.Button) { links.openWeb(url) }.heightIn(min = 48.dp).padding(vertical = 14.dp),
         )
     }
     town?.let { place ->
