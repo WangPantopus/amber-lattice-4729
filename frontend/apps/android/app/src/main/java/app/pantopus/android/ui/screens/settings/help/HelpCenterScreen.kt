@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.guidance.GUIDANCE_TIPS_TITLE
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailShell
@@ -38,6 +39,8 @@ import app.pantopus.android.ui.theme.Spacing
 fun HelpCenterScreen(
     onBack: () -> Unit = {},
     onEmailSupport: () -> Unit = {},
+    /** “Send feedback”: the in-app form (no email app), so a person can reach us without leaving the app; null hides it. */
+    onSendFeedback: (() -> Unit)? = null,
     /** “Tips for each screen” (guidance cards, spec §4): the first row of “Getting started”; null hides it. */
     onOpenTips: (() -> Unit)? = null,
 ) {
@@ -121,11 +124,24 @@ fun HelpCenterScreen(
                         style = PantopusTextStyle.caption,
                         color = PantopusColors.appTextSecondary,
                     )
-                    PrimaryButton(
-                        title = "Email support",
-                        onClick = onEmailSupport,
-                        modifier = Modifier.testTag("helpCenterContactCTA"),
-                    )
+                    if (onSendFeedback != null) {
+                        PrimaryButton(
+                            title = "Send feedback",
+                            onClick = onSendFeedback,
+                            modifier = Modifier.testTag("helpCenterFeedbackCTA"),
+                        )
+                        GhostButton(
+                            title = "Email support",
+                            onClick = onEmailSupport,
+                            modifier = Modifier.fillMaxWidth().testTag("helpCenterContactCTA"),
+                        )
+                    } else {
+                        PrimaryButton(
+                            title = "Email support",
+                            onClick = onEmailSupport,
+                            modifier = Modifier.testTag("helpCenterContactCTA"),
+                        )
+                    }
                 }
             }
         },
@@ -211,6 +227,13 @@ private val Sections =
                         answer =
                             "Open their profile, tap the kebab menu (•••), and choose Block. " +
                                 "You can unblock them later from Settings → Blocked users.",
+                    ),
+                    Item(
+                        question = "How do I report a safety concern?",
+                        answer =
+                            "On a post or a profile, tap the kebab menu (•••) and choose Report. For anything " +
+                                "else, including a child safety concern, tap Send feedback below and pick what " +
+                                "it's about. Pantopus has zero tolerance for child sexual abuse and exploitation.",
                     ),
                     Item(
                         question = "How do I delete my account?",

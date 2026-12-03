@@ -518,6 +518,19 @@ const supportTrainDraftLimiter = rateLimit({
 });
 
 /**
+ * In-app feedback (routes/supportFeedback.js): each send is an email to the team.
+ * 5 per hour per signed-in person: far above real use, far below a mail blast.
+ */
+const supportFeedbackLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 5,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.id || clientIpKey(req),
+  message: { error: 'You have sent a lot of feedback. Please try again in an hour.', code: 'FEEDBACK_LIMIT' },
+});
+
+/**
  * Limiter for Beacon follow/unfollow writes.
  * 15 requests per 5 minutes per user — allows normal correction while
  * slowing audience graph probing and follow-spam.
@@ -650,6 +663,7 @@ module.exports = {
   supportTrainGuestSignupLimiter,
   supportTrainDraftLimiter,
   personaFollowLimiter,
+  supportFeedbackLimiter,
   broadcastPublishLimiter,
   residencyLetterIssueLimiter,
   residencyClaimIssueLimiter,
