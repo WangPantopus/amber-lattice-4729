@@ -20,6 +20,7 @@ import app.pantopus.android.data.api.models.aroundyou.StoryMediaItemDto
 import app.pantopus.android.data.api.models.aroundyou.StoryReactionDto
 import app.pantopus.android.data.api.models.aroundyou.StorySourceDto
 import app.pantopus.android.data.api.models.aroundyou.StorySourcePreviewDto
+import app.pantopus.android.data.api.models.aroundyou.StoryThumbnailDto
 import app.pantopus.android.data.api.models.aroundyou.StoryTimelineEntryDto
 import app.pantopus.android.data.api.models.common.TolerantJsonAdapterFactory
 import app.pantopus.android.data.api.models.feed.AroundYouStoryFacts
@@ -280,6 +281,7 @@ object NetworkModule {
                         StoryTimelineEntryDto::class.java,
                         StorySourceDto::class.java,
                         LocalBriefDto::class.java,
+                        StoryThumbnailDto::class.java,
                     ),
                     // A post's quoted post and its "reposted" line read as none when they can't be read (contract §9).
                     // The lookup's order and money parts likewise: the lookup still shows in the built-in order.
@@ -304,6 +306,8 @@ object NetworkModule {
                             StoryActionItemDto::class.java,
                             StoryBriefDto::class.java,
                             StoryLinkDto::class.java,
+                            // A story's picture (CONTRACT §7b): one that can't be read is none; the card keeps its tile.
+                            StoryThumbnailDto::class.java,
                         ),
                 ),
             )

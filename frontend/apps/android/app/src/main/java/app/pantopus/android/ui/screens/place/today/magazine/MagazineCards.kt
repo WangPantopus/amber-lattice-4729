@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,7 +63,7 @@ import app.pantopus.android.data.api.models.aroundyou.MagazineCoverageDto
 import app.pantopus.android.data.api.models.aroundyou.MagazineUpcomingDto
 import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
 import app.pantopus.android.data.api.models.aroundyou.StoryHeroDto
-import app.pantopus.android.data.api.models.aroundyou.StoryMediaItemDto
+import app.pantopus.android.data.api.models.aroundyou.StoryThumbnailDto
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -266,7 +267,7 @@ internal fun MagazineLeadCard(
                 .storySemantics(story, counts, selected, menu),
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
-        story.hero?.let { hero -> MagazineHeroPreview(hero, story) }
+        LeadHero(story)
         Column(modifier = Modifier.padding(horizontal = Spacing.s1), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             StoryMetaLine(story, extra = story.timelineCount.takeIf { it > 1 }?.let { "$it updates" })
             Text(story.headline, style = MagazineLeadHeadline, color = PantopusColors.appText)
@@ -308,6 +309,17 @@ internal fun MagazineLeadCard(
             }
         }
         StoryMenu(story, counts, menuOpen, onDismiss = { menuOpen = false }, menu = menu)
+    }
+}
+
+/** The top of the lead card: the story's picture (it wins the hero, CONTRACT §7b), else its map, stat or masthead. */
+@Composable
+private fun LeadHero(story: StoryCardDto) {
+    val picture = story.picture
+    if (picture != null) {
+        LeadPhoto(picture, story)
+    } else {
+        story.hero?.let { hero -> MagazineHeroPreview(hero, story) }
     }
 }
 
@@ -409,26 +421,54 @@ private fun CountText(text: String) {
     Text(text, fontSize = 13.sp, color = PantopusColors.appTextSecondary, maxLines = 1)
 }
 
-/** The row's 64 dp tile: 📍 and the distance for a map story, the stat's figure for a stat story; none otherwise. */
+/**
+ * The row's 64 dp tile: the story's picture (CONTRACT §7b); else 📍 and the distance for a map story, the stat's figure
+ * for a stat story; none otherwise. A picture that can't be shown keeps the tile in its place with the map or stat face,
+ * else the topic's glyph, so the row's words never move.
+ */
 @Composable
 internal fun MagazineTile(
     story: StoryCardDto,
     size: Dp = 64.dp,
 ) {
-    val hero = story.hero ?: return
+    val face = story.tileFace()
+    val picture = story.picture
+    when {
+        picture != null ->
+            PictureTile(picture, size, tag = "aroundYouThumb_${story.id}") {
+                if (face != null) FaceTile(face, size) else StoryGlyphTile(story, size)
+            }
+        face != null -> FaceTile(face, size)
+    }
+}
+
+/** A map or stat tile's words: its top line, the line under it, the top line's colour, and whether it is the map's pin. */
+private data class TileFace(
+    val top: String,
+    val bottom: String,
+    val color: Color,
+    val pin: Boolean,
+)
+
+/** 📍 and the distance for a map story, the stat's figure for a stat story; null for any other story. */
+private fun StoryCardDto.tileFace(): TileFace? {
+    val hero = hero ?: return null
+    return when (hero.kind) {
+        StoryHeroDto.KIND_MAP -> hero.distanceMiles?.let { TileFace("📍", milesShort(it), PantopusColors.appText, pin = true) }
+        StoryHeroDto.KIND_STAT ->
+            hero.tileValue
+                ?.takeIf { it.isNotBlank() }
+                ?.let { TileFace(it, hero.tileCaption.orEmpty(), accentColor(hero.accent), pin = false) }
+        else -> null
+    }
+}
+
+@Composable
+private fun FaceTile(
+    face: TileFace,
+    size: Dp,
+) {
     val shape = RoundedCornerShape(Radii.lg)
-    val (top, bottom, color) =
-        when (hero.kind) {
-            StoryHeroDto.KIND_MAP -> {
-                val miles = hero.distanceMiles ?: return
-                Triple("📍", milesShort(miles), PantopusColors.appText)
-            }
-            StoryHeroDto.KIND_STAT -> {
-                val value = hero.tileValue?.takeIf { it.isNotBlank() } ?: return
-                Triple(value, hero.tileCaption.orEmpty(), accentColor(hero.accent))
-            }
-            else -> return
-        }
     Column(
         modifier =
             Modifier
@@ -443,15 +483,15 @@ internal fun MagazineTile(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            top,
-            fontSize = if (hero.kind == StoryHeroDto.KIND_MAP) 18.sp else 16.sp,
+            face.top,
+            fontSize = if (face.pin) 18.sp else 16.sp,
             fontWeight = FontWeight.Bold,
-            color = color,
+            color = face.color,
             maxLines = 1,
             textAlign = TextAlign.Center,
         )
-        if (bottom.isNotBlank()) {
-            Text(bottom, fontSize = 12.sp, color = PantopusColors.appTextSecondary, maxLines = 1, textAlign = TextAlign.Center)
+        if (face.bottom.isNotBlank()) {
+            Text(face.bottom, fontSize = 12.sp, color = PantopusColors.appTextSecondary, maxLines = 1, textAlign = TextAlign.Center)
         }
     }
 }
@@ -473,7 +513,10 @@ internal fun accentColor(accent: String?): Color =
         else -> PantopusColors.primary600
     }
 
-/** The lead card's picture: a quiet map with the distance and the place, a stat, a photo, or the masthead. */
+/**
+ * The lead card's picture when the story has no photo ([LeadPhoto] draws one): a quiet map with the distance and the
+ * place, a stat, or the masthead.
+ */
 @Composable
 private fun MagazineHeroPreview(
     hero: StoryHeroDto,
@@ -482,11 +525,10 @@ private fun MagazineHeroPreview(
     val shape = RoundedCornerShape(Radii.xl)
     val lat = hero.lat
     val lng = hero.lng
-    val photo = hero.photos.firstOrNull()
     when {
         hero.kind == StoryHeroDto.KIND_MAP && lat != null && lng != null -> MapPreview(hero, lat, lng, shape)
         hero.kind == StoryHeroDto.KIND_STAT -> StatPreview(hero, shape)
-        hero.kind == StoryHeroDto.KIND_MEDIA && photo != null -> PhotoPreview(photo, shape)
+        // A map without its spot, or a photo hero without a picture that can be shown.
         hero.kind == StoryHeroDto.KIND_MAP || hero.kind == StoryHeroDto.KIND_MEDIA ->
             MastheadPreview(story.topicWords, story.placeLabel, null, shape)
         // The card's own headline follows, so a callout that only repeats it is left out (as on the web).
@@ -508,7 +550,7 @@ private fun MapPreview(
     lng: Double,
     shape: RoundedCornerShape,
 ) {
-    Box(modifier = Modifier.fillMaxWidth().height(176.dp).clip(shape).border(1.dp, PantopusColors.appBorder, shape)) {
+    Box(modifier = Modifier.fillMaxWidth().height(LEAD_PICTURE_HEIGHT).clip(shape).border(1.dp, PantopusColors.appBorder, shape)) {
         LiteMap(lat, lng, pinColor(hero.tone))
         Column(
             // The place sits above the map's own logo (bottom left), which must stay in view.
@@ -573,33 +615,61 @@ private fun StatPreview(
     }
 }
 
-/** A licensed or public-domain photo, with its credit over its corner. */
+/**
+ * The lead story's picture across the card (CONTRACT §7b), hotlinked from the outlet, with its credit as a small dark
+ * chip bottom left. While it loads the frame keeps its height; a picture that can't be shown leaves the masthead in the
+ * same frame, so nothing under it moves.
+ */
 @Composable
-private fun PhotoPreview(
-    item: StoryMediaItemDto,
-    shape: RoundedCornerShape,
+private fun LeadPhoto(
+    picture: StoryThumbnailDto,
+    story: StoryCardDto,
 ) {
-    Box(modifier = Modifier.fillMaxWidth().height(176.dp).clip(shape)) {
+    val shape = RoundedCornerShape(Radii.xl)
+    var failed by rememberSaveable(picture.url) { mutableStateOf(false) }
+    if (failed) {
+        MastheadPreview(story.topicWords, story.placeLabel, null, shape, modifier = Modifier.height(LEAD_PICTURE_HEIGHT))
+        return
+    }
+    Box(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .height(LEAD_PICTURE_HEIGHT)
+                .clip(shape)
+                .background(PantopusColors.appSurfaceSunken)
+                .testTag("aroundYouLeadPhoto"),
+    ) {
         AsyncImage(
-            model = item.url,
-            contentDescription = item.alt.ifBlank { null },
+            model = picture.url,
+            // The credit chip says whose photo it is; the card's own words say what the story is.
+            contentDescription = null,
             contentScale = ContentScale.Crop,
+            onError = { failed = true },
             modifier = Modifier.fillMaxSize(),
         )
-        if (item.credit.isNotBlank()) {
+        photoCredit(picture.credit)?.let { credit ->
             Text(
-                item.credit,
+                credit,
                 fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
                 color = PantopusColors.appTextInverse,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier =
                     Modifier
                         .align(Alignment.BottomStart)
-                        .background(PantopusColors.appText.copy(alpha = 0.55f))
+                        .padding(Spacing.s2)
+                        .clip(RoundedCornerShape(Radii.sm))
+                        .background(PantopusColors.appText.copy(alpha = 0.72f))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
     }
 }
+
+/** The lead card's picture, map and masthead frame height. */
+private val LEAD_PICTURE_HEIGHT = 176.dp
 
 /**
  * True when this callout says the headline again: the same words, ignoring case and punctuation, or the headline cut short
@@ -617,23 +687,27 @@ private val NOT_WORD = Regex("[^a-z0-9]+")
 /** A callout shorter than this is a phrase of its own, even when the headline starts with it. */
 private const val CUT_HEADLINE_MIN = 24
 
-/** The typographic masthead: a calm navy wash with the topic, the callout and a caption. Never a gray box. */
+/**
+ * The typographic masthead: a calm navy wash with the topic, the callout and a caption. Never a gray box. A [modifier]
+ * with a height (a picture's frame) centres the words in it.
+ */
 @Composable
 private fun MastheadPreview(
     eyebrow: String?,
     callout: String?,
     caption: String?,
     shape: RoundedCornerShape,
+    modifier: Modifier = Modifier,
 ) {
     val paper = ReaderPalette.Light
     Column(
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .clip(shape)
                 .background(Brush.linearGradient(listOf(paper.mastheadTop, paper.mastheadBottom)))
                 .padding(Spacing.s4),
-        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s2, Alignment.CenterVertically),
     ) {
         eyebrow?.takeIf { it.isNotBlank() }?.let {
             Text(
@@ -793,18 +867,7 @@ internal fun MagazineUpcomingCard(
                     ).background(PantopusColors.primary50).padding(horizontal = 8.dp, vertical = 3.dp),
             )
         }
-        Text(
-            item.title,
-            fontSize = 15.sp,
-            lineHeight = 20.sp,
-            fontWeight = FontWeight.Bold,
-            color = PantopusColors.appText,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        item.placeLabel?.takeIf { it.isNotBlank() }?.let {
-            Text(it, fontSize = 13.sp, color = PantopusColors.appTextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+        UpcomingTitle(item)
         Spacer(Modifier.weight(1f, fill = false))
         Box(Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorderSubtle))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -839,6 +902,32 @@ internal fun MagazineUpcomingCard(
     }
 }
 
+/** A Coming up card's title and venue, with its story's picture (CONTRACT §7b) at their right when it has one. */
+@Composable
+private fun UpcomingTitle(item: MagazineUpcomingDto) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s3)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+            Text(
+                item.title,
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = PantopusColors.appText,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            item.placeLabel?.takeIf { it.isNotBlank() }?.let {
+                Text(it, fontSize = 13.sp, color = PantopusColors.appTextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        item.thumbnail.shown?.let { picture ->
+            PictureTile(picture, SHELF_PICTURE_SMALL, tag = "aroundYouUpcomingThumb_${item.id}") {
+                GlyphTile(icon = PantopusIcon.CalendarDays, word = null, size = SHELF_PICTURE_SMALL)
+            }
+        }
+    }
+}
+
 /** An "Across <State>" card: the outlet and its access, the serif headline and the dek. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -866,15 +955,29 @@ internal fun MagazineStateCard(
                 .semantics(mergeDescendants = true) { if (selected) this.selected = true },
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
-        Text(
-            outletLine,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = PantopusColors.primary600,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(story.headline, style = MagazineShelfHeadline, color = PantopusColors.appText, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        // The outlet and the headline, with the story's picture (CONTRACT §7b) top right when it has one.
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s3)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                Text(
+                    outletLine,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PantopusColors.primary600,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    story.headline,
+                    style = MagazineShelfHeadline,
+                    color = PantopusColors.appText,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            story.picture?.let { picture ->
+                PictureTile(picture, SHELF_PICTURE, tag = "aroundYouThumb_${story.id}") { StoryGlyphTile(story, SHELF_PICTURE) }
+            }
+        }
         story.dek?.takeIf { it.isNotBlank() }?.let {
             Text(
                 it,
@@ -887,6 +990,12 @@ internal fun MagazineStateCard(
         }
     }
 }
+
+/** An Across <State> card's picture tile, the size of a row's. */
+private val SHELF_PICTURE = 64.dp
+
+/** A Coming up card's picture tile. */
+private val SHELF_PICTURE_SMALL = 56.dp
 
 /** "Free", "Subscription", "Official · Free". */
 internal fun accessWord(access: String): String? =

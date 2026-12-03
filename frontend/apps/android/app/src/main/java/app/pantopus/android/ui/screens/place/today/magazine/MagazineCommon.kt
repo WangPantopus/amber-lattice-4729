@@ -148,20 +148,37 @@ fun dayHeading(
 /** The zone an event's times are local to: its own IANA zone, else the phone's. */
 fun zoneOf(timezone: String?): ZoneId = timezone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
 
-/** "THU · Dec 4": a Coming up card's date chip, in the event's own zone. */
-fun upcomingDayChip(item: MagazineUpcomingDto): String? {
-    val start = instantOfOrNull(item.startsAt)?.atZone(zoneOf(item.timezone)) ?: return null
+/**
+ * "THU · Dec 4": a Coming up card's date chip, in the event's own zone. An event already under way (it began before
+ * today) says when it ends instead: "Through Sun, Jan 4" (`ends_at` is its last day, CONTRACT §7b).
+ */
+fun upcomingDayChip(
+    item: MagazineUpcomingDto,
+    nowMs: Long = System.currentTimeMillis(),
+): String? {
+    val zone = zoneOf(item.timezone)
+    val start = instantOfOrNull(item.startsAt)?.atZone(zone) ?: return null
+    val end = instantOfOrNull(item.endsAt)?.atZone(zone)
+    val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+    if (end != null && start.toLocalDate().isBefore(today) && !end.toLocalDate().isBefore(today)) {
+        return "Through " + end.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault()))
+    }
     return start.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault())).uppercase(Locale.getDefault()) + " · " +
         start.format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()))
 }
 
-/** "Fri, Dec 18 · 5:00 PM PT" (or "All day"), for an action card. */
+/** "Fri, Dec 18 · 5:00 PM PT", "Sat, Dec 20 · All day" or "Fri, Nov 27 – Fri, Dec 11 · All day", for an action card (web parity). */
 fun actionWhen(item: StoryActionItemDto): String? {
     val zone = zoneOf(item.timezone)
     val start = instantOfOrNull(item.startsAt)?.atZone(zone) ?: return null
-    val day = start.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault()))
-    if (item.allDay) return "$day · All day"
     val end = instantOfOrNull(item.endsAt)?.atZone(zone)
+    val dayFormat = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())
+    val day = start.format(dayFormat)
+    if (item.allDay) {
+        // A multi-day event names its last day too (`ends_at` is that day, CONTRACT §7b).
+        val last = end?.takeIf { it.toLocalDate().isAfter(start.toLocalDate()) }?.format(dayFormat)
+        return if (last != null) "$day – $last · All day" else "$day · All day"
+    }
     val time = timeRange(start, end)
     val zoneName = start.format(DateTimeFormatter.ofPattern("zzz", Locale.getDefault()))
     return "$day · $time $zoneName".trim()
