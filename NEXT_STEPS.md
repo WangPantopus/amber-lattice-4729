@@ -1330,6 +1330,68 @@ Asked November 24: make Around you "so much better, for users to interact with e
   - Whether the thread notice should also be a push, as it is now, or only show in the app's notification list.
   - More sources for Portland and other places: propose them on `/app/admin/sources` (the source finder), or name outlets and I add them.
 
+## Around you Magazine and Story Reader (added December 2)
+
+Asked December 2: build the approved redesign of Today › Around you (the locked spec, the 9-PR plan and the approved design) on the server, the web, iPhone, iPhone Duo, every iPad and Android. "Do not create any switches", every pull request into `feature/around-you-redesign`, which goes to `dev` only when you say so. Built December 2–3 by five sessions under a coordinator, with hand-offs at 80% context. How it works, settings, costs and the release runbook: [docs/product/around-you-magazine/README.md](docs/product/around-you-magazine/README.md).
+
+- [x] **Sources, every place in the country** ([#5600](https://github.com/WangPantopus/amber-lattice-4729/pull/5600), [#5601](https://github.com/WangPantopus/amber-lattice-4729/pull/5601), [#5606](https://github.com/WangPantopus/amber-lattice-4729/pull/5606), [#5611](https://github.com/WangPantopus/amber-lattice-4729/pull/5611), [#5628](https://github.com/WangPantopus/amber-lattice-4729/pull/5628), [#5633](https://github.com/WangPantopus/amber-lattice-4729/pull/5633), [#5655](https://github.com/WangPantopus/amber-lattice-4729/pull/5655), [#5659](https://github.com/WangPantopus/amber-lattice-4729/pull/5659), [#5666](https://github.com/WangPantopus/amber-lattice-4729/pull/5666), [#5668](https://github.com/WangPantopus/amber-lattice-4729/pull/5668), [#5673](https://github.com/WangPantopus/amber-lattice-4729/pull/5673), [#5675](https://github.com/WangPantopus/amber-lattice-4729/pull/5675), [#5676](https://github.com/WangPantopus/amber-lattice-4729/pull/5676)):
+  - Four tiers for any US point: town, county, metro area (Census areas, not Nielsen's licensed DMAs), and state. All 50 states and DC are on by rule; a county is made the first time someone there opens Today.
+  - Source approval in three tiers. Official sites and state outlets are on by rule. The Claude finder's proposals go on when they pass the checks. The rest wait on `/app/admin/sources`.
+  - Source health: a source pauses itself after failures, readers' "Not local / Low quality / Broken link" reports quarantine it, and an admin can resume it.
+  - Official and federal feeds: city calendars, Legistar agendas, FDA and CPSC recalls (by the states each record names), NOAA river gauges, NWS forecast discussions, USGS quakes, work zones and WSDOT, plus GDELT as a backstop.
+  - Every read checks robots.txt first and waits at least 1 s per site. The full country (931 metro areas and every state) runs in about 80 s.
+  - Outlets' own terms are honoured. The state capitol outlets are brief-only (their licences don't allow adaptations). Honolulu Civil Beat, CalMatters and every `hawaii.gov` site are never read: their terms forbid it.
+- [x] **Stories, Pantopus Briefs, the magazine and public pages** (server: [#5603](https://github.com/WangPantopus/amber-lattice-4729/pull/5603), [#5605](https://github.com/WangPantopus/amber-lattice-4729/pull/5605), [#5607](https://github.com/WangPantopus/amber-lattice-4729/pull/5607), [#5609](https://github.com/WangPantopus/amber-lattice-4729/pull/5609), [#5614](https://github.com/WangPantopus/amber-lattice-4729/pull/5614), [#5622](https://github.com/WangPantopus/amber-lattice-4729/pull/5622), [#5632](https://github.com/WangPantopus/amber-lattice-4729/pull/5632), [#5642](https://github.com/WangPantopus/amber-lattice-4729/pull/5642), [#5646](https://github.com/WangPantopus/amber-lattice-4729/pull/5646), [#5662](https://github.com/WangPantopus/amber-lattice-4729/pull/5662), [#5665](https://github.com/WangPantopus/amber-lattice-4729/pull/5665), [#5669](https://github.com/WangPantopus/amber-lattice-4729/pull/5669), [#5672](https://github.com/WangPantopus/amber-lattice-4729/pull/5672), [#5674](https://github.com/WangPantopus/amber-lattice-4729/pull/5674), [#5677](https://github.com/WangPantopus/amber-lattice-4729/pull/5677)):
+  - Every outlet's take on one event becomes one story with every source cited, and its timeline grows as the story develops. Its id, address and reply thread stay the same.
+  - A Pantopus Brief (Claude Sonnet 5.5) for each story, written under the rights rules: a short cited brief for commercial outlets, the full official text for government sites. An office's praise of itself is never repeated as our own words.
+  - The magazine: an edition named for the town, topic chips, Topics mutes (crime, politics, sports), an alert strip (recalls naming the state, river flooding, nearby quakes, roadwork), the lead story, rows, Coming up with "+ Cal", Across `<State>`, and Earlier by day.
+  - Public pages at `/news/<state>/<city>/<slug>`, with NewsArticle data. A town's page is indexed only once it has 3 or more written briefs. A story's address never changes once published.
+  - The top 1–2 briefs in At home and in the Morning and Evening Briefings.
+  - Two new tables, `around_you_stories` and `around_you_story_sources` (your approval of December 2), and additive columns. No switch: the existing `AROUND_YOU` setting covers it all.
+- [x] **Web** ([#5602](https://github.com/WangPantopus/amber-lattice-4729/pull/5602), [#5604](https://github.com/WangPantopus/amber-lattice-4729/pull/5604), [#5608](https://github.com/WangPantopus/amber-lattice-4729/pull/5608), [#5610](https://github.com/WangPantopus/amber-lattice-4729/pull/5610), [#5612](https://github.com/WangPantopus/amber-lattice-4729/pull/5612), [#5647](https://github.com/WangPantopus/amber-lattice-4729/pull/5647), [#5663](https://github.com/WangPantopus/amber-lattice-4729/pull/5663), [#5664](https://github.com/WangPantopus/amber-lattice-4729/pull/5664), [#5671](https://github.com/WangPantopus/amber-lattice-4729/pull/5671)):
+  - The magazine and the Story Reader, in three papers (Light, Warm Sepia, Dark Ink) and four sizes. Two panes from 1024 px, centred at 1920 px.
+  - The public `/news` pages, the `/posts/<id>` upgrade, the sitemap, footer, llms.txt and the search guide. `news` is a reserved username.
+  - Accessibility (0 serious axe issues) and Chromium, WebKit and Firefox checks.
+  - Public pages paint in about 1.6 s on a slow phone.
+  - Reopening a story reads it again, so new replies show without a reload
+    ([#5684](https://github.com/WangPantopus/amber-lattice-4729/pull/5684)).
+- [x] **One Today on the web** ([#5681](https://github.com/WangPantopus/amber-lattice-4729/pull/5681), your approval of December 3): Today's At home now holds Place › Today's whole day (hours ahead, forecast, Good day to…, air, alerts, sun, Coming soon) beside its own briefs, Needs you and Coming up at home, with duplicates shown once. `/app/place/today` now opens Today (a temporary redirect), and a second home keeps Place's page.
+- [x] **iPhone, iPhone Duo and every iPad** ([#5619](https://github.com/WangPantopus/amber-lattice-4729/pull/5619)): the same magazine and reader in SwiftUI.
+  - Two pages from 720 pt. On the Duo the split falls at the hinge, and a story, its reply draft and the keyboard survive folding and turning.
+  - EventKit "+ Cal", Safari view for sources, swipe between stories, Dynamic Type, VoiceOver labels.
+  - Reopening a story reads it again
+    ([#5683](https://github.com/WangPantopus/amber-lattice-4729/pull/5683)).
+- [x] **Android phones, tablets and foldables** ([#5629](https://github.com/WangPantopus/amber-lattice-4729/pull/5629)): the same in Compose.
+  - Two panes when the window is at least 640 × 480 dp. A phone on its side keeps pushing stories.
+  - Fold and unfold keep the story. The calendar intent, Custom Tabs, swipe, font scale, TalkBack labels.
+- [x] **`dev` merged in** ([#5653](https://github.com/WangPantopus/amber-lattice-4729/pull/5653), 104 commits). Its migrations sort before this branch's, so that one merge pull request shows a red migration-order check by design. The full schema replays cleanly in a fresh database: 381 migrations, 68 SQL test files.
+- [x] **Checked** against a local backend and database with made-up people, Vera (Camas) and Lucas:
+  - Every surface on web, iPhone 17 and SE, the Duo (folded, open, turned, half open), iPad mini, Air 11" and Pro 13", an Android phone, the Pixel Fold, and 1280 dp and 960 × 600 dp tablets.
+  - Settings, saves, reactions, replies and mutes are kept after a relaunch.
+  - A reply written on one platform shows threaded for the other person on the others.
+  - Editions for places with no data yet: Austin, Bozeman, rural Iowa, Lake County FL (river flooding) and Sacramento.
+  - Public pages signed out.
+  - Apps already in the stores: every field they read from these routes is still there, with the same type and the same section ids.
+  - The final cross-platform check, December 3, on the finished branch: every item passed on web (three browsers), iPhone, the Duo, iPad and Android (phone, Fold, tablet). That covered a reply written on Android, answered on the web and seen on the iPhone, and settings kept after relaunch on each.
+- Not checked: hosted staging and production, physical phones, how the real Claude model writes (the rig used a stand-in), universal links (they need the hosted files), a full screen-reader pass with speech, Android's calendar form (the emulator has no Google account), and two homes or a guest's view on One Today. Worth one look on a real foldable: the Pixel Fold emulator showed the side
+  menu open after an unfold, only in runs where the emulator itself was not responding.
+- [ ] Yours, to release:
+  1. Say when `feature/around-you-redesign` goes into `dev`. First I rename its three migrations to sort after `dev`'s newest (`dev` has `20261203011500` now), then open one pull request, merged as a merge commit on green.
+  2. On staging, check Around you, Story Reader, `/news` and the admin page as in the README's checklist, and the real model's briefs and costs after a day.
+  3. Deploy the seeder Lambda after the backend (`sam deploy`). It brings real publish times, every outlet kept, the calm editorial filter, no more Google News rows, and quake epicenters.
+  4. Production settings: `AROUND_YOU_SOURCE_FINDER` (with `AROUND_YOU_SOURCE_FINDER_RUNS_PER_DAY`, default 100 new counties a day at about $0.05–$0.20 each), `AROUND_YOU_BRIEF_DAILY_TOKEN_CAP` and an Anthropic spend limit.
+  5. Before release, check production for an account named `news` (now reserved).
+  6. New store builds of the iPhone and Android apps. The iPhone build adds a calendar permission line: "Pantopus adds the local events and deadlines you choose to your calendar. It never reads your calendar."
+- [ ] Yours to decide (nothing waits on these; details in the README's §11):
+  - Mapbox pins: temporary vs permanent geocoding for stored pins.
+  - Directories: permission or exports from INN, LION Publishers, 6AM City and Axios Local, and CPB's station list.
+  - Hawaii: a written agreement with the State of Hawaii (all `hawaii.gov` sites); permission from Honolulu Civil Beat and from CalMatters.
+  - Keys: `WSDOT_ACCESS_CODE` (free), and an NPS key if park alerts are wanted.
+  - GDELT's bulk datasets, or keep GDELT as a best-effort backstop.
+  - The Camas Public Library calendar's robots.txt.
+  - Copy you may want reworded: the homepage and `/today` lines ("Local news briefs, every source linked" / "Mute crime, politics or sports in one tap").
+  - Public story pages show the photo from tablet width up and the masthead on phones (the coordinator's choice; yours to overrule).
+
 ## Pulse reposts and repost with your words (added November 15)
 
 Decided November 14 (section 0). Built November 14 and 15 and checked in a browser, on an iPhone simulator and on an Android emulator against a local backend and database, with three test accounts acting on each other's posts across the three apps.

@@ -296,7 +296,9 @@ shown from its own address), the brief's figure, a figure in the headline, or th
 
 **The alert strip** is the most urgent row of the edition's Alerts, else its first road work:
 1. a river flooding now (red "River flooding · <time of the reading>"), a wildfire, or a federal disaster notice;
-2. an earthquake;
+2. an earthquake big and close enough to the reader's point: M6+ within 200 km, M4.5+ within 100 km or M3.5+ within
+   25 km (one not yet placed only from M5.5). The seeder writes each quake's epicenter into its row from USGS's own
+   GeoJSON, so a page never asks USGS; any other quake stays in the Alerts list;
 3. a river near flood stage or forecast to flood (amber);
 4. a recall that names the edition's own state ("Recall · Distributed in Washington and 22 other states").
 
@@ -326,6 +328,12 @@ gov, Crime & safety, Sports.
 - In-app: `/app/today/around/<story_id>`.
 - Public: `/news/<state>/<city>/<slug>`.
 - A story's post (`/posts/<id>`) opens the Story Reader in new app builds and shows the post in old ones.
+
+**Today on the web** ("One Today", founder-approved December 3, [#5681](https://github.com/WangPantopus/amber-lattice-4729/pull/5681)):
+`/app/today` is the one Today, as in the apps. At home holds the place's whole day (what Place › Today showed: hours
+ahead, the forecast, Good day to…, air, alerts, sun, Coming soon) beside the briefing's own parts (top local briefs,
+Needs you, Coming up at home), each shown once; Around you is the magazine. `/app/place/today` redirects to Today
+(not permanent, `next.config.js`), and `/app/place/today?home=<another home>` keeps Place's page for that home.
 
 ## 7. Public news pages
 
@@ -426,7 +434,7 @@ databases.
    | 2 | `…_around_you_stories.sql` | `around_you_stories`, `around_you_story_sources` (RLS on, server only), `seeder_content_queue.published_at` and `story_id`, two more source topics. |
    | 3 | `…_around_you_tiers_pilot_sources.sql` | Seven Clark County and Portland feeds (C-TRAN, TriMet, Portland Mercury, BikePortland, Bridgetown Bites, Eater Portland, Oregon ArtsWatch). |
 
-2. **Deploy the seeder Lambda after the backend** (its fetcher writes `published_at`, which the migrations add):
+2. **Deploy the seeder Lambda after the backend** (its fetcher writes `published_at`, which the migrations add, and quake epicenters):
    ```bash
    cd pantopus-seeder
    python3.13 -m venv .venv && .venv/bin/pip install -r requirements.txt   # once
