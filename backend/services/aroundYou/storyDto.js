@@ -28,9 +28,9 @@ const SENSITIVE_REACTIONS = Object.freeze([
   { emoji: '😢', label: 'Sad' },
 ]);
 
-// The brief a calendar listing or a fact sheet makes without Claude: a story's reader works, but its public page waits
-// for a written brief.
-const UNWRITTEN_MODELS = new Set(['facts-only', 'calendar']);
+// The brief a calendar listing, a road project, a forecast or a fact sheet makes without Claude: a story's reader
+// works, but it has no public page (publicNews.js serves none) and so no share link, until a written brief.
+const UNWRITTEN_MODELS = new Set(['facts-only', 'calendar', 'official-data']);
 
 const ACCENTS = { roads: 'amber', crime: 'red', politics: 'primary', business: 'emerald', kids: 'emerald',
   sports: 'primary', events: 'primary', local: 'primary' };
@@ -155,6 +155,11 @@ function isEventStory(story) {
 // A state road project as a story (the clusterer's 'road:' stories, from the feeds job's work-zone rows).
 function isRoadStory(story) {
   return String(story?.cluster_key || '').startsWith('road:');
+}
+
+// A forecast office's discussion of the weather as a story (the clusterer's 'weather:' stories, one a day per office).
+function isWeatherStory(story) {
+  return String(story?.cluster_key || '').startsWith('weather:');
 }
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -482,7 +487,8 @@ const SUITE = /^(suite|ste\.?|unit|apt\.?|#\S*|room|rm\.?)$/i;
 // what follows the street's last word (or its suite) before the state and ZIP, or `knownTown` when the address ends
 // with it. Null when the text isn't an address.
 function addressParts(text, knownTown = null) {
-  const match = /^(.*?)[,\s]+([A-Z]{2})\s+\d{5}(?:-\d{4})?\s*$/.exec(text) || /^(.*?),\s*([A-Z]{2})\s*$/.exec(text);
+  // "… Camas WA 98607", "… Camas, WA, 98607" (some calendars put a comma before the ZIP), "… Camas, WA".
+  const match = /^(.*?)[,\s]+([A-Z]{2}),?\s+\d{5}(?:-\d{4})?\s*$/.exec(text) || /^(.*?),\s*([A-Z]{2})\s*$/.exec(text);
   const body = (match ? match[1] : text).replace(/,\s*$/, '').trim();
   const words = body.split(/[\s,]+/).filter(Boolean);
   let cut = -1;
@@ -559,6 +565,7 @@ module.exports = {
   rightsBadge,
   isEventStory,
   isRoadStory,
+  isWeatherStory,
   roadworkWhen,
   roadDates,
   routeName,
