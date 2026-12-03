@@ -163,8 +163,11 @@ async function readFile(businessUserId) {
     lines.push(lineFor(key, rule.label, business, facts[key], overrides[key], { canFix: true, canHide: rule.canHide }));
   }
   const { value: trust } = await sources.call('records', 'trustLinesFor', [businessUserId, { today: new Date() }], null);
-  for (const [i, line] of (trust?.trust_lines || []).entries()) {
-    const key = `${line.kind}${i ? `_${i}` : ''}`;
+  const seenKinds = {};
+  for (const line of trust?.trust_lines || []) {
+    // One key per kind (licence, bond, insurance); a second record's line of the same kind gets _2, _3.
+    seenKinds[line.kind] = (seenKinds[line.kind] || 0) + 1;
+    const key = seenKinds[line.kind] > 1 ? `${line.kind}_${seenKinds[line.kind]}` : line.kind;
     const override = overrides[key];
     lines.push({
       key, label: line.kind[0].toUpperCase() + line.kind.slice(1), value: line.text, source: line.kind,

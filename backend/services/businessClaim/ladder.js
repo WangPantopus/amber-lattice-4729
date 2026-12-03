@@ -18,6 +18,7 @@ const {
 } = require('./proofs');
 const { sendClaimCodeEmail, canSendEmail } = require('./emailCode');
 const { findToken } = require('./domainCheck');
+const { normalizeStreet } = require('../../utils/businessTieRule');
 
 const { ClaimError } = evidence;
 const PHONE_TYPES = ['registry_phone_code', 'catalog_phone_code'];
@@ -301,30 +302,36 @@ async function dnsConfirm(businessUserId, actorUserId, { evidence_id: evidenceId
 
 // ─── Postcard ───────────────────────────────────────────────────────────────
 
-/** Where a postcard goes: the business's own location, else the listing's or the record's street (never a home's). */
+/**
+ * Where a postcard goes: the street of the listing or record it proves (never a home-like or individual one). A postcard
+ * proves only that address, so it proves the business only when that is the record's or listing's street. The
+ * business's own location may be named (location_id, for its suite line) when its street is that same one.
+ */
 async function mailAddress(businessUserId, target, locationId) {
-  if (locationId) {
-    const { data: location, error } = await supabaseAdmin.from('BusinessLocation')
-      .select('id, address, address2, city, state, zipcode, location_type, is_active')
-      .eq('id', locationId).eq('business_user_id', businessUserId).maybeSingle();
-    if (error) throw error;
-    if (!location || !location.is_active) throw new ClaimError(404, 'not_found', 'We couldn\'t find that location.');
-    return { line1: location.address, line2: location.address2 || null, city: location.city, state: location.state,
-      zip: location.zipcode, fromLocation: true };
-  }
+  let address = null;
   if (target.place && !target.place.home_like && target.place.street) {
-    return { line1: target.place.street, line2: null, city: target.place.city, state: target.place.state,
+    address = { line1: target.place.street, line2: null, city: target.place.city, state: target.place.state,
       zip: target.place.zipcode };
+  } else if (target.record && !target.record.is_home_like && !target.record.is_individual && target.record.address) {
+    const record = target.record;
+    address = { line1: record.address, line2: null, city: record.city, state: record.state, zip: record.zipcode };
   }
-  const record = target.record;
-  if (record && !record.is_home_like && !record.is_individual && record.address) {
-    return { line1: record.address, line2: null, city: record.city, state: record.state, zip: record.zipcode };
+  if (!address || !locationId) return address;
+  const { data: location, error } = await supabaseAdmin.from('BusinessLocation')
+    .select('id, address, address2, city, state, zipcode, is_active')
+    .eq('id', locationId).eq('business_user_id', businessUserId).maybeSingle();
+  if (error) throw error;
+  if (!location || !location.is_active) throw new ClaimError(404, 'not_found', 'We couldn\'t find that location.');
+  const same = normalizeStreet(location.address, location.zipcode);
+  if (!same || same !== normalizeStreet(address.line1, address.zip)) {
+    throw new ClaimError(422, 'no_street_for_mail',
+      'A postcard can only prove the street address on this record. Choose that address, or try another way.');
   }
-  return null;
+  return { ...address, line2: location.address2 || null };
 }
 
 async function mailStart(businessUserId, actorUserId, body) {
-  const target = await link.resolveTarget(businessUserId, body, { required: !body.location_id });
+  const target = await link.resolveTarget(businessUserId, body);
   const address = await mailAddress(businessUserId, target, body.location_id);
   if (!address || !address.line1 || !address.city || !address.zip) {
     throw new ClaimError(422, 'no_street_for_mail', 'There\'s no business street address to mail a code to. Try another way.');
