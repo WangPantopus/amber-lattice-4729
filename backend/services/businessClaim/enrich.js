@@ -7,7 +7,7 @@
 const { tie, normalizePhone, namesAgree } = require('../../utils/businessTieRule');
 const sources = require('./sources');
 const { recordIdOf, catalogRefOf } = require('./link');
-const { domainOf, displayPhone, isoDay, httpsUrl } = require('./proofs');
+const { domainOf, displayPhone, isoDay, httpsUrl, categoryOfRecord } = require('./proofs');
 const { osmHoursNear, osmHoursFor } = require('./osmHours');
 
 const CACHE_TTL_MS = 15 * 60 * 1000;
@@ -47,7 +47,7 @@ async function officialLines(record) {
   const { ok, value } = await sources.call('records', 'trustLinesForRecord', [record, { today: new Date() }], null);
   if (ok && Array.isArray(value)) return value;
   const label = record.source_label || 'Public record';
-  const checked = day(record.fetched_at);
+  const checked = record.checked_on || day(record.fetched_at);
   const lines = [];
   const licence = record.facts?.licence;
   if (licence?.number || record.identifiers?.licence) {
@@ -83,7 +83,7 @@ function entityTypeOf(record) {
 
 function recordFields(record) {
   const base = { source: record.source, source_label: record.source_label || 'Public record',
-    checked_on: day(record.fetched_at), official: true };
+    checked_on: record.checked_on || day(record.fetched_at), official: true };
   const fields = [
     { key: 'name', value: record.name, ...base },
     { key: 'legal_name', value: record.name, ...base },
@@ -93,14 +93,13 @@ function recordFields(record) {
       zipcode: record.zipcode || null }, ...base });
   }
   if (record.website_domain) fields.push({ key: 'website', value: `https://${record.website_domain}`, ...base });
-  const founded = yearOf(record.facts?.registration?.formed || record.facts?.licence?.since);
+  // The year the business was formed, from a state registration only (a licence's first year is not that).
+  const founded = yearOf(record.facts?.registration?.formed);
   if (founded) fields.push({ key: 'founded_year', value: founded, ...base });
   const entity = entityTypeOf(record);
   if (entity) fields.push({ key: 'entity_type', value: entity, ...base });
-  const specialties = record.facts?.licence?.specialties;
-  if (Array.isArray(specialties) && specialties.length) {
-    fields.push({ key: 'categories', value: specialties.slice(0, 5), ...base });
-  }
+  const category = categoryOfRecord(record);
+  if (category && record.kind !== 'nonprofit') fields.push({ key: 'categories', value: [category], ...base });
   return fields;
 }
 

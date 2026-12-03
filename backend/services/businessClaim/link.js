@@ -146,6 +146,46 @@ async function linkRecord(businessUserId, recordId, linkMethod) {
   if (!(data || []).length) throw linkedRefusal();
 }
 
+/** Undo a record link this business made (a lost race): only its own. */
+async function unlinkRecord(businessUserId, recordId) {
+  const { error } = await supabaseAdmin.from('PublicBusinessRecord')
+    .update({ business_user_id: null, linked_at: null, link_method: null })
+    .eq('id', recordId).eq('business_user_id', businessUserId);
+  if (error) logger.warn('businessClaim.unlink_failed', { businessUserId, error: error.message });
+}
+
+/**
+ * Did another business link this listing at the same time and first? The earlier claim.at wins; on the same instant,
+ * the smaller business id (every racer decides the same way).
+ */
+async function lostPlaceRace(businessUserId, { pantopusId, osmRef }, mine) {
+  const path = pantopusId ? 'attributes->catalog_ids->>pantopus_id' : 'attributes->catalog_ids->>osm_ref';
+  const { data, error } = await supabaseAdmin.from('BusinessProfile')
+    .select('business_user_id, attributes')
+    .eq(path, pantopusId || osmRef)
+    .not('attributes->claim', 'is', null)
+    .neq('business_user_id', businessUserId);
+  if (error) throw error;
+  return (data || []).some((row) => {
+    const at = String(row.attributes?.claim?.at || '');
+    return at < mine || (at === mine && String(row.business_user_id) < String(businessUserId));
+  });
+}
+
+/** Put back this business's catalog_ids and claim as they were before the lost proof. */
+async function restoreLink(businessUserId, before) {
+  const { data } = await supabaseAdmin.from('BusinessProfile')
+    .select('attributes').eq('business_user_id', businessUserId).maybeSingle();
+  const attributes = { ...(data?.attributes || {}) };
+  for (const key of ['catalog_ids', 'claim']) {
+    if (before[key] === undefined) delete attributes[key];
+    else attributes[key] = before[key];
+  }
+  const { error } = await supabaseAdmin.from('BusinessProfile')
+    .update({ attributes, updated_at: new Date().toISOString() }).eq('business_user_id', businessUserId);
+  if (error) logger.error('businessClaim.restore_link_failed', { businessUserId, error: error.message });
+}
+
 /** Raise the business's status to `status`; a higher status stays. Answers the status it has now. */
 async function upgradeStatus(businessUserId, status, actorUserId) {
   const lower = Object.keys(VERIFICATION_RANK).filter((s) => VERIFICATION_RANK[s] < VERIFICATION_RANK[status]);
@@ -293,17 +333,20 @@ async function approveNonprofitByEin(businessUserId, record, actorUserId) {
 async function completeProof({ businessUserId, actorUserId, method, target, evidenceId }) {
   const rule = METHODS[method];
   const { record, place, osmRef } = target;
+  // A record link this proof makes (not one the business had already), so a lost listing race can undo it.
+  const newRecordLink = Boolean(record) && record.business_user_id !== businessUserId;
   if (record) await linkRecord(businessUserId, record.id, rule.linkMethod);
-  if ((place || osmRef) && await placeLinkedElsewhere(businessUserId, { pantopusId: place?.pantopus_id, osmRef })) {
+  const placeRef = { pantopusId: place?.pantopus_id, osmRef };
+  if ((place || osmRef) && await placeLinkedElsewhere(businessUserId, placeRef)) {
+    if (newRecordLink) await unlinkRecord(businessUserId, record.id);
     throw linkedRefusal();
   }
-
-  const status = await upgradeStatus(businessUserId, rule.status, actorUserId);
 
   const { data: profile, error } = await supabaseAdmin.from('BusinessProfile')
     .select('attributes').eq('business_user_id', businessUserId).maybeSingle();
   if (error) throw error;
-  const attributes = { ...(profile?.attributes || {}) };
+  const before = profile?.attributes || {};
+  const attributes = { ...before };
   if (place || osmRef) {
     attributes.catalog_ids = {
       ...(attributes.catalog_ids || {}),
@@ -318,6 +361,17 @@ async function completeProof({ businessUserId, actorUserId, method, target, evid
   const { error: attrError } = await supabaseAdmin.from('BusinessProfile')
     .update({ attributes, updated_at: now }).eq('business_user_id', businessUserId);
   if (attrError) throw attrError;
+
+  // Two businesses proving one listing at the same moment both pass the check above. Read back: the earlier claim
+  // keeps it; the later one puts back its own earlier link and answers 409, before any status changes.
+  if ((place || osmRef) && await lostPlaceRace(businessUserId, placeRef, now)) {
+    await restoreLink(businessUserId, before);
+    if (newRecordLink) await unlinkRecord(businessUserId, record.id);
+    throw linkedRefusal();
+  }
+
+  // The owner's own proof: verified_by stays for a reviewer's name.
+  const status = await upgradeStatus(businessUserId, rule.status, null);
 
   let filled = [];
   try {

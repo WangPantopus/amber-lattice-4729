@@ -12,6 +12,9 @@ const sources = require('./sources');
 const { displayPhone, domainOf, isoDay, httpsUrl } = require('./proofs');
 const { linkedRecordCandidates } = require('./ladder');
 const { ClaimError } = require('./evidence');
+const { lineKeys, publicResponse } = require('./trust');
+
+const RESPONSE_MAX = 280;
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const OFFICIAL_KINDS = new Set(['licence', 'bond', 'insurance', 'registration', 'nonprofit', 'health_credential', 'carrier']);
@@ -78,7 +81,7 @@ async function sourceFacts(businessUserId, profile) {
     .map((r) => r.value).filter(Boolean);
   for (const record of records) {
     const base = { source: record.source, source_label: record.source_label || 'Public record',
-      checked_on: day(record.fetched_at), official: true };
+      checked_on: record.checked_on || day(record.fetched_at), official: true };
     put('name', { value: record.name, ...base });
     if (record.website_domain) put('website', { value: `https://${record.website_domain}`, ...base });
     if (!record.is_home_like && !record.is_individual && record.address) {
@@ -124,24 +127,31 @@ const sameText = (a, b) => String(a || '').trim().toLowerCase().replace(/\s+/g, 
   === String(b || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
 function lineFor(key, label, business, fact, override, { canFix, canHide }) {
-  const owner = ownValue(key, business);
+  const hidden = override?.state === 'hidden';
+  // A hidden line is off the page but still the team's: the file shows what was hidden.
+  const hiddenValue = hidden && override.value_before != null
+    ? (key === 'public_phone' ? displayPhone(override.value_before) || String(override.value_before) : String(override.value_before))
+    : null;
+  const owner = hidden ? hiddenValue : ownValue(key, business);
   const sourceValue = fact?.value ?? null;
   let status;
-  if (override?.state === 'hidden') status = 'hidden';
+  if (hidden) status = 'hidden';
   else if (override?.state === 'fixed') status = 'fixed';
   else if (override?.state === 'confirmed' && (override.value == null || sameText(override.value, owner ?? sourceValue))) status = 'confirmed';
   else status = owner || sourceValue ? 'found' : 'missing';
-  const fromSource = fact && (!owner || sameText(owner, sourceValue)
+  // Where the line's fact came from. A fixed line keeps its fact's source and date (the page shows the owner's
+  // answer over it); a line only the owner gave says "You".
+  const fromSource = fact && (status === 'fixed' || !owner || sameText(owner, sourceValue)
     || (key === 'website' && domainOf(owner) && domainOf(owner) === domainOf(sourceValue)));
   return {
     key,
     label,
-    value: status === 'hidden' ? null : (owner ?? sourceValue),
+    value: owner ?? sourceValue,
     source: fromSource ? fact.source : owner ? 'owner' : null,
     source_label: fromSource ? fact.source_label : owner ? 'You' : null,
     checked_on: fromSource ? fact.checked_on : null,
     status,
-    official: Boolean(fromSource && fact.official),
+    official: Boolean(fromSource && fact.official && status !== 'fixed'),
     can_fix: canFix,
     can_hide: canHide,
     source_value: sourceValue,
@@ -163,16 +173,16 @@ async function readFile(businessUserId) {
     lines.push(lineFor(key, rule.label, business, facts[key], overrides[key], { canFix: true, canHide: rule.canHide }));
   }
   const { value: trust } = await sources.call('records', 'trustLinesFor', [businessUserId, { today: new Date() }], null);
-  const seenKinds = {};
-  for (const line of trust?.trust_lines || []) {
-    // One key per kind (licence, bond, insurance); a second record's line of the same kind gets _2, _3.
-    seenKinds[line.kind] = (seenKinds[line.kind] || 0) + 1;
-    const key = seenKinds[line.kind] > 1 ? `${line.kind}_${seenKinds[line.kind]}` : line.kind;
+  const trustLines = trust?.trust_lines || [];
+  const keys = lineKeys(trustLines);
+  for (const [i, line] of trustLines.entries()) {
+    const key = keys[i];
     const override = overrides[key];
     lines.push({
       key, label: line.kind[0].toUpperCase() + line.kind.slice(1), value: line.text, source: line.kind,
       source_label: line.source_label || trust.trust_source || null, checked_on: line.checked_on || trust.trust_checked_on || null,
       status: override?.state === 'confirmed' ? 'confirmed' : 'found', official: true, can_fix: false, can_hide: false,
+      can_respond: true, response: publicResponse(override),
       state: line.state, source_value: line.text, owner_value: null, at: override?.at || null,
     });
   }
@@ -198,8 +208,8 @@ function cleanValue(key, value) {
 
 /** PATCH /:businessId/file { key, action: 'confirm'|'fix'|'hide'|'unhide', value? }: answers the file again. */
 async function changeFile(businessUserId, actorUserId, { key, action, value }) {
-  if (!['confirm', 'fix', 'hide', 'unhide'].includes(action)) {
-    throw new ClaimError(400, 'bad_action', 'Choose confirm, fix, hide or unhide.');
+  if (!['confirm', 'fix', 'hide', 'unhide', 'respond', 'unrespond'].includes(action)) {
+    throw new ClaimError(400, 'bad_action', 'Choose confirm, fix, hide, unhide, respond or unrespond.');
   }
   const current = await readFile(businessUserId);
   const line = current.lines.find((l) => l.key === key);
@@ -211,6 +221,18 @@ async function changeFile(businessUserId, actorUserId, { key, action, value }) {
   }
   if ((action === 'hide' || action === 'unhide') && !line.can_hide) {
     throw new ClaimError(422, 'cannot_hide', 'This line can\'t be hidden.');
+  }
+  if ((action === 'respond' || action === 'unrespond') && !line.can_respond) {
+    throw new ClaimError(422, 'cannot_respond', 'You can answer only an official record\'s line.');
+  }
+  let responseText = null;
+  if (action === 'respond') {
+    // Plain text on one line: no control characters, spaces collapsed.
+    responseText = String(value ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!responseText) throw new ClaimError(400, 'bad_value', 'Write a short answer, or remove it instead.');
+    if (responseText.length > RESPONSE_MAX) {
+      throw new ClaimError(400, 'bad_value', `Keep your answer to ${RESPONSE_MAX} characters.`);
+    }
   }
 
   const { data: profile, error } = await supabaseAdmin.from('BusinessProfile')
@@ -224,7 +246,8 @@ async function changeFile(businessUserId, actorUserId, { key, action, value }) {
   const column = EDITABLE[key]?.column;
 
   if (action === 'confirm') {
-    overrides[key] = { state: 'confirmed', value: line.value ?? line.source_value, at, by: actorUserId };
+    const kept = overrides[key]?.response ? { response: overrides[key].response } : {};
+    overrides[key] = { ...kept, state: 'confirmed', value: line.value ?? line.source_value, at, by: actorUserId };
     if (column && blank(line.owner_value) && line.source_value) profileChanges[column] = line.source_value;
   } else if (action === 'fix') {
     const fixed = cleanValue(key, value);
@@ -234,6 +257,14 @@ async function changeFile(businessUserId, actorUserId, { key, action, value }) {
     const before = overrides[key]?.state === 'hidden' ? overrides[key].value_before : profile?.[column];
     overrides[key] = { state: 'hidden', value_before: before ?? null, at, by: actorUserId };
     profileChanges[column] = null;
+  } else if (action === 'respond') {
+    overrides[key] = { ...(overrides[key] || {}), response: { text: responseText, at, by: actorUserId } };
+  } else if (action === 'unrespond') {
+    if (overrides[key]) {
+      const { response: _dropped, ...rest } = overrides[key];
+      if (Object.keys(rest).length) overrides[key] = rest;
+      else delete overrides[key];
+    }
   } else if (action === 'unhide') {
     const before = overrides[key]?.value_before;
     delete overrides[key];
