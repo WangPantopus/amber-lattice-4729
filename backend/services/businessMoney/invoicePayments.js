@@ -353,27 +353,7 @@ async function undoPayment(paymentId, why) {
     return;
   }
   if (payment.payment_status === PAYMENT_STATES.CAPTURED_HOLD && why === 'void') {
-    const refunds = require('../paymentRefundService');
-    // One request id for this payment's void refund: every retry (the next confirm, the hourly payout run) finishes the
-    // same refund, never a second one. Until it succeeds the payment is never paid out (the invoice is void).
-    const result = await refunds.create({
-      paymentId, amount: null, reason: 'other', description: 'Invoice voided before its payment completed',
-      actorId: null, actorMode: 'policy', requestId: uuidFrom(`invoice-void-refund:${paymentId}`),
-    }).catch((err) => ({ success: false, error: err }));
-    if (!result?.success) {
-      const err = result?.error;
-      logger.error('invoicePayments.void_refund_failed', { paymentId, error: err?.message, statusCode: err?.statusCode,
-        refundStatus: result?.refundRequest?.status });
-      const pending = ['pending', 'requires_action'].includes(result?.refundRequest?.status || err?.refundRequest?.status);
-      if (!pending) {
-        const { sendAlert, SEVERITY } = require('../alertingService');
-        await sendAlert({
-          severity: SEVERITY.CRITICAL, title: 'Voided invoice payment not refunded',
-          message: `Payment ${paymentId} was captured for a voided invoice and its refund failed (${err?.message || result?.refundRequest?.status || 'unknown'}). It is retried hourly and never paid out; check it.`,
-          metadata: { paymentId }, dedup_key: `invoice-void-refund:${paymentId}`,
-        }).catch(() => null);
-      }
-    }
+    await refundVoided(paymentId);
     return;
   }
   if (PAID_STATES.has(payment.payment_status)) {
@@ -383,6 +363,54 @@ async function undoPayment(paymentId, why) {
       message: `Payment ${paymentId} was captured but its invoice no longer points at it (${why}). Review and refund by hand.`,
       metadata: { paymentId, why }, dedup_key: `invoice-stray-capture:${paymentId}`,
     }).catch(() => null);
+  }
+}
+
+const VOID_REFUND_ATTEMPTS = 3;
+
+/**
+ * Refunds in full a payment captured for an invoice the business voided. Each attempt has its own request id, so every
+ * retry of an attempt (the next confirm, the hourly payout run) finishes that one refund, never a second; an attempt
+ * Stripe refused for good is followed by the next, up to three, then left for a person (a critical alert). Until it is
+ * refunded the payment is never paid out (its invoice is void).
+ */
+async function refundVoided(paymentId) {
+  const ids = Array.from({ length: VOID_REFUND_ATTEMPTS }, (_, n) => uuidFrom(`invoice-void-refund:${paymentId}${n ? `:${n}` : ''}`));
+  const { data: earlier, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id, status').in('id', ids);
+  if (error) {
+    logger.warn('invoicePayments.void_refund_unchecked', { paymentId, error: error.message });
+    return;
+  }
+  const statusOf = new Map((earlier || []).map((r) => [r.id, r.status]));
+  if (ids.some((id) => statusOf.get(id) === 'succeeded')) return;
+  const requestId = ids.find((id) => !['failed', 'canceled'].includes(statusOf.get(id)));
+  const alert = async (detail) => {
+    const { sendAlert, SEVERITY } = require('../alertingService');
+    await sendAlert({
+      severity: SEVERITY.CRITICAL, title: 'Voided invoice payment not refunded',
+      message: `Payment ${paymentId} was captured for a voided invoice and could not be refunded (${detail}). It is never paid out; refund it by hand.`,
+      metadata: { paymentId, detail }, dedup_key: `invoice-void-refund:${paymentId}`,
+    }).catch(() => null);
+  };
+  if (!requestId) {
+    await alert(`${VOID_REFUND_ATTEMPTS} refund attempts failed`);
+    return;
+  }
+  const refunds = require('../paymentRefundService');
+  const result = await refunds.create({
+    paymentId, amount: null, reason: 'other', description: 'Invoice voided before its payment completed',
+    actorId: null, actorMode: 'policy', requestId,
+  }).catch((err) => ({ success: false, error: err, refundRequest: err.refundRequest }));
+  if (result?.success) return;
+  const status = result?.refundRequest?.status;
+  logger.error('invoicePayments.void_refund_failed', { paymentId, requestId, refundStatus: status,
+    error: result?.error?.message, statusCode: result?.error?.statusCode });
+  // Still with Stripe (or not saved yet): the same request finishes it on the next try. Refused: the next attempt runs then.
+  if (!['pending', 'requires_action'].includes(status) && requestId === ids[ids.length - 1]) {
+    await alert(`${VOID_REFUND_ATTEMPTS} refund attempts failed`);
+  } else if (!status && result?.error?.statusCode >= 400 && result.error.statusCode < 500) {
+    // Refused outright (a dispute, a support-only payment): no retry will change that.
+    await alert(result.error.message || 'the refund was refused');
   }
 }
 
