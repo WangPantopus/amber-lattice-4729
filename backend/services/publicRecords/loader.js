@@ -267,6 +267,9 @@ async function loadSource(source, options = {}) {
   }
   const definition = config.getSource(source);
   const limit = Number(options.limit) > 0 ? Number(options.limit) : null;
+  // A partial read (--limit) or a rolling source (reader.partial: only this month's renewals) is never guarded and
+  // never marks a missing row gone: a row it doesn't hold isn't gone.
+  const partial = Boolean(limit) || Boolean(reader.partial);
   const folder = await download.workFolder(source);
   try {
     const files = await fetchFiles({ source, reader, scope, folder, given: options.files, now, report });
@@ -322,10 +325,10 @@ async function loadSource(source, options = {}) {
       [source, states]);
       Object.assign(report, counts.rows[0]);
 
-      if (!limit && report.live_before > 0 && report.staged < DROP_GUARD * report.live_before && !options.allowDrop) {
+      if (!partial && report.live_before > 0 && report.staged < DROP_GUARD * report.live_before && !options.allowDrop) {
         throw new QuarantineError(`Read ${report.staged} rows, under 90% of the ${report.live_before} the last good load left live`);
       }
-      if (!limit && report.staged === 0) throw new QuarantineError('Read no rows');
+      if (!partial && report.staged === 0) throw new QuarantineError('Read no rows');
       if (options.dryRun) {
         report.status = 'dry_run';
         return;
@@ -360,7 +363,7 @@ async function loadSource(source, options = {}) {
       }
       report.unchanged = report.staged - report.inserted - report.updated;
 
-      if (!limit) {
+      if (!partial) {
         const gone = await client.query(`
           UPDATE public."PublicBusinessRecord" t SET gone_at = $2::timestamptz
            WHERE t.source = $1 AND t.gone_at IS NULL AND ($3::text[] IS NULL OR t.state = ANY($3))

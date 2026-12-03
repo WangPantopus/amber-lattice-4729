@@ -12,4 +12,7 @@ module.exports = {
   co_sos: require('./registries').co_sos,
   ct_sos: require('./registries').ct_sos,
   fl_sunbiz: require('./registries').fl_sunbiz,
+  wa_doh_health: require('./waTrades').wa_doh_health,
+  wa_del_childcare: require('./waTrades').wa_del_childcare,
+  wa_lcb_liquor: require('./waTrades').wa_lcb_liquor,
 };

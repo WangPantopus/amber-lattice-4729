@@ -377,7 +377,9 @@ const SOURCES = {
         page: 'https://data.wa.gov/d/9dee-kzm5',
         url: 'https://data.wa.gov/api/v3/views/9dee-kzm5/export.csv',
         holds: 'Liquor licences up for renewal, as sent to local authorities: licence, UBI, trade name, address, '
-          + 'phone, privileges, renewal date. Applicant and signee names go to private_people',
+          + 'phone, privileges, renewal date. Applicant and signee names go to private_people. A rolling monthly list, '
+          + 'not every licensee (LCB publishes no full list as open data; lcb.wa.gov lists read 2026-12-02), so the '
+          + 'loader never marks its rows gone',
         terms: { licence: PUBLIC_DOMAIN, read_on: '2026-12-02' },
       },
       cannabis: {
