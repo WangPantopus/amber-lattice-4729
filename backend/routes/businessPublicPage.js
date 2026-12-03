@@ -14,6 +14,8 @@ const express = require('express');
 const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
+const optionalAuth = require('../middleware/optionalAuth');
+const { trustFor } = require('../services/businessClaim/trust');
 const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../services/businessAddressService');
 
 
@@ -206,7 +208,7 @@ router.get('/:username/:slug', async (req, res) => {
  *   - trust: { is_new_business }
  *   - pages: Published BusinessPages with default page blocks
  */
-router.get('/:username', async (req, res) => {
+router.get('/:username', optionalAuth, async (req, res) => {
   try {
     const { username } = req.params;
 
@@ -334,6 +336,9 @@ router.get('/:username', async (req, res) => {
       .then(() => {})
       .catch(() => {});
 
+    // Licence, bond and insurance lines from records a proof linked (business_claim on for this viewer).
+    const officialTrust = await trustFor(bizUser.id, req.user || null);
+
     res.json({
       business: {
         id: bizUser.id,
@@ -366,6 +371,7 @@ router.get('/:username', async (req, res) => {
       defaultPage: defaultPage
         ? { ...defaultPage, blocks: defaultBlocks }
         : null,
+      ...(officialTrust || {}),
     });
   } catch (err) {
     logger.error('Public business page error', { error: err.message, username: req.params.username });

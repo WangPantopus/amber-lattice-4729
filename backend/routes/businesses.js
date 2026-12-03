@@ -98,6 +98,7 @@ const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
 const {
   internalBusinessEmail, isInternalBusinessEmail, businessContactEmail,
 } = require('../services/businessClaim/internalEmail');
+const { trustFor } = require('../services/businessClaim/trust');
 const { loadChatPeople, chatPersonRow, reviewerRow } = require('../services/chatPeople');
 
 
@@ -3802,7 +3803,7 @@ router.post('/:businessId/pages/:pageId/revisions/:rev/restore', verifyToken, as
 /**
  * GET /public/:username — Public business profile
  */
-router.get('/public/:username', async (req, res) => {
+router.get('/public/:username', optionalAuth, async (req, res) => {
   try {
     const { username } = req.params;
 
@@ -3908,6 +3909,9 @@ router.get('/public/:username', async (req, res) => {
     // No home field (county, verification tier) goes on this public page. A sole-proprietor residency badge, if
     // one is built, should be a server-computed boolean only (Stream 1, 2026-09-30).
 
+    // Licence, bond and insurance lines from records a proof linked (business_claim on for this viewer).
+    const trust = await trustFor(bizUser.id, req.user || null);
+
     res.json({
       business: bizUser,
       profile,
@@ -3920,6 +3924,7 @@ router.get('/public/:username', async (req, res) => {
       } : null,
       catalog: featuredItems || [],
       founding_slot: foundingSlot,
+      ...(trust || {}),
     });
   } catch (err) {
     logger.error('Public business profile error', { error: err.message, username: req.params.username });
