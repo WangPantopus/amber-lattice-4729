@@ -234,7 +234,7 @@ async function settlePackageHolds(payment) {
  * refundable }. Throws errors with statusCode/code/message safe to show.
  */
 async function refundBusinessPayment({ businessId, paymentId, amountCents = null, reason = 'requested_by_customer', note = null,
-  clientRequestId, actorId }) {
+  clientRequestId, actorId, expectedRefundedCents = null }) {
   let payment = await readPayment(paymentId);
   if (!payment || String(businessOf(payment)).toLowerCase() !== String(businessId).toLowerCase()) {
     throw fail(404, 'NOT_FOUND', 'Payment not found.');
@@ -247,6 +247,12 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
   const requestId = uuidFrom(`business-refund:v1:${payment.id}:${String(clientRequestId).toLowerCase()}`);
   const { data: priorRequest } = await supabaseAdmin.from('PaymentRefundRequest')
     .select('id, status, requested_amount, reason, description').eq('id', requestId).maybeSingle();
+  // A new refund asked from a screen that no longer shows what was refunded (one went through, then its answer was
+  // lost) is refused, so a retry under a fresh id can't refund twice. A retry of the same request is answered as above.
+  if (!priorRequest && expectedRefundedCents !== null && expectedRefundedCents !== undefined
+    && Number(expectedRefundedCents) !== (payment.refunded_amount || 0)) {
+    throw fail(409, 'REFUND_STATE_CHANGED', 'This payment changed since you opened it. Check what was refunded and try again.');
+  }
   const credit = await packageCreditOf(payment);
   const refundable = refundableOf(payment, credit);
   if (!priorRequest && !refundable.can_refund) {
