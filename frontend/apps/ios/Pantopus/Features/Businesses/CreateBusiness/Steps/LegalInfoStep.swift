@@ -44,20 +44,30 @@ struct LegalInfoStep: View {
                 )
                 usernameStatusRow
             }
-            PantopusTextField(
-                "Email",
-                text: Binding(
-                    get: { viewModel.email },
-                    set: { viewModel.setEmail($0) }
-                ),
-                placeholder: "business@email.com",
-                isRequired: true,
-                keyboardType: .emailAddress,
-                contentType: .emailAddress,
-                identifier: "createBusiness_email"
-            )
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
+            BusinessTypeField(
+                selection: viewModel.businessType,
+                identifier: "createBusiness_businessType"
+            ) { viewModel.setBusinessType($0) }
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                PantopusTextField(
+                    "Email",
+                    text: Binding(
+                        get: { viewModel.email },
+                        set: { viewModel.setEmail($0) }
+                    ),
+                    placeholder: "you@example.com",
+                    isRequired: true,
+                    keyboardType: .emailAddress,
+                    contentType: .emailAddress,
+                    identifier: "createBusiness_email"
+                )
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                Text("Customers can write to you here. Your own email is fine.")
+                    .pantopusTextStyle(.caption)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             PantopusTextField(
                 "Description",
                 text: Binding(
