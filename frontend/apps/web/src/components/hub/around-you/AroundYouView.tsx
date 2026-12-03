@@ -30,6 +30,64 @@ export function useWideLayout(): boolean {
   );
 }
 
+/** The grid of two panes (from 1,024 px): the magazine's rail on the left, the reader on the right. */
+const SPLIT_GRID = { gridTemplateColumns: 'clamp(320px, 38%, 410px) minmax(0, 1fr)' } as const;
+const SPLIT_FRAME = 'h-[calc(100dvh-3.5rem)] min-h-[520px] overflow-hidden border-x border-app bg-app';
+
+function LeadPlaceholder() {
+  return (
+    <div className="animate-pulse space-y-2" aria-hidden="true">
+      <div className="h-3 w-44 rounded bg-surface-muted" />
+      <div className="overflow-hidden rounded-2xl border border-app bg-surface">
+        <div className="m-3 mb-0 h-40 rounded-2xl bg-surface-muted" />
+        <div className="space-y-2.5 p-4">
+          <div className="h-3 w-36 rounded bg-surface-muted" />
+          <div className="h-5 w-full rounded bg-surface-muted" />
+          <div className="h-5 w-3/4 rounded bg-surface-muted" />
+          <div className="h-3 w-5/6 rounded bg-surface-muted" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ReaderPlaceholder() {
+  return (
+    <div className="mx-auto max-w-[68ch] animate-pulse space-y-4 p-4 sm:p-6" aria-hidden="true">
+      <div className="h-56 rounded-2xl bg-surface-muted md:h-72" />
+      <div className="h-3 w-48 rounded bg-surface-muted" />
+      <div className="h-7 w-full rounded bg-surface-muted" />
+      <div className="h-7 w-2/3 rounded bg-surface-muted" />
+      <div className="h-4 w-5/6 rounded bg-surface-muted" />
+    </div>
+  );
+}
+
+/**
+ * Around you while its answer is on its way and the address already asks for it (?half=around, a story's address): the
+ * frame the magazine will fill, two panes from 1,024 px by CSS (so the server's first paint has them too), with Today's
+ * title and switch where they will stay. Today used to draw At home first and swap Around you in, which moved the
+ * whole page (CLS about 0.22 at 1,440 px, 2026-12-03). `top` is Today's title and switch over the page, `railTop` the
+ * same over the rail; `story` a story's address, which a phone shows as a page of its own.
+ */
+export function AroundYouLoading({ top, railTop, story }: { top: ReactNode; railTop: ReactNode; story: boolean }) {
+  return (
+    <div data-testid="aroundYouLoading">
+      <span className="sr-only" role="status">Loading Around you</span>
+      <div className={`hidden lg:grid ${SPLIT_FRAME}`} style={SPLIT_GRID}>
+        <div className="flex min-h-0 flex-col border-r border-app bg-app">
+          <div className="border-b border-app bg-surface px-4 pb-2.5 pt-4">{railTop}</div>
+          <div className="min-h-0 flex-1 overflow-hidden px-4 py-4"><LeadPlaceholder /></div>
+        </div>
+        <div className="min-h-0 overflow-hidden"><ReaderPlaceholder /></div>
+      </div>
+      <div className="lg:hidden">
+        {story ? <ReaderPlaceholder /> : <>{top}<LeadPlaceholder /></>}
+      </div>
+    </div>
+  );
+}
+
 export default function AroundYouView({
   data, queryKey, account, now, storyId, basePath, top, currentUserId,
 }: {
@@ -162,11 +220,7 @@ export default function AroundYouView({
 
   if (wide) {
     return (
-      <div
-        className="grid h-[calc(100dvh-3.5rem)] min-h-[520px] overflow-hidden border-x border-app bg-app"
-        style={{ gridTemplateColumns: 'clamp(320px, 38%, 410px) minmax(0, 1fr)' }}
-        data-testid="aroundYouSplit"
-      >
+      <div className={`grid ${SPLIT_FRAME}`} style={SPLIT_GRID} data-testid="aroundYouSplit">
         <div className="min-h-0 border-r border-app bg-app">
           <AroundYouMagazine
             data={data}
