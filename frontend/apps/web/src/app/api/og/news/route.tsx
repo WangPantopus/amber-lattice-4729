@@ -86,18 +86,23 @@ async function readCapped(res: Response, limit: number): Promise<Buffer | null> 
  */
 async function fetchLicensedOgPhoto(rawUrl: string | null | undefined): Promise<string | null> {
   if (!rawUrl || typeof rawUrl !== 'string') return null;
-  let target = publicPhotoUrl(rawUrl);
-  if (!target) return null;
+  const first = publicPhotoUrl(rawUrl);
+  if (!first) return null;
+  let target: URL = first;
   try {
     const signal = AbortSignal.timeout(2500);
     let res: Response | null = null;
     for (let hop = 0; hop <= MAX_PHOTO_HOPS; hop += 1) {
-      res = await fetch(target.href, { redirect: 'manual', signal, headers: { Accept: 'image/jpeg,image/png' } });
-      if (res.status < 300 || res.status >= 400) break;
-      const next = res.headers.get('location');
-      await res.body?.cancel().catch(() => {});
-      res = null;
-      const following = next ? publicPhotoUrl(new URL(next, target).href) : null;
+      const answer: Response = await fetch(target.href, {
+        redirect: 'manual', signal, headers: { Accept: 'image/jpeg,image/png' },
+      });
+      if (answer.status < 300 || answer.status >= 400) {
+        res = answer;
+        break;
+      }
+      const next: string | null = answer.headers.get('location');
+      await answer.body?.cancel().catch(() => {});
+      const following: URL | null = next ? publicPhotoUrl(new URL(next, target).href) : null;
       if (!following) return null;
       target = following;
     }

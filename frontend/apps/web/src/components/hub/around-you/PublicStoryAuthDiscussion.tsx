@@ -52,7 +52,7 @@ export default function PublicStoryAuthDiscussion({
   const [followed, setFollowed] = useState(false);
   const committedKeys = useRef<Set<string>>(new Set());
   // One request id per pending reply, so "Try again" after a lost answer is the same reply to the server, never a second.
-  const requestIds = useRef<Map<number, string>>(new Map());
+  const requestIds = useRef<Map<string, string>>(new Map());
   const [heldReply, setHeldReply] = useState<{
     pending: Extract<PendingPublicAction, { kind: 'reply' }>;
     reason: string;
@@ -103,10 +103,12 @@ export default function PublicStoryAuthDiscussion({
           }
           postAs = 'pen_name';
         }
-        let requestId = requestIds.current.get(pending.at);
+        // The same reply sent again is the same request; the same words under the other name is a new one.
+        const requestKey = `${pending.at}:${postAs ?? 'own'}`;
+        let requestId = requestIds.current.get(requestKey);
         if (!requestId) {
           requestId = makeRequestId();
-          requestIds.current.set(pending.at, requestId);
+          requestIds.current.set(requestKey, requestId);
         }
         try {
           const res = await api.posts.addComment(postId, {
@@ -125,10 +127,15 @@ export default function PublicStoryAuthDiscussion({
           }
         } catch (err) {
           if (mountedRef.current) {
+            // The server refused the made-up name for this reply (the person already replied here under their own
+            // name, a daily limit, words a made-up name may not carry): "Try again" would be refused the same way, so
+            // the choice offered is their own name.
+            const code = (err as { code?: unknown } | null)?.code;
+            const penRefused = postAs === 'pen_name' && typeof code === 'string' && code.startsWith('PEN_NAME_');
             setHeldReply({
               pending,
               reason: err instanceof Error && err.message ? err.message : 'Couldn’t post your reply right now.',
-              needsOwnName: false,
+              needsOwnName: penRefused,
               asMyself,
             });
           }
