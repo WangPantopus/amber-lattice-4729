@@ -37,7 +37,7 @@ const {
 const { aroundYouSourceFinderEnabled } = require('../../utils/featureFlags');
 const { stateName, resolveUsState } = require('../../utils/usState');
 const { pacedFetch, checkedUrl, siteOf } = require('./guardedFetch');
-const { stateOutlet } = require('./stateOutlets');
+const { stateOutlet, termsForbid } = require('./stateOutlets');
 const { placeName } = require('./feeds/place');
 const {
   decideTier, localWords, localPattern, screenCandidates,
@@ -552,7 +552,9 @@ async function attemptCandidate(candidate, place, robotsFor, now, tried) {
     }
     tried.push(url.href);
     const robots = await robotsFor(url);
-    if (!robots.allowed) return { status: 'refused', reason: 'robots.txt asks automated readers to stay out', url: url.href };
+    if (!robots.allowed) {
+      return { status: 'refused', reason: robots.terms || 'robots.txt asks automated readers to stay out', url: url.href };
+    }
     let answer;
     try {
       answer = await pacedFetch(url.href, { accept: fromHome ? 'text/html,application/xhtml+xml' : FEED_ACCEPT });
@@ -639,6 +641,9 @@ async function attemptCandidate(candidate, place, robotsFor, now, tried) {
 function robotsReader() {
   const kept = new Map();
   return async (url) => {
+    // A site whose own terms forbid what Pantopus does (stateOutlets.js TERMS_FORBID) is never read, robots.txt included.
+    const terms = termsForbid(url.href);
+    if (terms) return { allowed: false, terms };
     const key = url.host.toLowerCase();
     if (!kept.has(key)) {
       kept.set(key, (async () => {

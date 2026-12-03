@@ -12,6 +12,9 @@
  *  - Quarantined (active false, review_state 'quarantined'): QUARANTINE_AT readers' reports ("Not local", "Low
  *    quality") since its last review. A "Broken link" report reads the source again at once instead. Reporters are
  *    told apart in memory only, for a day; no person is stored or logged here.
+ *  - Paused by its terms (active false, review_state 'paused', health.paused_by 'terms'): a source on a site whose own
+ *    terms forbid what Pantopus does with it (stateOutlets.js TERMS_FORBID), by termsPass at the start of every hourly
+ *    run. Never read or turned back on by a rule; a person turns it on only with the site's written permission.
  *  - Rights: a source on a government's own site (governments.isGovernmentAddress) is public record (civic_full); a
  *    state capitol outlet's feed (stateOutlets.js) is brief-only (commercial_brief). Its licence was read on
  *    December 3, 2026: States Newsroom's 39 outlets are CC BY-NC-ND 4.0 (not for commercial use, no adaptations); the
@@ -26,7 +29,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { pacedFetch } = require('./guardedFetch');
 const { isGovernmentAddress } = require('./governments');
-const { STATE_OUTLETS } = require('./stateOutlets');
+const { STATE_OUTLETS, TERMS_FORBID, termsForbid } = require('./stateOutlets');
 
 // The capitol outlets (States Newsroom and its partners): free to read, but no licence that covers a commercial app's
 // brief (see above), so their stories are brief-only like any outlet's: headline and feed summary.
@@ -267,6 +270,42 @@ async function rightsPass() {
   return changed;
 }
 
+/**
+ * Pauses every active source on a site whose own terms forbid what Pantopus does with it (stateOutlets.js
+ * TERMS_FORBID), whatever made it (the finder, the civic discovery, a rule), before anything reads it: inactive,
+ * review_state 'paused', health.paused_by 'terms' with the reason. A row a person turned on on /app/admin/sources (with
+ * the site's written permission) stays as they left it. Resolves to how many were paused.
+ */
+async function termsPass() {
+  const { data, error } = await supabaseAdmin.from('seeder_sources').select(COLUMNS).eq('active', true)
+    .or(Object.keys(TERMS_FORBID).map((site) => `url.ilike.*${site}*`).join(','));
+  if (error) throw error;
+  const now = new Date().toISOString();
+  const regions = new Set();
+  let paused = 0;
+  for (const row of data || []) {
+    const reason = termsForbid(row.url);
+    if (!reason) continue;
+    const note = parsedNote(row.check_note);
+    if (row.auto_approved === false && note.reviewed_at) continue;
+    const { error: updateError } = await supabaseAdmin.from('seeder_sources').update({
+      active: false,
+      review_state: 'paused',
+      auto_approved: false,
+      check_note: JSON.stringify({
+        ...note, v: 1, status: 'paused',
+        health: { ...(note.health || {}), paused_at: now, paused_by: 'terms', paused_reason: reason },
+      }),
+    }).eq('id', row.id).eq('active', true);
+    if (updateError) throw updateError;
+    paused += 1;
+    regions.add(row.region);
+    logger.info('Around you source paused by its terms', { region: row.region, source: row.source_id });
+  }
+  if (regions.size) await require('./geoResolver').touchRegions([...regions]);
+  return paused;
+}
+
 // ── Readers' reports ────────────────────────────────────────────────────────
 
 const REPORTS = new Set(['not_local', 'low_quality', 'broken_link']);
@@ -329,6 +368,6 @@ async function flagSource({ sourceId, region = null, reason, reporterKey = null 
 }
 
 module.exports = {
-  recordRead, probeSources, rightsPass, flagSource, healthScore, rightsOf, probeCandidates,
+  recordRead, probeSources, rightsPass, termsPass, flagSource, healthScore, rightsOf, probeCandidates,
   PAUSE_AFTER_FAILURES, STALE_DAYS, QUARANTINE_AT,
 };
