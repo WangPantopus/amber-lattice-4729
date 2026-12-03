@@ -18,6 +18,10 @@
  * - A story keeps one anchor Post: the curator post of its earliest item (aroundYouService's postIdFor), so its
  *   reactions, replies and saves stay with it. An item whose post isn't made yet waits for the next pass.
  * - A calendar event is a story of its own (one per listing), ready at once: its brief is the listing's facts.
+ * - A forecast office's discussion of the weather is a story of its own, one a day per office (a county and its metro
+ *   area share it), ready at once in the office's own words (public record).
+ * - A listing's, a road project's and a forecast's story follow their rows: when the feeds job rewrites a row (the
+ *   listing's place came in, the project's dates moved, the office issued a new discussion), the story says it too.
  * - A story that gains a source is marked for a new brief (brief_status 'pending'); its id, slug, post and thread stay.
  *
  * Runs where the posts are made: on a page build (services/aroundYouService.js readPage) and in the hourly history
@@ -29,11 +33,11 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { featuresOf, weightsOf, sameEvent } = require('./storyMatch');
 const { storyTopicsOf, capTopics } = require('./topics');
-const { kindOf, webLink, plainText } = require('./sections');
+const { kindOf, webLink, plainText, forecastCredit } = require('./sections');
 const { STATE_CODES } = require('../../utils/usState');
 const {
   uuidFrom, slugify, bucketOfRegion, stateBucket, hostOf, rightsOfSource, accessOf, storyRights, isEventStory,
-  isRoadStory, dateParts, roadDates, routeName,
+  isRoadStory, isWeatherStory, dateParts, roadDates, routeName,
 } = require('./storyDto');
 
 const HOUR_MS = 3_600_000;
@@ -45,6 +49,8 @@ const TIMELINE_GAP_MS = 3 * HOUR_MS;
 const MAX_SOURCES = 12;
 const MAX_TIMELINE = 12;
 const NEWS_SECTIONS = new Set(['headlines', 'around_town', 'across_state', 'more']);
+// Sections whose items are stories made from official data, one item each, that follow their rows.
+const OFFICIAL_SECTIONS = new Set(['events', 'roads', 'weather']);
 // Not stories, whatever a page shows: a paper's vital statistics and death notices, readers' letters.
 const NOT_A_STORY = /^\s*(vital statistics|death notices?|obituar(y|ies)|readers?'? respond|letters?( to the editor)?|in memoriam)\b/i;
 const STORY_COLUMNS = 'id, post_id, cluster_key, geo_tier, geo_key, region, state_code, city_slug, place_label, slug, '
@@ -105,6 +111,8 @@ function foldTitle(title) {
  */
 function clusterKeyOf(entry) {
   if (entry.isRoad) return `road:${sha1(`${entry.sourceId}|${entry.title}`)}`;
+  // A forecast office's discussion: one story a day (the office's page is the same link every day).
+  if (entry.isWeather) return `weather:${sha1(`${entry.urlKey}|${entry.weather?.day || ''}`)}`;
   if (entry.isEvent) return `event:${sha1(`${entry.urlKey}|${entry.action?.starts_at || ''}|${entry.title}`)}`;
   if (!entry.urlKey) return `news:${sha1(entry.itemId)}`;
   return `news:${sha1(siteRoot(entry.urlKey) ? `${entry.urlKey}|${foldTitle(entry.title)}` : entry.urlKey)}`;
@@ -296,9 +304,138 @@ function eventBrief(action, outlet, now) {
   };
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Forecast discussions (the feeds job's forecast rows: AYM-SOURCES' feeds/forecastDiscussion.js)
+// ---------------------------------------------------------------------------------------------------------------
+
+// Sentences, not split after a short form ("Mt. Hood", "St. Johns River", "U.S. 97").
+const SHORT_FORM = /(?:\b(?:St|Mt|Ft|No|Co|Jr|Sr|Dr|Gov|Sen|Rep|Rd|Ave|Blvd|Hwy|Pkwy|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec|vs|etc|approx)|\b[A-Z]|U\.S)\.$/;
+function sentencesOf(text) {
+  const out = [];
+  for (const part of String(text || '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+(?=["“‘(A-Z0-9])/)) {
+    if (out.length && SHORT_FORM.test(out[out.length - 1])) out[out.length - 1] += ` ${part}`;
+    else if (part) out.push(part);
+  }
+  return out;
+}
+
+const countWords = (text) => String(text || '').split(/\s+/).filter(Boolean).length;
+// As long as a written brief's headline may be.
+const WEATHER_HEADLINE_WORDS = 16;
+
+// The discussion's first sentence as a headline: whole when it is short, else its main clause (before "with", "as",
+// "while", a semicolon or a dash), never cut in the middle of one; null when neither fits. Never at a comma: forecasters
+// set off what they add with commas ("Patchy to areas of fog, locally dense, are forecast …").
+function weatherHeadline(sentence) {
+  const text = String(sentence || '').replace(/[.!?]+$/, '').trim();
+  if (!text) return null;
+  if (countWords(text) <= WEATHER_HEADLINE_WORDS) return text;
+  let best = null;
+  const breaks = /\s+(?:with|as|while|then|followed by|along with|before|after)\s+|;\s+|\s+[–—-]\s+/g;
+  for (const found of text.matchAll(breaks)) {
+    const head = text.slice(0, found.index).trim();
+    if (countWords(head) > WEATHER_HEADLINE_WORDS) break;
+    const balanced = (head.match(/\(/g) || []).length === (head.match(/\)/g) || []).length;
+    if (countWords(head) >= 5 && balanced && !/\b(a|an|the|of|to|in|on|for|and|or|at|by|from)$/i.test(head)) best = head;
+  }
+  return best;
+}
+
+// "340 PM PST Wed Dec 2 2026" → "3:40 PM PST Wed, Dec 2" and its instant (the office's own zone abbreviation).
+const ZONE_HOURS = { HST: -10, AKST: -9, AKDT: -8, PST: -8, PDT: -7, MST: -7, MDT: -6, CST: -6, CDT: -5, EST: -5, EDT: -4, AST: -4, CHST: 10, SST: -11 };
+const MONTH_INDEX = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
+function issuedOf(text) {
+  const match = /^(\d{1,2}?)(\d{2}) ([AP]M) ([A-Za-z]{3,4}) ([A-Z][a-z]{2}) ([A-Z][a-z]{2}) (\d{1,2}) (\d{4})$/.exec(String(text || '').trim());
+  if (!match) return { label: text ? String(text).trim() : null, at: null };
+  const [, h, m, half, zone, weekday, month, day, year] = match;
+  let hour = Number(h) % 12;
+  if (half === 'PM') hour += 12;
+  const offset = ZONE_HOURS[zone.toUpperCase()];
+  const at = Number.isFinite(offset) && month in MONTH_INDEX
+    ? Date.UTC(Number(year), MONTH_INDEX[month], Number(day), hour - offset, Number(m)) : null;
+  return { label: `${Number(h) || 12}:${m} ${half} ${zone.toUpperCase()} ${weekday}, ${month} ${Number(day)}`, at };
+}
+
+/**
+ * A forecast row as a story's facts: { office ("National Weather Service Portland, OR"), city ("Portland, OR"),
+ * issued ("3:40 PM PST Wed, Dec 2"), issuedAt, sentences, headline, dek, day (its office's day in the region's time) },
+ * or null when the row has no discussion to tell.
+ */
+function weatherOf(row, region) {
+  const credit = forecastCredit(row?.raw_body);
+  const text = credit ? credit.text.slice(0, credit.at).trim() : plainText(row?.raw_body || '');
+  let sentences = sentencesOf(text);
+  // The feeds job clips a very long discussion (and its credit with it): the unfinished last sentence goes.
+  if (sentences.length > 1 && /(…|\.\.\.)$/.test(sentences[sentences.length - 1])) sentences = sentences.slice(0, -1);
+  sentences = sentences.filter((sentence) => !/(…|\.\.\.)$/.test(sentence));
+  if (!sentences.length) return null;
+  const office = credit?.office || 'National Weather Service';
+  const city = office.replace(/^National Weather Service\s*/, '').trim() || null;
+  const issued = issuedOf(credit?.issued);
+  const zone = region?.timezone || 'America/Los_Angeles';
+  let day;
+  try {
+    day = new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date(Date.parse(row.created_at) || Date.now()));
+  } catch {
+    day = new Date(Date.parse(row.created_at) || Date.now()).toISOString().slice(0, 10);
+  }
+  return {
+    office,
+    city,
+    issued: issued.label,
+    issuedAt: issued.at,
+    sentences,
+    headline: weatherHeadline(sentences[0]) || `What forecasters${city ? ` in ${city}` : ''} expect`,
+    dek: sentences[1] || null,
+    day,
+  };
+}
+
+/** The forecast as a brief: the office's own sentences, cited. Ready at once; no model writes it. */
+function weatherBrief(weather, now) {
+  const cite = (text) => `${String(text).replace(/[.!?\s]+$/, '')} [1].`;
+  const more = weather.sentences.slice(3);
+  const where = weather.city ? `the National Weather Service office in ${weather.city}` : 'the National Weather Service';
+  return {
+    in_15_seconds: weather.sentences.slice(0, 3).map(cite),
+    sections: [
+      ...(more.length ? [{ heading: 'What else forecasters say', paragraphs: [cite(more.join(' '))] }] : []),
+      {
+        heading: 'About this forecast',
+        paragraphs: [`From the forecast discussion ${where} issued${weather.issued ? ` at ${weather.issued}` : ''}. `
+          + 'Forecasters write a new one two to four times a day; this brief follows the newest [1].'],
+      },
+    ],
+    key_facts: [
+      { label: 'Forecast office', value: weather.city ? `NWS ${weather.city}` : 'National Weather Service' },
+      ...(weather.issued ? [{ label: 'Issued', value: weather.issued }] : []),
+    ],
+    action_item: null,
+    read_minutes: 1,
+    model: 'official-data',
+    generated_at: new Date(now).toISOString(),
+  };
+}
+
+function weatherHero(weather, headline) {
+  const town = String(weather.city || '').split(',')[0].trim();
+  return {
+    kind: 'typography',
+    eyebrow: `FORECAST${town ? ` · ${town.toUpperCase()}` : ''}`,
+    callout: headline,
+    caption: `${weather.office}${weather.issued ? ` · ${weather.issued}` : ''}`,
+  };
+}
+
+// The source card's title for a discussion: what the office calls it, and when it was issued.
+function weatherSourceTitle(weather) {
+  return `Area Forecast Discussion${weather.issued ? `, ${weather.issued}` : ''}`;
+}
+
 function importanceOf(story) {
   if (isEventStory(story)) return 0.5;
   if (isRoadStory(story)) return 0.6;
+  if (isWeatherStory(story)) return 0.4;
   const outlets = new Set((story.sources || []).map((source) => source.outlet_name)).size || 1;
   const official = (story.sources || []).some((source) => source.access === 'official');
   const entries = Array.isArray(story.timeline_json) ? story.timeline_json.length : 0;
@@ -340,29 +477,37 @@ function entryOf(item, sectionId, row, region, sourceRow, now) {
   const isEvent = sectionId === 'events';
   // A state road project (the feeds job's work-zone rows): a story of its own, from public DOT data.
   const isRoad = sectionId === 'roads' && kind === 'roadwork';
+  // A forecast office's discussion (the feeds job's forecast rows): a story of its own, in the office's words.
+  const isWeather = sectionId === 'weather' && kind === 'forecast';
+  const weather = isWeather ? weatherOf(row, region) : null;
+  const official = isRoad || isWeather;
   const bucket = String(row.source || '').startsWith('rss:state_') && region?.state
     ? stateBucket(region.state) : bucketOfRegion(region);
-  const rights = isRoad ? 'civic_full' : rightsOfSource(sourceRow, link);
+  const rights = official ? 'civic_full' : rightsOfSource(sourceRow, link);
   return {
     itemId: item.id,
     postId: item.post_id,
-    // The whole headline (a page's row cuts one past 180 characters): a story's never trails off.
-    title: item._title || item.title,
+    // The whole headline (a page's row cuts one past 180 characters): a story's never trails off. A discussion is
+    // listed under what the office calls it.
+    title: weather ? weatherSourceTitle(weather) : (item._title || item.title),
     summary: item.summary || null,
     url: link,
     urlKey: normalLink(link),
     sourceId: row.source,
     outlet: item._outlet || String(item.source || '').replace(/\s+\(subscription\)$/, '') || hostOf(link) || 'Local outlet',
-    access: isRoad ? 'official' : accessOf(sourceRow, rights),
+    access: official ? 'official' : accessOf(sourceRow, rights),
     rights,
     // The fetcher's calm-policy reason names the topic it kept the item for ('around_you_only:crime').
     legacyTopics: [...(item._topics || []), ...calmTopic(row)],
     topicFeed: Boolean(sourceRow?.topic) && kind === 'rss',
     own: Boolean(item._own),
     thumbnail: Array.isArray(row.media_urls) ? (row.media_urls.find((link2) => /^https:\/\//.test(String(link2))) || null) : null,
-    at: publishedAt(row, item),
+    at: (weather && Number.isFinite(weather.issuedAt) && weather.issuedAt <= now + HOUR_MS ? weather.issuedAt : null)
+      || publishedAt(row, item),
     isEvent,
     isRoad,
+    isWeather,
+    weather,
     road: isRoad ? roadOf(item, row, region) : null,
     action: isEvent ? eventAction(item, row, region) : null,
     bucket,
@@ -392,11 +537,12 @@ function newStory(entry, clusterKey = clusterKeyOf(entry)) {
   const { bucket } = entry;
   const id = uuidFrom(`pantopus:around-you-story:v1:${bucket.geo_key}:${clusterKey}`);
   const headline = entry.isRoad ? entry.road.name
-    : entry.isEvent ? (entry.action?.title || eventTitle(entry.title)) : entry.title;
+    : entry.isWeather ? entry.weather.headline
+      : entry.isEvent ? (entry.action?.title || eventTitle(entry.title)) : entry.title;
   const { topics: found, isSensitive } = storyTopicsOf({
     legacyTopics: entry.legacyTopics, titles: [entry.title], kind: entry.isEvent ? 'event' : null,
   });
-  const topics = entry.isRoad ? ['roads'] : found;
+  const topics = entry.isRoad || entry.isWeather ? ['roads'] : found;
   const story = {
     id,
     post_id: entry.postId,
@@ -410,16 +556,16 @@ function newStory(entry, clusterKey = clusterKeyOf(entry)) {
     slug: `${slugify(headline) || 'story'}-${id.slice(0, 8)}`,
     rights_tier: storyRights([entry.rights]),
     headline,
-    dek: entry.isEvent ? null : (entry.isRoad ? entry.road.when : entry.summary),
+    dek: entry.isEvent ? null : (entry.isRoad ? entry.road.when : (entry.isWeather ? entry.weather.dek : entry.summary)),
     brief_status: 'pending',
     brief_json: null,
-    timeline_json: entry.isEvent || entry.isRoad ? [] : [{
+    timeline_json: entry.isEvent || entry.isRoad || entry.isWeather ? [] : [{
       at: new Date(entry.at).toISOString(), label: 'First reported', summary: entry.title, citation_indexes: [1],
     }],
     hero_kind: 'typography',
     hero_json: null,
     topics,
-    is_sensitive: isSensitive,
+    is_sensitive: entry.isWeather ? false : isSensitive,
     source_count: 1,
     published_at: new Date(entry.at).toISOString(),
     // In memory only.
@@ -442,6 +588,12 @@ function newStory(entry, clusterKey = clusterKeyOf(entry)) {
     story.brief_json = roadBrief(entry.road, entry.outlet, entry.now);
     story.brief_updated_at = new Date(entry.now).toISOString();
     story.hero_kind = 'stat';
+  }
+  if (entry.isWeather) {
+    story.brief_status = 'ready';
+    story.brief_json = weatherBrief(entry.weather, entry.now);
+    story.brief_updated_at = new Date(entry.now).toISOString();
+    story.hero_json = weatherHero(entry.weather, headline);
   }
   const source = sourceRowOf(story, entry, 1);
   story.sources.push(source);
@@ -490,7 +642,7 @@ async function readStories(keys, since) {
   for (let from = 0; from < 2000; from += 1000) {
     const { data, error } = await supabaseAdmin.from('around_you_stories').select(STORY_COLUMNS)
       .in('geo_key', keys).gte('published_at', new Date(since).toISOString())
-      .not('cluster_key', 'like', 'event:%').not('cluster_key', 'like', 'road:%')
+      .not('cluster_key', 'like', 'event:%').not('cluster_key', 'like', 'road:%').not('cluster_key', 'like', 'weather:%')
       .order('published_at', { ascending: false }).order('id', { ascending: true })
       .range(from, from + 999);
     if (error) throw error;
@@ -749,7 +901,7 @@ function knownStory(entry, clusterKey, related, byKey, byLink) {
   const pick = (found) => (found || []).filter((story) => related.has(story.geo_key))
     .sort((a, b) => rankOf(b.geo_tier) - rankOf(a.geo_tier))[0] || null;
   const exact = pick(byKey.get(clusterKey));
-  if (exact || entry.isEvent || entry.isRoad) return exact;
+  if (exact || entry.isEvent || entry.isRoad || entry.isWeather) return exact;
   const title = foldTitle(entry.title);
   const linked = [...(byLink.get(entry.urlKey) || []), ...(byLink.get(normalLink(entry.url)) || [])]
     .filter((story) => !siteRoot(entry.urlKey) || foldTitle(story.title) === title);
@@ -765,7 +917,7 @@ async function clusterFamily(entries, tiers) {
   const keys = [...new Set([...relatedOf.values()].flatMap((related) => [...related]))];
   const oldest = Math.min(...entries.map((entry) => entry.at));
   const clusterKeys = new Map(entries.map((entry) => [entry.itemId, clusterKeyOf(entry)]));
-  const articles = entries.filter((entry) => !entry.isEvent && !entry.isRoad);
+  const articles = entries.filter((entry) => !entry.isEvent && !entry.isRoad && !entry.isWeather);
   const [stories, byKey, byLink, posts] = await Promise.all([
     articles.length ? readStories(keys, oldest - LIVING_MS) : [],
     storiesByKey(keys, [...clusterKeys.values()]),
@@ -788,9 +940,9 @@ async function clusterFamily(entries, tiers) {
       continue;
     }
     let best = null;
-    if (!entry.isEvent && !entry.isRoad) {
+    if (!entry.isEvent && !entry.isRoad && !entry.isWeather) {
       for (const story of storyById.values()) {
-        if (!related.has(story.geo_key) || isEventStory(story) || isRoadStory(story)
+        if (!related.has(story.geo_key) || isEventStory(story) || isRoadStory(story) || isWeatherStory(story)
           || entry.at - Date.parse(story.published_at) > LIVING_MS) continue;
         for (const member of story.members) {
           const gap = Math.abs(entry.at - member.at);
@@ -812,6 +964,7 @@ async function clusterFamily(entries, tiers) {
     // A new story needs its anchor post; without it the item waits for the next pass.
     if (!posts.has(entry.postId)) continue;
     if (entry.isEvent && !entry.action) continue;
+    if (entry.isWeather && !entry.weather) continue;
     const story = newStory(entry, clusterKey);
     if (storyById.has(story.id)) {
       // Made by another pass already (the same anchor link): this item is that story's.
@@ -830,6 +983,79 @@ async function clusterFamily(entries, tiers) {
   }
   await writeStories([...storyById.values()], assigned);
   return assigned;
+}
+
+// What a listing's, a road project's or a forecast's story says now, from its row: { kind, headline, dek, brief,
+// hero? }, or null when the row no longer makes one.
+function officialNow(entry) {
+  if (entry.isEvent && entry.action) {
+    return { kind: 'event:', headline: entry.action.title || eventTitle(entry.title), dek: null, brief: eventBrief(entry.action, entry.outlet, entry.now) };
+  }
+  if (entry.isRoad && entry.road) {
+    return { kind: 'road:', headline: entry.road.name, dek: entry.road.when, brief: roadBrief(entry.road, entry.outlet, entry.now) };
+  }
+  if (entry.isWeather && entry.weather) {
+    return {
+      kind: 'weather:',
+      headline: entry.weather.headline,
+      dek: entry.weather.dek,
+      brief: weatherBrief(entry.weather, entry.now),
+      hero: weatherHero(entry.weather, entry.weather.headline),
+    };
+  }
+  return null;
+}
+
+const sameJson = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const withoutTime = (brief) => (brief && typeof brief === 'object' ? { ...brief, generated_at: null } : brief);
+
+/**
+ * Lets the stories of these rows follow them (story id → the row's entry as the row reads now): a listing's place or
+ * time, a road project's dates, a forecast office's newest discussion. Only what changed is written; reactions,
+ * replies, the slug and the post stay. A forecast's story also takes the discussion's time as its update.
+ */
+async function refreshOfficial(entries) {
+  const changed = [];
+  for (const batch of chunks([...entries.keys()], 100)) {
+    const { data, error } = await supabaseAdmin.from('around_you_stories')
+      .select('id, cluster_key, headline, dek, brief_status, brief_json, hero_json, updated_at').in('id', batch);
+    if (error) throw error;
+    for (const story of data || []) {
+      const entry = entries.get(story.id);
+      const now = entry && officialNow(entry);
+      // Only a story of the row's own kind: a row filed into a news story never rewrites it.
+      if (!now || !String(story.cluster_key || '').startsWith(now.kind)) continue;
+      if (story.brief_status === 'ready' && story.headline === now.headline && (story.dek || null) === (now.dek || null)
+        && sameJson(withoutTime(story.brief_json), withoutTime(now.brief)) && (!now.hero || sameJson(story.hero_json, now.hero))) continue;
+      changed.push({ story, entry, now });
+    }
+  }
+  for (const batch of chunks(changed, 20)) {
+    const results = await Promise.all(batch.map(async ({ story, entry, now }) => {
+      const update = {
+        headline: now.headline,
+        dek: now.dek,
+        brief_status: 'ready',
+        brief_json: now.brief,
+        brief_updated_at: new Date(entry.now).toISOString(),
+      };
+      if (now.hero) {
+        update.hero_kind = now.hero.kind;
+        update.hero_json = now.hero;
+      }
+      // A newer discussion is the story's update: its source card and its "updated" time say when it was issued.
+      const at = entry.isWeather ? entry.at : null;
+      if (at && at > (Date.parse(story.updated_at) || 0)) update.updated_at = new Date(at).toISOString();
+      const answer = await supabaseAdmin.from('around_you_stories').update(update).eq('id', story.id);
+      if (answer.error || !entry.isWeather) return answer;
+      return supabaseAdmin.from('around_you_story_sources')
+        .update({ original_title: entry.title, ...(at ? { published_at: new Date(at).toISOString() } : {}) })
+        .eq('story_id', story.id);
+    }));
+    const failed = results.find((result) => result.error);
+    if (failed) throw failed.error;
+  }
+  return changed.length;
 }
 
 // A region that gained a geo_key (AYM-SOURCES' tiers) takes its stories filed under 'region:<id>' along, once per
@@ -862,19 +1088,24 @@ async function clusterSections({ sections, rowsById, regionOfItem, regions, tier
   const tiers = tiersOf(tierRegions || regions);
   const result = new Map();
   const byFamily = new Map();
+  // The listings, road projects and forecasts already in stories, as their rows read now (story id → entry).
+  const refresh = new Map();
   for (const section of sections) {
-    if (!NEWS_SECTIONS.has(section.id) && section.id !== 'events' && section.id !== 'roads') continue;
+    if (!NEWS_SECTIONS.has(section.id) && !OFFICIAL_SECTIONS.has(section.id)) continue;
     for (const item of section.items) {
       const row = rowsById.get(item.id);
       if (!row || !item.post_id) continue;
+      const region = regionById.get(regionOfItem.get(item.id) || row.region);
+      const sourceRow = sourceRows instanceof Map ? sourceRows.get(row.source) : null;
       if (row.story_id) {
         result.set(item.id, row.story_id);
+        if (OFFICIAL_SECTIONS.has(section.id) && region && !refresh.has(row.story_id)) {
+          refresh.set(row.story_id, entryOf(item, section.id, row, region, sourceRow, now));
+        }
         continue;
       }
       if (NOT_A_STORY.test(String(item.title || ''))) continue;
-      const region = regionById.get(regionOfItem.get(item.id) || row.region);
       if (!region) continue;
-      const sourceRow = sourceRows instanceof Map ? sourceRows.get(row.source) : null;
       const entry = entryOf(item, section.id, row, region, sourceRow, now);
       if (!entry.url) continue;
       const root = tiers.rootOf(entry.bucket.geo_key);
@@ -894,6 +1125,11 @@ async function clusterSections({ sections, rowsById, regionOfItem, regions, tier
     } finally {
       if (running.get(root) === work) running.delete(root);
     }
+  }
+  if (refresh.size) {
+    await refreshOfficial(refresh).catch((err) => {
+      logger.warn('Around you listings could not follow their rows', { error: err.message });
+    });
   }
   return result;
 }
