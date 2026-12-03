@@ -1,10 +1,17 @@
+import { preload } from 'react-dom';
 import type { PublicNewsStory } from '@pantopus/api';
 import { ANDROID_PLAY_STORE_URL, IOS_APP_STORE_URL, buildPostAppUrl, buildPostPath, buildPostShareUrl } from '@pantopus/utils';
 import PublicStoryReader from '@/components/hub/around-you/PublicStoryReader';
 import SiteFooter from '@/components/site/SiteFooter';
 import { playStoreUrlCarrying } from '@/lib/publicShare';
 import { jsonLd } from '@/lib/site/jsonLd';
-import { fetchNewsSitemap, hubPathsOf, newsStoryLd, storyAppPath, storyCrumbs, type NewsStoryWhere } from '@/lib/site/news';
+import {
+  fetchNewsSitemap, hubPathsOf, newsStoryLd, newsStoryModified, storyAppPath, storyCrumbs, type NewsStoryWhere,
+} from '@/lib/site/news';
+
+const READER_PREFS_SCRIPT = "try{var d=document.documentElement,s=localStorage.getItem('pantopus.reader.size'),"
+  + "p=localStorage.getItem('pantopus.reader.paper');if(s&&/^(14|16|18|20)$/.test(s))d.style.setProperty('--aym-size',s+'px');"
+  + "if(p&&/^(light|sepia|dark)$/.test(p))d.setAttribute('data-aym-paper',p)}catch(e){}";
 
 // A story's public page, as /news/<state>/<city>/<slug> draws it and /posts/<id> draws it for the story's post: its
 // structured data, the public Story Reader and the site's footer. The breadcrumb links a place's page only when the
@@ -13,6 +20,11 @@ export default async function NewsStoryPage({ data, where }: {
   data: PublicNewsStory;
   where: NewsStoryWhere;
 }) {
+  // A picture hero is the page's largest thing on a phone: its first picture is asked for with the page.
+  const hero = data.story.hero;
+  if (hero.kind === 'licensed_media' && hero.items[0]?.url) {
+    preload(hero.items[0].url, { as: 'image', fetchPriority: 'high', referrerPolicy: 'no-referrer' });
+  }
   const crumbs = storyCrumbs(where, data.story, hubPathsOf(await fetchNewsSitemap()));
   const appPath = storyAppPath(data.story.id);
   // On a phone, "Open in Pantopus" opens the story's post by the link every store app already claims (/posts/<id>):
@@ -21,9 +33,12 @@ export default async function NewsStoryPage({ data, where }: {
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(newsStoryLd(data, where, crumbs)) }} />
+      {/* The paper and text size this browser kept (the reader's Aa), set before the article is drawn, so a returning
+          reader's page doesn't change once it loads. */}
+      <script dangerouslySetInnerHTML={{ __html: READER_PREFS_SCRIPT }} />
       {/* The reader gets what it draws, nothing more: not the server's structured data or the addresses it names. */}
       <PublicStoryReader
-        story={{ ...data.story, share_url: where.canonical }}
+        story={{ ...data.story, share_url: where.canonical, updated_at: newsStoryModified(data) }}
         brief={data.brief}
         timeline={Array.isArray(data.timeline) ? data.timeline : []}
         sources={data.sources}

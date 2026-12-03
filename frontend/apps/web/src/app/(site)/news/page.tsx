@@ -108,6 +108,7 @@ export default async function NewsPage() {
     description: DESCRIPTION,
     items: listed.map((link) => ({ name: hubTitle(link.city, link.name), path: link.path })),
     crumbs: CRUMBS,
+    order: 'unordered',
   });
 
   return (
