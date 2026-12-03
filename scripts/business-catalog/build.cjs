@@ -36,7 +36,7 @@ const { duck, rowsOf, literal } = require('./lib/duck.cjs');
 const { parseStates } = require('./lib/states.cjs');
 const { foldSql } = require('./lib/fold.cjs');
 const { homeLikeSql, notBusinessSql, categoryLabelSql } = require('./lib/categories.cjs');
-const { foldBlocks } = require('./lib/tie.cjs');
+const { foldBlocks, RULE: TIE_RULE } = require('./lib/tie.cjs');
 const { checkBuild } = require('./lib/checks.cjs');
 const { createSearchFile, finishSearchFile } = require('./lib/sqlite.cjs');
 const overture = require('./sources/overture.cjs');
@@ -428,7 +428,7 @@ async function main() {
       loaded_by_source: Object.fromEntries(loaded.map((r) => [r.source, r.n])),
       not_business: notBusiness,
     },
-    ties: tieCounts,
+    ties: { rule: TIE_RULE, ...tieCounts },
     ids: idCounts,
   };
 
