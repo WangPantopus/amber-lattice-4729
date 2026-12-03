@@ -16,14 +16,13 @@ import { Notice, PrimaryButton, SecondaryButton, SourceBadge, TextButton, websit
 import { StepHeading } from './ProveStep';
 import { placeLine } from './FindStep';
 import TrustLinesList from './TrustLines';
+import WeekHours, { rangesFromSuggestion, rowsToSave, usualWeek, type Range } from './WeekHours';
 
 // K4 · Proved, then Confirm or fix: every prefilled field with its source and date, the weekly hours, category
 // chips, where the business is (a home's street is never shown), optional starter services, and Publish.
 
-const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 const CATALOG_KINDS = ['service', 'product', 'menu_item', 'class', 'rental', 'membership', 'other'];
 
-type Hour = { day_of_week: number; open_time: string; close_time: string; is_closed: boolean };
 type TextKey = 'name' | 'description' | 'public_phone' | 'public_email' | 'website';
 
 interface FieldState {
@@ -90,7 +89,7 @@ export default function ConfirmStep({ mode, businessId, candidate, enrich, enric
   const [categoryChoices, setCategoryChoices] = useState<string[]>([]);
   const [newCategory, setNewCategory] = useState('');
   const [entityType, setEntityType] = useState<EntityType>('for_profit');
-  const [hours, setHours] = useState<Hour[]>([]);
+  const [hours, setHours] = useState<Range[]>([]);
   const [hoursSource, setHoursSource] = useState<{ source: string; label: string } | null>(null);
   const [where, setWhere] = useState<'visit' | 'go'>('visit');
   const [items, setItems] = useState<{ on: boolean; name: string; kind: string; price: string; description: string; source_label: string }[]>([]);
@@ -155,12 +154,8 @@ export default function ConfirmStep({ mode, businessId, candidate, enrich, enric
     else if (candidate.kind === 'contractor_licence') setEntityType('home_service');
     const suggested = enrich?.suggested_hours || [];
     if (suggested.length) {
-      setHours(DAY_NAMES.map((_, day) => {
-        const h = suggested.find((s) => s.day_of_week === day);
-        return h && !h.is_closed && h.open_time && h.close_time
-          ? { day_of_week: day, open_time: h.open_time.slice(0, 5), close_time: h.close_time.slice(0, 5), is_closed: false }
-          : { day_of_week: day, open_time: '', close_time: '', is_closed: true };
-      }));
+      // A day can come with two ranges (lunch and dinner); both stay, as the hours editor keeps split days.
+      setHours(rangesFromSuggestion(suggested));
       setHoursSource({ source: suggested[0].source, label: suggested[0].source_label });
     }
     const loc = enrich?.location;
@@ -251,13 +246,15 @@ export default function ConfirmStep({ mode, businessId, candidate, enrich, enric
         createdLocation.current = locationId;
       }
 
-      if (locationId && hours.length) {
+      const { rows } = rowsToSave(hours);
+      if (locationId && rows.length) {
         await api.businesses.setLocationHours(businessId, locationId, {
-          hours: hours.map((h) => ({
+          hours: rows.map((h) => ({
             day_of_week: h.day_of_week,
-            open_time: h.is_closed ? undefined : h.open_time || undefined,
-            close_time: h.is_closed ? undefined : h.close_time || undefined,
-            is_closed: h.is_closed || !h.open_time || !h.close_time,
+            open_time: h.is_closed ? undefined : h.open_time,
+            close_time: h.is_closed ? undefined : h.close_time,
+            is_closed: h.is_closed,
+            ...(h.notes ? { notes: h.notes } : {}),
           })),
         });
       }
@@ -410,25 +407,11 @@ export default function ConfirmStep({ mode, businessId, candidate, enrich, enric
         {hours.length === 0 ? (
           <div>
             <p className="text-sm text-app-text">No public record has your hours.</p>
-            <TextButton onClick={() => setHours(DAY_NAMES.map((_, i) => ({ day_of_week: i, open_time: i >= 1 && i <= 5 ? '09:00' : '', close_time: i >= 1 && i <= 5 ? '17:00' : '', is_closed: i === 0 || i === 6 })))} testId="claim-add-hours">Add your hours</TextButton>
+            <TextButton onClick={() => setHours(usualWeek())} testId="claim-add-hours">Add your hours</TextButton>
           </div>
         ) : (
           <div className="space-y-2">
-            {hours.map((h, idx) => (
-              <div key={h.day_of_week} className="grid grid-cols-12 items-center gap-2">
-                <div className="col-span-2 text-sm text-app-text-strong">{DAY_NAMES[h.day_of_week]}</div>
-                <label className="col-span-3 inline-flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={h.is_closed} onChange={(e) => setHours((cur) => cur.map((x, i) => (i === idx ? { ...x, is_closed: e.target.checked } : x)))} />
-                  Closed
-                </label>
-                <input type="time" aria-label={`${DAY_NAMES[h.day_of_week]} opening time`} value={h.open_time} disabled={h.is_closed}
-                  onChange={(e) => setHours((cur) => cur.map((x, i) => (i === idx ? { ...x, open_time: e.target.value } : x)))}
-                  className="col-span-3 rounded border border-app-border px-2 py-1 text-sm" />
-                <input type="time" aria-label={`${DAY_NAMES[h.day_of_week]} closing time`} value={h.close_time} disabled={h.is_closed}
-                  onChange={(e) => setHours((cur) => cur.map((x, i) => (i === idx ? { ...x, close_time: e.target.value } : x)))}
-                  className="col-span-3 rounded border border-app-border px-2 py-1 text-sm" />
-              </div>
-            ))}
+            <WeekHours ranges={hours} onChange={setHours} />
             {hoursSource && <div className="pt-1"><SourceBadge source={hoursSource.source} label={hoursSource.source === 'website_ai_draft' ? 'Suggested from your website — review before saving' : hoursSource.label} /></div>}
             {!existingLocationId && !(where === 'visit' && street) && (
               <p className="text-xs text-app-text-secondary">Hours belong to an address. Add one above, or later in Locations &amp; Hours, and they&apos;ll show.</p>

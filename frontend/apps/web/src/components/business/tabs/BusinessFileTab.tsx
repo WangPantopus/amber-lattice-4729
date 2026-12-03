@@ -4,8 +4,8 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { AlertCircle, Check, CheckCircle2, Clock, EyeOff, Info, List, ShieldCheck } from 'lucide-react';
 import {
-  changeBusinessFile, checkedOnText, getBusinessFile, refusalOf,
-  type BusinessFile, type FileLine,
+  changeBusinessFile, checkedOnText, getBusinessFile, refusalOf, responseDate,
+  type BusinessFile, type FileAction, type FileLine,
 } from '../claim/claimApi';
 import { Notice, PrimaryButton, SecondaryButton } from '../claim/parts';
 
@@ -13,7 +13,8 @@ import { Notice, PrimaryButton, SecondaryButton } from '../claim/parts';
 // date and the owner's answer. Confirm what's right, fix what's wrong, hide what shouldn't be on the page. Licence,
 // bond and insurance lines can only be confirmed: they always say what the agency says.
 
-type Action = 'confirm' | 'fix' | 'hide' | 'unhide';
+type Action = FileAction;
+const RESPONSE_MAX = 280;
 
 function shortDate(iso: string | null | undefined): string | null {
   if (!iso) return null;
@@ -49,7 +50,7 @@ export default function BusinessFileTab({ businessId }: { businessId: string }) 
       let next: BusinessFile | null = null;
       for (const key of keys) next = await changeBusinessFile(businessId, { key, action, ...(value != null ? { value } : {}) });
       if (next) setFile(next);
-      if (action === 'fix') setEditing(null);
+      if (action === 'fix' || action === 'respond' || action === 'unrespond') setEditing(null);
     } catch (e) {
       setLineErrors((cur) => ({ ...cur, [keys[0]]: refusalOf(e).message }));
     } finally {
@@ -80,7 +81,14 @@ export default function BusinessFileTab({ businessId }: { businessId: string }) 
       </div>
 
       {trust.length > 0 && (
-        <TrustCard lines={trust} busy={busyKey === trust[0].key} error={lineErrors[trust[0].key]} onConfirm={() => void act(trust.filter((l) => l.status !== 'confirmed').map((l) => l.key), 'confirm')} />
+        <TrustCard
+          lines={trust}
+          busyKey={busyKey}
+          errors={lineErrors}
+          answering={editing && trust.some((l) => l.key === editing.key) ? editing : null}
+          onAnswer={(key, value) => setEditing(value == null ? null : { key, value })}
+          onAct={(keys, action, value) => void act(keys, action, value)}
+        />
       )}
 
       {others.map((line) => (
@@ -98,7 +106,7 @@ export default function BusinessFileTab({ businessId }: { businessId: string }) 
 
       <p className="flex gap-2 text-sm text-app-secondary">
         <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-        Fixing a line changes what your page says, and it&apos;s shown as your answer. It doesn&apos;t change the state&apos;s record. Licence, bond and insurance lines always show what the state says.
+        Fixing a line changes what your page says, and it&apos;s shown as your answer. It doesn&apos;t change the state&apos;s record. Licence, bond and insurance lines always show what the state says; you can add your own answer under one.
       </p>
     </div>
   );
@@ -128,10 +136,18 @@ function SourceLine({ label, date, official, suffix }: { label: string | null; d
   );
 }
 
-function TrustCard({ lines, busy, error, onConfirm }: { lines: FileLine[]; busy: boolean; error?: string; onConfirm: () => void }) {
+function TrustCard({ lines, busyKey, errors, answering, onAnswer, onAct }: {
+  lines: FileLine[];
+  busyKey: string | null;
+  errors: Record<string, string>;
+  answering: { key: string; value: string } | null;
+  onAnswer: (key: string, value: string | null) => void;
+  onAct: (keys: string[], action: Action, value?: string) => void;
+}) {
   const allConfirmed = lines.every((l) => l.status === 'confirmed');
   const confirmedAt = allConfirmed ? shortDate(lines.map((l) => l.at).filter(Boolean).sort().pop()) : null;
   const first = lines[0];
+  const groupBusy = busyKey === first.key;
   return (
     <section className="space-y-3 rounded-xl border border-app bg-surface p-4" data-testid="file-trust-card">
       <div className="flex items-center justify-between gap-2">
@@ -142,12 +158,48 @@ function TrustCard({ lines, busy, error, onConfirm }: { lines: FileLine[]; busy:
         {lines.map((line) => {
           const Icon = line.state === 'bad' ? AlertCircle : line.state === 'warn' ? Clock : CheckCircle2;
           const color = line.state === 'bad' ? 'text-red-600 dark:text-red-400' : line.state === 'warn' ? 'text-amber-600 dark:text-amber-400' : 'text-green-700 dark:text-green-400';
+          const editingThis = answering?.key === line.key;
+          const busy = busyKey === line.key;
           return (
             <li key={line.key} className="flex gap-2.5 py-2.5" data-testid="file-trust-line" data-state={line.state}>
               <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${color}`} aria-hidden="true" />
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="text-xs text-app-secondary">{line.label}</div>
                 <div className="text-sm font-semibold text-app">{line.value || line.source_value}</div>
+                {line.response?.text && !editingThis && (
+                  <p className="mt-1.5 border-l-2 border-app pl-2.5 text-sm text-app-secondary" data-testid="file-line-response">
+                    <span className="font-medium text-app-strong">Your answer{responseDate(line.response.at) ? `, ${responseDate(line.response.at)}` : ''}:</span> {line.response.text}
+                  </p>
+                )}
+                {line.can_respond && editingThis && (
+                  <div className="mt-2 space-y-2">
+                    <textarea
+                      value={answering.value}
+                      onChange={(e) => onAnswer(line.key, e.target.value.slice(0, RESPONSE_MAX))}
+                      rows={3}
+                      aria-label={`Your answer to: ${line.value || line.label}`}
+                      placeholder="e.g. The new bond starts December 20; the state's record will show it after."
+                      data-testid={`file-respond-input-${line.key}`}
+                      className="w-full rounded-lg border border-app-strong px-3 py-2 text-sm"
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <PrimaryButton onClick={() => onAct([line.key], 'respond', answering.value)} disabled={busy || !answering.value.trim()} testId={`file-respond-save-${line.key}`}>{busy ? 'Saving…' : 'Save answer'}</PrimaryButton>
+                      <SecondaryButton onClick={() => onAnswer(line.key, null)} disabled={busy}>Cancel</SecondaryButton>
+                      <span className="text-xs text-app-secondary">{answering.value.length}/{RESPONSE_MAX} · shown under this line on your page, with the date</span>
+                    </div>
+                  </div>
+                )}
+                {line.can_respond && !editingThis && (
+                  <div className="mt-1 flex flex-wrap gap-3">
+                    <button type="button" onClick={() => onAnswer(line.key, line.response?.text || '')} className="text-xs font-medium text-violet-700 hover:underline dark:text-violet-300" data-testid={`file-respond-${line.key}`}>
+                      {line.response?.text ? 'Change your answer' : line.state === 'good' ? 'Add an answer' : 'Answer this line'}
+                    </button>
+                    {line.response?.text && (
+                      <button type="button" onClick={() => onAct([line.key], 'unrespond')} disabled={busy} className="text-xs font-medium text-app-secondary hover:underline" data-testid={`file-unrespond-${line.key}`}>Remove it</button>
+                    )}
+                  </div>
+                )}
+                {errors[line.key] && line.key !== first.key && <div className="mt-2"><Notice tone="error">{errors[line.key]}</Notice></div>}
               </div>
             </li>
           );
@@ -155,8 +207,8 @@ function TrustCard({ lines, busy, error, onConfirm }: { lines: FileLine[]; busy:
       </ul>
       {confirmedAt && <p className="text-sm text-app-secondary">You confirmed these on {confirmedAt}.</p>}
       <SourceLine label={first.source_label} date={first.checked_on} official />
-      {error && <Notice tone="error">{error}</Notice>}
-      {!allConfirmed && <PrimaryButton onClick={onConfirm} disabled={busy} testId="file-trust-confirm">{busy ? 'Saving…' : 'Confirm'}</PrimaryButton>}
+      {errors[first.key] && <Notice tone="error">{errors[first.key]}</Notice>}
+      {!allConfirmed && <PrimaryButton onClick={() => onAct(lines.filter((l) => l.status !== 'confirmed').map((l) => l.key), 'confirm')} disabled={groupBusy} testId="file-trust-confirm">{groupBusy ? 'Saving…' : 'Confirm'}</PrimaryButton>}
     </section>
   );
 }
