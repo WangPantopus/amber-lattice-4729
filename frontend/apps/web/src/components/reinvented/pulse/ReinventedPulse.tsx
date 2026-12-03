@@ -109,6 +109,8 @@ interface Back {
   /** A place searched in the lens, and the part of the map the list read for it last (2026-11-29). */
   searched?: FoundPlace | null;
   searchBox?: Box | null;
+  /** A When the wider first look widened for this visit only (never kept): Back finds it, not the kept When. */
+  visitTime?: MapTime | null;
 }
 /**
  * What a map pin opens in the viewer as part of a group's run (openPin): a person's Moments from their first unseen, someone's
@@ -202,14 +204,21 @@ export default function ReinventedPulse() {
   const [point, setPoint] = useState<Point | null>(null);
   const [locating, setLocating] = useState<'idle' | 'busy' | 'refused'>('idle');
   const [viewing, setViewing] = useState<{ id: string; ids: string[] } | null>(null);
-  const [time, setTimeRaw] = useState<MapTime>('live');
-  const [persistTime, setPersistTime] = useState(true);
+  // Back from a post the first look's widened When comes back with the map (saveBack), and the kept When doesn't replace it.
+  const [time, setTimeRaw] = useState<MapTime>(back?.visitTime ?? 'live');
+  const [persistTime, setPersistTime] = useState(!back?.visitTime);
   const setTime = useCallback((next: MapTime) => {
     setPersistTime(true);
     setTimeRaw(next);
   }, []);
+  const keptTime = useCallback(
+    (next: MapTime) => {
+      if (!back?.visitTime) setTime(next);
+    },
+    [back, setTime],
+  );
   // Filters (PHASE-5 B, CONTRACT 10a): kept on this device for this person; the time row is their When.
-  const { filters, setFilters, since, ready: filtersRead, used: kindsUsed, countKind } = useKeptFilters(account, time, setTime, persistTime);
+  const { filters, setFilters, since, ready: filtersRead, used: kindsUsed, countKind } = useKeptFilters(account, time, keptTime, persistTime);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const closeFilters = useCallback(() => setFiltersOpen(false), []);
   const filtered = filterCount(filters, time) > 0;
@@ -809,13 +818,14 @@ export default function ReinventedPulse() {
             rowTop = el.getBoundingClientRect().top - box.top;
           }
         }
-        const kept: Back = { at: Date.now(), who: account, view: mapView.current?.() ?? null, rest, row, rowTop, reach, circle, miles, searched, searchBox };
+        const visitTime = persistTime ? null : time;
+        const kept: Back = { at: Date.now(), who: account, view: mapView.current?.() ?? null, rest, row, rowTop, reach, circle, miles, searched, searchBox, visitTime };
         window.sessionStorage.setItem(BACK_KEY, JSON.stringify(kept));
       } catch {
         /* storage blocked: Back opens the new Pulse as new */
       }
     },
-    [account, view, reach, rest, circle, miles, searched, searchBox],
+    [account, view, reach, rest, circle, miles, searched, searchBox, persistTime, time],
   );
   // From 1,024 px a post opens in a window on the map (PHASE-6 O); narrower, its own page as before.
   const [postWin, setPostWin] = useState<string | null>(null);
