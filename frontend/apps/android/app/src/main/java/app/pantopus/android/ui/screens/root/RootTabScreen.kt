@@ -11,6 +11,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -431,7 +432,10 @@ import app.pantopus.android.ui.screens.place.privacy.PRIVACY_MIRROR_HOME_ID_KEY
 import app.pantopus.android.ui.screens.place.privacy.PlacePrivacyMirrorScreen
 import app.pantopus.android.ui.screens.place.pulse.PLACE_PULSE_HOME_ID_KEY
 import app.pantopus.android.ui.screens.place.pulse.PlacePulseScreen
+import app.pantopus.android.ui.screens.place.today.TWO_PANE_MIN_HEIGHT
+import app.pantopus.android.ui.screens.place.today.TWO_PANE_MIN_WIDTH
 import app.pantopus.android.ui.screens.place.today.TodayTabScreen
+import app.pantopus.android.ui.screens.place.today.TodayTabViewModel
 import app.pantopus.android.ui.screens.place.today.magazine.AroundYouLinkResolverViewModel
 import app.pantopus.android.ui.screens.place.today.magazine.STORY_READER_KEY
 import app.pantopus.android.ui.screens.place.today.magazine.reader.StoryReaderPane
@@ -6200,11 +6204,27 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 composable(
                     route = ChildRoutes.AROUND_STORY,
                     arguments = listOf(navArgument(STORY_READER_KEY) { type = NavType.StringType }),
-                ) {
-                    StoryReaderScreen(
-                        onBack = { navController.popBackStack() },
-                        onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
-                    )
+                ) { entry ->
+                    // Unfolding a foldable (or widening the window) while reading pushed: the same story moves to the right
+                    // of Today's 2-pane split, when Today is underneath.
+                    var showing by rememberSaveable { mutableStateOf<String?>(null) }
+                    val todayEntry = remember(entry) { runCatching { navController.getBackStackEntry(PantopusRoute.Today.path) }.getOrNull() }
+                    val today: TodayTabViewModel? = todayEntry?.let { hiltViewModel(it) }
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val wide = maxWidth >= TWO_PANE_MIN_WIDTH && maxHeight >= TWO_PANE_MIN_HEIGHT
+                        LaunchedEffect(wide, showing, today) {
+                            val id = showing
+                            if (wide && today != null && id != null && navController.currentBackStackEntry == entry) {
+                                today.handOverStory(id)
+                                navController.popBackStack()
+                            }
+                        }
+                        StoryReaderScreen(
+                            onBack = { navController.popBackStack() },
+                            onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
+                            onShowing = { showing = it },
+                        )
+                    }
                 }
                 composable(
                     route = ChildRoutes.PULSE_POST,
