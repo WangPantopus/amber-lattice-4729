@@ -240,8 +240,8 @@ const INVOICE_RECIPIENT_RESULT_LIMIT = 20;
 
 /**
  * The people a crew already knows, the only ones it can invoice: those it invoiced before, who booked with it, whose
- * task it accepted, who wrote to it in a direct chat, the people on its customer record (not hidden), and the sender's
- * own connections. A Map of id → relation, labelled by the first source to name them; within a source most recent
+ * task it accepted, who wrote to it in a direct chat, the people on its customer record, and the sender's own
+ * connections; never anyone who hid themselves from it. A Map of id → relation, labelled by the first source to name them; within a source most recent
  * first, at most INVOICE_RECIPIENT_SOURCE_LIMIT each. With onlyUserId, just that person when the crew knows them,
  * however long ago. Never the crew or the sender; callers drop blocked people and business accounts.
  */
@@ -271,13 +271,19 @@ async function knownInvoiceRecipients(businessId, senderId, onlyUserId = null) {
     // People who paid, booked or joined something with it (its customer record), unless they hid themselves.
     recent(supabaseAdmin.from('BusinessCustomer').select('user_id').eq('business_user_id', businessId)
       .is('hidden_at', null), 'user_id', 'last_activity_at'),
+    // Who hid themselves from it ("Businesses that know me"): never offered, from any source.
+    onlyUserId
+      ? supabaseAdmin.from('BusinessCustomer').select('user_id').eq('business_user_id', businessId).eq('user_id', onlyUserId)
+        .not('hidden_at', 'is', null).limit(1)
+      : supabaseAdmin.from('BusinessCustomer').select('user_id').eq('business_user_id', businessId).not('hidden_at', 'is', null)
+        .limit(10000),
   ]);
   const failed = sources.find((r) => r.error);
   if (failed) throw failed.error;
-  const [invoiced, booked, hired, wrote, connections, customers] = sources.map((r) => r.data || []);
+  const [invoiced, booked, hired, wrote, connections, customers, hidden] = sources.map((r) => r.data || []);
 
   const known = new Map();
-  const excluded = new Set([businessId, senderId].map((id) => String(id).toLowerCase()));
+  const excluded = new Set([businessId, senderId, ...hidden.map((r) => r.user_id)].map((id) => String(id).toLowerCase()));
   const add = (id, relation) => {
     if (id && !excluded.has(String(id).toLowerCase()) && !known.has(id)) known.set(id, relation);
   };
