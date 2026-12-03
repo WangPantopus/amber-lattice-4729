@@ -478,7 +478,10 @@ extension BusinessProfileViewModel {
             phoneNumber: profile?.publicPhone ?? primaryLocation?.phone,
             websiteURL: normalizedWebsite(profile?.website),
             viewerIsOwner: detail.access?.isOwner ?? false,
-            hasPublicPage: publicResponse != nil
+            hasPublicPage: publicResponse != nil,
+            trustLines: publicResponse?.trustLines ?? [],
+            trustSource: publicResponse?.trustSource,
+            trustCheckedOn: publicResponse?.trustCheckedOn
         )
     }
 

@@ -51,7 +51,7 @@ final class ReinventedMapModel {
     /// My Atlas (CONTRACT 6e): the map shows the person's own kept Moments instead of Pulse.
     private(set) var atlas = false
     private(set) var items: [Item] = []
-    var position: MapCameraPosition = .userLocation(fallback: .automatic)
+    var position: MapCameraPosition = ReinventedMapModel.initialPosition()
     /// The card the deck shows, and the pin it lights (drawn on its own, never inside a group, but for `stack`'s lead).
     var focused: String? {
         didSet { if focused != oldValue { regroup() } }
@@ -176,10 +176,10 @@ final class ReinventedMapModel {
         reading = Task { [weak self] in await self?.read() }
     }
 
-    func pick(time: String) {
+    func pick(time: String, persist: Bool = true) {
         guard time != self.time else { return }
         self.time = time
-        ReinventedPulseFilterStore.shared.set(time: time) // kept with the filters, per person on this phone
+        keep(time: time, persist: persist) // kept with the filters, per person on this phone (or for this visit only)
         reading?.cancel()
         reading = Task { [weak self] in await self?.read() }
     }

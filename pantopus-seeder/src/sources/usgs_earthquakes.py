@@ -36,6 +36,17 @@ def _magnitude_description(mag: float) -> str:
     return "major"
 
 
+def _epicenter_line(coordinates: list) -> str | None:
+    """USGS GeoJSON's [longitude, latitude, depth] as a line people can read: "Epicenter 29.105° N, 97.768° W"."""
+    try:
+        lng, lat = float(coordinates[0]), float(coordinates[1])
+    except (IndexError, TypeError, ValueError):
+        return None
+    if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+        return None
+    return f"Epicenter {abs(lat):.3f}° {'N' if lat >= 0 else 'S'}, {abs(lng):.3f}° {'E' if lng >= 0 else 'W'}"
+
+
 class UsgsEarthquakeSource(ContentSource):
     """Fetches recent earthquakes near a given location from the USGS API."""
 
@@ -112,6 +123,11 @@ class UsgsEarthquakeSource(ContentSource):
             if len(coords_list) >= 3:
                 depth = coords_list[2]
                 body_parts.append(f"Depth: {depth:.1f} km")
+            # Where it was, from USGS's own record: Around you weighs a quake by its distance from a reader's place
+            # (the alert strip) and reads it from this line, so no page ever waits on USGS.
+            epicenter = _epicenter_line(coords_list)
+            if epicenter:
+                body_parts.append(epicenter)
 
             felt = props.get("felt")
             if felt:

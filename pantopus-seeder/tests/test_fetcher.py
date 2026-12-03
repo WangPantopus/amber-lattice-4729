@@ -264,8 +264,10 @@ class TestFetcherHandler:
             assert result["total_filtered"] == 1
             insert_call = sb.table.return_value.insert
             inserted_row = insert_call.call_args[0][0][0]
-            assert inserted_row["status"] == "filtered_out"
-            assert inserted_row["failure_reason"] == "blocklist:arrested"
+            # Calm editorial policy (AYM): local crime stays out of the Pulse poster's queue but is kept for
+            # Around you, with the reason it was turned down.
+            assert inserted_row["status"] == "skipped"
+            assert inserted_row["failure_reason"] == "around_you_only:crime"
 
     def test_skips_duplicate_items(self):
         one_region = [_make_region_config("test_region")]

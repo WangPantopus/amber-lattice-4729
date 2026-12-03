@@ -54,6 +54,7 @@ export const EXPLORE_COLUMN: FooterColumn = {
   head: 'Explore',
   links: [
     { href: '/start', label: 'See your place' },
+    { href: '/news', label: 'Local news' },
     { href: '/property-records', label: 'Property records' },
     { href: '/tax-check', label: 'Property tax check' },
     { href: '/cards', label: 'Christmas cards' },

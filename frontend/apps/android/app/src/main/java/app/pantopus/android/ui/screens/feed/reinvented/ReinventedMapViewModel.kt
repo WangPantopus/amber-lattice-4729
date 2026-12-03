@@ -18,8 +18,11 @@ import app.pantopus.android.data.pulse.ReinventedRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -77,6 +80,8 @@ data class ReinventedMapState(
      */
     val placeless: Boolean = false,
     val time: String = LIVE,
+    /** Whether the current [time] should be saved as the person's preference (false on First Look auto-widening). */
+    val persistTime: Boolean = true,
     val items: List<ReinventedMapItem> = emptyList(),
     /** The peek deck's cards: Heads-ups first, then what was nearest the map's middle when each first came. */
     val deck: List<ReinventedMapItem> = emptyList(),
@@ -131,6 +136,11 @@ class ReinventedMapViewModel
         /** PHASE-5 B, the filters while any is on (CONTRACT 10a, no `when`); null reads the map exactly as before. */
         private var filters: ReinventedFilterQuery? = null
 
+        private val _zoomOuts = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+        /** Emitted when the empty state asks the map to zoom out one step. */
+        val zoomOuts: SharedFlow<Unit> = _zoomOuts.asSharedFlow()
+
         /** The wider first look (2026-11-29): once a visit, where the nearest things are when the opening view is empty. */
         val firstLook =
             ReinventedFirstLook(
@@ -140,6 +150,7 @@ class ReinventedMapViewModel
                     repository.nearest(fix, _state.value.time, filters)
                 },
                 filtered = { filters != null || _state.value.time != ReinventedMapState.LIVE },
+                onTime = { widened -> pickTime(widened, persist = false) },
             )
 
         init {
@@ -174,10 +185,19 @@ class ReinventedMapViewModel
         }
 
         /** The time row's choice: back (Live, Today, This week, All time) or forward (Tonight, This weekend). */
-        fun pickTime(time: String) {
-            if (time == _state.value.time) return
-            _state.update { it.copy(time = time) }
+        fun pickTime(
+            time: String,
+            persist: Boolean = true,
+        ) {
+            if (time == _state.value.time && persist == _state.value.persistTime) return
+            _state.update { it.copy(time = time, persistTime = persist) }
             readSoon(waitMs = 0L)
+        }
+
+        /** Widens the map one step from the empty state. */
+        fun zoomOut() {
+            firstLook.moved()
+            _zoomOuts.tryEmit(Unit)
         }
 
         /** Read again (a pull on the list, coming back to the tab). */

@@ -68,23 +68,39 @@ export async function placeFirstContent(session: FirstContentSession): Promise<D
 }
 
 /**
- * Today (/app/today): the briefing, your homes for its ballot card, and Around you for the briefing's place, so the
- * At home | Around you switch is in the first paint instead of pushing the page down once the browser's read answers.
+ * Today (/app/today): the briefing, your homes for its ballot card, Around you for the briefing's place, so the
+ * At home | Around you switch is in the first paint instead of pushing the page down once the browser's read answers,
+ * and your main home's PlaceIntelligence, whose day At home shows too (one Today, 2026-12-03), read as soon as the
+ * homes answer, beside the briefing.
  */
 export async function todayFirstContent(session: FirstContentSession): Promise<DehydratedState | null> {
   const entries = new FirstContentEntries();
   const aroundRead = settled(readAsVisitor<AroundYou>(session, '/api/hub/today/around'));
+  const homesRead = settled(readAsVisitor<MyHomesReply>(session, '/api/homes/my-homes'));
+  const placeRead = homesRead.then(async (reply) => {
+    const homeId = reply?.primary_home?.id ?? null;
+    const home = homeId ? reply?.homes?.find((candidate) => candidate.id === homeId) : undefined;
+    // Only a household's copy may show before its re-check (lib/householdCopyRules.ts), as on Place.
+    if (!homeId || !home || !showsHomeCopy(home)) return null;
+    const intelligence = await settled(readAsVisitor<PlaceIntelligence>(session, `/api/homes/${encodeURIComponent(homeId)}/intelligence`, { ballot: 1, vocabulary: '2' }));
+    return intelligence && placeCopyGate(home)(intelligence) ? { homeId, intelligence } : null;
+  });
   const [today, homesReply] = await Promise.all([
     settled(readAsVisitor<HubToday | { today: null; error?: string }>(session, '/api/hub/today')),
-    settled(readAsVisitor<MyHomesReply>(session, '/api/homes/my-homes')),
+    homesRead,
   ]);
-  // Around you never holds the briefing back for long.
-  const around = await Promise.race([aroundRead, new Promise<undefined>((resolve) => { setTimeout(resolve, AROUND_GRACE_MS); })]);
+  // Around you and the home's day never hold the briefing back for long.
+  const grace = () => new Promise<undefined>((resolve) => { setTimeout(resolve, AROUND_GRACE_MS); });
+  const [around, place] = await Promise.all([Promise.race([aroundRead, grace()]), Promise.race([placeRead, grace()])]);
   // As api.hub.getHubToday: a briefing, or null for none; a reply that says it failed is the browser's to retry.
   if (today !== undefined && !(today as { error?: unknown } | null)?.error) {
     entries.set(queryKeys.hubToday(), isHubTodayPayload(today) ? today : null);
   }
   setHomes(entries, homesReply);
+  // The home's day goes with a briefing about that home (the page reads it only then).
+  if (place && isHubTodayPayload(today) && today.location?.source === 'primary_home') {
+    entries.set(queryKeys.placeIntelligence(place.homeId), place.intelligence);
+  }
   // The hub's place, as lib/aroundYou.ts keys it (an area view reads its own in the browser).
   if (around && typeof around.available === 'boolean' && Array.isArray(around.sections)) {
     entries.set(queryKeys.aroundYou(null, null, null), around);
