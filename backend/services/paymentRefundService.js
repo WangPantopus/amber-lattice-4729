@@ -209,12 +209,17 @@ async function notifyInvoiceRefunded(invoice, payment) {
     idempotencyKey: `invoice-refunded:${invoice.id}`,
   });
 }
-// A plan payment's business share is re-priced after each partial refund (planPaid.repriceAfterPartialRefund), which
-// changes the payment's snapshot that an earlier refund request froze. Its final receipts already recorded exactly
-// are left out of a later reconciliation, so the next refund on it can go ahead; anything new or different is still
-// sent and proven. Every other payment kind is reconciled as before.
+// A business payment's share is re-priced after each partial refund (a plan spot or bill: planPaid; an invoice,
+// pay-link, booking or package: businessMoney/refunds), which changes the payment's snapshot that an earlier refund
+// request froze. Its final receipts already recorded exactly are left out of a later reconciliation, so the next
+// refund on it can go ahead; anything new or different is still sent and proven. A task's payment (gig_id set) and
+// every other kind are reconciled as before.
+const REPRICEABLE_SOLD_TYPES = new Set(['plan_spot', 'plan_bill', 'invoice', 'pay_link', 'booking', 'package']);
+function isBusinessRepriceablePayment(payment) {
+  return Boolean(payment) && !payment.gig_id && REPRICEABLE_SOLD_TYPES.has(payment.sold_type);
+}
 function alreadyRecorded(payment, receipt, recorded) {
-  if (payment.payment_type !== 'plan_payment') return false;
+  if (payment.payment_type !== 'plan_payment' && !isBusinessRepriceablePayment(payment)) return false;
   const row = recorded.find(r => r.provider_refund_id === receipt.id);
   return Boolean(row && ['succeeded', 'failed', 'canceled'].includes(row.status) && row.status === receipt.status
     && row.amount_cents === receipt.amountCents && (row.request_id || null) === (receipt.requestId || null)
@@ -235,7 +240,8 @@ function legacyRequestId(paymentId, amount, reason, actorId, actorMode) {
   const h = createHash('sha256').update(JSON.stringify(['refund-v1', paymentId, amount ?? null, reason, actorId, actorMode])).digest('hex');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
-async function create({ paymentId, amount = null, reason, description = null, actorId, actorMode = 'payer', requestId, selfService = false }) {
+async function create({ paymentId, amount = null, reason, description = null, actorId, actorMode = 'payer', requestId, selfService = false,
+  businessPartial = false }) {
   let request;
   try {
     if (amount !== null && (!Number.isSafeInteger(amount) || amount <= 0)) throw fail('Refund amount must be a positive integer.', 400);
@@ -253,10 +259,11 @@ async function create({ paymentId, amount = null, reason, description = null, ac
     if (selfService && actorMode === 'payer' && !isPayerSelfRefundable(payment)) {
       throw fail(NON_GIG_REFUND_MESSAGE, 403, 'SUPPORT_REQUIRED');
     }
-    // An invoice is billed and paid as one amount, so it is refunded in full (which voids it), never in part: a
-    // partial refund would leave the rest stuck in the hold (the release job only takes a payment still held)
-    // and the invoice reading "paid" for an amount that was not.
+    // An invoice is refunded in full (which voids it) everywhere but the business's own refund (Wave A,
+    // businessMoney/refunds, `businessPartial`), which re-prices the share it leaves and has its own payout
+    // (business_payment_release_after_partial_refund); elsewhere a part would leave the rest stuck in the hold.
     if (payment.metadata?.type === 'invoice_payment' && amount !== null
+      && !(businessPartial && actorMode === 'policy' && isBusinessRepriceablePayment(payment))
       && amount < (payment.amount_total || 0) - (payment.refunded_amount || 0)) {
       throw fail('An invoice payment is refunded in full. To change the amount, refund it and send a new invoice.', 400, 'INVOICE_REFUND_IN_FULL');
     }
@@ -345,4 +352,5 @@ async function recoverRequest(request) {
     actorMode: request.actor_mode, amount: request.requested_amount, reason: request.reason, description: request.description });
 }
 module.exports = { create, history, reconcile, reconcileEvent, recoverRequest, snapshot, publicRequest, settleInvoiceAfterRefund,
+  isBusinessRepriceablePayment,
   _test: { assertIntent, verifiedReceipt, discover, legacyRequestId } };

@@ -24,6 +24,14 @@ function resolvePayeeId(booking) {
   return booking.owner_user_id || booking.host_user_id || null;
 }
 
+// A business's booking is paid out 48 hours after it ends (Wave A fee matrix), not 48 hours after its capture.
+const BOOKING_PAYOUT_AFTER_MS = 48 * 60 * 60 * 1000;
+
+/** How the guest found the business: its own booking link, or Pantopus (booked in the app). */
+function bookingWayIn(booking) {
+  return booking.created_via === 'in_app' ? 'directory' : 'booking_link';
+}
+
 /**
  * Create a manual-capture PaymentIntent for a priced booking and link it to the Payment row.
  * Requires a signed-in invitee (a Stripe customer cannot be created for an anonymous email).
@@ -41,6 +49,24 @@ async function createPaymentForBooking({ booking, eventType }) {
     return { success: false, error: 'NO_PAYEE', message: 'This booking has no payee configured.' };
   }
 
+  // A business's booking (Wave A): never paid by its own team, paid only into the business's own payout account (W4),
+  // priced as a 'booking' sale for who brought the guest, and paid out 48 hours after the booking ends.
+  const businessMoney = require('../businessMoney/shared');
+  const businessId = booking.owner_type === 'business' ? (booking.owner_user_id || booking.owner_id) : null;
+  let sale = { soldType: 'booking', soldId: booking.id, basis: 'pantopus' };
+  if (businessId) {
+    if (await businessMoney.isBusinessInsider(businessId, payerId)) {
+      return { success: false, error: businessMoney.OWN_BUSINESS.code, message: businessMoney.OWN_BUSINESS.error };
+    }
+    if (!(await businessMoney.payoutAccountReady(businessId))) {
+      return { success: false, error: businessMoney.CANNOT_RECEIVE.code, message: businessMoney.CANNOT_RECEIVE.error };
+    }
+    const basis = await businessMoney.feeBasisFor({ businessUserId: businessId, customerUserId: payerId,
+      discovered: bookingWayIn(booking) === 'directory' });
+    const endMs = Date.parse(booking.end_at || booking.start_at);
+    sale = { ...sale, basis, payoutAfter: Number.isFinite(endMs) ? new Date(endMs + BOOKING_PAYOUT_AFTER_MS).toISOString() : null };
+  }
+
   const res = await stripeService.createPaymentIntentForGig({
     payerId,
     payeeId,
@@ -48,8 +74,12 @@ async function createPaymentForBooking({ booking, eventType }) {
     amount: eventType.price_cents,
     currency: eventType.currency || 'USD',
     homeId: null,
-    metadata: { kind: 'booking', booking_id: booking.id, event_type_id: booking.event_type_id },
+    feeRateSubjectId: businessId || payeeId,
+    metadata: { kind: 'booking', booking_id: booking.id, event_type_id: booking.event_type_id,
+      ...(businessId ? { business_user_id: businessId, way_in: bookingWayIn(booking) } : {}) },
     description: `Pantopus booking — ${eventType.name || 'Appointment'}`,
+    sale,
+    paymentType: 'booking_payment',
   });
 
   if (!res || !res.success) {
@@ -60,7 +90,7 @@ async function createPaymentForBooking({ booking, eventType }) {
   // failures: the PaymentIntent already exists, so an unlinked Payment must be visible for repair.
   const { error: pErr } = await supabaseAdmin
     .from('Payment')
-    .update({ payment_type: 'booking_payment', booking_id: booking.id })
+    .update({ booking_id: booking.id })
     .eq('id', res.paymentId);
   const { error: bErr } = await supabaseAdmin.from('Booking').update({ payment_id: res.paymentId }).eq('id', booking.id);
   if (pErr || bErr) {
@@ -79,7 +109,10 @@ async function createPaymentForBooking({ booking, eventType }) {
 async function captureForBooking(paymentId) {
   if (!paymentId) return { success: true };
   try {
-    return await stripeService.capturePayment(paymentId);
+    const result = await stripeService.capturePayment(paymentId);
+    // Where the business pays a card fee, its share is fixed once the charge reports it; never fails the capture.
+    await stripeService.settleCardFeeShare(paymentId).catch(() => null);
+    return result;
   } catch (err) {
     logger.error('[schedulingPaymentsService] capture failed', { paymentId, error: err.message });
     return { success: false, error: err.message };
@@ -216,6 +249,7 @@ async function cancellationPayment(booking, retry = false) {
 
 module.exports = {
   isPriced,
+  bookingWayIn,
   createPaymentForBooking,
   captureForBooking,
   refundForBooking,

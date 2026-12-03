@@ -22,7 +22,9 @@ const stripeService = require('../stripe/stripeService');
 const walletSettlement = require('../services/walletSettlementService');
 const { getBusinessPrimaryOwnerId, getBusinessPayoutAccount } = require('../utils/businessPermissions');
 const { capturedFeeCents } = require('../stripe/gigPaymentProof');
-const { recordBusinessContact } = require('../services/businessCustomers');
+const businessMoney = require('../services/businessMoney/shared');
+const invoicePayments = require('../services/businessMoney/invoicePayments');
+const businessRefunds = require('../services/businessMoney/refunds');
 const { PAYMENT_STATES, transitionPaymentStatus } = require('../stripe/paymentStateMachine');
 const { createNotification } = require('../services/notificationService');
 const { sendAlert, SEVERITY } = require('../services/alertingService');
@@ -51,6 +53,9 @@ async function collectDebtsAfterIncome(payeeId, paymentId) {
  */
 async function sendBusinessWalletToPayoutAccount(businessId) {
   try {
+    // Only into a payout account Stripe has enabled; until then the money waits (sendWaitingBusinessPayouts).
+    const account = await getBusinessPayoutAccount(businessId);
+    if (!account?.payouts_enabled) return 0;
     const [wallet, hold, owed] = await Promise.all([
       walletService.getWallet(businessId),
       walletService.getDisputeHold(businessId),
@@ -66,28 +71,35 @@ async function sendBusinessWalletToPayoutAccount(businessId) {
   }
 }
 
-/** Tells a business's primary owner that an invoice payment reached the business's payout account (or is on its way). */
+// What a business was paid for, in its owner's payout notice.
+function saleWords(payment) {
+  if (payment.payment_type === 'plan_payment') return 'A plan payment';
+  if (payment.payment_type === 'booking_payment') return 'A booking payment';
+  if (payment.payment_type === 'package_payment') return 'A package payment';
+  if (payment.sold_type === 'pay_link') return 'A pay-link payment';
+  return 'An invoice payment';
+}
+
+/** Tells a business's primary owner that a payment reached the business's payout account (or is on its way). */
 async function notifyBusinessPayout(payment, { amountFormatted, sent }) {
   const businessId = payment.payee_id;
   const ownerId = await getBusinessPrimaryOwnerId(businessId);
   if (!ownerId) return;
   const { data: business } = await supabaseAdmin.from('User').select('name').eq('id', businessId).maybeSingle();
   const name = business?.name || 'your business';
+  const what = saleWords(payment);
   await createNotification({
     userId: ownerId,
     type: 'payout_sent',
     title: sent ? `${amountFormatted} sent to ${name}'s payout account` : `${amountFormatted} on its way to ${name}`,
-    body: payment.payment_type === 'plan_payment'
-      ? (sent ? 'A plan payment reached the business\'s Stripe account. Its balance and payouts are in the Stripe dashboard.'
-        : 'A plan payment cleared. It goes to the business\'s Stripe account shortly.')
-      : sent
-        ? 'An invoice payment reached the business\'s Stripe account. Its balance and payouts are in the Stripe dashboard.'
-        : 'An invoice payment cleared. It goes to the business\'s Stripe account shortly.',
+    body: sent
+      ? `${what} reached the business's Stripe account. Its balance and payouts are in the Stripe dashboard.`
+      : `${what} cleared. It goes to the business's Stripe account shortly.`,
     icon: '💰',
-    link: `/app/businesses/${businessId}/dashboard?tab=payments`,
+    link: `/app/businesses/${businessId}/dashboard?tab=money`,
     metadata: payment.payment_type === 'plan_payment'
       ? { plan_id: payment.metadata?.plan_id, payment_id: payment.id, business_id: businessId }
-      : { invoice_id: payment.metadata?.invoice_id, payment_id: payment.id, business_id: businessId },
+      : { invoice_id: payment.metadata?.invoice_id, booking_id: payment.booking_id || undefined, payment_id: payment.id, business_id: businessId },
   });
 }
 
@@ -131,37 +143,41 @@ function isPlanPayment(payment) {
 }
 
 /**
- * A plan spot or plan bill refunded in part before its payout (Plans for the holidays B4/B5, contract 10.4: a group
- * price that came back, a staff refund of part of a bill). The shared release below takes only a payment with nothing
+ * A business payment (a plan spot or bill, an invoice, a pay-link, a booking, a package; never a task's) refunded in
+ * part before its payout (contract 10.4; Wave A section 5B). The shared release below takes only a payment with nothing
  * refunded and stays so; this one goes through its own database function, which nothing else reaches.
  */
-function isPartiallyRefundedPlanPayment(payment, status) {
-  return isPlanPayment(payment) && ['plan_spot', 'plan_bill'].includes(payment.sold_type) && status === PAYMENT_STATES.REFUNDED_PARTIAL;
+function isPartiallyRefundedBusinessPayment(payment, status) {
+  return businessRefunds.isBusinessRepriceablePayment(payment) && status === PAYMENT_STATES.REFUNDED_PARTIAL;
 }
 
-/** Pays out a plan payment refunded in part, at its re-priced share. Answers true when it was paid out now. */
-async function releasePartiallyRefundedPlanPayment(payment) {
-  // A refund recorded elsewhere (the webhook) before the share was re-priced: re-price it now.
+/** Pays out a business payment refunded in part, at its re-priced share. Answers true when it was paid out now. */
+async function releasePartiallyRefundedBusinessPayment(payment) {
+  // A refund recorded elsewhere (the webhook, the Stripe dashboard) before the share was re-priced: re-price it now.
+  // Until that works the payment waits; a stale share is never paid out.
   if (String(payment.metadata?.repriced_refunded_amount ?? '') !== String(payment.refunded_amount)) {
     try {
-      await require('../services/plans/planPaid').repriceAfterPartialRefund(payment.id);
+      await businessRefunds.repriceAfterPartialRefund(payment.id);
     } catch (err) {
-      logger.warn('processPendingTransfers: plan payment not re-priced yet', { paymentId: payment.id, error: err.message });
+      logger.warn('processPendingTransfers: business payment not re-priced yet', { paymentId: payment.id, error: err.message });
       return false;
     }
   }
-  const { data, error } = await supabaseAdmin.rpc('plan_payment_release_after_partial_refund', { p_payment_id: payment.id });
+  const { data, error } = await supabaseAdmin.rpc('business_payment_release_after_partial_refund', { p_payment_id: payment.id });
   if (error || !data || data.error) {
-    logger.warn('processPendingTransfers: plan payment refunded in part not released', { paymentId: payment.id, error: error?.message || data?.error });
+    logger.warn('processPendingTransfers: business payment refunded in part not released', { paymentId: payment.id, error: error?.message || data?.error });
     return false;
   }
   if (!data.changed) return false;
   const paid = data.payment;
   await collectDebtsAfterIncome(paid.payee_id, paid.id);
-  const sent = paid.payee_id === payment.metadata?.business_user_id ? await sendBusinessWalletToPayoutAccount(paid.payee_id) : 0;
-  notifyBusinessPayout({ ...payment, ...paid }, { amountFormatted: `$${(paid.amount_to_payee / 100).toFixed(2)}`, sent: sent > 0 }).catch((err) => {
-    logger.warn('processPendingTransfers: business payout notice skipped', { paymentId: payment.id, error: err.message });
-  });
+  const toBusiness = (await businessMoney.isBusinessAccount(paid.payee_id)) === true;
+  const sent = toBusiness ? await sendBusinessWalletToPayoutAccount(paid.payee_id) : 0;
+  if (toBusiness) {
+    notifyBusinessPayout({ ...payment, ...paid }, { amountFormatted: `$${(paid.amount_to_payee / 100).toFixed(2)}`, sent: sent > 0 }).catch((err) => {
+      logger.warn('processPendingTransfers: business payout notice skipped', { paymentId: payment.id, error: err.message });
+    });
+  }
   return true;
 }
 
@@ -170,16 +186,19 @@ function isInvoicePayment(payment) {
   return payment.payment_type === 'gig_payment' && !payment.gig_id && payment.metadata?.type === 'invoice_payment';
 }
 
-// The invoice behind an invoice payment must be this payer's, linked to this payment, and not voided. A capture the
-// payer's app never confirmed leaves the invoice unpaid; the money is theirs to give, so it is marked paid here.
+// The invoice behind an invoice payment must be this payer's (a pay-link's payer becomes its recipient when it is
+// marked paid), linked to this payment, and not voided. A capture the payer's app never confirmed leaves the invoice
+// unpaid; the money is theirs to give, so it is marked paid here, the one way every path marks it
+// (invoicePayments.finalize).
 async function confirmInvoiceForRelease(payment) {
   const invoiceId = payment.metadata?.invoice_id;
   const { data: invoice, error } = invoiceId ? await supabaseAdmin
     .from('BusinessInvoice')
-    .select('id, status, payment_id, recipient_user_id')
+    .select('id, status, payment_id, recipient_user_id, way_in, pay_link_token')
     .eq('id', invoiceId)
     .maybeSingle() : { data: null, error: null };
-  if (error || !invoice || invoice.payment_id !== payment.id || invoice.recipient_user_id !== payment.payer_id
+  if (error || !invoice || invoice.payment_id !== payment.id
+    || (invoice.recipient_user_id && invoice.recipient_user_id !== payment.payer_id)
     || invoice.status === 'void') {
     logger.warn('processPendingTransfers: invoice payment does not match its invoice; not released', {
       paymentId: payment.id, invoiceId: invoiceId || null, error: error?.message,
@@ -187,9 +206,15 @@ async function confirmInvoiceForRelease(payment) {
     return false;
   }
   // A business is paid itself only through its own payout account (the money goes straight on to it). Without one
-  // that Stripe has enabled, its owner receives the money, never a wallet nobody can open (a business has no sign-in).
+  // that Stripe has enabled, an invoice sent before Wave A pays its owner, never a wallet nobody can open (a business
+  // has no sign-in); a newer one (W4: sent only once payouts were set up) waits for the payout account to come back.
   const { data: payee } = await supabaseAdmin.from('User').select('account_type').eq('id', payment.payee_id).maybeSingle();
   const businessAccount = payee?.account_type === 'business' ? await getBusinessPayoutAccount(payment.payee_id) : null;
+  const legacyInvoice = !invoice.way_in && !invoice.pay_link_token;
+  if (payee?.account_type === 'business' && !businessAccount?.payouts_enabled && !legacyInvoice) {
+    logger.warn('processPendingTransfers: business payout account not ready; invoice payment waits', { paymentId: payment.id });
+    return false;
+  }
   if (payee?.account_type === 'business' && !businessAccount?.payouts_enabled) {
     const ownerId = await getBusinessPrimaryOwnerId(payment.payee_id);
     const { data: moved, error: moveError } = ownerId ? await supabaseAdmin.from('Payment')
@@ -205,18 +230,38 @@ async function confirmInvoiceForRelease(payment) {
     payment.payee_id = ownerId;
   }
   if (invoice.status !== 'paid') {
-    const paidAt = payment.captured_at || new Date().toISOString();
-    await supabaseAdmin.from('BusinessInvoice')
-      .update({ status: 'paid', paid_at: paidAt })
-      .eq('id', invoice.id).neq('status', 'paid').neq('status', 'void');
-    // The business now knows this person as a customer (shared piece 3); never fails the release.
-    await recordBusinessContact({ businessUserId: payment.metadata?.business_user_id, userId: payment.payer_id,
-      feature: 'invoice', basis: 'own', at: paidAt });
+    const result = await invoicePayments.finalize(invoice.id, { paymentId: payment.id, source: 'release' });
+    if (result.outcome !== 'paid') {
+      logger.warn('processPendingTransfers: invoice payment not marked paid; not released', { paymentId: payment.id, outcome: result.outcome });
+      return false;
+    }
   }
   return true;
 }
 
+/**
+ * Holds placed but never captured: an invoice, pay-link or counter payment (invoicePayments.sweepAuthorized), and a
+ * session package (bought at once, like its webhook does). Both were approved by their payer; Stripe's own reading
+ * of the intent decides. A booking's hold is never taken here: its host approves it.
+ */
+async function captureMissedHolds() {
+  try {
+    const paid = await invoicePayments.sweepAuthorized();
+    if (paid > 0) logger.info('processPendingTransfers: captured missed invoice holds', { count: paid });
+  } catch (err) {
+    logger.warn('processPendingTransfers: invoice hold sweep failed', { error: err.message });
+  }
+  try {
+    const packages = require('../services/scheduling/packageService');
+    const taken = await packages.sweepAuthorized();
+    if (taken > 0) logger.info('processPendingTransfers: captured missed package holds', { count: taken });
+  } catch (err) {
+    logger.warn('processPendingTransfers: package hold sweep failed', { error: err.message });
+  }
+}
+
 async function processPendingTransfers() {
+  await captureMissedHolds();
   await sendWaitingBusinessPayouts();
   const now = new Date();
   const nowIso = now.toISOString();
@@ -257,6 +302,8 @@ async function processPendingTransfers() {
       dispute_status,
       payout_after,
       sold_type,
+      fee_pct,
+      tip_cents,
       metadata
     `;
     // A payment may also name the earliest its payout goes (shared piece 4: a plan's payout waits until 48 hours
@@ -322,9 +369,9 @@ async function processPendingTransfers() {
         // completed and confirmed) can never apply; it is released straight into the owner's wallet.
         const invoicePayment = isInvoicePayment(payment);
         const protectedWalletPayment = ['gig_payment', 'tip'].includes(payment.payment_type) && !invoicePayment;
-        const partialPlanPayment = isPartiallyRefundedPlanPayment(payment, fresh?.payment_status);
+        const partialBusinessPayment = isPartiallyRefundedBusinessPayment(payment, fresh?.payment_status);
         const admittedStates = protectedWalletPayment ? ['captured_hold', 'refunded_partial', 'refunded_full']
-          : partialPlanPayment ? ['refunded_partial'] : ['captured_hold'];
+          : partialBusinessPayment ? ['refunded_partial'] : ['captured_hold'];
         if (!fresh || !admittedStates.includes(fresh.payment_status) || (fresh.dispute_id && fresh.dispute_status !== 'won')) {
           logger.info('processPendingTransfers: skipping (state changed)', {
             paymentId: payment.id,
@@ -345,8 +392,8 @@ async function processPendingTransfers() {
           continue;
         }
 
-        if (partialPlanPayment) {
-          if (await releasePartiallyRefundedPlanPayment(payment)) successCount++; else skipCount++;
+        if (partialBusinessPayment) {
+          if (await releasePartiallyRefundedBusinessPayment(payment)) successCount++; else skipCount++;
           continue;
         }
 
@@ -364,9 +411,9 @@ async function processPendingTransfers() {
           continue;
         } else {
           if (invoicePayment && !(await confirmInvoiceForRelease(payment))) { skipCount++; continue; }
-          // Where the business pays the card fee, its share is fixed only once the card company has reported that fee
-          // (contract K9); until then the payment waits for the next run.
-          if (payment.metadata?.card_fee_by === 'business' && !payment.metadata?.card_fee_reported_at) {
+          // Where the business pays the card fee (all of it, or a tip's share of it), its share is fixed only once the
+          // card company has reported that fee (contract K9); until then the payment waits for the next run.
+          if (businessRefunds.cardFeeOwedByBusiness(payment) && !payment.metadata?.card_fee_reported_at) {
             const settled = await stripeService.settleCardFeeShare(payment.id).catch((err) => {
               logger.warn('processPendingTransfers: card fee not reported yet', { paymentId: payment.id, error: err.message });
               return null;
@@ -438,10 +485,11 @@ async function processPendingTransfers() {
 
         successCount++;
         const paidTowardDebt = await collectDebtsAfterIncome(payment.payee_id, payment.id);
-        // An invoice paid to the business itself goes straight on to its own payout account; its owner hears of it
-        // (a business account has no sign-in, so nobody reads its notices).
+        // Anything paid to a business itself (an invoice, a pay-link, a plan, a booking, a package) goes straight on to
+        // its own payout account; its owner hears of it (a business account has no sign-in, so nobody reads its
+        // notices). Never left in a business wallet nobody can open.
         const planPayment = isPlanPayment(payment);
-        const businessPayee = (invoicePayment || planPayment) && payment.payee_id === payment.metadata?.business_user_id;
+        const businessPayee = (await businessMoney.isBusinessAccount(payment.payee_id)) === true;
         const sentToPayoutAccount = businessPayee ? await sendBusinessWalletToPayoutAccount(payment.payee_id) : 0;
         // Money that went straight to what the payee owed isn't withdrawable; its own notice says where it went.
         const withdrawLine = paidTowardDebt > 0 ? '' : ' You can withdraw to your bank anytime.';
@@ -493,7 +541,8 @@ async function processPendingTransfers() {
         }
 
         // A guest who paid for a plan spot already had "You're in · Paid"; the payout is the business's news alone.
-        if (planPayment) continue;
+        // A package buyer's receipt is the package itself (My packages); there is no task page to send them to.
+        if (planPayment || payment.payment_type === 'package_payment') continue;
         // Notify requester: payment complete
         createNotification({
           userId: payment.payer_id,

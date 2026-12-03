@@ -10,17 +10,20 @@
  *     repeated call never counts a sale twice and a full refund takes the sale back out.
  * It never throws into the caller: a sale stands whether or not its record was written.
  *
- * Who calls it (section 4.3): an invoice paid ('invoice', own); a plan spot paid or a free business plan joined
- * ('plan', from its way in); a booking ('booking'); a business chosen for a task ('task', pantopus). Chat alone makes
- * no customer (S9).
+ * Who calls it (section 4.3, Wave A): an invoice, pay-link or counter payment paid ('invoice', its way in: invoice,
+ * pay_link or counter_qr); a plan spot paid or a business plan joined ('plan', from its way in); a booking made or
+ * paid ('booking', booking_link or directory); a package bought ('package'); a business chosen for a task ('task',
+ * pantopus). Chat alone makes no customer (S9).
  */
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 
-const FEATURES = new Set(['invoice', 'plan', 'booking', 'task']);
+// The features a dealing comes from (the record's first_feature / last_feature checks; Wave A adds packages and the
+// features still to come).
+const FEATURES = new Set(['invoice', 'plan', 'booking', 'task', 'package', 'marketplace', 'quote', 'mail_coupon']);
 
 /**
- * @param {{ businessUserId: string, userId: string, feature: 'invoice'|'plan'|'booking'|'task', wayIn?: string|null,
+ * @param {{ businessUserId: string, userId: string, feature: 'invoice'|'plan'|'booking'|'task'|'package', wayIn?: string|null,
  *   basis?: 'pantopus'|'own', broughtByUserId?: string|null, at?: string|Date|null }} contact
  * @returns {Promise<object|null>} the row as it now stands, or null when none was written
  */

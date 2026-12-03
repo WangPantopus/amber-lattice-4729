@@ -371,6 +371,9 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     booking.payment_id = pay.paymentId;
   }
 
+  // A business now knows its guest as a customer (Wave A: feature 'booking'); never fails the booking.
+  void recordBookingContact(booking);
+
   await notify.notifyBookingEvent({
     booking,
     eventType,
@@ -473,6 +476,23 @@ async function syncCohostSiblings(bookingId, patch) {
   return error || null;
 }
 
+/** The business's customer record for a booking's signed-in guest (booked, and later paid). Never throws. */
+async function recordBookingContact(booking) {
+  try {
+    if (!booking || booking.owner_type !== 'business' || !booking.invitee_user_id) return;
+    const businessId = booking.owner_user_id || booking.owner_id;
+    const wayIn = payments.bookingWayIn(booking);
+    const basis = await require('../businessMoney/shared').feeBasisFor({
+      businessUserId: businessId, customerUserId: booking.invitee_user_id, discovered: wayIn === 'directory',
+    });
+    await require('../businessCustomers').recordBusinessContact({
+      businessUserId: businessId, userId: booking.invitee_user_id, feature: 'booking', wayIn, basis, at: booking.created_at || null,
+    });
+  } catch (err) {
+    logger.warn('[bookingService] customer record skipped', { bookingId: booking?.id, error: err.message });
+  }
+}
+
 async function approveBooking(bookingId, actorUserId) {
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
@@ -495,6 +515,8 @@ async function approveBooking(bookingId, actorUserId) {
     throw new BookingError('Cannot approve: the booking is no longer pending.', 409, 'BAD_STATE');
   }
   await syncCohostSiblings(bookingId, { status: 'confirmed' });
+  // Paid now: the customer record counts it (recordBusinessContact recounts from the captured payment).
+  if (ctx.booking.payment_id) void recordBookingContact(updated);
   await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'confirmed' });
   return updated;
 }

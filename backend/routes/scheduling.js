@@ -1367,23 +1367,22 @@ const packageSchema = Joi.object({
   client_request_id: Joi.string().uuid().allow(null),
 });
 router.get('/packages', withOwner('view'), asyncHandler(async (req, res) => {
-  const { data } = await supabaseAdmin.from('BookingPackage').select('*, credits:PackageCredit(count)')
+  const { data } = await supabaseAdmin.from('BookingPackage').select('*')
     .eq('owner_type', req.scheduling.ownerType).eq('owner_id', req.scheduling.ownerId).order('created_at', { ascending: false });
-  // `sold_count` = granted credits (one PackageCredit row per purchase). Credits are granted
-  // optimistically at purchase and honored system-wide (my-packages, redemption), so this is the
-  // count of package instances customers hold — the meaningful "sold" signal for the owner badge.
-  // PostgREST returns the embedded aggregate as `credits: [{ count }]`; flatten it onto each row so
-  // the list renders "· N sold" without an N+1 fetch.
-  // Caveat (deliberate): a paid checkout inserts the credit at payment-intent time (packageService
-  // .purchasePackage), so abandoned paid intents can inflate the count until package payment
-  // settlement/reconciliation is wired — currently the documented deferral in packageService.js.
-  // We do NOT filter on Payment capture here: package settlement is deferred, so paid credits never
-  // reach a captured state and such a filter would under-count real sales to ~zero.
-  const packages = (data || []).map(({ credits, ...pkg }) => ({
-    ...pkg,
-    sold_count: Array.isArray(credits) ? (credits[0]?.count ?? 0) : 0,
-  }));
-  res.json({ packages });
+  // `sold_count` = packs actually sold: free ones, and paid ones whose payment was captured (Wave A). A paid checkout
+  // makes its credit when its payment intent is made, so a checkout nobody finished, or one refunded in full, is not
+  // a sale. The hold is captured as soon as it is placed (packageService), so captured is what "sold" means.
+  const ids = (data || []).map((p) => p.id);
+  const { data: credits } = ids.length
+    ? await supabaseAdmin.from('PackageCredit').select('package_id, payment_id, Payment:payment_id ( payment_status )').in('package_id', ids)
+    : { data: [] };
+  const sold = new Map();
+  for (const c of credits || []) {
+    const counts = !c.payment_id || [...packages.CAPTURED_PAYMENT_STATES, 'refunded_partial'].includes(c.Payment?.payment_status);
+    if (counts) sold.set(c.package_id, (sold.get(c.package_id) || 0) + 1);
+  }
+  const rows = (data || []).map((pkg) => ({ ...pkg, sold_count: sold.get(pkg.id) || 0 }));
+  res.json({ packages: rows });
 }));
 router.post('/packages', withOwner('edit'), validate(packageSchema), asyncHandler(async (req, res) => {
   const body = { ...req.body }; delete body.owner_type; delete body.owner_id; delete body.client_request_id;
@@ -1436,18 +1435,42 @@ router.delete('/packages/:id', asyncHandler(async (req, res) => {
 // client_request_id answers with the first attempt's credit instead of granting another.
 const buyPackageSchema = Joi.object({
   client_request_id: Joi.string().uuid(),
+  // How the buyer found it: the business's own package link (default) or Pantopus's directory.
+  way_in: Joi.string().valid('package_link', 'directory'),
 });
 router.post('/packages/:id/buy', validate(buyPackageSchema), asyncHandler(async (req, res) => {
   const { data: pkg } = await supabaseAdmin.from('BookingPackage').select('*').eq('id', req.params.id).eq('is_active', true).maybeSingle();
   if (!pkg) return res.status(404).json({ error: 'PACKAGE_NOT_FOUND' });
-  const result = await packages.purchasePackage({ pkg, buyerUserId: req.user.id, clientRequestId: req.body?.client_request_id });
-  if (!result.success) return res.status(400).json({ error: result.error, message: result.message });
+  const result = await packages.purchasePackage({ pkg, buyerUserId: req.user.id, clientRequestId: req.body?.client_request_id,
+    wayIn: req.body?.way_in || null });
+  if (!result.success) {
+    const status = result.error === 'BUSINESS_CANNOT_RECEIVE' ? 409 : 400;
+    return res.status(status).json({ error: result.error, message: result.message });
+  }
   res.status(201).json({ credit: result.credit, clientSecret: result.clientSecret || null });
+}));
+// The buyer's payment sheet closed: the pack is paid once Stripe says its hold was placed (captured here, or by the
+// webhook). Only a captured payment lets a session be used.
+router.post('/packages/credits/:creditId/confirm', asyncHandler(async (req, res) => {
+  if (!/^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i.test(String(req.params.creditId))
+    && !/^[0-9a-f]{32}$/i.test(String(req.params.creditId))) return res.status(404).json({ error: 'CREDIT_NOT_FOUND' });
+  let result;
+  try {
+    result = await packages.confirmPurchase({ creditId: req.params.creditId, buyerUserId: req.user.id });
+  } catch (err) {
+    logger.warn('[scheduling] package confirm failed', { creditId: req.params.creditId, error: err.message });
+    return res.status(503).json({ error: 'PAYMENT_CHECK_FAILED', message: "We couldn't confirm this payment yet. Please try again in a moment." });
+  }
+  if (!result.success) return res.status(404).json({ error: result.error });
+  if (!result.paid) {
+    return res.status(409).json({ error: 'PAYMENT_NOT_COMPLETE', message: "This payment hasn't gone through yet.", payment_status: result.payment_status });
+  }
+  res.json({ credit: result.credit, paid: true });
 }));
 // Customer's remaining paid (or free) credits — excludes abandoned unpaid checkouts and refunded/disputed packs.
 router.get('/my-packages', asyncHandler(async (req, res) => {
   const { data } = await supabaseAdmin.from('PackageCredit')
-    .select('*, BookingPackage:package_id ( name, sessions_count, owner_type, owner_id, event_type_id ), Payment:payment_id ( payment_status, refunded_amount, dispute_id )')
+    .select('*, BookingPackage:package_id ( name, sessions_count, owner_type, owner_id, event_type_id ), Payment:payment_id ( payment_status, refunded_amount, dispute_id, metadata )')
     .eq('buyer_user_id', req.user.id).order('purchased_at', { ascending: false });
   // Checked together: a recent unpaid checkout costs one Stripe read, and several must not queue behind each other.
   const shown = await Promise.all((data || []).map(async (row) => {
@@ -1457,6 +1480,8 @@ router.get('/my-packages', asyncHandler(async (req, res) => {
       && packages.PAID_PAYMENT_STATES.includes(payment.payment_status)) {
       return credit;
     }
+    // A pack the business refunded in part keeps its unused sessions (the refund took back the ones it paid for).
+    if (payment && packages.paymentCoversCredit(payment)) return credit;
     // Reconcile recent pending checkouts in case the buyer opened My Packages before the Stripe webhook arrived.
     if (payment && packages.OWED_PAYMENT_STATES.includes(payment.payment_status)) {
       const purchasedMs = Date.parse(credit.purchased_at || '');
