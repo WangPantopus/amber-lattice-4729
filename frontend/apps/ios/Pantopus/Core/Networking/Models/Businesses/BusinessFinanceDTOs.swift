@@ -76,7 +76,7 @@ public struct BusinessStripeDashboardLinkResponse: Decodable, Sendable, Hashable
 // MARK: - Invoicing (biller side)
 
 /// `GET /api/businesses/:id/invoices` — route
-/// `backend/routes/businesses.js:4879`.
+/// `backend/routes/businessMoney.js:593`.
 public struct BusinessInvoiceListResponse: Decodable, Sendable, Hashable {
     public let invoices: [BusinessInvoiceDTO]
     public let pagination: BusinessInvoicePaginationDTO?
@@ -113,8 +113,8 @@ public struct BusinessInvoicePaginationDTO: Decodable, Sendable, Hashable {
     }
 }
 
-/// One line item on the way out. `createInvoiceSchema`,
-/// `backend/routes/businesses.js:4549` — description ≤255 chars,
+/// One line item on the way out. `lineItemsSchema`,
+/// `backend/routes/businessMoney.js:364` — description ≤255 chars,
 /// `amount_cents` a positive integer, `quantity` ≥1.
 public struct CreateBusinessInvoiceLineItem: Encodable, Sendable, Hashable {
     public let description: String
@@ -135,8 +135,9 @@ public struct CreateBusinessInvoiceLineItem: Encodable, Sendable, Hashable {
 }
 
 /// Body for `POST /api/businesses/:id/invoices` — route
-/// `backend/routes/businesses.js:4766`. 1–50 line items; the server derives
-/// every money field, so the client sends only unit price × quantity.
+/// `backend/routes/businessMoney.js:423`. 1–50 line items; the server derives
+/// every money field, so the client sends only unit price × quantity, plus an
+/// optional pass-through sales tax and whether the payer may add a tip.
 public struct CreateBusinessInvoiceRequest: Encodable, Sendable, Hashable {
     public let recipientUserId: String
     public let gigId: String?
@@ -147,6 +148,10 @@ public struct CreateBusinessInvoiceRequest: Encodable, Sendable, Hashable {
     /// Kept across retries of one draft: a retry answers with the invoice
     /// already sent instead of sending another.
     public let clientRequestId: String?
+    /// Offer the payer a tip (needs the business's tips switch).
+    public let tipsOn: Bool?
+    /// A sales tax line, in cents (needs the business's tips switch).
+    public let taxCents: Int?
 
     private enum CodingKeys: String, CodingKey {
         case recipientUserId = "recipient_user_id"
@@ -155,6 +160,8 @@ public struct CreateBusinessInvoiceRequest: Encodable, Sendable, Hashable {
         case dueDate = "due_date"
         case memo
         case clientRequestId = "client_request_id"
+        case tipsOn = "tips_on"
+        case taxCents = "tax_cents"
     }
 
     public init(
@@ -163,7 +170,9 @@ public struct CreateBusinessInvoiceRequest: Encodable, Sendable, Hashable {
         lineItems: [CreateBusinessInvoiceLineItem],
         dueDate: String? = nil,
         memo: String? = nil,
-        clientRequestId: String? = nil
+        clientRequestId: String? = nil,
+        tipsOn: Bool? = nil,
+        taxCents: Int? = nil
     ) {
         self.recipientUserId = recipientUserId
         self.gigId = gigId
@@ -171,11 +180,13 @@ public struct CreateBusinessInvoiceRequest: Encodable, Sendable, Hashable {
         self.dueDate = dueDate
         self.memo = memo
         self.clientRequestId = clientRequestId
+        self.tipsOn = tipsOn
+        self.taxCents = taxCents
     }
 }
 
 /// Body for `PATCH /api/businesses/:id/invoices/:invoiceId`. `void` is the
-/// only status the route accepts (`backend/routes/businesses.js:4934`).
+/// only status the route accepts (`backend/routes/businessMoney.js:643`).
 public struct VoidBusinessInvoiceRequest: Encodable, Sendable, Hashable {
     public let status: String
 

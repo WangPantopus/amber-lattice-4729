@@ -46,6 +46,8 @@ public enum YouRoute: Hashable {
     case placeholder(label: String)
     case helpCenter
     case privacySettings
+    /// Privacy → "Businesses that know me" (board U1).
+    case knownBusinesses
     /// Privacy → "Download your data": the existing Data export screen.
     case dataExport
     /// Identity Center → "Blocked accounts": the existing Blocked users screen.
@@ -392,6 +394,12 @@ public enum YouRoute: Hashable {
     /// C3 — Business invoicing (list / create / void).
     /// `pantopus://businesses/:id/invoices`.
     case businessInvoicesOwner(businessId: String)
+    /// Wave A — the business Money hub.
+    case businessMoney(businessId: String)
+    /// Wave A — the monthly statement (board M2).
+    case businessStatement(businessId: String)
+    /// Wave A — "People you know" (board M3), opened on one chip.
+    case businessCustomers(businessId: String, filter: String)
     /// C3 — Business legal record + verification.
     /// `pantopus://businesses/:id/legal`.
     case businessLegal(businessId: String)
@@ -684,7 +692,7 @@ public struct YouTabRoot: View {
         switch route {
         case .homeRecord, .savePlace, .maintenanceDetail, .billDetail, .pollDetail, .calendarEventDetail, .emergencyItem,
              .documentDetail, .packageDetail, .helpCenter, .publicProfile, .pulsePost,
-             .legalContent, .privacySettings, .dataExport, .legal, .settings, .paymentsSettings,
+             .legalContent, .privacySettings, .knownBusinesses, .dataExport, .legal, .settings, .paymentsSettings,
              .mailItemDetail, .gigDetail, .listingDetail, .businessProfile, .editBusinessPage,
              .gigsFeed, .marketplace, .audienceProfile, .supportTrainDetail, .manageTrain,
              .chatConversation, .explore, .ceremonialMailOpen, .mailboxMap, .vacationHold,
@@ -1172,8 +1180,11 @@ public struct YouTabRoot: View {
                 switch link {
                 case .dataExport: path.append(.dataExport)
                 case .privacyPolicy: path.append(.legalContent(.privacy))
+                case .knownBusinesses: path.append(.knownBusinesses)
                 }
             }) { Task { @MainActor in pop() } }
+        case .knownBusinesses:
+            KnownBusinessesView { Task { @MainActor in pop() } }
         case .dataExport:
             DataExportView { Task { @MainActor in pop() } }
         case .blockedUsers:
@@ -2874,6 +2885,9 @@ public struct YouTabRoot: View {
                 onOpenLegal: {
                     Task { @MainActor in path.append(.businessLegal(businessId: businessId)) }
                 },
+                onOpenMoney: {
+                    Task { @MainActor in path.append(.businessMoney(businessId: businessId)) }
+                },
                 onOpenClaim: { Task { @MainActor in path.append(.claimBusiness(businessId: businessId)) } },
                 onOpenFile: { Task { @MainActor in path.append(.businessFile(businessId: businessId)) } },
                 onOpenChatRoom: { roomId, name, _ in
@@ -2897,7 +2911,23 @@ public struct YouTabRoot: View {
         case let .businessPaymentsOwner(businessId):
             BusinessPaymentsView(businessId: businessId)
         case let .businessInvoicesOwner(businessId):
-            BusinessInvoicesView(businessId: businessId)
+            BusinessInvoicesView(businessId: businessId) {
+                path.append(.businessPaymentsOwner(businessId: businessId))
+            }
+        case let .businessMoney(businessId):
+            BusinessMoneyView(
+                businessId: businessId,
+                onOpenInvoices: { path.append(.businessInvoicesOwner(businessId: businessId)) },
+                onOpenStatement: { path.append(.businessStatement(businessId: businessId)) },
+                onOpenCustomers: { path.append(.businessCustomers(businessId: businessId, filter: "all")) },
+                onOpenPayouts: { path.append(.businessPaymentsOwner(businessId: businessId)) }
+            )
+        case let .businessStatement(businessId):
+            BusinessStatementView(businessId: businessId)
+        case let .businessCustomers(businessId, filter):
+            BusinessCustomersView(businessId: businessId, filter: BusinessCustomerFilter(rawValue: filter) ?? .all) {
+                path.append(.businessPaymentsOwner(businessId: businessId))
+            }
         case let .businessLegal(businessId):
             BusinessLegalView(businessId: businessId)
         case let .claimBusiness(businessId):

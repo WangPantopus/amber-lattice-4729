@@ -51,6 +51,9 @@ public struct BusinessOwnerView: View {
     private let onOpenPayments: @MainActor () -> Void
     private let onOpenInvoices: @MainActor () -> Void
     private let onOpenLegal: @MainActor () -> Void
+    /// Wave A — the Money hub (shown when the server's money switches say
+    /// this member can see the business's money).
+    private let onOpenMoney: @MainActor () -> Void
     /// Find your business and prove it's yours (`business_claim`), for an unverified page.
     private let onOpenClaim: (@MainActor () -> Void)?
     /// "Your business file" (`business_file`).
@@ -71,6 +74,7 @@ public struct BusinessOwnerView: View {
         onOpenPayments: @escaping @MainActor () -> Void = {},
         onOpenInvoices: @escaping @MainActor () -> Void = {},
         onOpenLegal: @escaping @MainActor () -> Void = {},
+        onOpenMoney: @escaping @MainActor () -> Void = {},
         onOpenClaim: (@MainActor () -> Void)? = nil,
         onOpenFile: (@MainActor () -> Void)? = nil,
         onOpenChatRoom: @escaping @MainActor (String, String, String) -> Void = { _, _, _ in },
@@ -88,6 +92,7 @@ public struct BusinessOwnerView: View {
         self.onOpenPayments = onOpenPayments
         self.onOpenInvoices = onOpenInvoices
         self.onOpenLegal = onOpenLegal
+        self.onOpenMoney = onOpenMoney
         self.onOpenClaim = onOpenClaim
         self.onOpenFile = onOpenFile
         self.onOpenChatRoom = onOpenChatRoom
@@ -142,6 +147,8 @@ public struct BusinessOwnerView: View {
                         onOpenPayments: onOpenPayments,
                         onOpenInvoices: onOpenInvoices,
                         onOpenLegal: onOpenLegal,
+                        canViewMoney: viewModel.canViewMoney,
+                        onOpenMoney: onOpenMoney,
                         onOpenClaim: claimFlags.claim && !payload.isVerified && payload.allows("profile.edit")
                             ? onOpenClaim : nil,
                         onOpenFile: claimFlags.file && payload.allows("profile.edit") ? onOpenFile : nil,
@@ -248,6 +255,9 @@ struct OwnerEditFrame: View {
     var onOpenPayments: @MainActor () -> Void = {}
     var onOpenInvoices: @MainActor () -> Void = {}
     var onOpenLegal: @MainActor () -> Void = {}
+    /// Wave A — the Money hub row, when `GET …/money` says `can_view`.
+    var canViewMoney = false
+    var onOpenMoney: @MainActor () -> Void = {}
     /// The claim banner, for an unverified page while `business_claim` is on; nil hides it.
     var onOpenClaim: (@MainActor () -> Void)?
     /// "Your business file" while `business_file` is on; nil hides its row.
@@ -402,10 +412,21 @@ struct OwnerEditFrame: View {
     }
 
     @ViewBuilder private var moneyAndLegalSection: some View {
-        // Invoices follow the server's profile.edit gate for creating and voiding them.
-        if content.access.isOwner == true || content.allows("profile.edit") || content.allows("sensitive.view") {
+        // Money follows the server's own answer (`GET …/money` → `can_view`); invoices follow its finance.view gate;
+        // "Your business file" shows for whoever may open it (profile.edit), whatever their money permissions.
+        if content.access.isOwner == true || canViewMoney || content.allows("finance.view")
+            || content.allows("sensitive.view") || onOpenFile != nil {
             OwnerSectionHeader(title: "Money & legal")
             VStack(spacing: Spacing.s2) {
+                if canViewMoney {
+                    OwnerNavRow(
+                        icon: .wallet,
+                        title: "Money",
+                        subtitle: "Get paid and see what came in",
+                        identifier: "businessOwner.moneyRow",
+                        onOpen: onOpenMoney
+                    )
+                }
                 if let onOpenFile {
                     OwnerNavRow(
                         icon: .fileSearch,
@@ -424,7 +445,7 @@ struct OwnerEditFrame: View {
                         onOpen: onOpenPayments
                     )
                 }
-                if content.allows("profile.edit") {
+                if content.allows("finance.view") {
                     OwnerNavRow(
                         icon: .receiptText,
                         title: "Invoices",

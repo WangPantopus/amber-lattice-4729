@@ -6,7 +6,7 @@
 //  all mounted at `/api/businesses`:
 //
 //    · Stripe Connect  — `backend/routes/businesses.js` `/:businessId/stripe/…`
-//    · Invoicing       — `backend/routes/businesses.js` `/:businessId/invoices…`
+//    · Invoicing       — `backend/routes/businessMoney.js` `/:businessId/invoices…`
 //    · Private record  — `backend/routes/businesses.js` `/:businessId/private`
 //    · Verification    — `backend/routes/businessVerification.js`
 //                        `/:businessId/verify/…` (mounted `app.js:347`, BEFORE
@@ -64,17 +64,21 @@ public enum BusinessFinanceEndpoints {
     // MARK: - Invoicing (biller side)
 
     /// `GET /api/businesses/:businessId/invoices` — route
-    /// `backend/routes/businesses.js:4847`. Paged, newest-first, optionally
-    /// filtered by `status`. `page_size` is clamped to 50 server-side.
-    /// Answers `{ invoices, pagination: { page, page_size, total } }`.
+    /// `backend/routes/businessMoney.js:593`. `finance.view`. Paged,
+    /// newest-first, optionally filtered by `status` and by `way`
+    /// (`invoice | pay_link | counter_qr`). `page_size` is clamped to 50
+    /// server-side. Answers `{ invoices, pagination: { page, page_size, total } }`;
+    /// each row carries its `kind` and, while open, its `pay_link_url`.
     public static func invoices(
         businessId: String,
         page: Int = 1,
         pageSize: Int = 20,
-        status: String? = nil
+        status: String? = nil,
+        way: String? = nil
     ) -> Endpoint {
         var query = ["page": String(page), "page_size": String(pageSize)]
         if let status, !status.isEmpty { query["status"] = status }
+        if let way, !way.isEmpty { query["way"] = way }
         return Endpoint(
             method: .get,
             path: "/api/businesses/\(businessId)/invoices",
@@ -83,9 +87,10 @@ public enum BusinessFinanceEndpoints {
     }
 
     /// `GET /api/businesses/:businessId/invoice-recipients?q=` — route
-    /// `backend/routes/businesses.js:4902`. Requires `profile.edit`. The people
-    /// this crew already knows (invoiced, booked, hired it, messaged it) and the
-    /// sender's connections, matched by name or username; never an open search.
+    /// `backend/routes/businessMoney.js:314`. Requires `finance.manage`. The
+    /// people this crew already knows (invoiced, booked, hired it, messaged it,
+    /// its customers) and the sender's connections, matched by name or
+    /// username; never an open search.
     public static func invoiceRecipients(businessId: String, query: String) -> Endpoint {
         Endpoint(
             method: .get,
@@ -95,10 +100,12 @@ public enum BusinessFinanceEndpoints {
     }
 
     /// `POST /api/businesses/:businessId/invoices` — route
-    /// `backend/routes/businesses.js:4766`. Requires `profile.edit`. The
+    /// `backend/routes/businessMoney.js:423`. Requires `finance.manage`. The
     /// server computes `subtotal_cents` / `fee_cents` / `total_cents` from the
-    /// line items and sends the invoice (`status: 'sent'`) plus a notification
-    /// to the recipient. 201 `{ invoice }`.
+    /// line items (plus the optional `tax_cents`, and a tip the payer may add
+    /// when `tips_on`) and sends the invoice (`status: 'sent'`) plus a
+    /// notification to the recipient. 201 `{ invoice }`; 409
+    /// `PAYOUTS_NOT_READY`, 422 `TIPS_UNAVAILABLE`.
     public static func createInvoice(
         businessId: String,
         body: CreateBusinessInvoiceRequest
@@ -107,8 +114,9 @@ public enum BusinessFinanceEndpoints {
     }
 
     /// `PATCH /api/businesses/:businessId/invoices/:invoiceId` — route
-    /// `backend/routes/businesses.js:4923`. The only supported transition is
-    /// `{ status: 'void' }`; a paid or already-void invoice answers 400.
+    /// `backend/routes/businessMoney.js:638`. Requires `finance.manage`. The
+    /// only supported transition is `{ status: 'void' }`; a paid or
+    /// already-void invoice answers 400 (`ALREADY_PAID` says to refund it).
     /// Returns the updated `{ invoice }`.
     public static func voidInvoice(businessId: String, invoiceId: String) -> Endpoint {
         Endpoint(

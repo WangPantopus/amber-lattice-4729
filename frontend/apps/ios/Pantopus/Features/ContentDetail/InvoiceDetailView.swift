@@ -51,6 +51,10 @@ public struct InvoiceDetailView: View {
         .sheet(item: $shareItem) { item in
             SystemShareSheet(items: [item.text])
         }
+        // An invoice that takes a tip: the server's tip choices before the PaymentSheet.
+        .sheet(isPresented: $viewModel.isTipSheetPresented) {
+            InvoiceTipSheet(viewModel: viewModel)
+        }
     }
 
     private func pay() {

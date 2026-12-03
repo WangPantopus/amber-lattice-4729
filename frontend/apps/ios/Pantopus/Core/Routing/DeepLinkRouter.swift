@@ -21,7 +21,7 @@ import Logging
 final class DeepLinkRouter {
     /// A business owner view's section a link can name (`?tab=` on `/app/businesses/:id/dashboard`).
     enum BusinessOwnerSection: String, Equatable {
-        case payments, invoices, legal
+        case payments, invoices, legal, money
         /// "Your business file" (F1): the F2 expiry notice opens it.
         case file
     }
