@@ -120,9 +120,39 @@ function isoDay(value) {
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString().slice(0, 10);
 }
 
+const KIND_LABELS = {
+  contractor_licence: 'Contractor', nonprofit: 'Nonprofit', health_credential: 'Health provider', carrier: 'Carrier',
+  childcare_licence: 'Childcare', liquor_licence: 'Bar or liquor store', registration: null,
+};
+const sentence = (text) => {
+  const t = String(text || '').trim().toLowerCase();
+  return t ? t[0].toUpperCase() + t.slice(1) : null;
+};
+
+/**
+ * What a record's business does, in a few words: its licence specialty ("Painting/wallcovering"), its licence type
+ * when the specialty says nothing ("General contractor", "Electrical contractor"), the health taxonomy, or its kind.
+ */
+function categoryOfRecord(record) {
+  if (!record) return null;
+  const licence = record.facts?.licence || {};
+  const specialty = Array.isArray(licence.specialties) ? licence.specialties[0] : null;
+  const type = licence.type ? String(licence.type) : '';
+  // WA's construction licences name a trade as the specialty; its plumbing and electrical licences name a level there
+  // ("RESIDENTIAL", "JOURNEY LEVEL"), so the type says more. Oregon's types carry residential/commercial and a level.
+  if (/^construction contractor$/i.test(type)) {
+    return specialty && !/^general$/i.test(specialty) ? sentence(specialty) : 'General contractor';
+  }
+  if (type) return sentence(type.replace(/^(residential|commercial)\s+/i, '').replace(/\s+level\s+\d+$/i, ''));
+  if (specialty) return sentence(specialty);
+  const taxonomy = record.facts?.health?.taxonomies?.find((t) => t.primary) || record.facts?.health?.taxonomies?.[0];
+  if (taxonomy?.label) return taxonomy.label;
+  return KIND_LABELS[record.kind] || null;
+}
+
 // A domain on this many listings or more is a chain's: its email or DNS proves a job there, not one store.
 const CHAIN_LISTINGS = 3;
 
 module.exports = {
-  CHAIN_LISTINGS, httpsUrl, isoDay, domainOf, ownDomain, isSharedSite, isFreeEmailDomain, maskPhone, displayPhone, maskEmail, availableProofs, PROOF_ORDER,
+  categoryOfRecord, CHAIN_LISTINGS, httpsUrl, isoDay, domainOf, ownDomain, isSharedSite, isFreeEmailDomain, maskPhone, displayPhone, maskEmail, availableProofs, PROOF_ORDER,
 };

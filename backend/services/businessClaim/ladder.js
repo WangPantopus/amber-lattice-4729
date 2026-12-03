@@ -14,7 +14,7 @@ const codes = require('./codes');
 const evidence = require('./evidence');
 const link = require('./link');
 const {
-  ownDomain, domainOf, isSharedSite, isFreeEmailDomain, maskPhone, displayPhone, maskEmail, isoDay,
+  ownDomain, domainOf, isSharedSite, isFreeEmailDomain, maskPhone, displayPhone, maskEmail, isoDay, categoryOfRecord,
 } = require('./proofs');
 const { sendClaimCodeEmail, canSendEmail } = require('./emailCode');
 const { findToken } = require('./domainCheck');
@@ -423,7 +423,7 @@ async function linkedRecordCandidates(businessUserId) {
       state: r.state, zipcode: r.zipcode, street: r.is_home_like || r.is_individual ? null : (r.address || null),
       licence: r.identifiers?.licence || null, status: r.status, valid_until: isoDay(r.valid_until),
       phone_hint: maskPhone(r.phone_e164), has_phone: Boolean(r.phone_e164), website_domain: r.website_domain || null,
-      checked_on: isoDay(r.fetched_at), claimed: true,
+      checked_on: r.checked_on || isoDay(r.fetched_at), claimed: true, category: categoryOfRecord(r),
     is_individual: Boolean(r.is_individual), is_home_like: Boolean(r.is_home_like),
   });
   return more.map((m) => toCandidate(m.value)).filter(Boolean);

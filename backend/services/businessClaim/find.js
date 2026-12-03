@@ -9,7 +9,7 @@ const directDb = require('../../config/directDb');
 const logger = require('../../utils/logger');
 const { tie, namesAgree, foldName, normalizePhone, normalizeStreet } = require('../../utils/businessTieRule');
 const sources = require('./sources');
-const { availableProofs, maskPhone, displayPhone, domainOf, isoDay } = require('./proofs');
+const { availableProofs, maskPhone, displayPhone, domainOf, isoDay, categoryOfRecord } = require('./proofs');
 const { chainDomainsOf } = require('./link');
 
 const MAX_RESULTS = 8;
@@ -64,7 +64,10 @@ async function attachTieFields(candidates) {
   const full = await Promise.all(missing.map((c) => sources.call('records', 'getRecord', [c.id], null)));
   missing.forEach((c, i) => {
     const record = full[i].value;
-    if (record) c._server = { phone_e164: record.phone_e164 || null, address: record.address || null, zipcode: record.zipcode || null };
+    if (record) {
+      c._server = { phone_e164: record.phone_e164 || null, address: record.address || null, zipcode: record.zipcode || null };
+      c._category = categoryOfRecord(record);
+    }
   });
 }
 
@@ -94,7 +97,7 @@ function fromRecord(c, exact) {
     source_label: c.source_label || 'Public record',
     kind: c.kind,
     name: c.name,
-    category: c.category || null,
+    category: c.category || c._category || null,
     street: c.is_home_like || c.is_individual ? null : (c.street || null),
     city: c.city || null,
     state: c.state || null,

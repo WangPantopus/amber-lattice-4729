@@ -4,9 +4,28 @@
 // records a proof linked to the business, from the public records module (trustLinesFor). Only with business_claim on
 // for the viewer (everyone, or a signed-in viewer on the beta list); off, the keys are absent.
 
+const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { isFeatureEnabled } = require('../featureFlagService');
 const sources = require('./sources');
+
+/**
+ * Each official line's key, the same in the business file and on the public page: its kind ('licence', 'bond'), and
+ * for a second line of the same kind (two linked records) 'licence_2', 'licence_3'.
+ */
+function lineKeys(lines) {
+  const seen = {};
+  return (lines || []).map((line) => {
+    seen[line.kind] = (seen[line.kind] || 0) + 1;
+    return seen[line.kind] > 1 ? `${line.kind}_${seen[line.kind]}` : line.kind;
+  });
+}
+
+/** The owner's dated answer to an official line, as the public page shows it (never who wrote it). */
+function publicResponse(override) {
+  const response = override?.response;
+  return response && response.text ? { text: response.text, at: response.at || null } : null;
+}
 
 /**
  * @param {string} businessUserId
@@ -22,14 +41,22 @@ async function trustFor(businessUserId, viewer) {
   }
   const { value } = await sources.call('records', 'trustLinesFor', [businessUserId, { today: new Date() }], null);
   if (!value || !Array.isArray(value.trust_lines) || !value.trust_lines.length) return null;
+  // Plan rule 3: the owner can answer an official line; the page shows the answer, dated, beside it.
+  const { data: profile } = await supabaseAdmin.from('BusinessProfile').select('attributes')
+    .eq('business_user_id', businessUserId).maybeSingle();
+  const overrides = profile?.attributes?.file_overrides || {};
+  const keys = lineKeys(value.trust_lines);
   return {
-    trust_lines: value.trust_lines.map((line) => ({
-      kind: line.kind, text: line.text, state: line.state, source_label: line.source_label || null,
-      checked_on: line.checked_on || null,
-    })),
+    trust_lines: value.trust_lines.map((line, i) => {
+      const response = publicResponse(overrides[keys[i]]);
+      return {
+        kind: line.kind, text: line.text, state: line.state, source_label: line.source_label || null,
+        checked_on: line.checked_on || null, ...(response ? { response } : {}),
+      };
+    }),
     trust_source: value.trust_source || null,
     trust_checked_on: value.trust_checked_on || null,
   };
 }
 
-module.exports = { trustFor };
+module.exports = { trustFor, lineKeys, publicResponse };
