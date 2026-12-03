@@ -74,8 +74,8 @@ Contents:
     home, saving a place, or opening Around you for an area (`POST /api/saved-places/area/around`).
   - **Metros:** made with their first county, or ahead of time with `scripts/seed-around-you-tiers.js --metros`.
   - **Towns:** get their own region only when the civic discovery finds a town site with feeds of its own. On the
-    local rig it made all seven Clark County towns' (Camas, Vancouver, Battle Ground, Ridgefield, Washougal, La Center,
-    Yacolt) and Jefferson, Iowa's.
+    local rig it made regions for seven Clark County, WA towns (Camas, Vancouver, Battle Ground, Ridgefield,
+    Washougal, La Center, Yacolt), four Lake County, FL towns and Jefferson, Iowa.
 - **Caches:** every process keeps the active regions in memory. When a writer changes a region, it bumps
   `updated_at` (`touchRegions`). Each process checks the region count and the newest `updated_at` every 30 seconds and
   reloads when either changed. `geoResolver.onRegionsChanged(fn)` lets the magazine drop its page cache at the same time.
@@ -332,8 +332,8 @@ gov, Crime & safety, Sports.
 - the sitemap list.
 
 Only stories whose brief a model wrote are public. Listings, road projects, forecast discussions and facts-only
-briefs never are. The web's
-`/news` pages, sitemap entries, share cards and tags are described in [the search guide](../../seo/README.md).
+briefs never are. The web's `/news` pages, sitemap entries, share cards and tags are described in
+[the search guide](../../seo/README.md).
 Canonical links use `PUBLIC_WEB_URL` (default `https://pantopus.com`).
 
 ## 8. Settings
@@ -384,8 +384,8 @@ Prices as published on Anthropic's pricing page on December 3, 2026; check befor
   - Each run logs `Around you source finder run` with its tokens and searches.
 - **Source screen:** one small low-effort call per finder run.
 - **Mapbox geocoding:** at most one lookup per written brief (landmarks use the venues index), again each time a
-  brief is rewritten. Temporary geocoding is free up to 100,000
-  requests a month, then $0.75 per 1,000. See the open item on storing pins.
+  brief is rewritten. Temporary geocoding is free up to 100,000 requests a month, then $0.75 per 1,000. See the open
+  item on storing pins.
 - **Everything else is free and keyless:** NOAA, NWS pages, USGS, FEMA, NIFC, the work-zone registry, FDA, CPSC,
   Legistar, GDELT, government sites. WSDOT and NPS keys are free.
 
@@ -487,14 +487,15 @@ databases.
 
 - **Mapbox pins.** Briefs geocode with Mapbox's temporary endpoint (`mapbox.places`) and keep the pin on the story,
   including for briefs written ahead of time with no one reading. Mapbox's documentation says that endpoint must be
-  triggered by user activity, and that storing results is its permanent endpoint (through Mapbox sales). Landmark pins don't have this problem: they come
-  from the venues index (OpenStreetMap, ODbL), which may be stored with its credit. The options:
+  triggered by user activity, and that storing results is its permanent endpoint (through Mapbox sales). Landmark
+  pins don't have this problem: they come from the venues index (OpenStreetMap, ODbL), which may be stored with its
+  credit. The options:
   - ask Mapbox for permanent geocoding;
   - keep pins only from the venues index;
   - or use a public-domain geocoder for addresses.
 - **GDELT** answered 429 ("one request every 5 seconds") to almost every request from the build's machine, even
-  after 16 quiet minutes. It stays a best-effort backstop, pausing an hour after each 429. GDELT suggests its bulk
-  web ngrams dataset for heavy users.
+  after 16 quiet minutes, and again on December 3 at 02:17 and 02:31 UTC. It stays a best-effort backstop, pausing
+  an hour after each 429. GDELT suggests its bulk web ngrams dataset for heavy users.
 - **Directories:** INN, LION Publishers, 6AM City and Axios Local need written permission or a member export.
   CPB's station list (478 public radio and TV newsrooms) exists only in Internet Archive copies, whose terms say
   research use; it is kept outside the repo until you decide.
@@ -512,6 +513,6 @@ databases.
 | The hourly job | `backend/jobs/aroundYouFeeds.js` |
 | Admin | `backend/routes/adminAroundSources.js`, `frontend/apps/web/src/app/(site)/(app)/app/admin/sources/page.tsx` |
 | Stories, briefs, magazine | `backend/services/aroundYou/clusterer.js`, `storyMatch.js`, `briefGenerator.js`, `magazine.js`, `sections.js`, `storyDto.js`, `topics.js`, `publicNews.js`, `backend/services/aroundYouService.js`, `backend/routes/aroundYou.js`, `backend/routes/publicNews.js` |
-| Seeder Lambda | `pantopus-seeder/src/handlers/fetcher.py`, `discovery.py`, `pipeline/dedup.py`, `relevance_filter.py`, `topic_dedup.py` |
+| Seeder Lambda | `pantopus-seeder/src/handlers/fetcher.py`, `src/handlers/discovery.py`, `src/pipeline/dedup.py`, `src/pipeline/relevance_filter.py`, `src/pipeline/topic_dedup.py` |
 | Web | `frontend/apps/web/src/components/hub/around-you/`, `src/app/(site)/(app)/app/today/around/[storyId]/`, `src/app/(site)/news/` |
 | Scripts | `backend/scripts/seed-around-you-tiers.js` (`--metros`, `--county`), `backend/scripts/seed-around-you-directory.js` |
