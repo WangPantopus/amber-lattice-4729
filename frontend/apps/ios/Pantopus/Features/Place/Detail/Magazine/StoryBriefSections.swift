@@ -215,7 +215,7 @@ struct StoryCitedText: View {
     static func attributed(_ text: String, size: CGFloat, ink: ReaderInk) -> AttributedString {
         var result = AttributedString()
         var rest = text[...]
-        while let match = rest.firstMatch(of: /\[(\d{1,2})\]/) {
+        while let match = rest.firstMatch(of: #/\[(\d{1,2})\]/#) {
             result += AttributedString(String(rest[..<match.range.lowerBound]))
             var cite = AttributedString("[\(match.output.1)]")
             cite.link = URL(string: "\(scheme)://\(match.output.1)")

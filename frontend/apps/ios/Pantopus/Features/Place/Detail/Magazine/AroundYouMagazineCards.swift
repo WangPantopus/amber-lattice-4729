@@ -28,7 +28,7 @@ struct MagazineLeadCard: View {
             Button(action: onOpen) {
                 VStack(alignment: .leading, spacing: 0) {
                     if let hero = story.hero {
-                        StoryHeroView(hero: hero, compact: true)
+                        StoryHeroView(hero: hero, compact: true, headline: story.headline)
                             .padding([.horizontal, .top], Spacing.s3)
                             // The card's tap opens the story; the hero's own controls are the reader's.
                             .allowsHitTesting(false)
@@ -54,22 +54,27 @@ struct MagazineLeadCard: View {
         }
     }
 
+    /// "Roads & weather · 3 sources · 2 updates" ("· Portland area" after the topic for a metro or state story).
+    private var leadMeta: some View {
+        let dot = Text(" · ")
+        var line = Text(story.topicText).foregroundStyle(story.topicColor)
+        if let place = story.widerPlace {
+            line = line + dot + Text(place)
+        }
+        line = line + dot + Text(story.sourcesText)
+        if story.timelineCount > 1 {
+            line = line + dot + Text("\(story.timelineCount) updates")
+        }
+        return line
+            .scaledFont(11, weight: .semibold, relativeTo: .caption2)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .lineLimit(2)
+    }
+
     private var details: some View {
         let counts = MagazineCounts(story)
         return VStack(alignment: .leading, spacing: Spacing.s2) {
-            HStack(spacing: Spacing.s1 + 2) {
-                Text(story.topicText)
-                    .foregroundStyle(story.topicColor)
-                Text("·")
-                Text(story.sourcesText)
-                if story.timelineCount > 1 {
-                    Text("·")
-                    Text("\(story.timelineCount) updates")
-                }
-            }
-            .scaledFont(11, weight: .semibold, relativeTo: .caption2)
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            .lineLimit(1)
+            leadMeta
             Text(story.headline)
                 .scaledFont(20, weight: .bold, design: .serif, relativeTo: .title3)
                 .foregroundStyle(Theme.Color.appText)
@@ -170,21 +175,20 @@ struct MagazineStoryRow: View {
         .accessibilityIdentifier("aroundYouStory_\(story.id)")
     }
 
+    /// "Politics & gov · Portland area · 2 sources · 1h ago" as one text, so a long line wraps instead of cutting words.
     private var meta: some View {
-        HStack(spacing: Spacing.s1 + 2) {
-            Text(story.topicText)
-                .foregroundStyle(story.topicColor)
-            Text("·").foregroundStyle(Theme.Color.appTextMuted)
-            Text(story.sourcesText)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-            if let updated = MagazineTime.ago(story.updatedAt ?? story.publishedAt) {
-                Text("·").foregroundStyle(Theme.Color.appTextMuted)
-                Text(updated)
-                    .foregroundStyle(Theme.Color.appTextMuted)
-            }
+        let dot = Text(" · ").foregroundStyle(Theme.Color.appTextMuted)
+        var line = Text(story.topicText).foregroundStyle(story.topicColor)
+        if let place = story.widerPlace {
+            line = line + dot + Text(place).foregroundStyle(Theme.Color.appTextSecondary)
         }
-        .scaledFont(11, weight: .semibold, relativeTo: .caption2)
-        .lineLimit(1)
+        line = line + dot + Text(story.sourcesText).foregroundStyle(Theme.Color.appTextSecondary)
+        if let updated = MagazineTime.ago(story.updatedAt ?? story.publishedAt) {
+            line = line + dot + Text(updated).foregroundStyle(Theme.Color.appTextMuted)
+        }
+        return line
+            .scaledFont(11, weight: .semibold, relativeTo: .caption2)
+            .lineLimit(2)
     }
 }
 
@@ -245,14 +249,30 @@ struct MagazineStoryTile: View {
             .frame(width: side, height: side)
             .clipped()
         case let .typography(masthead):
-            Text(masthead.callout.isEmpty ? story.topicText : masthead.callout)
-                .scaledFont(12, weight: .heavy, design: .serif, relativeTo: .caption)
-                .foregroundStyle(Theme.Color.primaryInk)
-                .multilineTextAlignment(.center)
-                .minimumScaleFactor(0.6)
-                .lineLimit(3)
+            // A short callout ("1% → 3%") fits the tile; a long one is the story's topic glyph.
+            if let callout = masthead.callout(besides: story.headline), callout.count <= 16 {
+                Text(callout)
+                    .scaledFont(12, weight: .heavy, design: .serif, relativeTo: .caption)
+                    .foregroundStyle(Theme.Color.primaryInk)
+                    .multilineTextAlignment(.center)
+                    .minimumScaleFactor(0.6)
+                    .lineLimit(3)
+            } else {
+                topicGlyph
+            }
         case nil:
-            Icon(.fileText, size: 20, color: Theme.Color.appTextMuted)
+            topicGlyph
+        }
+    }
+
+    private var topicGlyph: some View {
+        VStack(spacing: 3) {
+            Icon(story.topicIcon, size: 20, color: story.isSensitive ? Theme.Color.warning : Theme.Color.primaryInk)
+            Text(story.topicText.components(separatedBy: " ").first ?? story.topicText)
+                .scaledFont(10, weight: .semibold, relativeTo: .caption2)
+                .foregroundStyle(Theme.Color.appTextMuted)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
     }
 
@@ -353,7 +373,7 @@ enum MagazineAccessibility {
     @MainActor
     static func label(_ story: AroundYouStoryCardDTO, lead: Bool) -> String {
         let counts = MagazineCounts(story)
-        var parts = [lead ? "Lead story" : nil, story.topicText, story.headline, story.dek, story.sourcesText]
+        var parts = [lead ? "Lead story" : nil, story.topicText, story.widerPlace, story.headline, story.dek, story.sourcesText]
         parts.append(MagazineTime.updated(story))
         if story.isOfficial { parts.append("Official brief") }
         if case let .map(map)? = story.hero, let distance = map.distanceLabel { parts.append(distance) }

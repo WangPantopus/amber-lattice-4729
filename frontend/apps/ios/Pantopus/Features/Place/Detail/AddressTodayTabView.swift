@@ -34,6 +34,8 @@ struct AddressTodayTabView: View {
     @State private var resolvedUserID: String?
     /// Needs you (AI phase 3): one list for the tab, whichever view shows it.
     @State private var needsYou = TodayNeedsYouModel()
+    /// "Top local briefs around you", under the sky.
+    @State private var localBriefs = TodayLocalBriefsModel()
     /// Around you (2026-11-14): Today's second half for the place shown, and which half shows.
     @State private var aroundYou = TodayAroundYouModel()
     @State private var half: TodayHalf = .home
@@ -58,14 +60,18 @@ struct AddressTodayTabView: View {
             .overlay(alignment: .topLeading) { aroundPageBeside(pages) }
             // A post's pictures and its story open over Today, whichever screen the post is on.
             .presentsPosts(aroundYou.presentations)
+            .modifier(TodayStoryLinkOpener(aroundYou: aroundYou, half: $half, resolved: resolved, hasPlace: detail != nil))
             .task(id: resolveKey) {
                 guard rootTabs.selected == .today else { return }
                 await resolveHome()
                 await refreshAreaIfOld()
             }
-            // Needs you reads again each time Today shows, beside the place.
+            // Needs you and the local briefs read again each time Today shows, beside the place.
             .task(id: resolveKey) {
-                if rootTabs.selected == .today { await needsYou.load() }
+                guard rootTabs.selected == .today else { return }
+                async let briefs: Void = localBriefs.load()
+                await needsYou.load()
+                await briefs
             }
             // Around you reads once the place is known, and again each time Today
             // shows; its kept copy shows (with the switch) while the read is out.
@@ -235,6 +241,7 @@ struct AddressTodayTabView: View {
                 savedPlace: savedPlace,
                 claim: claimInReview,
                 needsYou: needsYou,
+                localBriefs: localBriefs,
                 onAddHome: onAddHome,
                 onAddAddress: detail.area == nil ? nil : { rootTabs.openAddressFirst() },
                 onResolvePlace: resolveHome
@@ -254,30 +261,6 @@ struct AddressTodayTabView: View {
                 TodayAreaStartCard(onLocated: showArea) { rootTabs.openAddressFirst() }
             }
         }
-    }
-
-    /// Could not ask which home is primary (offline, a dead spot, a 5xx).
-    /// This is not "no home": say so and offer a retry rather than sending
-    /// a verified resident off to claim an address they already own.
-    private var couldNotLoad: some View {
-        VStack(spacing: 10) {
-            Text("Couldn't load your place")
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(Theme.Color.appText)
-            Text("Check your connection and try again.")
-                .font(.system(size: 14))
-                .multilineTextAlignment(.center)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-            PrimaryButton(title: "Try again") { Task { await resolveHome() } }
-        }
-        .padding(24)
-        .frame(maxWidth: .infinity)
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.Color.appBorder, lineWidth: 1))
-        .padding(.horizontal, 16)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .accessibilityIdentifier("addressTodayLoadFailed")
     }
 
     private func resolveHome() async {
@@ -398,6 +381,30 @@ struct AddressTodayTabView: View {
 }
 
 extension AddressTodayTabView {
+    /// Could not ask which home is primary (offline, a dead spot, a 5xx).
+    /// This is not "no home": say so and offer a retry rather than sending
+    /// a verified resident off to claim an address they already own.
+    private var couldNotLoad: some View {
+        VStack(spacing: 10) {
+            Text("Couldn't load your place")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(Theme.Color.appText)
+            Text("Check your connection and try again.")
+                .font(.system(size: 14))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+            PrimaryButton(title: "Try again") { Task { await resolveHome() } }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
+        .background(Theme.Color.appSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.Color.appBorder, lineWidth: 1))
+        .padding(.horizontal, 16)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .accessibilityIdentifier("addressTodayLoadFailed")
+    }
+
     /// The page right of the list in Around you's two pages: the open story in the reader (the magazine), or the open
     /// post (a server from before the magazine). Not while it is still on the stack, on its way here (a fold or a turn
     /// under way).
@@ -416,6 +423,43 @@ extension AddressTodayTabView {
                 .frame(maxHeight: .infinity)
                 .padding(.leading, pages.trailingX)
         }
+    }
+}
+
+/// Opens a story asked for by a link (`TodayStoryLinks`): in Around you's magazine when the place has one (Today
+/// switches to Around you), else pushed over Today on its own. Waits while Today is still finding its place and
+/// reading Around you.
+private struct TodayStoryLinkOpener: ViewModifier {
+    let aroundYou: TodayAroundYouModel
+    @Binding var half: TodayHalf
+    let resolved: Bool
+    let hasPlace: Bool
+    @State private var links = TodayStoryLinks.shared
+    @State private var pushed: TodayStoryLinkRequest?
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: links.request, initial: true) { _, _ in take() }
+            .onChange(of: resolved) { _, _ in take() }
+            .onChange(of: aroundYou.page?.magazine != nil) { _, _ in take() }
+            .navigationDestination(item: $pushed) { request in
+                LinkedStoryReader(key: request.key) { pushed = nil }
+                    .toolbar(.hidden, for: .navigationBar)
+            }
+    }
+
+    private func take() {
+        guard let request = links.request else { return }
+        if aroundYou.available, aroundYou.page?.magazine != nil {
+            links.taken(request)
+            half = .around
+            aroundYou.magazine.openFromLink(request)
+            return
+        }
+        // Still finding the place, or reading its Around you: wait for it.
+        guard resolved, !hasPlace || aroundYou.page != nil else { return }
+        links.taken(request)
+        pushed = request
     }
 }
 
@@ -477,6 +521,7 @@ private struct AddressTodayLoaded: View {
     /// A claim in review: this is the claimed address's public view, its status on top.
     let claim: OwnershipClaimDTO?
     let needsYou: TodayNeedsYouModel
+    let localBriefs: TodayLocalBriefsModel
     let onAddHome: () -> Void
     /// An area's "Add your address" (TABCARD 4a): Place's address-first screen.
     let onAddAddress: (() -> Void)?
@@ -560,7 +605,8 @@ private struct AddressTodayLoaded: View {
                         onOpenTask: { homeId, taskId in openedTask = TodayOpenedTask(homeId: homeId, taskId: taskId) },
                         needsYou: needsYou,
                         lead: claim != nil || savedAnchorMatches ? AnyView(lead) : nil,
-                        onAddAddress: onAddAddress
+                        onAddAddress: onAddAddress,
+                        localBriefs: localBriefs
                     )
                 )
             }

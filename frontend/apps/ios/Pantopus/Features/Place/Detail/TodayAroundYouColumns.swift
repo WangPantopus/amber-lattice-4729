@@ -57,6 +57,12 @@ struct TodayAroundYouColumns: Equatable {
             leadingWidth = hinge.minX
             trailingX = hinge.maxX
             trailingWidth = width - hinge.maxX
+        } else if hinge != nil {
+            // A hinge that leaves one side too narrow: halves, so neither page runs across it.
+            let half = (width / 2).rounded(.down)
+            leadingWidth = half
+            trailingX = half
+            trailingWidth = width - half
         } else {
             let list = min(Self.listWidth, max(Self.minimumPage, width - Self.readerRoom)).rounded(.down)
             leadingWidth = list

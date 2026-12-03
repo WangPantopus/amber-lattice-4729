@@ -85,7 +85,17 @@ struct AroundYouMagazineView: View {
             model.closeStory()
             Task { await onRefresh() }
         }
-        .onChange(of: readerBeside, initial: true) { _, _ in placeReader() }
+        .onChange(of: readerBeside, initial: true) { _, _ in
+            placeReader()
+            openLeadBeside()
+        }
+        .onChange(of: model.lead?.id) { _, _ in openLeadBeside() }
+        // A story from a link (a notification, a briefing row, a public story tapped in the app).
+        .onChange(of: model.linkedStory, initial: true) { _, request in
+            guard let request else { return }
+            model.linkTaken(request)
+            open(request.key)
+        }
         .onChange(of: isMoving) { _, _ in placeReader() }
         .accessibilityIdentifier("aroundYouMagazine")
     }
@@ -231,6 +241,14 @@ struct AroundYouMagazineView: View {
 
     // MARK: - Opening
 
+    /// Beside the magazine the reader is never empty for long: the lead story opens there, as the design draws the
+    /// newspaper split, until the person picks another.
+    private func openLeadBeside() {
+        guard readerBeside, model.openedStoryId == nil, let lead = model.lead ?? model.stories.first else { return }
+        model.openLead(lead.id, in: model.shownOrder)
+        model.readerMoved(beside: true)
+    }
+
     private func open(_ storyId: String) {
         model.open(storyId: storyId, in: model.shownOrder)
         if readerBeside {
@@ -287,6 +305,11 @@ struct AroundYouMagazineView: View {
             keepKeyboard()
             withTransaction(transaction) { readerPushed = false }
         } else {
+            // The lead the magazine opened beside itself is not pushed once the window narrows: the person picks.
+            if model.openedByMagazine, !readerPushed {
+                model.closeStory()
+                return
+            }
             let open = model.openedStoryId != nil
             guard readerPushed != open else { return }
             model.readerScreenMoved()

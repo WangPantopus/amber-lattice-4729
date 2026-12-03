@@ -96,7 +96,7 @@ struct MagazineAlertStrip: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if alert.storyId != nil || alert.url != nil {
-                    Text(alert.storyId != nil ? "Brief →" : "Open ↗")
+                    Text(alert.storyId != nil ? "Brief →" : "Details ↗")
                         .scaledFont(12, weight: .bold, relativeTo: .caption)
                         .foregroundStyle(tone)
                 }

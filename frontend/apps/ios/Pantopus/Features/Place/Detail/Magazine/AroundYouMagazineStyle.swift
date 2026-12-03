@@ -122,6 +122,39 @@ extension AroundYouStoryCardDTO {
     var topicText: String {
         topicLabel.isEmpty ? (placeLabel ?? "Local news") : topicLabel
     }
+
+    /// The place on the meta line of a metro or state story ("Portland area"), so nobody reads another county as their
+    /// own (AYM contract §4); nil for a town or county story, whose meta line is as designed.
+    var widerPlace: String? {
+        guard geoTier == "metro" || geoTier == "state", let placeLabel, !placeLabel.isEmpty else { return nil }
+        return placeLabel
+    }
+
+    /// The topic's glyph, for a tile with no map or number (an unknown topic, `local` included, gets the megaphone).
+    var topicIcon: PantopusIcon {
+        switch topic {
+        case "roads": .car
+        case "politics": .landmark
+        case "kids": .graduationCap
+        case "business": .briefcase
+        case "crime": .shieldAlert
+        case "sports": .flag
+        case "events": .calendarDays
+        default: .megaphone
+        }
+    }
+}
+
+extension AroundYouHeroDTO.Masthead {
+    /// The callout where it says something the headline doesn't: a masthead that only repeats the headline (or its
+    /// start, cut with "…") shows its eyebrow and caption alone.
+    func callout(besides headline: String?) -> String? {
+        let callout = callout.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !callout.isEmpty else { return nil }
+        guard let headline else { return callout }
+        let start = callout.trimmingCharacters(in: CharacterSet(charactersIn: "…. ")).lowercased()
+        return headline.lowercased().hasPrefix(start) ? nil : callout
+    }
 }
 
 /// The open story beside the magazine (iPhone Duo and iPad): its card is drawn selected.

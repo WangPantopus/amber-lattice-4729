@@ -319,8 +319,24 @@ final class AroundYouMagazineModel {
 
     // MARK: - The open story
 
+    /// The open story was opened by the magazine itself (the lead, beside the magazine), not by the person: a window
+    /// too narrow for two pages closes it instead of pushing it.
+    private(set) var openedByMagazine = false
+
+    /// Opens the lead story beside the magazine, as the newspaper split shows it before anything is picked.
+    func openLead(_ storyId: String, in order: [String]) {
+        open(storyId: storyId, in: order)
+        openedByMagazine = true
+    }
+
+    /// The person read on in the story the magazine opened (scrolled it): it is theirs now, kept through a fold.
+    func readerEngaged() {
+        openedByMagazine = false
+    }
+
     /// Opens a story from a card. `order` is the list it was opened from (Prev and Next step through it).
     func open(storyId: String, in order: [String]) {
+        openedByMagazine = false
         readingOrder = order.isEmpty ? [storyId] : order
         guard openedStoryId != storyId else { return }
         openedStoryId = storyId
@@ -328,10 +344,23 @@ final class AroundYouMagazineModel {
         readers = readers.filter { $0.key == storyId }
     }
 
+    /// A story asked for by a link (`TodayStoryLinks`): the magazine's screen opens it where the room is.
+    private(set) var linkedStory: TodayStoryLinkRequest?
+
+    func openFromLink(_ request: TodayStoryLinkRequest) {
+        linkedStory = request
+    }
+
+    /// The magazine's screen took the linked story.
+    func linkTaken(_ request: TodayStoryLinkRequest) {
+        if linkedStory == request { linkedStory = nil }
+    }
+
     /// The open story closed (Back, or its place or account went).
     func closeStory() {
         openedStoryId = nil
         readerShowsBeside = false
+        openedByMagazine = false
     }
 
     /// The reader beside the magazine shows: where to tap before a story is picked, or the story once it is there.

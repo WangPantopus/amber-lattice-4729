@@ -226,18 +226,32 @@ struct StoryTalkSection: View {
     }
 
     private func commentRow(_ comment: PostCommentRow) -> some View {
-        CommentRow(
+        let id = comment.id
+        let ask: @MainActor () -> Void = { commentPendingDelete = id }
+        let flag: @MainActor () -> Void = { commentPendingReport = id }
+        // Your own reply can be deleted; someone else's reported.
+        var delete: (@MainActor () -> Void)?
+        var report: (@MainActor () -> Void)?
+        if comment.isOwn {
+            delete = ask
+        } else {
+            report = flag
+        }
+        let avatar: @MainActor () -> Void = {
+            if let userId = comment.authorUserId, comment.penNameId == nil { onOpenProfile(userId) }
+        }
+        let reply: @MainActor () -> Void = {
+            talk.beginReply(to: comment)
+            composerFocused = true
+        }
+        let like: @MainActor () -> Void = { Task { await talk.toggleCommentLike(commentId: comment.id) } }
+        return CommentRow(
             comment: comment,
-            onAvatarTap: {
-                if let userId = comment.authorUserId, comment.penNameId == nil { onOpenProfile(userId) }
-            },
-            onReply: {
-                talk.beginReply(to: comment)
-                composerFocused = true
-            },
-            onToggleLike: { Task { await talk.toggleCommentLike(commentId: comment.id) } },
-            onDelete: comment.isOwn ? { commentPendingDelete = comment.id } : nil,
-            onReport: comment.isOwn ? nil : { commentPendingReport = comment.id }
+            onAvatarTap: avatar,
+            onReply: reply,
+            onToggleLike: like,
+            onDelete: delete,
+            onReport: report
         )
     }
 
@@ -313,10 +327,12 @@ struct StoryTalkSection: View {
     private var canSend: Bool {
         !talk.isSendingComment && !talk.composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
+}
 
+private extension StoryTalkSection {
     /// A screen made anew by a fold or a turn while the reply box had the keyboard gives it back, once the box is in
     /// the window (the post page's own way, `PulsePostDetailLoadedContent.returnToComposer`).
-    private func giveKeyboardBack() async {
+    func giveKeyboardBack() async {
         guard talk.returnsToComposer else { return }
         var landed = false
         for (delayMs, settling): (UInt64, Bool) in [(80, true), (170, true), (250, true), (500, false)] {

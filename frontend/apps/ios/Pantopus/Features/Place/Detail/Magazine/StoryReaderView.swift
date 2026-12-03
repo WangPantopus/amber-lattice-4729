@@ -110,7 +110,7 @@ struct StoryReaderView: View {
         let ink = style.ink
         return HStack(spacing: Spacing.s2) {
             if showsBack {
-                chromeButton(ink: ink, named: "Back to the edition", identifier: "storyReaderBack", action: onBack) {
+                chromeButton(ink: ink, named: "Back to the edition", identifier: "storyReader.back", action: onBack) {
                     HStack(spacing: Spacing.s1) {
                         Icon(.arrowLeft, size: 14, color: ink.text)
                         Text("Edition").scaledFont(12, weight: .bold, relativeTo: .caption)
@@ -202,7 +202,7 @@ struct StoryReaderView: View {
                 ink: style.ink,
                 title: "This story isn't available",
                 message: "It may have been removed. The rest of your edition is still here.",
-                action: showsBack ? ("Back to the edition", onBack) : nil
+                action: backAction
             )
         case let .failed(message):
             StoryReaderMessage(ink: style.ink, title: "Couldn't open this story", message: message) {
@@ -223,6 +223,13 @@ struct StoryReaderView: View {
                 )
             }
         }
+    }
+
+    /// "Back to the edition" under a story that is gone, where the reader was pushed.
+    private var backAction: (String, @MainActor () -> Void)? {
+        guard showsBack else { return nil }
+        let back: @MainActor () -> Void = onBack
+        return ("Back to the edition", back)
     }
 
     private func openLink(_ url: URL) {
@@ -310,16 +317,16 @@ private struct StoryReaderMessage: View {
     let ink: ReaderInk
     let title: String
     let message: String
-    var action: (String, () -> Void)?
+    var action: (String, @MainActor () -> Void)?
 
-    init(ink: ReaderInk, title: String, message: String, action: (String, () -> Void)? = nil) {
+    init(ink: ReaderInk, title: String, message: String, action: (String, @MainActor () -> Void)? = nil) {
         self.ink = ink
         self.title = title
         self.message = message
         self.action = action
     }
 
-    init(ink: ReaderInk, title: String, message: String, retry: @escaping () -> Void) {
+    init(ink: ReaderInk, title: String, message: String, retry: @escaping @MainActor () -> Void) {
         self.init(ink: ink, title: title, message: message, action: ("Try again", retry))
     }
 

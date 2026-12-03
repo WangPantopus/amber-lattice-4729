@@ -67,7 +67,7 @@ struct StoryReaderAaPanel: View {
         .background(ink.surfaceRaised)
         .environment(\.colorScheme, paper.colorScheme)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("storyReaderAa")
+        .accessibilityIdentifier("storyReader.aaSheet")
     }
 
     private func paperButton(_ option: ReaderPaper, selected: Bool, ink: ReaderInk) -> some View {
@@ -90,7 +90,7 @@ struct StoryReaderAaPanel: View {
         .buttonStyle(.plain)
         .accessibilityLabel("\(option.label) paper")
         .accessibilityAddTraits(selected ? [.isSelected] : [])
-        .accessibilityIdentifier("storyReaderPaper_\(option.rawValue)")
+        .accessibilityIdentifier("storyReader.paper_\(option.rawValue)")
     }
 
     private func sizeButton(_ option: ReaderSize, selected: Bool, ink: ReaderInk) -> some View {
@@ -110,6 +110,6 @@ struct StoryReaderAaPanel: View {
         .buttonStyle(.plain)
         .accessibilityLabel("\(option.name) text")
         .accessibilityAddTraits(selected ? [.isSelected] : [])
-        .accessibilityIdentifier("storyReaderSize_\(option.label)")
+        .accessibilityIdentifier("storyReader.size_\(option.label)")
     }
 }

@@ -26,6 +26,7 @@ struct MagazineCalendarEvent: Identifiable, Hashable {
     let notes: String?
     let url: URL?
 
+    @MainActor
     init?(id: String, upcoming: AroundYouUpcomingDTO) {
         guard let start = MagazineTime.date(upcoming.startsAt) else { return nil }
         self.id = id
@@ -39,6 +40,7 @@ struct MagazineCalendarEvent: Identifiable, Hashable {
         url = upcoming.url.flatMap(URL.init(string:))
     }
 
+    @MainActor
     init?(id: String, action: AroundYouActionItemDTO, storyURL: String?) {
         guard let start = MagazineTime.date(action.startsAt) else { return nil }
         self.id = id

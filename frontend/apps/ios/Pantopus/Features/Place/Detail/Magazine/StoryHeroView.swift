@@ -87,6 +87,8 @@ struct StoryHeroView: View {
     let hero: AroundYouHeroDTO
     var compact = false
     var ink = StoryHeroInk.app
+    /// The story's headline: a masthead that only repeats it leaves it out.
+    var headline: String?
     /// The map opened wide (the reader's Expand).
     @State private var expandedMap: AroundYouHeroDTO.Map?
 
@@ -164,8 +166,8 @@ struct StoryHeroView: View {
                     .kerning(1.1)
                     .foregroundStyle(ReaderMasthead.eyebrow)
             }
-            if !masthead.callout.isEmpty {
-                Text(masthead.callout)
+            if let callout = masthead.callout(besides: headline) {
+                Text(callout)
                     .scaledFont(compact ? 26 : 30, weight: .bold, design: .serif, relativeTo: .title)
                     .foregroundStyle(ReaderMasthead.callout)
                     .fixedSize(horizontal: false, vertical: true)
@@ -273,7 +275,7 @@ private struct StoryMapHero: View {
         }
         .buttonStyle(.plain)
         .accessibilityHint(hint)
-        .accessibilityIdentifier("storyMap\(title)")
+        .accessibilityIdentifier(title == "Expand" ? "storyReader.mapExpand" : "storyReader.mapDirections")
     }
 }
 

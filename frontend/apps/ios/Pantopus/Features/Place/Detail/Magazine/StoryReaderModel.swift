@@ -181,6 +181,7 @@ final class StoryReaderModel {
     private func apply(_ answer: AroundYouStoryDetailDTO) {
         detail = answer
         phase = .loaded
+        if answer.story.briefPending { briefWait = .waiting }
         if talk == nil { makeTalk(for: answer.story) }
     }
 

@@ -221,3 +221,13 @@ public struct AroundYouLocalBriefDTO: Decodable, Sendable, Hashable, Identifiabl
         link = c.lenient(String.self, forKey: .link)
     }
 }
+
+/// The briefing's local briefs, row by row: a row this build can't read is left out, and a list that isn't one reads
+/// as empty, so the briefing itself always decodes.
+public struct AroundYouLocalBriefs: Decodable, Sendable, Hashable {
+    public let items: [AroundYouLocalBriefDTO]
+
+    public init(from decoder: any Decoder) throws {
+        items = (try? LossyList<AroundYouLocalBriefDTO>(from: decoder).items) ?? []
+    }
+}

@@ -33,7 +33,7 @@ struct StoryReaderPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s5) {
                     if let hero = reader.hero {
-                        StoryHeroView(hero: hero, compact: false, ink: StoryHeroInk.paper(style.paper))
+                        StoryHeroView(hero: hero, compact: false, ink: StoryHeroInk.paper(style.paper), headline: story.headline)
                             .id("hero")
                     }
                     StoryHeadlineBlock(story: story, brief: reader.brief, style: style, onMute: onMuted)
@@ -69,7 +69,10 @@ struct StoryReaderPage: View {
             .scrollPosition(id: $topPart, anchor: .top)
             .refreshable { await reader.refresh() }
             .onAppear { if let place = reader.scrollPlace { topPart = place } }
-            .onChange(of: topPart) { _, part in reader.scrollPlace = part }
+            .onChange(of: topPart) { _, part in
+                reader.scrollPlace = part
+                if let part, part != "hero", part != "headline" { magazine.readerEngaged() }
+            }
             .onChange(of: reader.citeCount) { _, _ in
                 guard let index = reader.citedSource else { return }
                 withAnimation(.easeInOut(duration: 0.35)) {
