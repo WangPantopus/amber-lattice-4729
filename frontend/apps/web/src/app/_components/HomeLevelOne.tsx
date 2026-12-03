@@ -221,10 +221,10 @@ export default function LevelOne() {
           {
             title: 'Around you',
             items: [
-              'Local headlines from local outlets, each one linked',
-              'Events, the season, and on this day',
+              'Local news briefs, every source linked',
+              'Events, roads, schools and town hall',
               'React, reply and repost',
-              'No crime feed, no obituaries, no party politics',
+              'Mute crime, politics or sports in one tap',
             ],
           },
           {

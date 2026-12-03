@@ -59,7 +59,9 @@ import TopicsButton from '@/components/hub/around-you/TopicsButton';
 import LocalBriefs from '@/components/hub/around-you/LocalBriefs';
 import StoryReader from '@/components/hub/around-you/StoryReader';
 import { townOf } from '@/components/hub/around-you/AroundYouMagazine';
-import { aroundYouQuery, storyIdFromPath, storyPath, type TodayHalf } from '@/lib/aroundYou';
+import {
+  aroundYouQuery, leaveStory, pushStoryPath, replaceStoryPath, storyIdFromPath, storyPath, type TodayHalf,
+} from '@/lib/aroundYou';
 import GuidanceScreen from '@/components/guidance/GuidanceScreen';
 import {
   AREA_REREAD_MS,
@@ -261,7 +263,7 @@ export default function HubTodayPage() {
   };
   const openBrief = (storyId: string) => {
     openedFromHome.current = true;
-    window.history.pushState(null, '', storyPath(storyId));
+    pushStoryPath(storyId);
   };
   const aroundData = briefing && around.data?.available ? around.data : null;
   const showAround = !!aroundData && half === 'around';
@@ -472,8 +474,8 @@ export default function HubTodayPage() {
               card={null}
               prev={null}
               next={null}
-              onOpenStory={(step) => window.history.replaceState(null, '', storyPath(step.id))}
-              onBack={() => window.history.replaceState(null, '', todayBase)}
+              onOpenStory={(step) => replaceStoryPath(step.id)}
+              onBack={() => leaveStory(todayBase)}
               backLabel="Today"
               layout="page"
               now={hydrated ? Date.now() : null}

@@ -2,8 +2,14 @@
  * Admin: sources for a new county (Around you everywhere layer, piece 4). The review page /app/admin/sources.
  *
  * Mounted at /api/admin/around-sources. Platform admins only. Every route answers 404 AROUND_YOU_OFF while Around you
- * is off. Nothing the finder proposes is read by the fetcher or the feeds job until it is approved here: approval
- * makes the row active, with the outlet's access (free / subscription) and, for a weekly, how long its stories stay.
+ * is off.
+ *
+ * Four tiers (December 2, 2026; services/aroundYou/sourceTiers.js): a government's own site, a state's capitol outlet
+ * or a bundled directory's outlet is turned on by rule (Tier A); an outlet that passes every check and Claude's screen
+ * is turned on too (Tier B); everything else that reads waits here as a proposal (Tier C). The health monitor
+ * (sourceHealth.js) pauses a source that keeps failing or goes stale, and readers' reports quarantine one; both wait
+ * here. Approving turns a source on (or back on) with the outlet's access (free / subscription) and, for a weekly, how
+ * long its stories stay, and clears its failures and reports; rejecting turns it off for good.
  *
  *   GET  /                          regions with their sources, the finder's numbers and each region's last run
  *   POST /regions/:region/find      runs the finder for one region in the background ("Find sources")
@@ -31,7 +37,10 @@ router.use((req, res, next) => {
   return next();
 });
 
-const FEED_TYPES = ['rss', 'ical'];
+const FEED_TYPES = ['rss', 'ical', 'civic_plus', 'legistar', 'federal_recalls', 'gdelt'];
+const PAGE = 1000;
+// Rows a reviewer can act on: proposals, and sources a rule turned on or the monitor or readers turned off.
+const ATTENTION = new Set(['proposed', 'paused', 'quarantined']);
 
 function noteOf(row) {
   return finder.parsedNote(row);
@@ -54,7 +63,26 @@ function sourceView(row) {
     // What the source is about, when it is about one thing (services/aroundYou/topics.js); null: general news.
     topic: row.topic ?? null,
     note: noteOf(row),
+    // Four tiers: turned on by a rule, how much of its reporting a brief may carry, and how it is doing.
+    auto_approved: row.auto_approved ?? false,
+    rights_tier: row.rights_tier ?? null,
+    health_score: row.health_score ?? null,
+    consecutive_failures: row.consecutive_failures ?? null,
+    last_item_at: row.last_item_at ?? null,
+    user_flag_count: row.user_flag_count ?? null,
   };
+}
+
+// Every row of a query, past PostgREST's 1,000-row page.
+async function allRows(build) {
+  const rows = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await build().range(from, from + PAGE - 1);
+    if (error) throw error;
+    rows.push(...(data || []));
+    if (!data || data.length < PAGE) break;
+  }
+  return rows;
 }
 
 function runView(run) {
@@ -68,6 +96,8 @@ function runView(run) {
     error: run.error || null,
     summary: summary ? {
       claude: summary.claude,
+      screen: summary.screen || null,
+      approved: summary.approved ?? 0,
       proposed: summary.proposed,
       noted: summary.noted,
       known: summary.known,
@@ -78,7 +108,7 @@ function runView(run) {
   };
 }
 
-const ORDER = { proposed: 0, approved: 2, rejected: 3 };
+const ORDER = { proposed: 0, quarantined: 0, paused: 0, approved: 2, rejected: 3 };
 function sourceOrder(a, b) {
   const rank = (row) => (row.proposed_by ? ORDER[row.review_state] ?? 1 : 1);
   return rank(a) - rank(b) || String(a.display_name).localeCompare(String(b.display_name));
@@ -88,29 +118,38 @@ function sourceOrder(a, b) {
 router.get('/', async (req, res) => {
   try {
     const [regions, sources] = await Promise.all([
-      supabaseAdmin.from('seeder_config')
-        .select('region, display_name, state, county_name, provisioned_by, sources_checked_at, active, created_at')
+      allRows(() => supabaseAdmin.from('seeder_config')
+        .select('*')
         .eq('active', true)
-        .order('created_at', { ascending: false }),
-      supabaseAdmin.from('seeder_sources').select('*').in('source_type', FEED_TYPES).limit(5000),
+        .order('created_at', { ascending: false })
+        .order('region', { ascending: true })),
+      allRows(() => supabaseAdmin.from('seeder_sources').select('*').in('source_type', FEED_TYPES)
+        .order('id', { ascending: true })),
     ]);
-    if (regions.error) throw regions.error;
-    if (sources.error) throw sources.error;
     const byRegion = new Map();
-    for (const row of sources.data || []) {
+    for (const row of sources) {
       if (!byRegion.has(row.region)) byRegion.set(row.region, []);
       byRegion.get(row.region).push(row);
     }
+    const needs = (region) => (byRegion.get(region.region) || []).filter((row) => ATTENTION.has(row.review_state)).length;
+    const TIER_RANK = { place: 0, county: 1, metro: 2, state: 3 };
+    // Places waiting on a person first, then counties, metros and states.
+    const ordered = [...regions].sort((a, b) => (needs(b) > 0) - (needs(a) > 0)
+      || (TIER_RANK[a.geo_tier] ?? 1) - (TIER_RANK[b.geo_tier] ?? 1)
+      || String(a.display_name || a.region).localeCompare(String(b.display_name || b.region)));
     return res.json({
       finder_on: aroundYouSourceFinderEnabled(),
+      runs_per_day: finder.runsPerDay(),
       kinds: Object.entries(finder.KINDS).map(([id, kind]) => ({ id, label: kind.label })),
-      regions: (regions.data || []).map((region) => ({
+      regions: ordered.map((region) => ({
         region: region.region,
         display_name: region.display_name,
         state: region.state ?? null,
         county_name: region.county_name ?? null,
         provisioned_by: region.provisioned_by,
         sources_checked_at: region.sources_checked_at ?? null,
+        geo_tier: region.geo_tier ?? null,
+        geo_key: region.geo_key ?? null,
         run: runView(finder.lastRun(region.region)),
         sources: (byRegion.get(region.region) || []).sort(sourceOrder).map(sourceView),
       })),
@@ -171,21 +210,33 @@ const approveSchema = Joi.object({
   topic: Joi.string().valid(...TOPIC_IDS).allow(null).default(null),
 });
 
+// A row a reviewer may act on: a proposal, or a source a rule turned on or the monitor or readers turned off.
+function reviewable(row) {
+  return Boolean(row && (row.proposed_by || row.auto_approved || ATTENTION.has(row.review_state)));
+}
+
 router.post('/sources/:id/approve', validate(approveSchema), async (req, res) => {
   try {
     const row = await reviewedRow(req.params.id);
-    if (!row || !row.proposed_by) return res.status(404).json({ error: 'No such proposal' });
+    if (!reviewable(row)) return res.status(404).json({ error: 'No such proposal' });
     const note = noteOf(row) || {};
-    // Only an address the server's own check read can start being read.
-    if (note.status !== 'proposed') {
+    // Only an address the server's own check read can start being read (a paused or quarantined source read before).
+    const readBefore = row.review_state === 'paused' || row.review_state === 'quarantined' || row.auto_approved;
+    if (note.status !== 'proposed' && !readBefore) {
       return res.status(409).json({ error: 'This address did not pass the check; add it again by hand once it reads' });
     }
+    const health = note.health ? { ...note.health, paused_at: null, paused_by: null, paused_reason: null,
+      quarantined_at: null, quarantine_reason: null } : undefined;
     const update = {
       active: true,
       review_state: 'approved',
-      check_note: JSON.stringify({ ...note, reviewed_at: new Date().toISOString() }),
+      check_note: JSON.stringify({ ...note, ...(health ? { health } : {}), reviewed_at: new Date().toISOString() }),
       ...(req.body.display_name ? { display_name: req.body.display_name } : {}),
     };
+    // Four tiers' columns, where they are there: a person turned it on, and its failures and reports start over.
+    if ('auto_approved' in row) update.auto_approved = false;
+    if ('consecutive_failures' in row) update.consecutive_failures = 0;
+    if ('user_flag_count' in row) update.user_flag_count = 0;
     // Piece 2's columns, where they are there.
     if ('access' in row) update.access = req.body.access;
     if ('keep_hours' in row) update.keep_hours = req.body.keep_hours;
@@ -204,12 +255,14 @@ router.post('/sources/:id/approve', validate(approveSchema), async (req, res) =>
 router.post('/sources/:id/reject', async (req, res) => {
   try {
     const row = await reviewedRow(req.params.id);
-    if (!row || !row.proposed_by) return res.status(404).json({ error: 'No such proposal' });
+    if (!reviewable(row)) return res.status(404).json({ error: 'No such proposal' });
     const note = noteOf(row) || {};
     const { data, error } = await supabaseAdmin.from('seeder_sources').update({
       active: false,
       review_state: 'rejected',
       check_note: JSON.stringify({ ...note, reviewed_at: new Date().toISOString() }),
+      // A person turned it off: no rule turns it back on.
+      ...('auto_approved' in row ? { auto_approved: false } : {}),
     }).eq('id', row.id).select('*').single();
     if (error) throw error;
     logger.info('Around you source rejected', { region: row.region, source: row.source_id, reviewer: req.user.id });

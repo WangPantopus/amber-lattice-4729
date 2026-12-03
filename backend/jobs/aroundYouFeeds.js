@@ -17,6 +17,17 @@
  * region reading its capitol outlet (services/seederProvisioningService.js ensureStateRegions). Wildfires, disaster
  * declarations and road work are about what is near, so they are read for place and county regions (and the regions
  * from before the tiers), never for a whole state or a metro made by the tiers.
+ *
+ * Civic and federal sources (December 2026): each run reads the public meeting systems of the governments the civic
+ * discovery found (feeds/legistar.js), federal recalls once for the whole country into each state's region
+ * (feeds/recalls.js), the GDELT backstop for a few metros people read (feeds/gdelt.js) and, with WSDOT_ACCESS_CODE,
+ * Washington's live highway alerts; then it looks for two more counties' civic sources on their governments' own sites
+ * (feeds/civicPlus.js).
+ *
+ * Source health (services/aroundYou/sourceHealth.js): every calendar read is recorded on its source, a slice of the
+ * active feeds is read each run (each about every six hours), and a source that fails 5 reads in a row, has had no
+ * new item for 30 days or now refuses automated readers is paused for a person on /app/admin/sources (and turned
+ * back on when it reads again). Sources on a government's own site are marked public record.
  */
 
 const supabaseAdmin = require('../config/supabaseAdmin');
@@ -32,12 +43,20 @@ const { writeChecked } = require('../services/aroundYou/checked');
 const { runNextRegion } = require('../services/aroundYou/sourceFinder');
 const outletTags = require('../services/aroundYou/feeds/outletTags');
 const { archivePass } = require('../services/aroundYouService');
-const { ensureStateRegions } = require('../services/seederProvisioningService');
+const { ensureStateRegions, ensureTierSources } = require('../services/seederProvisioningService');
+const legistar = require('../services/aroundYou/feeds/legistar');
+const recalls = require('../services/aroundYou/feeds/recalls');
+const gdelt = require('../services/aroundYou/feeds/gdelt');
+const civicPlus = require('../services/aroundYou/feeds/civicPlus');
+const { robotsReader } = require('../services/aroundYou/sourceFinder');
+const sourceHealth = require('../services/aroundYou/sourceHealth');
 
 let running = false;
 // State regions are checked once a day per process (the first run after a start, then daily).
 const STATES_EVERY_MS = 24 * 3_600_000;
 let statesCheckedAt = 0;
+// The rights of every source are checked once per process (a new release, a restart); new ones as they are read.
+let rightsChecked = false;
 const PAGE = 1000;
 // The history pass looks back a month the first time this process runs it (a new release, a restart), then only
 // over what the fetcher added since.
@@ -55,7 +74,8 @@ async function activeRegions() {
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await supabaseAdmin
       .from('seeder_config')
-      .select('region, lat, lng, display_name, timezone, state, county_fips, county_name, geo_tier, geo_key, provisioned_by')
+      .select('region, lat, lng, display_name, timezone, state, county_fips, county_name, geo_tier, geo_key, provisioned_by, '
+        + 'metro_code, last_opened_at')
       .eq('active', true)
       .order('region', { ascending: true })
       .range(from, from + PAGE - 1);
@@ -73,16 +93,33 @@ function readsNearby(region) {
   return !(region.geo_tier === 'metro' && region.provisioned_by === 'tiers');
 }
 
-async function calendarSources(regionIds) {
+const SOURCE_COLUMNS = 'id, source_id, source_type, url, display_name, region, active, review_state, auto_approved, '
+  + 'rights_tier, consecutive_failures, health_score, last_item_at, user_flag_count, check_note, created_at';
+
+// Sources of some types in some regions, paged by type (a list of thousands of regions does not fit in an address).
+async function sourcesIn(types, regionIds, { paused = false } = {}) {
   if (!regionIds.length) return [];
-  const { data, error } = await supabaseAdmin
-    .from('seeder_sources')
-    .select('id, source_id, url, display_name, region')
-    .eq('source_type', 'ical')
-    .eq('active', true)
-    .in('region', regionIds);
-  if (error) throw error;
-  return data || [];
+  const wanted = new Set(regionIds);
+  const rows = [];
+  for (let from = 0; ; from += PAGE) {
+    let query = supabaseAdmin.from('seeder_sources').select(SOURCE_COLUMNS).in('source_type', types);
+    // A source the health monitor paused is still read, so it is turned back on once it reads again.
+    query = paused ? query.or('active.eq.true,review_state.eq.paused') : query.eq('active', true);
+    const { data, error } = await query.order('id', { ascending: true }).range(from, from + PAGE - 1);
+    if (error) throw error;
+    rows.push(...(data || []).filter((row) => wanted.has(row.region)));
+    if (!data || data.length < PAGE) break;
+  }
+  return rows;
+}
+
+async function calendarSources(regionIds) {
+  return sourcesIn(['ical'], regionIds, { paused: true });
+}
+
+// Active sources of some types in some regions (every column the health monitor records).
+async function sourcesOf(types, regionIds) {
+  return sourcesIn(types, regionIds);
 }
 
 async function run() {
@@ -104,11 +141,15 @@ async function run() {
   const add = (region, rows) => rowsByRegion.get(region.region).push(...rows);
 
   // Country-wide feeds, read once.
-  const [fires, declarations, registry] = await Promise.all([
+  const [fires, declarations, registry, wsdot] = await Promise.all([
     wildfire.readWildfires().catch((err) => { failed('wildfire', err); return null; }),
     fema.readDeclarations().catch((err) => { failed('fema', err); return null; }),
     roadwork.readRegistry().catch((err) => { failed('roadwork registry', err); return null; }),
+    roadwork.readWsdotAlerts().catch((err) => { failed('wsdot alerts', err); return null; }),
   ]);
+  if (wsdot) {
+    for (const region of local) add(region, roadwork.wsdotRows(region, wsdot));
+  }
   for (const region of local) {
     if (fires) add(region, wildfire.wildfireRows(region, fires.fires, fires.pages));
     if (declarations) add(region, fema.declarationRows(region, declarations));
@@ -140,10 +181,83 @@ async function run() {
   for (const source of sources) {
     const region = regionById.get(source.region);
     if (!region) continue;
+    let pausedByMonitor = false;
+    try { pausedByMonitor = JSON.parse(source.check_note || '{}')?.health?.paused_by === 'monitor'; } catch { /* no note */ }
+    if (!source.active && !pausedByMonitor) continue;
+    let read;
     try {
-      add(region, ical.calendarRows(region, source, await ical.readCalendar(source)));
+      const rows = ical.calendarRows(region, source, await ical.readCalendar(source));
+      if (source.active) add(region, rows);
+      // A calendar's "last item" is the last time it had an event coming up.
+      read = { ok: true, items: rows.length, newestAt: rows.length ? new Date().toISOString() : null };
     } catch (err) {
       failed(`calendar ${hostOf(source.url)}`, err);
+      read = { ok: false, error: err.message };
+    }
+    await sourceHealth.recordRead(source, read)
+      .catch((err) => logger.warn('Around you feeds: calendar health not recorded', { source: source.source_id, error: err.message }));
+  }
+
+  // Public meeting systems (Legistar), each read once.
+  const robotsFor = robotsReader();
+  const meetingSources = await sourcesOf(['legistar'], local.map((region) => region.region))
+    .catch((err) => { failed('legistar list', err); return []; });
+  for (const source of meetingSources) {
+    const region = regionById.get(source.region);
+    if (!region) continue;
+    let read;
+    try {
+      const rows = legistar.legistarRows(region, source, await legistar.readLegistar(source, { robotsFor }));
+      add(region, rows);
+      read = { ok: true, items: rows.length, newestAt: rows.length ? new Date().toISOString() : null };
+    } catch (err) {
+      failed(`legistar ${hostOf(source.url)}`, err);
+      read = { ok: false, error: err.message };
+    }
+    await sourceHealth.recordRead(source, read)
+      .catch((err) => logger.warn('Around you feeds: meeting source health not recorded', { source: source.source_id, error: err.message }));
+  }
+
+  // Federal recalls, read once for the country, into each state region whose recall source is on.
+  const states = regions.filter((region) => region.geo_tier === 'state');
+  const recallSources = await sourcesOf(['federal_recalls'], states.map((region) => region.region))
+    .catch((err) => { failed('recall list', err); return []; });
+  if (recallSources.length) {
+    const [fda, cpsc] = await Promise.all([
+      recalls.readFda({ robotsFor }).catch((err) => { failed('recalls fda', err); return null; }),
+      recalls.readCpsc({ robotsFor }).catch((err) => { failed('recalls cpsc', err); return null; }),
+    ]);
+    const on = new Set(recallSources.map((source) => `${source.region}|${source.source_id}`));
+    for (const region of states) {
+      add(region, recalls.recallRows(region, {
+        fda: on.has(`${region.region}|recalls:fda`) ? fda : null,
+        cpsc: on.has(`${region.region}|recalls:cpsc`) ? cpsc : null,
+      }));
+    }
+  }
+
+  // GDELT: a few metros a run, the ones people read first.
+  const metros = regions.filter((region) => region.geo_tier === 'metro');
+  const gdeltSources = await sourcesOf(['gdelt'], metros.map((region) => region.region))
+    .catch((err) => { failed('gdelt list', err); return []; });
+  const byMetro = new Map(metros.map((region) => [region.region, region]));
+  const gdeltDue = gdeltSources
+    .map((source) => ({ source, region: byMetro.get(source.region) }))
+    .filter(({ region }) => region)
+    .sort((a, b) => String(b.region.last_opened_at || '').localeCompare(String(a.region.last_opened_at || '')))
+    .slice(0, gdelt.MAX_PER_RUN);
+  for (const { source, region } of gdeltDue) {
+    try {
+      const articles = await gdelt.readMetro(region, { robotsFor });
+      if (articles === null) {
+        // GDELT asked us to wait (429): the process leaves it alone for an hour.
+        logger.info('Around you feeds: GDELT asked us to wait', { metros_left: gdeltDue.length });
+        stats.gdelt = 'waiting';
+        break;
+      }
+      add(region, gdelt.gdeltRows(region, source, articles));
+    } catch (err) {
+      failed('gdelt', err);
     }
   }
 
@@ -186,6 +300,21 @@ async function run() {
     return null;
   });
   stats.state_regions = await checkStateRegions();
+  // Two more counties' civic sources, found on their governments' own sites.
+  stats.civic = await civicPlus.runDue({ limit: 2 }).catch((err) => {
+    logger.warn('Around you feeds: civic sources not looked for', { error: err.message });
+    return null;
+  });
+  // Source health: this hour's slice of the feeds, and (once per process) every source's rights.
+  stats.health = await sourceHealth.probeSources().catch((err) => {
+    logger.warn('Around you feeds: source health not checked', { error: err.message });
+    return null;
+  });
+  if (!rightsChecked) {
+    stats.civic_marked = await sourceHealth.rightsPass()
+      .then((changed) => { rightsChecked = true; return changed; })
+      .catch((err) => { logger.warn('Around you feeds: source rights not checked', { error: err.message }); return null; });
+  }
   return stats;
 }
 
@@ -193,11 +322,15 @@ async function run() {
 async function checkStateRegions() {
   if (Date.now() - statesCheckedAt < STATES_EVERY_MS) return null;
   statesCheckedAt = Date.now();
-  return ensureStateRegions().catch((err) => {
+  try {
+    const summary = await ensureStateRegions();
+    summary.tier_sources = await ensureTierSources();
+    return summary;
+  } catch (err) {
     statesCheckedAt = 0;
     logger.warn('Around you feeds: state regions not checked', { error: err.message });
     return null;
-  });
+  }
 }
 
 module.exports = async function aroundYouFeeds() {

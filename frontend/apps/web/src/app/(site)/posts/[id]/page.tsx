@@ -25,6 +25,8 @@ import JustInstalledHint from '@/components/public-share/JustInstalledHint';
 import StoreLink from '@/components/public-share/StoreLink';
 import { authPageHref } from '@/lib/auth-utils';
 import { jsonLd } from '@/lib/site/jsonLd';
+import { fetchNewsStoryByPost, newsStoryMetadata, newsStoryWhereOfAnswer } from '@/lib/site/news';
+import NewsStoryPage from '../../news/_components/NewsStoryPage';
 
 const SITE_URL = 'https://pantopus.com';
 
@@ -75,13 +77,25 @@ function momentOf(post: { post_metadata?: Record<string, unknown> | null }) {
 const momentAppUrl = (id: string) => `pantopus:///moments/${encodeURIComponent(id)}`;
 const momentWebPath = (id: string) => `/app/moments/${encodeURIComponent(id)}`;
 
+/**
+ * The Around you story whose post this is (Around you Magazine, 2026-12-02), with its public page's address: the post's
+ * link draws the story's public page, its canonical link on the story's /news page. Null for every other post, which
+ * draws as before.
+ */
+async function newsStoryOf(id: string) {
+  const data = await fetchNewsStoryByPost(id);
+  const where = data ? newsStoryWhereOfAnswer(data) : null;
+  return data && where ? { data, where } : null;
+}
+
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
-  const result = await fetchPublicPost(id);
+  const [result, newsStory] = await Promise.all([fetchPublicPost(id), newsStoryOf(id)]);
+  if (newsStory) return newsStoryMetadata(newsStory.data, newsStory.where);
   const post = result.data;
 
   if (!post) {
@@ -135,7 +149,8 @@ export default async function PublicPostPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const result = await fetchPublicPost(id);
+  const [result, newsStory] = await Promise.all([fetchPublicPost(id), newsStoryOf(id)]);
+  if (newsStory) return <NewsStoryPage data={newsStory.data} where={newsStory.where} />;
   const post = result.data;
   const userAgent = (await headers()).get('user-agent') || '';
   // Getting the app from this page carries the post's link through the install.

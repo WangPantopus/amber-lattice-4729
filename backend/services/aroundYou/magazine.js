@@ -16,10 +16,14 @@ const {
   STORY_TOPICS, STORY_TOPIC_IDS, MUTABLE_TOPICS, LIST_TOPICS, ALL, TALKED, storyTopicLabel, primaryTopic,
 } = require('./topics');
 const {
-  bucketOfRegion, stateBucket, storyCard, sourceDto, isEventStory, placeOf,
+  bucketOfRegion, stateBucket, storyCard, sourceDto, isEventStory, isRoadStory, placeOf, roadworkWhen, routeName,
 } = require('./storyDto');
-const { STORY_COLUMNS, SOURCE_COLUMNS } = require('./clusterer');
+const { STORY_COLUMNS, SOURCE_COLUMNS, cleanPlace } = require('./clusterer');
 const { ensureBrief } = require('./briefGenerator');
+
+// The hourly batch writes briefs ahead of time for this many of a read place's front-page stories (and for every story
+// several outlets carry), so the stories people are most likely to open open at once.
+const EAGER_TOP = 12;
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -72,14 +76,31 @@ function latestActivity(story, sources = []) {
     ...sources.map((source) => Date.parse(source.published_at || source.added_at) || 0));
 }
 
+// What a story does to people's days: a closure, a safety incident, a vote or a decision, schools, money.
+const IMPACT = /\b(clos(ed|es|ing)|closures?|reopen\w*|detours?|lanes?|evacuat\w*|crash(es)?|fires?|shootings?|police|arrest\w*|votes?|voted|approv(e|ed|es)|rejects?|decides?|budgets?|tax(es)?|levy|levies|bond|rates?|fees?|strike|tentative (deal|agreement)|layoffs?|outages?|boil water|recalls?|sinkhole|school (closures?|boundar\w*)|lawsuit|settle\w*|charged|sentenced|wildfires?|floods?|storms?)\b/i;
+// Notices, calls and features: they belong in the edition, not at its top.
+const NOTICE = /\b(registration( is)? (now )?open|now open|auditions|seeks? (applicants|volunteers|nominations|input|comments?|members)|applications? (open|due|accepted)|apply (now|by)|accepting applications|reserve a table|call for (volunteers|entries|artists|applicants)|register now|sign[- ]?ups?|volunteers? needed|now hiring|meet the|tips? for|how to|things to do|what to do|get busy|guide to|recipes?|in pictures|column|letters?|opinion|readers? respond|q&a|podcast|newsletter)\b/i;
+
 // The front page's order: how much a story matters (outlets, an official source, its own town, a living timeline),
-// lifted by how fresh it is, and a little by a ready brief (it opens at once).
+// lifted by how fresh it is, by what it changes for people (a closure, a vote, money, safety) and by a written brief
+// (it opens at once); a notice or a call for volunteers sinks below the news.
 function frontScore(story, sources, now) {
   const hours = Math.max(0, (now - latestActivity(story, sources)) / HOUR_MS);
   const fresh = hours < 6 ? 2 : hours < 24 ? 1.2 : hours < 48 ? 0.6 : Math.max(0, 0.2 * ((72 - hours) / 24));
   // The nearer tier first: a town's own story over its county's, a county's over the metro area's.
   const tier = { place: 2.5, county: 2, metro: 0 }[story.geo_tier] || 0;
-  return (Number(story.importance_score) || 0) + fresh + tier + (story.brief_status === 'ready' ? 0.3 : 0);
+  const text = `${story.headline || ''} ${story.dek || ''}`;
+  const impact = IMPACT.test(story.headline || '') ? 1 : 0;
+  const notice = NOTICE.test(text) ? -1.5 : 0;
+  const brief = story.brief_status === 'ready' ? (story.brief_json?.model === 'facts-only' ? 0.3 : 1) : 0;
+  return (Number(story.importance_score) || 0) + fresh + tier + impact + notice + brief;
+}
+
+// The lead: the front page's first story with a written brief among its first five (it opens at once), else its first.
+function withLead(list) {
+  const index = list.slice(0, 5).findIndex((story) => story.brief_status === 'ready' && story.brief_json?.model !== 'facts-only');
+  if (index <= 0) return list;
+  return [list[index], ...list.slice(0, index), ...list.slice(index + 1)];
 }
 
 /**
@@ -169,9 +190,12 @@ async function editionFor({ regions, geo = null, sections, alertSections = null,
     timeZone: nearest?.timezone || 'America/Los_Angeles',
     localKeys,
     stateKey,
-    local: rank((local.data || []).filter((story) => !isEventStory(story))),
+    local: rank((local.data || []).filter((story) => !isEventStory(story) && !isRoadStory(story))),
+    // Road projects: the Roads chip and Earlier list them; the front page shows them only when the place's news is thin.
+    roads: rank((local.data || []).filter((story) => isRoadStory(story))),
     eligible: new Set((local.data || []).filter(frontEligible).map((story) => story.id)),
-    state: rank(state.data || []),
+    // A statewide road project is in the Roads chip, not Across <State>.
+    state: rank((state.data || []).filter((story) => !isRoadStory(story))),
     upcoming: coming,
     sources,
     topics,
@@ -204,54 +228,6 @@ function calendarMix(upcoming, sources) {
   return chosen.sort((a, b) => Date.parse(a.action.starts_at) - Date.parse(b.action.starts_at));
 }
 
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-
-// A road project's dates as the strip says them, short enough for one line: "Roadwork · Nov 30 – Dec 2", "Roadwork ·
-// ends today", "Roadwork tonight · 9 PM – 5 AM" when the feed gives the hours. No year unless it isn't this year's.
-function roadworkWhen(summary, timeZone, now = Date.now()) {
-  const text = String(summary || '');
-  const zone = timeZone || 'America/Los_Angeles';
-  const hours = /\b(\d{1,2}(?::\d{2})?\s?[AP]M)\s*(?:-|–|to)\s*(\d{1,2}(?::\d{2})?\s?[AP]M)\b/i.exec(text);
-  const nowParts = new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric', month: 'numeric', day: 'numeric' })
-    .formatToParts(new Date(now)).reduce((acc, part) => ({ ...acc, [part.type]: Number(part.value) }), {});
-  const day = (month, date, year) => {
-    const index = MONTHS.indexOf(String(month).slice(0, 3).toLowerCase());
-    return index < 0 ? null : { month: index + 1, date: Number(date), year: Number(year) || null };
-  };
-  const startMatch = /\bstart(?:s|ed)?\s+([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:,\s*(\d{4}))?/i.exec(text);
-  const endMatch = /\bends?\s+([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:,\s*(\d{4}))?/i.exec(text);
-  const start = startMatch ? day(startMatch[1], startMatch[2], startMatch[3]) : null;
-  const end = endMatch ? day(endMatch[1], endMatch[2], endMatch[3]) : null;
-  const isToday = (d) => d && d.month === nowParts.month && d.date === nowParts.day && (!d.year || d.year === nowParts.year);
-  const label = (d) => `${MONTHS[d.month - 1][0].toUpperCase()}${MONTHS[d.month - 1].slice(1)} ${d.date}${d.year && d.year !== nowParts.year ? `, ${d.year}` : ''}`;
-  if (hours) {
-    const tonight = /PM$/i.test(hours[1].trim()) && /AM$/i.test(hours[2].trim());
-    return `Roadwork ${tonight ? 'tonight' : 'today'} · ${hours[1].toUpperCase()} – ${hours[2].toUpperCase()}`;
-  }
-  if (end && isToday(end)) return 'Roadwork · ends today';
-  if (start && isToday(start) && !end) return 'Roadwork · starts today';
-  if (start && end) return `Roadwork · ${label(start)} – ${label(end)}`;
-  if (end) return `Roadwork · until ${label(end)}`;
-  if (start) return `Roadwork · from ${label(start)}`;
-  return 'Roadwork';
-}
-
-// A state road project's route as people say it: interstates as I-5, US highways as US 101, the rest as the state's own
-// (SR 14 in Washington, OR 217 in Oregon, Route 9 elsewhere).
-const INTERSTATES = new Set(['5', '8', '10', '15', '25', '29', '35', '40', '44', '55', '64', '65', '70', '75', '80', '81',
-  '82', '84', '85', '90', '94', '95', '182', '205', '405', '705', '105', '215', '235', '270', '275', '285', '295', '435',
-  '465', '494', '635', '680', '694', '805', '880']);
-const US_ROUTES = { WA: new Set(['2', '12', '97', '101', '195', '395', '730']), OR: new Set(['20', '26', '30', '95', '97', '101', '197', '199', '395', '730']) };
-function routeName(number, state) {
-  const code = String(state || '').toUpperCase();
-  const bare = String(number).replace(/^0+/, '');
-  if (INTERSTATES.has(bare)) return `I-${bare}`;
-  if (US_ROUTES[code]?.has(bare)) return `US ${bare}`;
-  if (code === 'WA') return `SR ${bare}`;
-  if (code === 'OR') return `OR ${bare}`;
-  return `Route ${bare}`;
-}
-
 // The alert strip: a wildfire, a federal disaster notice or an earthquake first, then road work. Not a story.
 function alertOf(sections, region) {
   const alerts = sections.find((section) => section.id === 'alerts')?.items || [];
@@ -259,11 +235,11 @@ function alertOf(sections, region) {
   const pick = alerts[0] || roads[0];
   if (!pick) return null;
   const kind = pick._kind === 'roadwork' ? 'roadwork'
-    : pick._kind === 'wildfire' ? 'wildfire' : pick._kind === 'fema' ? 'fema' : 'weather';
-  const tone = kind === 'roadwork' ? 'amber' : (kind === 'wildfire' ? 'red' : 'amber');
+    : pick._kind === 'wildfire' ? 'wildfire' : pick._kind === 'fema' ? 'fema' : pick._kind === 'recalls' ? 'recall' : 'weather';
+  const tone = kind === 'roadwork' || kind === 'recall' ? 'amber' : (kind === 'wildfire' ? 'red' : 'amber');
   let title = String(pick.title || '');
   let eyebrow = kind === 'roadwork' ? 'Roadwork' : kind === 'wildfire' ? 'Wildfire nearby'
-    : kind === 'fema' ? 'Federal disaster notice' : 'Alert';
+    : kind === 'fema' ? 'Federal disaster notice' : kind === 'recall' ? 'Recall' : 'Alert';
   if (kind === 'roadwork') {
     // "014: Contract - XE3708 Cape Horn area" → "SR 14: Cape Horn area", "205: Contract - XE3747" → "I-205 roadwork";
     // its dates go in the eyebrow.
@@ -317,10 +293,32 @@ function townWord(town) {
 function localOrder(edition, muted, town, shown = (story) => visible(story, muted)) {
   const list = edition.local.filter((story) => edition.eligible.has(story.id) && shown(story));
   const word = townWord(town);
-  if (!word) return list;
+  if (!word) return withLead(list);
   const lift = (story) => (word.test(`${story.headline} ${story.dek || ''}`) ? 3 : 0);
-  return list.map((story, index) => ({ story, at: index - lift(story) }))
-    .sort((a, b) => a.at - b.at).map(({ story }) => story);
+  return withLead(list.map((story, index) => ({ story, at: index - lift(story) }))
+    .sort((a, b) => a.at - b.at).map(({ story }) => story));
+}
+
+// Fewer local stories than this and the front page fills its lead and rows from the place's road projects, then from
+// its state's stories (a rural county outside any metro is covered by its state, CONTRACT §0).
+const MIN_LOCAL = 3;
+
+/**
+ * The front page for this person: { main, across } — `main` the lead and the rows (local news first; road projects
+ * and then state stories when the news is thin), `across` the Across <State> shelf (state stories `main` didn't use).
+ */
+function frontPage(edition, muted, town, shown = (story) => visible(story, muted)) {
+  const local = localOrder(edition, muted, town, shown);
+  const state = edition.state.filter(shown);
+  if (local.length >= MIN_LOCAL) {
+    return { main: local.slice(0, FRONT_STORIES + 1), across: state.slice(0, ACROSS_STATE) };
+  }
+  const roads = (edition.roads || []).filter(shown);
+  const fill = [...local, ...roads];
+  const needed = Math.max(0, MIN_LOCAL - fill.length);
+  const main = [...fill, ...state.slice(0, needed)].slice(0, FRONT_STORIES + 1);
+  const used = new Set(main.map((story) => story.id));
+  return { main, across: state.filter((story) => !used.has(story.id)).slice(0, ACROSS_STATE) };
 }
 
 /**
@@ -330,7 +328,7 @@ function localOrder(edition, muted, town, shown = (story) => visible(story, mute
  */
 function topLocal(edition, { muted = new Set(), town = null, hiddenPostIds = new Set(), count = 2 } = {}) {
   if (!edition) return [];
-  return localOrder(edition, muted, town, (story) => visible(story, muted) && !hiddenPostIds.has(story.post_id))
+  return frontPage(edition, muted, town, (story) => visible(story, muted) && !hiddenPostIds.has(story.post_id)).main
     .slice(0, count)
     .map((story) => ({
       story_id: story.id,
@@ -344,9 +342,8 @@ function topLocal(edition, { muted = new Set(), town = null, hiddenPostIds = new
 
 function editionPostIds(edition, muted, town = null) {
   if (!edition) return [];
-  const local = localOrder(edition, muted, town).slice(0, FRONT_STORIES + 1);
-  const state = edition.state.filter((story) => visible(story, muted)).slice(0, ACROSS_STATE);
-  return [...local, ...state, ...edition.upcoming.slice(0, UPCOMING).map(({ story }) => story)]
+  const { main, across } = frontPage(edition, muted, town);
+  return [...main, ...across, ...edition.upcoming.slice(0, UPCOMING).map(({ story }) => story)]
     .map((story) => story.post_id).filter(Boolean);
 }
 
@@ -360,19 +357,18 @@ function magazineFor(edition, { muted = new Set(), postsById = new Map(), postsO
     post: postsById.get(story.post_id) || null, viewerPoint, timeZone: edition.timeZone,
   });
   const shown = (story) => visible(story, muted) && (!postsOk || postsById.has(story.post_id));
-  const local = localOrder(edition, muted, town, shown);
+  const { main, across } = frontPage(edition, muted, town, shown);
   // The person's own town names the edition ("Camas, WA Edition"); without one, the edition's place does.
   const placeLabel = town || edition.placeLabel;
-  const lead = local[0] || null;
-  const rows = local.slice(1, FRONT_STORIES + 1);
-  const across = edition.state.filter(shown).slice(0, ACROSS_STATE);
+  const lead = main[0] || null;
+  const rows = main.slice(1, FRONT_STORIES + 1);
   const upcoming = edition.upcoming.filter(({ story }) => !postsOk || postsById.has(story.post_id)).slice(0, UPCOMING)
     .map(({ story, action, item }) => ({
       id: story.id,
       story_id: story.id,
       post_id: story.post_id || null,
       title: action.title || story.headline,
-      place_label: action.place_label || null,
+      place_label: action.place_label ? cleanPlace(action.place_label) : null,
       starts_at: action.starts_at,
       ends_at: action.ends_at || null,
       all_day: Boolean(action.all_day),
@@ -380,7 +376,8 @@ function magazineFor(edition, { muted = new Set(), postsById = new Map(), postsO
       source_name: String(item.source || (edition.sources.get(story.id) || [])[0]?.outlet_name || ''),
       url: action.url || item.url || null,
     }));
-  const total = edition.local.filter((story) => visible(story, muted)).length + edition.state.filter((story) => visible(story, muted)).length;
+  const total = edition.local.filter((story) => visible(story, muted)).length + edition.state.filter((story) => visible(story, muted)).length
+    + (edition.roads || []).filter((story) => visible(story, muted)).length;
   const onFront = (lead ? 1 : 0) + rows.length + across.length;
   return {
     edition_label: `${placeLabel} Edition`,
@@ -403,9 +400,8 @@ function magazineFor(edition, { muted = new Set(), postsById = new Map(), postsO
 /** The ids of the stories on the front page for these mutes (Earlier leaves them out). */
 function frontIds(edition, muted, postsById = null, town = null) {
   const shown = (story) => visible(story, muted) && (!postsById || postsById.has(story.post_id));
-  const local = localOrder(edition, muted, town, shown).slice(0, FRONT_STORIES + 1);
-  const across = edition.state.filter(shown).slice(0, ACROSS_STATE);
-  return new Set([...local, ...across].map((story) => story.id));
+  const { main, across } = frontPage(edition, muted, town, shown);
+  return new Set([...main, ...across].map((story) => story.id));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -585,6 +581,9 @@ async function readStory(key, { readPost = async () => null, waitMs = 0 } = {}) 
       clearTimeout(timer);
       if (made) story = made;
     }
+  } else {
+    // A ready brief that is only the facts (written before a brief could be) is written over in the background.
+    ensureBrief(story, sources).catch(() => {});
   }
   const [post, around] = await Promise.all([
     story.post_id ? readPost(story.post_id).catch(() => null) : null,
@@ -642,40 +641,52 @@ async function writeMutedTopics(userId, topics) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Source feedback
+// Briefs ahead of time
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * A person's "Not local / Low quality / Broken link" on a story's source: one more on the source's user_flag_count
- * (seeder_sources, AYM-SOURCES' column; its health job pauses or quarantines a source past its threshold). Nothing
- * is kept about who flagged it. Before that column exists, the report is only logged.
+ * The stories whose briefs the hourly batch writes for a region someone read in the last week: its front page's top
+ * stories and every story several outlets carry, still without a written brief. [{ story, sources }], most important
+ * first.
  */
-async function flagSource({ sourceId, region, reason }) {
-  let query = supabaseAdmin.from('seeder_sources').select('id, user_flag_count').eq('source_id', sourceId);
-  if (region) query = query.eq('region', region);
-  const { data, error } = await query.limit(5);
-  if (error) {
-    if (/user_flag_count/.test(error.message || '')) {
-      logger.info('Around you source feedback (no flag count yet)', { source: sourceId, reason });
-      return false;
-    }
-    throw error;
-  }
-  for (const row of data || []) {
-    const count = Number(row.user_flag_count) || 0;
-    // Only if no one else's report landed in between; a lost race loses one count, never adds two.
-    const { error: failed } = await supabaseAdmin.from('seeder_sources').update({ user_flag_count: count + 1 })
-      .eq('id', row.id).eq('user_flag_count', count);
-    if (failed) throw failed;
-  }
-  logger.info('Around you source feedback', { source: sourceId, reason });
-  return true;
+async function eagerCandidates(region, now = Date.now()) {
+  const bucket = bucketOfRegion(region);
+  const keys = [...new Set([bucket.geo_key, `region:${region.region}`])];
+  const since = new Date(now - FRONT_WINDOW_MS).toISOString();
+  const { data, error } = await supabaseAdmin.from('around_you_stories').select(STORY_COLUMNS)
+    .in('geo_key', keys)
+    .or(`published_at.gte.${since},updated_at.gte.${since}`)
+    .not('cluster_key', 'like', 'event:%')
+    .order('published_at', { ascending: false })
+    .limit(150);
+  if (error) throw error;
+  const stories = data || [];
+  const [sources, feeds] = await Promise.all([
+    sourcesOf(stories.map((story) => story.id)),
+    supabaseAdmin.from('seeder_sources').select('source_id, topic, source_type').eq('region', region.region),
+  ]);
+  // The front page leaves out stories only a topic feed carried; so does its batch.
+  const topicFeeds = new Set((feeds.data || []).filter((row) => row.topic && String(row.source_type || 'rss') === 'rss')
+    .map((row) => row.source_id));
+  const eligible = (story) => (sources.get(story.id) || []).some((source) => !topicFeeds.has(source.source_id));
+  const ranked = withLead(stories.filter(eligible)
+    .map((story) => ({ story, score: frontScore(story, sources.get(story.id) || [], now) }))
+    .sort((a, b) => b.score - a.score)
+    .map(({ story }) => story));
+  const unwritten = (story) => story.brief_status !== 'ready' || story.brief_json?.model === 'facts-only';
+  const chosen = new Map();
+  // In front-page order: the lead and the first rows first, so what people see first is written first.
+  ranked.slice(0, EAGER_TOP).forEach((story, rank) => { if (unwritten(story)) chosen.set(story.id, { story, rank }); });
+  stories.forEach((story) => {
+    if (Number(story.source_count) >= 2 && unwritten(story) && !chosen.has(story.id)) chosen.set(story.id, { story, rank: EAGER_TOP });
+  });
+  return [...chosen.values()].map(({ story, rank }) => ({ story, rank, sources: sources.get(story.id) || [] }));
 }
 
 module.exports = {
   topLocal,
   roadworkWhen,
-  flagSource,
+  eagerCandidates,
   SURFACE,
   CURSOR_PREFIX,
   editionFor,

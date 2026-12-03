@@ -67,15 +67,20 @@ function Cited({ text, storyId, sources }: { text: string; storyId: string; sour
   return <>{parts}</>;
 }
 
+/**
+ * A date the server can draw exactly as the browser will before the page knows its clock ("Dec 2", in UTC), so a page
+ * drawn on the server (the public /news pages) hydrates as drawn; the reader's own time follows once it does.
+ */
+const fixedDay = (at: Date) => at.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+
 /** "Today, 8:15 AM", "Yesterday", "Nov 18": a timeline step's time. */
 function stepTime(iso: string, now: number | null): string {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return '';
-  if (now !== null) {
-    const day = dayLabel(iso, now);
-    if (day === 'Today') return `Today, ${at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
-    if (day === 'Yesterday') return 'Yesterday';
-  }
+  if (now === null) return fixedDay(at);
+  const day = dayLabel(iso, now);
+  if (day === 'Today') return `Today, ${at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
+  if (day === 'Yesterday') return 'Yesterday';
   return at.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
@@ -229,15 +234,16 @@ function SourceMenu({ source, onFeedback }: {
   );
 }
 
-function Sources({ storyId, sources, now, onFeedback }: {
+function Sources({ storyId, sources, now, onFeedback, wide }: {
   storyId: string;
   sources: StorySource[];
   now: number | null;
   onFeedback?: (source: StorySource, reason: SourceFeedbackReason) => Promise<boolean>;
+  wide: boolean;
 }) {
   return (
     <section className="border-t border-[var(--p-border)] pt-4" aria-labelledby={`aym-sources-${storyId}`}>
-      <div className="mb-2.5 flex items-center justify-between gap-2">
+      <div className={`mb-2.5 flex gap-x-2 gap-y-0.5 ${wide ? 'items-center justify-between' : 'flex-col'}`}>
         <h2 id={`aym-sources-${storyId}`} className="m-0 text-xs font-extrabold uppercase tracking-wider text-[var(--p-ink-sec)]">
           Sources &amp; Further Reading ({sources.length})
         </h2>
@@ -246,7 +252,7 @@ function Sources({ storyId, sources, now, onFeedback }: {
       <ul className="space-y-2">
         {sources.map((source) => {
           const time = source.published_at
-            ? (now !== null ? shortAgo(source.published_at, now) : new Date(source.published_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))
+            ? (now !== null ? shortAgo(source.published_at, now) : fixedDay(new Date(source.published_at)))
             : null;
           return (
             <li
@@ -429,7 +435,7 @@ export default function StoryArticle({
 
       {action ? <ActionCard item={action} uid={`${story.id}-action`} wide={wide} /> : null}
 
-      {sources.length ? <Sources storyId={story.id} sources={sources} now={now} onFeedback={onSourceFeedback} /> : null}
+      {sources.length ? <Sources storyId={story.id} sources={sources} now={now} onFeedback={onSourceFeedback} wide={wide} /> : null}
     </div>
   );
 }
