@@ -23,6 +23,9 @@ struct StoryReaderPage: View {
     let onAddToCalendar: @MainActor (AroundYouActionItemDTO, AroundYouStoryCardDTO) -> Void
     let onMuted: @MainActor () -> Void
     @State private var topPart: String?
+    /// Where the hero is on screen: a sideways drag that starts on it (the photos' own swipe, a map) doesn't turn the
+    /// story. Kept out of the view's state, so scrolling doesn't redraw the page.
+    @State private var heroFrame = StoryHeroFrame()
 
     /// The reading measure: about 65 characters of the body at the default size.
     private static let measure: CGFloat = 680
@@ -34,10 +37,17 @@ struct StoryReaderPage: View {
                 VStack(alignment: .leading, spacing: Spacing.s5) {
                     if let hero = reader.hero {
                         StoryHeroView(hero: hero, compact: false, ink: StoryHeroInk.paper(style.paper), headline: story.headline)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { heroFrame.rect = $0 }
                             .id("hero")
                     }
-                    StoryHeadlineBlock(story: story, brief: reader.brief, style: style, onMute: onMuted)
-                        .id("headline")
+                    StoryHeadlineBlock(
+                        story: story,
+                        brief: reader.brief,
+                        style: style,
+                        canMute: magazine.canMute(story.topic),
+                        onMute: onMuted
+                    )
+                    .id("headline")
                     briefParts
                     if let sources = reader.detail?.sources, !sources.isEmpty {
                         StorySourcesSection(
@@ -102,6 +112,17 @@ struct StoryReaderPage: View {
                     .id("section-\(index)")
             }
             if let action = brief.actionItem ?? story.actionItem {
+                actionCard(action)
+            }
+        } else if reader.detail == nil, reader.couldNotRead {
+            // Opened from its card, then the read failed: no brief and no sources to show. Never a wait without end.
+            StorySourcesOnlyNote(
+                style: style,
+                message: "This story couldn't load. Check your connection and try again.",
+                canRetry: true
+            ) { reader.retryBrief() }
+                .id("couldNotRead")
+            if let action = story.actionItem {
                 actionCard(action)
             }
         } else if reader.detail == nil || reader.briefWait == .waiting {
@@ -231,7 +252,7 @@ struct StoryReaderPage: View {
             .onEnded { value in
                 let dx = value.translation.width
                 let dy = value.translation.height
-                guard abs(dx) > 90, abs(dx) > abs(dy) * 1.8 else { return }
+                guard abs(dx) > 90, abs(dx) > abs(dy) * 1.8, !heroFrame.rect.contains(value.startLocation) else { return }
                 let (previous, next) = neighbours
                 if dx < 0, let next {
                     onStep(next.id, true)
@@ -260,6 +281,8 @@ struct StoryHeadlineBlock: View {
     let story: AroundYouStoryCardDTO
     let brief: AroundYouBriefDTO?
     let style: StoryReaderStyle
+    /// The story's topic can be muted (politics, crime, sports): a sensitive story about another topic offers no mute.
+    let canMute: Bool
     let onMute: @MainActor () -> Void
 
     var body: some View {
@@ -303,7 +326,7 @@ struct StoryHeadlineBlock: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: Spacing.s2)
-                    if story.isSensitive {
+                    if story.isSensitive, canMute {
                         Button("Mute \(story.topicText)", action: onMute)
                             .scaledFont(12, weight: .semibold, relativeTo: .caption)
                             .underline()
@@ -328,4 +351,10 @@ struct StoryHeadlineBlock: View {
         }
         return parts
     }
+}
+
+/// Where the reader's hero is on screen, read by the page's sideways swipe; a plain box, so updating it as the page
+/// scrolls doesn't redraw anything.
+final class StoryHeroFrame {
+    var rect: CGRect = .null
 }

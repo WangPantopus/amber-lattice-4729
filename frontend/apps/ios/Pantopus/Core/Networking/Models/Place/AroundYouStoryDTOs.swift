@@ -211,6 +211,16 @@ public struct AroundYouLocalBriefDTO: Decodable, Sendable, Hashable, Identifiabl
         case sourceCount = "source_count"
     }
 
+    /// The same row from one of the magazine's cards (At home's briefs for the place Today shows).
+    public init(card: AroundYouStoryCardDTO) {
+        storyId = card.id
+        postId = card.postId
+        headline = card.headline
+        topicLabel = card.topicLabel.isEmpty ? nil : card.topicLabel
+        sourceCount = card.sourceCount
+        link = nil
+    }
+
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         storyId = try c.decode(String.self, forKey: .storyId)

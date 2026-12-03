@@ -41,8 +41,9 @@ struct TodayTabExtras {
     var lead: AnyView?
     /// A city kept before an address (TABCARD 4a): "Add your address for the rest", last on the page.
     var onAddAddress: (() -> Void)?
-    /// "Top local briefs around you" (Around you Magazine): under the sky, as the web shows them under the weather.
-    var localBriefs: TodayLocalBriefsModel?
+    /// "Top local briefs around you" (Around you Magazine): under the sky, as the web shows them under the weather; the
+    /// place's own magazine holds them.
+    var localBriefs: AroundYouMagazineModel?
 }
 
 struct PlaceTodayDetailContent: View {
@@ -152,7 +153,7 @@ struct PlaceTodayDetailContent: View {
                 sunCard
                 skyShare
                 if let localBriefs = tab?.localBriefs {
-                    TodayLocalBriefsCard(model: localBriefs)
+                    TodayLocalBriefsCard(magazine: localBriefs)
                 }
             }
             .placeColumn(.leading, order: 1)

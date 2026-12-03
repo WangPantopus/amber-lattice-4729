@@ -34,8 +34,6 @@ struct AddressTodayTabView: View {
     @State private var resolvedUserID: String?
     /// Needs you (AI phase 3): one list for the tab, whichever view shows it.
     @State private var needsYou = TodayNeedsYouModel()
-    /// "Top local briefs around you", under the sky.
-    @State private var localBriefs = TodayLocalBriefsModel()
     /// Around you (2026-11-14): Today's second half for the place shown, and which half shows.
     @State private var aroundYou = TodayAroundYouModel()
     @State private var half: TodayHalf = .home
@@ -66,12 +64,9 @@ struct AddressTodayTabView: View {
                 await resolveHome()
                 await refreshAreaIfOld()
             }
-            // Needs you and the local briefs read again each time Today shows, beside the place.
+            // Needs you reads again each time Today shows, beside the place.
             .task(id: resolveKey) {
-                guard rootTabs.selected == .today else { return }
-                async let briefs: Void = localBriefs.load()
-                await needsYou.load()
-                await briefs
+                if rootTabs.selected == .today { await needsYou.load() }
             }
             // Around you reads once the place is known, and again each time Today
             // shows; its kept copy shows (with the switch) while the read is out.
@@ -241,12 +236,15 @@ struct AddressTodayTabView: View {
                 savedPlace: savedPlace,
                 claim: claimInReview,
                 needsYou: needsYou,
-                localBriefs: localBriefs,
+                localBriefs: aroundYou.magazine,
                 onAddHome: onAddHome,
                 onAddAddress: detail.area == nil ? nil : { rootTabs.openAddressFirst() },
-                onResolvePlace: resolveHome
-            ) { openBallot() }
-                .id(detail.identity)
+                onResolvePlace: resolveHome,
+                // A pull on At home reads Around you again too: its briefs sit under the sky.
+                onRefreshAround: { await aroundYou.load(for: detail, viewerId: currentUserID) },
+                onOpenPlace: { openBallot() }
+            )
+            .id(detail.identity)
         } else if loadFailed {
             VStack(spacing: 0) {
                 TodayNeedsYouCard(model: needsYou).padding(.horizontal, Spacing.s4)
@@ -428,7 +426,8 @@ extension AddressTodayTabView {
 
 /// Opens a story asked for by a link (`TodayStoryLinks`): in Around you's magazine when the place has one (Today
 /// switches to Around you), else pushed over Today on its own. Waits while Today is still finding its place and
-/// reading Around you.
+/// reading Around you, but never long: past `longestWait` (offline, a failed read with no copy kept) the story opens
+/// on its own, its reader reading it by its id.
 private struct TodayStoryLinkOpener: ViewModifier {
     let aroundYou: TodayAroundYouModel
     @Binding var half: TodayHalf
@@ -436,6 +435,10 @@ private struct TodayStoryLinkOpener: ViewModifier {
     let hasPlace: Bool
     @State private var links = TodayStoryLinks.shared
     @State private var pushed: TodayStoryLinkRequest?
+    /// The link being waited for, so one wait runs per link.
+    @State private var waiting: TodayStoryLinkRequest?
+
+    private static let longestWait: Duration = .seconds(4)
 
     func body(content: Content) -> some View {
         content
@@ -456,10 +459,25 @@ private struct TodayStoryLinkOpener: ViewModifier {
             aroundYou.magazine.openFromLink(request)
             return
         }
-        // Still finding the place, or reading its Around you: wait for it.
-        guard resolved, !hasPlace || aroundYou.page != nil else { return }
+        // Still finding the place, or reading its Around you: wait for it, a moment at most.
+        guard resolved, !hasPlace || aroundYou.page != nil else {
+            waitAtMost(for: request)
+            return
+        }
         links.taken(request)
         pushed = request
+    }
+
+    private func waitAtMost(for request: TodayStoryLinkRequest) {
+        guard waiting != request else { return }
+        waiting = request
+        Task { @MainActor in
+            try? await Task.sleep(for: Self.longestWait)
+            // Taken meanwhile (the magazine came), or another link came after it.
+            guard links.request == request else { return }
+            links.taken(request)
+            pushed = request
+        }
     }
 }
 
@@ -521,11 +539,13 @@ private struct AddressTodayLoaded: View {
     /// A claim in review: this is the claimed address's public view, its status on top.
     let claim: OwnershipClaimDTO?
     let needsYou: TodayNeedsYouModel
-    let localBriefs: TodayLocalBriefsModel
+    /// The place's Around you magazine: its first two stories are "Top local briefs around you".
+    let localBriefs: AroundYouMagazineModel
     let onAddHome: () -> Void
     /// An area's "Add your address" (TABCARD 4a): Place's address-first screen.
     let onAddAddress: (() -> Void)?
     let onResolvePlace: () async -> Void
+    let onRefreshAround: () async -> Void
     let onOpenPlace: () -> Void
     @State private var scope = HomeClaimSessionScope(api: .shared)
     @State private var savedAnchorMatches = false
@@ -634,6 +654,7 @@ private struct AddressTodayLoaded: View {
             }
             await needsYou.load()
             await loadSavedAnchor()
+            await onRefreshAround()
         }
     }
 

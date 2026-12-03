@@ -215,6 +215,8 @@ public struct AroundYouStoryCardDTO: Decodable, Sendable, Hashable, Identifiable
     public let headline: String
     public let dek: String?
     public let topic: String
+    /// Every topic the story is about, its primary one first (a muted one hides the story, as the server does).
+    public let topics: [String]
     /// "Politics & gov".
     public let topicLabel: String
     public let geoTier: String
@@ -240,7 +242,7 @@ public struct AroundYouStoryCardDTO: Decodable, Sendable, Hashable, Identifiable
     public let post: FeedPostDTO?
 
     enum CodingKeys: String, CodingKey {
-        case id, slug, headline, dek, topic, hero, post
+        case id, slug, headline, dek, topic, topics, hero, post
         case postId = "post_id"
         case shareURL = "share_url"
         case topicLabel = "topic_label"
@@ -270,6 +272,8 @@ public struct AroundYouStoryCardDTO: Decodable, Sendable, Hashable, Identifiable
         shareURL = c.lenient(String.self, forKey: .shareURL)
         dek = c.lenient(String.self, forKey: .dek)
         topic = c.lenient(String.self, forKey: .topic) ?? "all"
+        // Open strings: a topic id this build doesn't know is kept as it is.
+        topics = c.lenient([String].self, forKey: .topics) ?? [topic]
         topicLabel = c.lenient(String.self, forKey: .topicLabel) ?? ""
         geoTier = c.lenient(String.self, forKey: .geoTier) ?? "place"
         placeLabel = c.lenient(String.self, forKey: .placeLabel)
@@ -425,7 +429,10 @@ public struct AroundYouUpcomingDTO: Decodable, Sendable, Hashable, Identifiable 
     public let storyId: String?
     public let postId: String?
     public let title: String
+    /// The venue, short ("Overlook Park, Ridgefield").
     public let placeLabel: String?
+    /// The whole location, for the calendar event (AYM contract §3.2, 2026-12-03); nil from a server before it.
+    public let location: String?
     public let startsAt: String
     public let endsAt: String?
     public let allDay: Bool
@@ -434,7 +441,7 @@ public struct AroundYouUpcomingDTO: Decodable, Sendable, Hashable, Identifiable 
     public let url: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, title, timezone, url
+        case id, title, timezone, url, location
         case storyId = "story_id"
         case postId = "post_id"
         case placeLabel = "place_label"
@@ -452,6 +459,7 @@ public struct AroundYouUpcomingDTO: Decodable, Sendable, Hashable, Identifiable 
         storyId = c.lenient(String.self, forKey: .storyId)
         postId = c.lenient(String.self, forKey: .postId)
         placeLabel = c.lenient(String.self, forKey: .placeLabel)
+        location = c.lenient(String.self, forKey: .location)
         endsAt = c.lenient(String.self, forKey: .endsAt)
         allDay = c.lenient(Bool.self, forKey: .allDay) ?? false
         timezone = c.lenient(String.self, forKey: .timezone)

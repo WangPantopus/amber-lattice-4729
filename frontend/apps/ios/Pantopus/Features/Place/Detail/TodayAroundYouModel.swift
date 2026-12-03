@@ -77,13 +77,15 @@ final class TodayAroundYouModel {
         magazine.reloadPage = { [weak self] in await self?.reloadPage() }
     }
 
-    /// The first page read again for the place shown (a topic was muted or unmuted).
+    /// The first page read again for the place shown (a topic was muted or unmuted), then the open chip's list or
+    /// Earlier, which the mute changes too.
     private func reloadPage() async {
         guard let place, let key = placeKey else { return }
         guard let answer = try? await store.load(place.page, as: AroundYouDTO.self, kind: .today, force: true).value,
               placeKey == key else { return }
         page = answer
         magazine.show(answer.magazine, place: place, viewerId: viewerId)
+        await magazine.rereadList()
     }
 
     private func useCards(for viewer: String?) {

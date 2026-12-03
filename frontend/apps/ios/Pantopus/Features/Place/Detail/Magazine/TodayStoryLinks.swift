@@ -64,20 +64,35 @@ final class TodayStoryLinks {
 enum AroundYouStoryProbe {
     /// Posts already asked about this session, so a post opened twice asks once.
     private static var answers: [String: Bool] = [:]
+    /// The story each check read, by its post's id: the reader that opens next shows it at once instead of asking
+    /// again (taken once, while it is fresh).
+    private static var reads: [String: (story: AroundYouStoryDetailDTO, at: Date)] = [:]
+    /// How long a check's read stands in for the reader's own.
+    private static let freshFor: TimeInterval = 60
 
     static func isStory(postId: String, api: APIClient = .shared) async -> Bool {
         if let known = answers[postId] { return known }
         do {
-            _ = try await api.request(AroundYouEndpoints.story(key: postId), as: AroundYouStoryDetailDTO.self)
+            let story = try await api.request(AroundYouEndpoints.story(key: postId), as: AroundYouStoryDetailDTO.self)
             answers[postId] = true
+            reads[postId] = (story, Date())
             return true
         } catch APIError.notFound {
+            answers[postId] = false
+            return false
+        } catch let APIError.clientError(status, _) where status == 404 {
             answers[postId] = false
             return false
         } catch {
             // Offline or a server error: the post page, which says what went wrong.
             return false
         }
+    }
+
+    /// The story a check just read for `key` (a post's id), once, while it is fresh.
+    static func read(_ key: String) -> AroundYouStoryDetailDTO? {
+        guard let entry = reads.removeValue(forKey: key), Date().timeIntervalSince(entry.at) < freshFor else { return nil }
+        return entry.story
     }
 }
 

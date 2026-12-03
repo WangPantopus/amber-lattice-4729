@@ -42,6 +42,9 @@ final class StoryReaderModel {
     let key: String
     private(set) var phase: Phase
     private(set) var briefWait: BriefWait = .none
+    /// The story opened from its card could not be read (offline, a server error): the page says so, with Try again,
+    /// instead of a brief that never comes.
+    private(set) var couldNotRead = false
     /// The story as the list showed it, until the read comes back.
     private(set) var card: AroundYouStoryCardDTO?
     private(set) var detail: AroundYouStoryDetailDTO?
@@ -60,6 +63,8 @@ final class StoryReaderModel {
     @ObservationIgnored var scrollPlace: String?
 
     @ObservationIgnored private var loadTask: Task<Void, Never>?
+    /// The story as a link's check already read it (`AroundYouStoryProbe`): the first read uses it instead of asking again.
+    @ObservationIgnored private var probed: AroundYouStoryDetailDTO?
     @ObservationIgnored private let viewerId: String?
     @ObservationIgnored private let api: APIClient
     @ObservationIgnored private let store: ScreenStore
@@ -76,6 +81,10 @@ final class StoryReaderModel {
         if let card {
             briefWait = card.briefPending ? .waiting : .none
             makeTalk(for: card)
+        } else if let read = AroundYouStoryProbe.read(key) {
+            // A story's post link: the check that found the story read it, so it shows at once.
+            probed = read
+            apply(read)
         }
     }
 
@@ -114,30 +123,47 @@ final class StoryReaderModel {
         }
     }
 
-    /// Pull to refresh, or Try again: reads the story (and its replies) again.
+    /// Pull to refresh: the story (and its replies) read once more, as it is now. A brief still being written is
+    /// waited for after, not under the pull's spinner.
     func refresh() async {
         loadTask?.cancel()
         loadTask = nil
-        await read(force: true)
+        await read(waits: 0)
+        if detail?.story.briefPending == true {
+            loadTask = Task { [weak self] in
+                await self?.read(readsFirst: false)
+            }
+        }
         await talk?.refresh()
     }
 
-    /// Try again under a brief that didn't come.
+    /// Try again under a brief that didn't come, or a story that couldn't be read.
     func retryBrief() {
         loadTask?.cancel()
         loadTask = Task { [weak self] in
-            await self?.read(force: true)
+            await self?.read()
         }
     }
 
-    private func read(force _: Bool = false) async {
+    /// The reader was let go (another story opened): a read or a wait still out stops.
+    func stop() {
+        loadTask?.cancel()
+        loadTask = nil
+    }
+
+    /// Reads the story, then waits (`wait=1`) up to `maxWaits` times for a brief still being written. `readsFirst` false
+    /// goes straight to the waits (the story was just read).
+    private func read(waits maxWaits: Int = StoryReaderModel.briefWaits, readsFirst: Bool = true) async {
         if detail == nil, card == nil { phase = .loading }
+        couldNotRead = false
         do {
-            let first = try await api.request(AroundYouEndpoints.story(key: currentKey), as: AroundYouStoryDetailDTO.self)
-            guard !Task.isCancelled else { return }
-            apply(first)
+            if readsFirst {
+                let first = try await firstAnswer()
+                guard !Task.isCancelled else { return }
+                apply(first)
+            }
             var waits = 0
-            while detail?.story.briefPending == true, waits < Self.briefWaits {
+            while detail?.story.briefPending == true, waits < maxWaits {
                 briefWait = .waiting
                 let next = try await api.request(
                     AroundYouEndpoints.story(key: currentKey, wait: true),
@@ -147,7 +173,7 @@ final class StoryReaderModel {
                 apply(next)
                 waits += 1
             }
-            briefWait = detail?.story.briefPending == true ? .slow : .none
+            if maxWaits > 0 { briefWait = detail?.story.briefPending == true ? .slow : .none }
         } catch is CancellationError {
             return
         } catch APIError.notFound {
@@ -163,10 +189,23 @@ final class StoryReaderModel {
         }
     }
 
+    /// The story as it is now: the link's check read it a moment ago, else the server is asked.
+    private func firstAnswer() async throws -> AroundYouStoryDetailDTO {
+        if let probed {
+            self.probed = nil
+            return probed
+        }
+        return try await api.request(AroundYouEndpoints.story(key: currentKey), as: AroundYouStoryDetailDTO.self)
+    }
+
     private func readFailed() {
         guard !Task.isCancelled else { return }
         if detail == nil, card == nil {
             phase = .failed("Check your connection and try again.")
+        } else if detail == nil {
+            // Opened from its card and never read: no brief, no sources yet. Say so, with Try again.
+            couldNotRead = true
+            briefWait = .none
         } else if briefWait == .waiting {
             // The wait broke off (offline, a timeout): the sources show; Try again waits once more.
             briefWait = .slow

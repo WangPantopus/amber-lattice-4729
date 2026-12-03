@@ -265,8 +265,8 @@ struct StoryBody: View {
                             size: style.bodySize,
                             color: ink.textStrong,
                             ink: ink,
-                            // A line height of about 1.7.
-                            lineSpacing: style.bodySize * 0.7,
+                            // A line height of about 1.7: the font's own ~1.19 plus half the size between lines.
+                            lineSpacing: style.bodySize * 0.5,
                             onCite: onCite
                         )
                     }
@@ -417,13 +417,14 @@ struct StoryPendingBrief: View {
 /// The brief isn't ready (it failed, or is taking too long): the original reporting is below.
 struct StorySourcesOnlyNote: View {
     let style: StoryReaderStyle
+    var message = "This brief isn't ready. The original reporting is below."
     let canRetry: Bool
     let onRetry: @MainActor () -> Void
 
     var body: some View {
         let ink = style.ink
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            Text("This brief isn't ready. The original reporting is below.")
+            Text(message)
                 .scaledFont(13, weight: .semibold, relativeTo: .footnote)
                 .foregroundStyle(ink.textStrong)
                 .fixedSize(horizontal: false, vertical: true)

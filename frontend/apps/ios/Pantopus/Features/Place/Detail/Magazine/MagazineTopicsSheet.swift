@@ -24,10 +24,32 @@ struct MagazineTopicsSheet: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     if model.mutableTopics.isEmpty {
-                        ProgressView()
+                        switch model.preferencesState {
+                        case .failed:
+                            // Never a spinner without end: say so, with Try again.
+                            VStack(spacing: Spacing.s2) {
+                                Text("Couldn't load your topics.")
+                                    .scaledFont(14, weight: .semibold, relativeTo: .subheadline)
+                                    .foregroundStyle(Theme.Color.appText)
+                                Button("Try again") { Task { await model.loadPreferences() } }
+                                    .scaledFont(14, weight: .semibold, relativeTo: .subheadline)
+                                    .frame(minHeight: 44)
+                                    .accessibilityIdentifier("aroundYouTopicsRetry")
+                            }
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, Spacing.s6)
-                            .accessibilityLabel("Loading topics")
+                            .padding(.vertical, Spacing.s4)
+                        case .loaded:
+                            Text("There are no topics to mute right now.")
+                                .scaledFont(14, relativeTo: .subheadline)
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, Spacing.s4)
+                        case .idle, .loading:
+                            ProgressView()
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, Spacing.s6)
+                                .accessibilityLabel("Loading topics")
+                        }
                     } else {
                         VStack(spacing: Spacing.s2) {
                             ForEach(model.mutableTopics) { topic in

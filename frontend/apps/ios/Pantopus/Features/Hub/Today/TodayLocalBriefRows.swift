@@ -77,35 +77,22 @@ struct TodayLocalBriefRows: View {
     }
 }
 
-/// Today's "Top local briefs around you" for the At home half (`GET /api/hub/today`, `local_briefs`), as the web shows
-/// them under the weather. Empty from a server before them, for a place with no briefs, or when the read fails.
-@Observable
-@MainActor
-final class TodayLocalBriefsModel {
-    private(set) var briefs: [AroundYouLocalBriefDTO] = []
-    @ObservationIgnored private let api: APIClient
-
-    init(api: APIClient = .shared) {
-        self.api = api
-    }
-
-    func load() async {
-        guard let today = try? await api.request(HubEndpoints.today(), as: HubTodayPayload.self) else { return }
-        briefs = Array((today.localBriefs?.items ?? []).prefix(2))
-    }
-
-    /// Another account, or no place: nothing shows until the next read.
-    func clear() {
-        briefs = []
-    }
-}
-
-/// The At home card: "Top local briefs around you" over the rows.
+/// The At home card: "Top local briefs around you" over the rows, as the web shows them under the weather. They are
+/// the first two stories of the place's own Around you edition (its lead, then its top row, muted topics left out),
+/// which is what `GET /api/hub/today`'s `local_briefs` holds for the person's own place: so they are always the place
+/// Today shows, never another's, and they follow a mute or a refresh as the magazine does. None from a server before
+/// the magazine.
 struct TodayLocalBriefsCard: View {
-    let model: TodayLocalBriefsModel
+    let magazine: AroundYouMagazineModel
+
+    private var briefs: [AroundYouLocalBriefDTO] {
+        let front = (magazine.lead.map { [$0] } ?? []) + magazine.stories
+        return front.prefix(2).map(AroundYouLocalBriefDTO.init(card:))
+    }
 
     var body: some View {
-        if !model.briefs.isEmpty {
+        let briefs = briefs
+        if !briefs.isEmpty {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Top local briefs around you", style: .overline)
@@ -117,7 +104,7 @@ struct TodayLocalBriefsCard: View {
                 }
                 .padding(.horizontal, Spacing.s3)
                 .padding(.top, Spacing.s3)
-                TodayLocalBriefRows(briefs: model.briefs, showsNote: false)
+                TodayLocalBriefRows(briefs: briefs, showsNote: false)
             }
             .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).strokeBorder(Theme.Color.appBorder, lineWidth: 1))

@@ -35,7 +35,8 @@ struct MagazineCalendarEvent: Identifiable, Hashable {
         endsAt = MagazineTime.date(upcoming.endsAt)
         allDay = upcoming.allDay
         timezone = upcoming.timezone.flatMap(TimeZone.init(identifier:))
-        location = upcoming.placeLabel
+        // The whole location where the server gives it, else the short venue.
+        location = upcoming.location ?? upcoming.placeLabel
         notes = upcoming.sourceName.map { "From \($0), via Pantopus Around you." }
         url = upcoming.url.flatMap(URL.init(string:))
     }

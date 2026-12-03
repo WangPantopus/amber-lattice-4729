@@ -43,12 +43,18 @@ final class AroundYouMagazineModel {
     private(set) var readerShowsBeside = false
     /// Counts the times the open reader's screen was made anew to give its reply box the keyboard back.
     private(set) var readerScreen = 0
-    /// Upcoming events added to the calendar on this device (so "+ Cal" reads "Added" after a relaunch).
-    private(set) var addedToCalendar: Set<String>
+    /// Upcoming events this account added to the calendar on this device (so "+ Cal" reads "Added" after a relaunch).
+    private(set) var addedToCalendar: Set<String> = []
     /// Who is reading: another account gets its own reader models.
     private(set) var viewerId: String?
     /// The topics' names and whether each can be muted (the server's preferences answer, else the magazine's chips).
     private(set) var preferenceTopics: [AroundYouTopicDTO] = []
+    /// How the Topics sheet's read of the preferences stands.
+    private(set) var preferencesState: PreferencesState = .idle
+
+    enum PreferencesState: Equatable {
+        case idle, loading, loaded, failed
+    }
 
     @ObservationIgnored private var place: AroundYouPlace?
     @ObservationIgnored private var listNext: String?
@@ -58,6 +64,10 @@ final class AroundYouMagazineModel {
     /// The mutes the person chose that the server has not answered yet.
     @ObservationIgnored private var muteRevision = 0
     @ObservationIgnored private var readers: [String: StoryReaderModel] = [:]
+    /// The server's preferences were read: its topics stand, whatever chips an edition offers.
+    @ObservationIgnored private var preferencesRead = false
+    /// The events added to the calendar, oldest first (the newest few hundred are kept).
+    @ObservationIgnored private var addedOrder: [String] = []
     /// The stories the reader steps through with Prev and Next: the list it was opened from.
     @ObservationIgnored private(set) var readingOrder: [String] = []
     /// Every story seen on the page or a list, by id: a story opens at once from its card while its brief is read.
@@ -66,11 +76,11 @@ final class AroundYouMagazineModel {
     @ObservationIgnored var reloadPage: (@MainActor () async -> Void)?
     private let api: APIClient
 
-    private static let calendarKey = "aroundYou.magazine.addedToCalendar"
+    /// The topics the server lets a person mute today, for a story read before the preferences are (AYM contract §3.3).
+    private static let mutableFallback: Set<String> = ["politics", "crime", "sports"]
 
     init(api: APIClient = .shared) {
         self.api = api
-        addedToCalendar = Set(UserDefaults.standard.stringArray(forKey: Self.calendarKey) ?? [])
     }
 
     // MARK: - The page
@@ -79,8 +89,14 @@ final class AroundYouMagazineModel {
     func show(_ magazine: AroundYouMagazineDTO?, place: AroundYouPlace?, viewerId viewer: String?) {
         if viewer != viewerId {
             viewerId = viewer
+            readers.values.forEach { $0.stop() }
             readers = [:]
             closeStory()
+            loadAddedToCalendar()
+            // Another account's topics are its own.
+            preferencesRead = false
+            preferenceTopics = []
+            preferencesState = .idle
         }
         if place != self.place {
             self.place = place
@@ -92,7 +108,11 @@ final class AroundYouMagazineModel {
         remember(magazine.cards)
         // The server's mutes, unless the person changed them and the server has not answered yet.
         if muteRevision == 0 { mutedTopics = Set(magazine.mutedTopics) }
-        if preferenceTopics.isEmpty || magazine.topics.contains(where: \.mutable) {
+        // The edition's chips stand in for the topics until the server's preferences are read; after that they only
+        // lend their names (a chip list holds only the topics the place has stories for, the sheet holds them all).
+        if preferencesRead {
+            preferenceTopics = mergedTopics(preferenceTopics)
+        } else if preferenceTopics.isEmpty || magazine.topics.contains(where: \.mutable) {
             preferenceTopics = mergedTopics(magazine.topics)
         }
         // A chip the place no longer offers (a quieter week, or a muted topic) falls back to All.
@@ -119,9 +139,10 @@ final class AroundYouMagazineModel {
         mutedTopics.count
     }
 
-    /// A story shows unless one of its topics is muted (the server leaves those out; this hides them at once).
+    /// A story shows unless one of its topics is muted, as the server decides (it leaves those out; this hides them at
+    /// once).
     func shows(_ story: AroundYouStoryCardDTO) -> Bool {
-        mutedTopics.isEmpty || !mutedTopics.contains(story.topic)
+        mutedTopics.isEmpty || (mutedTopics.isDisjoint(with: story.topics) && !mutedTopics.contains(story.topic))
     }
 
     var lead: AroundYouStoryCardDTO? {
@@ -249,74 +270,6 @@ final class AroundYouMagazineModel {
         listFoot += 1
     }
 
-    // MARK: - Topics
-
-    /// The topics a person can mute, in the server's order.
-    var mutableTopics: [AroundYouTopicDTO] {
-        preferenceTopics.filter(\.mutable)
-    }
-
-    /// Reads which topics can be muted and which are (the Topics sheet opening).
-    func loadPreferences() async {
-        guard let answer = try? await api.request(AroundYouEndpoints.preferences(), as: AroundYouPreferencesDTO.self) else { return }
-        if !answer.topics.isEmpty { preferenceTopics = mergedTopics(answer.topics) }
-        if muteRevision == 0 { mutedTopics = Set(answer.mutedTopics) }
-    }
-
-    /// Mutes or unmutes a topic: it leaves (or comes back to) the magazine, its chip and the Briefings at once, and the
-    /// server is told; a refusal puts it back.
-    func setMuted(_ topic: String, muted: Bool) {
-        let before = mutedTopics
-        var after = before
-        if muted { after.insert(topic) } else { after.remove(topic) }
-        guard after != before else { return }
-        mutedTopics = after
-        muteRevision += 1
-        let revision = muteRevision
-        if muted, list == topic { startList(AroundYouListDTO.all) }
-        Task {
-            do {
-                let answer = try await api.request(
-                    AroundYouEndpoints.updatePreferences(mutedTopics: after.sorted()),
-                    as: AroundYouPreferencesDTO.self
-                )
-                guard revision == muteRevision else { return }
-                mutedTopics = Set(answer.mutedTopics)
-                if !answer.topics.isEmpty { preferenceTopics = mergedTopics(answer.topics) }
-                muteRevision = 0
-                await reloadPage?()
-            } catch {
-                guard revision == muteRevision else { return }
-                mutedTopics = before
-                muteRevision = 0
-                toast = "Couldn't update your topics. Try again."
-            }
-        }
-    }
-
-    /// The name of a topic ("Crime & safety").
-    func topicLabel(_ id: String) -> String {
-        preferenceTopics.first { $0.id == id }?.label
-            ?? magazine?.topics.first { $0.id == id }?.label
-            ?? id.capitalized
-    }
-
-    /// The preferences' topics, with the names the magazine gives them where the preferences have none.
-    private func mergedTopics(_ topics: [AroundYouTopicDTO]) -> [AroundYouTopicDTO] {
-        let names = Dictionary((magazine?.topics ?? []).map { ($0.id, $0.label) }) { first, _ in first }
-        return topics.map { topic in
-            AroundYouTopicDTO(id: topic.id, label: names[topic.id] ?? topic.label, mutable: topic.mutable, muted: topic.muted)
-        }
-    }
-
-    // MARK: - Calendar
-
-    func markAddedToCalendar(_ id: String) {
-        addedToCalendar.insert(id)
-        // The newest few hundred are enough: an event long past has no button any more.
-        UserDefaults.standard.set(Array(addedToCalendar.suffix(300)), forKey: Self.calendarKey)
-    }
-
     // MARK: - The open story
 
     /// The open story was opened by the magazine itself (the lead, beside the magazine), not by the person: a window
@@ -340,7 +293,10 @@ final class AroundYouMagazineModel {
         readingOrder = order.isEmpty ? [storyId] : order
         guard openedStoryId != storyId else { return }
         openedStoryId = storyId
-        // Only the open story's reader is kept (and the one before it, should the person step back).
+        // Only the open story's reader is kept; the others stop reading (a brief's wait included).
+        for (id, reader) in readers where id != storyId {
+            reader.stop()
+        }
         readers = readers.filter { $0.key == storyId }
     }
 
@@ -426,6 +382,109 @@ final class AroundYouMagazineModel {
         for card in cards {
             cardsById[card.id] = card
         }
+    }
+}
+
+// MARK: - Topics and the calendar
+
+extension AroundYouMagazineModel {
+    // MARK: - Topics
+
+    /// The topics a person can mute, in the server's order.
+    var mutableTopics: [AroundYouTopicDTO] {
+        preferenceTopics.filter(\.mutable)
+    }
+
+    /// Whether a story's topic can be muted ("Mute Crime & safety" on a sensitive story): the server's word once read.
+    func canMute(_ topic: String) -> Bool {
+        if mutableTopics.contains(where: { $0.id == topic }) { return true }
+        return !preferencesRead && Self.mutableFallback.contains(topic)
+    }
+
+    /// Reads which topics can be muted and which are (the Topics sheet opening).
+    func loadPreferences() async {
+        preferencesState = .loading
+        do {
+            let answer = try await api.request(AroundYouEndpoints.preferences(), as: AroundYouPreferencesDTO.self)
+            if !answer.topics.isEmpty {
+                preferenceTopics = mergedTopics(answer.topics)
+                preferencesRead = true
+            }
+            if muteRevision == 0 { mutedTopics = Set(answer.mutedTopics) }
+            preferencesState = .loaded
+        } catch {
+            preferencesState = .failed
+        }
+    }
+
+    /// Mutes or unmutes a topic: it leaves (or comes back to) the magazine, its chip and the Briefings at once, and the
+    /// server is told; a refusal puts it back.
+    func setMuted(_ topic: String, muted: Bool) {
+        let before = mutedTopics
+        var after = before
+        if muted { after.insert(topic) } else { after.remove(topic) }
+        guard after != before else { return }
+        mutedTopics = after
+        muteRevision += 1
+        let revision = muteRevision
+        if muted, list == topic { startList(AroundYouListDTO.all) }
+        Task {
+            do {
+                let answer = try await api.request(
+                    AroundYouEndpoints.updatePreferences(mutedTopics: after.sorted()),
+                    as: AroundYouPreferencesDTO.self
+                )
+                guard revision == muteRevision else { return }
+                mutedTopics = Set(answer.mutedTopics)
+                if !answer.topics.isEmpty {
+                    preferenceTopics = mergedTopics(answer.topics)
+                    preferencesRead = true
+                }
+                muteRevision = 0
+                await reloadPage?()
+            } catch {
+                guard revision == muteRevision else { return }
+                mutedTopics = before
+                muteRevision = 0
+                toast = "Couldn't update your topics. Try again."
+            }
+        }
+    }
+
+    /// The name of a topic ("Crime & safety").
+    func topicLabel(_ id: String) -> String {
+        preferenceTopics.first { $0.id == id }?.label
+            ?? magazine?.topics.first { $0.id == id }?.label
+            ?? id.capitalized
+    }
+
+    /// The preferences' topics, with the names the magazine gives them where the preferences have none.
+    private func mergedTopics(_ topics: [AroundYouTopicDTO]) -> [AroundYouTopicDTO] {
+        let names = Dictionary((magazine?.topics ?? []).map { ($0.id, $0.label) }) { first, _ in first }
+        return topics.map { topic in
+            AroundYouTopicDTO(id: topic.id, label: names[topic.id] ?? topic.label, mutable: topic.mutable, muted: topic.muted)
+        }
+    }
+
+    // MARK: - Calendar
+
+    func markAddedToCalendar(_ id: String) {
+        addedOrder.removeAll { $0 == id }
+        addedOrder.append(id)
+        // The newest few hundred are enough: an event long past has no button any more.
+        if addedOrder.count > 300 { addedOrder.removeFirst(addedOrder.count - 300) }
+        addedToCalendar = Set(addedOrder)
+        UserDefaults.standard.set(addedOrder, forKey: Self.calendarKey(viewerId))
+    }
+
+    /// Each account keeps its own: another person signed in on the device sees "+ Cal" on the events they didn't add.
+    private static func calendarKey(_ viewer: String?) -> String {
+        "aroundYou.magazine.addedToCalendar.\(viewer ?? "signedOut")"
+    }
+
+    private func loadAddedToCalendar() {
+        addedOrder = UserDefaults.standard.stringArray(forKey: Self.calendarKey(viewerId)) ?? []
+        addedToCalendar = Set(addedOrder)
     }
 }
 
