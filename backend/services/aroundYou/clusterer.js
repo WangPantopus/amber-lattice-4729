@@ -177,9 +177,11 @@ function roadOf(item, row, region) {
   const told = item.summary || row.raw_body || '';
   // What the record says the lanes do (the feeds job's words for WZDx vehicle_impact): a title that speaks of lane
   // closures while every lane stays open is road work, so the headline never says "lane closures" then.
-  const impact = laneImpact(told);
+  const said = laneImpact(told);
   const titleWork = workOf(title);
-  const work = workWith(title, impact);
+  const work = workWith(title, said);
+  // A ramp's record says "All lanes closed" of the ramp, not of the road it leaves.
+  const impact = work === 'ramp closure' && said === 'All lanes closed' ? 'Ramp closed' : said;
   const name = readableRoadTitle(short) && work === titleWork ? short : roadHeadline(title, route, work);
   const { start, end } = roadDates(told, zone);
   const window = roadWindow(start, end, zone);
@@ -323,6 +325,7 @@ const LANES_SAID = {
   'All lanes open': 'all lanes stay open',
   'Some lanes closed': 'some lanes are closed',
   'All lanes closed': 'all lanes are closed',
+  'Ramp closed': 'the ramp is closed',
   'One lane, taking turns': 'traffic takes turns on one lane',
   'Flaggers on the road': 'flaggers direct traffic',
   'A temporary traffic signal': 'a temporary signal directs traffic',
