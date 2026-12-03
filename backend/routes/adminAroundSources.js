@@ -243,6 +243,8 @@ router.post('/sources/:id/approve', validate(approveSchema), async (req, res) =>
     if ('topic' in row) update.topic = req.body.topic;
     const { data, error } = await supabaseAdmin.from('seeder_sources').update(update).eq('id', row.id).select('*').single();
     if (error) throw error;
+    // Every process reads the region again (its pages follow).
+    await require('../services/aroundYou/geoResolver').touchRegions([row.region]);
     logger.info('Around you source approved', { region: row.region, source: row.source_id, reviewer: req.user.id });
     return res.json({ source: sourceView(data) });
   } catch (err) {
@@ -265,6 +267,7 @@ router.post('/sources/:id/reject', async (req, res) => {
       ...('auto_approved' in row ? { auto_approved: false } : {}),
     }).eq('id', row.id).select('*').single();
     if (error) throw error;
+    if (row.active) await require('../services/aroundYou/geoResolver').touchRegions([row.region]);
     logger.info('Around you source rejected', { region: row.region, source: row.source_id, reviewer: req.user.id });
     return res.json({ source: sourceView(data) });
   } catch (err) {

@@ -25,7 +25,9 @@ async function factsFor(region) {
 async function fillRegionFacts(regions) {
   const out = [];
   for (const region of regions) {
-    if (region.county_fips) {
+    // A whole state, or a metro the tiers made, is no county (four tiers, December 2026): its centre's county is not
+    // its county.
+    if (region.county_fips || region.geo_tier === 'state' || (region.geo_tier === 'metro' && region.provisioned_by === 'tiers')) {
       out.push(region);
       continue;
     }

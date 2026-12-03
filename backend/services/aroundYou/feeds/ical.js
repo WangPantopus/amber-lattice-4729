@@ -30,6 +30,8 @@ const ENTITIES = {
 // Floor)</p>". The text is kept, the markup dropped.
 function htmlText(value) {
   return String(value || '')
+    // A block ends a phrase ("<p>Council Chambers</p><p>Review agenda…</p>"); an inline tag does not ("2<sup>nd</sup>").
+    .replace(/<\/?(p|div|br|li|ul|ol|tr|td|th|table|h[1-6]|section|article)\b[^>]*>/gi, ' ')
     .replace(/<[^>]*>/g, '')
     .replace(/&#(\d+);/g, (_, code) => { try { return String.fromCodePoint(Number(code)); } catch { return ' '; } })
     .replace(/&#x([0-9a-f]+);/gi, (_, code) => { try { return String.fromCodePoint(parseInt(code, 16)); } catch { return ' '; } })

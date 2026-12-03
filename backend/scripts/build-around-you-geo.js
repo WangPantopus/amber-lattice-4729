@@ -7,6 +7,10 @@
  *   2023 Gazetteer, counties:        https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2023_Gazetteer/2023_Gaz_counties_national.zip
  *   2023 CBSA delineation (list 1):  https://www2.census.gov/programs-surveys/metro-micro/geographies/reference-files/2023/delineation-files/list1_2023.xlsx
  *   2023 cartographic county shapes: https://www2.census.gov/geo/tiger/GENZ2023/shp/cb_2023_us_county_500k.zip
+ *   2023 Gazetteer, places:          https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2023_Gazetteer/2023_Gaz_place_national.zip
+ *   2023 cartographic place shapes:  https://www2.census.gov/geo/tiger/GENZ2023/shp/cb_2023_us_place_500k.zip
+ *   NCES Common Core of Data, 2023-24 school district (LEA) directory (U.S. Department of Education, public domain):
+ *                                    https://nces.ed.gov/ccd/Data/zip/ccd_lea_029_2324_w_1a_073124.zip
  *
  * The metro tier is the Census Core-Based Statistical Area (CBSA, July 2023 delineation), not a media market: a
  * county inside a metropolitan or micropolitan area gets that area; a county outside every CBSA has none (its state
@@ -20,6 +24,14 @@
  *     metros.json        { metros: { cbsa: [title, short, kind, states, lat, lng, radius_km, counties] } }
  *     countyShapes.json.gz  { fips: [encoded ring, …] } — each county's outline simplified to about 40 m (Douglas-Peucker)
  *                           and written as Google encoded polylines at 1e-5 degrees, so the resolver can test a point.
+ *     placeReach.json    { geoid: reach_km } for every incorporated place (a town's region circle: its land area as a
+ *                        circle, widened by 40% for towns that are not round); name and point come from travelTowns.json
+ *     schoolDistricts.json.gz  { districts: [[leaid, name, city, state, website]] } — open regular public school
+ *                        districts with a website, for the place tier's school calendars and news
+ *     placeShapes.json.gz  { geoid: [encoded ring, …] } — the outline of every incorporated place with its own
+ *                        government site (localGovernments.json), simplified to about 75 m and encoded as the counties'
+ *                        are, so a point is placed in its town (the place tier); other towns use their circle
+ * The folder also holds 2023_Gaz_place_national.txt, ccd_lea_029_2324_w_1a_073124.csv and cb_2023_us_place_500k.shp/.dbf.
  */
 const fs = require('fs');
 const path = require('path');
@@ -33,6 +45,8 @@ const read = (name) => fs.readFileSync(path.join(dir, name), 'utf8').replace(/^�
 const VINTAGE = '2023';
 const SIMPLIFY_DEG = 0.0004; // about 40 m north-south
 const PRECISION = 4; // 1e-4 degrees, about 11 m
+// Towns are drawn coarser than counties (a town's edge matters to its few edge homes, not to which state or metro).
+const PLACE_SIMPLIFY_DEG = 0.0007; // about 75 m north-south
 const FACTOR = 10 ** PRECISION;
 const round = (value, places) => Number(Number(value).toFixed(places));
 
@@ -300,6 +314,110 @@ fs.writeFileSync(path.join(out, 'metros.json'), `${JSON.stringify({
 fs.writeFileSync(path.join(out, 'countyShapes.json.gz'), zlib.gzipSync(Buffer.from(JSON.stringify({
   v: 1, vintage: VINTAGE, source: source.shapes, precision: PRECISION, shapes: shapesOut,
 })), { level: 9 }));
+// ── Places (incorporated: functional status A) ──────────────────────────────
+const placeReach = {};
+{
+  const [header, ...lines] = read('2023_Gaz_place_national.txt').split(/\r?\n/).filter((line) => line.trim());
+  const cols = header.split('\t').map((name) => name.trim());
+  const at = (name) => cols.indexOf(name);
+  for (const line of lines) {
+    const cells = line.split('\t').map((cell) => cell.trim());
+    if (cells[at('FUNCSTAT')] !== 'A') continue;
+    const reach = Math.max(1, (Math.sqrt(Number(cells[at('ALAND')]) / Math.PI) / 1000) * 1.4);
+    placeReach[cells[at('GEOID')]] = round(reach, 1);
+  }
+}
+
+// ── School districts (NCES CCD LEA directory) ───────────────────────────────
+function csvRows(text) {
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') { cell += '"'; i += 1; } else if (ch === '"') quoted = false; else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ',') { row.push(cell); cell = ''; } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i += 1;
+      row.push(cell); rows.push(row); row = []; cell = '';
+    } else cell += ch;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+const districts = [];
+{
+  const [header, ...rows] = csvRows(read('ccd_lea_029_2324_w_1a_073124.csv'));
+  const at = (name) => header.indexOf(name);
+  for (const row of rows) {
+    if (row.length < header.length) continue;
+    // Regular districts (alone or in a supervisory union), open, with a website, in a state the tiers cover.
+    if (!['1', '2'].includes(row[at('LEA_TYPE')]) || !['1', '3', '4', '5', '8'].includes(row[at('SY_STATUS')])) continue;
+    let website = String(row[at('WEBSITE')] || '').trim();
+    if (!website || !statesOut[row[at('LSTATE')]]) continue;
+    if (!/^https?:\/\//i.test(website)) website = `https://${website}`;
+    try {
+      const url = new URL(website.replace(/^http:\/\//i, 'https://'));
+      if (!url.hostname.includes('.')) continue;
+      website = `https://${url.hostname.toLowerCase()}${url.pathname === '/' ? '/' : url.pathname}`;
+    } catch {
+      continue;
+    }
+    const name = row[at('LEA_NAME')].trim();
+    const city = row[at('LCITY')].trim().replace(/\b([A-Z])([A-Z]+)\b/g, (_, a, b) => a + b.toLowerCase());
+    districts.push([row[at('LEAID')], name, city, row[at('LSTATE')], website]);
+  }
+}
+// Incorporated places' outlines (the same simplification and encoding as the counties').
+const placeShapes = {};
+let placePoints = 0;
+{
+  const records = readDbf(fs.readFileSync(path.join(dir, 'cb_2023_us_place_500k.dbf')));
+  const shapes = readShp(fs.readFileSync(path.join(dir, 'cb_2023_us_place_500k.shp')));
+  // Only the towns a place region can be made for: those with their own government site (data/localGovernments.json).
+  const governed = new Set(Object.keys(JSON.parse(fs.readFileSync(path.join(out, 'localGovernments.json'), 'utf8')).places || {}));
+  records.forEach((record, i) => {
+    if (!placeReach[record.GEOID] || !governed.has(record.GEOID)) return;
+    // Slivers smaller than about 150 m across (a parcel annexed apart from the town, a roadway hole) are left out.
+    const rings = shapes[i]
+      .filter((ring) => {
+        const lats = ring.map((point) => point[0]);
+        const lngs = ring.map((point) => point[1]);
+        return (Math.max(...lats) - Math.min(...lats)) > 0.0014 || (Math.max(...lngs) - Math.min(...lngs)) > 0.0019;
+      })
+      .map((ring) => simplify(ring, PLACE_SIMPLIFY_DEG)).filter((ring) => ring.length >= 4);
+    if (!rings.length) return;
+    placePoints += rings.reduce((sum, ring) => sum + ring.length, 0);
+    placeShapes[record.GEOID] = rings.map(encodeRing);
+  });
+}
+fs.writeFileSync(path.join(out, 'placeShapes.json.gz'), zlib.gzipSync(Buffer.from(JSON.stringify({
+  v: 1, vintage: VINTAGE, precision: PRECISION, shapes: placeShapes,
+  source: `U.S. Census Bureau, ${VINTAGE} cartographic boundary file cb_${VINTAGE}_us_place_500k (incorporated places), `
+    + 'simplified to about 75 m; public domain',
+})), { level: 9 }));
+console.log(`place shapes: ${Object.keys(placeShapes).length} places, ${placePoints} points`);
+
+fs.writeFileSync(path.join(out, 'placeReach.json'), `${JSON.stringify({
+  v: 1,
+  vintage: VINTAGE,
+  source: `U.S. Census Bureau, ${VINTAGE} Gazetteer Files (places): incorporated places' land area as a circle's radius in km, `
+    + 'widened by 40%; public domain',
+  reach_km: placeReach,
+})}\n`);
+fs.writeFileSync(path.join(out, 'schoolDistricts.json.gz'), zlib.gzipSync(Buffer.from(JSON.stringify({
+  v: 1,
+  vintage: '2023-24',
+  source: 'U.S. Department of Education, NCES Common Core of Data, 2023-24 Local Education Agency directory '
+    + '(ccd_lea_029_2324_w_1a_073124): open regular public school districts with a website; public domain',
+  fields: ['leaid', 'name', 'city', 'state', 'website'],
+  districts,
+})), { level: 9 }));
+
 const size = (name) => `${(fs.statSync(path.join(out, name)).size / 1024).toFixed(0)} KB`;
 console.log(`counties ${Object.keys(countyOut).length} (${size('countyMetro.json')}), states ${Object.keys(statesOut).length}, `
-  + `metros ${Object.keys(metroOut).length} (${size('metros.json')}), shapes ${size('countyShapes.json.gz')}`);
+  + `metros ${Object.keys(metroOut).length} (${size('metros.json')}), shapes ${size('countyShapes.json.gz')}, `
+  + `places ${Object.keys(placeReach).length} (${size('placeReach.json')}, outlines ${size('placeShapes.json.gz')}), `
+  + `districts ${districts.length} (${size('schoolDistricts.json.gz')})`);
