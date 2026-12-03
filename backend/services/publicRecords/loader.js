@@ -195,7 +195,8 @@ async function quarantine(report, { reason, now }) {
 /** Fetches (or takes the operator's copy of) each file the reader needs; keeps the raw copy first. */
 async function fetchFiles({ source, reader, scope, folder, given, now, report }) {
   const files = {};
-  const wanted = reader.files ? reader.files(scope, { now }) : [];
+  // A reader may need to look up its file's current name (NPPES names each month's file), so this may be a promise.
+  const wanted = reader.files ? await reader.files(scope, { now, given }) : [];
   for (const file of wanted) {
     let local = given && given[file.role];
     let described;
@@ -206,6 +207,10 @@ async function fetchFiles({ source, reader, scope, folder, given, now, report })
       const started = Date.now();
       described = await download.downloadToFile(file.url, local, { label: `${source} ${file.role}` });
       described.ms = Date.now() - started;
+    } else if (file.fetch) {
+      // The reader fetches it (a query API, page by page) into the file; kept and read like any download.
+      local = path.join(folder, file.name);
+      described = await file.fetch(local);
     } else {
       // A file only an operator can fetch (Florida's SFTP), or one the reader reads itself through an API.
       continue;

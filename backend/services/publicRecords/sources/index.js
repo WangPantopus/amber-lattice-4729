@@ -5,4 +5,5 @@ module.exports = {
   wa_lni_contractor: require('./waLni'),
   or_ccb: require('./orCcb'),
   irs_eo_bmf: require('./irsEoBmf'),
+  nppes: require('./nppes'),
 };
