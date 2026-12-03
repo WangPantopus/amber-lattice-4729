@@ -156,6 +156,7 @@ import app.pantopus.android.data.api.services.SchedulingApi
 import app.pantopus.android.data.api.services.SchedulingPublicApi
 import app.pantopus.android.data.api.services.SportsApi
 import app.pantopus.android.data.api.services.StudioApi
+import app.pantopus.android.data.api.services.SupportFeedbackApi
 import app.pantopus.android.data.api.services.SupportTrainActionsApi
 import app.pantopus.android.data.api.services.SupportTrainsApi
 import app.pantopus.android.data.api.services.TenantApi
@@ -839,6 +840,10 @@ object NetworkModule {
     @Provides
     @Singleton
     fun provideAccountDeletionApi(retrofit: Retrofit): AccountDeletionApi = retrofit.create(AccountDeletionApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideSupportFeedbackApi(retrofit: Retrofit): SupportFeedbackApi = retrofit.create(SupportFeedbackApi::class.java)
 
     @Provides
     @Singleton

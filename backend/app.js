@@ -37,6 +37,7 @@ const businessRoutes = require('./routes/businesses');   // Business profiles
 const businessIamRoutes = require('./routes/businessIam'); // Business IAM
 const businessSeatRoutes = require('./routes/businessSeats'); // Business Seats (Identity Firewall)
 const privacyRoutes = require('./routes/privacy'); // Privacy settings & blocks (Identity Firewall)
+const supportFeedbackRoutes = require('./routes/supportFeedback'); // In-app feedback (Settings → Help)
 const magicTaskRoutes = require('./routes/magicTask'); // Magic Task (AI-powered task posting)
 const aiRoutes = require('./routes/ai');               // AI Agent (chat, drafts, place brief)
 const supportTrainRoutes = require('./routes/supportTrains'); // Support Train (activities)
@@ -545,6 +546,7 @@ app.use('/api/b', businessPublicPageRoutes);  // Public business page (SEO-frien
 app.use('/api/wallet', walletRoutes);          // Wallet/balance
 app.use('/api/relationships', relationshipRoutes); // Trust graph (connections)
 app.use('/api/privacy', privacyRoutes);            // Privacy settings & blocks (Identity Firewall)
+app.use('/api/support', supportFeedbackRoutes);    // In-app feedback (Settings → Help)
 if (isIdentityFirewallEnabled()) {
   app.use('/api/local-profiles', localProfileRoutes); // Local Profile identity surface
   app.use('/api/identity-center', identityCenterRoutes); // Private Identity Center + View As
