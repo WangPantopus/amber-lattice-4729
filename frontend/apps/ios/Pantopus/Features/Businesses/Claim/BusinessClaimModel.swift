@@ -356,16 +356,25 @@ final class BusinessClaimModel: WizardModel {
                 country: "US"
             )
         }()
-        let body = CreateBusinessFullRequest(
-            name: String(candidate.name.prefix(CreateBusinessFieldLimits.maxName)),
-            username: username,
-            email: user.email,
-            businessType: candidate.startingBusinessType.rawValue,
-            categories: candidate.whatTheyDo.map { [String($0.prefix(CreateBusinessFieldLimits.maxCategory))] },
-            location: location
-        )
+        let request = { (location: CreateBusinessLocationPayload?) in
+            CreateBusinessFullRequest(
+                name: String(candidate.name.prefix(CreateBusinessFieldLimits.maxName)),
+                username: username,
+                email: user.email,
+                businessType: candidate.startingBusinessType.rawValue,
+                categories: candidate.whatTheyDo.map { [String($0.prefix(CreateBusinessFieldLimits.maxCategory))] },
+                location: location
+            )
+        }
         do {
-            let response: CreateBusinessFullResponse = try await api.request(BusinessesEndpoints.createBusinessFull(body))
+            let response: CreateBusinessFullResponse
+            do {
+                response = try await api.request(BusinessesEndpoints.createBusinessFull(request(location)))
+            } catch where location != nil && Self.isAddressRefusal(error) {
+                // The street failed the server's address check: the draft is made without it, and Confirm or fix
+                // asks for the address again (or a service area), where a refusal is said in place.
+                response = try await api.request(BusinessesEndpoints.createBusinessFull(request(nil)))
+            }
             businessId = response.business.id
             createdLocationId = response.locationId
             // The draft is made with the person's sign-in email (the account needs one); the server puts it on the
@@ -381,6 +390,13 @@ final class BusinessClaimModel: WizardModel {
             logger.error("claim draft create failed", metadata: ["error": .string(String(describing: error))])
             return false
         }
+    }
+
+    /// create-full's address check refused the street (`ADDRESS_REJECTED`, `ADDRESS_CONFLICT`).
+    private static func isAddressRefusal(_ error: Error) -> Bool {
+        guard case let .clientError(_, message) = error as? APIError else { return false }
+        let code = APIError.code(in: message)
+        return code == "ADDRESS_REJECTED" || code == "ADDRESS_CONFLICT"
     }
 
     /// A username from the business's name, made unique with a number when the plain one is taken.
