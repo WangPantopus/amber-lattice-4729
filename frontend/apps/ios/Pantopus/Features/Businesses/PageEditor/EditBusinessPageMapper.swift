@@ -72,7 +72,8 @@ enum EditBusinessPageMapper {
                 email: field(profile?.publicEmail, placeholder: "hello@business.com"),
                 website: field(stripURLScheme(profile?.website ?? ""), placeholder: "yoursite.com"),
                 bookingLink: field(stripURLScheme(booking), placeholder: "resy.com/…"),
-                location: locationState(location)
+                location: locationState(location),
+                businessType: field(profile?.businessType)
             )
         )
     }
@@ -94,6 +95,7 @@ enum EditBusinessPageMapper {
         if content.name.isDirty { count += 1 }
         if content.tagline.isDirty { count += 1 }
         if content.category.isDirty { count += 1 }
+        if content.businessType.isDirty { count += 1 }
         if content.price.isDirty { count += 1 }
         if case let .field(field, _) = content.description, field.isDirty { count += 1 }
         if content.phone.isDirty { count += 1 }
@@ -162,7 +164,8 @@ enum EditBusinessPageMapper {
         website: EditBusinessPageField? = nil,
         bookingLink: EditBusinessPageField? = nil,
         replaceBookingLink: Bool = false,
-        location: EditBusinessPageLocation? = nil
+        location: EditBusinessPageLocation? = nil,
+        businessType: EditBusinessPageField? = nil
     ) -> EditBusinessPageContent {
         EditBusinessPageContent(
             businessId: content.businessId,
@@ -182,7 +185,8 @@ enum EditBusinessPageMapper {
             email: email ?? content.email,
             website: website ?? content.website,
             bookingLink: replaceBookingLink ? bookingLink : content.bookingLink,
-            location: location ?? content.location
+            location: location ?? content.location,
+            businessType: businessType ?? content.businessType
         )
     }
 

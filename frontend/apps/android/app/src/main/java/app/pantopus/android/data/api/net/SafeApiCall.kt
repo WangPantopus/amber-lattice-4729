@@ -28,6 +28,8 @@ import java.io.IOException
  */
 suspend inline fun <T> safeApiCall(
     surfaceForbiddenBody: Boolean = false,
+    /** Opt-in, as [surfaceForbiddenBody]: a 404 with a body arrives as [NetworkError.ClientError] (code 404). */
+    surfaceNotFoundBody: Boolean = false,
     crossinline block: suspend () -> T,
 ): NetworkResult<T> =
     try {
@@ -43,7 +45,7 @@ suspend inline fun <T> safeApiCall(
                     } else {
                         NetworkError.Forbidden(body)
                     }
-                404 -> NetworkError.NotFound
+                404 -> if (surfaceNotFoundBody && !body.isNullOrBlank()) NetworkError.ClientError(404, body) else NetworkError.NotFound
                 in 400..499 -> NetworkError.ClientError(error.code(), body)
                 in 500..599 -> NetworkError.Server(error.code(), body)
                 else -> NetworkError.ClientError(error.code(), body)

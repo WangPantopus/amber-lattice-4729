@@ -3,7 +3,7 @@
 //  Pantopus
 //
 //  The listed business categories the Create Business wizard's search
-//  finds, each filed under one of the eight tiles. A pick saves its name
+//  finds, each filed under one of the wizard's tiles. A pick saves its name
 //  in `categories[]` (business pages show it as written). Anything not
 //  listed is added as the owner's own category, which the server stores
 //  the same way (`categories` is free text, `backend/routes/businesses.js:650`).
@@ -66,6 +66,61 @@ enum CreateBusinessCategoryCatalog {
         hit("home-inspection", .home, "Home inspection", nil, ["home inspector", "inspector"]),
         hit("chimney", .home, "Chimney sweep", nil, ["chimney", "fireplace"]),
 
+        // Food & drink
+        hit("catering", .food, "Catering", nil, ["caterer", "event food"]),
+        hit("personal-chef", .food, "Personal chef", "meal prep", ["chef", "private chef", "cooking"]),
+        hit("bakery", .food, "Bakery", nil, ["baker", "cakes", "pastries", "bread", "cookies"]),
+        hit("restaurant", .food, "Restaurant", nil, ["food", "dining", "takeout"]),
+        hit("coffee-shop", .food, "Coffee shop", nil, ["cafe", "café", "coffee", "tea"]),
+        hit("food-truck", .food, "Food truck", nil, ["street food"]),
+        hit("bar", .food, "Bar", "pub, brewery & wine bar", ["pub", "brewery", "taproom", "wine bar", "cocktails", "tavern"]),
+
+        // Beauty & wellness
+        hit("personal-training", .beauty, "Personal training", nil, ["personal trainer", "fitness coach", "gym"]),
+        hit("fitness-classes", .beauty, "Fitness classes", "yoga, pilates & dance", ["yoga", "pilates", "dance", "zumba", "bootcamp"]),
+        hit("massage", .beauty, "Massage", nil, ["massage therapist", "bodywork"]),
+        hit("hair-salon", .beauty, "Hair salon", "cuts, color & styling", ["hairdresser", "hair stylist", "salon", "haircut"]),
+        hit("barber", .beauty, "Barber", nil, ["barbershop", "haircut", "shave"]),
+        hit("nail-salon", .beauty, "Nail salon", nil, ["manicure", "pedicure", "nails"]),
+        hit(
+            "beauty",
+            .beauty,
+            "Beauty & skincare",
+            "makeup, lashes & brows",
+            ["esthetician", "facial", "makeup artist", "lashes", "brows", "waxing", "spa"]
+        ),
+        hit("gym", .beauty, "Gym", "fitness center", ["fitness center", "health club", "crossfit", "workout"]),
+        hit("spa", .beauty, "Day spa", nil, ["spa", "wellness center", "sauna"]),
+
+        // Shops & markets
+        hit("farm-stand", .shops, "Farm stand", "produce, eggs & honey", ["farmers market", "produce", "eggs", "honey", "farm"]),
+        hit("grocery-store", .shops, "Grocery store", nil, ["market", "corner store", "deli"]),
+        hit("florist", .shops, "Florist", nil, ["flowers", "floral"]),
+        hit("clothing", .shops, "Clothing boutique", nil, ["clothing", "boutique", "apparel", "fashion"]),
+        hit("bookstore", .shops, "Bookstore", nil, ["books"]),
+        hit("gift-shop", .shops, "Gift shop", nil, ["gifts"]),
+        hit("plant-nursery", .shops, "Plant nursery", nil, ["plants", "garden center"]),
+        hit("pet-supplies", .shops, "Pet supplies", nil, ["pet store"]),
+        hit("hardware-store", .shops, "Hardware store", nil, ["tools", "hardware"]),
+        hit("furniture", .shops, "Furniture", nil, ["furniture store", "home goods"]),
+        hit("antiques", .shops, "Antiques", nil, ["antique", "collectibles"]),
+        hit("farmers-market", .shops, "Farmers market", nil, ["market", "market stall", "vendors"]),
+        hit("convenience-store", .shops, "Convenience store", nil, ["corner store", "bodega", "mini mart"]),
+
+        // Clubs & venues
+        hit("event-space", .clubs, "Event space", nil, ["venue", "event venue", "hall"]),
+        hit("nightclub", .clubs, "Nightclub", nil, ["club", "dance club", "lounge", "nightlife"]),
+        hit("music-venue", .clubs, "Music venue", nil, ["concert hall", "live music venue", "theater", "theatre"]),
+        hit("social-club", .clubs, "Social club", "members & associations", ["club", "lodge", "association", "members club"]),
+        hit(
+            "bowling",
+            .clubs,
+            "Bowling & games",
+            "arcades, billiards & escape rooms",
+            ["bowling alley", "arcade", "billiards", "escape room"]
+        ),
+        hit("sports-club", .clubs, "Sports club", nil, ["league", "sports team", "climbing gym", "golf club"]),
+
         // Personal services
         hit("tutoring-core", .personal, "Tutoring", "K-12, test prep, music", ["tutor", "homework help", "test prep", "math"]),
         hit("tutoring-centers", .personal, "Tutoring center", nil, ["learning center"]),
@@ -84,25 +139,10 @@ enum CreateBusinessCategoryCatalog {
         hit("dog-walking", .personal, "Dog walking", nil, ["dog walker"]),
         hit("pet-grooming", .personal, "Pet grooming", nil, ["dog grooming", "groomer"]),
         hit("dog-training", .personal, "Dog training", nil, ["dog trainer", "obedience", "puppy training"]),
-        hit("personal-training", .personal, "Personal training", nil, ["personal trainer", "fitness coach", "gym"]),
-        hit("fitness-classes", .personal, "Fitness classes", "yoga, pilates & dance", ["yoga", "pilates", "dance", "zumba", "bootcamp"]),
-        hit("massage", .personal, "Massage", nil, ["massage therapist", "bodywork"]),
-        hit("hair-salon", .personal, "Hair salon", "cuts, color & styling", ["hairdresser", "hair stylist", "salon", "haircut"]),
-        hit("barber", .personal, "Barber", nil, ["barbershop", "haircut", "shave"]),
-        hit("nail-salon", .personal, "Nail salon", nil, ["manicure", "pedicure", "nails"]),
-        hit(
-            "beauty",
-            .personal,
-            "Beauty & skincare",
-            "makeup, lashes & brows",
-            ["esthetician", "facial", "makeup artist", "lashes", "brows", "waxing", "spa"]
-        ),
         hit("photography", .personal, "Photography", nil, ["photographer", "photos", "portraits", "headshots"]),
         hit("videography", .personal, "Videography", nil, ["videographer", "video production", "filming"]),
         hit("event-planning", .personal, "Event planning", nil, ["event planner", "party planning", "wedding planner"]),
         hit("entertainment", .personal, "DJ & entertainment", nil, ["dj", "entertainer", "magician", "band", "live music"]),
-        hit("catering", .personal, "Catering", nil, ["caterer", "event food"]),
-        hit("personal-chef", .personal, "Personal chef", "meal prep", ["chef", "private chef", "cooking"]),
         hit("tailoring", .personal, "Tailoring & alterations", nil, ["tailor", "alterations", "seamstress", "sewing"]),
         hit("coaching", .personal, "Coaching", "life & career", ["life coach", "career coach", "coach"]),
         hit("counseling", .personal, "Counseling & therapy", nil, ["therapist", "counselor", "mental health"]),
@@ -125,14 +165,6 @@ enum CreateBusinessCategoryCatalog {
         hit("meal-delivery", .delivery, "Meal delivery", nil, ["food delivery"]),
 
         // Goods & retail
-        hit("bakery", .goods, "Bakery", nil, ["baker", "cakes", "pastries", "bread", "cookies"]),
-        hit("restaurant", .goods, "Restaurant", nil, ["food", "dining", "takeout"]),
-        hit("coffee-shop", .goods, "Coffee shop", nil, ["cafe", "café", "coffee", "tea"]),
-        hit("food-truck", .goods, "Food truck", nil, ["street food"]),
-        hit("farm-stand", .goods, "Farm stand", "produce, eggs & honey", ["farmers market", "produce", "eggs", "honey", "farm"]),
-        hit("grocery-store", .goods, "Grocery store", nil, ["market", "corner store", "deli"]),
-        hit("florist", .goods, "Florist", nil, ["flowers", "floral"]),
-        hit("clothing", .goods, "Clothing boutique", nil, ["clothing", "boutique", "apparel", "fashion"]),
         hit(
             "thrift",
             .goods,
@@ -143,13 +175,6 @@ enum CreateBusinessCategoryCatalog {
         hit("handmade", .goods, "Handmade crafts", nil, ["crafts", "artisan"]),
         hit("jewelry", .goods, "Jewelry", nil, ["jeweler", "accessories"]),
         hit("art-prints", .goods, "Art & prints", nil, ["artist", "art gallery", "paintings"]),
-        hit("bookstore", .goods, "Bookstore", nil, ["books"]),
-        hit("gift-shop", .goods, "Gift shop", nil, ["gifts"]),
-        hit("plant-nursery", .goods, "Plant nursery", nil, ["plants", "garden center"]),
-        hit("pet-supplies", .goods, "Pet supplies", nil, ["pet store"]),
-        hit("hardware-store", .goods, "Hardware store", nil, ["tools", "hardware"]),
-        hit("furniture", .goods, "Furniture", nil, ["furniture store", "home goods"]),
-        hit("antiques", .goods, "Antiques", nil, ["antique", "collectibles"]),
 
         // Rentals
         hit("equipment-rental", .rentals, "Equipment rental", nil, ["tool rental", "equipment"]),
@@ -171,7 +196,6 @@ enum CreateBusinessCategoryCatalog {
             ["camera rental", "camping gear", "kayak", "ski rental"]
         ),
         hit("car-rental", .rentals, "Car rental", nil, ["vehicle rental", "truck rental", "van rental"]),
-        hit("event-space", .rentals, "Event space", nil, ["venue", "event venue", "hall"]),
 
         // Vehicles & rideshare
         hit("rideshare", .vehicles, "Rideshare driving", nil, ["driver", "rides", "uber", "lyft"]),

@@ -11,6 +11,7 @@ const { tie, namesAgree, foldName, normalizePhone, normalizeStreet } = require('
 const sources = require('./sources');
 const { availableProofs, maskPhone, displayPhone, domainOf, isoDay, categoryOfRecord } = require('./proofs');
 const { chainDomainsOf } = require('./link');
+const { rememberVenuePoint } = require('./osmHours');
 
 const MAX_RESULTS = 8;
 const MAP_DEADLINE_MS = 400;
@@ -425,7 +426,12 @@ async function find(params) {
     for (const c of answer.value || []) add(fromRecord(c, answer.exact || matchesNumber(c, query.number)));
   }
   for (const answer of catalogAnswers) for (const p of answer.value || []) if (p && p.pantopus_id) add(fromCatalog(p, answer.exact));
-  for (const v of (mapAnswer.ok && mapAnswer.value?.places) || []) if (v && v.place_id) add(fromVenue(v));
+  for (const v of (mapAnswer.ok && mapAnswer.value?.places) || []) {
+    if (!v || !v.place_id) continue;
+    // A prefill by this id alone reads the venues index around where it was seen.
+    rememberVenuePoint(v.place_id.replace(/^osm:/, ''), v.center?.lat, v.center?.lng);
+    add(fromVenue(v));
+  }
 
   // Records a business proved already say so; catalog and map ids are linked in profiles.
   try {

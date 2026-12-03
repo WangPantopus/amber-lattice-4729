@@ -57,6 +57,7 @@ import app.pantopus.android.data.api.services.BlockFoundersApi
 import app.pantopus.android.data.api.services.BlocksApi
 import app.pantopus.android.data.api.services.BroadcastReadApi
 import app.pantopus.android.data.api.services.BusinessCatalogApi
+import app.pantopus.android.data.api.services.BusinessClaimApi
 import app.pantopus.android.data.api.services.BusinessDiscoveryApi
 import app.pantopus.android.data.api.services.BusinessFinanceApi
 import app.pantopus.android.data.api.services.BusinessFoundingApi
@@ -527,6 +528,10 @@ object NetworkModule {
 
     @Provides @Singleton
     fun provideBusinessesApi(retrofit: Retrofit): BusinessesApi = retrofit.create(BusinessesApi::class.java)
+
+    /** Fast business onboarding: find, prove, business file (`business_claim` / `business_file`). */
+    @Provides @Singleton
+    fun provideBusinessClaimApi(retrofit: Retrofit): BusinessClaimApi = retrofit.create(BusinessClaimApi::class.java)
 
     /** Business-side inbox — rooms addressed to the business + matched posts. */
     @Provides @Singleton

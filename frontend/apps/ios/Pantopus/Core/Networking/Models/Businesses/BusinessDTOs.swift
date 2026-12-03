@@ -531,9 +531,16 @@ public struct BusinessPublicResponse: Decodable, Sendable, Hashable {
     public let businessId: String?
     public let hours: [BusinessHoursDTO]
     public let catalog: [BusinessCatalogItemDTO]
+    /// Licence, bond and insurance lines from a linked official record (`business_claim`); empty when absent.
+    public let trustLines: [BusinessTrustLine]
+    public let trustSource: String?
+    public let trustCheckedOn: String?
 
     private enum CodingKeys: String, CodingKey {
         case business, hours, catalog
+        case trustLines = "trust_lines"
+        case trustSource = "trust_source"
+        case trustCheckedOn = "trust_checked_on"
     }
 
     private enum BusinessKeys: String, CodingKey {
@@ -546,6 +553,9 @@ public struct BusinessPublicResponse: Decodable, Sendable, Hashable {
         businessId = try business?.decodeIfPresent(String.self, forKey: .id)
         hours = try c.decodeIfPresent([BusinessHoursDTO].self, forKey: .hours) ?? []
         catalog = try c.decodeIfPresent([BusinessCatalogItemDTO].self, forKey: .catalog) ?? []
+        trustLines = c.lossyList(BusinessTrustLine.self, forKey: .trustLines)
+        trustSource = c.lenient(String.self, forKey: .trustSource)
+        trustCheckedOn = c.lenient(String.self, forKey: .trustCheckedOn)
     }
 }
 
@@ -859,6 +869,10 @@ public struct UpdateBusinessRequest: Encodable, Sendable {
     public var socialLinks: [String: String]?
     public var attributes: [String: JSONValue]?
     public var isPublished: Bool?
+    /// The legal kind of business, one of `ENTITY_TYPES`.
+    public var businessType: String?
+    /// `{ city, state, center_lat, center_lng, radius_miles }` for a business that goes to its customers.
+    public var serviceArea: [String: JSONValue]?
 
     public init(
         name: String? = nil,
@@ -870,7 +884,8 @@ public struct UpdateBusinessRequest: Encodable, Sendable {
         website: String? = nil,
         socialLinks: [String: String]? = nil,
         attributes: [String: JSONValue]? = nil,
-        isPublished: Bool? = nil
+        isPublished: Bool? = nil,
+        businessType: String? = nil
     ) {
         self.name = name
         self.tagline = tagline
@@ -882,10 +897,13 @@ public struct UpdateBusinessRequest: Encodable, Sendable {
         self.socialLinks = socialLinks
         self.attributes = attributes
         self.isPublished = isPublished
+        self.businessType = businessType
     }
 
     private enum CodingKeys: String, CodingKey {
         case name, tagline, description, categories, website, attributes
+        case businessType = "business_type"
+        case serviceArea = "service_area"
         case publicEmail = "public_email"
         case publicPhone = "public_phone"
         case socialLinks = "social_links"
@@ -904,6 +922,8 @@ public struct UpdateBusinessRequest: Encodable, Sendable {
         try container.encodeIfPresent(socialLinks, forKey: .socialLinks)
         try container.encodeIfPresent(attributes, forKey: .attributes)
         try container.encodeIfPresent(isPublished, forKey: .isPublished)
+        try container.encodeIfPresent(businessType, forKey: .businessType)
+        try container.encodeIfPresent(serviceArea, forKey: .serviceArea)
     }
 }
 
@@ -944,6 +964,45 @@ public struct SetBusinessHoursRequest: Encodable, Sendable {
 
     public init(hours: [SetBusinessHoursDayRequest]) {
         self.hours = hours
+    }
+}
+
+/// `POST /api/businesses/:businessId/locations` body (`createLocationSchema`).
+public struct CreateBusinessLocationRequest: Encodable, Sendable {
+    public let address: String
+    public let city: String
+    public let state: String?
+    public let zipcode: String?
+    public let isPrimary = true
+
+    public init(address: String, city: String, state: String?, zipcode: String?) {
+        self.address = address
+        self.city = city
+        self.state = state
+        self.zipcode = zipcode
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case address, city, state, zipcode
+        case isPrimary = "is_primary"
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(address, forKey: .address)
+        try c.encode(city, forKey: .city)
+        try c.encodeIfPresent(state, forKey: .state)
+        try c.encodeIfPresent(zipcode, forKey: .zipcode)
+        try c.encode(isPrimary, forKey: .isPrimary)
+    }
+}
+
+/// `POST …/locations` answer: the new row (its id is what hours hang on).
+public struct CreateBusinessLocationResponse: Decodable, Sendable {
+    public let location: CreatedLocation?
+
+    public struct CreatedLocation: Decodable, Sendable {
+        public let id: String
     }
 }
 

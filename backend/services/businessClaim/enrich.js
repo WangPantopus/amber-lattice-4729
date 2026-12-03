@@ -225,24 +225,37 @@ async function enrichPreview(body, { userId, signal }) {
       close_time: h.close_time, is_closed: false, source: listing.hours_source || 'alltheplaces',
       source_label: 'Business listing' }));
   }
+  // A map place's opening hours (OSM), asked beside the website reader so its wait adds little. A map place chosen
+  // without a website of its own waits for OSM first: OSM may name the website to read.
   let osm = null;
-  if (!suggestedHours.length) {
-    osm = osmRef ? await osmHoursFor(osmRef)
-      : listing && Number.isFinite(listing.lat) ? await osmHoursNear(listing) : null;
-    if (osm?.hours?.length) {
-      suggestedHours = osm.hours.map((h) => ({ ...h, is_closed: false, source: 'osm', source_label: 'Map place' }));
-    }
-  }
+  // The venues index always (no network call: hours, wheelchair access, outdoor seating); OpenStreetMap itself only
+  // while the hours are still missing.
+  const needHours = !suggestedHours.length;
+  const osmAsked = needHours && Boolean(osmRef || (listing && Number.isFinite(listing.lat)));
+  const osmPromise = osmRef ? osmHoursFor(osmRef, { overpass: needHours })
+    : listing && Number.isFinite(listing.lat) ? osmHoursNear(listing, { overpass: needHours }) : Promise.resolve(null);
+  if (osmRef && !websiteInput) osm = await osmPromise;
 
   const websiteUrl = httpsUrl(websiteInput) || httpsUrl(listing?.website) || (officialRecord?.website_domain
     ? `https://${officialRecord.website_domain}` : null) || httpsUrl(osm?.website) || null;
   // What the website reader is told we already know (it reads the page either way; the AI draft fills only gaps).
-  const site = await websitePart(websiteUrl, userId, {
+  const sitePromise = websitePart(websiteUrl, userId, {
     phone_e164: listing?.phone_e164 || null,
     city: listing?.city || officialRecord?.city || null,
     has_hours: suggestedHours.length > 0,
     has_description: false,
   }, signal);
+  const [site, osmAnswer] = await Promise.all([sitePromise, osm ? Promise.resolve(osm) : osmPromise]);
+  osm = osm || osmAnswer;
+  if (!suggestedHours.length && osm?.hours?.length) {
+    suggestedHours = osm.hours.map((h) => ({ ...h, is_closed: false, source: 'osm', source_label: 'Map place' }));
+  }
+  // What mappers say about the place itself (apps that don't know these keys skip them).
+  const osmBase = { source: 'osm', source_label: 'OpenStreetMap', checked_on: null, official: false };
+  const osmFields = [
+    ...(typeof osm?.wheelchair === 'boolean' ? [{ key: 'wheelchair_accessible', value: osm.wheelchair, ...osmBase }] : []),
+    ...(typeof osm?.outdoor_seating === 'boolean' ? [{ key: 'outdoor_seating', value: osm.outdoor_seating, ...osmBase }] : []),
+  ];
   if (!suggestedHours.length && Array.isArray(site.suggested_hours)) suggestedHours = site.suggested_hours;
 
   const websiteFields = (site.fields || [])
@@ -256,6 +269,7 @@ async function enrichPreview(body, { userId, signal }) {
     ...(osm?.name && !listing ? [{ key: 'name', value: osm.name, source: 'osm', source_label: 'Map place',
       checked_on: null, official: false }] : []),
     ...websiteFields,
+    ...osmFields,
   ];
 
   const homeLike = Boolean(officialRecord?.is_home_like || officialRecord?.is_individual || listing?.home_like);
@@ -284,7 +298,8 @@ async function enrichPreview(body, { userId, signal }) {
       fetched: Boolean(site.website?.fetched), reason: site.website?.reason ?? (websiteUrl ? null : 'no_website') },
   };
   if (!domainOf(answer.website.url)) answer.website.url = websiteUrl;
-  remember(key, answer);
+  // Not kept while OSM hasn't answered yet: its answer lands in its own cache, so the next ask has the hours.
+  if (!osmAsked || osm) remember(key, answer);
   return answer;
 }
 

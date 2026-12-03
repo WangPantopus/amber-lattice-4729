@@ -46,7 +46,8 @@ export default function IsThisYouStep({ result, busy, refusal, onConfirm, onNotM
     });
   }
   if (result.street) rows.push({ label: 'Address', value: [result.street, placeLine(result)].filter(Boolean).join(', ') });
-  if (isRecord) rows.push({ label: 'Phone on record', value: result.phone_display || 'None' });
+  // "Phone on record" is the record's own, masked number; a public number from a tied listing is just "Phone".
+  if (isRecord && (result.phone_masked || !result.phone_display)) rows.push({ label: 'Phone on record', value: result.phone_display || 'None' });
   else if (result.phone_display) rows.push({ label: 'Phone', value: result.phone_display });
   if (result.website_domain) rows.push({ label: 'Website', value: result.website_domain });
 

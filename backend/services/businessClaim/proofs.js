@@ -20,6 +20,16 @@ const SHARED_SITES = [
   'wixsite.com', 'squarespace.com', 'weebly.com', 'wordpress.com', 'godaddysites.com', 'carrd.co', 'myshopify.com',
   'business.com', 'mindbodyonline.com', 'vagaro.com', 'booksy.com', 'schedulicity.com', 'styleseat.com',
   'etsy.com', 'amazon.com', 'angi.com', 'homeadvisor.com', 'thumbtack.com', 'houzz.com', 'bbb.org',
+  // Online ordering, booking and menu platforms that give each business a page or subdomain of their own domain
+  // (found on December 3: a café's listed website was cafenatalia.food-ts.com).
+  'food-ts.com', 'chownow.com', 'menufy.com', 'order.online', 'clover.com', 'popmenu.com', 'slicelife.com',
+  'beyondmenu.com', 'menupages.com', 'allmenus.com', 'seamless.com', 'postmates.com', 'ezcater.com', 'olo.com',
+  'spoton.com', 'opentable.com', 'resy.com', 'exploretock.com', 'sevenrooms.com', 'acuityscheduling.com',
+  'setmore.com', 'genbook.com', 'square.online',
+  // Site builders and hosts whose free subdomains many unrelated businesses share.
+  'webflow.io', 'netlify.app', 'vercel.app', 'github.io', 'jimdosite.com', 'site123.me', 'strikingly.com',
+  'mystrikingly.com', 'yolasite.com', 'webnode.com', 'ueniweb.com', 'wix.com', 'editorx.io', 'blogspot.com',
+  'tumblr.com', 'business.google.com', 'sites.google.com',
 ];
 
 const onSite = (domain, site) => domain === site || domain.endsWith(`.${site}`);

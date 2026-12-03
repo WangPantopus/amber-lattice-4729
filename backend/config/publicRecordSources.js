@@ -17,6 +17,10 @@
  *   PUBLIC_RECORDS_STATES         Which states a national source keeps, and which states' own registries load (comma
  *                                 list of two-letter codes, or `ALL`). Default: the launch states, WA,OR, so NY, CO, CT
  *                                 and FL registries stay off. Per national source: PUBLIC_RECORDS_<SOURCE>_STATES.
+ *                                 A source with its own `default_states` (the IRS file: every state, by the founder's
+ *                                 decision of 2026-12-03) keeps it whatever PUBLIC_RECORDS_STATES says, so widening the
+ *                                 others to a new market never narrows it; only its own PUBLIC_RECORDS_<SOURCE>_STATES
+ *                                 (or the CLI's --states) narrows it.
  *   PUBLIC_RECORDS_NPPES_TYPES    `organization`, `individual` or both (default both): which NPPES entity types to keep.
  *   PUBLIC_RECORDS_ACTIVE_ONLY    `0` keeps a national source's inactive rows too (default: active rows only).
  *   BUSINESS_CATALOG_BUCKET       The private bucket the untouched copy of each download goes to first
@@ -39,6 +43,7 @@ const NO_LABEL = 'No licence shown on the dataset page';
  *   wave           1 (launch) or 2 (national depth), plan Layer B
  *   cadence        how often the job reads it: 'nightly' | 'weekly' | 'monthly' | 'quarterly'
  *   national       true: a national file, kept only for the states in scope (PUBLIC_RECORDS_STATES)
+ *   default_states a national source's own default scope instead of the launch states ('ALL' or a list)
  *   fetch          'download' (the job fetches it) | 'manual' (an operator downloads it; the CLI reads the file)
  *   files          what is read, each with its own page and terms
  *   terms_verified the loader refuses a source without it (the local CLI can pass --allow-unverified-terms)
@@ -124,6 +129,9 @@ const SOURCES = {
     wave: 1,
     cadence: 'monthly',
     national: true,
+    // Nationwide by the founder's decision (2026-12-03, after the size measurements: about 1.98M rows, 1.6 GB with its
+    // indexes), so any US nonprofit can be verified by its EIN. Every other national source keeps the launch states.
+    default_states: 'ALL',
     fetch: 'download',
     files: {
       by_state: {
@@ -131,7 +139,9 @@ const SOURCES = {
         // One file per state (lower-case postal code), plus eo_pr.csv and eo_xx.csv (international).
         url: 'https://www.irs.gov/pub/irs-soi/eo_{state}.csv',
         holds: 'EIN, legal name, in-care-of name (private_people), street, city, state, ZIP, subsection, '
-          + 'deductibility, ruling date, foundation code, NTEE code. 1,984,891 records posted 2026-11-10',
+          + 'deductibility, ruling date, foundation code, NTEE code. 1,984,891 records posted 2026-11-10. Loaded for '
+          + 'every state, DC, Puerto Rico and the US territories (the four region files); rows with no US state '
+          + '(international) or a military-mail state (AA, AE, AP) and the freely associated states are skipped',
         terms: { licence: FEDERAL_WORK, read_on: '2026-12-02' },
       },
     },
@@ -377,7 +387,9 @@ const SOURCES = {
         page: 'https://data.wa.gov/d/9dee-kzm5',
         url: 'https://data.wa.gov/api/v3/views/9dee-kzm5/export.csv',
         holds: 'Liquor licences up for renewal, as sent to local authorities: licence, UBI, trade name, address, '
-          + 'phone, privileges, renewal date. Applicant and signee names go to private_people',
+          + 'phone, privileges, renewal date. Applicant and signee names go to private_people. A rolling monthly list, '
+          + 'not every licensee (LCB publishes no full list as open data; lcb.wa.gov lists read 2026-12-02), so the '
+          + 'loader never marks its rows gone',
         terms: { licence: PUBLIC_DOMAIN, read_on: '2026-12-02' },
       },
       cannabis: {
@@ -463,6 +475,7 @@ function scopeFor(key, override = {}) {
   if (!source) return null;
   const states = parseStates(override.states)
     || parseStates(env(`PUBLIC_RECORDS_${key.toUpperCase()}_STATES`))
+    || (source.default_states ? parseStates(source.default_states) : null)
     || parseStates(env('PUBLIC_RECORDS_STATES'))
     || LAUNCH_STATES;
   const typesText = String(override.types || env('PUBLIC_RECORDS_NPPES_TYPES') || 'organization,individual').toLowerCase();

@@ -148,6 +148,13 @@ public struct EditBusinessPageView: View {
         .onChange(of: viewModel.didClose) { _, closed in
             if closed { onClosed() }
         }
+        // The web's own Unpublish dialog, word for word (`SettingsTab.tsx`); Android says the same.
+        .alert("Unpublish this page?", isPresented: $viewModel.showsUnpublishConfirm) {
+            Button("Unpublish", role: .destructive) { Task { await viewModel.unpublish() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(EditBusinessPageLoadedView.unpublishBody)
+        }
     }
 
     private func requestExit(_ destination: EditorExit) {
@@ -174,6 +181,12 @@ public struct EditBusinessPageView: View {
     private var closeBusinessAction: (@MainActor () -> Void)? {
         guard viewModel.canClose else { return nil }
         return { viewModel.closeRequested() }
+    }
+
+    /// A published page only; nil hides the section.
+    private var unpublishAction: (@MainActor () -> Void)? {
+        guard viewModel.canUnpublish else { return nil }
+        return { viewModel.unpublishRequested() }
     }
 
     private var manageServicesAction: (@MainActor () -> Void)? {
@@ -259,6 +272,7 @@ public struct EditBusinessPageView: View {
                 accessMessage: viewModel.isCheckingAccess ? "Checking edit access…" : viewModel.accessError,
                 canRetryAccess: !viewModel.isCheckingAccess,
                 onRetryAccess: { Task { await viewModel.refreshAccess() } },
+                onUnpublish: unpublishAction,
                 onCloseBusiness: closeBusinessAction
             )
             .disabled(viewModel.hasInFlightOperation)
@@ -342,6 +356,8 @@ public struct EditBusinessPageLoadedView: View {
     public let accessMessage: String?
     public let canRetryAccess: Bool
     public let onRetryAccess: @MainActor () -> Void
+    /// A published page only; nil hides the Unpublish section.
+    public let onUnpublish: (@MainActor () -> Void)?
     /// Owner only; nil hides the Close business section.
     public let onCloseBusiness: (@MainActor () -> Void)?
 
@@ -373,6 +389,7 @@ public struct EditBusinessPageLoadedView: View {
         accessMessage: String? = nil,
         canRetryAccess: Bool = true,
         onRetryAccess: @escaping @MainActor () -> Void = {},
+        onUnpublish: (@MainActor () -> Void)? = nil,
         onCloseBusiness: (@MainActor () -> Void)? = nil
     ) {
         self.content = content
@@ -402,6 +419,7 @@ public struct EditBusinessPageLoadedView: View {
         self.accessMessage = accessMessage
         self.canRetryAccess = canRetryAccess
         self.onRetryAccess = onRetryAccess
+        self.onUnpublish = onUnpublish
         self.onCloseBusiness = onCloseBusiness
     }
 
@@ -438,6 +456,9 @@ public struct EditBusinessPageLoadedView: View {
                         .disabled(!canEditProfile)
                     locationSection
                         .disabled(!canEditProfile || !canEditLocation)
+                    if let onUnpublish {
+                        unpublishSection(onUnpublish)
+                    }
                     if let onCloseBusiness {
                         closeBusinessSection(onCloseBusiness)
                     }
@@ -534,6 +555,11 @@ public struct EditBusinessPageLoadedView: View {
                     ) { onFieldChange(.price, $0) }
                         .frame(width: 110)
                 }
+                BusinessTypeField(
+                    selection: BusinessEntityType(key: content.businessType.current),
+                    isDirty: content.businessType.isDirty,
+                    identifier: "editBusinessPage.field.businessType"
+                ) { onFieldChange(.businessType, $0.rawValue) }
             }
         }
     }
@@ -694,6 +720,37 @@ private extension EditBusinessPageLoadedView {
                 if case .published = content.mode {
                     HideAddressToggle(on: content.location.hideExactAddress)
                 }
+            }
+        }
+    }
+}
+
+extension EditBusinessPageLoadedView {
+    static let unpublishBody = "Your page goes offline right away. People can't find or view it until you publish it again."
+
+    /// A published page can be hidden again. The button asks before anything changes.
+    private func unpublishSection(_ onUnpublish: @escaping @MainActor () -> Void) -> some View {
+        EditBusinessSection(overline: "Your page is public") {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                Text(Self.unpublishBody)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(action: onUnpublish) {
+                    HStack(spacing: Spacing.s1) {
+                        Icon(.eyeOff, size: 16, color: Theme.Color.appText)
+                        Text("Unpublish page").font(.system(size: 14, weight: .bold))
+                    }
+                    .foregroundStyle(Theme.Color.appText)
+                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                            .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("editBusinessPage.unpublish")
             }
         }
     }

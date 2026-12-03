@@ -368,15 +368,17 @@ private fun WizardStickyCta(
                     modifier = Modifier.weight(1f).testTag(secondary.testTag),
                 )
             }
-            WizardPrimaryCta(
-                title = if (chrome.isSubmitting) "Working…" else chrome.primaryCtaLabel,
-                onClick = onPrimary,
-                isLoading = chrome.isSubmitting,
-                isEnabled = chrome.primaryCtaEnabled,
-                tint = tint,
-                shadow = shadow,
-                modifier = Modifier.weight(1f).testTag(chrome.primaryCtaTestTag ?: WizardShellTags.PRIMARY_CTA),
-            )
+            if (chrome.showsPrimaryCta) {
+                WizardPrimaryCta(
+                    title = if (chrome.isSubmitting) "Working…" else chrome.primaryCtaLabel,
+                    onClick = onPrimary,
+                    isLoading = chrome.isSubmitting,
+                    isEnabled = chrome.primaryCtaEnabled,
+                    tint = tint,
+                    shadow = shadow,
+                    modifier = Modifier.weight(1f).testTag(chrome.primaryCtaTestTag ?: WizardShellTags.PRIMARY_CTA),
+                )
+            }
         }
     }
 }

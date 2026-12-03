@@ -3,7 +3,10 @@
 /**
  * IRS Exempt Organizations Business Master File extract: one row per EIN, published monthly as one file per state
  * (eo_wa.csv) or four region files that together cover every state and the international file. The scope's states
- * pick the files (PUBLIC_RECORDS_STATES, default WA and OR); `ALL` reads the four region files.
+ * pick the files; the IRS file's own default is `ALL` (the founder's decision of 2026-12-03), which reads the four
+ * region files and keeps the 50 states, DC, Puerto Rico and the US territories. Rows with no US state (international
+ * organisations), a military-mail state (AA, AE, AP) or a freely associated state (FM, MH, PW) are skipped: none can be
+ * a local business on Pantopus.
  *
  * The "in care of" name is usually a person (an officer or a preparer): private_people only. A nonprofit has no
  * public phone in this file.
@@ -12,6 +15,9 @@
 const config = require('../../../config/publicRecordSources');
 
 const SOURCE = 'irs_eo_bmf';
+
+const US_STATES = new Set(('AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM '
+  + 'NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR VI GU MP AS').split(' '));
 const template = config.SOURCES[SOURCE].files.by_state.url;
 
 // The IRS's exempt-organization status codes (EO-BMF information sheet).
@@ -35,7 +41,7 @@ module.exports = {
   async stage(ctx) {
     const { normalize: n } = ctx;
     const roles = ctx.scope.states === 'ALL' ? ['region1', 'region2', 'region3', 'region4'] : ctx.scope.states;
-    const wanted = ctx.scope.states === 'ALL' ? null : new Set(ctx.scope.states);
+    const wanted = ctx.scope.states === 'ALL' ? US_STATES : new Set(ctx.scope.states);
     let read = 0;
     for (const role of roles) {
       const file = ctx.file(role);
@@ -47,7 +53,7 @@ module.exports = {
       })) {
         const ein = row.ein.replace(/\D/g, '');
         if (ein.length !== 9) continue;
-        if (wanted && !wanted.has(String(row.state).toUpperCase())) continue;
+        if (!wanted.has(String(row.state).toUpperCase())) continue;
         read += 1;
         const ruling = n.isoMonth(row.ruling);
         const ico = n.clean(row.ico);

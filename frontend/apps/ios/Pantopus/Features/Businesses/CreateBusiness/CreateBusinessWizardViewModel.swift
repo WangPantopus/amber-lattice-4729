@@ -48,6 +48,9 @@ final class CreateBusinessWizardViewModel: WizardModel {
     private(set) var submitError: String?
 
     // Basic info (step 2)
+    /// The legal kind of business. It follows the picked tile until the owner chooses one.
+    private(set) var businessType: BusinessEntityType = BusinessCategory.home.entityType
+    private var businessTypeChosen = false
     var businessName: String = ""
     var username: String = ""
     var email: String = ""
@@ -182,6 +185,7 @@ final class CreateBusinessWizardViewModel: WizardModel {
         selectedCategoryId = id
         selectedListing = nil
         submitError = nil
+        followTileBusinessType()
     }
 
     func selectSearchHit(_ hit: CategorySearchHit) {
@@ -189,6 +193,19 @@ final class CreateBusinessWizardViewModel: WizardModel {
         selectedListing = hit.isTile ? nil : hit
         searchText = ""
         submitError = nil
+        followTileBusinessType()
+    }
+
+    /// The owner's own choice on Basic info; a tile picked later no longer changes it.
+    func setBusinessType(_ type: BusinessEntityType) {
+        businessType = type
+        businessTypeChosen = true
+        submitError = nil
+    }
+
+    private func followTileBusinessType() {
+        guard !businessTypeChosen, let tile = selectedCategoryId else { return }
+        businessType = tile.entityType
     }
 
     /// "Add "…" as a custom category": the search text becomes the owner's
@@ -199,6 +216,7 @@ final class CreateBusinessWizardViewModel: WizardModel {
         Analytics.track(.ctaCreateBusinessCustomCategorySubmit(label: typed))
         selectedCategoryId = .other
         selectedListing = nil
+        followTileBusinessType()
         setCustomCategory(Self.customCategoryName(from: typed))
         searchText = ""
     }
@@ -517,7 +535,7 @@ final class CreateBusinessWizardViewModel: WizardModel {
     private func createBusiness(publish: Bool) async {
         guard !isCreating else { return }
         guard validateBasicInfo() else { return }
-        guard let category = selectedCategoryId, let categoryName else {
+        guard selectedCategoryId != nil, let categoryName else {
             submitError = "Pick a category before creating your business."
             return
         }
@@ -553,7 +571,7 @@ final class CreateBusinessWizardViewModel: WizardModel {
             name: businessName.trimmingCharacters(in: .whitespacesAndNewlines),
             username: cleanedUsername,
             email: email.trimmingCharacters(in: .whitespacesAndNewlines),
-            businessType: category.entityType,
+            businessType: businessType.rawValue,
             categories: [categoryName],
             description: descriptionText.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
             location: locationPayload,
@@ -571,7 +589,11 @@ final class CreateBusinessWizardViewModel: WizardModel {
             }
             pendingEvent = .openBusinessDashboard(businessId: businessId)
         } catch {
-            submitError = Self.createErrorMessage(from: error)
+            let refusal = Self.createRefusal(from: error)
+            // A refusal about the name, username or email is said beside those fields on Basic info, not under
+            // the last step's buttons.
+            if refusal.belongsOnBasicInfo { transition(to: .legalInfo) }
+            submitError = refusal.message
             logger.error("create-full failed", metadata: [
                 "error": .string(String(describing: error))
             ])
@@ -639,26 +661,47 @@ final class CreateBusinessWizardViewModel: WizardModel {
         }
     }
 
-    private static func createErrorMessage(from error: Error) -> String {
+    /// What create-full refused, and whether it's about a Basic info field.
+    private struct CreateRefusal {
+        let message: String
+        var belongsOnBasicInfo = false
+    }
+
+    private static func createRefusal(from error: Error) -> CreateRefusal {
         guard let apiError = error as? APIError else {
-            return "Failed to create business"
+            return CreateRefusal(message: "Failed to create business")
         }
         if case let .clientError(_, message) = apiError,
            let code = extractCode(from: message) {
             switch code {
+            // A server from before the personal-email fix (fast business onboarding, Phase 0) still says this.
             case "EMAIL_IS_PERSONAL":
-                return "This email is already used by your personal account. Try using a business-specific email."
+                return CreateRefusal(
+                    message: "This email is already used by your personal account. Try using a business-specific email.",
+                    belongsOnBasicInfo: true
+                )
+            case "EMAIL_TAKEN":
+                return CreateRefusal(
+                    message: "Another Pantopus account uses this email. Try a different one.",
+                    belongsOnBasicInfo: true
+                )
             case "USERNAME_RESERVED":
-                return "This username is reserved. Please choose a different one."
+                return CreateRefusal(
+                    message: "This username is reserved. Please choose a different one.",
+                    belongsOnBasicInfo: true
+                )
             case "USERNAME_TAKEN":
-                return "This username is already taken. Please go back and choose a different one."
+                return CreateRefusal(
+                    message: "This username is already taken. Please choose a different one.",
+                    belongsOnBasicInfo: true
+                )
             case "RATE_LIMITED":
-                return "You've created too many businesses recently. Please try again tomorrow."
+                return CreateRefusal(message: "You've created too many businesses recently. Please try again tomorrow.")
             default:
                 break
             }
         }
-        return apiError.errorDescription ?? "Failed to create business"
+        return CreateRefusal(message: apiError.errorDescription ?? "Failed to create business")
     }
 
     private static func extractCode(from raw: String?) -> String? {

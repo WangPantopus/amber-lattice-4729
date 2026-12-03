@@ -145,9 +145,22 @@ export interface ClaimStatus {
   pending: { evidence_id: string; method: ProofKind; target_hint: string | null; expires_at: string | null }[];
 }
 
-/** Which id a candidate is sent as: a public record's, or a listing's / map place's. */
-export function proofTarget(candidate: Pick<FindResult, 'candidate_id' | 'source'>): { record_id?: string; catalog_id?: string } {
-  return candidate.source === 'public_record' ? { record_id: candidate.candidate_id } : { catalog_id: candidate.candidate_id };
+/**
+ * The ids a proof is sent with. A result can fold a public record and its business listing into one (`also`); the
+ * phone proofs name the one whose phone they call (the record's for registry_phone, the listing's for catalog_phone),
+ * and the email, website and postcard proofs send both, so the server checks the record's and the listing's website
+ * and street together, as /find did when it offered them.
+ */
+export function proofTarget(
+  candidate: Pick<FindResult, 'candidate_id' | 'source' | 'also'>,
+  method: ProofKind,
+): { record_id?: string; catalog_id?: string } {
+  const ids = [candidate.candidate_id, ...(candidate.also || []).map((a) => a.candidate_id)];
+  const record = ids.find((id) => id.startsWith('rec:'));
+  const listing = ids.find((id) => id.startsWith('cat:') || id.startsWith('osm:'));
+  if (method === 'registry_phone') return record ? { record_id: record } : { catalog_id: candidate.candidate_id };
+  if (method === 'catalog_phone') return listing ? { catalog_id: listing } : { record_id: candidate.candidate_id };
+  return { ...(record ? { record_id: record } : {}), ...(listing ? { catalog_id: listing } : {}) };
 }
 
 export const findBusinesses = (params: {
