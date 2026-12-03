@@ -37,7 +37,7 @@ object DeepLinkRouter {
     private const val BUSINESS_CONVERSATION_SEGMENTS = 4
 
     /** The owner-view sections a business link's `?tab=` can name ([Destination.BusinessOwner.section]). */
-    private val BUSINESS_OWNER_SECTIONS = setOf("payments", "invoices", "legal")
+    private val BUSINESS_OWNER_SECTIONS = setOf("payments", "invoices", "legal", "file")
 
     /**
      * How a resolved destination should be handled relative to auth.
@@ -1207,6 +1207,8 @@ object DeepLinkRouter {
                         Destination.EditBusinessPage(id)
                     trailing == "chat" && segments.size == BUSINESS_CONVERSATION_SEGMENTS && roomId != null && MAIL_UUID.matches(roomId) ->
                         Destination.BusinessConversation(id, roomId.lowercase())
+                    // F2: a licence, bond or insurance notice opens "Your business file" over the owner view.
+                    trailing == "file" -> Destination.BusinessOwner(id, "file")
                     else ->
                         Destination.BusinessOwner(
                             id,
