@@ -252,7 +252,8 @@ export default function PlaceDashboard({ openVerify = false }: {
         homeId={shownHomeId as string}
         claim={claim}
         onOpenClaimStatus={() => router.push('/app/homes')}
-        onOpenSection={(slug) => router.push(`/app/place/${slug}${placeHomeQuery(linkHomeId)}`)}
+        // Your main home's Today is the Today tab (one Today, 2026-12-03); another home's stays on Place.
+        onOpenSection={(slug) => router.push(slug === 'today' && !linkHomeId ? '/app/today' : `/app/place/${slug}${placeHomeQuery(linkHomeId)}`)}
         onOpenPulse={() => router.push(`/app/place/pulse${placeHomeQuery(linkHomeId)}`)}
         onRetry={() => { void intelQuery.refetch(); }}
         retrying={intelQuery.isFetching}

@@ -562,7 +562,7 @@ function PickupScheduleDraftCard({ draft }: { draft: PickupScheduleChatDraft }) 
       <div className="flex border-t border-emerald-100">
         {status === 'saved' ? (
           <button
-            onClick={() => router.push('/app/place/today')}
+            onClick={() => router.push('/app/today')}
             className="flex-1 flex items-center justify-center gap-1.5 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 transition-colors"
           >
             <CheckCircle className="w-3 h-3" />
