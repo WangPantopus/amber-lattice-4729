@@ -49,14 +49,15 @@ final class AppEnvironment: @unchecked Sendable {
 
         switch target {
         case .local:
-            // Dev points at the Mac/simulator host — http is expected here.
+            // Dev points at the Mac/simulator host — http is expected here, to an IP address (App Transport Security
+            // has no exception for host names).
             apiBaseURL = Self.bundleURL(
                 forInfoKey: "PantopusAPIBaseURL",
-                fallback: "http://localhost:8000"
+                fallback: "http://127.0.0.1:8000"
             )
             socketURL = Self.bundleURL(
                 forInfoKey: "PantopusSocketURL",
-                fallback: "http://localhost:8000"
+                fallback: "http://127.0.0.1:8000"
             )
         case .staging:
             // Driven by Config/Pantopus.Staging.xcconfig → Info.plist, with

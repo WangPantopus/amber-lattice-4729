@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.ui.platform.UriHandler
 import timber.log.Timber
 
 /**
@@ -18,6 +19,9 @@ object ExternalLinks {
         val uri = raw?.trim()?.takeIf { it.isNotEmpty() }?.let { Uri.parse(it).normalizeScheme() } ?: return null
         return uri.takeIf { (it.scheme == "https" || it.scheme == "http") && !it.host.isNullOrEmpty() }
     }
+
+    /** [raw] as an https address with a host, else null: payment pages (Stripe's) open only over https. */
+    fun httpsUri(raw: String?): Uri? = webUri(raw)?.takeIf { it.scheme == "https" }
 
     /** Whether [raw] is an http(s) address with a host. */
     fun isWeb(raw: String?): Boolean = webUri(raw) != null
@@ -38,4 +42,10 @@ object ExternalLinks {
             Timber.w(e, "No app could open a web link")
         }
     }
+}
+
+/** Compose's link opener, for web addresses only (as [ExternalLinks.webUri] reads them); anything else does nothing. */
+fun UriHandler.openWeb(raw: String?) {
+    val uri = ExternalLinks.webUri(raw) ?: return
+    runCatching { openUri(uri.toString()) }.onFailure { Timber.w(it, "No app could open a web link") }
 }

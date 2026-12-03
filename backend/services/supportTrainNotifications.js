@@ -325,9 +325,10 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
         }
         if (payload.helper_guest_email) {
           // Resolve exact address data only for a guest with an existing share
-          // receipt, using the same Home/custom-address priority as address sharing.
+          // receipt and a confirmed email address, using the same Home/custom-address
+          // priority as address sharing.
           let addressLabel = null;
-          if (payload.guest_address_shared_at) {
+          if (payload.guest_address_shared_at && payload.guest_email_confirmed === true) {
             if (!payload.reservation_id || !payload.slot_id) return { delivered: false };
             // The job's snapshot can precede a cancellation or a re-share. Bind
             // the current guest receipt before repeating private address data.

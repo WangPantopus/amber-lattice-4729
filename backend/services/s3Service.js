@@ -102,13 +102,15 @@ const PRIVATE_IMMUTABLE = 'private, max-age=31536000, immutable';
 // Photos shown to the assistant are read once by the API and deleted (services/ai/photos.js): no cache keeps a copy.
 const PRIVATE_NO_STORE = 'private, no-store';
 
-function cacheControl(key) {
+// `privateFile`: a file meant for its owner and the few people they give it to (a voice postscript, a photo of a
+// parcel, a document), stored here by address: the viewer's own browser may keep it, shared caches and the CDN may not.
+function cacheControl(key, privateFile = false) {
   // A card's own photo or voice is served only by the API to the card's reader (services/holidayCardMedia).
   if (key.startsWith('ai-chat/') || key.startsWith('holiday-card-media/')) return PRIVATE_NO_STORE;
-  return key.startsWith('chat/') ? PRIVATE_IMMUTABLE : PUBLIC_IMMUTABLE;
+  return privateFile || key.startsWith('chat/') ? PRIVATE_IMMUTABLE : PUBLIC_IMMUTABLE;
 }
 
-async function uploadToS3(buffer, key, contentType, objectMetadata, { contentLength, abortSignal, bucket = S3_BUCKET } = {}) {
+async function uploadToS3(buffer, key, contentType, objectMetadata, { contentLength, abortSignal, bucket = S3_BUCKET, privateFile = false } = {}) {
   if (typeof buffer?.on === 'function' && typeof buffer.destroy === 'function') {
     // A file stream whose file has gone (the request ended, and its temporary files with it) says so only after the
     // send below was refused. With nobody listening, that error ends the process.
@@ -121,7 +123,7 @@ async function uploadToS3(buffer, key, contentType, objectMetadata, { contentLen
   }
   const cmd = new PutObjectCommand(
     buildPutObjectParams({ Bucket: bucket, Key: key, Body: buffer, ContentType: contentType,
-      CacheControl: cacheControl(key),
+      CacheControl: cacheControl(key, privateFile),
       ...(contentLength === undefined ? {} : { ContentLength: contentLength }),
       ...(objectMetadata ? { Metadata: objectMetadata } : {}) })
   );

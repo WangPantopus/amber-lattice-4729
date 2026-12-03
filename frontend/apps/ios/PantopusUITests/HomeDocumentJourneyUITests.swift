@@ -12,7 +12,7 @@ final class HomeDocumentJourneyUITests: XCTestCase {
         continueAfterFailure = false
         let env = ProcessInfo.processInfo.environment
         try XCTSkipUnless(env["RUN_HOME_DOCUMENT_UI"] == "1", "Requires the isolated staging Home fixture")
-        XCTAssertEqual(env["DOCUMENT_TEST_API"], "http://localhost:8000")
+        XCTAssertEqual(env["DOCUMENT_TEST_API"], "http://127.0.0.1:8000")
         for key in ["DOCUMENT_TEST_EMAIL", "DOCUMENT_TEST_PASSWORD", "DOCUMENT_TEST_TITLE"] {
             inputs[key] = try XCTUnwrap(env[key], "Missing private runner input")
         }

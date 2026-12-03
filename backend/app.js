@@ -131,8 +131,11 @@ function parseAllowedOrigins() {
     .split(',')
     .map(normalizeOrigin)
     .filter(Boolean);
+  const isProduction = process.env.NODE_ENV === 'production';
+  // A local web app's other dev ports on APP_URL's host; hosted servers (NODE_ENV=production, staging included)
+  // serve the web on its own origin only.
   const fromAppUrlSiblingPorts = [];
-  if (fromAppUrl) {
+  if (fromAppUrl && !isProduction) {
     try {
       const parsed = new URL(fromAppUrl);
       const baseHost = `${parsed.protocol}//${parsed.hostname}`;
@@ -141,7 +144,6 @@ function parseAllowedOrigins() {
       // ignore invalid APP_URL format
     }
   }
-  const isProduction = process.env.NODE_ENV === 'production';
   const merged = [
     ...(isProduction ? [] : DEFAULT_DEV_ORIGINS), // localhost only in non-production
     ...(fromAppUrl ? [fromAppUrl] : []),
@@ -536,6 +538,7 @@ app.use('/api/businesses', businessDiscoveryRoutes); // Neighbor trust + discove
 app.use('/api/businesses', businessFoundingRoutes); // Founding business offer (static: /founding-offer/status)
 app.use('/api/businesses', businessSeatRoutes); // Business Seats — MUST be before businessRoutes (static: /my-seats, /seats/*)
 app.use('/api/businesses', businessVerificationRoutes); // Business verification (param: /:businessId/verify/*)
+app.use('/api/businesses', require('./routes/businessClaim')); // Find your business, proofs, business file (switches business_claim, business_file)
 app.use('/api/businesses', businessRoutes);   // Business profile + CRUD (has /:businessId catch-all)
 app.use('/api/businesses', businessIamRoutes); // Business IAM (team, roles)
 app.use('/api/b', businessPublicPageRoutes);  // Public business page (SEO-friendly)

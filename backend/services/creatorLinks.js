@@ -104,10 +104,13 @@ async function findAccounts(query) {
     lookups.push(supabaseAdmin.from('User').select(columns).ilike('username', escapeIlike(text)).limit(5));
   }
   const answers = await Promise.all(lookups);
+  // Only an exact match counts: a `*` the pattern had to read as "any one character" finds no one else.
+  const wanted = text.toLowerCase();
+  const exact = (u) => [u.email, u.username].some((v) => typeof v === 'string' && v.toLowerCase() === wanted);
   const byId = new Map();
   for (const { data, error } of answers) {
     if (error) throw error;
-    for (const u of data || []) byId.set(u.id, u);
+    for (const u of data || []) if (exact(u)) byId.set(u.id, u);
   }
   const users = [...byId.values()].slice(0, 5);
   if (!users.length) return [];

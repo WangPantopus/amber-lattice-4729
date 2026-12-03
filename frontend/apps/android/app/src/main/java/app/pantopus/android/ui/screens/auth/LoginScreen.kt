@@ -3,7 +3,6 @@
 package app.pantopus.android.ui.screens.auth
 
 import android.content.Intent
-import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -71,6 +70,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.routing.DeepLinkRouter
+import app.pantopus.android.core.routing.ExternalLinks
 import app.pantopus.android.core.routing.PendingDeepLinkStore
 import app.pantopus.android.data.auth.AccountHint
 import app.pantopus.android.data.auth.OAuthBrowserCommand
@@ -623,7 +623,12 @@ internal fun openOAuthUrl(
     context: android.content.Context,
     url: String,
 ) {
-    val uri = Uri.parse(url)
+    // The server's sign-in address opens only as a web page; anything else fails the attempt.
+    val uri = ExternalLinks.webUri(url)
+    if (uri == null) {
+        OAuthSessionStore.failBrowserLaunch()
+        return
+    }
     val launched =
         runCatching {
             CustomTabsIntent.Builder()

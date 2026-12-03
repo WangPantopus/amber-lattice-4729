@@ -21,10 +21,17 @@ class AuthenticatedDispatchGuard(val verify: suspend (TokenStorage.SessionCreden
     }
 }
 
-/** The same tagged guard runs for each OkHttp network attempt, including follow-ups. */
-class AuthenticatedDispatchGuardInterceptor(private val tokens: TokenStorage) : Interceptor {
+/**
+ * The same tagged guard runs for each OkHttp network attempt to the API origin, including follow-ups. A redirect hop
+ * to another origin carries no credential ([app.pantopus.android.data.api.net.ApiOriginHeaderGuard]): nothing to check.
+ */
+class AuthenticatedDispatchGuardInterceptor(
+    private val tokens: TokenStorage,
+    private val apiOrigin: ApiOrigin,
+) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
+        if (!apiOrigin.matches(request.url)) return chain.proceed(request)
         val guard = request.tag(AuthenticatedDispatchGuard::class.java) ?: return chain.proceed(request)
         try {
             runBlocking {
@@ -72,7 +79,7 @@ class AuthInterceptor
         private val authRepositoryProvider: dagger.Lazy<AuthRepository>,
         private val apiOrigin: ApiOrigin,
     ) : Interceptor {
-        fun dispatchGuardInterceptor(): Interceptor = AuthenticatedDispatchGuardInterceptor(tokenStorage)
+        fun dispatchGuardInterceptor(): Interceptor = AuthenticatedDispatchGuardInterceptor(tokenStorage, apiOrigin)
 
         override fun intercept(chain: Interceptor.Chain): Response {
             val original = chain.request()

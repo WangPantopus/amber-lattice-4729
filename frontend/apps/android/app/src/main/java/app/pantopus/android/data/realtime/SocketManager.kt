@@ -375,7 +375,8 @@ class SocketManager
                 }
                 on(EVENT_SESSION_REVOKED) { args ->
                     if (synchronized(stateLock) { connectionGeneration != generation }) return@on
-                    Timber.i("Socket session revoked: ${args.joinToString()}")
+                    // Only the reason's code is logged; the payload names the session.
+                    Timber.i("Socket session revoked (reason=%s)", revocationReason(args))
                     stopForRevocation(reason = EVENT_SESSION_REVOKED, emitRevokedSignal = true, generation = generation)
                 }
             }
@@ -545,6 +546,15 @@ class SocketManager
                 )
         }
     }
+
+/** The `reason` of an `auth:session_revoked` payload when it is a short code (`logout`, `revoke_all`, …), else "unknown". */
+private fun revocationReason(args: Array<out Any?>): String =
+    (args.firstOrNull() as? JSONObject)
+        ?.optString("reason")
+        ?.takeIf { REASON_CODE.matches(it) }
+        ?: "unknown"
+
+private val REASON_CODE = Regex("[A-Za-z0-9_.:-]{1,64}")
 
 private fun extractErrorMessage(args: Array<out Any?>): String {
     val first = args.firstOrNull() ?: return ""

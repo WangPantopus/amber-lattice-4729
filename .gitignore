@@ -6,6 +6,20 @@ node_modules/
 .env.*
 !.env.example
 !.env.*.example
+*.env
+
+# Private keys, signing stores and provisioning profiles (never source)
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.mobileprovision
+id_rsa*
+id_ecdsa*
+id_ed25519*
 
 # Build and cache output
 .next/

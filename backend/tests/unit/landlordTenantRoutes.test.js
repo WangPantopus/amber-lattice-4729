@@ -107,6 +107,7 @@ const mockResolveVerifiedAuthority = jest.fn();
 jest.mock('../../utils/authorityResolution', () => ({
   resolveVerifiedAuthorityForActor: (...args) => mockResolveVerifiedAuthority(...args),
   assertCallerOwnsLease: (...args) => mockAssertCallerOwnsLease(...args),
+  PROPERTY_AUTHORITY_ROLES: ['owner', 'admin'],
 }));
 
 // ── Mock validate (pass-through — we test validation separately) ─
@@ -287,7 +288,7 @@ describe('POST /landlord/authority/request', () => {
     await requestAuthorityHandler(req, res);
 
     expect(res._status).toBe(403);
-    expect(res._json.error).toContain('Not a member');
+    expect(res._json.error).toContain('Not an owner or admin');
   });
 
   test('allows business authority when user is a member', async () => {
@@ -296,6 +297,7 @@ describe('POST /landlord/authority/request', () => {
       id: 'bm-1',
       business_user_id: 'biz-1',
       user_id: 'test-user-id',
+      role_base: 'owner',
       is_active: true,
     }]);
 
@@ -382,6 +384,7 @@ describe('GET /landlord/properties', () => {
       id: 'bm-1',
       business_user_id: 'biz-1',
       user_id: 'test-user-id',
+      role_base: 'admin',
       is_active: true,
     }]);
     seedTable('HomeAuthority', [{

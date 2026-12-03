@@ -70,13 +70,15 @@ router.post('/', async (req, res) => {
     return res.status(400).json({ error: 'invalid json' });
   }
 
-  const { to, from, subject, text, html } = payload || {};
+  const { to, from, subject, text, html, headers, spfVerdict, dkimVerdict, dmarcVerdict } = payload || {};
   if (!to || !from) {
     return res.status(400).json({ error: 'missing to/from' });
   }
 
   try {
-    const result = await routeInboundPersonaSupportEmail({ to, from, subject, text, html });
+    const result = await routeInboundPersonaSupportEmail({
+      to, from, subject, text, html, headers, spfVerdict, dkimVerdict, dmarcVerdict,
+    });
     return res.json(result);
   } catch (err) {
     logger.error('email_inbound.router_failed', { error: err.message });

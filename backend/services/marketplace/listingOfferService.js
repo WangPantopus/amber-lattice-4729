@@ -37,6 +37,27 @@ async function fetchOffer(offerId) {
 }
 
 /**
+ * Moves an offer on only from the status its caller read, so two people acting at once can't both move it: the
+ * loser gets `refusal` (409, the answer it would have had a moment later) and nothing changes.
+ * → { offer } or { error, refused }.
+ */
+async function moveOffer(offerId, fromStatus, fields, refusal) {
+  const { data: rows, error } = await supabaseAdmin
+    .from('ListingOffer')
+    .update(fields)
+    .eq('id', offerId)
+    .eq('status', fromStatus)
+    .select('*');
+  if (error) return { error };
+  if (!rows || rows.length === 0) {
+    const err = new Error(refusal);
+    err.status = 409;
+    return { error: err, refused: true };
+  }
+  return { offer: rows[0] };
+}
+
+/**
  * The name notification bodies give a person: the name the listing's offers show them by (their Local Profile; a
  * business is the business; the account name only without a Local Profile name).
  */
@@ -216,24 +237,26 @@ async function counterOffer({ offerId, sellerId, counterAmount, counterMessage }
     throw err;
   }
 
+  // A pending offer is open until its expires_at, whether or not the expiry job has marked it yet.
+  if (offer.expires_at && Date.parse(offer.expires_at) <= Date.now()) {
+    const err = new Error('This offer has expired');
+    err.status = 409;
+    throw err;
+  }
+
   await assertListingInteractionAllowed(sellerId, offer.buyer_id);
 
-  const { data: updated, error: updateErr } = await supabaseAdmin
-    .from('ListingOffer')
-    .update({
-      status: 'countered',
-      counter_amount: Number(counterAmount),
-      counter_message: counterMessage || null,
-      responded_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-      expires_at: new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
-    })
-    .eq('id', offerId)
-    .select('*')
-    .single();
+  const { offer: updated, error: updateErr, refused } = await moveOffer(offerId, 'pending', {
+    status: 'countered',
+    counter_amount: Number(counterAmount),
+    counter_message: counterMessage || null,
+    responded_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+    expires_at: new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
+  }, 'Only pending offers can be countered');
 
   if (updateErr) {
-    logger.error('Failed to counter offer', { error: updateErr.message, offerId });
+    if (!refused) logger.error('Failed to counter offer', { error: updateErr.message, offerId });
     throw updateErr;
   }
 
@@ -275,6 +298,13 @@ async function acceptOffer({ offerId, userId }) {
 
   if (offer.status !== 'pending' && offer.status !== 'countered') {
     const err = new Error('Only pending or countered offers can be accepted');
+    err.status = 409;
+    throw err;
+  }
+
+  // An offer (or counter) is open until its expires_at, whether or not the expiry job has marked it yet.
+  if (offer.expires_at && Date.parse(offer.expires_at) <= Date.now()) {
+    const err = new Error('This offer has expired');
     err.status = 409;
     throw err;
   }
@@ -325,15 +355,12 @@ async function acceptOffer({ offerId, userId }) {
     updateFields.amount = offer.counter_amount;
   }
 
-  const { data: updated, error: updateErr } = await supabaseAdmin
-    .from('ListingOffer')
-    .update(updateFields)
-    .eq('id', offerId)
-    .select('*')
-    .single();
+  const { offer: updated, error: updateErr, refused } = await moveOffer(
+    offerId, offer.status, updateFields, 'Only pending or countered offers can be accepted',
+  );
 
   if (updateErr) {
-    logger.error('Failed to accept offer', { error: updateErr.message, offerId });
+    if (!refused) logger.error('Failed to accept offer', { error: updateErr.message, offerId });
     // Give the listing back so it isn't left on hold for an offer that wasn't accepted.
     const { error: releaseErr } = await supabaseAdmin
       .from('Listing')
@@ -363,7 +390,8 @@ async function acceptOffer({ offerId, userId }) {
         responded_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       })
-      .in('id', otherIds);
+      .in('id', otherIds)
+      .in('status', ['pending', 'countered']);
     if (declineErr) {
       // The accept stands and the listing is on hold, so these offers can no longer be accepted.
       logger.error('Failed to decline the other offers after an accept', { error: declineErr.message, offerId });
@@ -452,19 +480,14 @@ async function declineOffer({ offerId, sellerId }) {
     throw err;
   }
 
-  const { data: updated, error: updateErr } = await supabaseAdmin
-    .from('ListingOffer')
-    .update({
-      status: 'declined',
-      responded_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', offerId)
-    .select('*')
-    .single();
+  const { offer: updated, error: updateErr, refused } = await moveOffer(offerId, offer.status, {
+    status: 'declined',
+    responded_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  }, 'Only pending or countered offers can be declined');
 
   if (updateErr) {
-    logger.error('Failed to decline offer', { error: updateErr.message, offerId });
+    if (!refused) logger.error('Failed to decline offer', { error: updateErr.message, offerId });
     throw updateErr;
   }
 
@@ -523,18 +546,13 @@ async function withdrawOffer({ offerId, buyerId }) {
     throw err;
   }
 
-  const { data: updated, error: updateErr } = await supabaseAdmin
-    .from('ListingOffer')
-    .update({
-      status: 'withdrawn',
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', offerId)
-    .select('*')
-    .single();
+  const { offer: updated, error: updateErr, refused } = await moveOffer(offerId, offer.status, {
+    status: 'withdrawn',
+    updated_at: new Date().toISOString(),
+  }, 'Only pending or countered offers can be withdrawn');
 
   if (updateErr) {
-    logger.error('Failed to withdraw offer', { error: updateErr.message, offerId });
+    if (!refused) logger.error('Failed to withdraw offer', { error: updateErr.message, offerId });
     throw updateErr;
   }
 
@@ -580,19 +598,14 @@ async function completeTransaction({ offerId, completedBy }) {
   const now = new Date().toISOString();
 
   // 1. Mark offer completed
-  const { data: updated, error: updateErr } = await supabaseAdmin
-    .from('ListingOffer')
-    .update({
-      status: 'completed',
-      completed_at: now,
-      updated_at: now,
-    })
-    .eq('id', offerId)
-    .select('*')
-    .single();
+  const { offer: updated, error: updateErr, refused } = await moveOffer(offerId, 'accepted', {
+    status: 'completed',
+    completed_at: now,
+    updated_at: now,
+  }, 'Only accepted offers can be completed');
 
   if (updateErr) {
-    logger.error('Failed to complete transaction', { error: updateErr.message, offerId });
+    if (!refused) logger.error('Failed to complete transaction', { error: updateErr.message, offerId });
     throw updateErr;
   }
 
@@ -607,7 +620,8 @@ async function completeTransaction({ offerId, completedBy }) {
     const { error: revertErr } = await supabaseAdmin
       .from('ListingOffer')
       .update({ status: 'accepted', completed_at: null, updated_at: new Date().toISOString() })
-      .eq('id', offerId);
+      .eq('id', offerId)
+      .eq('status', 'completed');
     if (revertErr) logger.error('Failed to reopen offer after a failed sale', { error: revertErr.message, offerId });
     throw soldErr;
   }
@@ -666,22 +680,27 @@ async function expireStaleOffers() {
     return { expiredCount: 0 };
   }
 
-  // 2. Bulk update to expired
+  // 2. Bulk update to expired: only offers still open and past their time, so one accepted or countered since the
+  // read above keeps its new status. The counts and notices below follow the offers this update expired.
   const staleIds = staleOffers.map((o) => o.id);
-  const { error: updateErr } = await supabaseAdmin
+  const { data: expiredOffers, error: updateErr } = await supabaseAdmin
     .from('ListingOffer')
     .update({ status: 'expired', updated_at: now })
-    .in('id', staleIds);
+    .in('id', staleIds)
+    .in('status', ['pending', 'countered'])
+    .lt('expires_at', now)
+    .select('id, listing_id, buyer_id');
 
   if (updateErr) {
     logger.error('Failed to expire stale offers', { error: updateErr.message });
     throw updateErr;
   }
+  const expired = expiredOffers || [];
 
   // 3. Decrement active_offer_count per listing and notify buyers
   // Group by listing_id to batch decrements
   const listingCounts = {};
-  for (const offer of staleOffers) {
+  for (const offer of expired) {
     listingCounts[offer.listing_id] = (listingCounts[offer.listing_id] || 0) + 1;
   }
 
@@ -701,7 +720,7 @@ async function expireStaleOffers() {
       .eq('id', listingId);
 
     // Notify each buyer whose offer on this listing expired
-    const affectedBuyers = staleOffers.filter((o) => o.listing_id === listingId);
+    const affectedBuyers = expired.filter((o) => o.listing_id === listingId);
     for (const offer of affectedBuyers) {
       notificationService.createNotification({
         userId: offer.buyer_id,
@@ -717,8 +736,8 @@ async function expireStaleOffers() {
     }
   }
 
-  logger.info(`Expired ${staleOffers.length} stale listing offers`);
-  return { expiredCount: staleOffers.length };
+  logger.info(`Expired ${expired.length} stale listing offers`);
+  return { expiredCount: expired.length };
 }
 
 // ─── Exports ─────────────────────────────────────────────────

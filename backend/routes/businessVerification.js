@@ -25,6 +25,10 @@ const { calculateAndStoreCompleteness } = require('../utils/businessCompleteness
 const { VERIFICATION_RANK } = require('../utils/businessConstants');
 const { grantVerifiedTypeFee } = require('../services/businessEntityService');
 const { requireAdmin } = require('../middleware/verifyToken');
+// A business claim's code rows (fast business onboarding) are not documents: no reviewer approves them, and they
+// don't count as a document waiting for review (GET /:businessId/claim/status lists them).
+const { CLAIM_EVIDENCE_TYPES } = require('../services/businessClaim/evidence');
+const { upgradeStatus } = require('../services/businessClaim/link');
 
 const VALID_EVIDENCE_TYPES = ['business_license', 'ein_letter', 'utility_bill', 'state_registration', 'ein_verification', 'tax_exempt_letter'];
 
@@ -330,6 +334,7 @@ router.get('/:businessId/verify/status', verifyToken, async (req, res) => {
         .from('BusinessVerificationEvidence')
         .select('id, evidence_type, status, created_at, reviewed_at')
         .eq('business_user_id', businessId)
+        .not('evidence_type', 'in', `(${CLAIM_EVIDENCE_TYPES.join(',')})`)
         .order('created_at', { ascending: false }),
       supabaseAdmin
         .from('BusinessLocation')
@@ -415,7 +420,7 @@ router.post('/:businessId/verify/review', verifyToken, requireAdmin, async (req,
       .eq('id', evidence_id)
       .single();
 
-    if (fetchErr || !evidence) {
+    if (fetchErr || !evidence || CLAIM_EVIDENCE_TYPES.includes(evidence.evidence_type)) {
       return res.status(404).json({ error: 'Evidence not found' });
     }
 
@@ -446,26 +451,15 @@ router.post('/:businessId/verify/review', verifyToken, requireAdmin, async (req,
 
     let currentVerificationStatus = null;
 
-    // If approved, upgrade verification status
+    // If approved, upgrade verification status (bi3, which the apps' verified mark reads). A business already
+    // government_verified (a registry phone proof) stays so.
     if (decision === 'approved') {
-      const { error: profileErr } = await supabaseAdmin
-        .from('BusinessProfile')
-        .update({
-          verification_status: 'document_verified',
-          verification_tier: 'document_verified',
-          // The apps' verified mark reads the identity tier; a document approval is bi3.
-          identity_verification_tier: 'bi3_documented',
-          verified_at: now,
-          verified_by: userId,
-          updated_at: now,
-        })
-        .eq('business_user_id', businessId);
-
-      if (profileErr) {
+      try {
+        currentVerificationStatus = (await upgradeStatus(businessId, 'document_verified', userId)).verification_status;
+      } catch (profileErr) {
         logger.error('Error updating profile verification after review', { error: profileErr.message, businessId });
+        currentVerificationStatus = 'document_verified';
       }
-
-      currentVerificationStatus = 'document_verified';
 
       // Verified as the type it has: one that earns a reduced rate gets it.
       try {
