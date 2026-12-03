@@ -1,7 +1,7 @@
 'use client';
 
 import { AlertCircle, CheckCircle2, Clock, ShieldCheck } from 'lucide-react';
-import { checkedOnText, type TrustLine } from './claimApi';
+import { checkedOnText, responseDate, type TrustLine } from './claimApi';
 
 /** Licence, bond and insurance lines, each with good / ends soon / bad, and the source's date under them. */
 export default function TrustLinesList({ lines, testId = 'claim-official-lines' }: { lines: TrustLine[]; testId?: string }) {
@@ -19,6 +19,11 @@ export default function TrustLinesList({ lines, testId = 'claim-official-lines' 
               <div className="min-w-0">
                 <div className="text-sm font-semibold text-app-text">{line.kind === 'licence' ? first : line.text}</div>
                 {line.kind === 'licence' && rest.length > 0 && <div className={`text-sm ${line.state === 'good' ? 'text-app-text-secondary' : color}`}>{rest.join(' · ')}</div>}
+                {line.response?.text && (
+                  <p className="mt-1.5 border-l-2 border-app-border pl-2.5 text-sm text-app-text-secondary" data-testid="trust-line-response">
+                    <span className="font-medium text-app-text-strong">The business says{responseDate(line.response.at) ? `, ${responseDate(line.response.at)}` : ''}:</span> {line.response.text}
+                  </p>
+                )}
               </div>
             </li>
           );

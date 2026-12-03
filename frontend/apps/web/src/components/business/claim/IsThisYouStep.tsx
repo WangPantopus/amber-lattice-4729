@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { Mail, Smartphone, Store } from 'lucide-react';
-import type { FindResult } from './claimApi';
+import { namesReadAlike, type FindResult } from './claimApi';
 import { Notice, PrimaryButton, SecondaryButton, SourceBadge } from './parts';
 import { placeLine } from './FindStep';
 
@@ -12,8 +12,10 @@ export function supportHref(supportUrl: unknown): string {
   return typeof supportUrl === 'string' && supportUrl ? supportUrl : 'mailto:support@pantopus.com?subject=Business%20claim';
 }
 
-export default function IsThisYouStep({ result, busy, refusal, onConfirm, onNotMine }: {
+export default function IsThisYouStep({ result, busy, refusal, onConfirm, onNotMine, businessName }: {
   result: FindResult;
+  /** Claim mode: the business being proved. When the record's name doesn't read as it, K2 asks first. */
+  businessName?: string | null;
   busy: boolean;
   /** A refusal of this record: someone already proved it (record_linked), or the step couldn't go on. */
   refusal: { code: string | null; message: string; data: Record<string, unknown> } | null;
@@ -26,6 +28,7 @@ export default function IsThisYouStep({ result, busy, refusal, onConfirm, onNotM
   const claimed = !mine && (result.already_claimed || refusal?.code === 'record_linked');
   const noPhoneOnRecord = isRecord && !result.phone_display && !result.available_proofs.includes('registry_phone');
   const fastest = result.available_proofs[0];
+  const askName = !!businessName && !mine && !claimed && !namesReadAlike(businessName, result.name);
 
   const rows: { label: string; value: ReactNode }[] = [];
   if (result.licence) rows.push({ label: 'Licence', value: result.licence });
@@ -73,6 +76,12 @@ export default function IsThisYouStep({ result, busy, refusal, onConfirm, onNotM
         </div>
       </div>
 
+      {askName && (
+        <Notice tone="info" testId="claim-name-check">
+          {isRecord ? 'The record says' : 'The listing says'} <strong>{result.name}</strong>. Is that this business?
+        </Notice>
+      )}
+
       {mine ? (
         <Notice tone="success" testId="claim-already-yours">This record is already linked to your business. There&apos;s nothing more to prove for it.</Notice>
       ) : claimed ? (
@@ -99,7 +108,7 @@ export default function IsThisYouStep({ result, busy, refusal, onConfirm, onNotM
       <div className="flex flex-wrap items-center gap-3 pt-1">
         {!claimed && !mine && !noPhoneOnRecord && (
           <PrimaryButton onClick={onConfirm} disabled={busy} testId="claim-this-is-mine">
-            {busy ? 'One moment…' : 'This is my business'}
+            {busy ? 'One moment…' : askName ? 'Yes, it’s this business' : 'This is my business'}
           </PrimaryButton>
         )}
         <SecondaryButton onClick={onNotMine} disabled={busy} testId="claim-not-mine">Not mine</SecondaryButton>

@@ -32,7 +32,9 @@ function publicResponse(override) {
 /**
  * @param {string} businessUserId
  * @param {object|null} viewer  req.user, or null for a signed-out viewer
- * @returns {Promise<{ trust_lines, trust_source, trust_checked_on } | null>} null: add no keys
+ * @returns {Promise<{ trust_lines, trust_source, trust_checked_on } | null>} null (switch off): add no keys. With the
+ *   switch on the keys are always there, an empty list when nothing is linked: a signed-out viewer can't read the
+ *   switch, so the apps take the keys' presence as "on" (the page's verified mark, board P1).
  */
 async function trustFor(businessUserId, viewer) {
   try {
@@ -43,7 +45,9 @@ async function trustFor(businessUserId, viewer) {
   }
   // No `today`: the records module takes the day in the record's own state, as YYYY-MM-DD (a Date never matched).
   const { value } = await sources.call('records', 'trustLinesFor', [businessUserId, {}], null);
-  if (!value || !Array.isArray(value.trust_lines) || !value.trust_lines.length) return null;
+  if (!value || !Array.isArray(value.trust_lines) || !value.trust_lines.length) {
+    return { trust_lines: [], trust_source: null, trust_checked_on: null };
+  }
   // Plan rule 3: the owner can answer an official line; the page shows the answer, dated, beside it.
   const { data: profile } = await supabaseAdmin.from('BusinessProfile').select('attributes')
     .eq('business_user_id', businessUserId).maybeSingle();
