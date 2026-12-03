@@ -1353,10 +1353,14 @@ Asked December 2: build the approved redesign of Today › Around you (the locke
   - The public `/news` pages, the `/posts/<id>` upgrade, the sitemap, footer, llms.txt and the search guide. `news` is a reserved username.
   - Accessibility (0 serious axe issues) and Chromium, WebKit and Firefox checks.
   - Public pages paint in about 1.6 s on a slow phone.
+  - Reopening a story reads it again, so new replies show without a reload
+    ([#5684](https://github.com/WangPantopus/amber-lattice-4729/pull/5684)).
 - [x] **One Today on the web** ([#5681](https://github.com/WangPantopus/amber-lattice-4729/pull/5681), your approval of December 3): Today's At home now holds Place › Today's whole day (hours ahead, forecast, Good day to…, air, alerts, sun, Coming soon) beside its own briefs, Needs you and Coming up at home, with duplicates shown once. `/app/place/today` now opens Today (a temporary redirect), and a second home keeps Place's page.
 - [x] **iPhone, iPhone Duo and every iPad** ([#5619](https://github.com/WangPantopus/amber-lattice-4729/pull/5619)): the same magazine and reader in SwiftUI.
   - Two pages from 720 pt. On the Duo the split falls at the hinge, and a story, its reply draft and the keyboard survive folding and turning.
   - EventKit "+ Cal", Safari view for sources, swipe between stories, Dynamic Type, VoiceOver labels.
+  - Reopening a story reads it again
+    ([#5683](https://github.com/WangPantopus/amber-lattice-4729/pull/5683)).
 - [x] **Android phones, tablets and foldables** ([#5629](https://github.com/WangPantopus/amber-lattice-4729/pull/5629)): the same in Compose.
   - Two panes when the window is at least 640 × 480 dp. A phone on its side keeps pushing stories.
   - Fold and unfold keep the story. The calendar intent, Custom Tabs, swipe, font scale, TalkBack labels.
@@ -1368,7 +1372,9 @@ Asked December 2: build the approved redesign of Today › Around you (the locke
   - Editions for places with no data yet: Austin, Bozeman, rural Iowa, Lake County FL (river flooding) and Sacramento.
   - Public pages signed out.
   - Apps already in the stores: every field they read from these routes is still there, with the same type and the same section ids.
-- Not checked: hosted staging and production, physical phones, how the real Claude model writes (the rig used a stand-in), universal links (they need the hosted files), a full screen-reader pass with speech, Android's calendar form (the emulator has no Google account), and two homes or a guest's view on One Today.
+  - The final cross-platform check, December 3, on the finished branch: every item passed on web (three browsers), iPhone, the Duo, iPad and Android (phone, Fold, tablet). That covered a reply written on Android, answered on the web and seen on the iPhone, and settings kept after relaunch on each.
+- Not checked: hosted staging and production, physical phones, how the real Claude model writes (the rig used a stand-in), universal links (they need the hosted files), a full screen-reader pass with speech, Android's calendar form (the emulator has no Google account), and two homes or a guest's view on One Today. Worth one look on a real foldable: the Pixel Fold emulator showed the side
+  menu open after an unfold, only in runs where the emulator itself was not responding.
 - [ ] Yours, to release:
   1. Say when `feature/around-you-redesign` goes into `dev`. First I rename its three migrations to sort after `dev`'s newest (`dev` has `20261203011500` now), then open one pull request, merged as a merge commit on green.
   2. On staging, check Around you, Story Reader, `/news` and the admin page as in the README's checklist, and the real model's briefs and costs after a day.
