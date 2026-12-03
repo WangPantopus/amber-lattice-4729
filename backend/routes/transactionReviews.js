@@ -33,19 +33,50 @@ const createTransactionReviewSchema = Joi.object({
 
 // ============ ROUTES ============
 
+// Each context's transaction: the body field that names it, the row's two sides, and where the review keeps it.
+// A gig's sides are its poster and the worker it was given to; a trade's are its proposer and the listing's owner.
+const TRANSACTIONS = {
+  listing_sale: {
+    field: 'offer_id',
+    notFound: 'Offer not found',
+    read: (id) => supabaseAdmin.from('ListingOffer').select('id, listing_id, buyer_id, seller_id, status').eq('id', id).single(),
+    sides: (offer) => [offer.buyer_id, offer.seller_id],
+    keep: (offer) => ({ listing_id: offer.listing_id, offer_id: offer.id, gig_id: null }),
+    reviewed: (query, offerId) => query.eq('offer_id', offerId),
+  },
+  listing_trade: {
+    field: 'trade_id',
+    notFound: 'Trade not found',
+    read: (id) => supabaseAdmin.from('ListingTrade').select('id, target_listing_id, proposer_id, target_user_id, status').eq('id', id).single(),
+    sides: (trade) => [trade.proposer_id, trade.target_user_id],
+    keep: (trade) => ({ listing_id: trade.target_listing_id, offer_id: null, gig_id: null }),
+    // A trade review carries neither an offer nor a gig, so the unique index on (reviewer, offer, gig) gives each
+    // reviewer one of them; this is the same check.
+    reviewed: (query) => query.is('offer_id', null).is('gig_id', null),
+  },
+  gig: {
+    field: 'gig_id',
+    notFound: 'Gig not found',
+    read: (id) => supabaseAdmin.from('Gig').select('id, user_id, accepted_by, status').eq('id', id).single(),
+    sides: (gig) => [gig.user_id, gig.accepted_by],
+    keep: (gig) => ({ listing_id: null, offer_id: null, gig_id: gig.id }),
+    reviewed: (query, gigId) => query.eq('gig_id', gigId),
+  },
+};
+
 /**
  * POST /api/transaction-reviews
  * Create a transaction review for a completed marketplace transaction.
  * Rules:
- *   - Reviewer cannot review themselves
- *   - For listing_sale: offer must be completed, reviewer must be buyer or seller
- *   - One review per reviewer + offer/gig combination
+ *   - The body names the transaction: offer_id (listing_sale), trade_id (listing_trade) or gig_id (gig)
+ *   - The transaction is completed, the reviewer is one side of it and reviewed_id is the other side
+ *   - One review per reviewer + transaction
  */
 router.post('/', verifyToken, validate(createTransactionReviewSchema), async (req, res) => {
   try {
     const reviewerId = req.user.id;
     const {
-      reviewed_id, context, listing_id, offer_id, trade_id, gig_id,
+      reviewed_id, context,
       rating, comment, communication_rating, accuracy_rating, punctuality_rating,
     } = req.body;
 
@@ -54,70 +85,53 @@ router.post('/', verifyToken, validate(createTransactionReviewSchema), async (re
       return res.status(400).json({ error: 'You cannot review yourself' });
     }
 
-    let is_buyer = true;
-
-    // For listing_sale context: verify the offer exists and is completed
-    if (context === 'listing_sale') {
-      if (!offer_id) {
-        return res.status(400).json({ error: 'offer_id is required for listing_sale reviews' });
-      }
-
-      const { data: offer, error: offerErr } = await supabaseAdmin
-        .from('ListingOffer')
-        .select('id, buyer_id, seller_id, status')
-        .eq('id', offer_id)
-        .single();
-
-      if (offerErr || !offer) {
-        return res.status(404).json({ error: 'Offer not found' });
-      }
-
-      if (offer.status !== 'completed') {
-        return res.status(400).json({ error: 'Reviews can only be left on completed transactions' });
-      }
-
-      // Reviewer must be buyer or seller on the offer
-      const isBuyer = offer.buyer_id === reviewerId;
-      const isSeller = offer.seller_id === reviewerId;
-
-      if (!isBuyer && !isSeller) {
-        return res.status(403).json({ error: 'You are not a party to this transaction' });
-      }
-
-      is_buyer = isBuyer;
+    const kind = TRANSACTIONS[context];
+    const transactionId = req.body[kind.field];
+    if (!transactionId) {
+      return res.status(400).json({ error: `${kind.field} is required for ${context} reviews` });
     }
 
-    // Prevent duplicate reviews: check for existing review with same reviewer + offer/gig.
-    // Only check if we have a concrete transaction reference to filter on.
-    // The DB unique index (reviewer_id + COALESCE(offer_id) + COALESCE(gig_id))
-    // is the ultimate guard against duplicates.
-    if (offer_id || gig_id) {
-      const dupeQuery = supabaseAdmin
-        .from('TransactionReview')
-        .select('id')
-        .eq('reviewer_id', reviewerId);
+    // The transaction and the reviewer's earlier review of it, read together. A failed duplicate read falls
+    // through to the insert, where the unique index still refuses a second review.
+    const [{ data: transaction, error: transactionErr }, { data: existing }] = await Promise.all([
+      kind.read(transactionId),
+      kind.reviewed(supabaseAdmin.from('TransactionReview').select('id').eq('reviewer_id', reviewerId), transactionId).limit(1),
+    ]);
 
-      if (offer_id) {
-        dupeQuery.eq('offer_id', offer_id);
-      } else {
-        dupeQuery.eq('gig_id', gig_id);
-      }
-
-      const { data: existing } = await dupeQuery.single();
-
-      if (existing) {
-        return res.status(409).json({ error: 'You have already reviewed this transaction' });
-      }
+    if (transactionErr || !transaction) {
+      return res.status(404).json({ error: kind.notFound });
     }
+
+    if (transaction.status !== 'completed') {
+      return res.status(400).json({ error: 'Reviews can only be left on completed transactions' });
+    }
+
+    // The reviewer must be one side of the transaction, and the review is about the other side.
+    const [firstSide, secondSide] = kind.sides(transaction).map((id) => (id ? String(id).toLowerCase() : null));
+    const isFirst = firstSide === String(reviewerId).toLowerCase();
+    const isSecond = secondSide === String(reviewerId).toLowerCase();
+
+    if (!isFirst && !isSecond) {
+      return res.status(403).json({ error: 'You are not a party to this transaction' });
+    }
+
+    if (String(reviewed_id).toLowerCase() !== (isFirst ? secondSide : firstSide)) {
+      return res.status(400).json({ error: 'You can only review the other person in this transaction' });
+    }
+
+    if (existing && existing.length > 0) {
+      return res.status(409).json({ error: 'You have already reviewed this transaction' });
+    }
+
+    // A sale's reviewer is its buyer or seller; the other contexts keep the column's default.
+    const is_buyer = context === 'listing_sale' ? isFirst : true;
 
     // Insert the review
     const insertData = {
       reviewer_id: reviewerId,
       reviewed_id,
       context,
-      listing_id: listing_id || null,
-      offer_id: offer_id || null,
-      gig_id: gig_id || null,
+      ...kind.keep(transaction),
       rating,
       comment: comment || null,
       communication_rating: communication_rating || null,
@@ -133,6 +147,10 @@ router.post('/', verifyToken, validate(createTransactionReviewSchema), async (re
       .single();
 
     if (insertErr) {
+      // Two submissions at once: the unique index keeps the first.
+      if (insertErr.code === '23505') {
+        return res.status(409).json({ error: 'You have already reviewed this transaction' });
+      }
       logger.error('TransactionReview insert error', { error: insertErr.message });
       return res.status(500).json({ error: 'Failed to create review' });
     }

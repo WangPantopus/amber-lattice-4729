@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.core.routing.openWeb
 import app.pantopus.android.data.api.models.place.BallotGovernments
 import app.pantopus.android.data.plans.PlanState
 import app.pantopus.android.ui.screens.place.components.placeSurface
@@ -328,7 +329,7 @@ private fun AgendaDetail(
                 event.source.orEmpty().ifBlank { "Pantopus registry" } +
                     if (event.confidence == "unverified") " · unconfirmed, please double-check" else "",
             )
-            event.sourceUrl?.takeIf { it.isNotBlank() }?.let { url -> TodayTextAction("Open the source", onClick = { links.openUri(url) }) }
+            event.sourceUrl?.takeIf { it.isNotBlank() }?.let { url -> TodayTextAction("Open the source", onClick = { links.openWeb(url) }) }
             if (item.audience == AgendaAudience.HOUSEHOLD) actions.onEditPickup?.let { TodayTextAction("Pickup schedule", onClick = it) }
         }
         is AgendaSource.Ballot -> {
@@ -342,7 +343,7 @@ private fun AgendaDetail(
                 }
             }
             source.card.line?.takeIf { it.isNotBlank() }?.let { DetailText(it) }
-            source.card.officialLinks.forEach { link -> TodayTextAction(link.label, onClick = { links.openUri(link.url) }) }
+            source.card.officialLinks.forEach { link -> TodayTextAction(link.label, onClick = { links.openWeb(link.url) }) }
             source.card.governments?.let { governments ->
                 actions.onOpenGovernments?.let { open ->
                     TodayTextAction("See the governments on your ballot", onClick = { open(governments) })

@@ -29,7 +29,6 @@ const requireBusinessSeat = require('../middleware/requireBusinessSeat');
 const validate = require('../middleware/validate');
 const logger = require('../utils/logger');
 const membershipService = require('../services/businessMembershipService');
-const { escapeIlike } = require('../utils/escapeIlike');
 const { authorizationUnavailable } = require('../utils/businessPermissions');
 const {
   getSeatForUser,
@@ -109,6 +108,18 @@ function generateInviteToken() {
  */
 function hashToken(raw) {
   return crypto.createHash('sha256').update(raw).digest('hex');
+}
+
+/**
+ * Invite emails are matched exactly, without regard to case (as the one-pending-invite index compares them): no
+ * character in an address works as a wildcard. The read narrows with a LIKE pattern in which `\`, `%` and `_` are
+ * escaped and `*` (which the API reads as `%`) is sent as `_`, one character; sameInviteEmail settles each row.
+ */
+function inviteEmailPattern(email) {
+  return String(email).replace(/[\\%_]/g, (ch) => `\\${ch}`).replace(/\*/g, '_');
+}
+function sameInviteEmail(a, b) {
+  return String(a ?? '').toLowerCase() === String(b ?? '').toLowerCase();
 }
 
 // A seat change that could not be read or finished answers 503 with what didn't happen; trying again finishes it.
@@ -307,14 +318,24 @@ router.post('/seats/accept-invite', verifyToken, validate(acceptInviteSchema), a
       seatUpdate.display_name = display_name;
     }
 
-    const { error: updateErr } = await supabaseAdmin
+    // Conditional on the invite still waiting under this link: of two accepts at once only one takes the seat, and
+    // only that one may put the invite back if its binding fails.
+    const { data: accepted, error: updateErr } = await supabaseAdmin
       .from('BusinessSeat')
       .update(seatUpdate)
-      .eq('id', seat.id);
+      .eq('id', seat.id)
+      .eq('invite_status', 'pending')
+      .eq('invite_token_hash', tokenHash)
+      .eq('is_active', true)
+      .select('id');
 
     if (updateErr) {
       logger.error('accept-invite seat update error', { error: updateErr.message });
       return res.status(500).json({ error: 'Failed to accept invite' });
+    }
+    if (!accepted || accepted.length === 0) {
+      logger.warn('auth.invite_replay_attempt', { actor_id: userId, target_id: seat.id, business_id: seat.business_user_id, ip: req.ip });
+      return res.status(410).json({ error: 'This invite is no longer pending' });
     }
 
     // 4) Create the SeatBinding (the firewall vault entry)
@@ -328,7 +349,7 @@ router.post('/seats/accept-invite', verifyToken, validate(acceptInviteSchema), a
 
     if (bindErr) {
       logger.error('accept-invite binding error', { error: bindErr.message });
-      // Roll back seat status
+      // Roll back the acceptance this request made (and only it)
       await supabaseAdmin
         .from('BusinessSeat')
         .update({
@@ -337,7 +358,10 @@ router.post('/seats/accept-invite', verifyToken, validate(acceptInviteSchema), a
           invite_token_hash: tokenHash,
           updated_at: now,
         })
-        .eq('id', seat.id);
+        .eq('id', seat.id)
+        .eq('invite_status', 'accepted')
+        .eq('accepted_at', now)
+        .is('invite_token_hash', null);
       return res.status(500).json({ error: 'Failed to bind seat' });
     }
 
@@ -354,7 +378,7 @@ router.post('/seats/accept-invite', verifyToken, validate(acceptInviteSchema), a
       await supabaseAdmin.from('SeatBinding').delete().eq('seat_id', seat.id).eq('user_id', userId);
       await supabaseAdmin.from('BusinessSeat').update({
         invite_status: 'pending', accepted_at: null, invite_token_hash: tokenHash, updated_at: now,
-      }).eq('id', seat.id).eq('is_active', true);
+      }).eq('id', seat.id).eq('is_active', true).eq('invite_status', 'accepted').eq('accepted_at', now);
       return seatUnavailable(res, 'Could not join the team. Please try again.');
     }
 
@@ -559,21 +583,23 @@ router.post('/:businessId/seats/invite', verifyToken, requireBusinessSeat('team.
     // Invite expires in 14 days — AUTH-1.6
     const inviteExpiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
 
-    // The newest pending invite for this email at this business, matched without regard to case as accepting
-    // one is. limit(1): simultaneous invites could leave several, and a one-row read would then let another in.
-    const findPendingInvite = async () => {
+    // This business's pending invites (active or cancelled) for exactly this email (inviteEmailPattern), newest first.
+    const pendingInvitesForEmail = async () => {
       const { data, error } = await supabaseAdmin
         .from('BusinessSeat')
-        .select('id, invited_by_seat_id, invite_token_hash')
+        .select('id, invited_by_seat_id, invite_token_hash, invite_email, is_active')
         .eq('business_user_id', businessId)
-        .ilike('invite_email', escapeIlike(invite_email))
+        .ilike('invite_email', inviteEmailPattern(invite_email))
         .eq('invite_status', 'pending')
-        .eq('is_active', true)
-        .order('created_at', { ascending: false })
-        .limit(1);
+        .order('created_at', { ascending: false });
       if (error) throw error;
-      return data?.[0] || null;
+      return (data || []).filter((row) => sameInviteEmail(row.invite_email, invite_email));
     };
+    const newestActive = (rows) => rows.find((row) => row.is_active === true) || null;
+
+    // The newest pending invite for this email at this business, matched without regard to case as accepting
+    // one is. Simultaneous invites could leave several; the newest is the one renewed or refused.
+    const findPendingInvite = async () => newestActive(await pendingInvitesForEmail());
 
     // The same inviter inviting the same email again (a retry after a lost reply, or sending it again) renews that
     // invite: a new link with these details and a fresh expiry. Another teammate's invite stays as it is, so the
@@ -626,16 +652,20 @@ router.post('/:businessId/seats/invite', verifyToken, requireBusinessSeat('team.
 
     // Older cancellations only deactivated the seat. Retire their pending
     // status so the existing unique email index permits a fresh invitation.
-    const { error: retireError } = await supabaseAdmin
-      .from('BusinessSeat')
-      .update({ invite_status: 'expired', invite_token_hash: null, updated_at: new Date().toISOString() })
-      .eq('business_user_id', businessId)
-      .ilike('invite_email', escapeIlike(invite_email))
-      .eq('invite_status', 'pending')
-      .eq('is_active', false);
-    if (retireError) throw retireError;
+    const pending = await pendingInvitesForEmail();
+    const retiring = pending.filter((row) => row.is_active === false).map((row) => row.id);
+    if (retiring.length > 0) {
+      const { error: retireError } = await supabaseAdmin
+        .from('BusinessSeat')
+        .update({ invite_status: 'expired', invite_token_hash: null, updated_at: new Date().toISOString() })
+        .in('id', retiring)
+        .eq('business_user_id', businessId)
+        .eq('invite_status', 'pending')
+        .eq('is_active', false);
+      if (retireError) throw retireError;
+    }
 
-    const existingInvite = await findPendingInvite();
+    const existingInvite = newestActive(pending);
     if (existingInvite) return await renewOrRefuse(existingInvite);
 
     // Generate token

@@ -135,20 +135,6 @@ function viewerCanReadBroadcast(message, persona, viewerRank, viewerId) {
   return false;
 }
 
-// Backwards-compat shim — old callers pass a `follow` object. Some
-// existing tests (broadcastChannels.read endpoint) rely on the old
-// (message, persona, follow, viewerId) signature; map it through the
-// new viewerRank-based logic.
-function canReadBroadcastMessage(message, persona, follow, viewerId) {
-  let viewerRank = 0;
-  if (persona && persona.user_id === viewerId) {
-    viewerRank = 4;
-  } else if (follow?.status === 'active') {
-    viewerRank = follow.relationship_type === 'subscriber' ? 2 : 1;
-  }
-  return viewerCanReadBroadcast(message, persona, viewerRank, viewerId);
-}
-
 function mediaUrlsFromBroadcastMedia(media) {
   return broadcastMediaItemsFromPayload(media).map((item) => item.url);
 }
@@ -336,19 +322,12 @@ router.get('/channels/:channelId/messages', optionalAuth, async (req, res) => {
 
     // P1.10 — viewer's effective tier rank drives both the visible-rows
     // filter AND the locked-preview projection. Owner short-circuits to
-    // 4 (max). Anonymous viewers compute as 0 inside the helper.
-    let viewerRank = isOwner
+    // 4 (max). Anonymous viewers compute as 0 inside the helper. The rank
+    // comes from the membership's tier only: a free follow reads as rank 1
+    // whatever relationship label the Beacon gives it.
+    const viewerRank = isOwner
       ? 4
       : await getViewerTierRankForPersona(channel.persona_id, viewerId);
-    // Legacy compat: pre-tier-ladder rows tagged relationship_type
-    // = 'subscriber' carried implicit paid-subscriber semantics. Bump
-    // their effective rank to at least 2 so the legacy 'subscribers'
-    // and tier_or_above-rank-2 broadcasts remain visible after the
-    // P1.10 rank-based filter.
-    if (!isOwner && ['active', 'past_due'].includes(follow?.status)
-        && follow.relationship_type === 'subscriber' && viewerRank < 2) {
-      viewerRank = 2;
-    }
 
     const requestedLimit = Number(req.query.limit) || 50;
     const scopeAccess = await postScopeAccess(viewerId);
@@ -663,18 +642,21 @@ router.post('/messages/:messageId/read', verifyToken, async (req, res) => {
 
     const channel = await getChannel(message.channel_id);
     const persona = await getPersonaById(message.persona_id);
-    if (!channel || !persona) return res.status(404).json({ error: 'Broadcast message not found' });
+    // A suspended Beacon's updates are closed, as on its channel (canReadChannel).
+    if (!channel || !persona || persona.status === 'suspended') {
+      return res.status(404).json({ error: 'Broadcast message not found' });
+    }
     if (persona.user_id === req.user.id) {
       return res.json({ message });
     }
-    if (await isFanBlockedFromPersona(persona.id, req.user.id)) {
+    // The membership's tier decides; a free follow reads as rank 1.
+    const [blocked, viewerRank] = await Promise.all([
+      isFanBlockedFromPersona(persona.id, req.user.id),
+      getViewerTierRankForPersona(persona.id, req.user.id),
+    ]);
+    if (blocked) {
       return res.status(403).json({ error: 'You cannot view this broadcast message' });
     }
-
-    const follow = await getPersonaFollow(persona.id, req.user.id);
-    let viewerRank = await getViewerTierRankForPersona(persona.id, req.user.id);
-    if (['active', 'past_due'].includes(follow?.status)
-        && follow.relationship_type === 'subscriber' && viewerRank < 2) viewerRank = 2;
     const canRead = viewerCanReadBroadcast(message, persona, viewerRank, req.user.id);
     if (!canRead) return res.status(403).json({ error: 'You cannot view this broadcast message' });
 

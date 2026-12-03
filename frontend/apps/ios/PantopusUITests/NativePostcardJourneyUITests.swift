@@ -12,7 +12,7 @@ final class NativePostcardJourneyUITests: XCTestCase {
         continueAfterFailure = false
         let env = ProcessInfo.processInfo.environment
         try XCTSkipUnless(env["RUN_NATIVE_POSTCARD_UI"] == "1", "Requires disposable staging mail")
-        XCTAssertEqual(env["POSTCARD_TEST_API"], "http://localhost:8000")
+        XCTAssertEqual(env["POSTCARD_TEST_API"], "http://127.0.0.1:8000")
         for key in ["POSTCARD_TEST_EMAIL", "POSTCARD_TEST_PASSWORD", "POSTCARD_TEST_HOME", "POSTCARD_TEST_CODE", "POSTCARD_TEST_URL"] {
             inputs[key] = try XCTUnwrap(env[key])
         }

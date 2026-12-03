@@ -10,6 +10,7 @@ twice, only one execution proceeds.
 
 import logging
 import os
+import re
 from typing import Any
 
 import httpx
@@ -23,6 +24,10 @@ log.setLevel(logging.INFO)
 
 SEND_TIMEOUT_S = 115  # Just under the 120s Lambda function timeout. Jobs that
 # run longer still complete server-side under the job lock; only the metric is lost.
+
+# A job name is one path segment of lowercase words joined by hyphens, as every schedule in
+# deploy/template.yaml names it; nothing else goes into the internal URL.
+_JOB_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
 
 @report_run
@@ -41,6 +46,9 @@ def _run(event: dict[str, Any], context: Any) -> dict[str, Any]:
     if not job_name:
         log.error("No job name in event payload")
         raise ValueError("missing job name in EventBridge payload")
+    if not isinstance(job_name, str) or len(job_name) > 64 or not _JOB_NAME.fullmatch(job_name):
+        log.error("Job name in event payload is not a job name")
+        raise ValueError("invalid job name in EventBridge payload")
 
     secrets = get_briefing_secrets()
     url = f"{secrets.pantopus_api_base_url}/api/internal/jobs/{job_name}"

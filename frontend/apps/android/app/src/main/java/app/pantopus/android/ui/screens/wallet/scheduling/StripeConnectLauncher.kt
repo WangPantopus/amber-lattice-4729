@@ -4,8 +4,8 @@ package app.pantopus.android.ui.screens.wallet.scheduling
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
+import app.pantopus.android.core.routing.ExternalLinks
 
 /**
  * Opens a Stripe-hosted URL (Connect Account Link or Express dashboard) in a
@@ -19,7 +19,8 @@ internal fun openStripeHostedUrl(
     context: Context,
     url: String,
 ) {
-    val uri = Uri.parse(url)
+    // Stripe's pages open only over https; any other address throws, for the caller's error.
+    val uri = requireNotNull(ExternalLinks.httpsUri(url)) { "Not an https address" }
     runCatching {
         CustomTabsIntent.Builder()
             .setShowTitle(true)
@@ -28,6 +29,7 @@ internal fun openStripeHostedUrl(
     }.getOrElse {
         context.startActivity(
             Intent(Intent.ACTION_VIEW, uri).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             },
         )
