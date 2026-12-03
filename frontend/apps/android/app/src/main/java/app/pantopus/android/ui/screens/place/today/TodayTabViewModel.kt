@@ -11,7 +11,6 @@ import app.pantopus.android.data.ai.PickupFlyerReading
 import app.pantopus.android.data.ai.RadonReportReader
 import app.pantopus.android.data.ai.RadonReportReading
 import app.pantopus.android.data.analytics.PilotEvents
-import app.pantopus.android.data.api.models.aroundyou.LocalBriefDto
 import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
 import app.pantopus.android.data.api.models.homes.HomeTaskDto
 import app.pantopus.android.data.api.models.homes.MyHomesResponse
@@ -198,6 +197,8 @@ class TodayTabViewModel
         fun readAround(place: AroundYouPlace?) {
             if (place != aroundPlace) {
                 aroundPlace = place
+                // Another place's edition: the split starts at its own lead, never at the last place's story.
+                _selectedStory.value = null
                 // The answer kept for this place (on the phone, after a relaunch) shows at once, so Today opens with the
                 // switch it had last time instead of growing it a moment later.
                 val kept = keptAround(place)
@@ -259,18 +260,6 @@ class TodayTabViewModel
             _selectedStory.value = storyId
         }
 
-        private val _localBriefs = MutableStateFlow<List<LocalBriefDto>>(emptyList())
-
-        /** "Top local briefs around you" for At home (`GET /api/hub/today`'s `local_briefs`; muted topics left out). */
-        val localBriefs: StateFlow<List<LocalBriefDto>> = _localBriefs.asStateFlow()
-
-        /** Reads the local briefs again; a failed read keeps what shows. */
-        fun readLocalBriefs() {
-            viewModelScope.launch {
-                (hubRepository.todayDetail() as? NetworkResult.Success)?.data?.let { _localBriefs.value = it.localBriefs.take(2) }
-            }
-        }
-
         private val noAroundRequest: StateFlow<Boolean> = MutableStateFlow(false)
 
         /**
@@ -318,8 +307,6 @@ class TodayTabViewModel
                             }
                         }
                         if (_pendingMutedTopics.value == topics) _pendingMutedTopics.value = null
-                        // The At home briefs leave muted topics out too.
-                        readLocalBriefs()
                     }
                     is NetworkResult.Failure -> {
                         if (_pendingMutedTopics.value == topics) _pendingMutedTopics.value = null

@@ -11,12 +11,12 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -47,6 +47,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -432,14 +434,14 @@ import app.pantopus.android.ui.screens.place.privacy.PRIVACY_MIRROR_HOME_ID_KEY
 import app.pantopus.android.ui.screens.place.privacy.PlacePrivacyMirrorScreen
 import app.pantopus.android.ui.screens.place.pulse.PLACE_PULSE_HOME_ID_KEY
 import app.pantopus.android.ui.screens.place.pulse.PlacePulseScreen
-import app.pantopus.android.ui.screens.place.today.TWO_PANE_MIN_HEIGHT
-import app.pantopus.android.ui.screens.place.today.TWO_PANE_MIN_WIDTH
 import app.pantopus.android.ui.screens.place.today.TodayTabScreen
 import app.pantopus.android.ui.screens.place.today.TodayTabViewModel
 import app.pantopus.android.ui.screens.place.today.magazine.AroundYouLinkResolverViewModel
 import app.pantopus.android.ui.screens.place.today.magazine.STORY_READER_KEY
 import app.pantopus.android.ui.screens.place.today.magazine.reader.StoryReaderPane
 import app.pantopus.android.ui.screens.place.today.magazine.reader.StoryReaderScreen
+import app.pantopus.android.ui.screens.place.today.showsSwitch
+import app.pantopus.android.ui.screens.place.today.windowFitsStorySplit
 import app.pantopus.android.ui.screens.place.verify.BillVerifiedScreen
 import app.pantopus.android.ui.screens.place.verify.LocationCheckScreen
 import app.pantopus.android.ui.screens.place.verify.PLACE_VERIFY_ADDRESS_KEY
@@ -2928,6 +2930,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     // Fetches nothing until a chat link needs its direct room's other person.
     val deepLinkChatResolver: DeepLinkChatResolverViewModel = hiltViewModel()
     val aroundYouLinks: AroundYouLinkResolverViewModel = hiltViewModel()
+    val aroundLinkChecking by aroundYouLinks.checking.collectAsStateWithLifecycle()
     val assistantLinks: AssistantLinkViewModel = hiltViewModel()
     val reinventedLink =
         if (pulseReinvented) {
@@ -6206,30 +6209,29 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     arguments = listOf(navArgument(STORY_READER_KEY) { type = NavType.StringType }),
                 ) { entry ->
                     // Unfolding a foldable (or widening the window) while reading pushed: the same story moves to the right
-                    // of Today's 2-pane split, when Today is underneath.
+                    // of Today's 2-pane split. The window decides, by the same rule as Today's own split, and only when Today
+                    // is underneath with an edition to show beside it; otherwise the story stays open here.
                     var showing by rememberSaveable { mutableStateOf<String?>(null) }
                     val todayEntry =
                         remember(entry) { runCatching { navController.getBackStackEntry(PantopusRoute.Today.path) }.getOrNull() }
                     val today: TodayTabViewModel? = todayEntry?.let { hiltViewModel(it) }
-                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                        val wide = maxWidth >= TWO_PANE_MIN_WIDTH && maxHeight >= TWO_PANE_MIN_HEIGHT
-                        LaunchedEffect(wide, showing, today) {
-                            val id = showing
-                            // Only while this reader is on top (not a page opened over it) and Today is underneath.
-                            val onTop = navController.currentBackStackEntry == entry
-                            if (wide && onTop && id != null) {
-                                today?.let {
-                                    it.handOverStory(id)
-                                    navController.popBackStack()
-                                }
-                            }
+                    val todayAround = today?.around?.collectAsStateWithLifecycle()?.value
+                    val editionBeside = todayAround.showsSwitch && todayAround?.magazine != null
+                    val wide = windowFitsStorySplit()
+                    LaunchedEffect(wide, showing, today, editionBeside) {
+                        val id = showing ?: return@LaunchedEffect
+                        val underneath = today ?: return@LaunchedEffect
+                        // Only while this reader is on top (not a page opened over it).
+                        if (wide && editionBeside && navController.currentBackStackEntry == entry) {
+                            underneath.handOverStory(id)
+                            navController.popBackStack()
                         }
-                        StoryReaderScreen(
-                            onBack = { navController.popBackStack() },
-                            onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
-                            onShowing = { showing = it },
-                        )
                     }
+                    StoryReaderScreen(
+                        onBack = { navController.popBackStack() },
+                        onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
+                        onShowing = { showing = it },
+                    )
                 }
                 composable(
                     route = ChildRoutes.PULSE_POST,
@@ -8695,6 +8697,21 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             // Keeping a disabled handler registered lets subsequently mounted destinations take Back instead.
             if (navDrawerState.isOpen) {
                 androidx.activity.compose.BackHandler { navDrawerScope.launch { navDrawerState.close() } }
+            }
+            // A post link is being checked for an Around you story (a second at most): a thin bar under the status bar
+            // says the tap was heard, then the reader or the post's page opens.
+            if (aroundLinkChecking) {
+                androidx.compose.material3.LinearProgressIndicator(
+                    modifier =
+                        Modifier
+                            .padding(top = padding.calculateTopPadding())
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .semantics { contentDescription = "Opening the link" }
+                            .testTag("aroundLinkChecking"),
+                    color = PantopusColors.primary600,
+                    trackColor = PantopusColors.primary100,
+                )
             }
         }
     }

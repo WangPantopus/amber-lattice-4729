@@ -2,13 +2,18 @@ package app.pantopus.android.data.aroundyou
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import timber.log.Timber
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -62,17 +67,27 @@ class StoryReaderSettingsStore
     constructor(
         @ApplicationContext private val context: Context,
     ) {
+        /** The choices; a settings file that can't be read (corrupt, a disk error) reads as the defaults, never a crash. */
         val settings: Flow<ReaderSettings> =
-            context.storyReaderSettings.data.map { prefs ->
-                ReaderSettings(paper = ReaderPaper.of(prefs[PAPER]), size = ReaderTextSize.of(prefs[SIZE]))
+            context.storyReaderSettings.data
+                .catch { error ->
+                    if (error !is IOException) throw error
+                    Timber.w(error, "Story Reader settings could not be read; using the defaults")
+                    emit(emptyPreferences())
+                }
+                .map { prefs -> ReaderSettings(paper = ReaderPaper.of(prefs[PAPER]), size = ReaderTextSize.of(prefs[SIZE])) }
+
+        suspend fun setPaper(paper: ReaderPaper) = save { it[PAPER] = paper.key }
+
+        suspend fun setSize(size: ReaderTextSize) = save { it[SIZE] = size.key }
+
+        /** A choice that can't be written (a disk error) isn't kept, and the reader stays as it was; never a crash. */
+        private suspend fun save(change: (MutablePreferences) -> Unit) {
+            try {
+                context.storyReaderSettings.edit { change(it) }
+            } catch (error: IOException) {
+                Timber.w(error, "Story Reader settings could not be saved")
             }
-
-        suspend fun setPaper(paper: ReaderPaper) {
-            context.storyReaderSettings.edit { it[PAPER] = paper.key }
-        }
-
-        suspend fun setSize(size: ReaderTextSize) {
-            context.storyReaderSettings.edit { it[SIZE] = size.key }
         }
 
         private companion object {

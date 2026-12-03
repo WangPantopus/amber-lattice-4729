@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -90,6 +91,8 @@ import app.pantopus.android.ui.screens.place.detail.TodayTabParts
 import app.pantopus.android.ui.screens.place.detail.placeDetailAddress
 import app.pantopus.android.ui.screens.place.detail.rememberMinuteClock
 import app.pantopus.android.ui.screens.place.today.magazine.TodayLocalBriefsCard
+import app.pantopus.android.ui.screens.place.today.magazine.localBriefsOf
+import app.pantopus.android.ui.screens.place.today.magazine.reader.StoryReaderPlaceholder
 import app.pantopus.android.ui.screens.place.today.magazine.readerLink
 import app.pantopus.android.ui.screens.plans.today.PlansTodayActions
 import app.pantopus.android.ui.screens.plans.today.PlansTodayCards
@@ -210,11 +213,8 @@ fun TodayTabScreen(
     // Read again each time Today shows, so coming back from a post's page shows its replies and reactions.
     LifecycleResumeEffect(aroundPlace) {
         viewModel.readAround(aroundPlace)
-        // At home's "Top local briefs around you".
-        viewModel.readLocalBriefs()
         onPauseOrDispose {}
     }
-    val localBriefs by viewModel.localBriefs.collectAsStateWithLifecycle()
     var half by rememberSaveable { mutableStateOf(TodayHalf.Home) }
     // The answer kept for this place draws the switch in Today's first frame, before the read above has started.
     val keptAround = remember(aroundPlace) { viewModel.keptAround(aroundPlace) }
@@ -225,6 +225,10 @@ fun TodayTabScreen(
     var topicsOpen by rememberSaveable { mutableStateOf(false) }
     val selectedStory by viewModel.selectedStory.collectAsStateWithLifecycle()
     val pendingMuted by viewModel.pendingMutedTopics.collectAsStateWithLifecycle()
+    // At home's "Top local briefs around you": the shown place's own edition, its lead and top row (muted topics left out,
+    // those muted a moment ago too), so a saved place or an area shows its own, and they follow the pull and the mutes.
+    val shownEdition = aroundPage?.magazine
+    val localBriefs = remember(shownEdition, pendingMuted) { shownEdition?.let { localBriefsOf(it, pendingMuted) }.orEmpty() }
     val magazineList = rememberLazyListState()
     // A reader handed its story back to the split (see TodayTabViewModel.handOverStory): Around you shows it.
     val showAround by viewModel.showAround.collectAsStateWithLifecycle()
@@ -288,7 +292,6 @@ fun TodayTabScreen(
         viewModel.pull()
         needsYou.pull()
         viewModel.readAround(aroundPlace)
-        viewModel.readLocalBriefs()
         // The open Around you list (a chip's, or the earlier stories) is read again with it.
         viewModel.aroundLists?.refresh()
     }
@@ -300,10 +303,11 @@ fun TodayTabScreen(
     val nowMs = placeNow.toInstant().toEpochMilli()
     // The day scrolls under the title, which slides away while it scrolls down and comes back near the top (founder
     // request 2026-11-07, as on iPhone).
+    val splitWindow = windowFitsStorySplit()
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg)) {
-        // Tablets and unfolded foldables read the magazine and a story side by side (the newspaper split).
-        // A phone on its side is wide but short: it keeps pushing stories, as an iPhone does.
-        val twoPane = magazine != null && storyPane != null && maxWidth >= TWO_PANE_MIN_WIDTH && maxHeight >= TWO_PANE_MIN_HEIGHT
+        // Tablets and unfolded foldables read the magazine and a story side by side (the newspaper split), by the window's
+        // size: the same rule as a pushed reader's, and steady while the tab bar slides away under a scroll.
+        val twoPane = magazine != null && storyPane != null && splitWindow
         val listWidth = (maxWidth * LIST_SHARE).coerceIn(LIST_MIN_WIDTH, LIST_MAX_WIDTH)
         // The story on the right: the row tapped last, else the lead (or the first story).
         val paneStory = selectedStory ?: magazine?.let { it.lead ?: it.stories.firstOrNull() ?: it.acrossState.firstOrNull() }?.id
@@ -311,10 +315,11 @@ fun TodayTabScreen(
         LaunchedEffect(twoPane, magazine) {
             if (twoPane && magazine != null && selectedStory == null) viewModel.useEdition(magazine.allStories)
         }
-        // Folding (or a narrower window) while reading a story there keeps reading it, pushed.
+        // Folding (or a narrower window) while reading a story there keeps reading it, pushed: the story the pane showed,
+        // the lead too when no row was tapped.
         var wasTwoPane by rememberSaveable { mutableStateOf(twoPane) }
         LaunchedEffect(twoPane) {
-            if (wasTwoPane && !twoPane && showsAround) selectedStory?.let(onOpenStory)
+            if (wasTwoPane && !twoPane && showsAround) paneStory?.let(onOpenStory)
             wasTwoPane = twoPane
         }
         val openStory: (String, StoryCardDto?, List<StoryCardDto>) -> Unit =
@@ -534,14 +539,19 @@ fun TodayTabScreen(
                     }
                 }
             }
-            if (twoPane && paneStory != null && storyPane != null) {
+            if (twoPane && storyPane != null) {
                 Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(PantopusColors.appBorder))
-                storyPane(
-                    paneStory,
-                    { id -> viewModel.selectStory(id) },
-                    { viewModel.readAround(aroundPlace) },
-                    Modifier.weight(1f).fillMaxHeight().testTag("todayStoryPane"),
-                )
+                if (paneStory != null) {
+                    storyPane(
+                        paneStory,
+                        { id -> viewModel.selectStory(id) },
+                        { viewModel.readAround(aroundPlace) },
+                        Modifier.weight(1f).fillMaxHeight().testTag("todayStoryPane"),
+                    )
+                } else {
+                    // An edition with nothing in it yet: a quiet note where the reader goes, never a blank half.
+                    StoryReaderPlaceholder(modifier = Modifier.weight(1f).fillMaxHeight())
+                }
             }
         }
     }
@@ -687,6 +697,19 @@ internal val TWO_PANE_MIN_WIDTH = 640.dp
 
 /** …and this height (a phone in landscape stays single-pane). */
 internal val TWO_PANE_MIN_HEIGHT = 480.dp
+
+/**
+ * The newspaper split's one rule (`CONTRACT.md` §4), read from the WINDOW, never from a pane's own size: Today and a
+ * pushed Story Reader get the same answer (so a reader never hands its story to a Today that would push it straight
+ * back), and it holds while the tab bar slides away. Tablets, unfolded foldables and wide windows read side by side; a
+ * phone on its side, wide but short, keeps pushing stories, as an iPhone does.
+ */
+@Composable
+internal fun windowFitsStorySplit(): Boolean {
+    val window = LocalConfiguration.current
+    return window.screenWidthDp.dp >= TWO_PANE_MIN_WIDTH && window.screenHeightDp.dp >= TWO_PANE_MIN_HEIGHT
+}
+
 private val LIST_MIN_WIDTH = 300.dp
 private val LIST_MAX_WIDTH = 410.dp
 private const val LIST_SHARE = 0.42f

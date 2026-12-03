@@ -89,20 +89,37 @@ internal data class ReactionChoice(
     val mine: Boolean,
 )
 
-/** The story's reaction set, counted from the post's [summary]; an empty palette offers the post's own emoji. */
+/**
+ * The story's reaction set, counted from the post's [summary]. A palette that is empty, or holds no emoji this app knows,
+ * offers the contract's own set (§3.1): a [sensitive] story's subdued one, never 🎉.
+ */
 internal fun reactionChoices(
     palette: List<StoryReactionDto>,
     summary: PostReactionSummary,
+    sensitive: Boolean,
 ): List<ReactionChoice> {
     val counts = summary.counts.associate { it.emoji to it.count }
     val offered =
         palette.mapNotNull { item -> PostReactionEmoji.from(item.emoji)?.let { it to item.label.ifBlank { it.label } } }
             .distinctBy { it.first }
-            .ifEmpty { DEFAULT_PALETTE.map { it to it.label } }
+            .ifEmpty { if (sensitive) SENSITIVE_PALETTE else NORMAL_PALETTE }
     return offered.map { (emoji, label) -> ReactionChoice(emoji, label, counts[emoji] ?: 0, summary.mine == emoji) }
 }
 
-private val DEFAULT_PALETTE = listOf(PostReactionEmoji.Like, PostReactionEmoji.Celebrate, PostReactionEmoji.Wow, PostReactionEmoji.Love)
+/** The contract's palettes (§3.1), for a server that sends none. */
+private val NORMAL_PALETTE =
+    listOf(
+        PostReactionEmoji.Like to "Helpful",
+        PostReactionEmoji.Celebrate to "Great news",
+        PostReactionEmoji.Wow to "Surprising",
+        PostReactionEmoji.Love to "Love this",
+    )
+private val SENSITIVE_PALETTE =
+    listOf(
+        PostReactionEmoji.Thanks to "Care",
+        PostReactionEmoji.Like to "Helpful",
+        PostReactionEmoji.Sad to "Sad",
+    )
 
 /** The section's head: "Locals talking (N)", the sensitive note, the two repost buttons and the reactions. */
 @OptIn(ExperimentalLayoutApi::class)

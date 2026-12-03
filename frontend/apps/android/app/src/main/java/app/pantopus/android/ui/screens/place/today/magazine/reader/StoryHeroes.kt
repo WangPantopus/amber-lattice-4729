@@ -66,6 +66,7 @@ import app.pantopus.android.R
 import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
 import app.pantopus.android.data.api.models.aroundyou.StoryHeroDto
 import app.pantopus.android.ui.screens.place.today.magazine.EditorialSerif
+import app.pantopus.android.ui.screens.place.today.magazine.repeats
 import app.pantopus.android.ui.screens.place.today.magazine.topicWords
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.ReaderPaperColors
@@ -113,7 +114,8 @@ internal fun StoryHero(
         hero != null && hero.kind == StoryHeroDto.KIND_TYPOGRAPHY && !callout.isNullOrBlank() ->
             Masthead(
                 eyebrow = hero.eyebrow.orEmpty(),
-                callout = callout,
+                // A callout that only says the headline again leaves a slim masthead (the headline is right under it).
+                callout = callout.takeUnless { it.repeats(story.headline) },
                 caption = hero.caption,
                 modifier = modifier,
             )
@@ -591,14 +593,15 @@ private fun MediaHero(
     modifier: Modifier,
 ) {
     val colors = paper
-    val items = hero.items
+    // The server doesn't de-duplicate a source's images: each photo once, so the pager's keys stay unique.
+    val items = remember(hero.items) { hero.items.distinctBy { it.url } }
     val pager = rememberPagerState { items.size }
     val shape = RoundedCornerShape(Radii.xl)
     Column(modifier = modifier.fillMaxWidth().testTag("storyReader.hero"), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         HorizontalPager(
             state = pager,
             modifier = Modifier.fillMaxWidth().height(if (wide) 320.dp else 220.dp).clip(shape).background(colors.surfaceSunken),
-            key = { items[it].url },
+            key = { index -> "${index}_${items[index].url}" },
         ) { page ->
             val item = items[page]
             AsyncImage(
@@ -642,11 +645,14 @@ private fun PageDots(
     }
 }
 
-/** The typographic masthead: a deep wash with an eyebrow, a large serif callout and a caption. */
+/**
+ * The typographic masthead: a deep wash with an eyebrow, a large serif callout and a caption; without a callout (it only
+ * repeated the headline) a slim band of the eyebrow and the caption.
+ */
 @Composable
 private fun Masthead(
     eyebrow: String,
-    callout: String,
+    callout: String?,
     caption: String?,
     modifier: Modifier,
 ) {
@@ -658,10 +664,10 @@ private fun Masthead(
                 .fillMaxWidth()
                 .clip(shape)
                 .background(Brush.linearGradient(listOf(colors.mastheadTop, colors.mastheadBottom)))
-                .padding(horizontal = Spacing.s6, vertical = Spacing.s6)
+                .padding(horizontal = Spacing.s6, vertical = if (callout != null) Spacing.s6 else Spacing.s4)
                 .semantics(mergeDescendants = true) { }
                 .testTag("storyReader.hero"),
-        verticalArrangement = Arrangement.spacedBy(Spacing.s3),
+        verticalArrangement = Arrangement.spacedBy(if (callout != null) Spacing.s3 else Spacing.s2),
     ) {
         if (eyebrow.isNotBlank()) {
             Text(
@@ -672,16 +678,18 @@ private fun Masthead(
                 color = colors.mastheadEyebrow,
             )
         }
-        Text(
-            text = callout,
-            fontFamily = EditorialSerif,
-            fontWeight = FontWeight.Medium,
-            fontSize = 32.sp,
-            lineHeight = 38.sp,
-            letterSpacing = (-0.02).em,
-            color = colors.mastheadInk,
-            modifier = Modifier.widthIn(max = MASTHEAD_MEASURE),
-        )
+        callout?.let {
+            Text(
+                text = it,
+                fontFamily = EditorialSerif,
+                fontWeight = FontWeight.Medium,
+                fontSize = 32.sp,
+                lineHeight = 38.sp,
+                letterSpacing = (-0.02).em,
+                color = colors.mastheadInk,
+                modifier = Modifier.widthIn(max = MASTHEAD_MEASURE),
+            )
+        }
         caption?.takeIf { it.isNotBlank() }?.let {
             Text(text = it, fontSize = 15.sp, lineHeight = 21.sp, color = colors.mastheadInk.copy(alpha = 0.82f))
         }

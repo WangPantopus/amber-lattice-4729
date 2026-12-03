@@ -59,11 +59,16 @@ import kotlinx.coroutines.delay
  * "Broken link" to the feedback route. A citation tapped in the brief scrolls here and flashes its card.
  */
 
-/** A citation flash: which source, and a count so the same citation tapped twice flashes twice. */
-internal data class SourceFlash(
+/**
+ * A citation flash: which source, and a count so the same citation tapped twice flashes twice. It plays once: a card
+ * scrolled away and back doesn't flash again ([played]).
+ */
+internal class SourceFlash(
     val citation: Int,
     val nonce: Int,
-)
+) {
+    var played: Boolean = false
+}
 
 /** The section's heading line. */
 @Composable
@@ -105,7 +110,8 @@ internal fun SourceCard(
     val glow = remember { Animatable(0f) }
     val still = rememberReduceMotion()
     LaunchedEffect(flash) {
-        if (flash == null || flash.citation != source.citationIndex) return@LaunchedEffect
+        if (flash == null || flash.played || flash.citation != source.citationIndex) return@LaunchedEffect
+        flash.played = true
         if (still) {
             glow.snapTo(1f)
             delay(1_500)

@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -280,6 +281,7 @@ internal fun StoryReaderPage(
     val blocks = remember(state, postId) { blocksFor(state, postId) }
     val actions = remember(viewModel, onGo, onQuotePost, onBack) { ReaderPageActions(viewModel, onGo, onQuotePost, onBack) }
     var flash by remember { mutableStateOf<SourceFlash?>(null) }
+    var flashes by remember { mutableIntStateOf(0) }
     var reporting by remember { mutableStateOf<StoryReply?>(null) }
     var deleting by remember { mutableStateOf<StoryReply?>(null) }
     val scope = rememberCoroutineScope()
@@ -289,7 +291,8 @@ internal fun StoryReaderPage(
             scope.launch {
                 // The source's own gap above it keeps the card clear of the chrome.
                 listState.animateScrollToItem(index)
-                flash = SourceFlash(citation, (flash?.nonce ?: 0) + 1)
+                flashes += 1
+                flash = SourceFlash(citation, flashes)
             }
         }
     }
@@ -488,7 +491,7 @@ private fun LocalsHead(
         count = replies,
         sensitive = story.isSensitive,
         reposted = card?.actions?.isReposted ?: story.post?.userHasReposted ?: false,
-        reactions = reactionChoices(story.reactionPalette, summary),
+        reactions = reactionChoices(story.reactionPalette, summary, sensitive = story.isSensitive),
         onRepost = { viewModel.cards.toggleRepost(postId) },
         onQuote = {
             viewModel.cards.prepareQuote(postId)
@@ -577,7 +580,10 @@ private fun StoryDek(dek: String) {
     Text(text = dek, style = type.dek, color = colors.inkSecondary, modifier = Modifier.fillMaxWidth())
 }
 
-/** The rule, the rights line ("Pantopus Local Brief · 3 sources") and, on a sensitive story, "Mute <topic>". */
+/**
+ * The rule, the rights line ("Pantopus Local Brief · 3 sources") and, on a sensitive story whose topic may be muted (the
+ * server says which: Roads & weather never), "Mute <topic>".
+ */
 @Composable
 private fun RightsLine(
     story: StoryCardDto,
@@ -592,7 +598,7 @@ private fun RightsLine(
                 if (story.sourceCount > 0) "Pantopus Local Brief · ${story.sourceCount} sources" else "Pantopus Local Brief"
             }
         Text(text = badge, fontSize = 13.sp, color = colors.inkMuted, modifier = Modifier.testTag("storyReader.rights"))
-        if (story.isSensitive && story.topic.isNotBlank()) {
+        if (story.isSensitive && story.topic.isNotBlank() && viewModel.canMute(story.topic)) {
             if (story.topic in muted) {
                 Text(text = "${story.topicWords} muted", fontSize = 13.sp, color = colors.inkMuted)
             } else {

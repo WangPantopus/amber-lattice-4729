@@ -590,11 +590,21 @@ private fun PhotoPreview(
     }
 }
 
-/** True when this callout is the headline again (whole, or cut short with "…"). */
-private fun String.repeats(headline: String): Boolean {
-    val callout = trim().removeSuffix("…").trim()
-    return callout.isNotEmpty() && headline.trim().startsWith(callout, ignoreCase = true)
+/**
+ * True when this callout says the headline again: the same words, ignoring case and punctuation, or the headline cut short
+ * with "…" (web `sameWords`, so the card and the reader drop the same callouts).
+ */
+internal fun String.repeats(headline: String): Boolean {
+    fun plain(text: String) = text.lowercase().trim().removeSuffix("…").replace(NOT_WORD, " ").trim()
+    val callout = plain(this)
+    val words = plain(headline)
+    return callout.isNotEmpty() && (callout == words || (callout.length > CUT_HEADLINE_MIN && words.startsWith(callout)))
 }
+
+private val NOT_WORD = Regex("[^a-z0-9]+")
+
+/** A callout shorter than this is a phrase of its own, even when the headline starts with it. */
+private const val CUT_HEADLINE_MIN = 24
 
 /** The typographic masthead: a calm navy wash with the topic, the callout and a caption. Never a gray box. */
 @Composable

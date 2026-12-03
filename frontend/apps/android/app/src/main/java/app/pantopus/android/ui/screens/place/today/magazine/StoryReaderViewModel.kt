@@ -1,5 +1,6 @@
 package app.pantopus.android.ui.screens.place.today.magazine
 
+import android.os.SystemClock
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -177,18 +178,27 @@ class StoryReaderViewModel
         private val reads = mutableMapOf<String, Job>()
         private val storyPosts = linkedMapOf<String, FeedPost>()
 
+        /** Stories that have been on screen (not only read ahead): a brief still being written for one is waited for. */
+        private val onScreen = mutableSetOf<String>()
+
+        /** When each story was last read ([SystemClock.elapsedRealtime]): an opening reads it again, a quick return doesn't. */
+        private val readAt = mutableMapOf<String, Long>()
+
         /** The story [key] names, as far as it has been read. */
         fun story(key: String): StateFlow<StoryReaderStory> = flowFor(key).asStateFlow()
 
         private fun flowFor(key: String): MutableStateFlow<StoryReaderStory> =
             stories.getOrPut(key) {
-                // The first frame: a story read before (this session), or the edition's card.
-                // The edition's card stays as [StoryReaderStory.card] (it alone knows the viewer's distance to the pin).
+                // The first frame: a story read before (kept by the repository), or the edition's card. The edition's card
+                // stays as [StoryReaderStory.card] (it alone knows the viewer's distance to the pin), and its post is the
+                // newer one: Today reads the edition again each time it shows, after a reaction or a save made in here.
                 val kept = aroundYou.storyCopy(key)
                 val edition = aroundYou.editionCard(key)
                 MutableStateFlow(
                     if (kept != null) {
-                        StoryReaderStory(key, card = edition ?: kept.story, detail = kept, phase = phaseOf(kept))
+                        val post = edition?.post ?: kept.story.post
+                        val shown = kept.copy(story = kept.story.copy(post = post))
+                        StoryReaderStory(key, card = edition ?: shown.story, detail = shown, phase = phaseOf(kept))
                     } else {
                         StoryReaderStory(key, card = edition)
                     },
@@ -196,9 +206,12 @@ class StoryReaderViewModel
             }
 
         /**
-         * Reads [key] unless it is read or being read ([force]: Try again, or pull). A brief still being written is
-         * asked for again with `wait=1` up to [MAX_WAITS] times (the server holds each up to 20 seconds); with
-         * [waitForBrief] false (the pager reading the next story ahead) it is read once, and waited for when it shows.
+         * Reads [key] ([force]: Try again). What was read before draws at once and is read again, without waiting, on
+         * each opening (a return within [REREAD_AFTER_MS] doesn't read twice), so its timeline, sources, counts and a
+         * brief that had failed are current. A brief still being written is asked for again with `wait=1` up to
+         * [MAX_WAITS] times (the server holds each up to 20 seconds), then the box offers Try again. With [waitForBrief]
+         * false (the pager reading the next story ahead) it is read once; when that story comes on screen it is waited
+         * for, also when the early read is still out (that read goes on to wait when it answers).
          */
         @Suppress("CyclomaticComplexMethod")
         fun load(
@@ -208,18 +221,20 @@ class StoryReaderViewModel
         ) {
             val flow = flowFor(key)
             val now = flow.value
+            if (waitForBrief) onScreen += key
             if (reads[key]?.isActive == true) return
             // The edition card's post joins the card controller at once, so Save and the reactions work before the read.
             if (now.detail == null) showPost(now.card?.post, cards.actionRevision)
             if (!force && now.detail != null && now.phase != StoryPhase.Pending) {
                 showPost(now.detail.story.post, cards.actionRevision)
-                return
+                if (readRecently(key)) return
             }
             if (force) flow.update { it.copy(slow = false, phase = if (it.detail == null) StoryPhase.Loading else it.phase) }
+            readAt[key] = SystemClock.elapsedRealtime()
             reads[key] =
                 viewModelScope.launch {
                     var revision = cards.actionRevision
-                    var result = aroundYou.story(key, wait = waitForBrief && now.phase == StoryPhase.Pending && !force)
+                    var result = aroundYou.story(key, wait = key in onScreen && now.phase == StoryPhase.Pending && !force)
                     var waits = 0
                     while (true) {
                         when (val answer = result) {
@@ -240,7 +255,7 @@ class StoryReaderViewModel
                                     StoryReaderStory(key, card = it.card ?: detail.story, detail = detail, phase = phaseOf(detail))
                                 }
                                 showPost(detail.story.post, revision)
-                                if (phaseOf(detail) != StoryPhase.Pending || !waitForBrief) return@launch
+                                if (phaseOf(detail) != StoryPhase.Pending || key !in onScreen) return@launch
                                 if (waits >= MAX_WAITS) {
                                     flow.update { it.copy(slow = true) }
                                     return@launch
@@ -253,6 +268,8 @@ class StoryReaderViewModel
                     }
                 }
         }
+
+        private fun readRecently(key: String): Boolean = readAt[key]?.let { SystemClock.elapsedRealtime() - it < REREAD_AFTER_MS } == true
 
         /** The story's post joins the card controller's rows, so its reactions, save and repost work and stay. */
         private fun showPost(
@@ -379,22 +396,39 @@ class StoryReaderViewModel
             }
         }
 
+        /** [topic] may be muted: as the last edition read said (`mutable`), else the server's usual three. */
+        fun canMute(topic: AroundTopicId): Boolean = topic in (aroundYou.mutableTopicIds ?: USUALLY_MUTABLE)
+
         /**
          * "Mute Crime & safety" on a sensitive story: adds [topic] to the muted topics (Around you and the Morning and
-         * Evening Briefings), keeping the others.
+         * Evening Briefings), keeping the others. The server replaces the whole set, so the others are read first and
+         * nothing is changed without them; it says "muted" only when the saved set holds the topic.
          */
         fun muteTopic(
             topic: AroundTopicId,
             label: String,
         ) {
+            val failed = "Couldn’t mute ${label.ifBlank { "this topic" }}. Try again."
             viewModelScope.launch {
-                val current = (aroundYou.preferences() as? NetworkResult.Success)?.data?.mutedTopics.orEmpty()
-                when (val result = aroundYou.setMutedTopics(current + topic)) {
-                    is NetworkResult.Success -> {
-                        _mutedTopics.value = result.data.mutedTopics.toSet()
-                        _toast.value = "${label.ifBlank { "This topic" }} muted. Change it anytime in Topics."
+                val current =
+                    when (val preferences = aroundYou.preferences()) {
+                        is NetworkResult.Success -> preferences.data
+                        is NetworkResult.Failure -> {
+                            _toast.value = failed
+                            return@launch
+                        }
                     }
-                    is NetworkResult.Failure -> _toast.value = "Couldn’t mute ${label.ifBlank { "this topic" }}. Try again."
+                if (current.topics.isNotEmpty() && current.topics.none { it.id == topic && it.mutable }) {
+                    _toast.value = "${label.ifBlank { "This topic" }} can’t be muted."
+                    return@launch
+                }
+                val result = aroundYou.setMutedTopics(current.mutedTopics + topic)
+                val saved = (result as? NetworkResult.Success)?.data?.mutedTopics
+                if (saved != null && topic in saved) {
+                    _mutedTopics.value = saved.toSet()
+                    _toast.value = "${label.ifBlank { "This topic" }} muted. Change it anytime in Topics."
+                } else {
+                    _toast.value = failed
                 }
             }
         }
@@ -442,6 +476,12 @@ class StoryReaderViewModel
         private companion object {
             /** How many times a pending brief is waited for (each up to 20 seconds) before the box offers Try again. */
             const val MAX_WAITS = 3
+
+            /** A story opened again within this long isn't read again (a quick back-and-forth through the edition). */
+            const val REREAD_AFTER_MS = 10_000L
+
+            /** The topics the server lets people mute today, for a reader opened before any edition was read. */
+            val USUALLY_MUTABLE = setOf("politics", "crime", "sports")
             const val MAX_DEPTH = 2
 
             fun phaseOf(detail: StoryDetailDto): StoryPhase =

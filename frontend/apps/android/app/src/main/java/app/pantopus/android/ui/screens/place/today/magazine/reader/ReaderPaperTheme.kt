@@ -18,10 +18,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.aroundyou.ReaderSettings
@@ -108,8 +108,11 @@ internal fun ReaderTheme(
     )
 }
 
-/** The reading measure: about 68 characters of body text, centred on a wide pane. */
-internal val READER_MEASURE: Dp = 680.dp
+/**
+ * The reading measure in ems of the body size: about 64 characters of body text (§4: 60–68ch) at every Aa size and font
+ * scale, centred on a wide pane.
+ */
+private const val READER_MEASURE_EMS = 32
 
 /** The reader's side margin on a phone. */
 internal val READER_GUTTER: Dp = Spacing.s5
@@ -120,12 +123,14 @@ internal fun ReaderColumn(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    val bodySp = LocalReaderType.current.bodySp
+    val measure = with(LocalDensity.current) { (bodySp * READER_MEASURE_EMS).sp.toDp() } + READER_GUTTER * 2
     Box(
         modifier =
             modifier
                 .fillMaxWidth()
                 .wrapContentWidth(Alignment.CenterHorizontally)
-                .widthIn(max = READER_MEASURE)
+                .widthIn(max = measure)
                 .fillMaxWidth()
                 .padding(horizontal = READER_GUTTER),
     ) { content() }

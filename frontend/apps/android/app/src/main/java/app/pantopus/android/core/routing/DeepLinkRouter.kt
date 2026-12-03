@@ -600,12 +600,16 @@ object DeepLinkRouter {
      * A scanned postcard's link (`/app/homes/:id/verify-postcard#c=…`, FASTVERIFY) is the same: signed in, the app opens
      * the code screen with the code filled in; signed out, the web's page asks "Did you ask for this card?" (and offers
      * "This wasn't me"), and the code is never kept on the phone for after sign-in.
+     *
+     * A public Around you story page (`/news/<state>/<city>/<slug>`, `CONTRACT.md` §3.6) too: signed in, the Story Reader;
+     * signed out, the web's public page, which needs no account, instead of the app's sign-in.
      */
     fun opensOnlySignedIn(uri: Uri): Boolean {
         if (!uri.scheme.equals("https", ignoreCase = true)) return false
         return when (val destination = resolve(uri)) {
             is Destination.Plan -> (destination.open ?: destination.spot) != null
             is Destination.PostcardVerification -> destination.code != null
+            is Destination.AroundStory -> uri.pathSegments.firstOrNull() == "news"
             else -> false
         }
     }

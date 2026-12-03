@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.data.api.models.aroundyou.AroundYouMagazineDto
 import app.pantopus.android.data.api.models.aroundyou.LocalBriefDto
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -33,13 +34,44 @@ import app.pantopus.android.ui.theme.Spacing
 import java.util.Locale
 
 /*
- * "Top local briefs around you" (`CONTRACT.md` §3.5): the 1–2 best local stories from `local_briefs`, on Today's At home
- * and in the Morning and Evening Briefing. Each row opens the Story Reader (`/app/today/around/<id>`). Muted topics never
- * reach the list. Twins: web `LocalBriefs.tsx`, iOS's briefing rows.
+ * "Top local briefs around you" (`CONTRACT.md` §3.5): the 1–2 best local stories, on Today's At home (from the shown
+ * place's own edition, [localBriefsOf]) and in the Morning and Evening Briefing (the briefing's `local_briefs`). Each row
+ * opens the Story Reader (`/app/today/around/<id>`). Muted topics never reach the list. Twins: web `LocalBriefs.tsx`,
+ * iOS's briefing rows.
  */
 
 /** The link a brief opens: the server's, or the reader's path for its story. */
 val LocalBriefDto.readerLink: String get() = link?.takeIf { it.isNotBlank() } ?: "/app/today/around/$storyId"
+
+/**
+ * At home's "Top local briefs around you" from the shown place's own edition (coordinator's parity decision, 2026-12-03,
+ * as iOS): its lead and its top row, never a muted topic ([pendingMuted]: those muted a moment ago, before the server's
+ * next read says so). A saved place or an area shows its own top two, not the hub's. The Morning and Evening Briefing
+ * rows keep the briefing's own `local_briefs`.
+ */
+fun localBriefsOf(
+    magazine: AroundYouMagazineDto,
+    pendingMuted: Set<String>?,
+): List<LocalBriefDto> {
+    val muted = pendingMuted ?: magazine.mutedTopics.toSet()
+    return (listOfNotNull(magazine.lead) + magazine.stories)
+        .filter { it.topic !in muted && it.headline.isNotBlank() }
+        .distinctBy { it.id }
+        .take(TOP_LOCAL_BRIEFS)
+        .map { story ->
+            LocalBriefDto(
+                storyId = story.id,
+                postId = story.postId ?: story.post?.id,
+                headline = story.headline,
+                topicLabel = story.topicLabel,
+                sourceCount = story.sourceCount,
+                link = "/app/today/around/${story.id}",
+            )
+        }
+}
+
+/** At home shows this many local briefs. */
+private const val TOP_LOCAL_BRIEFS = 2
 
 /** The card on Today's At home: a heading, the note about mutes, and the rows. Nothing when there are no briefs. */
 @Composable
