@@ -326,8 +326,8 @@ gov, Crime & safety, Sports.
 
 `/api/public/news` (no session; `services/aroundYou/publicNews.js`, `routes/publicNews.js`):
 - a story page, with `NewsArticle` structured data citing every source;
-- a place's hub (at least three written briefs), with `indexable`; a `before` cursor it never gave out answers
-  400 `BAD_CURSOR`;
+- a place's hub (at least three written briefs), with `indexable` (true when three of them are from the last
+  month); a `before` cursor it never gave out answers 400 `BAD_CURSOR`;
 - a post's story page;
 - the sitemap list.
 
