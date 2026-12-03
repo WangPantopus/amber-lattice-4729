@@ -135,14 +135,33 @@ async function monthPayouts(businessId, range) {
   return out.sort((a, b) => a.sent_on.localeCompare(b.sent_on));
 }
 
-async function alertOff(businessId, month, totals, gap) {
+/**
+ * A payment whose share on this statement differs from what Pantopus pays out for it (Payment.amount_to_payee), once
+ * that share is settled: priced by the Wave A engine (metadata.card_fee_by), its card fee reported where the business
+ * bears one, any partial refund re-priced, nothing disputed or still being refunded. The statement's own identity
+ * holds by construction; this is what catches the statement and the payout disagreeing.
+ */
+function shareDrift(p, line) {
+  if (!p.metadata?.card_fee_by || line.full) return null;
+  if (!['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial'].includes(p.payment_status)) return null;
+  if (p.dispute_id) return null;
+  const owesCard = p.metadata.card_fee_by === 'business' || (p.metadata.tip_card_fee_by === 'business' && (p.tip_cents || 0) > 0);
+  if (owesCard && !p.metadata.card_fee_reported_at) return null;
+  if (line.refunded > 0 && String(p.metadata.repriced_refunded_amount ?? '') !== String(line.refunded)) return null;
+  if (!Number.isInteger(p.amount_to_payee) || p.amount_to_payee === line.share) return null;
+  return { payment_id: p.id, statement_cents: line.share, payout_cents: p.amount_to_payee };
+}
+
+async function alertOff(businessId, month, totals, gap, drift = []) {
   logger.error('businessStatement.identity_off', { businessId, month, gap });
   try {
     const { sendAlert, SEVERITY } = require('./alertingService');
     await sendAlert({
       severity: SEVERITY.CRITICAL, title: 'Business statement does not add up',
-      message: `Statement ${month} for ${businessId} is off by ${gap} cents.`,
-      metadata: { businessId, month, gap, totals }, dedup_key: `statement-off:${businessId}:${month}`,
+      message: drift.length
+        ? `Statement ${month} for ${businessId}: ${drift.length} payment(s) differ from their payout (first ${drift[0].payment_id}).`
+        : `Statement ${month} for ${businessId} is off by ${gap} cents.`,
+      metadata: { businessId, month, gap, totals, drift: drift.slice(0, 20) }, dedup_key: `statement-off:${businessId}:${month}`,
     });
   } catch (_) { /* logged above */ }
 }
@@ -204,10 +223,11 @@ async function statementFor(businessId, monthParam) {
   }
   totals.customers = payers.size;
 
-  // The accounting identity, checked before answering.
+  // The accounting identity, checked before answering, and each settled share against what is paid out for it.
   const left = totals.paid_cents - totals.refunded_cents - totals.pantopus_fee_cents - totals.card_fee_cents;
   const right = totals.paid_out_cents + totals.waiting_cents + totals.disputed_held_cents;
-  if (left !== right) await alertOff(businessId, range.month, totals, left - right);
+  const drift = payments.map((p) => shareDrift(p, lines.get(p.id))).filter(Boolean);
+  if (left !== right || drift.length) await alertOff(businessId, range.month, totals, left - right, drift);
 
   // Who brought each customer, from the customer record.
   const { data: customers } = payers.size
@@ -259,7 +279,7 @@ async function statementFor(businessId, monthParam) {
       own_fee_cents: totals.pantopus_fee_cents - pantopusFeeOnPantopus,
     },
     totals,
-    adds_up: left === right,
+    adds_up: left === right && drift.length === 0,
     by_feature: [...features.values()].sort((a, b) => b.paid_cents - a.paid_cents),
     by_channel: [...channels.values()].sort((a, b) => b.net_paid_cents - a.net_paid_cents),
     by_way_in: [...wayRows.values()].map((r) => ({ way_in: r.way_in, basis: r.basis, rate_pct: r.rate_pct, customers: r.customers.size, new: r.new.size, fee_cents: r.fee_cents })),
@@ -313,4 +333,4 @@ function statementCsv(statement) {
   return `${rows.map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
 }
 
-module.exports = { statementFor, statementCsv, monthRange, businessCardFee, lineOf, featureOf, bucketOf, csvCell, FEATURE_LABELS };
+module.exports = { statementFor, statementCsv, monthRange, businessCardFee, lineOf, shareDrift, featureOf, bucketOf, csvCell, FEATURE_LABELS };

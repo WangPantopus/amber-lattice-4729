@@ -258,6 +258,11 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
     : 'own';
   const suffix = statementSuffix(businessName);
   const prior = invoice.stripe_payment_intent_id || 'first';
+  // Each payment this payer started for this invoice counts: one that was let go (a lost claim, an expired hold) is
+  // never handed back by Stripe's idempotency for the next try, while two identical taps at once still share one.
+  const { count: attempts, error: attemptsError } = await supabaseAdmin.from('Payment')
+    .select('id', { count: 'exact', head: true }).eq('payer_id', viewer.id).eq('metadata->>invoice_id', invoice.id);
+  if (attemptsError) throw fail(503, 'PAYMENT_CHECK_FAILED', "We couldn't check this payment. Please try again in a moment.");
   const made = await svc.createPaymentIntentForGig({
     payerId: viewer.id,
     payeeId,
@@ -274,7 +279,7 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
     },
     description: `${businessName} via Pantopus`.slice(0, 200),
     statementDescriptorSuffix: suffix,
-    idempotencyKey: `invoice-pay:${invoice.id}:${viewer.id}:${priced.total_cents}:${tip}:${prior}`,
+    idempotencyKey: `invoice-pay:${invoice.id}:${viewer.id}:${priced.total_cents}:${tip}:${prior}:${attempts || 0}`,
     sale: { soldType: soldTypeOf(invoice), soldId: invoice.id, basis, tipCents: tip, taxCents: priced.tax_cents },
   });
   if (!made?.success) throw fail(500, 'PAYMENT_FAILED', 'The payment could not be started.');
@@ -290,6 +295,11 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   if (holdOnly) claim = claim.eq('checkout_payer_id', viewer.id).gt('checkout_hold_until', new Date().toISOString());
   const { data: claimed, error: claimError } = await claim.select('id');
   if (claimError || !claimed || claimed.length === 0) {
+    // The same tap twice at once gets the same intent (one idempotency key): the one that claimed it is this one too.
+    const now = claimError ? null : await readInvoice(invoice.id);
+    if (now && now.payment_id === made.paymentId && now.stripe_payment_intent_id === made.paymentIntentId) {
+      return sheetFor(made.payment || { id: made.paymentId, stripe_customer_id: null }, made.clientSecret, priced, now);
+    }
     await svc.cancelAuthorization(made.paymentId).catch((err) => logger.warn('invoicePayments.raced_intent_not_released', {
       invoiceId: invoice.id, paymentId: made.paymentId, error: err.message,
     }));
@@ -344,10 +354,26 @@ async function undoPayment(paymentId, why) {
   }
   if (payment.payment_status === PAYMENT_STATES.CAPTURED_HOLD && why === 'void') {
     const refunds = require('../paymentRefundService');
-    await refunds.create({
+    // One request id for this payment's void refund: every retry (the next confirm, the hourly payout run) finishes the
+    // same refund, never a second one. Until it succeeds the payment is never paid out (the invoice is void).
+    const result = await refunds.create({
       paymentId, amount: null, reason: 'other', description: 'Invoice voided before its payment completed',
       actorId: null, actorMode: 'policy', requestId: uuidFrom(`invoice-void-refund:${paymentId}`),
-    }).catch((err) => logger.error('invoicePayments.void_refund_failed', { paymentId, error: err.message, statusCode: err.statusCode }));
+    }).catch((err) => ({ success: false, error: err }));
+    if (!result?.success) {
+      const err = result?.error;
+      logger.error('invoicePayments.void_refund_failed', { paymentId, error: err?.message, statusCode: err?.statusCode,
+        refundStatus: result?.refundRequest?.status });
+      const pending = ['pending', 'requires_action'].includes(result?.refundRequest?.status || err?.refundRequest?.status);
+      if (!pending) {
+        const { sendAlert, SEVERITY } = require('../alertingService');
+        await sendAlert({
+          severity: SEVERITY.CRITICAL, title: 'Voided invoice payment not refunded',
+          message: `Payment ${paymentId} was captured for a voided invoice and its refund failed (${err?.message || result?.refundRequest?.status || 'unknown'}). It is retried hourly and never paid out; check it.`,
+          metadata: { paymentId }, dedup_key: `invoice-void-refund:${paymentId}`,
+        }).catch(() => null);
+      }
+    }
     return;
   }
   if (PAID_STATES.has(payment.payment_status)) {

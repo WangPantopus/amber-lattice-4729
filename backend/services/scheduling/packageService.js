@@ -39,9 +39,12 @@ const CAPTURED_PAYMENT_STATES = [
  */
 function paymentCoversCredit(payment) {
   if (!payment || payment.dispute_id) return false;
-  if (CAPTURED_PAYMENT_STATES.includes(payment.payment_status) && !((payment.refunded_amount || 0) > 0)) return true;
-  return payment.payment_status === PAYMENT_STATES.REFUNDED_PARTIAL
-    && String(payment.metadata?.package_revoked_for_refunded ?? '') === String(payment.refunded_amount);
+  const refunded = payment.refunded_amount || 0;
+  if (CAPTURED_PAYMENT_STATES.includes(payment.payment_status) && !(refunded > 0)) return true;
+  // Refunded in part by the business's refund (which took back the sessions it paid for): still good for the rest,
+  // before its payout and after it (the payout moves a refunded_partial payment to transferred).
+  return [PAYMENT_STATES.REFUNDED_PARTIAL, ...CAPTURED_PAYMENT_STATES].includes(payment.payment_status) && refunded > 0
+    && String(payment.metadata?.package_revoked_for_refunded ?? '') === String(refunded);
 }
 
 async function readCredit(creditId) {
