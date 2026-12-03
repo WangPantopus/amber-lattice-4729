@@ -15,7 +15,11 @@ export function formatCents(cents: number | null | undefined): string {
  * than two decimals, a minus, letters). Read as text so 0.1 + 0.2 never happens.
  */
 export function parseDollars(input: string): number | null {
-  const text = String(input || '').trim().replace(/^\$/, '').replace(/,/g, '');
+  let text = String(input || '').trim().replace(/^\$/, '');
+  // A comma is a thousands separator only in whole groups of three ("1,234.50"); one or two digits after a single
+  // comma are cents typed on a comma-decimal keypad ("12,50" is $12.50, never $1,250.00); anything else is refused.
+  if (/^\d{1,3}(,\d{3})+(\.\d{1,2})?$/.test(text)) text = text.replace(/,/g, '');
+  else if (/^\d+,\d{1,2}$/.test(text)) text = text.replace(',', '.');
   if (!/^\d{1,9}(\.\d{0,2})?$/.test(text)) return null;
   const [whole, fraction = ''] = text.split('.');
   return Number(whole) * 100 + Number((fraction + '00').slice(0, 2));
