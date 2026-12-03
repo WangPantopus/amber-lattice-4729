@@ -586,6 +586,9 @@ data class CreateBusinessLocationRequest(
     val country: String = "US",
     val label: String? = null,
     @Json(name = "is_primary") val isPrimary: Boolean = true,
+    /** The listing's own point, when it has one: the route stores it as given instead of geocoding the address. */
+    val latitude: Double? = null,
+    val longitude: Double? = null,
 )
 
 /** Generic `{ message }` envelope from publish / update success paths. */
