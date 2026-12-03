@@ -134,7 +134,7 @@ class StoryReaderViewModel
             }
 
         val settings: StateFlow<ReaderSettings> =
-            settingsStore.settings.stateIn(viewModelScope, SharingStarted.Eagerly, ReaderSettings())
+            settingsStore.settings.stateIn(viewModelScope, SharingStarted.Eagerly, settingsStore.last)
 
         fun setPaper(paper: ReaderPaper) {
             viewModelScope.launch { settingsStore.setPaper(paper) }

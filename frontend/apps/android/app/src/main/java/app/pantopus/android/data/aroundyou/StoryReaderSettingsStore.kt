@@ -12,6 +12,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import timber.log.Timber
 import java.io.IOException
 import javax.inject.Inject
@@ -67,6 +68,14 @@ class StoryReaderSettingsStore
     constructor(
         @ApplicationContext private val context: Context,
     ) {
+        /**
+         * The choices as last read on this run: a reader opened after the first starts on them, so Dark Ink never opens
+         * with a flash of Light while the file is read again.
+         */
+        @Volatile
+        var last: ReaderSettings = ReaderSettings()
+            private set
+
         /** The choices; a settings file that can't be read (corrupt, a disk error) reads as the defaults, never a crash. */
         val settings: Flow<ReaderSettings> =
             context.storyReaderSettings.data
@@ -76,6 +85,7 @@ class StoryReaderSettingsStore
                     emit(emptyPreferences())
                 }
                 .map { prefs -> ReaderSettings(paper = ReaderPaper.of(prefs[PAPER]), size = ReaderTextSize.of(prefs[SIZE])) }
+                .onEach { last = it }
 
         suspend fun setPaper(paper: ReaderPaper) = save { it[PAPER] = paper.key }
 
