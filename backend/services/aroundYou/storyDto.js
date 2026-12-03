@@ -525,6 +525,21 @@ function defaultHero(story, sources = [], timeZone = null) {
   const action = story.brief_json?.action_item;
   if (isEventStory(story) && action?.starts_at) {
     const when = dateParts(action.starts_at, action.timezone || timeZone);
+    // An event under way (started before now, with a last day): until when it runs.
+    const last = action.ends_at && Date.parse(action.starts_at) < Date.now()
+      ? dateParts(action.ends_at, action.timezone || timeZone) : null;
+    if (last) {
+      return {
+        kind: 'stat',
+        eyebrow: `EVENT${place ? ` · ${place.toUpperCase()}` : ''}`,
+        value: `Through ${last.day}`,
+        sub_value: outlets || null,
+        accent: 'primary',
+        chips: ['Under way', action.place_label].filter(Boolean),
+        tile_value: last.short,
+        tile_caption: 'Through',
+      };
+    }
     return {
       kind: 'stat',
       eyebrow: `EVENT${place ? ` · ${place.toUpperCase()}` : ''}`,

@@ -50,6 +50,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SLUG = /^[a-z0-9][a-z0-9-]{2,140}$/;
 const CURSOR_PREFIX = 's1.';
 const EVENT_CURSOR_PREFIX = 'e1.';
+// An event already under way (a multi-day drive or exhibit that started before today) is listed until its last day,
+// when that day is within this window, at most UNDER_WAY_SHELF of them on the shelf, after the week's new listings
+// (coordinator, 2026-12-03).
+const UNDER_WAY_DAYS_MS = 30 * 24 * HOUR_MS;
+const UNDER_WAY_SHELF = 2;
 
 function chunks(list, size = 100) {
   const out = [];
@@ -314,7 +319,7 @@ async function editionFor({ regions, geo = null, sections, alertSections = null,
   for (const item of sections.find((section) => section.id === 'events')?.items || []) {
     const story = eventById.get(storyOfItem.get(item.id));
     const action = story?.brief_json?.action_item;
-    if (!story || listed.has(story.id) || !action?.starts_at || Date.parse(action.starts_at) < now - EVENT_GRACE_MS
+    if (!story || listed.has(story.id) || !action?.starts_at || !listedNow(action, now)
       || !forThePublic(story, action)) continue;
     listed.add(story.id);
     upcoming.push({ story, action, item });
@@ -322,10 +327,14 @@ async function editionFor({ regions, geo = null, sections, alertSections = null,
   upcoming.sort((a, b) => Date.parse(a.action.starts_at) - Date.parse(b.action.starts_at));
   // A listing is the town's own when its calendar is the town region's (the Camas library's in a Camas edition).
   const homeRegion = regions.find((region) => tierOf(region) === 'place')?.region || null;
-  const coming = calendarMix(upcoming, sources, {
-    home: (entry) => Boolean(homeRegion) && (sources.get(entry.story.id) || [])
-      .some((source) => sourceRows?.get?.(source.source_id)?.region === homeRegion),
-  });
+  const home = (entry) => Boolean(homeRegion) && (sources.get(entry.story.id) || [])
+    .some((source) => sourceRows?.get?.(source.source_id)?.region === homeRegion);
+  // The week's new listings, then up to two under way (the soonest to end first).
+  const coming = [
+    ...calendarMix(upcoming.filter((entry) => !underWay(entry.action, now)), sources, { home }),
+    ...upcoming.filter((entry) => underWay(entry.action, now))
+      .sort((a, b) => Date.parse(a.action.ends_at) - Date.parse(b.action.ends_at)).slice(0, UNDER_WAY_SHELF),
+  ];
   const topics = new Set((topicRows.data || []).flatMap((row) => row.topics || []));
   // "Edition sources active": each tier that feeds this edition, named as people say it — the town, the county, the
   // metro area ("Portland area"), the state.
@@ -397,6 +406,20 @@ function shelfRank(entry) {
 
 function forThePublic(story, action = story?.brief_json?.action_item) {
   return !NOT_FOR_PUBLIC.test(String(action?.title || story?.headline || ''));
+}
+
+/** Whether a listing is an event under way now: started before the grace window, its last day not over and near. */
+function underWay(action, now) {
+  const start = Date.parse(action?.starts_at);
+  const end = Date.parse(action?.ends_at);
+  return Number.isFinite(start) && Number.isFinite(end) && start < now - EVENT_GRACE_MS && end >= now
+    && end <= now + UNDER_WAY_DAYS_MS;
+}
+
+/** Whether a listing belongs on the shelf and in Events now: starting soon (or just started), or under way. */
+function listedNow(action, now) {
+  const start = Date.parse(action?.starts_at);
+  return (Number.isFinite(start) && start >= now - EVENT_GRACE_MS) || underWay(action, now);
 }
 
 // Coming up: hearings, meetings and the town's events before routine programs (official calendars first among
@@ -762,9 +785,14 @@ async function listStories(edition, { list, before = null, muted = new Set(), ex
     // listings (their places differ).
     const once = new Set();
     const fold = (text) => String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    // Soonest first; events under way after the new ones, the soonest to end first.
+    const when = (story) => {
+      const action = story.brief_json.action_item;
+      return underWay(action, now) ? [1, Date.parse(action.ends_at)] : [0, Date.parse(action.starts_at)];
+    };
     const coming = onePerKey(data || [])
-      .filter((story) => Date.parse(story.brief_json?.action_item?.starts_at) >= now - EVENT_GRACE_MS && forThePublic(story))
-      .sort((a, b) => Date.parse(a.brief_json.action_item.starts_at) - Date.parse(b.brief_json.action_item.starts_at))
+      .filter((story) => listedNow(story.brief_json?.action_item, now) && forThePublic(story))
+      .sort((a, b) => (when(a)[0] - when(b)[0]) || (when(a)[1] - when(b)[1]))
       .filter((story) => {
         const action = story.brief_json.action_item;
         const key = `${story.geo_key}|${fold(action.title || story.headline)}|${fold(action.place_label)}`;

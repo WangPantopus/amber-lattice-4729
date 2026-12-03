@@ -29,6 +29,7 @@
  */
 
 const { createHash } = require('crypto');
+const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { featuresOf, weightsOf, sameEvent } = require('./storyMatch');
@@ -129,7 +130,19 @@ function publishedAt(row, item) {
 
 // "Toddler Storytime · Wednesday, Dec 2, 10:30 AM" → "Toddler Storytime".
 function eventTitle(title) {
-  return String(title || '').replace(/\s+·\s+(mon|tues|wednes|thurs|fri|satur|sun)day,\s.*$/i, '').trim() || title;
+  return String(title || '').replace(/\s+·\s+(through\s+)?(mon|tues|wednes|thurs|fri|satur|sun)day,\s.*$/i, '').trim() || title;
+}
+
+// The last day of an event under way (AYM-SOURCES' calendar rows for a multi-day event that started before today:
+// "At <place>. From <calendar>. Through Sunday, January 4, 2027."): the end of that day in the calendar's zone, as
+// ISO, or null when the row says no such day (coordinator, 2026-12-03: Coming up lists them as "Through <day>").
+const THROUGH_DAY = new RegExp('\\bThrough (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), '
+  + '(January|February|March|April|May|June|July|August|September|October|November|December) (\\d{1,2}), (\\d{4})\\.');
+function eventEnd(row, zone) {
+  const match = THROUGH_DAY.exec(String(row?.raw_body || ''));
+  if (!match) return null;
+  const day = DateTime.fromFormat(`${match[1]} ${match[2]} ${match[3]}`, 'LLLL d yyyy', { zone, locale: 'en-US' });
+  return day.isValid ? day.endOf('day').toUTC().toISO() : null;
 }
 
 // "At Camas Public Library, 625 NE 4th Ave. From Camas Public Library." → the event's place (AYM-SOURCES' calendar rows).
@@ -150,14 +163,17 @@ function cleanPlace(text) {
 function eventAction(item, row, region) {
   const start = Date.parse(row?.scheduled_for);
   if (!Number.isFinite(start)) return null;
-  const allDay = !/\d{1,2}(:\d{2})?\s?(am|pm)\b/i.test(String(item.title || ''));
+  const zone = region?.timezone || 'America/Los_Angeles';
+  // An event under way runs whole days until its last one.
+  const end = eventEnd(row, zone);
+  const allDay = Boolean(end) || !/\d{1,2}(:\d{2})?\s?(am|pm)\b/i.test(String(item.title || ''));
   return {
     kind: 'event',
     title: eventTitle(item.title),
     starts_at: new Date(start).toISOString(),
-    ends_at: null,
+    ends_at: end,
     all_day: allDay,
-    timezone: region?.timezone || 'America/Los_Angeles',
+    timezone: zone,
     place_label: eventPlace(row),
     detail: null,
     url: item.url || null,
@@ -366,16 +382,21 @@ function roadBrief(road, outlet, now) {
 /** The facts of a calendar listing as a brief: what, when, who lists it. Ready at once; no model writes it. */
 function eventBrief(action, outlet, now) {
   const when = dateParts(action.starts_at, action.timezone);
-  const at = action.all_day ? when.day : `${when.day}, ${when.time}`;
   const host = outlet || 'A local calendar';
+  // An event under way says until when it runs.
+  const last = action.ends_at ? dateParts(action.ends_at, action.timezone).day : null;
+  const at = last ? `${when.day} – ${last}` : (action.all_day ? when.day : `${when.day}, ${when.time}`);
   return {
     in_15_seconds: [
-      `${action.title} is ${action.all_day ? 'on' : 'at'} ${at}.`,
+      last ? `${action.title} runs through ${last}.` : `${action.title} is ${action.all_day ? 'on' : 'at'} ${at}.`,
       `${host} lists it on its public calendar [1].`,
       'Add it to your calendar, or open the listing for details.',
     ],
-    sections: [{ heading: 'The listing', paragraphs: [`${host} lists ${action.title} on ${at} [1].`] }],
-    key_facts: [{ label: 'When', value: at }, { label: 'Listed by', value: host }],
+    sections: [{
+      heading: 'The listing',
+      paragraphs: [last ? `${host} lists ${action.title}, running through ${last} [1].` : `${host} lists ${action.title} on ${at} [1].`],
+    }],
+    key_facts: [{ label: 'When', value: last ? `Through ${last}` : at }, { label: 'Listed by', value: host }],
     action_item: action,
     read_minutes: 1,
     model: 'calendar',
