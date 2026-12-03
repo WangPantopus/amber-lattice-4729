@@ -385,6 +385,8 @@ Cite every bullet and every paragraph: end it with the [n] markers of the source
 
 Tone for crime, crashes, fires and other harm: calm and plain. No graphic detail. Never name victims or minors. Keep attributions ("police said", "charged with"); never imply guilt.
 
+When a source is an office's own announcement (a press release from a governor, an agency or a city), state what was announced, by whom and when. Leave out its praise of itself ("historic investment", "groundbreaking", "proud to announce") and any attack on others, and attribute its claims ("the governor's office said").
+
 Never write "neighbor" or "neighborhood". Say locals, residents, people nearby, the area, or the place's name.
 
 Never write how far anything is from the reader ("2 miles from you"): the brief is the same for everyone.
@@ -520,6 +522,22 @@ function dangles(text) {
   return DANGLING_WORD.test(plain) || DANGLING_SHORT_FORM.test(plain);
 }
 
+// An office's praise of its own announcement ("a historic investment", "groundbreaking", "proud to announce"): a brief
+// says what was announced, never the release's self-praise (the coordinator's condition for the governors' newsrooms,
+// December 3, 2026). Phrases, not words: "historic district", "a city landmark" and "record heat" are facts.
+const SELF_PRAISE = new RegExp([
+  '\\b(historic|landmark)\\s+(investments?|agreements?|deals?|legislation|laws?|bills?|steps?|day|milestones?|achievements?|funding|budgets?|wins?|victor(y|ies)|partnerships?|expansions?|announcements?|commitments?|moments?|packages?|plans?|efforts?|actions?|progress)\\b',
+  '\\b(groundbreaking|unprecedented|transformative|game[- ]changing|world[- ]class|momentous|visionary|nation[- ]leading|first[- ]in[- ]the[- ]nation|unparalleled)\\b',
+  '\\bbold\\s+(plans?|actions?|steps?|vision|investments?|moves?|agenda|leadership)\\b',
+  '\\b(proud|thrilled|delighted|excited|honou?red|pleased)\\s+to\\s+(announce|share|sign|welcome|celebrate|unveil)\\b',
+].join('|'), 'i');
+// Said as the office's own words ("the governor's office called it a historic investment"): attributed, so it stays.
+const ATTRIBUTED = /\b(called|calls|describ(ed|es)|termed|terms|said|says|according to|in (its|their|his|her) words)\b/i;
+function echoesPraise(text) {
+  const plain = String(text || '');
+  return SELF_PRAISE.test(plain) && !ATTRIBUTED.test(plain);
+}
+
 // A line that only repeats a headline (the brief's own or an outlet's): five or more of its words, word for word.
 function restates(text, headlines) {
   const words = normalWords(text);
@@ -578,6 +596,14 @@ function guard(reply, story, material, { limit, trim = false }) {
   const headlineDangles = dangles(headline) || cutFromTitle;
   if (headlineDangles) problems.push('the headline ends mid-phrase or is an outlet\'s headline cut short; write a complete one of your own, at most 12 words');
   if (trailsOff(dek)) problems.push('the dek trails off with "…"; finish it');
+  // An office's own announcement that praises itself: the brief may not repeat the praise as its own words.
+  const officialPraise = material.some((source) => source.rights === 'civic_full'
+    && SELF_PRAISE.test(`${source.title || ''} ${source.summary || ''} ${source.full_text || ''}`));
+  const praises = (text) => officialPraise && echoesPraise(text);
+  const praiseProblem = 'it repeats an office\'s praise of its own announcement ("historic", "groundbreaking", "proud to announce"); say what was announced, by whom and when, and attribute any claim';
+  const headlinePraises = praises(headline);
+  const dekPraises = praises(dek);
+  if (headlinePraises || dekPraises) problems.push(praiseProblem);
   // What a bullet or the figure's line must not just repeat: the brief's headline, the story's, an outlet's.
   const headlines = [headline, story.headline, ...material.map((source) => source.title)].filter(Boolean);
   const wordRule = [headline, dek, ...(reply?.in_15_seconds || []),
@@ -598,6 +624,7 @@ function guard(reply, story, material, { limit, trim = false }) {
       if (trim) continue;
     }
     if (trailsOff(kept)) { problems.push('a bullet trails off with "…"; finish it'); if (trim) continue; }
+    if (praises(kept)) { problems.push(praiseProblem); if (trim) continue; }
     bullets.push(kept);
   }
   if ((reply?.in_15_seconds || []).length > MAX_BULLETS) problems.push(`there are more than ${MAX_BULLETS} bullets`);
@@ -610,6 +637,7 @@ function guard(reply, story, material, { limit, trim = false }) {
       if (!cited) { problems.push('a paragraph has no [n] citation'); if (trim) continue; }
       if (!copyCheck(kept, 'A paragraph') && trim) continue;
       if (trailsOff(kept)) { problems.push('a paragraph trails off with "…"; finish it'); if (trim) continue; }
+      if (praises(kept)) { problems.push(praiseProblem); if (trim) continue; }
       paragraphs.push(kept);
     }
     if (paragraphs.length) sections.push({ heading: cleanString(section?.heading, 80) || 'What happened', paragraphs });
@@ -643,7 +671,7 @@ function guard(reply, story, material, { limit, trim = false }) {
     }
   }
   const finalHeadline = headlineOk && headline && headlineWords <= 16 && !/(…|\.\.\.)\s*$/.test(headline) && !headlineDangles
-    ? withoutNeighbor(headline) : null;
+    && !headlinePraises ? withoutNeighbor(headline) : null;
   const brief = {
     in_15_seconds: bullets.slice(0, MAX_BULLETS).map(withoutNeighbor),
     sections: sections.map((section) => ({
@@ -658,7 +686,7 @@ function guard(reply, story, material, { limit, trim = false }) {
     // A headline still too long, trailing off or ending mid-phrase after the rewrite is dropped, never cut: the
     // outlet's own stays.
     headline: finalHeadline,
-    dek: dekOk && dek && !trailsOff(dek) ? withoutNeighbor(dek) : null,
+    dek: dekOk && dek && !trailsOff(dek) && !dekPraises ? withoutNeighbor(dek) : null,
     topics: capTopics((Array.isArray(reply?.topics) ? reply.topics : []).filter((topic) => STORY_TOPIC_IDS.includes(topic))),
     isSensitive: reply?.is_sensitive === true,
     location: reply?.location && typeof reply.location === 'object' ? reply.location : null,
