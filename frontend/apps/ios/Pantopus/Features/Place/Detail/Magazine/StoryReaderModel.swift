@@ -123,6 +123,19 @@ final class StoryReaderModel {
         }
     }
 
+    /// Opened again by the person (Back, then the same story): what was read stays on screen, with no spinner, while
+    /// the story is read again, and its replies once their copy is over a minute old (the post page's own rule); the
+    /// fresh copies take their place. A fold, a turn or a resized window doesn't open the story again: it reads nothing.
+    func openedAgain() {
+        loadTask?.cancel()
+        loadTask = Task { [weak self] in
+            await self?.read()
+        }
+        if let talk {
+            Task { await talk.load() }
+        }
+    }
+
     /// Pull to refresh: the story (and its replies) read once more, as it is now. A brief still being written is
     /// waited for after, not under the pull's spinner.
     func refresh() async {
