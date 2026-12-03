@@ -110,6 +110,9 @@ async function preview(invoice, viewer = null) {
     subtotal_text: shared.money(invoice.subtotal_cents),
     tax_cents: invoice.tax_cents || 0,
     tax_text: invoice.tax_cents ? shared.money(invoice.tax_cents) : null,
+    // What is asked before any tip: the subtotal and its tax.
+    total_cents: invoice.subtotal_cents + (invoice.tax_cents || 0),
+    total_text: shared.money(invoice.subtotal_cents + (invoice.tax_cents || 0)),
     tips_on: Boolean(invoice.tips_on),
     memo: invoice.memo || null,
     due_date: invoice.due_date ? String(invoice.due_date).slice(0, 10) : null,
