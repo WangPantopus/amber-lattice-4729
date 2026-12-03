@@ -58,6 +58,8 @@ final class BusinessClaimModel: WizardModel {
     private var proofFor: String?
     /// No new code until then (`too_many_codes`): the day's three were sent, or one was sent just now.
     private(set) var codesLimitedUntil: Date?
+    /// A code sent another way, waiting behind the email form; Back from the form brings it back.
+    private var parked: ClaimProofInHand?
 
     // K3 / K5 / K6
     private(set) var proof: ClaimProof?
@@ -151,14 +153,22 @@ final class BusinessClaimModel: WizardModel {
     }
 
     func leadingTapped() {
+        // While a draft is made or a code is asked for, the screen stays: its answer belongs to this pick.
+        guard !isWorking else { return }
         switch step {
         case .find:
             pendingEvent = .dismiss
         case .isThisYou:
             backToFind()
         case .prove:
-            // The draft stays; going back shows the record again.
-            move(to: .isThisYou)
+            if proof == .domainEmail, start == nil, let parked {
+                // Back from the email form: the code already sent another way is still there.
+                restore(parked)
+                move(to: .otherWays)
+            } else {
+                // The draft stays; going back shows the record again.
+                move(to: .isThisYou)
+            }
         case .otherWays:
             // Back to the code (or website line) only when one was started for the way in hand; never a code screen
             // for a way that didn't start.
@@ -211,7 +221,12 @@ final class BusinessClaimModel: WizardModel {
         case .prove:
             openOtherWays()
         case .otherWays:
-            if let phoneProofTried { Task { await startProof(phoneProofTried) } }
+            if start != nil, proof?.isPhone == true {
+                refusal = nil
+                move(to: .prove)
+            } else if let phoneProofTried {
+                Task { await startProof(phoneProofTried) }
+            }
         case .confirm:
             Task { await savePage(publish: false) }
         }
@@ -269,6 +284,7 @@ final class BusinessClaimModel: WizardModel {
     }
 
     func pick(_ candidate: BusinessFindCandidate) {
+        guard !isWorking else { return }
         if proofFor != candidate.candidateId {
             resetProof()
             proofFor = candidate.candidateId
@@ -292,6 +308,7 @@ final class BusinessClaimModel: WizardModel {
         otherWayChoice = nil
         result = nil
         page = ClaimPageDraft()
+        parked = nil
     }
 
     // MARK: - K2 Is this you?
@@ -329,7 +346,7 @@ final class BusinessClaimModel: WizardModel {
         defer { isWorking = false }
         refusal = nil
         startPreview(for: candidate)
-        guard await ensureBusiness(for: candidate) else { return }
+        guard await ensureBusiness(for: candidate), self.candidate?.candidateId == candidate.candidateId else { return }
         let offered = ClaimProof.offered(by: candidate)
         if goStraightToOtherWays {
             otherWayChoice = offered.first { !$0.isPhone }
@@ -513,7 +530,6 @@ final class BusinessClaimModel: WizardModel {
         let endpoint: Endpoint
         switch proof {
         case .registryPhone, .catalogPhone:
-            phoneProofTried = proof
             endpoint = BusinessClaimEndpoints.phoneStart(
                 businessId: businessId,
                 recordId: proof == .registryPhone ? candidate.targetRecordId : nil,
@@ -545,16 +561,30 @@ final class BusinessClaimModel: WizardModel {
             return
         }
         self.proof = proof
-        switch await send(endpoint, as: ClaimStartResponse.self) {
+        let answer = await send(endpoint, as: ClaimStartResponse.self)
+        // The answer belongs to the result it was asked for; a pick can't change while this runs, but never mix them.
+        guard self.candidate?.candidateId == candidate.candidateId else { return }
+        switch answer {
         case let .success(answer):
             start = answer
             startedAt = Date()
             code = ""
             codesLimitedUntil = nil
+            parked = nil
+            if proof.isPhone { phoneProofTried = proof }
             move(to: .prove)
         case let .failure(refusal):
             refused(refusal, starting: proof, before: before)
         }
+    }
+
+    /// Puts back a way and its code as they were.
+    private func restore(_ inHand: ClaimProofInHand) {
+        proof = inHand.proof
+        start = inHand.start
+        startedAt = inHand.startedAt
+        code = ""
+        parked = nil
     }
 
     /// A start that was refused. Asking again for the same way (Send it again, Call me instead) keeps the code
@@ -569,25 +599,35 @@ final class BusinessClaimModel: WizardModel {
             codesLimitedUntil = Date().addingTimeInterval(TimeInterval(refusal.retryAfterS ?? 24 * 3600))
         }
         let isCodeScreen = proof.isPhone || proof == .domainEmail
-        if before.proof != proof, isCodeScreen {
-            // Nothing went out for this way, so no earlier way's code is shown under it.
+        guard before.proof != proof else {
+            // Said where it happened, `record_linked` (with Write to support) included: the code screen or the form.
+            if isCodeScreen { move(to: .prove) }
+            return
+        }
+        if before.start != nil || !isCodeScreen {
+            // Another way's code is still live (or a postcard or website line didn't start): it stays, and the
+            // refusal is said on the list of ways, where this one was asked for.
+            restore(before)
+        } else {
+            // Nothing was sent yet: the refusal is said on this way's own code screen, with no code under it.
             start = nil
             startedAt = nil
             code = ""
-        } else if before.proof != proof {
-            // A postcard or a website line that didn't start: the code screen behind stays the one it was.
-            self.proof = before.proof
-            start = before.start
-            startedAt = before.startedAt
+            move(to: .prove)
         }
-        // A refusal at the start is said where it happened, `record_linked` (with Write to support) included: on the
-        // code screen for a phone, on the form for an email address, on the list of ways for the rest.
-        if isCodeScreen { move(to: .prove) }
     }
 
     /// The prove step's primary: Confirm a code, send the email code, or check the website.
     private func provePrimary() async {
         guard let proof else { return }
+        if candidate == nil, ["not_found", "code_expired", "too_many_tries"].contains(refusal?.code ?? "") {
+            // A postcard code entered from K1, with no result in hand to send another: start again from the search.
+            resetProof()
+            pendingPostcard = nil
+            refusal = nil
+            move(to: .find)
+            return
+        }
         if proof == .domainEmail, start == nil {
             await startProof(.domainEmail)
             return
@@ -702,8 +742,11 @@ final class BusinessClaimModel: WizardModel {
         guard let choice = otherWayChoice else { return }
         switch choice {
         case .domainEmail:
+            // A code already sent another way waits behind the email form until an email code goes out.
+            if start != nil { parked = ClaimProofInHand(proof: proof, start: start, startedAt: startedAt) }
             proof = .domainEmail
             start = nil
+            startedAt = nil
             code = ""
             refusal = nil
             move(to: .prove)
@@ -879,7 +922,8 @@ final class BusinessClaimModel: WizardModel {
             if proof == .domainEmail, start == nil { return "Send the code" }
             switch refusal?.code {
             case "could_not_send": return "Try again"
-            case "code_expired", "too_many_tries": return "Send a new code"
+            case "code_expired", "too_many_tries", "not_found" where candidate == nil:
+                return candidate == nil ? "Start again" : "Send a new code"
             case "not_found" where start != nil: return proof == .dnsTxt ? "Start again" : "Send a new code"
             default: break
             }

@@ -17,6 +17,7 @@ public struct BusinessFileView: View {
     @State private var viewModel: BusinessFileViewModel
     @State private var fixing: BusinessFileLine?
     @State private var answering: BusinessFileLine?
+    @State private var answerError: String?
     private let onEditPage: (@MainActor () -> Void)?
 
     public init(businessId: String, onEditPage: (@MainActor () -> Void)? = nil) {
@@ -44,11 +45,24 @@ public struct BusinessFileView: View {
                 .presentationDetents([.medium, .large])
             }
             .sheet(item: $answering) { line in
-                BusinessFileAnswerSheet(line: line) { text in
-                    answering = nil
-                    Task { await viewModel.respond(line, text: text) }
+                BusinessFileAnswerSheet(
+                    line: line,
+                    isSaving: viewModel.workingKey == line.key,
+                    error: answerError
+                ) { text in
+                    // The sheet stays open until the answer is saved, so a refused save keeps what was written.
+                    answerError = nil
+                    Task {
+                        if await viewModel.respond(line, text: text) {
+                            answering = nil
+                        } else {
+                            answerError = viewModel.toast ?? "That didn't save. Try again."
+                            viewModel.toast = nil
+                        }
+                    }
                 } onCancel: {
                     answering = nil
+                    answerError = nil
                 }
                 .presentationDetents([.medium, .large])
             }
@@ -634,12 +648,22 @@ private struct BusinessFileFixSheet: View {
 /// The owner's own answer under an official line: 1 to 280 characters, shown on the page with its date.
 private struct BusinessFileAnswerSheet: View {
     let line: BusinessFileLine
+    let isSaving: Bool
+    let error: String?
     let onSave: (String) -> Void
     let onCancel: () -> Void
     @State private var text: String
 
-    init(line: BusinessFileLine, onSave: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
+    init(
+        line: BusinessFileLine,
+        isSaving: Bool,
+        error: String?,
+        onSave: @escaping (String) -> Void,
+        onCancel: @escaping () -> Void
+    ) {
         self.line = line
+        self.isSaving = isSaving
+        self.error = error
         self.onSave = onSave
         self.onCancel = onCancel
         _text = State(initialValue: line.response?.text ?? "")
@@ -663,17 +687,25 @@ private struct BusinessFileAnswerSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                     PantopusTextField(
                         "Your answer",
-                        text: Binding(get: { text }, set: { text = String($0.prefix(BusinessFileViewModel.answerLimit)) }),
+                        text: Binding(get: { text }, set: { text = BusinessFileViewModel.fitted($0) }),
                         placeholder: "e.g. The new bond starts December 20; the state's record will show it after.",
                         identifier: "businessFile.respond.field",
                         axis: .vertical
                     )
                     .textInputAutocapitalization(.sentences)
-                    Text("\(text.count)/\(BusinessFileViewModel.answerLimit)")
+                    // Counted as the server counts (UTF-16), so an emoji counts as two.
+                    Text("\(text.utf16.count)/\(BusinessFileViewModel.answerLimit)")
                         .scaledFont(12)
                         .monospacedDigit()
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                        .accessibilityLabel("\(text.count) of \(BusinessFileViewModel.answerLimit) characters")
+                        .accessibilityLabel("\(text.utf16.count) of \(BusinessFileViewModel.answerLimit) characters")
+                    if let error {
+                        Text(error)
+                            .scaledFont(14)
+                            .foregroundStyle(Theme.Color.error)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("businessFile.respond.error")
+                    }
                 }
                 .padding(Spacing.s4)
             }
@@ -684,7 +716,7 @@ private struct BusinessFileAnswerSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { onSave(trimmed) }
-                        .disabled(trimmed.isEmpty)
+                        .disabled(trimmed.isEmpty || isSaving)
                         .accessibilityIdentifier("businessFile.respond.save")
                 }
             }

@@ -61,8 +61,17 @@ final class BusinessFileViewModel {
         lines.filter { !$0.isTrustLine }
     }
 
-    /// The longest owner's answer the page shows.
+    /// The longest owner's answer the page shows, in UTF-16 units as the server counts.
     static let answerLimit = 280
+
+    /// Text cut to the answer limit, whole characters only.
+    static func fitted(_ text: String) -> String {
+        var fitted = text
+        while fitted.utf16.count > answerLimit {
+            fitted.removeLast()
+        }
+        return fitted
+    }
 
     /// Lines the file can't change itself (categories, address, hours): the page editor adds them.
     static func isAddedInEditor(_ line: BusinessFileLine) -> Bool {
@@ -103,7 +112,7 @@ final class BusinessFileViewModel {
     /// The owner's own answer under an official line, shown on the page with its date. True when it saved.
     @discardableResult
     func respond(_ line: BusinessFileLine, text: String) async -> Bool {
-        let trimmed = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.answerLimit))
+        let trimmed = Self.fitted(text.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !trimmed.isEmpty else { return false }
         return await act(key: line.key, action: "respond", value: trimmed, done: "Your answer is on your page.")
     }

@@ -56,19 +56,32 @@ enum ClaimHours {
         let openOnly = full.filter { !$0.isClosed }
         if openOnly.count <= maxRows { return Saved(rows: openOnly, closedLeftOut: true, folded: false) }
         let spans = days.compactMap { openings -> SetBusinessHoursDayRequest? in
-            guard let first = openings.first, let latest = openings.map(\.closeTime).max() else { return nil }
+            guard let first = openings.first else { return nil }
             guard openings.count > 1 else { return open(first) }
+            // The earliest opening to the latest closing; a closing at or before its opening is after midnight.
+            let latest = openings.max { closesAt($0) < closesAt($1) }?.closeTime ?? first.closeTime
             let both = openings.map { "\($0.openTime)–\($0.closeTime)" }.joined(separator: " and ")
             return SetBusinessHoursDayRequest(
                 dayOfWeek: first.dayOfWeek,
                 openTime: first.openTime,
-                // From the first opening to the latest closing (an earlier opening can close later).
                 closeTime: latest,
                 isClosed: false,
                 notes: "Open \(both)"
             )
         }
         return Saved(rows: spans, closedLeftOut: true, folded: true)
+    }
+
+    /// Minutes after the day's start an opening closes: "01:00" after a "17:00" opening is 25 hours in.
+    static func closesAt(_ range: ClaimHoursRange) -> Int {
+        let opens = minutes(range.openTime)
+        let closes = minutes(range.closeTime)
+        return closes <= opens ? closes + 24 * 60 : closes
+    }
+
+    private static func minutes(_ hhmm: String) -> Int {
+        let parts = hhmm.split(separator: ":").compactMap { Int($0) }
+        return (parts.first ?? 0) * 60 + (parts.count > 1 ? parts[1] : 0)
     }
 }
 

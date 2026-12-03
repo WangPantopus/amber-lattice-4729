@@ -80,8 +80,9 @@ struct ClaimOtherWaysStep: View {
             return phone.map { "We text a code to \($0), the phone \(candidate.sourceLabel) has on record." }
                 ?? "We text a code to the phone \(candidate.sourceLabel) has on record."
         case .catalogPhone:
-            return phone.map { "We text a code to \($0), the number on your business listing." }
-                ?? "We text a code to the number on your business listing."
+            // A record's own number is masked and isn't the listing's: name a number only when it is the listing's.
+            guard !candidate.phoneMasked, let phone else { return "We text a code to the number on your business listing." }
+            return "We text a code to \(phone), the number on your business listing."
         case .mailCode:
             return "A postcard with a code goes to your business address. About a week."
         case .document:
