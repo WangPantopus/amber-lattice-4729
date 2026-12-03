@@ -19,13 +19,36 @@
  *    credit stays "Photo: <Outlet>" and the link stays the outlet's article.
  *
  * Listings, road projects and forecasts (official feeds' rows) are left alone: their pictures follow their rows.
+ *
+ * Dead pictures (coordinator, 2026-12-03, from a KXAN photo that answered 404 on every view): each new story source's
+ * picture is asked for once (its first byte only, robots.txt first, pacedFetch, never a TERMS_FORBID site). Only a 404
+ * or 410 drops it (never a 403, a 5xx or a timeout), so the story falls to its next source's picture or its usual hero.
+ * Once a day (the run in RECHECK_HOUR_UTC) a dropped picture is asked for again from its item's own feed row, and comes
+ * back when it answers.
+ *
+ * The first run of each process (a deploy) looks at the sources of the stories still on a front page (the last 72 hours),
+ * so the stories already up get their lighter copies at once; later runs look at the last two hours.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { pacedFetch } = require('./guardedFetch');
 const { termsForbid } = require('./stateOutlets');
-const { securePicture, forbiddenPicture } = require('./storyDto');
+const { securePicture, forbiddenPicture, rowPictures } = require('./storyDto');
+
+const HOUR_MS = 3_600_000;
+// Later runs look at the sources added since the last one (with an hour to spare); a process's first run at the stories
+// still on a front page.
+const RECENT_MS = 2 * HOUR_MS;
+const FIRST_RUN_MS = 72 * HOUR_MS;
+const RECENT_LIMIT = 300;
+const FIRST_RUN_LIMIT = 1500;
+// The hourly run that asks for the dropped pictures again (once a day).
+const RECHECK_HOUR_UTC = 11;
+// A dropped picture is asked for again while its story can still be on a page (Earlier lists go back 30 days).
+const RECHECK_MS = 30 * 24 * HOUR_MS;
+// Gone for good, by the outlet's own answer; anything else (403, 5xx, a timeout) keeps the picture.
+const GONE = new Set([404, 410]);
 
 const BIG_PX = 1600;
 const TARGET_PX = 1200;
@@ -38,8 +61,10 @@ const ROW_KINDS = new Set(['ical', 'legistar', 'roadwork', 'forecast', 'rivers',
 // A redirect to a sign-in or subscription page is a paywall, not the article.
 const PAYWALL = /\/(log-?in|sign-?in|subscribe|subscription|account|paywall|register)(\/|$|\?)/i;
 
-// The story sources looked at by this process (at most once each; guardrail 2).
+// The story sources looked at by this process (at most once each; guardrail 2), and the pictures asked for.
 const looked = new Set();
+const asked = new Set();
+let firstRunDone = false;
 
 /** What a picture's address says of its size: { width, height } (either may be null). */
 function sizeOf(link) {
@@ -164,46 +189,126 @@ async function lighterCopy(picture, page, { robotsLets }) {
 }
 
 /**
- * Gives story sources added since `sinceMs` ago whose feed picture is big or of unknown size the outlet's own lighter
- * copy, when its page declares one (the hourly job; a one-off backfill passes a longer window). At most `limit` pages a
- * run. Answers { looked, lighter }.
+ * How a picture's own host answers for it (its first byte only; dead pictures above): its HTTP status, or null when it
+ * wasn't asked (robots.txt says no, a forbidden site) or the read failed (a timeout, a refusal). Never throws.
  */
-async function lightenPictures({ sinceMs = 2 * 3_600_000, limit = 300, now = Date.now() } = {}) {
-  // The brief generator's robots.txt reader (six hours per site, one read in flight per site).
-  const { robotsLets } = require('./briefGenerator');
-  const { data, error } = await supabaseAdmin.from('around_you_story_sources')
-    .select('id, source_id, original_url, thumbnail_url, added_at')
-    .gte('added_at', new Date(now - sinceMs).toISOString())
-    .like('thumbnail_url', 'https://%')
-    .order('added_at', { ascending: false })
-    .limit(2000);
-  if (error) throw error;
-  const due = (data || []).filter((row) => !looked.has(row.id)
-    && !ROW_KINDS.has(String(row.source_id || '').split(':')[0])
-    && bigOrUnknown(row.thumbnail_url))
-    .slice(0, limit);
-  let lighter = 0;
-  // One outlet's pages queue behind each other (pacedFetch); different outlets are read side by side.
-  const byHost = new Map();
-  for (const row of due) {
-    let host = '';
-    try { host = new URL(row.original_url).host; } catch { /* no page to read */ }
-    if (!byHost.has(host)) byHost.set(host, []);
-    byHost.get(host).push(row);
+async function pictureStatus(link, { robotsLets }) {
+  try {
+    if (!securePicture(link) || termsForbid(link) || !(await robotsLets(link, { paced: true }))) return null;
+    const answer = await pacedFetch(link, { accept: 'image/*', maxBytes: 1, truncate: true, timeoutMs: READ_TIMEOUT_MS });
+    return answer.status;
+  } catch {
+    return null;
   }
-  await Promise.all([...byHost.values()].map(async (rows) => {
-    for (const row of rows) {
-      looked.add(row.id);
-      const copy = await lighterCopy(row.thumbnail_url, row.original_url, { robotsLets });
-      if (!copy) continue;
-      const { error: saveError } = await supabaseAdmin.from('around_you_story_sources').update({ thumbnail_url: copy })
-        .eq('id', row.id).eq('thumbnail_url', row.thumbnail_url);
-      if (saveError) logger.warn('Around you: a lighter picture could not be kept', { error: saveError.message });
-      else lighter += 1;
-    }
-  }));
-  if (looked.size > 50_000) looked.clear();
-  return { looked: due.length, lighter };
 }
 
-module.exports = { lightenPictures, lighterCopy, headPictures, photoKey, sizeOf, bigOrUnknown };
+// A news source (not an official feed's record, whose picture follows its row).
+const newsSource = (row) => !ROW_KINDS.has(String(row.source_id || '').split(':')[0]);
+
+/** Runs `work(row)` for each row, one outlet's rows after each other (pacedFetch), outlets side by side. */
+async function byOutlet(rows, linkOf, work) {
+  const groups = new Map();
+  for (const row of rows) {
+    let host = '';
+    try { host = new URL(linkOf(row)).host; } catch { /* the work skips it */ }
+    if (!groups.has(host)) groups.set(host, []);
+    groups.get(host).push(row);
+  }
+  await Promise.all([...groups.values()].map(async (list) => {
+    for (const row of list) await work(row);
+  }));
+}
+
+async function saveThumbnail(id, from, to) {
+  let query = supabaseAdmin.from('around_you_story_sources').update({ thumbnail_url: to }).eq('id', id);
+  query = from === null ? query.is('thumbnail_url', null) : query.eq('thumbnail_url', from);
+  const { error } = await query;
+  if (error) {
+    logger.warn('Around you: a story picture could not be saved', { error: error.message });
+    return false;
+  }
+  return true;
+}
+
+/**
+ * The hourly picture step: for the story sources added since `sinceMs` ago (a process's first run: the last 72 hours),
+ * the outlet's own lighter copy of a big or unknown-size feed picture (guardrails above), then the dead-picture check of
+ * each new picture; in the daily run, dropped pictures are asked for again. At most `limit` page reads a run. Answers
+ * { looked, lighter, asked, dropped, restored }.
+ */
+async function lightenPictures({ sinceMs = null, limit = null, recheck = null, now = Date.now() } = {}) {
+  // The brief generator's robots.txt reader (six hours per site, one read in flight per site).
+  const { robotsLets } = require('./briefGenerator');
+  const first = !firstRunDone;
+  firstRunDone = true;
+  const since = new Date(now - (sinceMs ?? (first ? FIRST_RUN_MS : RECENT_MS))).toISOString();
+  const { data, error } = await supabaseAdmin.from('around_you_story_sources')
+    .select('id, source_id, original_url, thumbnail_url, added_at')
+    .gte('added_at', since)
+    .like('thumbnail_url', 'https://%')
+    .order('added_at', { ascending: false })
+    .limit(5000);
+  if (error) throw error;
+  const news = (data || []).filter(newsSource);
+  const cap = limit ?? (first ? FIRST_RUN_LIMIT : RECENT_LIMIT);
+  const due = news.filter((row) => !looked.has(row.id) && bigOrUnknown(row.thumbnail_url)).slice(0, cap);
+  let lighter = 0;
+  const pictureOf = new Map(news.map((row) => [row.id, row.thumbnail_url]));
+  await byOutlet(due, (row) => row.original_url, async (row) => {
+    looked.add(row.id);
+    const copy = await lighterCopy(row.thumbnail_url, row.original_url, { robotsLets });
+    if (copy && await saveThumbnail(row.id, row.thumbnail_url, copy)) {
+      pictureOf.set(row.id, copy);
+      lighter += 1;
+    }
+  });
+  // Dead pictures: each new picture is asked for once (as kept now, its lighter copy included).
+  const unasked = news.filter((row) => !asked.has(`${row.id}|${pictureOf.get(row.id)}`)).slice(0, cap * 2);
+  let dropped = 0;
+  await byOutlet(unasked, (row) => pictureOf.get(row.id), async (row) => {
+    const link = pictureOf.get(row.id);
+    asked.add(`${row.id}|${link}`);
+    if (GONE.has(await pictureStatus(link, { robotsLets })) && await saveThumbnail(row.id, link, null)) dropped += 1;
+  });
+  const restored = (recheck ?? new Date(now).getUTCHours() === RECHECK_HOUR_UTC)
+    ? await recheckDropped({ now, robotsLets }) : 0;
+  if (looked.size > 50_000) looked.clear();
+  if (asked.size > 100_000) asked.clear();
+  return { looked: due.length, lighter, asked: unasked.length, dropped, restored };
+}
+
+/**
+ * The daily second ask: a news source with no picture whose item's own feed row has one (a picture dropped as dead; a
+ * source whose row never had one is not asked) gets it back when it answers again. Answers how many came back.
+ */
+async function recheckDropped({ now = Date.now(), robotsLets }) {
+  const { data, error } = await supabaseAdmin.from('around_you_story_sources')
+    .select('id, source_id, queue_row_id')
+    .gte('added_at', new Date(now - RECHECK_MS).toISOString())
+    .is('thumbnail_url', null)
+    .not('queue_row_id', 'is', null)
+    .limit(5000);
+  if (error) throw error;
+  const rows = (data || []).filter(newsSource);
+  const pictureOf = new Map();
+  for (let index = 0; index < rows.length; index += 100) {
+    const batch = rows.slice(index, index + 100);
+    const answer = await supabaseAdmin.from('seeder_content_queue').select('id, media_urls, media_types')
+      .in('id', batch.map((row) => row.queue_row_id));
+    if (answer.error) throw answer.error;
+    for (const queued of answer.data || []) {
+      const [picture] = rowPictures(queued);
+      if (picture) pictureOf.set(queued.id, picture);
+    }
+  }
+  const dropped = rows.filter((row) => pictureOf.has(row.queue_row_id));
+  let restored = 0;
+  await byOutlet(dropped, (row) => pictureOf.get(row.queue_row_id), async (row) => {
+    const link = pictureOf.get(row.queue_row_id);
+    const status = await pictureStatus(link, { robotsLets });
+    if (status >= 200 && status < 300 && await saveThumbnail(row.id, null, link)) restored += 1;
+  });
+  return restored;
+}
+
+module.exports = { lightenPictures, recheckDropped, lighterCopy, pictureStatus, headPictures, photoKey, sizeOf, bigOrUnknown };

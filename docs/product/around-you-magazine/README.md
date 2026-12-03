@@ -311,6 +311,13 @@ stay on the story for when no picture is left.
   4. kept only when it is the same photo (same file id or stem, or the same resizer source id) and smaller;
   5. stored as the source's `thumbnail_url`; the credit and the link stay the outlet's.
 
+  A process's first run (each deploy) looks at the sources of the stories still on a front page (72 hours, at most
+  1,500 page reads); later runs at the last two hours.
+- **Dead pictures** (same step): each new story source's picture is asked for once (its first byte only; robots.txt,
+  pacedFetch, never a TERMS_FORBID site). Only a 404 or 410 drops it (never a 403, a 5xx or a timeout), so the story
+  falls to its next source's picture or its usual hero. Once a day (the 11:00 UTC run) a dropped picture is asked for
+  again from its item's feed row and comes back when it answers.
+
 ## 6. The magazine and the Story Reader API
 
 **The magazine.** The four existing routes keep `{ available, area, sections, lists }` unchanged and, when
