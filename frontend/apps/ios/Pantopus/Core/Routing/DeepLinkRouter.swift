@@ -22,6 +22,8 @@ final class DeepLinkRouter {
     /// A business owner view's section a link can name (`?tab=` on `/app/businesses/:id/dashboard`).
     enum BusinessOwnerSection: String, Equatable {
         case payments, invoices, legal
+        /// "Your business file" (F1): the F2 expiry notice opens it.
+        case file
     }
 
     /// Full routing table from `docs/07-frontend-mobile-app.md §9`.
@@ -1034,6 +1036,10 @@ final class DeepLinkRouter {
         if trailing.first == "chat", trailing.count == 2, let roomId = trailing.last,
            UUID(uuidString: roomId) != nil {
             return .businessConversation(businessId: id, roomId: roomId.lowercased())
+        }
+        // The business file notice (F2) may name the file as a path: `/app/businesses/:id/file`.
+        if trailing == ["file"] {
+            return .businessOwnerSection(businessId: id, section: .file)
         }
         // The server's payment, invoice and verification notices name the dashboard tab they're about.
         if trailing.isEmpty || trailing == ["dashboard"],

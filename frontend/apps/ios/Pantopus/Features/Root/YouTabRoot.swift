@@ -395,6 +395,11 @@ public enum YouRoute: Hashable {
     /// C3 — Business legal record + verification.
     /// `pantopus://businesses/:id/legal`.
     case businessLegal(businessId: String)
+    /// Find your business and prove it's yours (K1–K6) for a page that exists: the claim banner on an
+    /// unverified business's dashboard (`business_claim`).
+    case claimBusiness(businessId: String)
+    /// F1 — "Your business file": what the public record says, with Confirm, Fix and Hide (`business_file`).
+    case businessFile(businessId: String)
     /// A18.5 — "View as" identity preview. `pantopus://identity/preview`.
     case viewAs
     /// A18.4 — Persistent "waiting for approval" room.
@@ -695,7 +700,7 @@ public struct YouTabRoot: View {
              .addEmergencyInfo, .uploadDocument, .addHouseholdTask, .editPersona,
              .composeBroadcast, .composePost, .editPost, .editSignup, .addGuest, .addBill,
              .claimOwnership, .verifyResidency, .verifyLandlord, .businessWaitlist,
-             .createBusiness, .composeTask, .composeChecklistHire, .composeListing, .editListing,
+             .createBusiness, .claimBusiness, .composeTask, .composeChecklistHire, .composeListing, .editListing,
              .startSupportTrain, .ceremonialMail, .privacyHandshake:
             true
         case let .scheduling(route):
@@ -2460,6 +2465,17 @@ public struct YouTabRoot: View {
                         }
                     }
                     path.append(.businessOwner(businessId: businessId))
+                },
+                onOpenDocumentUpload: { businessId in
+                    // The draft's dashboard, then its document upload (Legal & verification) over it.
+                    path.removeAll { route in
+                        switch route {
+                        case .createBusiness, .businessWaitlist: true
+                        default: false
+                        }
+                    }
+                    path.append(.businessOwner(businessId: businessId))
+                    path.append(.businessLegal(businessId: businessId))
                 }
             )
         case let .homeDashboard(homeId):
@@ -2858,6 +2874,8 @@ public struct YouTabRoot: View {
                 onOpenLegal: {
                     Task { @MainActor in path.append(.businessLegal(businessId: businessId)) }
                 },
+                onOpenClaim: { Task { @MainActor in path.append(.claimBusiness(businessId: businessId)) } },
+                onOpenFile: { Task { @MainActor in path.append(.businessFile(businessId: businessId)) } },
                 onOpenChatRoom: { roomId, name, _ in
                     Task { @MainActor in
                         path.append(.chatConversation(InboxConversationDestination(
@@ -2882,6 +2900,20 @@ public struct YouTabRoot: View {
             BusinessInvoicesView(businessId: businessId)
         case let .businessLegal(businessId):
             BusinessLegalView(businessId: businessId)
+        case let .claimBusiness(businessId):
+            CreateBusinessWizardView(
+                claimBusinessId: businessId,
+                onClose: { Task { @MainActor in pop() } },
+                onOpenBusiness: { _ in Task { @MainActor in pop() } },
+                onOpenDocumentUpload: { businessId in
+                    Task { @MainActor in
+                        pop()
+                        path.append(.businessLegal(businessId: businessId))
+                    }
+                }
+            )
+        case let .businessFile(businessId):
+            BusinessFileView(businessId: businessId) { path.append(.editBusinessPage(businessId: businessId)) }
         case .viewAs:
             ViewAsView(
                 onBack: { Task { @MainActor in pop() } },

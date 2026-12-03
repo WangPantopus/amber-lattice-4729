@@ -191,8 +191,14 @@ function targetDomain(target) {
 }
 
 /** The email's domain is the site's domain, or one is a subdomain of the other (mail.joes.com, www.joes.com). */
-function sameSite(emailDomain, siteDomain) {
-  return emailDomain === siteDomain || siteDomain.endsWith(`.${emailDomain}`) || emailDomain.endsWith(`.${siteDomain}`);
+/**
+ * Does a domain the person controls (an email's, or one they point DNS at) prove this site? The same domain, or one
+ * under it (mail.joescafe.com for joescafe.com). Never one above it: the domain above a site's subdomain
+ * (food-ts.com above cafenatalia.food-ts.com) belongs to whoever hosts the subdomain, usually a platform that serves
+ * many businesses, so its staff could otherwise prove any business it hosts. `www.` is already dropped (domainOf).
+ */
+function sameSite(provingDomain, siteDomain) {
+  return provingDomain === siteDomain || provingDomain.endsWith(`.${siteDomain}`);
 }
 
 async function domainStart(businessUserId, actorUserId, body) {

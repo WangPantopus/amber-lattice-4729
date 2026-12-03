@@ -66,4 +66,9 @@ data class WizardChrome(
      * [WizardModel.onSaveDraft]. `null` keeps the two-button dialog.
      */
     val saveDraftLabel: String? = null,
+    /**
+     * `false` leaves the filled primary out of the sticky row, so a step whose only footer action is a way out (the
+     * claim wizard's "Mine isn't here. Enter it myself") draws it as the outlined [secondaryCta] alone.
+     */
+    val showsPrimaryCta: Boolean = true,
 )

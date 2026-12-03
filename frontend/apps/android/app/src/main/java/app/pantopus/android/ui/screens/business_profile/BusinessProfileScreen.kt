@@ -83,6 +83,7 @@ import app.pantopus.android.ui.screens.business_profile.components.EmptyBlock
 import app.pantopus.android.ui.screens.business_profile.components.HoursTable
 import app.pantopus.android.ui.screens.business_profile.components.ServicesList
 import app.pantopus.android.ui.screens.business_profile.components.StatStrip
+import app.pantopus.android.ui.screens.businesses.claim.ClaimTrustLines
 import app.pantopus.android.ui.screens.businesses.owner_dashboard.components.RepliedBox
 import app.pantopus.android.ui.screens.profile.ReportUserSheet
 import app.pantopus.android.ui.screens.saved_places.PendingSavePlace
@@ -442,6 +443,12 @@ private fun Sections(
 
     // Plans with businesses (B6): its upcoming plans, right under the page's top, only when there are any.
     BusinessUpcomingPlans(upcomingPlans, onOpenPlan)
+
+    // P1: licence, bond and insurance from the linked state record (`business_claim`); nothing when absent.
+    content.trust?.let { trust ->
+        SectionHeader(title = "Licence, bond and insurance")
+        ClaimTrustLines(lines = trust.lines, testTag = "businessProfile.trust", source = trust.source, checkedOn = trust.checkedOn)
+    }
 
     // About
     SectionHeader(title = "About")

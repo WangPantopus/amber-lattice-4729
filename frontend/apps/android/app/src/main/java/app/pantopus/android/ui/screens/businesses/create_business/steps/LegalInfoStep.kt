@@ -11,9 +11,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import app.pantopus.android.ui.components.ChipPicker
+import app.pantopus.android.ui.components.ChipPickerOption
+import app.pantopus.android.ui.components.ChipPickerStyle
 import app.pantopus.android.ui.components.PantopusFieldState
 import app.pantopus.android.ui.components.PantopusTextField
+import app.pantopus.android.ui.screens.businesses.BusinessEntityType
 import app.pantopus.android.ui.screens.businesses.create_business.CreateBusinessUiState
 import app.pantopus.android.ui.screens.businesses.create_business.MIN_BUSINESS_USERNAME_LENGTH
 import app.pantopus.android.ui.screens.businesses.create_business.UsernameCheckStatus
@@ -28,7 +34,9 @@ import app.pantopus.android.ui.theme.Spacing
 
 /**
  * Create Business step 2 — Basic info Form (name, username, email,
- * optional description). Composed with Wizard + Form tokens.
+ * optional description, business type). Composed with Wizard + Form tokens.
+ * The email may be the owner's own: the server keeps it as the page's
+ * contact email.
  */
 @Composable
 fun LegalInfoStep(
@@ -37,6 +45,7 @@ fun LegalInfoStep(
     onUsernameChange: (String) -> Unit,
     onEmailChange: (String) -> Unit,
     onDescriptionChange: (String) -> Unit,
+    onEntityTypeChange: (BusinessEntityType) -> Unit = {},
 ) {
     BusinessIdentityChip()
     HeadlineBlock("Basic info")
@@ -71,6 +80,12 @@ fun LegalInfoStep(
             keyboardType = KeyboardType.Email,
             fieldTestTag = "createBusiness_email",
         )
+        Text(
+            text = "Customers can write to you here. Your own email is fine.",
+            style = PantopusTextStyle.caption,
+            color = PantopusColors.appTextSecondary,
+            modifier = Modifier.testTag("createBusiness_emailHelper"),
+        )
         PantopusTextField(
             label = "Description",
             value = state.description,
@@ -78,6 +93,7 @@ fun LegalInfoStep(
             placeholder = "What does your business do?",
             fieldTestTag = "createBusiness_description",
         )
+        BusinessTypePicker(selected = state.entityType, onSelect = onEntityTypeChange)
     }
     state.submitError?.let { error ->
         Text(
@@ -88,6 +104,39 @@ fun LegalInfoStep(
                 Modifier
                     .fillMaxWidth()
                     .testTag("createBusinessSubmitError"),
+        )
+    }
+}
+
+/**
+ * The business's legal kind (`business_type`), preset from the category tile.
+ * The same eight types, in the same words, as the web's business settings.
+ */
+@Composable
+internal fun BusinessTypePicker(
+    selected: BusinessEntityType,
+    onSelect: (BusinessEntityType) -> Unit,
+    testTag: String = "createBusiness_businessType",
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        Text(
+            text = "Business type",
+            style = PantopusTextStyle.caption,
+            color = PantopusColors.appTextSecondary,
+            modifier = Modifier.semantics { heading() },
+        )
+        ChipPicker(
+            options = BusinessEntityType.entries.map { ChipPickerOption(id = it.wire, label = it.label) },
+            selectedId = selected.wire,
+            // Tapping the picked chip again keeps it: a business always has a type.
+            onSelectionChange = { id -> BusinessEntityType.from(id)?.let(onSelect) },
+            style = ChipPickerStyle.Tinted,
+            testTag = testTag,
+        )
+        Text(
+            text = selected.detail,
+            style = PantopusTextStyle.caption,
+            color = PantopusColors.appTextSecondary,
         )
     }
 }
