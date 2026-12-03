@@ -153,15 +153,10 @@ internal fun AroundYouMagazine(
     LaunchedEffect(nearEnd, selected, state.pages, state.canReadMore, canAsk) {
         if (canAsk && nearEnd && state.canReadMore) lists?.onMore?.invoke()
     }
-    // "Around Vancouver & Clark County"; a place that is the county itself ("Clark County, WA") names it once.
     val town = magazine.placeLabel.substringBefore(',').trim()
-    val county =
-        magazine.coverage
-            .firstOrNull { it.tier == "county" }
-            ?.label
-            ?.substringBefore(',')
-            ?.trim()
-            ?.takeIf { it.isNotBlank() && !it.equals(town, ignoreCase = true) }
+    val frontEmpty = lead == null && rows.isEmpty() && stateStories.isEmpty() && magazine.upcoming.isEmpty()
+    // A place whose own sources have nothing yet still has its area's and state's: say so above them.
+    val nothingLocal = !frontEmpty && lead?.isLocal() != true && rows.none { it.isLocal() }
     val narrow = LocalConfiguration.current.screenWidthDp < SHELF_FULL_WIDTH_DP
     LazyColumn(
         state = listState,
@@ -178,6 +173,15 @@ internal fun AroundYouMagazine(
                     MagazineAlertStrip(
                         alert,
                         onOpen = { actions.onOpenAlert(alert) }.takeIf { opens },
+                        modifier = Modifier.padding(top = Spacing.s4),
+                    )
+                }
+            }
+            if (nothingLocal) {
+                item(key = "nothingLocal") {
+                    MagazineNothingLocal(
+                        town = town.ifBlank { "you" },
+                        wider = widerPhrase(lead, rows, stateStories, magazine.stateLabel),
                         modifier = Modifier.padding(top = Spacing.s4),
                     )
                 }
@@ -204,7 +208,7 @@ internal fun AroundYouMagazine(
             if (rows.isNotEmpty()) {
                 item(key = "rowsHeading") {
                     MagazineSectionHeading(
-                        title = if (county != null) "Around $town & $county" else "Around ${town.ifBlank { "you" }}",
+                        title = aroundHeading(town.ifBlank { "you" }, magazine, rows),
                         modifier = Modifier.padding(top = Spacing.s6, bottom = Spacing.s2),
                     )
                 }
@@ -460,6 +464,89 @@ private fun MagazineEmpty(
         )
         Text(body, fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary, textAlign = TextAlign.Center)
     }
+}
+
+/** A story from the town or its county (not the wider metro area or the state). */
+private fun StoryCardDto.isLocal(): Boolean = geoTier == "place" || geoTier == "county"
+
+/**
+ * The rows' heading (CONTRACT §7a, the web's `aroundHeading`): "Around Camas & Clark County" ("Around Clark County" when
+ * the edition is the county itself). A thin edition's rows may hold no story of its own place: then they are titled by
+ * what they are ("Nearby", or "Top stories across Iowa"), each row naming its place, never an "Around <Town>" with
+ * nothing from the town.
+ */
+private fun aroundHeading(
+    town: String,
+    magazine: AroundYouMagazineDto,
+    rows: List<StoryCardDto>,
+): String {
+    val state = magazine.stateLabel?.takeIf { it.isNotBlank() } ?: "the state"
+    if (rows.none { it.isLocal() }) {
+        return when {
+            rows.all { it.geoTier == "state" } -> "Top stories across $state"
+            rows.any { it.geoTier == "state" } -> "Nearby & across $state"
+            else -> "Nearby"
+        }
+    }
+    val county =
+        magazine.coverage
+            .firstOrNull { it.tier == "county" }
+            ?.label
+            ?.substringBefore(',')
+            ?.trim()
+            ?.takeIf { it.isNotBlank() && !it.equals(town, ignoreCase = true) }
+    return if (county != null) "Around $town & $county" else "Around $town"
+}
+
+/** "Here’s what’s happening across Iowa": where a thin edition's stories come from instead (the web's `widerPhrase`). */
+private fun widerPhrase(
+    lead: StoryCardDto?,
+    rows: List<StoryCardDto>,
+    stateStories: List<StoryCardDto>,
+    stateLabel: String?,
+): String {
+    val cards = listOfNotNull(lead) + rows
+    val metro = cards.any { it.geoTier == "metro" }
+    val state = stateStories.isNotEmpty() || cards.any { it.geoTier == "state" }
+    val name = stateLabel?.takeIf { it.isNotBlank() } ?: "the state"
+    return when {
+        metro && state -> "Here’s what’s happening nearby and across $name."
+        metro -> "Here’s what’s happening nearby."
+        state -> "Here’s what’s happening across $name."
+        else -> "Here’s what’s coming up."
+    }
+}
+
+/** "Nothing new around Corning yet. Here’s what’s happening across Iowa." above a thin edition's wider stories. */
+@Composable
+private fun MagazineNothingLocal(
+    town: String,
+    wider: String,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(Radii.xl)
+    Text(
+        text =
+            androidx.compose.ui.text.buildAnnotatedString {
+                pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.SemiBold, color = PantopusColors.appText))
+                append("Nothing new around $town yet.")
+                pop()
+                append(" ")
+                append(wider)
+            },
+        fontSize = 13.sp,
+        lineHeight = 19.sp,
+        color = PantopusColors.appTextSecondary,
+        modifier =
+            modifier
+                .padding(horizontal = Spacing.s4)
+                .fillMaxWidth()
+                .clip(shape)
+                .background(PantopusColors.appSurface)
+                .border(1.dp, PantopusColors.appBorder, shape)
+                .padding(horizontal = Spacing.s4, vertical = Spacing.s3)
+                .testTag("aroundYouNothingLocal"),
+    )
 }
 
 @Composable
