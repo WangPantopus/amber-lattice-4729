@@ -249,10 +249,10 @@ async function run() {
 
   // Rivers near flood stage (one read per state with county regions) and the forecasters' discussion of the weather
   // (one page per forecast office, every two hours), for the county regions.
-  const gauges = await rivers.readGauges(local, { robotsFor }).catch((err) => { failed('river gauges', err); return null; });
-  if (gauges) {
-    for (const region of local) add(region, rivers.riverRows(region, gauges));
-    stats.rivers = gauges.length;
+  const river = await rivers.readGauges(local, { robotsFor }).catch((err) => { failed('river gauges', err); return null; });
+  if (river) {
+    for (const region of local) add(region, rivers.riverRows(region, river.gauges));
+    stats.rivers = river.gauges.length;
   }
   const forecast = await forecastDiscussion.readDiscussions(local, { robotsFor })
     .catch((err) => { failed('forecast discussions', err); return null; });
@@ -310,6 +310,7 @@ async function run() {
     wildfire: Boolean(fires),
     fema: Boolean(declarations) && /^\d{5}$/.test(String(region.county_fips || '')),
     roads: roadStatesRead.has(String(region.state || '').toUpperCase()),
+    rivers: Boolean(river?.states.has(String(region.state || '').toUpperCase() || '?')),
   }]))).catch((err) => logger.warn('Around you feeds: checks not recorded', { error: err.message }));
 
   for (const region of regions) {

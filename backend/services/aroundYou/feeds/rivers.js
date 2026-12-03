@@ -72,8 +72,9 @@ function levels(gauge, now) {
 }
 
 /**
- * The gauges near the given regions that are high or forecast to flood: [{ lid, name, lat, lng, state, level, observed,
- * forecast, flood, usgs }]. One read per state (regions grouped by their state), then the details of the kept gauges.
+ * The gauges near the given regions that are high or forecast to flood, and the states whose gauges were read:
+ * { gauges: [{ lid, name, lat, lng, state, level, flood, usgs }], states: Set<state code> }. One read per state (regions
+ * grouped by their state), then the details of the kept gauges. Throws only when no state could be read.
  */
 async function readGauges(regions, { robotsFor = null, now = Date.now() } = {}) {
   const boxes = new Map();
@@ -82,9 +83,9 @@ async function readGauges(regions, { robotsFor = null, now = Date.now() } = {}) 
     boxes.set(state, union(boxes.get(state), boxOf(region)));
   }
   const kept = new Map();
+  const statesRead = new Set();
   let lastError = null;
-  let read = 0;
-  for (const box of boxes.values()) {
+  for (const [state, box] of boxes) {
     const params = new URLSearchParams({
       'bbox.xmin': box.minLng.toFixed(3), 'bbox.ymin': box.minLat.toFixed(3),
       'bbox.xmax': box.maxLng.toFixed(3), 'bbox.ymax': box.maxLat.toFixed(3), srid: 'EPSG_4326',
@@ -93,7 +94,7 @@ async function readGauges(regions, { robotsFor = null, now = Date.now() } = {}) 
     let data;
     try {
       data = await readJson(`${API}?${params}`, robotsFor);
-      read += 1;
+      statesRead.add(state);
     } catch (err) {
       lastError = err;
       continue;
@@ -108,7 +109,7 @@ async function readGauges(regions, { robotsFor = null, now = Date.now() } = {}) 
       });
     }
   }
-  if (!read && lastError) throw lastError;
+  if (!statesRead.size && lastError) throw lastError;
   // Flood stages and what flooding there does, for the highest gauges first.
   const list = [...kept.values()].sort((a, b) => Math.max(b.level.now, b.level.ahead) - Math.max(a.level.now, a.level.ahead));
   let detailed = 0;
@@ -131,7 +132,7 @@ async function readGauges(regions, { robotsFor = null, now = Date.now() } = {}) 
     } catch { /* the row goes out without its flood stages */ }
   }
   if (details.size > 2000) details.clear();
-  return list;
+  return { gauges: list, states: statesRead };
 }
 
 function amount(value, unit) {
