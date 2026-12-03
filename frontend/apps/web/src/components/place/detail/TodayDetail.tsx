@@ -88,7 +88,9 @@ function fmtHour(iso: string, isNow: boolean): string {
 
 function fmtDay(iso: string, isToday: boolean): string {
   if (isToday) return 'Today';
-  const d = new Date(iso);
+  // A forecast day is a calendar date ("2026-12-03"): read as UTC midnight it showed the day before west of UTC.
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  const d = day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])) : new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   return d.toLocaleDateString('en-US', { weekday: 'short' });
 }

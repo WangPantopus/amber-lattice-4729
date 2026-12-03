@@ -796,7 +796,8 @@ export default function HubTodayPage() {
             {/* Coming up at home: the household's next two weeks, with the pickup schedule one tap away */}
             {calendarHomeId && homeCalendar.data?.calendar ? (
               <section id={TODAY_COMING_UP_ID} aria-labelledby="today-coming-up" className="scroll-mt-24">
-                <h2 id="today-coming-up" className="mb-2 px-1 text-base font-bold text-app-text">Coming up at home</h2>
+                {/* The small label every At home section has (one Today, 2026-12-03). */}
+                <h2 id="today-coming-up" className="mb-2 px-1 text-[11px] font-bold uppercase tracking-[0.08em] text-app-text-muted">Coming up at home</h2>
                 <AddressCalendarCard homeId={calendarHomeId} data={homeCalendar.data.calendar} onToday ask={pickupAsk} />
                 {placeDay ? <PlaceDayCalendarSource intelligence={placeDay} /> : null}
               </section>
