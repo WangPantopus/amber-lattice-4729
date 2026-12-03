@@ -205,6 +205,31 @@ function countySources(regionId, county) {
   ];
 }
 
+// The public-safety feeds every county region reads (countySources): weather alerts and earthquakes at the county's
+// internal point. A region from before the tiers that became its county's region keeps its own sources and gains the
+// ones it lacks (Clark County's had no earthquake feed); a kind it already reads under any id, on or off, is left as it
+// is, so nothing is doubled and a person's "off" stands. Resolves to how many were added.
+const COUNTY_SAFETY_TYPES = Object.freeze(['nws_alerts', 'usgs_earthquakes']);
+
+async function addMissingSafetySources(regionId, county, have = null) {
+  let kinds = have;
+  if (!kinds) {
+    const { data, error } = await supabaseAdmin.from('seeder_sources').select('source_type')
+      .eq('region', regionId).in('source_type', COUNTY_SAFETY_TYPES);
+    if (error) throw error;
+    kinds = new Set((data || []).map((row) => row.source_type));
+  }
+  const missing = countySources(regionId, county)
+    .filter((source) => COUNTY_SAFETY_TYPES.includes(source.source_type) && !kinds.has(source.source_type));
+  if (!missing.length) return 0;
+  const added = missing.length - await addSources(regionId, missing);
+  if (added) {
+    afterRegionChange([regionId]);
+    logger.info('Around you county safety feeds added', { region: regionId, sources: missing.map((source) => source.source_id) });
+  }
+  return added;
+}
+
 // Sources a rule turns on (recalls for a state, GDELT for a metro). One already there, perhaps turned off by a person,
 // is left as it is.
 async function ensureRuleSources(regionId, sources) {
@@ -596,6 +621,23 @@ async function ensureTierSources() {
     const missing = wanted.filter((source) => !have.has(`${region.region}|${source.source_id}`));
     if (missing.length) await ensureRuleSources(region.region, missing);
   }
+  // Every county region reads the public-safety feeds; one from before the tiers gains those it lacks.
+  const counties = await allRows(() => supabaseAdmin.from('seeder_config').select('region, county_fips')
+    .eq('active', true).eq('geo_tier', 'county').order('region', { ascending: true }));
+  const safety = new Map();
+  for (const row of await allRows(() => supabaseAdmin.from('seeder_sources').select('id, region, source_type')
+    .in('source_type', COUNTY_SAFETY_TYPES).order('id', { ascending: true }))) {
+    if (!safety.has(row.region)) safety.set(row.region, new Set());
+    safety.get(row.region).add(row.source_type);
+  }
+  for (const region of counties) {
+    const kinds = safety.get(region.region) || new Set();
+    if (COUNTY_SAFETY_TYPES.every((type) => kinds.has(type))) continue;
+    const county = region.county_fips ? geoResolver.countyInfo(region.county_fips) : null;
+    if (!county) continue;
+    await addMissingSafetySources(region.region, county, kinds)
+      .catch((err) => logger.warn('Around you county safety feeds not added', { region: region.region, error: err.message }));
+  }
   await ensurePilotTowns().catch((err) => logger.warn('Around you pilot towns not checked', { error: err.message }));
   return regions.length;
 }
@@ -727,7 +769,12 @@ async function makeCountyRegion(county) {
       county_fips: county.fips,
       county_name: legacy.county_name || county.name,
     }).eq('region', legacy.region).is('geo_key', null).select(REGION_COLUMNS).maybeSingle();
-    if (!error && data) return { row: data, made: false, adopted: true };
+    if (!error && data) {
+      // It reads what every county region reads for safety (weather alerts, earthquakes), whatever it had before.
+      await addMissingSafetySources(data.region, county)
+        .catch((err) => logger.warn('Around you county safety feeds not added', { region: data.region, error: err.message }));
+      return { row: data, made: false, adopted: true };
+    }
     if (error && error.code !== '23505') throw error;
     const keyed = await regionByKey(geoKey);
     if (keyed) return { row: keyed, made: false, adopted: false };

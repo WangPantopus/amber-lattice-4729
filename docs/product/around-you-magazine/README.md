@@ -73,6 +73,9 @@ Contents:
     listed in `stateOutlets.js` `STATE_EXTRAS`, once the feed has read live.
   - **Counties:** made when the first person sets a place there: setting a location (`PUT /api/location`), adding a
     home, saving a place, or opening Around you for an area (`POST /api/saved-places/area/around`).
+    A region from before the tiers in that county (Clark County's `clark_county`) becomes the county's region instead.
+    It keeps its own sources and gains the weather-alert and earthquake feeds it lacks, then and in the worker's
+    daily check.
   - **Metros:** made with their first county, or ahead of time with `scripts/seed-around-you-tiers.js --metros`.
   - **Towns:** get their own region only when the civic discovery finds a town site with feeds of its own. On the
     local rig it made regions for seven Clark County, WA towns (Camas, Vancouver, Battle Ground, Ridgefield,
