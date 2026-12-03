@@ -25,10 +25,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -53,6 +56,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,12 +69,18 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.pantopus.android.R
+import app.pantopus.android.core.routing.ExternalLinks
 import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
 import app.pantopus.android.data.api.models.aroundyou.StoryHeroDto
 import app.pantopus.android.ui.screens.place.today.magazine.EditorialSerif
+import app.pantopus.android.ui.screens.place.today.magazine.cannotShow
+import app.pantopus.android.ui.screens.place.today.magazine.openOutside
+import app.pantopus.android.ui.screens.place.today.magazine.photoCredit
 import app.pantopus.android.ui.screens.place.today.magazine.photos
 import app.pantopus.android.ui.screens.place.today.magazine.repeats
 import app.pantopus.android.ui.screens.place.today.magazine.topicWords
+import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.ReaderPaperColors
 import app.pantopus.android.ui.theme.Spacing
@@ -111,7 +123,8 @@ internal fun StoryHero(
     when {
         hero != null && point != null -> MapHero(hero, point.first, point.second, wide, modifier)
         hero != null && hero.kind == StoryHeroDto.KIND_STAT && !hero.value.isNullOrBlank() -> StatHero(hero, modifier)
-        hero != null && hero.kind == StoryHeroDto.KIND_MEDIA && hero.photos.isNotEmpty() -> MediaHero(hero, wide, modifier)
+        hero != null && hero.kind == StoryHeroDto.KIND_MEDIA && hero.photos.isNotEmpty() ->
+            MediaHero(hero, wide, modifier) { frame -> StoryMasthead(story, frame) }
         hero != null && hero.kind == StoryHeroDto.KIND_TYPOGRAPHY && !callout.isNullOrBlank() ->
             Masthead(
                 eyebrow = hero.eyebrow.orEmpty(),
@@ -120,14 +133,22 @@ internal fun StoryHero(
                 caption = hero.caption,
                 modifier = modifier,
             )
-        else ->
-            Masthead(
-                eyebrow = listOf("Local brief", story.topicWords).filter { it.isNotBlank() }.joinToString(" · "),
-                callout = story.placeLabel.ifBlank { story.topicWords },
-                caption = story.rightsBadge.ifBlank { null },
-                modifier = modifier,
-            )
+        else -> StoryMasthead(story, modifier)
     }
+}
+
+/** The masthead made from the story's own topic and place: no hero, a kind this build doesn't know, or no photo left. */
+@Composable
+private fun StoryMasthead(
+    story: StoryCardDto,
+    modifier: Modifier,
+) {
+    Masthead(
+        eyebrow = listOf("Local brief", story.topicWords).filter { it.isNotBlank() }.joinToString(" · "),
+        callout = story.placeLabel.ifBlank { story.topicWords },
+        caption = story.rightsBadge.ifBlank { null },
+        modifier = modifier,
+    )
 }
 
 /** A map hero's spot (latitude, longitude); null for another kind, or a map without both. */
@@ -587,43 +608,106 @@ private fun StatHero(
     }
 }
 
+/**
+ * The photo hero (CONTRACT §7b): the outlets' pictures, hotlinked, in a carousel, with "Photo: <Outlet> · Shown from
+ * <domain>" under it. The photo and its credit open the article it comes from outside the app (Custom Tabs) when the
+ * server sends its `link`. A photo that can't be shown drops out; with none left, [fallback] takes the same room.
+ */
 @Composable
 private fun MediaHero(
     hero: StoryHeroDto,
     wide: Boolean,
     modifier: Modifier,
+    fallback: @Composable (Modifier) -> Unit,
 ) {
     val colors = paper
+    val context = LocalContext.current
+    val height = if (wide) 320.dp else 220.dp
+    var failed by remember(hero.items) { mutableStateOf(emptySet<String>()) }
     // Web addresses only, each photo once (the server doesn't de-duplicate a source's images): the pager's keys stay unique.
-    val items = remember(hero.items) { hero.photos }
+    val items = remember(hero.items, failed) { hero.photos.filterNot { it.url in failed } }
+    if (items.isEmpty()) {
+        fallback(modifier.height(height))
+        return
+    }
     val pager = rememberPagerState { items.size }
     val shape = RoundedCornerShape(Radii.xl)
     Column(modifier = modifier.fillMaxWidth().testTag("storyReader.hero"), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         HorizontalPager(
             state = pager,
-            modifier = Modifier.fillMaxWidth().height(if (wide) 320.dp else 220.dp).clip(shape).background(colors.surfaceSunken),
+            modifier = Modifier.fillMaxWidth().height(height).clip(shape).background(colors.surfaceSunken),
             key = { index -> "${index}_${items[index].url}" },
         ) { page ->
             val item = items[page]
+            val opens = ExternalLinks.isWeb(item.link)
             AsyncImage(
                 model = item.url,
                 contentDescription = item.alt.ifBlank { "Photo ${page + 1} of ${items.size}" },
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                onError = { if (it.cannotShow()) failed = failed + item.url },
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (opens) {
+                                Modifier
+                                    .clickable(role = Role.Button, onClickLabel = "Open the photo's article") {
+                                        openOutside(context, item.link)
+                                    }.testTag("storyReader.photoLink")
+                            } else {
+                                Modifier
+                            },
+                        ),
             )
         }
         val item = items[pager.currentPage.coerceIn(items.indices)]
+        val opens = ExternalLinks.isWeb(item.link)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+            // "Photo: KGW News · Shown from kgw.com ↗": the arrow follows the last word, also when the credit wraps.
+            val credit = listOfNotNull(photoCredit(item.credit), item.license.takeIf { it.isNotBlank() }).joinToString(" · ")
             Text(
-                text = listOf(item.credit, item.license).filter { it.isNotBlank() }.joinToString(" · "),
+                text =
+                    buildAnnotatedString {
+                        append(credit)
+                        if (opens) {
+                            append(" ")
+                            appendInlineContent(CREDIT_ARROW, "↗")
+                        }
+                    },
+                inlineContent = if (opens) creditArrow(colors.primary) else emptyMap(),
                 fontSize = 12.sp,
-                color = colors.inkMuted,
-                modifier = Modifier.weight(1f),
+                lineHeight = 18.sp,
+                color = if (opens) colors.inkSecondary else colors.inkMuted,
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .then(
+                            if (opens) {
+                                Modifier
+                                    .heightIn(min = 32.dp)
+                                    .clickable(role = Role.Button, onClickLabel = "Open the photo's article") {
+                                        openOutside(context, item.link)
+                                    }.wrapContentHeight(Alignment.CenterVertically)
+                            } else {
+                                Modifier
+                            },
+                        ).testTag("storyReader.photoCredit"),
             )
             if (items.size > 1) PageDots(count = items.size, current = pager.currentPage)
         }
     }
 }
+
+private const val CREDIT_ARROW = "creditArrow"
+
+/** The ↗ after a photo credit that opens the photo's article (an icon placed in the text, so it follows the last word). */
+private fun creditArrow(tint: Color): Map<String, InlineTextContent> =
+    mapOf(
+        CREDIT_ARROW to
+            InlineTextContent(Placeholder(14.sp, 14.sp, PlaceholderVerticalAlign.TextCenter)) {
+                PantopusIconImage(icon = PantopusIcon.ArrowUpRight, contentDescription = null, size = 14.dp, tint = tint)
+            },
+    )
 
 @Composable
 private fun PageDots(
@@ -648,7 +732,8 @@ private fun PageDots(
 
 /**
  * The typographic masthead: a deep wash with an eyebrow, a large serif callout and a caption; without a callout (it only
- * repeated the headline) a slim band of the eyebrow and the caption.
+ * repeated the headline) a slim band of the eyebrow and the caption. A [modifier] with a height (a photo's frame) centres
+ * the words in it.
  */
 @Composable
 private fun Masthead(
@@ -668,7 +753,7 @@ private fun Masthead(
                 .padding(horizontal = Spacing.s6, vertical = if (callout != null) Spacing.s6 else Spacing.s4)
                 .semantics(mergeDescendants = true) { }
                 .testTag("storyReader.hero"),
-        verticalArrangement = Arrangement.spacedBy(if (callout != null) Spacing.s3 else Spacing.s2),
+        verticalArrangement = Arrangement.spacedBy(if (callout != null) Spacing.s3 else Spacing.s2, Alignment.CenterVertically),
     ) {
         if (eyebrow.isNotBlank()) {
             Text(

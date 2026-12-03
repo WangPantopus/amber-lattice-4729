@@ -66,12 +66,17 @@ fun localBriefsOf(
                 topicLabel = story.topicLabel,
                 sourceCount = story.sourceCount,
                 link = "/app/today/around/${story.id}",
+                thumbnail = story.picture,
+                topic = story.topic,
             )
         }
 }
 
 /** At home shows this many local briefs. */
 private const val TOP_LOCAL_BRIEFS = 2
+
+/** A brief row's picture tile, at its leading edge. */
+private val BRIEF_PICTURE = 56.dp
 
 /** The card on Today's At home: a heading, the note about mutes, and the rows. Nothing when there are no briefs. */
 @Composable
@@ -112,7 +117,7 @@ fun LocalBriefsHeading(modifier: Modifier = Modifier) {
     }
 }
 
-/** The rows: "Politics & gov · 3 sources", the serif headline, and Open. */
+/** The rows: the story's picture when it has one (CONTRACT §7b), "Politics & gov · 3 sources", the serif headline, and Open. */
 @Composable
 fun LocalBriefRows(
     briefs: List<LocalBriefDto>,
@@ -141,6 +146,11 @@ fun LocalBriefRows(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
             ) {
+                brief.thumbnail.shown?.let { picture ->
+                    PictureTile(picture, BRIEF_PICTURE, tag = "todayLocalBriefThumb_${brief.storyId}") {
+                        GlyphTile(icon = topicIcon(brief.topic), word = brief.topicLabel.substringBefore(' '), size = BRIEF_PICTURE)
+                    }
+                }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     if (meta.isNotEmpty()) {
                         Text(meta, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.primary600, maxLines = 1)
