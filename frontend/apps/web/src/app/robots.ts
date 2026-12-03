@@ -16,6 +16,8 @@ const PRIVATE_PATHS = [
   '/plans/unsubscribe', '/start/record', '/identity-check/', '/chat-offline',
   // Support Train link pages are for the people a train is shared with.
   '/support-trains/',
+  // A business's payment link or counter QR (Wave A) is a private request.
+  '/pay/',
 ];
 
 export default function robots(): MetadataRoute.Robots {

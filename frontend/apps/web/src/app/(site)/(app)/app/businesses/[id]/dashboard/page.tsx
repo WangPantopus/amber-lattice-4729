@@ -21,6 +21,8 @@ import {
   ActivityTab,
   InboxTab,
 } from '@/components/business/tabs';
+import MoneyTab from '@/components/business/tabs/MoneyTab';
+import { moneyHubOn, useMoneyHub } from '@/components/business/money/useMoneyHub';
 import ClaimBanner from '@/components/business/claim/ClaimBanner';
 import BusinessFileTab from '@/components/business/tabs/BusinessFileTab';
 import { useFeatureFlag } from '@/hooks/useFeatureFlag';
@@ -53,9 +55,23 @@ export default function BusinessDashboardPage() {
 
   // The sidebar draws the same tabs, for the same roles (components/business/workspaceTabs).
   const businessFile = useFeatureFlag('business_file', { enabled: access.hasAccess });
-  const tabs = businessTabsFor(access, { business_file: businessFile });
+  // Wave A: the business's money switches (read for the business) decide whether Money replaces Invoices and Payments.
+  const moneyHub = useMoneyHub(businessId, access.hasAccess);
+  const money = moneyHubOn(moneyHub.data);
+  const tabs = businessTabsFor(access, { business_file: businessFile, business_money: money });
   const tabAllowed = tabs.some((t) => t.key === tab);
   const blockedTabLabel = BUSINESS_TABS.find((t) => t.key === tab)?.label || 'this section';
+
+  // Older links name Invoices or Payments; while Money is on they open its section (and a Money link while it is off
+  // opens Invoices).
+  useEffect(() => {
+    if (moneyHub.isLoading || loading) return;
+    if (money && (tab === 'invoices' || tab === 'payments')) {
+      router.replace(`${businessTabHref(businessId, 'money')}&section=${tab === 'invoices' ? 'invoices' : 'payouts'}`);
+    } else if (!money && tab === 'money') {
+      router.replace(businessTabHref(businessId, 'invoices'));
+    }
+  }, [money, moneyHub.isLoading, loading, tab, businessId, router]);
 
   // On a phone the tab bar scrolls sideways: keep the open tab in view (an Invoices link opens with Invoices shown).
   const tabBarRef = useRef<HTMLDivElement>(null);
@@ -224,7 +240,10 @@ export default function BusinessDashboardPage() {
         {tabAllowed && tab === 'reviews' && <ReviewsTab businessId={businessId} businessName={business?.name || 'Business'} />}
         {tabAllowed && tab === 'payments' && <PaymentsTab businessId={businessId} />}
         {tabAllowed && tab === 'insights' && <InsightsTab businessId={businessId} />}
-        {tabAllowed && tab === 'invoices' && <InvoicesTab businessId={businessId} canManage={can('profile.edit')} />}
+        {tabAllowed && tab === 'invoices' && <InvoicesTab businessId={businessId} canManage={can('finance.manage')} />}
+        {tabAllowed && tab === 'money' && moneyHub.data && (
+          <MoneyTab businessId={businessId} businessName={business?.name || 'your business'} hub={moneyHub.data} isOwner={access.isOwner} />
+        )}
         {tabAllowed && tab === 'legal' && <LegalTab businessId={businessId} businessType={profile?.business_type} />}
         {tabAllowed && tab === 'activity' && <ActivityTab businessId={businessId} />}
         {tabAllowed && tab === 'inbox' && <InboxTab businessId={businessId} />}

@@ -1,8 +1,10 @@
 // ============================================================
-// Calendarly — session packages: purchase (stateless Stripe verb, no gig-settlement-pipeline
-// changes), credit redemption against a booking, and credit restore on cancel.
-// NOTE: settlement of package payments rides the same deferred gig-coupled transfer pipeline as
-// booking payments — purchase + credit grant work; payout settlement is the documented deferral.
+// Calendarly — session packages: purchase, credit redemption against a booking, and credit restore on cancel.
+//
+// Money (Wave A): a business's package is paid only into the business's own Stripe payout account (W4), never by
+// its own team, and priced as a 'package' sale (sold_type, fee_pct, fee_basis, metadata.business_user_id). The hold is
+// captured as soon as it is placed (the webhook, confirmPurchase, or the hourly sweep), and only a captured payment
+// lets a session be used. The payout follows the other business payments (processPendingTransfers).
 // ============================================================
 
 const { createHash } = require('node:crypto');
@@ -13,6 +15,7 @@ const { PAYMENT_STATES } = require('../../stripe/paymentStateMachine');
 
 // A retried purchase offers a priced pack's checkout again only while the buyer still owes it.
 const OWED_PAYMENT_STATES = [PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED];
+// The buyer approved the card: the pack is theirs (a held payment is captured before a session is used).
 const PAID_PAYMENT_STATES = [
   PAYMENT_STATES.AUTHORIZED,
   PAYMENT_STATES.CAPTURE_PENDING,
@@ -21,6 +24,28 @@ const PAID_PAYMENT_STATES = [
   PAYMENT_STATES.TRANSFER_PENDING,
   PAYMENT_STATES.TRANSFERRED,
 ];
+// The money moved: only these let a session be used, and count as sold.
+const CAPTURED_PAYMENT_STATES = [
+  PAYMENT_STATES.CAPTURED_HOLD,
+  PAYMENT_STATES.TRANSFER_SCHEDULED,
+  PAYMENT_STATES.TRANSFER_PENDING,
+  PAYMENT_STATES.TRANSFERRED,
+];
+
+/**
+ * True when a package payment still pays for its unused sessions: captured, not disputed, and either never refunded
+ * or refunded in part by the business's refund, which took back the sessions it paid for (Wave A: the payment's
+ * package_revoked_for_refunded matches what was refunded).
+ */
+function paymentCoversCredit(payment) {
+  if (!payment || payment.dispute_id) return false;
+  const refunded = payment.refunded_amount || 0;
+  if (CAPTURED_PAYMENT_STATES.includes(payment.payment_status) && !(refunded > 0)) return true;
+  // Refunded in part by the business's refund (which took back the sessions it paid for): still good for the rest,
+  // before its payout and after it (the payout moves a refunded_partial payment to transferred).
+  return [PAYMENT_STATES.REFUNDED_PARTIAL, ...CAPTURED_PAYMENT_STATES].includes(payment.payment_status) && refunded > 0
+    && String(payment.metadata?.package_revoked_for_refunded ?? '') === String(refunded);
+}
 
 async function readCredit(creditId) {
   const { data, error } = await supabaseAdmin.from('PackageCredit').select('*').eq('id', creditId).maybeSingle();
@@ -59,9 +84,15 @@ async function answerRetry(credit, pkg, buyerUserId) {
  * using the existing primary key for races.
  * @returns {Promise<{ success, credit?, clientSecret?, paymentId?, error?, message? }>}
  */
-async function purchasePackage({ pkg, buyerUserId, clientRequestId }) {
+async function purchasePackage({ pkg, buyerUserId, clientRequestId, wayIn = null }) {
   if (!buyerUserId) return { success: false, error: 'SIGNIN_REQUIRED', message: 'Sign in to buy a package.' };
   if (!pkg || !pkg.is_active) return { success: false, error: 'PACKAGE_UNAVAILABLE' };
+  const businessMoney = require('../businessMoney/shared');
+  const businessId = pkg.owner_type === 'business' ? pkg.owner_user_id || pkg.owner_id : null;
+  // Nobody buys from their own business (its team and seats included).
+  if (businessId && await businessMoney.isBusinessInsider(businessId, buyerUserId)) {
+    return { success: false, error: businessMoney.OWN_BUSINESS.code, message: businessMoney.OWN_BUSINESS.error };
+  }
 
   const creditId = clientRequestId ? createHash('sha256')
     .update(`pantopus:package-credit:v1:${pkg.id.toLowerCase()}:${buyerUserId.toLowerCase()}:${clientRequestId.toLowerCase()}`)
@@ -96,6 +127,14 @@ async function purchasePackage({ pkg, buyerUserId, clientRequestId }) {
 
   const payeeId = pkg.owner_user_id;
   if (!payeeId) return { success: false, error: 'NO_PAYEE', message: 'This package has no payee configured.' };
+  // A business is paid only into its own payout account (W4): never a business wallet nobody can open.
+  if (businessId && !(await businessMoney.payoutAccountReady(businessId))) {
+    return { success: false, error: businessMoney.CANNOT_RECEIVE.code, message: businessMoney.CANNOT_RECEIVE.error };
+  }
+  const way = wayIn === 'directory' ? 'directory' : 'package_link';
+  const basis = businessId
+    ? await businessMoney.feeBasisFor({ businessUserId: businessId, customerUserId: buyerUserId, discovered: way === 'directory' })
+    : 'pantopus';
 
   const res = await stripeService.createPaymentIntentForGig({
     payerId: buyerUserId,
@@ -103,15 +142,16 @@ async function purchasePackage({ pkg, buyerUserId, clientRequestId }) {
     gigId: null,
     amount: pkg.price_cents,
     currency: pkg.currency || 'USD',
-    metadata: { kind: 'package', package_id: pkg.id },
+    feeRateSubjectId: businessId || payeeId,
+    metadata: { kind: 'package', package_id: pkg.id, way_in: way, ...(businessId ? { business_user_id: businessId } : {}) },
     description: `Pantopus package — ${pkg.name || 'Sessions'}`,
+    // What was sold (shared piece 4).
+    sale: { soldType: 'package', soldId: pkg.id, basis },
+    paymentType: 'package_payment',
     // One intent per purchase: Stripe answers a retry of this create with the same intent.
     ...(creditId ? { idempotencyKey: `package-buy:${creditId}` } : {}),
   });
   if (!res || !res.success) return { success: false, error: 'PAYMENT_INTENT_FAILED', message: (res && res.error) || 'Could not start payment.' };
-
-  const { error: pErr } = await supabaseAdmin.from('Payment').update({ payment_type: 'package_payment' }).eq('id', res.paymentId);
-  if (pErr) logger.error('[packageService] failed to tag package payment', { paymentId: res.paymentId, error: pErr.message });
 
   const { data: credit, error: cErr } = await grantCredit(res.paymentId);
   if (cErr) return { success: false, error: 'GRANT_FAILED', message: cErr.message };
@@ -126,27 +166,78 @@ async function purchasePackage({ pkg, buyerUserId, clientRequestId }) {
  * waiting on its hold (webhook lag right after checkout), ask Stripe once and record
  * a placed hold the way its webhook does before refusing.
  */
+async function readPackagePayment(paymentId) {
+  const { data, error } = await supabaseAdmin.from('Payment')
+    .select('id, payer_id, payee_id, payment_status, stripe_payment_intent_id, refunded_amount, dispute_id, metadata, captured_at, payment_type')
+    .eq('id', paymentId).maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+/**
+ * Only Stripe says a pack is paid: sync its payment with the intent and capture a placed hold (the buyer approved it).
+ * Answers the payment as it now stands. Throws when Stripe can't be read.
+ */
+async function captureHeld(paymentId) {
+  let payment = await readPackagePayment(paymentId);
+  if (!payment) return null;
+  if ([PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED].includes(payment.payment_status) && payment.stripe_payment_intent_id) {
+    // The payment state machine's own step (hold expiry and charge recorded, the intent checked against the row).
+    await stripeService.syncPaymentAuthorizationStatus(payment.id);
+    payment = await readPackagePayment(paymentId);
+  }
+  if (payment.payment_status === PAYMENT_STATES.AUTHORIZED) {
+    await stripeService.capturePayment(payment.id);
+    payment = await readPackagePayment(paymentId);
+    await onCaptured(payment);
+  }
+  return payment;
+}
+
+/**
+ * A pack's payment was captured: its card-fee share is fixed when the business pays it, and the business now knows
+ * the buyer as a customer (feature 'package'). Never fails the purchase.
+ */
+async function onCaptured(payment) {
+  try {
+    if (!payment || !CAPTURED_PAYMENT_STATES.includes(payment.payment_status)) return;
+    await stripeService.settleCardFeeShare(payment.id).catch(() => null);
+    const businessId = payment.metadata?.business_user_id;
+    if (!businessId) return;
+    const { data: full } = await supabaseAdmin.from('Payment').select('fee_basis').eq('id', payment.id).maybeSingle();
+    await require('../businessCustomers').recordBusinessContact({
+      businessUserId: businessId, userId: payment.payer_id, feature: 'package',
+      wayIn: payment.metadata?.way_in || 'package_link', basis: full?.fee_basis || 'own', at: payment.captured_at,
+    });
+  } catch (err) {
+    logger.warn('[packageService] captured package follow-up skipped', { paymentId: payment?.id, error: err.message });
+  }
+}
+
+/**
+ * Verify that a package credit is either free (payment_id is null) or backed by a captured, un-disputed Stripe
+ * payment that still pays for its unused sessions. A held payment (the buyer approved the card, and nothing captured
+ * it yet) is captured first; one still waiting on its hold is read from Stripe once.
+ */
 async function verifyCreditPayment(credit) {
   if (!credit?.payment_id) return { paid: true };
-  const { data: payment, error } = await supabaseAdmin
-    .from('Payment')
-    .select('id, payment_status, stripe_payment_intent_id, refunded_amount, dispute_id')
-    .eq('id', credit.payment_id)
-    .maybeSingle();
-  if (error || !payment) {
+  let payment;
+  try {
+    payment = await readPackagePayment(credit.payment_id);
+  } catch (_) {
+    payment = null;
+  }
+  if (!payment) {
     return { paid: false, error: 'PAYMENT_UNAVAILABLE', message: 'Could not verify payment for this package.' };
   }
+  if (paymentCoversCredit(payment)) return { paid: true };
   if (payment.dispute_id || (payment.refunded_amount || 0) > 0) {
     return { paid: false, error: 'PAYMENT_NOT_CONFIRMED', message: 'This package payment is no longer active.' };
   }
-  if (PAID_PAYMENT_STATES.includes(payment.payment_status)) {
-    return { paid: true };
-  }
-  if (payment.payment_status === PAYMENT_STATES.AUTHORIZE_PENDING && payment.stripe_payment_intent_id) {
+  if ([PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED, PAYMENT_STATES.AUTHORIZED].includes(payment.payment_status)) {
     try {
-      // The payment state machine's own step (hold expiry and charge recorded, the intent checked against the row).
-      const synced = await stripeService.syncPaymentAuthorizationStatus(payment.id);
-      if (PAID_PAYMENT_STATES.includes(synced?.payment_status)) return { paid: true };
+      const now = await captureHeld(payment.id);
+      if (paymentCoversCredit(now)) return { paid: true };
     } catch (err) {
       logger.warn('[packageService] Stripe reconcile failed while verifying package credit', {
         creditId: credit.id,
@@ -160,6 +251,41 @@ async function verifyCreditPayment(credit) {
     error: 'PAYMENT_NOT_CONFIRMED',
     message: 'Complete payment for this package before using its credits.',
   };
+}
+
+/**
+ * POST /api/scheduling/packages/credits/:creditId/confirm — the buyer's payment sheet closed: the hold is captured
+ * once Stripe says it was placed. Answers { credit, paid, payment_status } or { error }.
+ */
+async function confirmPurchase({ creditId, buyerUserId }) {
+  const credit = await readCredit(creditId);
+  if (!credit || credit.buyer_user_id !== buyerUserId) return { success: false, error: 'CREDIT_NOT_FOUND' };
+  if (!credit.payment_id) return { success: true, credit, paid: true, payment_status: null };
+  let payment;
+  for (let check = 0; check < 5; check++) {
+    payment = await captureHeld(credit.payment_id);
+    if (!payment || !['authorize_pending', 'capture_pending'].includes(payment.payment_status)) break;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  return { success: true, credit, paid: paymentCoversCredit(payment), payment_status: payment?.payment_status || null };
+}
+
+/** Package holds placed but never captured (the app and the webhook both missed): captured now. Answers how many. */
+async function sweepAuthorized({ olderThanMs = 10 * 60 * 1000, limit = 50 } = {}) {
+  const { data, error } = await supabaseAdmin.from('Payment').select('id')
+    .eq('payment_status', PAYMENT_STATES.AUTHORIZED).eq('payment_type', 'package_payment')
+    .lte('updated_at', new Date(Date.now() - olderThanMs).toISOString()).limit(limit);
+  if (error) throw error;
+  let taken = 0;
+  for (const row of data || []) {
+    try {
+      const now = await captureHeld(row.id);
+      if (CAPTURED_PAYMENT_STATES.includes(now?.payment_status)) taken += 1;
+    } catch (err) {
+      logger.warn('[packageService] package hold sweep item failed', { paymentId: row.id, error: err.message });
+    }
+  }
+  return taken;
 }
 
 /** Redeem one session credit against a booking (atomic optimistic decrement). */
@@ -221,6 +347,12 @@ module.exports = {
   redeemForBooking,
   restoreForBooking,
   verifyCreditPayment,
+  confirmPurchase,
+  captureHeld,
+  onCaptured,
+  sweepAuthorized,
+  paymentCoversCredit,
   PAID_PAYMENT_STATES,
   OWED_PAYMENT_STATES,
+  CAPTURED_PAYMENT_STATES,
 };

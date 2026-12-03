@@ -1,0 +1,395 @@
+'use strict';
+
+/**
+ * A business refunds what it was paid (Wave A, spec section 5): a named invoice, a pay-link or counter payment, a
+ * booking or a session package, in full or in part, until the payment is paid out. Plans keep their own refund route
+ * (planChecks.refund), which ends in the same engine. A task's payment (gig_id set) never comes here.
+ *
+ *   - Only the business's finance staff (finance.manage) refund, and only a payment made to or for this business.
+ *   - Until the payout: once the money has gone to the business (transfer_completed_at), a refund is Pantopus support's
+ *     (W3), so no business is left owing Pantopus.
+ *   - Never while the payment is disputed (unless the business won the dispute).
+ *   - A part leaves the tip alone: up to what is left less the tip. All that is left returns the tip too.
+ *   - A package: all of it only while no session was used; a part only up to the unused sessions' value, and those
+ *     sessions are taken back under the credit's row lock before the money moves (given back if the refund fails).
+ *   - Every refund goes through paymentRefundService (one frozen operation per request id, recorded only from Stripe's
+ *     own receipt). A part re-prices the business's share on what the customer paid in the end
+ *     (repriceAfterPartialRefund) before any payout may take it.
+ */
+
+const crypto = require('crypto');
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const shared = require('./shared');
+
+const stripeService = () => require('../../stripe/stripeService');
+
+const REPRICEABLE = ['plan_spot', 'plan_bill', 'invoice', 'pay_link', 'booking', 'package'];
+const REFUNDABLE_KINDS = ['invoice', 'pay_link', 'booking', 'package'];
+const OPEN_STATES = ['captured_hold', 'refunded_partial'];
+const MIN_REFUND_CENTS = 50;
+
+const fail = (status, code, error, extra = {}) => Object.assign(new Error(error), { statusCode: status, code, ...extra });
+
+function uuidFrom(key) {
+  const h = crypto.createHash('sha256').update(key).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+/** A business payment whose share is re-priced after a partial refund: never a task's (gig_id set). */
+function isBusinessRepriceablePayment(payment) {
+  return Boolean(payment) && !payment.gig_id && REPRICEABLE.includes(payment.sold_type);
+}
+
+/** What was sold: the sold_type, or what older rows say about themselves. */
+function kindOf(payment) {
+  if (payment.sold_type) return payment.sold_type;
+  if (payment.payment_type === 'booking_payment') return 'booking';
+  if (payment.payment_type === 'package_payment') return 'package';
+  if (payment.metadata?.type === 'invoice_payment') return 'invoice';
+  return null;
+}
+
+function businessOf(payment) {
+  return payment.metadata?.business_user_id || payment.payee_id;
+}
+
+/**
+ * The business's share of a payment refunded in part, re-priced on what the customer paid in the end (spec 3C,
+ * contract 10.4). Pure. The tip and the pass-through tax stay whole (a part never takes them back), so the sale left is
+ * what was paid less the tip and the tax. Pantopus's percent is on that sale (fee_pct; on an older row that never
+ * stored it, the fee it took, in proportion). Where the business pays the card fee, its share follows what was paid:
+ * round(fee × paid ÷ charged); where Pantopus pays the sale's fee, the business keeps paying only the tip's share,
+ * round(fee × tip ÷ charged). Pantopus absorbs the rest.
+ */
+function repricedShare(payment) {
+  const charged = payment.amount_total;
+  const paidEnd = charged - (payment.refunded_amount || 0);
+  const tip = Math.min(payment.tip_cents || 0, paidEnd);
+  const tax = Math.min(Number(payment.metadata?.tax_cents || 0), paidEnd - tip);
+  const saleEnd = paidEnd - tip - tax;
+  let platformFeeCents;
+  if (payment.fee_pct !== null && payment.fee_pct !== undefined) {
+    platformFeeCents = Math.floor((saleEnd * Number(payment.fee_pct)) / 100);
+  } else {
+    const originalFee = Number(payment.metadata?.original_platform_fee_cents ?? payment.amount_platform_fee ?? 0);
+    const originalSale = charged - (payment.tip_cents || 0) - Number(payment.metadata?.tax_cents || 0);
+    platformFeeCents = originalSale > 0 ? Math.floor((originalFee * saleEnd) / originalSale) : 0;
+  }
+  const cardFee = Number(payment.metadata?.card_fee_cents ?? payment.amount_processing_fee ?? 0);
+  let businessCardFeeCents = 0;
+  if (payment.metadata?.card_fee_by === 'business') businessCardFeeCents = Math.round((cardFee * paidEnd) / charged);
+  else if (payment.metadata?.tip_card_fee_by === 'business' && tip > 0) businessCardFeeCents = Math.round((cardFee * tip) / charged);
+  const toPayeeCents = paidEnd - platformFeeCents - businessCardFeeCents;
+  if (toPayeeCents < 0) throw new Error('The re-priced share is below zero');
+  return { paidEndCents: paidEnd, saleEndCents: saleEnd, platformFeeCents, businessCardFeeCents, toPayeeCents };
+}
+
+function cardFeeOwedByBusiness(payment) {
+  return payment.metadata?.card_fee_by === 'business'
+    || (payment.metadata?.tip_card_fee_by === 'business' && (payment.tip_cents || 0) > 0);
+}
+
+/**
+ * After part of a business payment came back, its share is re-priced for exactly the amount refunded
+ * (metadata.repriced_refunded_amount), and only such a share is ever paid out
+ * (business_payment_release_after_partial_refund). Answers the payment. Throws while the card fee isn't reported yet;
+ * the payout job tries again next hour.
+ */
+async function repriceAfterPartialRefund(paymentId) {
+  let { data: payment } = await supabaseAdmin.from('Payment').select('*').eq('id', paymentId).maybeSingle();
+  if (!isBusinessRepriceablePayment(payment)) return payment;
+  if (payment.payment_status !== 'refunded_partial' || !(payment.refunded_amount > 0)) return payment;
+  if (String(payment.metadata?.repriced_refunded_amount ?? '') === String(payment.refunded_amount)) return payment;
+  if (cardFeeOwedByBusiness(payment) && !payment.metadata?.card_fee_reported_at) {
+    payment = (await stripeService().settleCardFeeShare(paymentId)) || payment;
+    if (!payment.metadata?.card_fee_reported_at) throw new Error('The card fee is not reported yet');
+  }
+  const priced = repricedShare(payment);
+  const { data, error } = await supabaseAdmin.from('Payment').update({
+    amount_platform_fee: priced.platformFeeCents,
+    amount_to_payee: priced.toPayeeCents,
+    metadata: {
+      ...(payment.metadata || {}),
+      repriced_refunded_amount: payment.refunded_amount,
+      business_card_fee_cents: priced.businessCardFeeCents,
+      original_platform_fee_cents: payment.metadata?.original_platform_fee_cents ?? payment.amount_platform_fee,
+      original_to_payee_cents: payment.metadata?.original_to_payee_cents ?? payment.amount_to_payee,
+    },
+  }).eq('id', paymentId).eq('refunded_amount', payment.refunded_amount).select().maybeSingle();
+  if (error) throw new Error(`Failed to re-price the payment: ${error.message}`);
+  return data || payment;
+}
+
+// ── What can be refunded ─────────────────────────────────────
+
+async function packageCreditOf(payment) {
+  if (kindOf(payment) !== 'package') return null;
+  const { data, error } = await supabaseAdmin.from('PackageCredit').select('*').eq('payment_id', payment.id).maybeSingle();
+  if (error) throw fail(503, 'REFUND_CHECK_UNAVAILABLE', "We couldn't check this package. Please try again.");
+  return data;
+}
+
+/** Sessions taken back by this payment's earlier refunds (kept on the payment, one entry a refund request). */
+function revokedSessions(payment) {
+  return Object.values(payment.metadata?.package_refund_holds || {})
+    .filter((h) => h && h.state !== 'restored').reduce((n, h) => n + Number(h.sessions || 0), 0);
+}
+
+/**
+ * What the business may refund now: { can_refund, closed_reason?, left_cents, tip_cents, max_partial_cents,
+ * can_partial, full_allowed, package? }. Pure over the rows read.
+ */
+function refundableOf(payment, credit = null) {
+  const kind = kindOf(payment);
+  const left = payment.amount_total - (payment.refunded_amount || 0);
+  const tip = payment.tip_cents || 0;
+  const base = { kind, left_cents: Math.max(0, left), tip_cents: tip };
+  const closed = (reason, text) => ({ ...base, can_refund: false, can_partial: false, full_allowed: false, max_partial_cents: 0,
+    closed_reason: reason, closed_text: text });
+  if (payment.gig_id || !REFUNDABLE_KINDS.includes(kind)) return closed('not_business_payment', 'This payment is refunded from where it was made.');
+  if (left <= 0 || payment.payment_status === 'refunded_full') return closed('refunded', 'This payment is already refunded.');
+  // A disputed payment (even one the business won) is refunded by Pantopus support: the bank has been involved.
+  if (payment.dispute_id) return closed('disputed', 'This payment was disputed, so a refund goes through Pantopus support.');
+  if (payment.transfer_completed_at || !OPEN_STATES.includes(payment.payment_status)) {
+    return closed('refund_window_closed', 'This payment has already been paid out. Contact Pantopus support to issue a post-payout refund.');
+  }
+  // A part needs a re-priceable row (one made with what it sold).
+  let maxPartial = isBusinessRepriceablePayment(payment) ? left - tip : 0;
+  let fullAllowed = true;
+  let pkg = null;
+  if (kind === 'package') {
+    if (!credit) return closed('package_missing', 'This package can\'t be found. Contact Pantopus support.');
+    const revoked = revokedSessions(payment);
+    const used = Math.max(0, credit.total - credit.remaining - revoked);
+    fullAllowed = used === 0;
+    maxPartial = Math.min(maxPartial, Math.floor((payment.amount_total * credit.remaining) / credit.total));
+    pkg = { total: credit.total, remaining: credit.remaining, used };
+  }
+  const canPartial = maxPartial >= MIN_REFUND_CENTS;
+  if (!fullAllowed && !canPartial) return closed('sessions_used', 'Every session of this package was used.');
+  return { ...base, can_refund: true, can_partial: canPartial, full_allowed: fullAllowed, max_partial_cents: canPartial ? maxPartial : 0,
+    ...(pkg ? { package: pkg } : {}) };
+}
+
+/**
+ * Sessions a package refund of `amount` takes back: every remaining one for all of it, else the sessions it is worth,
+ * to the nearest whole session (never more than remain; a refund worth less than half a session takes none back).
+ */
+function sessionsFor(payment, credit, amount, full) {
+  if (full) return credit.remaining;
+  return Math.min(credit.remaining, Math.round((amount * credit.total) / payment.amount_total));
+}
+
+async function readPayment(paymentId) {
+  const { data, error } = await supabaseAdmin.from('Payment').select('*').eq('id', paymentId).maybeSingle();
+  if (error) throw fail(503, 'REFUND_CHECK_UNAVAILABLE', "We couldn't check this payment. Please try again.");
+  return data;
+}
+
+/** A package refund went through on a payment with no hold (one reserved before holds were kept): see paymentCoversCredit. */
+async function stampRevoked(paymentId, refundedAfter) {
+  const { data: fresh } = await supabaseAdmin.from('Payment').select('metadata').eq('id', paymentId).maybeSingle();
+  await supabaseAdmin.from('Payment').update({ metadata: { ...(fresh?.metadata || {}), package_revoked_for_refunded: refundedAfter } })
+    .eq('id', paymentId);
+}
+
+/**
+ * Settles the sessions held for one package refund (settle_package_refund_hold: one transaction under the payment's
+ * row lock, decided from the refund request's own row). A refund Stripe confirmed keeps them taken back and marks the
+ * pack good for its other sessions; one that failed or was cancelled gives them back; one still going through leaves
+ * them held. With no request row they are given back when `giveBackNow` (the caller knows none was reserved) or once
+ * the hold is 10 minutes old. Answers the hold as it now stands, or null when it couldn't be settled. Never throws.
+ */
+async function settleHold(paymentId, requestId, { giveBackNow = false } = {}) {
+  try {
+    const { data, error } = await supabaseAdmin.rpc('settle_package_refund_hold', {
+      p_payment_id: paymentId, p_request_id: requestId, p_give_back_now: giveBackNow,
+    });
+    if (error || !data || data.error) {
+      logger.error('businessRefunds.hold_not_settled', { paymentId, requestId, error: error?.message || data?.error || 'no answer' });
+      return null;
+    }
+    return data.hold;
+  } catch (err) {
+    logger.error('businessRefunds.hold_not_settled', { paymentId, requestId, error: err.message });
+    return null;
+  }
+}
+
+/**
+ * Sessions held for a package refund whose outcome is now known are settled (see settleHold). Run before a refund and
+ * when the business opens the payment, so a session is never lost to a refund that didn't happen. Never throws.
+ */
+async function settlePackageHolds(payment) {
+  const held = Object.entries(payment?.metadata?.package_refund_holds || {}).filter(([, h]) => h?.state === 'held');
+  for (const [requestId] of held) await settleHold(payment.id, requestId);
+}
+
+// ── Refunding ────────────────────────────────────────────────
+
+/**
+ * Refunds a business payment. `amountCents` null (or all that is left) is all of it. Answers { refund, payment,
+ * refundable }. Throws errors with statusCode/code/message safe to show.
+ */
+async function refundBusinessPayment({ businessId, paymentId, amountCents = null, reason = 'requested_by_customer', note = null,
+  clientRequestId, actorId, expectedRefundedCents = null }) {
+  let payment = await readPayment(paymentId);
+  if (!payment || String(businessOf(payment)).toLowerCase() !== String(businessId).toLowerCase()) {
+    throw fail(404, 'NOT_FOUND', 'Payment not found.');
+  }
+  if (payment.metadata?.package_refund_holds) {
+    await settlePackageHolds(payment);
+    payment = await readPayment(paymentId);
+  }
+  // A refund already made with this request id answers again (the same frozen operation), whatever happened since.
+  const requestId = uuidFrom(`business-refund:v1:${payment.id}:${String(clientRequestId).toLowerCase()}`);
+  const { data: priorRequest } = await supabaseAdmin.from('PaymentRefundRequest')
+    .select('id, status, requested_amount, reason, description').eq('id', requestId).maybeSingle();
+  // A new refund asked from a screen that no longer shows what was refunded (one went through, then its answer was
+  // lost) is refused, so a retry under a fresh id can't refund twice. A retry of the same request is answered as above.
+  if (!priorRequest && expectedRefundedCents !== null && expectedRefundedCents !== undefined
+    && Number(expectedRefundedCents) !== (payment.refunded_amount || 0)) {
+    throw fail(409, 'REFUND_STATE_CHANGED', 'This payment changed since you opened it. Check what was refunded and try again.');
+  }
+  const credit = await packageCreditOf(payment);
+  const refundable = refundableOf(payment, credit);
+  if (!priorRequest && !refundable.can_refund) {
+    const status = refundable.closed_reason === 'refund_window_closed' || refundable.closed_reason === 'disputed' ? 409 : 422;
+    throw fail(status, refundable.closed_reason, refundable.closed_text);
+  }
+
+  const left = refundable.left_cents;
+  // A retry repeats the first attempt exactly (its amount, reason and note), whatever was refunded since.
+  let amount = priorRequest ? priorRequest.requested_amount
+    : (amountCents === null || amountCents === undefined ? null : Number(amountCents));
+  if (!priorRequest && amount !== null) {
+    if (!Number.isSafeInteger(amount) || amount < MIN_REFUND_CENTS || amount > left) {
+      throw fail(422, 'VALIDATION', `Refund ${shared.money(MIN_REFUND_CENTS)} up to ${shared.money(left)}.`, { field: 'amount_cents' });
+    }
+    if (amount === left) amount = null;
+  }
+  if (!priorRequest && amount !== null) {
+    if (!refundable.can_partial) {
+      throw fail(422, 'PARTIAL_UNAVAILABLE', refundable.kind === 'package' ? 'Every unused session of this package is spoken for.'
+        : 'This payment can be refunded in full only.', { field: 'amount_cents' });
+    }
+    if (amount > refundable.max_partial_cents) {
+      throw fail(422, 'VALIDATION', refundable.kind === 'package'
+        ? `A part can be up to ${shared.money(refundable.max_partial_cents)}, the value of the unused sessions.`
+        : `A partial refund can be up to ${shared.money(refundable.max_partial_cents)}; the tip stays with the business unless you refund the payment in full.`,
+      { field: 'amount_cents' });
+    }
+  }
+  if (!priorRequest && amount === null && !refundable.full_allowed) {
+    throw fail(422, 'SESSIONS_USED', 'Some sessions of this package were used, so it can be refunded only for the unused ones.', { field: 'amount_cents' });
+  }
+
+  // A package's sessions are taken back first: taken and noted on the payment in one transaction, under the payment's
+  // and the credit's row locks (hold_package_sessions_for_refund). The same request answers its own hold again.
+  let hold = payment.metadata?.package_refund_holds?.[requestId] || null;
+  if (credit && !hold && !priorRequest) {
+    const sessions = sessionsFor(payment, credit, amount ?? left, amount === null);
+    const { data, error } = await supabaseAdmin.rpc('hold_package_sessions_for_refund', {
+      p_payment_id: payment.id, p_request_id: requestId, p_credit_id: credit.id, p_sessions: sessions,
+    });
+    // An answer that was lost may have taken them: the same request (a retry) finds its hold, and a hold no refund
+    // was ever reserved for gives its sessions back after 10 minutes (settlePackageHolds).
+    if (error || !data) throw fail(503, 'REFUND_CHECK_UNAVAILABLE', "We couldn't hold this package's sessions. Please try again.");
+    if (data.error === 'sessions_used') throw fail(409, 'SESSIONS_USED', 'Those sessions were just used. Open the payment again.');
+    if (data.error) throw fail(409, 'PACKAGE_CHANGED', 'This package changed. Open the payment again.');
+    hold = data.hold;
+  }
+
+  const refunds = require('../paymentRefundService');
+  let result;
+  try {
+    result = await refunds.create({
+      paymentId: payment.id, amount,
+      reason: priorRequest ? priorRequest.reason : (['requested_by_customer', 'duplicate', 'other'].includes(reason) ? reason : 'requested_by_customer'),
+      description: priorRequest ? priorRequest.description : (note ? `Business refund: ${String(note).slice(0, 200)}` : 'Business refund'),
+      actorId, actorMode: 'policy', requestId, businessPartial: true, beforePayout: true,
+    });
+  } catch (err) {
+    // The held sessions follow this request's own row: given back when it failed, kept held while it is still going
+    // through (a reply lost after it was reserved included), and given back at once when it was refused outright (a
+    // 4xx) and no row was made. After an error that says nothing either way (a 5xx, a timeout) they stay held until
+    // the request's row, or 10 minutes without one, says which.
+    const refused = Boolean(err.statusCode && err.statusCode < 500);
+    if (hold?.state === 'held') await settleHold(payment.id, requestId, { giveBackNow: refused });
+    if (refused) {
+      const map = { DISPUTED: [409, 'disputed', 'This payment was disputed, so a refund goes through Pantopus support.'],
+        PAID_OUT: [409, 'refund_window_closed', 'This payment has already been paid out. Contact Pantopus support to issue a post-payout refund.'],
+        REFUND_ACTIVE: [409, 'refund_in_progress', 'Another refund of this payment is still going through. Try again in a moment.'],
+        PROVIDER_REFUND_PENDING: [409, 'refund_in_progress', 'Another refund of this payment is still going through. Try again in a moment.'],
+        REQUEST_CONFLICT: [409, 'request_reused', 'This refund request was already used for a different amount.'],
+        PAYMENT_CHANGED: [409, 'payment_changed', 'This payment just changed. Open it again.'] };
+      const [status, code, message] = map[err.code] || [err.statusCode, err.code, err.message];
+      throw fail(status, code, message);
+    }
+    throw fail(503, 'refund_pending', "The refund hasn't gone through yet. Try again in a moment; it won't be refunded twice.");
+  }
+  if (!result?.success) {
+    // Stripe refused it for good: nothing came back, so neither do the sessions stay taken. Still with Stripe: held.
+    if (hold?.state === 'held') await settleHold(payment.id, requestId);
+    if (['failed', 'canceled'].includes(result?.refundRequest?.status)) {
+      throw fail(409, 'refund_failed', "Stripe couldn't make this refund. Nothing was refunded; contact Pantopus support.");
+    }
+    // Still with Stripe: the same request finishes it (a retry with the same client_request_id, or the webhook).
+    throw fail(503, 'refund_pending', "The refund hasn't gone through yet. Try again in a moment; it won't be refunded twice.",
+      { refundRequest: result?.refundRequest });
+  }
+
+  payment = await readPayment(payment.id);
+  if (hold?.state === 'held') {
+    // The refund is recorded: its sessions stay taken, and the pack is good for the rest (a hold for no sessions, a
+    // part worth less than half of one, is settled the same way).
+    await settleHold(payment.id, requestId);
+    payment = await readPayment(payment.id);
+  } else if (!hold && kindOf(payment) === 'package') {
+    // A request reserved before holds were kept: the pack still covers its sessions.
+    await stampRevoked(payment.id, payment.refunded_amount);
+    payment = await readPayment(payment.id);
+  }
+  if (payment.payment_status === 'refunded_partial') {
+    try {
+      payment = await repriceAfterPartialRefund(payment.id);
+    } catch (err) {
+      // The payout job re-prices it before any payout; a share is never paid out stale.
+      logger.warn('businessRefunds.reprice_later', { paymentId: payment.id, error: err.message });
+    }
+  }
+  await afterRefund(payment, { businessId, actorId, amount: result.refundRequest?.amountCents ?? amount ?? left, requestId });
+  return { refund: result.refundRequest, payment, refundable: refundableOf(payment, await packageCreditOf(payment)) };
+}
+
+async function afterRefund(payment, { businessId, actorId, amount, requestId }) {
+  const invoiceId = payment.metadata?.type === 'invoice_payment' ? payment.metadata.invoice_id : null;
+  if (invoiceId) {
+    await supabaseAdmin.from('BusinessInvoice').update({ refunded_cents: payment.refunded_amount || 0 })
+      .eq('id', invoiceId).eq('payment_id', payment.id);
+    // The payer's filed bill (their receipt) says what came back.
+    await require('../invoiceBills').onInvoiceRefunded(invoiceId);
+  }
+  await require('../businessCustomers').recountBusinessCustomer(businessId, payment.payer_id);
+  await require('../businessActing').audit({
+    businessUserId: businessId, actorUserId: actorId, action: 'finance.refund', targetType: 'Payment', targetId: payment.id,
+    metadata: { amount_cents: amount, refunded_total_cents: payment.refunded_amount, request_id: requestId, kind: kindOf(payment) },
+  }).catch(() => null);
+  const name = await require('./invoicePayments').businessNameOf(businessId);
+  await require('../notificationService').createNotification({
+    userId: payment.payer_id,
+    type: 'payment_refunded',
+    title: `${name} refunded ${shared.money(amount)}`,
+    body: 'Your bank can take a few days to show it.',
+    link: invoiceId ? `/app/invoice/${invoiceId}` : '/app/wallet',
+    metadata: { payment_id: payment.id, business_id: businessId, amount_cents: amount, invoice_id: invoiceId },
+    context: 'personal',
+    idempotencyKey: `business-refund:${requestId}`,
+  }).catch((err) => logger.warn('businessRefunds.notice_skipped', { paymentId: payment.id, error: err.message }));
+}
+
+module.exports = {
+  REPRICEABLE, isBusinessRepriceablePayment, kindOf, businessOf, repricedShare, repriceAfterPartialRefund, refundableOf,
+  packageCreditOf, refundBusinessPayment, cardFeeOwedByBusiness, revokedSessions, settlePackageHolds, uuidFrom,
+};

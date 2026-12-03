@@ -16,6 +16,7 @@ export type BusinessTabKey =
   | 'team'
   | 'reviews'
   | 'insights'
+  | 'money'
   | 'invoices'
   | 'payments'
   | 'legal'
@@ -41,7 +42,9 @@ export interface BusinessTab {
   /** Who may open it: the same rule the tab's server route applies. */
   allowed: (access: BusinessTabAccess) => boolean;
   /** A server switch the tab waits for (shown only while it is on for the person). */
-  flag?: 'business_file';
+  flag?: 'business_file' | 'business_money';
+  /** A switch that replaces the tab: while it is on, the tab gives way to the one that took it over. */
+  hiddenWhen?: 'business_money';
 }
 
 export type BusinessTabFlags = Partial<Record<NonNullable<BusinessTab['flag']>, boolean>>;
@@ -63,8 +66,12 @@ export const BUSINESS_TABS: BusinessTab[] = [
   { key: 'team', label: 'Team', icon: BusinessIcons.team, group: 'people', allowed: can('team.view') },
   { key: 'reviews', label: 'Reviews', icon: BusinessIcons.reviews, group: 'people', allowed: can('reviews.view') },
   { key: 'insights', label: 'Insights', icon: BusinessIcons.insights, group: 'people', allowed: can('insights.view') },
-  { key: 'invoices', label: 'Invoices', icon: Receipt, group: 'people', allowed: member },
-  { key: 'payments', label: 'Payments', icon: BusinessIcons.payments, group: 'people', allowed: (a) => a.hasAccess && a.isOwner },
+  // Wave A: Money brings invoices, payment links, the statement, customers and payouts together while any of the
+  // business's money switches is on (business_money: GET /api/businesses/:id/money); Invoices and Payments give way.
+  { key: 'money', label: 'Money', icon: BusinessIcons.payments, group: 'people', allowed: can('finance.view'), flag: 'business_money' },
+  // Invoices are read with finance.view (backend/routes/businessMoney.js).
+  { key: 'invoices', label: 'Invoices', icon: Receipt, group: 'people', allowed: can('finance.view'), hiddenWhen: 'business_money' },
+  { key: 'payments', label: 'Payments', icon: BusinessIcons.payments, group: 'people', allowed: (a) => a.hasAccess && a.isOwner, hiddenWhen: 'business_money' },
   { key: 'legal', label: 'Legal', icon: Scale, group: 'admin', allowed: can('sensitive.view') },
   { key: 'activity', label: 'Activity', icon: Activity, group: 'admin', allowed: can('team.manage') },
   { key: 'settings', label: 'Settings', icon: BusinessIcons.settings, group: 'admin', plain: true, allowed: can('profile.edit') },
@@ -72,7 +79,8 @@ export const BUSINESS_TABS: BusinessTab[] = [
 
 export function businessTabsFor(access: BusinessTabAccess | null | undefined, flags: BusinessTabFlags = {}): BusinessTab[] {
   if (!access) return [];
-  return BUSINESS_TABS.filter((tab) => tab.allowed(access) && (!tab.flag || flags[tab.flag] === true));
+  return BUSINESS_TABS.filter((tab) => tab.allowed(access) && (!tab.flag || flags[tab.flag] === true)
+    && !(tab.hiddenWhen && flags[tab.hiddenWhen] === true));
 }
 
 export function isBusinessTabKey(value: string | null | undefined): value is BusinessTabKey {

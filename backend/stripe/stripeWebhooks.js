@@ -1020,6 +1020,15 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
     return;
   }
 
+  // A business's invoice, pay-link or counter payment (Wave A): the hold is captured and the invoice marked paid at once,
+  // as the payer's confirm does, so a payer whose app closed after approving the card is never left with a hold that
+  // lapses unpaid after seven days. Only Stripe's own reading of the intent captures it (invoicePayments.finalize); a
+  // capture still in progress elsewhere throws, and the event comes back.
+  if (isInvoicePayment(payment)) {
+    await require('../services/businessMoney/invoicePayments').onPaymentAuthorized(payment);
+    return;
+  }
+
 
   // A gift to a Support Train's gift fund is taken as soon as its hold is placed: nothing else captures it, and the
   // gift is recorded only when the payment company says the money moved (handlePaymentIntentSucceeded), so a hold left
@@ -1029,8 +1038,16 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
   // nothing captured its hold either, so the business was never paid and the pack stopped working when the hold
   // lapsed after seven days.
   const isGiftFund = payment.metadata?.type === 'support_train_gift_fund' || payment.metadata?.kind === 'package';
-  if (isGiftFund && payment.payment_status === PAYMENT_STATES.AUTHORIZED) {
+  // A package's capture also fixes its card-fee share and records the buyer as the business's customer (Wave A).
+  const captureAtOnce = async () => {
     await stripeService.capturePayment(payment.id);
+    if (payment.metadata?.kind === 'package') {
+      const packages = require('../services/scheduling/packageService');
+      await packages.onCaptured(await findPaymentByField('id', payment.id));
+    }
+  };
+  if (isGiftFund && payment.payment_status === PAYMENT_STATES.AUTHORIZED) {
+    await captureAtOnce();
     return;
   }
 
@@ -1070,7 +1087,7 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
     });
   }
   // Outside the try above, so a capture that fails fails the event and is tried again.
-  if (isGiftFund) await stripeService.capturePayment(payment.id);
+  if (isGiftFund) await captureAtOnce();
 }
 
 // ============================================================
