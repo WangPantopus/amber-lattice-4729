@@ -15,6 +15,7 @@ const { isEmailSuppressed, schedulingOn } = require('./schedulingShared');
 const notifyPrefs = require('./schedulingNotifyPrefs');
 const { getBusinessMemberIdsByRole } = require('../../utils/businessPermissions');
 const { loadChatPeople } = require('../chatPeople');
+const { isInternalBusinessEmail } = require('../businessClaim/internalEmail');
 
 const APP_URL = process.env.APP_URL || 'http://localhost:3000';
 
@@ -61,6 +62,7 @@ async function inviteOrganizer(booking) {
     supabaseAdmin.from('BusinessProfile').select('public_email').eq('business_user_id', booking.owner_id).maybeSingle(),
   ]);
   const email = typeof profile?.public_email === 'string' && profile.public_email.trim()
+    && !isInternalBusinessEmail(profile.public_email)
     ? profile.public_email.trim() : platformSenderAddress();
   return { email, name: business?.name || 'Pantopus' };
 }

@@ -16,6 +16,7 @@ import app.pantopus.android.data.businesses.BusinessesRepository
 import app.pantopus.android.data.upload.UploadFile
 import app.pantopus.android.data.upload.UploadRepository
 import app.pantopus.android.ui.screens.auth.AuthValidation
+import app.pantopus.android.ui.screens.businesses.BusinessEntityType
 import app.pantopus.android.ui.screens.shared.wizard.WizardChrome
 import app.pantopus.android.ui.screens.shared.wizard.WizardLeadingControl
 import app.pantopus.android.ui.screens.shared.wizard.WizardModel
@@ -70,6 +71,8 @@ data class CreateBusinessUiState(
     val username: String = "",
     val email: String = "",
     val description: String = "",
+    /** The business type the owner picked on Basic info, or null to follow the category tile. */
+    val pickedEntityType: BusinessEntityType? = null,
     val usernameStatus: UsernameCheckStatus = UsernameCheckStatus.Idle,
     // Location + hours
     val address: String = "",
@@ -152,6 +155,16 @@ data class CreateBusinessUiState(
 
     val cleanedUsername: String
         get() = username.trim().lowercase()
+
+    /**
+     * What create-full saves as `business_type`: the owner's pick, else the
+     * tile's usual type (Home services → Home Service, others → For-Profit).
+     */
+    val entityType: BusinessEntityType
+        get() =
+            pickedEntityType
+                ?: BusinessEntityType.from(selectedCategory?.entityType)
+                ?: BusinessEntityType.ForProfit
 
     val hasLocation: Boolean
         get() =
@@ -333,6 +346,10 @@ open class CreateBusinessWizardViewModel
 
         fun setDescription(value: String) {
             _state.update { it.copy(description = value.take(MAX_BUSINESS_DESCRIPTION_LENGTH)) }
+        }
+
+        fun setEntityType(value: BusinessEntityType) {
+            _state.update { it.copy(pickedEntityType = value, submitError = null) }
         }
 
         fun setAddress(value: String) {
@@ -536,7 +553,7 @@ open class CreateBusinessWizardViewModel
                         name = state.businessName.trim(),
                         username = state.cleanedUsername,
                         email = state.email.trim(),
-                        businessType = category.entityType,
+                        businessType = state.entityType.wire,
                         categories = listOf(categoryName),
                         description = state.description.trim().ifEmpty { null },
                         location = location,
@@ -565,9 +582,13 @@ open class CreateBusinessWizardViewModel
                     "USERNAME_RESERVED" -> UsernameCheckStatus.Unavailable("reserved")
                     else -> null
                 }
+            // A refusal about the email or the username is fixed on Basic info, so it's said there, under its fields.
+            val code = createErrorCode(error)
+            val backToBasicInfo = code != null && (code.startsWith("EMAIL_") || code.startsWith("USERNAME_"))
             _state.update {
                 it.copy(
                     isCreating = false,
+                    currentStep = if (backToBasicInfo) CreateBusinessStep.LegalInfo else it.currentStep,
                     submitError = createErrorMessage(error),
                     usernameStatus = unavailable ?: it.usernameStatus,
                 )
@@ -765,13 +786,16 @@ open class CreateBusinessWizardViewModel
         private fun createErrorMessage(error: NetworkError): String {
             val code = createErrorCode(error)
             return when (code) {
+                // Servers since the December 2026 fix accept the owner's own email; an older one still refuses it.
                 "EMAIL_IS_PERSONAL" ->
                     "This email is already used by your personal account. " +
                         "Try using a business-specific email."
+                "EMAIL_TAKEN" ->
+                    "This email belongs to another Pantopus account. Use a different email."
                 "USERNAME_RESERVED" ->
                     "This username is reserved. Please choose a different one."
                 "USERNAME_TAKEN" ->
-                    "This username is already taken. Please go back and choose a different one."
+                    "This username is already taken. Please choose a different one."
                 "RATE_LIMITED" ->
                     "You've created too many businesses recently. Please try again tomorrow."
                 else -> error.message

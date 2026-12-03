@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 import httpx
 
 from src.sources.base import ContentSource, RawContentItem
+from src.utils.coordinates import parse_valid_coordinates
 
 _FETCH_TIMEOUT = 15  # seconds
 
@@ -51,6 +52,9 @@ class AirQualitySource(ContentSource):
             raise ValueError("AirQualitySource requires 'url' as 'lat,lng'")
         self.lat = coords[0].strip()
         self.lng = coords[1].strip()
+        # Only a real latitude and longitude go into the request URL.
+        if parse_valid_coordinates(self.lat, self.lng) is None:
+            raise ValueError("AirQualitySource requires 'url' as a valid 'lat,lng'")
 
     @property
     def api_url(self) -> str:

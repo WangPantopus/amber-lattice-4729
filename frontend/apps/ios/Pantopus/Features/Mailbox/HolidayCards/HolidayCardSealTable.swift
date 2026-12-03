@@ -211,7 +211,8 @@ struct CardTableSendCover: ViewModifier {
         if card.byLink, let link = viewModel.sentLink {
             let from = HolidayCardWords.firstName(viewModel.fromName)
             let copy = CardTableMenuItem(title: "Copy link", identifier: "cardTableSendCopyLink") { [weak model] in
-                UIPasteboard.general.string = link
+                // Whoever holds the link opens the card: this phone's pasteboard only, for a while.
+                SensitivePasteboard.copy(link)
                 model?.showToast("Link copied.")
             }
             let shareLink = CardTableMenuItem(title: "Share", identifier: "cardTableSendShareLink") { [weak model] in

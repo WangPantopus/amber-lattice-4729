@@ -4,6 +4,8 @@ import * as api from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
 import Field from '../shared/Field';
+import PriceField from '../shared/PriceField';
+import { centsFromPriceInput, formatCatalogPrice, PRICE_INPUT_ERROR } from '../shared/catalogPrice';
 
 interface CatalogTabProps {
   catalog: Record<string, any>[];
@@ -16,7 +18,7 @@ interface CatalogTabProps {
 export default function CatalogTab({ catalog: initialCatalog, businessId, onUpdate, canEdit, canManage }: CatalogTabProps) {
   const [items, setItems] = useState<Record<string, any>[]>(initialCatalog);
   const [showAdd, setShowAdd] = useState(false);
-  const [addForm, setAddForm] = useState({ name: '', kind: 'service', price_cents: '', description: '' });
+  const [addForm, setAddForm] = useState({ name: '', kind: 'service', price: '', description: '' });
   const [saving, setSaving] = useState(false);
   // One id per intended item, reused when the same item is retried, so a lost reply can't add it twice.
   const pendingCreate = useRef<{ draft: string; id: string } | null>(null);
@@ -25,12 +27,17 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
 
   const addItem = async () => {
     if (!addForm.name) return;
+    const priceCents = centsFromPriceInput(addForm.price);
+    if (priceCents === 'invalid') {
+      toast.error(PRICE_INPUT_ERROR);
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
         name: addForm.name,
         kind: addForm.kind,
-        price_cents: addForm.price_cents ? Number(addForm.price_cents) : undefined,
+        price_cents: priceCents ?? undefined,
         description: addForm.description || undefined,
       };
       const draft = JSON.stringify(payload);
@@ -38,7 +45,7 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
       await api.businesses.createCatalogItem(businessId, { ...payload, client_request_id: pendingCreate.current.id });
       pendingCreate.current = null;
       setShowAdd(false);
-      setAddForm({ name: '', kind: 'service', price_cents: '', description: '' });
+      setAddForm({ name: '', kind: 'service', price: '', description: '' });
       onUpdate();
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Failed';
@@ -89,7 +96,7 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
               ))}
             </select>
           </div>
-          <Field label="Price (cents)" value={addForm.price_cents} onChange={(v) => setAddForm({ ...addForm, price_cents: v })} placeholder="1500 = $15.00" type="number" />
+          <PriceField value={addForm.price} onChange={(v) => setAddForm({ ...addForm, price: v })} />
           <div>
             <label htmlFor="catalog-add-description" className="block text-sm font-medium text-app-strong mb-1">Description</label>
             <textarea
@@ -127,7 +134,7 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
               </div>
               <div className="flex items-center gap-3">
                 {item.price_cents != null && (
-                  <span className="text-sm font-semibold text-app-strong">${(item.price_cents / 100).toFixed(2)}</span>
+                  <span className="text-sm font-semibold text-app-strong">{formatCatalogPrice(item.price_cents)}</span>
                 )}
                 {canEdit && <Link
                   href={`/app/business/${businessId}/catalog/${item.id}/edit`}

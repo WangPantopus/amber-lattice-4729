@@ -27,4 +27,9 @@
          EncryptedSharedPreferences file whose Keystore master key never
          leaves this device; a restored copy would be undecryptable. -->
     <exclude domain="sharedpref" path="app_lock_prefs_secure.xml" />
+    <!-- A booking's manage token (scheduling/_shared/ManageTokenStore.kt) is
+         kept in an EncryptedSharedPreferences file under the same device-only
+         Keystore key; the plain DataStore it moved out of stays out too. -->
+    <exclude domain="sharedpref" path="secure_calendarly_manage_tokens.xml" />
+    <exclude domain="file" path="datastore/calendarly_manage_tokens.preferences_pb" />
 </full-backup-content>

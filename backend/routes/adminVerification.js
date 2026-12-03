@@ -24,6 +24,10 @@ const s3 = require('../services/s3Service');
 const businessVerificationStorage = require('../services/businessVerificationStorage');
 const { unverifiedSameNamePages } = require('../services/businessAddressService');
 const notificationService = require('../services/notificationService');
+// A business claim's code rows (fast business onboarding) are proved by the owner, never by a reviewer.
+const { CLAIM_EVIDENCE_TYPES } = require('../services/businessClaim/evidence');
+const { upgradeStatus } = require('../services/businessClaim/link');
+const { kybNote } = require('../services/businessClaim/kyb');
 
 // A reviewer opens each document through a short-lived link instead of a stored URL.
 const DOCUMENT_LINK_SECONDS = 10 * 60;
@@ -55,6 +59,7 @@ router.get('/queue', async (req, res) => {
         created_at
       `, { count: 'exact' })
       .eq('status', 'pending')
+      .not('evidence_type', 'in', `(${CLAIM_EVIDENCE_TYPES.join(',')})`)
       .order('created_at', { ascending: true })
       .range(offset, offset + limit - 1);
 
@@ -66,6 +71,8 @@ router.get('/queue', async (req, res) => {
     // Fetch business info for each unique business_user_id
     const bizIds = [...new Set((evidence || []).map(e => e.business_user_id))];
     let businessMap = {};
+    // Stripe's verified legal name where it differs from the business's own (read-only; services/businessClaim/kyb.js).
+    const kybNotes = {};
 
     if (bizIds.length > 0) {
       // The type the business says it is, which approving verifies (it sets a reduced rate's fee).
@@ -76,10 +83,11 @@ router.get('/queue', async (req, res) => {
           .in('id', bizIds),
         supabaseAdmin
           .from('BusinessProfile')
-          .select('business_user_id, business_type')
+          .select('business_user_id, business_type, attributes')
           .in('business_user_id', bizIds),
       ]);
       const typeById = Object.fromEntries((profiles || []).map(p => [p.business_user_id, p.business_type]));
+      for (const p of (profiles || [])) kybNotes[p.business_user_id] = kybNote(p.attributes);
 
       for (const b of (businesses || [])) {
         businessMap[b.id] = {
@@ -138,6 +146,7 @@ router.get('/queue', async (req, res) => {
       // The platform fee approving this document sets for the business, or null when it sets none.
       fee_on_approval_pct: feeOnApproval(businessMap[e.business_user_id]?.business_type, e.evidence_type),
       same_name_pages: sameNamePages[e.business_user_id] || [],
+      kyb_note: kybNotes[e.business_user_id] || null,
       metadata: e.metadata,
       created_at: e.created_at,
     }));
@@ -151,6 +160,43 @@ router.get('/queue', async (req, res) => {
   } catch (err) {
     logger.error('Admin verification queue error', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch verification queue' });
+  }
+});
+
+
+// ============================================================
+// GET /stripe-name-checks — Businesses whose Stripe-verified legal name differs from their own
+// ============================================================
+
+// Read-only: a note for a reviewer to look into (plan §4, the Stripe Connect cross-check). Nothing here approves,
+// rejects or changes a business; the note clears itself when the names agree again.
+router.get('/stripe-name-checks', async (req, res) => {
+  try {
+    const { data: profiles, error } = await supabaseAdmin
+      .from('BusinessProfile')
+      .select('business_user_id, attributes')
+      .not('attributes->claim->kyb', 'is', null)
+      .limit(100);
+    if (error) throw error;
+    const notes = (profiles || []).map((p) => ({ business_user_id: p.business_user_id, note: kybNote(p.attributes) }))
+      .filter((n) => n.note);
+    const ids = notes.map((n) => n.business_user_id);
+    const { data: users, error: usersError } = ids.length
+      ? await supabaseAdmin.from('User').select('id, name, username').in('id', ids)
+      : { data: [], error: null };
+    if (usersError) throw usersError;
+    const byId = Object.fromEntries((users || []).map((u) => [u.id, u]));
+    const items = notes.map((n) => ({
+      business_user_id: n.business_user_id,
+      business: byId[n.business_user_id]
+        ? { id: n.business_user_id, name: byId[n.business_user_id].name, username: byId[n.business_user_id].username }
+        : null,
+      ...n.note,
+    })).sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+    res.json({ items });
+  } catch (err) {
+    logger.error('Admin Stripe name checks error', { error: err.message });
+    res.status(500).json({ error: 'Failed to fetch Stripe name checks' });
   }
 });
 
@@ -232,7 +278,7 @@ async function reviewEvidence(evidenceId, decision, adminUserId, notes) {
     .eq('id', evidenceId)
     .single();
 
-  if (fetchErr || !evidence) {
+  if (fetchErr || !evidence || CLAIM_EVIDENCE_TYPES.includes(evidence.evidence_type)) {
     return { error: 'Evidence not found', status: 404 };
   }
 
@@ -263,25 +309,14 @@ async function reviewEvidence(evidenceId, decision, adminUserId, notes) {
   let nonprofitVerified = false;
 
   if (decision === 'approved') {
-    // Upgrade business verification status to document_verified
-    const { error: profileErr } = await supabaseAdmin
-      .from('BusinessProfile')
-      .update({
-        verification_status: 'document_verified',
-        verification_tier: 'document_verified',
-        // The apps' verified mark reads the identity tier; a document approval is bi3.
-        identity_verification_tier: 'bi3_documented',
-        verified_at: now,
-        verified_by: adminUserId,
-        updated_at: now,
-      })
-      .eq('business_user_id', businessId);
-
-    if (profileErr) {
+    // Upgrade business verification status to document_verified (bi3, which the apps' verified mark reads). A
+    // business already government_verified (a registry phone proof) stays so.
+    try {
+      verificationStatus = (await upgradeStatus(businessId, 'document_verified', adminUserId)).verification_status;
+    } catch (profileErr) {
       logger.error('Error updating profile verification after admin review', { error: profileErr.message, businessId });
+      verificationStatus = 'document_verified';
     }
-
-    verificationStatus = 'document_verified';
 
     // The business is now verified as the type it has: one that earns a reduced rate gets it (a nonprofit's 0%
     // needs its EIN or tax-exempt letter).

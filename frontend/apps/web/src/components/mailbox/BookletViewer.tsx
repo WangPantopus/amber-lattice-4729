@@ -3,6 +3,8 @@
 /* eslint-disable @next/next/no-img-element */
 import { useState, useEffect } from 'react';
 import type { BookletItem, BookletPageEntry, MailAction } from '@/types/mailbox';
+import { API_BASE_URL } from '@pantopus/utils';
+import { safeHttpUrl } from '@/lib/safeHttpUrl';
 
 type ReadingMode = 'flip' | 'scroll' | 'stream';
 
@@ -23,6 +25,20 @@ function getStoredMode(): ReadingMode {
   return (localStorage.getItem(STORAGE_KEY) as ReadingMode) || 'flip';
 }
 
+/**
+ * Where Stream mode may load the booklet from: an https address, a path on this site, or the API's own origin (http
+ * in local development). Anything else gets no frame.
+ */
+function streamSource(value: string | undefined): string | null {
+  const href = safeHttpUrl(value, { sitePath: true });
+  if (!href || href.startsWith('/') || href.startsWith('https:')) return href;
+  try {
+    return new URL(href).origin === new URL(API_BASE_URL).origin ? href : null;
+  } catch {
+    return null;
+  }
+}
+
 function formatSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -38,7 +54,9 @@ export default function BookletViewer({
 }: BookletViewerProps) {
   const isLarge = (booklet.download_size_bytes ?? 0) > 10 * 1024 * 1024;
   const storedMode = getStoredMode();
-  const canStream = Boolean(booklet.streaming_available && booklet.download_url);
+  const streamUrl = streamSource(booklet.download_url);
+  const downloadHref = safeHttpUrl(booklet.download_url, { sitePath: true });
+  const canStream = Boolean(booklet.streaming_available && streamUrl);
   const defaultMode = isLarge && canStream ? 'stream'
     : storedMode === 'scroll' || (storedMode === 'stream' && canStream) ? storedMode : 'flip';
   const [mode, setMode] = useState<ReadingMode>(defaultMode);
@@ -143,7 +161,7 @@ export default function BookletViewer({
         )}
 
         {mode === 'stream' && (
-          <StreamMode downloadUrl={booklet.download_url} title={title} />
+          <StreamMode downloadUrl={streamUrl ?? undefined} title={title} />
         )}
       </div>
 
@@ -161,9 +179,9 @@ export default function BookletViewer({
             Save to Vault
           </button>
         )}
-        {onDownload && booklet.download_url && (
+        {onDownload && downloadHref && (
           <a
-            href={booklet.download_url}
+            href={downloadHref}
             target="_blank"
             rel="noopener noreferrer"
             onClick={onDownload}
@@ -327,12 +345,14 @@ function StreamMode({ downloadUrl, title }: { downloadUrl?: string; title: strin
     );
   }
 
+  // No script runs in the frame (no allow-scripts), so the document it loads can never act as this site; it keeps
+  // its own origin so what it references from there still loads. Popups, forms and top navigation stay off.
   return (
     <iframe
       src={downloadUrl}
       title={title}
       className="w-full h-full border-0"
-      sandbox="allow-same-origin allow-scripts"
+      sandbox="allow-same-origin"
     />
   );
 }

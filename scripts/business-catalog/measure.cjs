@@ -1,0 +1,98 @@
+#!/usr/bin/env node
+// Times the catalog reader (backend/services/businessCatalog) against a search file, the way the API asks it, and
+// prints what each kind of question takes (the fastest of five runs, and the first). For the plan's limits: a name
+// near a place 0.2-28 ms, a name anywhere 2-31 ms, a phone or a website under 1 ms.
+//
+//   node scripts/business-catalog/measure.cjs <catalog.sqlite> [--at lat,lng] [--name words]...
+//
+// Prints counts and times only; with --show it also prints the names found (local use only: they are public
+// listings, but keep them out of logs that get shared).
+'use strict';
+
+const path = require('node:path');
+
+process.env.LOG_LEVEL = process.env.LOG_LEVEL || 'warn';
+const catalog = require('../../backend/services/businessCatalog');
+
+const POINTS = {
+  camas: [45.5871, -122.3995],
+  portland: [45.5191, -122.6795],
+  seattle: [47.6097, -122.3331],
+};
+const NAMES = ['coffee', 'cafe', 'salon', 'gym', 'pizza', 'hardware', 'starbucks', 'dentist', 'bar', 'nail'];
+
+function ms(fn) {
+  const t = process.hrtime.bigint();
+  const out = fn();
+  return { out, ms: Number(process.hrtime.bigint() - t) / 1e6 };
+}
+
+async function timed(label, run, show) {
+  const times = [];
+  let out;
+  for (let i = 0; i < 5; i += 1) {
+    const t = process.hrtime.bigint();
+    out = await run();
+    times.push(Number(process.hrtime.bigint() - t) / 1e6);
+  }
+  const best = Math.min(...times);
+  const found = Array.isArray(out) ? out.length : out ? 1 : 0;
+  const shown = show && Array.isArray(out) ? `  ${out.slice(0, 3).map((p) => `${p.name} (${p.city}${p.distance_m != null ? `, ${p.distance_m} m` : ''})`).join('; ')}` : '';
+  console.log(`${label.padEnd(44)} ${String(found).padStart(2)} found  best ${best.toFixed(2).padStart(7)} ms  first ${times[0].toFixed(2).padStart(7)} ms${shown}`);
+  return { label, best, first: times[0], found };
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  const file = args[0];
+  if (!file) throw new Error('usage: measure.cjs <catalog.sqlite> [--show]');
+  const show = args.includes('--show');
+  // The file's privacy rules (07-data-design.md section 8), read straight from it: a failure stops the check.
+  const { DatabaseSync } = require('node:sqlite');
+  const raw = new DatabaseSync(path.resolve(file), { readOnly: true });
+  const columns = raw.prepare("SELECT name FROM pragma_table_info('places')").all().map((r) => r.name);
+  const streetOnHomeLike = raw.prepare('SELECT count(*) AS n FROM places WHERE is_home_like = 1 AND street IS NOT NULL').get().n;
+  const homeLike = raw.prepare('SELECT count(*) AS n FROM places WHERE is_home_like = 1').get().n;
+  raw.close();
+  console.log(`privacy: ${homeLike} home-like rows, ${streetOnHomeLike} of them with a street; columns ${columns.length}`);
+  if (streetOnHomeLike > 0 || columns.some((name) => /email|people|owner/i.test(name))) {
+    throw new Error('the search file breaks a privacy rule');
+  }
+  const { out: opened, ms: openMs } = ms(() => catalog.openFile(path.resolve(file)));
+  catalog.swap(opened);
+  console.log(`opened ${catalog.status().release}, ${catalog.status().rows} rows, in ${openMs.toFixed(1)} ms`);
+  const results = [];
+  for (const [place, [lat, lng]] of Object.entries(POINTS)) {
+    for (const q of NAMES) results.push(await timed(`near ${place}: "${q}"`, () => catalog.search({ q, lat, lng }), show));
+    for (const q of ['co', 'sal', 'joe']) results.push(await timed(`near ${place}: "${q}" (typing)`, () => catalog.search({ q, lat, lng }), show));
+  }
+  for (const q of ['starbucks', 'coffee', 'construction', 'pizza hut', 'burgerville', 'powells books', 'zzzqx']) {
+    results.push(await timed(`anywhere: "${q}"`, () => catalog.search({ q }), show));
+    results.push(await timed(`in OR: "${q}"`, () => catalog.search({ q, state: 'OR' }), show));
+  }
+  // A phone and a domain taken from the file itself, so the measure works on any slice.
+  const sample = await catalog.search({ q: 'coffee', lat: POINTS.portland[0], lng: POINTS.portland[1], limit: 20 });
+  const withPhone = sample.find((p) => p.phone_e164);
+  const withDomain = sample.find((p) => p.website_domain);
+  if (withPhone) results.push(await timed('by phone', () => catalog.byPhone(withPhone.phone_e164), false));
+  if (withDomain) results.push(await timed('by website domain', () => catalog.byDomain(`https://www.${withDomain.website_domain}/x`), false));
+  if (sample[0]) {
+    results.push(await timed('by Pantopus id', () => catalog.byId(sample[0].pantopus_id), false));
+    if (sample[0].ids.overture_id) results.push(await timed('by Overture id', () => catalog.byId(`ovt:${sample[0].ids.overture_id}`), false));
+  }
+  const groups = { near: [], anywhere: [], state: [], exact: [] };
+  for (const r of results) {
+    if (r.label.startsWith('near')) groups.near.push(r.best);
+    else if (r.label.startsWith('anywhere')) groups.anywhere.push(r.best);
+    else if (r.label.startsWith('in ')) groups.state.push(r.best);
+    else groups.exact.push(r.best);
+  }
+  const range = (xs) => (xs.length ? `${Math.min(...xs).toFixed(2)}-${Math.max(...xs).toFixed(2)} ms` : '-');
+  console.log(`\nnear a place ${range(groups.near)} · anywhere ${range(groups.anywhere)} · in a state ${range(groups.state)} · phone/website/id ${range(groups.exact)}`);
+  catalog.close();
+}
+
+main().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

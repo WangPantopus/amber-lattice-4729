@@ -120,6 +120,40 @@ async function readHeaderBytes(file, length) {
   }
 }
 
+// A file declared as a PDF or a Word or Excel document must carry that format's signature. A PDF has "%PDF-" in its
+// first 1,024 bytes (readers allow a little before it); a Word or Excel file is a ZIP package (.docx, .xlsx) or an OLE
+// compound file (.doc, .xls, and a password-protected .docx or .xlsx).
+const PDF_MIME = 'application/pdf';
+const OFFICE_MIMES = new Set([
+  'application/msword', 'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+]);
+const ZIP_SIGNATURE = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+const CFB_SIGNATURE = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+const DOCUMENT_SIGNATURE_BYTES = 1024;
+
+function hasDocumentSignature(mimeType) {
+  return mimeType === PDF_MIME || OFFICE_MIMES.has(mimeType);
+}
+
+/**
+ * Whether `head` (a file's first bytes) carries the signature of its declared PDF or Office type; true for any other
+ * type. Windows labels a .csv file application/vnd.ms-excel, so a .csv of plain text declared so is still accepted.
+ */
+function documentSignatureMatches(mimeType, head, filename = '') {
+  if (mimeType === PDF_MIME) return head.subarray(0, DOCUMENT_SIGNATURE_BYTES).includes('%PDF-');
+  if (!OFFICE_MIMES.has(mimeType)) return true;
+  if (head.subarray(0, 4).equals(ZIP_SIGNATURE) || head.subarray(0, 8).equals(CFB_SIGNATURE)) return true;
+  return mimeType === 'application/vnd.ms-excel' && /\.csv$/i.test(String(filename)) && head.length > 0 && !head.includes(0);
+}
+
+/** documentSignatureMatches for an uploaded file, in memory or on disk. */
+async function documentContentMatches(file) {
+  if (!hasDocumentSignature(file?.mimetype)) return true;
+  return documentSignatureMatches(file.mimetype, await readHeaderBytes(file, DOCUMENT_SIGNATURE_BYTES), file.originalname);
+}
+
 /**
  * Build a disk-backed multer wrapper exposing `.single`, `.array`, and `.fields`.
  *
@@ -257,5 +291,8 @@ module.exports = {
   fileUploadBody,
   hashUploadedFile,
   readHeaderBytes,
+  hasDocumentSignature,
+  documentSignatureMatches,
+  documentContentMatches,
   DEFAULT_MAX_BATCH_BYTES,
 };

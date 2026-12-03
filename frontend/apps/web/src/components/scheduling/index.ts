@@ -22,13 +22,8 @@ export {
   type PillarTokens,
 } from "./pillarTokens";
 
-// Error decoding + token persistence
+// Error decoding
 export { decodeError, fieldErrors, asSlotConflict } from "./decodeError";
-export {
-  saveManageToken,
-  getManageToken,
-  clearManageToken,
-} from "./manageToken";
 
 // Slot selection + conflict recovery
 export { default as SlotPicker, type SlotFetchRange } from "./SlotPicker";

@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import app.pantopus.android.core.routing.openWeb
 import app.pantopus.android.data.api.models.moments.MomentDotDto
 import app.pantopus.android.data.api.models.moments.MomentDotKinds
 import app.pantopus.android.data.api.models.moments.MomentDto
@@ -225,7 +226,7 @@ private fun DotCard(
             MomentDotKinds.LINK -> {
                 val host = dot.linkHost.orEmpty()
                 dot.title?.takeIf { it.isNotBlank() }?.let { Text(text = it, color = Color.White, fontSize = 15.sp) }
-                CardButton("Opens $host", tag = "moments.viewer.dotLink") { dot.url?.let { runCatching { uri.openUri(it.trim()) } } }
+                CardButton("Opens $host", tag = "moments.viewer.dotLink") { uri.openWeb(dot.url) }
             }
             MomentDotKinds.WHISPER -> app.pantopus.android.ui.screens.moments.viewer.sound.MomentWhisperPlay(dot)
             MomentDotKinds.THING -> app.pantopus.android.ui.screens.moments.fieldcard.MomentFieldCard(moment, dot)

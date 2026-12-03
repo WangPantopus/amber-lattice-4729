@@ -137,7 +137,8 @@ struct PlanGroupPayCard: View {
 
     private func copyButton(_ link: URL) -> some View {
         Button {
-            UIPasteboard.general.url = link
+            // The link hands out paid spots: this phone's pasteboard only, for a while.
+            SensitivePasteboard.copy(link.absoluteString)
             copied = true
         } label: {
             PlanButtonLabel(title: copied ? "Copied" : "Copy link", icon: .copy, kind: .secondary)

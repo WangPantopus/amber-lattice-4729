@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -157,6 +158,9 @@ class AppLockManager
          * In-memory (never persisted, exactly like RN's `useRef`) timestamp of
          * the last *successful* sensitive-action check, moved up when someone
          * leaves a sensitive screen. Feeds [isWithinSensitiveGracePeriod].
+         * Taken from [SystemClock.elapsedRealtime] (it counts deep sleep, and
+         * changing the phone's clock doesn't move it), like the background
+         * time the whole-app lock decides by.
          */
         private var lastSensitiveAuthAtMs: Long? = null
 
@@ -271,7 +275,7 @@ class AppLockManager
         private fun armBackground() {
             val id = userId ?: return
             didEnterBackground = true
-            prefs.edit().putLong(key("backgroundAt", id), System.currentTimeMillis()).apply()
+            prefs.edit().putLong(key("backgroundAt", id), SystemClock.elapsedRealtime()).apply()
             if (_preferenceEnabled.value) {
                 _isLocked.value = true
                 attemptedCurrentLock = false
@@ -284,11 +288,13 @@ class AppLockManager
             didEnterBackground = false
             val id = userId ?: return
             val backgroundAt = prefs.getLong(key("backgroundAt", id), 0L)
+            val now = SystemClock.elapsedRealtime()
             val elapsedMs =
-                if (backgroundAt > 0L) {
-                    (System.currentTimeMillis() - backgroundAt).coerceAtLeast(0L)
-                } else {
-                    0L
+                when {
+                    backgroundAt <= 0L -> 0L
+                    // Written before the phone restarted (the clock starts again at boot): away as long as can be.
+                    backgroundAt > now -> Long.MAX_VALUE
+                    else -> now - backgroundAt
                 }
             _foregroundReturn.value = ForegroundReturn((_foregroundReturn.value?.count ?: 0L) + 1, elapsedMs)
             if (!_preferenceEnabled.value) return
@@ -358,7 +364,7 @@ class AppLockManager
             if (authenticate(activity, reason = "Unlock Pantopus")) {
                 _isLocked.value = false
                 _lastError.value = null
-                lastSensitiveAuthAtMs = System.currentTimeMillis()
+                lastSensitiveAuthAtMs = SystemClock.elapsedRealtime()
                 recordUnlock()
             }
         }
@@ -424,7 +430,7 @@ class AppLockManager
                 return SensitiveActionOutcome.Failed("Your account changed. Please verify again.")
             }
             if (verified) {
-                lastSensitiveAuthAtMs = System.currentTimeMillis()
+                lastSensitiveAuthAtMs = SystemClock.elapsedRealtime()
                 return SensitiveActionOutcome.Verified
             }
             val message = _lastError.value ?: DEFAULT_VERIFY_FAILURE
@@ -458,7 +464,7 @@ class AppLockManager
                 .async {
                     verifySensitiveAction(activity, reason).also { outcome ->
                         if (outcome == SensitiveActionOutcome.Cancelled) {
-                            lastSensitiveCancelAtMs = System.currentTimeMillis()
+                            lastSensitiveCancelAtMs = SystemClock.elapsedRealtime()
                         }
                     }
                 }.also { sensitiveScreenCheck = it }
@@ -473,7 +479,7 @@ class AppLockManager
          * back from a quick look at another tab.
          */
         fun noteSensitiveScreenLeft() {
-            if (lastSensitiveAuthAtMs != null) lastSensitiveAuthAtMs = System.currentTimeMillis()
+            if (lastSensitiveAuthAtMs != null) lastSensitiveAuthAtMs = SystemClock.elapsedRealtime()
         }
 
         /** "Try again" on a guard, or coming back to one: this time it asks. */
@@ -483,7 +489,8 @@ class AppLockManager
 
         private fun wasJustCancelled(): Boolean {
             val last = lastSensitiveCancelAtMs ?: return false
-            return System.currentTimeMillis() - last < SENSITIVE_CANCEL_ECHO_MS
+            val elapsed = SystemClock.elapsedRealtime() - last
+            return elapsed >= 0 && elapsed < SENSITIVE_CANCEL_ECHO_MS
         }
 
         /**
@@ -571,7 +578,7 @@ class AppLockManager
                 backgroundedWhilePrompting = false
                 if (result == null) armBackground()
             }
-            if (result != null) lastSensitiveAuthAtMs = System.currentTimeMillis()
+            if (result != null) lastSensitiveAuthAtMs = SystemClock.elapsedRealtime()
             return result
         }
 
@@ -632,7 +639,8 @@ class AppLockManager
          */
         fun isWithinSensitiveGracePeriod(graceMs: Long = SENSITIVE_AUTH_GRACE_MS): Boolean {
             val last = lastSensitiveAuthAtMs ?: return false
-            return System.currentTimeMillis() - last < graceMs
+            val elapsed = SystemClock.elapsedRealtime() - last
+            return elapsed >= 0 && elapsed < graceMs
         }
 
         /**

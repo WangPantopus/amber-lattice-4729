@@ -15,7 +15,7 @@ final class NativePaymentSheetJourneyUITests: XCTestCase {
         let env = ProcessInfo.processInfo.environment
         let tipJourney = env["RUN_NATIVE_TIP_UI"] == "1" || env["RUN_NATIVE_COMPLETION_UI"] == "1"
         try XCTSkipUnless(tipJourney || env["RUN_NATIVE_PAYMENT_SHEET_UI"] == "1", "Requires disposable local payment fixture")
-        XCTAssertEqual(env["PAYMENT_SHEET_TEST_API"], tipJourney ? "http://127.0.0.1:18109" : "http://localhost:8000")
+        XCTAssertEqual(env["PAYMENT_SHEET_TEST_API"], tipJourney ? "http://127.0.0.1:18109" : "http://127.0.0.1:8000")
         email = try XCTUnwrap(env["PAYMENT_SHEET_TEST_EMAIL"])
         password = try XCTUnwrap(env["PAYMENT_SHEET_TEST_PASSWORD"])
         XCTAssertTrue(email.hasPrefix("bp-sheet-") && email.hasSuffix("@example.com"))
