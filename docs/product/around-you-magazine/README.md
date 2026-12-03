@@ -226,6 +226,8 @@ how many name the place, and does a story page ask for a subscription.
 - **Anchor post:** each story keeps the curator post of its earliest item, so reactions, replies and saves stay with it.
 - **Listings, road projects and forecast discussions** are stories of their own, ready at once with a facts brief:
   - a listing carries an Add to Calendar action;
+  - a listing keeps its event's own picture when the calendar gives one as a secure link (an `IMAGE`, or an `ATTACH`
+    marked as an image; at most one; never on a `TERMS_FORBID` site), as the row's `media_urls`;
   - a road project carries a closure action only when its record gives dates;
   - a forecast discussion is one story a day per forecast office (its county and metro share it), in the office's
     own sentences, following the office's newest discussion.

@@ -4,17 +4,22 @@
  * section shows five between all calendars; the Events list shows them all). Title: "<event> ·
  * <weekday, month day, time>" in the region's time zone. Body: "At <the event's LOCATION>. From <calendar>." (the
  * "At" part only when the event names a place; Around you's "Coming up" cards read it as the event's place). Link: the
- * event's own page, else the calendar's site.
+ * event's own page, else the calendar's site. Picture: the event's own image, when the calendar gives one as a secure
+ * link (an IMAGE, or an ATTACH it marks as an image), kept as the row's media_urls and shown from its own address,
+ * never copied; never one on a site whose own terms forbid reuse (TERMS_FORBID).
  */
 
 const { DateTime } = require('luxon');
 const { rrulestr } = require('rrule');
 const { pacedFetch } = require('../guardedFetch');
+const { termsForbid } = require('../stateOutlets');
 
 const AHEAD_MS = 7 * 24 * 3_600_000;
 const MAX_PER_CALENDAR = 10;
 const MAX_TITLE = 140;
 const MAX_PLACE = 120;
+// The longest picture link Around you shows (aroundYouService's MAX_PICTURE_LINK_LENGTH).
+const MAX_PICTURE_LINK = 2048;
 
 // Lines folded with a leading space or tab are one line (RFC 5545 3.1).
 function unfold(text) {
@@ -46,11 +51,34 @@ function unescape(value) {
     .trim();
 }
 
+// Where a property's name and parameters end: the first ':' outside a quoted parameter value, as in
+// 'IMAGE;ALTREP="https://…";VALUE=URI:https://…' (RFC 5545 3.2). Parameters are split at ';' the same way. A line whose
+// quotes never close is read up to its first ':' as before.
+function head(line) {
+  const parts = [];
+  let from = 0;
+  let quoted = false;
+  for (let at = 0; at < line.length; at += 1) {
+    const char = line[at];
+    if (char === '"') {
+      quoted = !quoted;
+    } else if (!quoted && char === ';') {
+      parts.push(line.slice(from, at));
+      from = at + 1;
+    } else if (!quoted && char === ':') {
+      parts.push(line.slice(from, at));
+      return { colon: at, parts };
+    }
+  }
+  const colon = line.indexOf(':');
+  return colon < 0 ? null : { colon, parts: line.slice(0, colon).split(';') };
+}
+
 // "DTSTART;TZID=America/Los_Angeles:20261124T100000" -> { name, params, value }.
 function property(line) {
-  const colon = line.indexOf(':');
-  if (colon < 0) return null;
-  const [name, ...rest] = line.slice(0, colon).split(';');
+  const found = head(line);
+  if (!found) return null;
+  const { colon, parts: [name, ...rest] } = found;
   const params = Object.fromEntries(rest.map((part) => {
     const eq = part.indexOf('=');
     return eq < 0 ? [part.toUpperCase(), ''] : [part.slice(0, eq).toUpperCase(), part.slice(eq + 1).replace(/^"|"$/g, '')];
@@ -89,7 +117,7 @@ function parseCalendar(text) {
   const calendar = { site: null, events: [] };
   let event = null;
   for (const line of lines) {
-    if (line === 'BEGIN:VEVENT') { event = { exdates: [] }; continue; }
+    if (line === 'BEGIN:VEVENT') { event = { exdates: [], images: [], attachments: [] }; continue; }
     if (line === 'END:VEVENT') { if (event) calendar.events.push(event); event = null; continue; }
     const prop = property(line);
     if (!prop) continue;
@@ -106,6 +134,8 @@ function parseCalendar(text) {
     else if (prop.name === 'RRULE') event.rrule = prop.value.trim();
     else if (prop.name === 'EXDATE') event.exdates.push(prop);
     else if (prop.name === 'RECURRENCE-ID') event.recurrence = prop;
+    else if (prop.name === 'IMAGE') event.images.push(prop);
+    else if (prop.name === 'ATTACH') event.attachments.push(prop);
   }
   return calendar;
 }
@@ -165,6 +195,25 @@ function secureLink(value) {
   } catch {
     return null;
   }
+}
+
+// The event's picture: an IMAGE given as a link (RFC 7986; a full-size, graphic or thumbnail one before a badge-sized
+// one), else an ATTACH the calendar marks as an image (FMTTYPE image/…), as "ATTACH;FMTTYPE=image/jpeg:https://…".
+// Pictures sent inside the file (base64) are skipped. At most one, https only, never on a TERMS_FORBID site.
+function pictureOf(event) {
+  const isLink = (prop) => !prop.params.ENCODING && ['', 'URI'].includes(String(prop.params.VALUE || '').toUpperCase());
+  const large = (prop) => /(^|,)\s*(FULLSIZE|GRAPHIC|THUMBNAIL)\s*(,|$)/i.test(prop.params.DISPLAY || '');
+  const images = (event.images || []).filter(isLink);
+  const candidates = [
+    ...images.filter(large),
+    ...images.filter((prop) => !large(prop)),
+    ...(event.attachments || []).filter((prop) => isLink(prop) && /^image\//i.test(prop.params.FMTTYPE || '')),
+  ];
+  for (const prop of candidates) {
+    const link = secureLink(String(prop.value || '').trim());
+    if (link && link.length <= MAX_PICTURE_LINK && !termsForbid(link)) return link;
+  }
+  return null;
 }
 
 // The rows for one calendar source row.
@@ -231,6 +280,7 @@ function calendarRows(region, source, text, now = Date.now()) {
         title: `${name} · ${whenLabel(at, allDay, allDay ? eventZone : zone)}`,
         body: bodyOf(event, source),
         url: secureLink(event.url) || site,
+        picture: pictureOf(event),
       };
     })
     .filter((row) => row.url);
