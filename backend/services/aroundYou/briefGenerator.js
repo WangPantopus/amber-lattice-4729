@@ -540,8 +540,8 @@ const SELF_PRAISE = new RegExp([
   '\\b(historic|landmark)\\s+(investments?|agreements?|deals?|legislation|laws?|bills?|steps?|day|milestones?|achievements?|funding|budgets?|wins?|victor(y|ies)|partnerships?|expansions?|announcements?|commitments?|moments?|packages?|plans?|efforts?|actions?|progress)\\b',
   '\\b(groundbreaking|unprecedented|transformative|game[- ]changing|world[- ]class|momentous|visionary|nation[- ]leading|first[- ]in[- ]the[- ]nation|unparalleled)\\b',
   '\\bbold\\s+(plans?|actions?|steps?|vision|investments?|moves?|agenda|leadership)\\b',
-  '\\b(proud|thrilled|delighted|excited|honou?red|pleased)\\s+to\\s+(announce|share|sign|welcome|celebrate|unveil|stand\\s+with|partner\\s+with)\\b',
-  '\\b(marks?|marking)\\s+an?\\s+(major|significant|important|historic)\\s+milestone\\b',
+  '\\b(proud|thrilled|delighted|excited|honou?red|pleased)\\s+to\\s+(announce|share|sign|welcome|celebrate|unveil|support|stand\\s+(with|alongside|behind)|partner\\s+with|work\\s+with)\\b',
+  '\\b(an?|this|another|marks?\\s+an?|marking\\s+an?)\\s+(major|significant|important|historic|key|huge|monumental)\\s+milestones?\\b',
 ].join('|'), 'i');
 // Said as the office's own words ("the governor's office called it a historic investment"): attributed, so it stays.
 const ATTRIBUTED = /\b(called|calls|describ(ed|es)|termed|terms|said|says|according to|in (its|their|his|her) words)\b/i;
