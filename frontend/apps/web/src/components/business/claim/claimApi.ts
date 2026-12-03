@@ -256,3 +256,28 @@ export function responseDate(at: string | null | undefined): string | null {
   const d = new Date(at);
   return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
+
+// Words that say what kind of company it is, not which one ("Citywide Custom Gutter LLC" is "Citywide Custom Gutter").
+const NAME_NOISE = new Set(['llc', 'inc', 'co', 'corp', 'corporation', 'company', 'ltd', 'the', 'and', 'of', 'pllc', 'pc', 'lp', 'llp', 'dba']);
+
+function nameWords(name: string): string[] {
+  return name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, ' ').split(' ').filter((w) => w && !NAME_NOISE.has(w));
+}
+
+/**
+ * Does a record's or listing's name read as the business's own? Same words in any case and punctuation, one name
+ * inside the other, or most words shared. Only a hint for asking first (a licence's legal name often differs from the
+ * trade name); the proof is what counts.
+ */
+export function namesReadAlike(a: string, b: string): boolean {
+  const wa = nameWords(a);
+  const wb = nameWords(b);
+  if (!wa.length || !wb.length) return true;
+  const ja = wa.join('');
+  const jb = wb.join('');
+  if (ja === jb || ja.includes(jb) || jb.includes(ja)) return true;
+  const sb = new Set(wb);
+  const shared = Array.from(new Set(wa)).filter((w) => sb.has(w)).length;
+  return shared / Math.min(new Set(wa).size, sb.size) >= 0.6;
+}

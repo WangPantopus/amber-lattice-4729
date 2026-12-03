@@ -29,8 +29,10 @@ function entityTypeFor(candidate: FindResult): string {
   return 'for_profit';
 }
 
-export default function ClaimFlow({ mode, businessId: givenBusinessId = null, initialQuery = '', onManual, onExit, onDone }: {
+export default function ClaimFlow({ mode, businessId: givenBusinessId = null, businessName = null, initialQuery = '', onManual, onExit, onDone }: {
   mode: 'create' | 'claim';
+  /** Claim mode: the business's own name, to ask before proving a record under another name. */
+  businessName?: string | null;
   businessId?: string | null;
   initialQuery?: string;
   onManual: (query: string) => void;
@@ -167,6 +169,7 @@ export default function ClaimFlow({ mode, businessId: givenBusinessId = null, in
               <StepHeading title="Is this you?">{foundIn(candidate)}</StepHeading>
               <IsThisYouStep
                 result={candidate}
+                businessName={mode === 'claim' ? businessName : null}
                 busy={busy}
                 refusal={refusal}
                 onConfirm={() => void confirmMine()}

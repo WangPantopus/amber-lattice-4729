@@ -49,6 +49,7 @@ export default function BusinessClaimPage() {
     <ClaimFlow
       mode="claim"
       businessId={businessId}
+      businessName={name}
       initialQuery={name}
       onManual={() => router.push(dashboard)}
       onExit={() => router.push(dashboard)}
