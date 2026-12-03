@@ -278,7 +278,7 @@ final class AroundYouMagazineModel {
 
     /// Opens the lead story beside the magazine, as the newspaper split shows it before anything is picked.
     func openLead(_ storyId: String, in order: [String]) {
-        open(storyId: storyId, in: order)
+        open(storyId: storyId, in: order, byPerson: false)
         openedByMagazine = true
     }
 
@@ -287,8 +287,10 @@ final class AroundYouMagazineModel {
         openedByMagazine = false
     }
 
-    /// Opens a story from a card. `order` is the list it was opened from (Prev and Next step through it).
-    func open(storyId: String, in order: [String]) {
+    /// Opens a story from a card. `order` is the list it was opened from (Prev and Next step through it). The person
+    /// opening a story whose reader was kept (Back, then the same story) has it read again; the lead the magazine opens
+    /// beside itself (`byPerson` false), again after a fold or a turn, reads nothing again.
+    func open(storyId: String, in order: [String], byPerson: Bool = true) {
         openedByMagazine = false
         readingOrder = order.isEmpty ? [storyId] : order
         guard openedStoryId != storyId else { return }
@@ -298,6 +300,7 @@ final class AroundYouMagazineModel {
             reader.stop()
         }
         readers = readers.filter { $0.key == storyId }
+        if byPerson { readers[storyId]?.openedAgain() }
     }
 
     /// A story asked for by a link (`TodayStoryLinks`): the magazine's screen opens it where the room is.
