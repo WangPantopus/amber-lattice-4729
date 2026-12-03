@@ -30,6 +30,7 @@ const logger = require('../../utils/logger');
 const { featuresOf, weightsOf, sameEvent } = require('./storyMatch');
 const { storyTopicsOf, capTopics } = require('./topics');
 const { kindOf, webLink, plainText } = require('./sections');
+const { STATE_CODES } = require('../../utils/usState');
 const {
   uuidFrom, slugify, bucketOfRegion, stateBucket, hostOf, rightsOfSource, accessOf, storyRights, isEventStory,
   isRoadStory, dateParts, roadDates, routeName,
@@ -155,21 +156,23 @@ function eventAction(item, row, region) {
 // A road project's name, dates and closure action, from its row: "014: Contract - XE3708 Cape Horn area" with
 // "Started Nov 29; ends Dec 2, 2026." → "SR 14: Cape Horn area", Nov 29 – Dec 2.
 function roadOf(item, row, region) {
-  const title = String(item.title || '');
+  const title = String(item._title || item.title || '').replace(/\s+/g, ' ').trim();
   const match = /^0*(\d{1,3}[A-Z]?):\s*(?:contract\s*-\s*\S+\s*)?(.*)$/i.exec(title);
-  const route = match ? routeName(match[1], region?.state) : null;
-  const where = match ? match[2].trim() : '';
-  const name = route ? `${route}${where ? `: ${where}` : ' roadwork'}` : title;
+  const route = match ? routeName(match[1], region?.state) : routeIn(title);
+  const where = match ? match[2].trim() : (firstSentence(title.replace(/^[^:]{1,40}:\s*/, '')) || null);
+  const short = route && match ? `${route}${where ? `: ${where}` : ' roadwork'}` : title.replace(/\s+:\s+/g, ': ');
+  const name = readableRoadTitle(short) ? short : roadHeadline(title, route);
   const zone = region?.timezone || 'America/Los_Angeles';
   const { start, end } = roadDates(item.summary || row.raw_body, zone);
   return {
     name,
     route,
     where: where || null,
+    work: workOf(title),
     when: item.summary || null,
     action: start || end ? {
       kind: 'closure',
-      title: `${name} roadwork`.replace(/ roadwork roadwork$/, ' roadwork'),
+      title: /roadwork|closure|construction|work zone|closed/i.test(name) ? name : `${name} roadwork`,
       starts_at: start || end,
       ends_at: start && end && end > start ? end : null,
       all_day: true,
@@ -181,6 +184,68 @@ function roadOf(item, row, region) {
   };
 }
 
+// The longest road project headline: a work zone registry's record can run to 500 characters (Maine's), Iowa's to 350.
+const ROAD_HEADLINE = 60;
+const ROUTE_IN = /\b(I|US|SR|SH|[A-Z]{2})[- ]?(\d{1,3}[A-Z]{0,2})\b/g;
+
+// The route a record names first ("SR-260", "I95", "MD 100", "US-34"), as people say it: I-95, US 34, SR 260.
+function routeIn(text) {
+  for (const found of String(text).matchAll(ROUTE_IN)) {
+    const [, prefix, number] = found;
+    if (prefix === 'I') return `I-${number}`;
+    if (prefix === 'US' || prefix === 'SR' || prefix === 'SH' || STATE_CODES.has(prefix)) return `${prefix} ${number}`;
+  }
+  return null;
+}
+
+function firstSentence(text) {
+  // Not after a street's or a place's short form ("Main St. Bridge", "Mt. Hood").
+  const sentence = String(text || '').split(/(?<=[a-z0-9)])(?<!\b(?:St|Rd|Ave|Dr|Blvd|Hwy|Mt|Ft|No|Co|Jr|Sr|Ln|Pkwy))\.\s+(?=[A-Z])/)[0]
+    .replace(/\.\s*$/, '').trim();
+  return sentence || null;
+}
+
+// A record's own title is the headline when it reads as one: short, in words, not a list of road codes in capitals
+// ("Janice Rd: work zone", "KY-424 at MM 1.0 in Taylor County"; not "SHOULDER WORK" or "BROADWAY ST / D / RT D").
+function readableRoadTitle(title) {
+  const letters = title.replace(/[^A-Za-z]/g, '').length;
+  const capitals = title.replace(/[^A-Z]/g, '').length;
+  return title.length <= ROAD_HEADLINE && /\s/.test(title) && !/[_/•@]/.test(title)
+    && !(letters > 8 && capitals / letters > 0.6);
+}
+
+// What the crews are doing, as a record says it.
+function workOf(text) {
+  const t = String(text).toLowerCase();
+  if (/bridge (is )?closed|bridge closure/.test(t)) return 'bridge closure';
+  if (/lanes? (is |are )?closed|lane closures?|alternating|reduced to one lane|lane restriction|one lane/.test(t)) return 'lane closures';
+  if (/\bclosed\b|\bclosures?\b/.test(t)) return 'closure';
+  if (/night ?time (construction|work)|night (construction|work)/.test(t)) return 'night work';
+  if (/construction/.test(t)) return 'construction';
+  if (/shoulder work/.test(t)) return 'shoulder work';
+  if (/work zone/.test(t)) return 'work zone';
+  return 'roadwork';
+}
+
+/**
+ * A long record's headline, at most 60 characters and never cut: its route (or road), the kind of work and the town it
+ * names ("US 34 lane closures near Creston" for Iowa's 338-character "US-34: Between IA 25 (Creston) and US 169 (1 mile
+ * west of the Thayer area). Road construction work is in progress. A lane is closed intermittently. …").
+ */
+function roadHeadline(title, route) {
+  // The road by its name when no route is given: the record's first road ("BROADWAY ST / D / …" → Broadway St).
+  const named = /^([A-Za-z0-9 .'’-]{3,30}?)\s*(?:\/|:)/.exec(title)?.[1].trim();
+  // A name in capitals reads in title case; a route code (TH-1) stays as the record wrote it.
+  const road = route || (named && /[a-z]/i.test(named)
+    ? (/\d/.test(named) ? named : named.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase())) : null);
+  const work = workOf(title);
+  const town = /\((?:near\s+)?([A-Z][A-Za-z.'’ -]{1,28}[a-z])\)/.exec(title)?.[1];
+  const county = /\bin ([A-Z][A-Za-z.'’ -]{1,24} County)\b/.exec(title)?.[1];
+  const place = town ? ` near ${town}` : county ? ` in ${county}` : '';
+  const what = road ? `${road} ${work}` : (work === 'roadwork' ? 'Road work' : work.charAt(0).toUpperCase() + work.slice(1));
+  return [`${what}${place}`, what].find((option) => option.length <= ROAD_HEADLINE) || what;
+}
+
 /** The facts of a road project as a brief: where, when, who reports it. Ready at once; no model writes it. */
 function roadBrief(road, outlet, now) {
   const host = outlet || 'The state transportation department';
@@ -190,7 +255,11 @@ function roadBrief(road, outlet, now) {
       `${host} lists this work zone in the national work zone registry [1].`,
       'Check the department\'s traffic map before you drive.',
     ],
-    sections: [{ heading: 'The work zone', paragraphs: [`${host} lists road work on ${road.name}. ${road.when || ''} [1]`.replace(/\s+\[1\]$/, ' [1]')] }],
+    sections: [{
+      heading: 'The work zone',
+      paragraphs: [`${host} lists ${road.work === 'roadwork' ? 'road work' : road.work} on ${road.route || road.name}${road.where && road.route ? `: ${road.where}` : ''}. ${road.when || ''} [1]`
+        .replace(/\.\.\s/, '. ').replace(/\s+\[1\]$/, ' [1]')],
+    }],
     key_facts: [
       ...(road.route ? [{ label: 'Road', value: road.route }] : []),
       ...(road.where ? [{ label: 'Where', value: road.where }] : []),
@@ -274,7 +343,8 @@ function entryOf(item, sectionId, row, region, sourceRow, now) {
   return {
     itemId: item.id,
     postId: item.post_id,
-    title: item.title,
+    // The whole headline (a page's row cuts one past 180 characters): a story's never trails off.
+    title: item._title || item.title,
     summary: item.summary || null,
     url: link,
     urlKey: normalLink(link),

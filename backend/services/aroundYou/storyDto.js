@@ -471,8 +471,77 @@ function storyCard(story, sources = [], { post = null, viewerPoint = null, timeZ
   };
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// A listing's place on a shelf card
+// ---------------------------------------------------------------------------------------------------------------
+
+const STREET_END = /^(street|st|avenue|ave|road|rd|drive|dr|lane|ln|boulevard|blvd|way|court|ct|place|pl|parkway|pkwy|highway|hwy|circle|cir|terrace|ter|trail|trl|loop|crossing|xing|square|sq|plaza|run|pike|row)\.?$/i;
+const SUITE = /^(suite|ste\.?|unit|apt\.?|#\S*|room|rm\.?)$/i;
+
+// "109 SW 1st Street Battle Ground WA 98604" → { street: '109 SW 1st Street', town: 'Battle Ground' }; the town is
+// what follows the street's last word (or its suite) before the state and ZIP, or `knownTown` when the address ends
+// with it. Null when the text isn't an address.
+function addressParts(text, knownTown = null) {
+  const match = /^(.*?)[,\s]+([A-Z]{2})\s+\d{5}(?:-\d{4})?\s*$/.exec(text) || /^(.*?),\s*([A-Z]{2})\s*$/.exec(text);
+  const body = (match ? match[1] : text).replace(/,\s*$/, '').trim();
+  const words = body.split(/[\s,]+/).filter(Boolean);
+  let cut = -1;
+  for (let index = 0; index < words.length; index += 1) {
+    const word = words[index];
+    if (STREET_END.test(word) || /\d/.test(word)) cut = index;
+    else if (SUITE.test(word) && index + 1 < words.length) { cut = index + 1; index += 1; }
+  }
+  let town = match ? words.slice(cut + 1).join(' ') : '';
+  let street = words.slice(0, cut + 1).join(' ');
+  if (knownTown && body.toLowerCase().endsWith(knownTown.toLowerCase()) && (!town || town.length > knownTown.length)) {
+    town = knownTown;
+    street = body.slice(0, body.length - knownTown.length).replace(/[\s,]+$/, '');
+  }
+  street = street.replace(/\s+(suite|ste\.?|unit|apt\.?|room|rm\.?)\s+\S+$/i, '').trim();
+  if (!street && !town) return null;
+  return { street: /^\d/.test(street) ? street : '', town: town || null };
+}
+
+/**
+ * A listing's place as a shelf card says it: the venue's name ("Battle Ground City Hall – City Council Chambers (2nd
+ * Floor) - 109 SW 1st Street Battle Ground WA 98604" → "Battle Ground City Hall"), with its town when that isn't the
+ * edition's and the name doesn't say it ("Playmakers Sports Bar & Grill, Ridgefield"); a bare address as "<street>,
+ * <town>" without the ZIP; a town alone as the town. `place` is the calendar's LOCATION as plain words (the calendar
+ * entry keeps all of it), `homeTown` the edition's town, `calendarTown` the calendar's own ("City of Lakeway" →
+ * "Lakeway"), used when the address doesn't name one.
+ */
+function shortPlace(place, { homeTown = null, calendarTown = null } = {}) {
+  const text = String(place || '').replace(/\s+/g, ' ').replace(/[\s…]+$/, '').trim();
+  if (!text) return null;
+  let parts = text.split(/\s+[-–—]\s+/);
+  // A venue run straight into its address ("The Black Pearl on the Columbia 56 S. First Street Washougal WA 98671").
+  const runOn = parts.length === 1 && /^(\D*?[a-z])\s+(\d{1,6}\s+\S.*\s[A-Z]{2}\s+\d{5}(?:-\d{4})?)$/.exec(text);
+  if (runOn && addressParts(runOn[2])?.street) parts = [runOn[1], runOn[2]];
+  const first = parts[0].split(/\s*\(/)[0].trim();
+  const venue = /^\d/.test(first) ? null : first;
+  const address = addressParts(venue ? parts.slice(1).join(' - ') : text, calendarTown);
+  const town = address?.town || (venue ? null : calendarTown) || null;
+  const same = (a, b) => Boolean(a && b) && a.toLowerCase() === b.toLowerCase();
+  if (venue && !addressParts(venue)?.street) {
+    // A venue that is only a town ("Jonestown TX 78645") reads as the town.
+    const only = /^(.*?)[,\s]+[A-Z]{2}\s+\d{5}/.exec(venue)?.[1];
+    if (only && !/\d/.test(only)) return only;
+    const named = town && !same(town, homeTown) && !venue.toLowerCase().includes(town.toLowerCase());
+    return named ? `${venue}, ${town}` : venue;
+  }
+  if (address?.street) return town ? `${address.street}, ${town}` : address.street;
+  return town || (venue || text);
+}
+
+/** The town a calendar is the government of: "City of Lakeway", "Town of Yacolt" → "Lakeway", "Yacolt". */
+function calendarTownOf(name) {
+  return /^(?:city|town|village|borough|township) of (.+)$/i.exec(String(name || '').trim())?.[1]?.trim() || null;
+}
+
 module.exports = {
   REACTIONS,
+  shortPlace,
+  calendarTownOf,
   SENSITIVE_REACTIONS,
   UNWRITTEN_MODELS,
   uuidFrom,

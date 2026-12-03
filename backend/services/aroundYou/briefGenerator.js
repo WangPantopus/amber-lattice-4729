@@ -510,6 +510,8 @@ function guard(reply, story, material, { limit, trim = false }) {
   // A long headline is written again by the model, never cut: what follows a colon is usually the news.
   const headlineWords = wordCount(headline);
   if (headlineWords > 16) problems.push(`the headline has ${headlineWords} words; write one of at most 12`);
+  // A headline that trails off reads as cut from someone else's: it is written again, whole.
+  if (/(…|\.\.\.)\s*$/.test(headline)) problems.push('the headline ends with an ellipsis; write a complete one of at most 12 words');
   const wordRule = [headline, dek, ...(reply?.in_15_seconds || []),
     ...(reply?.sections || []).flatMap((section) => [section?.heading, ...(section?.paragraphs || [])])]
     .some((text) => NEIGHBOR_WORDS.test(String(text || '')));
@@ -566,7 +568,8 @@ function guard(reply, story, material, { limit, trim = false }) {
   };
   return {
     brief,
-    headline: headlineOk && headline ? withoutNeighbor(headline) : null,
+    // A headline still too long or trailing off after the rewrite is dropped, never cut: the outlet's own stays.
+    headline: headlineOk && headline && headlineWords <= 16 && !/(…|\.\.\.)\s*$/.test(headline) ? withoutNeighbor(headline) : null,
     dek: dekOk && dek ? withoutNeighbor(dek) : null,
     topics: capTopics((Array.isArray(reply?.topics) ? reply.topics : []).filter((topic) => STORY_TOPIC_IDS.includes(topic))),
     isSensitive: reply?.is_sensitive === true,
