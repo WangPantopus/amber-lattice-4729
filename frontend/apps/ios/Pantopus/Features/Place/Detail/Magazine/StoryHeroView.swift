@@ -127,7 +127,7 @@ struct StoryHeroView: View {
                 .scaledFont(compact ? 24 : 28, weight: .bold, design: .serif, relativeTo: .title)
                 .foregroundStyle(ink.text)
                 .fixedSize(horizontal: false, vertical: true)
-            if let sub = stat.subValue, !sub.isEmpty {
+            if let sub = stat.subValue, !sub.isEmpty, sub.lowercased() != headline?.lowercased() {
                 Text(sub)
                     .scaledFont(12, weight: .medium, relativeTo: .caption)
                     .foregroundStyle(ink.textSecondary)
@@ -202,8 +202,14 @@ private struct StoryMapHero: View {
                 RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                     .strokeBorder(ink.border, lineWidth: 1)
             )
-            .overlay(alignment: .topLeading) { distancePill.padding(Spacing.s3) }
-            .overlay(alignment: .bottomLeading) { placeLabel.padding(Spacing.s3) }
+            // The pill and the place under it, top left: the bottom left is Apple Maps' own logo and Legal link.
+            .overlay(alignment: .topLeading) {
+                VStack(alignment: .leading, spacing: Spacing.s1 + 2) {
+                    distancePill
+                    placeLabel
+                }
+                .padding(Spacing.s3)
+            }
             .overlay(alignment: .bottomTrailing) {
                 if !compact { buttons.padding(Spacing.s3) }
             }

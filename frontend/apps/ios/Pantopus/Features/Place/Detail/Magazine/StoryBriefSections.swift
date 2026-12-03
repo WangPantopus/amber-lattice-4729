@@ -29,6 +29,7 @@ struct StoryReaderStyle {
 struct StoryInFifteen: View {
     let lines: [String]
     let style: StoryReaderStyle
+    let onCite: @MainActor (Int) -> Void
 
     var body: some View {
         let ink = style.ink
@@ -41,13 +42,18 @@ struct StoryInFifteen: View {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                     HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
-                        Text("•").foregroundStyle(ink.primary)
-                        Text(line)
-                            .foregroundStyle(ink.textStrong)
-                            .lineSpacing(style.bodySize * 0.45)
-                            .fixedSize(horizontal: false, vertical: true)
+                        Text("•")
+                            .font(.system(size: max(13, style.bodySize - 1)))
+                            .foregroundStyle(ink.primary)
+                        StoryCitedText(
+                            text: line,
+                            size: max(13, style.bodySize - 1),
+                            color: ink.textStrong,
+                            ink: ink,
+                            lineSpacing: style.bodySize * 0.45,
+                            onCite: onCite
+                        )
                     }
-                    .font(.system(size: max(13, style.bodySize - 1)))
                 }
             }
         }
@@ -165,7 +171,7 @@ struct StoryTimeline: View {
         }
         .overlay(alignment: .topLeading) {
             Circle()
-                .fill(latest ? ink.primaryFill : ink.border)
+                .fill(latest ? ink.primaryFill : ink.textMuted)
                 .frame(width: 10, height: 10)
                 .overlay(Circle().strokeBorder(ink.surfaceRaised, lineWidth: 2))
                 .offset(x: -(Spacing.s3 + 5), y: 2)

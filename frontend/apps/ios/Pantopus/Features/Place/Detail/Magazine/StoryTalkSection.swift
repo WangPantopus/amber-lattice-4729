@@ -89,7 +89,7 @@ struct StoryTalkSection: View {
                 .foregroundStyle(ink.text)
                 .accessibilityAddTraits(.isHeader)
             if story.isSensitive {
-                Text("A calmer set of reactions for a sensitive local story")
+                Text("Quieter reactions for sensitive local news")
                     .scaledFont(11, relativeTo: .caption2)
                     .foregroundStyle(ink.textMuted)
                     .fixedSize(horizontal: false, vertical: true)

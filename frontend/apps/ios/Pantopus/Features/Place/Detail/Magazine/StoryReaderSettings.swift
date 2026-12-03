@@ -63,8 +63,9 @@ struct StoryReaderAaPanel: View {
             }
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(ink.surfaceRaised)
+        .presentationBackground(ink.surfaceRaised)
         .environment(\.colorScheme, paper.colorScheme)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("storyReader.aaSheet")

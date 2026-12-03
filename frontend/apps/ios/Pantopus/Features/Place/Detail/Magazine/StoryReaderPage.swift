@@ -91,7 +91,7 @@ struct StoryReaderPage: View {
         let ink = style.ink
         if let brief = reader.brief {
             if !brief.inFifteenSeconds.isEmpty {
-                StoryInFifteen(lines: brief.inFifteenSeconds, style: style).id("in15")
+                StoryInFifteen(lines: brief.inFifteenSeconds, style: style, onCite: reader.cite).id("in15")
             }
             if !brief.keyFacts.isEmpty {
                 StoryKeyFacts(facts: brief.keyFacts, style: style).id("facts")
@@ -272,10 +272,12 @@ struct StoryHeadlineBlock: View {
                     .padding(.horizontal, Spacing.s2 + 2)
                     .padding(.vertical, 2)
                     .background(story.isSensitive ? ink.amberTint : ink.primaryTint, in: Capsule())
-                ForEach(metaParts, id: \.self) { part in
-                    Text(part)
+                ForEach(Array(metaParts.enumerated()), id: \.offset) { index, part in
+                    // "2 min brief · Published 8:15 AM · Updated 18m ago", each part wrapping as a whole.
+                    (Text(index == 0 ? "" : "· ").foregroundStyle(ink.textMuted)
+                        + Text(part).foregroundStyle(part.hasPrefix("Updated") ? ink.primary : ink.textMuted))
                         .scaledFont(12, weight: .semibold, relativeTo: .caption)
-                        .foregroundStyle(part.hasPrefix("Updated") ? ink.primary : ink.textMuted)
+                        .padding(.vertical, 2)
                 }
             }
             Text(story.headline)

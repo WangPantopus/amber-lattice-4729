@@ -40,7 +40,8 @@ struct StoryReaderScreen: View {
                 StoryReaderPlaceholder()
             }
         }
-        .clipped()
+        // Keeps a sliding story inside its page, while the paper still runs under the status bar and the tab bar.
+        .mask(Rectangle().ignoresSafeArea())
     }
 
     /// Prev or Next: the story before or after this one in the list it was opened from.

@@ -27,16 +27,17 @@ struct StorySourcesSection: View {
         let ink = style.ink
         VStack(alignment: .leading, spacing: Spacing.s3) {
             Rectangle().fill(ink.border).frame(height: 1)
-            HStack(alignment: .firstTextBaseline) {
-                Text("Sources & Further Reading (\(sources.count))".uppercased())
-                    .scaledFont(12, weight: .heavy, relativeTo: .caption)
-                    .kerning(0.6)
-                    .foregroundStyle(ink.textSecondary)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: Spacing.s2)
-                Text("Opens original reporting")
-                    .scaledFont(11, relativeTo: .caption2)
-                    .foregroundStyle(ink.textMuted)
+            // Side by side where it fits; the note goes under the heading on a narrow reader.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    heading(ink)
+                    Spacer(minLength: Spacing.s2)
+                    note(ink)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    heading(ink)
+                    note(ink)
+                }
             }
             VStack(spacing: Spacing.s2) {
                 ForEach(sources) { source in
@@ -54,6 +55,21 @@ struct StorySourcesSection: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("storySources")
+    }
+
+    private func heading(_ ink: ReaderInk) -> some View {
+        Text("Sources & Further Reading (\(sources.count))".uppercased())
+            .scaledFont(12, weight: .heavy, relativeTo: .caption)
+            .kerning(0.6)
+            .foregroundStyle(ink.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func note(_ ink: ReaderInk) -> some View {
+        Text("Opens original reporting")
+            .scaledFont(11, relativeTo: .caption2)
+            .foregroundStyle(ink.textMuted)
     }
 
     /// The scroll anchor of the source cited as `[index]`.
@@ -83,11 +99,10 @@ private struct StorySourceCard: View {
                         .frame(minWidth: 26, minHeight: 26)
                         .background(ink.primaryTintStrong, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: Spacing.s1 + 2) {
+                        MagazineFlow(spacing: Spacing.s1 + 2) {
                             Text(source.outletName)
                                 .scaledFont(12, weight: .bold, relativeTo: .caption)
                                 .foregroundStyle(ink.text)
-                                .lineLimit(1)
                             accessBadge
                             if let time = MagazineTime.ago(source.publishedAt) {
                                 Text("· \(time)")

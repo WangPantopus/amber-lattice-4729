@@ -133,11 +133,13 @@ struct MagazineComingUp: View {
             MagazineSectionHeading(title: title, trailing: "Local calendars")
                 .padding(.horizontal, Spacing.s4)
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: Spacing.s2 + 2) {
+                // Every card as tall as the tallest, so a long title or place never cuts a card's foot off.
+                HStack(alignment: .top, spacing: Spacing.s2 + 2) {
                     ForEach(events) { event in
                         card(event)
                     }
                 }
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, Spacing.s4)
                 .padding(.bottom, Spacing.s1)
             }

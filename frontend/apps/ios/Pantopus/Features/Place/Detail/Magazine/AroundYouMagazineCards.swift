@@ -94,16 +94,23 @@ struct MagazineLeadCard: View {
                 .frame(height: 1)
                 .padding(.top, Spacing.s1)
             HStack(spacing: Spacing.s3) {
-                Text("\(counts.reactionEmoji) \(counts.reactions)")
-                Label {
-                    Text(counts.replies == 1 ? "1 local" : "\(counts.replies) locals")
-                } icon: {
-                    Icon(.messageCircle, size: 12, color: Theme.Color.appTextSecondary)
+                // Counts that are still 0 are left out: a new story reads clean, not "0 · 0 · 0".
+                if counts.reactions > 0 {
+                    Text("\(counts.reactionEmoji) \(counts.reactions)")
                 }
-                Label {
-                    Text("\(counts.reposts)")
-                } icon: {
-                    Icon(.arrowsRepeat, size: 12, color: Theme.Color.appTextSecondary)
+                if counts.replies > 0 {
+                    Label {
+                        Text(counts.replies == 1 ? "1 local" : "\(counts.replies) locals")
+                    } icon: {
+                        Icon(.messageCircle, size: 12, color: Theme.Color.appTextSecondary)
+                    }
+                }
+                if counts.reposts > 0 {
+                    Label {
+                        Text("\(counts.reposts)")
+                    } icon: {
+                        Icon(.arrowsRepeat, size: 12, color: Theme.Color.appTextSecondary)
+                    }
                 }
                 Spacer(minLength: Spacing.s2)
                 Text("Read brief →")
@@ -143,22 +150,28 @@ struct MagazineStoryRow: View {
                             .multilineTextAlignment(.leading)
                             .lineLimit(2)
                     }
-                    HStack(spacing: Spacing.s3) {
-                        Text("\(counts.reactionEmoji) \(counts.reactions)")
-                        Label {
-                            Text(counts.replies == 1 ? "1 reply" : "\(counts.replies) replies")
-                        } icon: {
-                            Icon(.messageCircle, size: 11, color: Theme.Color.appTextMuted)
+                    if counts.reactions > 0 || counts.replies > 0 || story.isOfficial {
+                        HStack(spacing: Spacing.s3) {
+                            if counts.reactions > 0 {
+                                Text("\(counts.reactionEmoji) \(counts.reactions)")
+                            }
+                            if counts.replies > 0 {
+                                Label {
+                                    Text(counts.replies == 1 ? "1 reply" : "\(counts.replies) replies")
+                                } icon: {
+                                    Icon(.messageCircle, size: 11, color: Theme.Color.appTextMuted)
+                                }
+                            }
+                            if story.isOfficial {
+                                Text("Official brief")
+                                    .foregroundStyle(Theme.Color.success)
+                            }
                         }
-                        if story.isOfficial {
-                            Text("Official brief")
-                                .foregroundStyle(Theme.Color.success)
-                        }
+                        .labelStyle(MagazineCountLabelStyle())
+                        .scaledFont(11, weight: .semibold, relativeTo: .caption2)
+                        .foregroundStyle(Theme.Color.appTextMuted)
+                        .padding(.top, Spacing.s1)
                     }
-                    .labelStyle(MagazineCountLabelStyle())
-                    .scaledFont(11, weight: .semibold, relativeTo: .caption2)
-                    .foregroundStyle(Theme.Color.appTextMuted)
-                    .padding(.top, Spacing.s1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 MagazineStoryTile(story: story)
