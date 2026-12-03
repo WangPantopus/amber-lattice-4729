@@ -57,7 +57,9 @@ const {
 } = require('./aroundYou/magazine');
 const { ensureBrief, onBriefSaved, writerReady, budget } = require('./aroundYou/briefGenerator');
 const { storyCard } = require('./aroundYou/storyDto');
-const { resolveAround, markRegionsOpened } = require('./aroundYou/geoResolver');
+const geoResolver = require('./aroundYou/geoResolver');
+
+const { resolveAround, markRegionsOpened } = geoResolver;
 
 const HOUR_MS = 3_600_000;
 const CACHE_TTL_MS = 300_000;
@@ -77,8 +79,8 @@ let rightsProbe = { columns: null, expires: 0 };
 
 async function sourceColumns() {
   if (rightsProbe.columns && Date.now() < rightsProbe.expires) return rightsProbe.columns;
-  const { error } = await supabaseAdmin.from('seeder_sources').select('rights_tier, url').limit(1);
-  const columns = error ? `${SOURCE_COLUMNS}, url` : `${SOURCE_COLUMNS}, url, rights_tier`;
+  const { error } = await supabaseAdmin.from('seeder_sources').select('rights_tier, url, review_state').limit(1);
+  const columns = error ? `${SOURCE_COLUMNS}, url` : `${SOURCE_COLUMNS}, url, rights_tier, review_state`;
   rightsProbe = { columns, expires: Date.now() + RIGHTS_PROBE_MS };
   return columns;
 }
@@ -104,6 +106,15 @@ const pageCache = new Map();
 const pageBuilds = new Map(); // region ids -> the read in flight, so one process builds a page once
 const lastCounted = new Map(); // user id -> when their open was last counted
 
+// A region made, keyed, moved or switched on or off anywhere (AYM-SOURCES' writers bump seeder_config; each process
+// notices within 30 seconds): the pages and the regions this process keeps are read again, not five minutes later.
+if (typeof geoResolver.onRegionsChanged === 'function') {
+  geoResolver.onRegionsChanged(() => {
+    regionsCache = { rows: null, expires: 0 };
+    pageCache.clear();
+  });
+}
+
 async function activeRegions() {
   const now = Date.now();
   if (regionsCache.rows && now < regionsCache.expires) return regionsCache.rows;
@@ -112,7 +123,8 @@ async function activeRegions() {
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabaseAdmin
       .from('seeder_config')
-      .select('region, lat, lng, radius_meters, display_name, curator_user_id, timezone, state, county_name, provisioned_by, geo_tier, geo_key, last_opened_at')
+      .select('region, lat, lng, radius_meters, display_name, curator_user_id, timezone, state, county_name, county_fips, '
+        + 'metro_code, provisioned_by, geo_tier, geo_key, last_opened_at')
       .eq('active', true)
       .order('region', { ascending: true })
       .range(from, from + 999);
@@ -307,6 +319,29 @@ function withPostIds(sections) {
     .map((section) => ({ ...section, items: section.items.map((item) => ({ ...item, post_id: postIdFor(item.id) })) }));
 }
 
+// The rows of sources these queue rows name that the regions read don't carry (a calendar AYM-SOURCES moved from a
+// county to its town keeps its older rows in the county): their names and rules still apply to those rows.
+async function movedSources(queueRows, sourceRows, columns) {
+  const missing = [...new Set(queueRows.map((row) => row.source).filter((id) => id && !sourceRows.has(id)))];
+  if (!missing.length) return sourceRows;
+  const found = [];
+  for (const batch of chunks(missing, 100)) {
+    const { data, error } = await supabaseAdmin.from('seeder_sources').select(columns).in('source_id', batch);
+    if (error) {
+      logger.warn('Around you moved sources could not be read', { error: error.message });
+      return sourceRows;
+    }
+    found.push(...(data || []));
+  }
+  const all = new Map(sourceRows);
+  for (const row of found) {
+    const before = all.get(row.source_id);
+    // An active region's row speaks before a paused or quarantined one.
+    if (!before || (before.active === false && row.active !== false)) all.set(row.source_id, row);
+  }
+  return all;
+}
+
 // A source's row by its id: the nearer region's row speaks where two regions carry the same source.
 function sourcesById(rows, regionIds) {
   const kept = new Map();
@@ -342,7 +377,7 @@ async function readPage(regions, geo = null) {
   if (sources.error) logger.warn('Around you sources could not be read', { error: sources.error.message });
   // A source's name, keep window, access and topic are niceties: without the table's answer an item is named for
   // its site.
-  const sourceRows = sourcesById(sources.data, regionIds);
+  const sourceRows = await movedSources(queue.data || [], sourcesById(sources.data, regionIds), columns);
   // The nearest region's items first, newest first within a region: a place between two metros reads its own news
   // before the next one's.
   const order = new Map(regionIds.map((id, index) => [id, index]));
@@ -392,8 +427,11 @@ async function readPage(regions, geo = null) {
   // The Magazine (AYM): the items in stories (once their posts are made), and the edition they make. A failure leaves
   // the page as it was; the apps from before the magazine never read it.
   const rowsById = new Map(rows.map((row) => [row.id, row]));
+  // Which towns, counties and metro areas are one family (a town's item may join its county's story): every active
+  // region, as the hourly pass reads them.
+  const tierRegions = postsReady ? await activeRegions().catch(() => regions) : regions;
   const storyOfItem = postsReady
-    ? await clusterSections({ sections: echoes, rowsById, regionOfItem, regions, sourceRows, now }).catch((err) => {
+    ? await clusterSections({ sections: echoes, rowsById, regionOfItem, regions, tierRegions, sourceRows, now }).catch((err) => {
       logger.warn('Around you stories could not be clustered', { error: err.message });
       return new Map(rows.filter((row) => row.story_id).map((row) => [row.id, row.story_id]));
     })
@@ -752,7 +790,8 @@ async function archivePass({ sinceHours = 3 } = {}) {
   for (const region of regions) {
     const regionRows = byRegion.get(region.region);
     if (!regionRows) continue;
-    const sourceRows = sourcesById(sources.filter((row) => row.region === region.region), [region.region]);
+    const sourceRows = await movedSources(regionRows, sourcesById(sources.filter((row) => row.region === region.region),
+      [region.region]), columns);
     const sections = withPostIds(buildSections(regionRows, sourceRows, [region], Date.now(), { everything: true, anyAge: true }));
     stories += sections.reduce((count, section) => count + section.items.length, 0);
     try {
@@ -764,7 +803,8 @@ async function archivePass({ sinceHours = 3 } = {}) {
       // The stories these items make (AYM), whether or not anyone opened the place.
       await clusterSections({
         sections: storySections,
-        rowsById: new Map(regionRows.map((row) => [row.id, row])), regionOfItem, regions: [region], sourceRows,
+        rowsById: new Map(regionRows.map((row) => [row.id, row])), regionOfItem, regions: [region], tierRegions: regions,
+        sourceRows,
       });
     } catch (err) {
       logger.warn('Around you history could not be kept for a region', { region: region.region, error: err.message });

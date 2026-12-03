@@ -237,12 +237,18 @@ router.post('/sources/:id/approve', validate(approveSchema), async (req, res) =>
     if ('auto_approved' in row) update.auto_approved = false;
     if ('consecutive_failures' in row) update.consecutive_failures = 0;
     if ('user_flag_count' in row) update.user_flag_count = 0;
+    // With its failures and reports cleared, its health is what its last item says.
+    if ('health_score' in row) {
+      update.health_score = require('../services/aroundYou/sourceHealth').healthScore({ failures: 0, lastItemAt: row.last_item_at, flags: 0 });
+    }
     // Piece 2's columns, where they are there.
     if ('access' in row) update.access = req.body.access;
     if ('keep_hours' in row) update.keep_hours = req.body.keep_hours;
     if ('topic' in row) update.topic = req.body.topic;
     const { data, error } = await supabaseAdmin.from('seeder_sources').update(update).eq('id', row.id).select('*').single();
     if (error) throw error;
+    // Every process reads the region again (its pages follow).
+    await require('../services/aroundYou/geoResolver').touchRegions([row.region]);
     logger.info('Around you source approved', { region: row.region, source: row.source_id, reviewer: req.user.id });
     return res.json({ source: sourceView(data) });
   } catch (err) {
@@ -265,6 +271,7 @@ router.post('/sources/:id/reject', async (req, res) => {
       ...('auto_approved' in row ? { auto_approved: false } : {}),
     }).eq('id', row.id).select('*').single();
     if (error) throw error;
+    if (row.active) await require('../services/aroundYou/geoResolver').touchRegions([row.region]);
     logger.info('Around you source rejected', { region: row.region, source: row.source_id, reviewer: req.user.id });
     return res.json({ source: sourceView(data) });
   } catch (err) {
