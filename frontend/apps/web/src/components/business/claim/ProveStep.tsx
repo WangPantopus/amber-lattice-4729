@@ -162,6 +162,7 @@ function RefusalNotice({ refusal, onResend, onCall, onOtherWay, retryLabel }: {
   if (!refusal || refusal.code === 'wrong_code') return null;
   switch (refusal.code) {
     case 'code_expired':
+    case 'code_used':
       return (
         <Notice tone="warn" testId="claim-refusal-expired" action={onResend && <PrimaryButton onClick={onResend}>Send a new code</PrimaryButton>}>
           {refusal.message || 'That code ran out. Codes are good for 10 minutes.'}
