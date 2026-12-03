@@ -16,9 +16,17 @@
  *     GET   /:businessId/invoices             its invoices, pay-links and counter payments
  *     GET   /:businessId/invoices/:invoiceId  one of them
  *     PATCH /:businessId/invoices/:invoiceId  { status: 'void' }
+ *     GET   /:businessId/money                the caller's money permissions and the business's switches
+ *     POST  /:businessId/pay-links            a single-use pay-link, optionally emailed once (business_pay_links)
+ *     GET   /:businessId/counter-qr           the counter QR's link and tip setting; PATCH { tips_on }
  *     GET   /:businessId/payments             its captured payments across every rail; /:paymentId one in full
  *     POST  /:businessId/payments/:paymentId/refund   all or part, until paid out (business_invoice_refunds)
- *     GET   /:businessId/statement            the month (business_statement)
+ *     GET   /:businessId/statement            the month (business_statement); statement.csv the same as a spreadsheet
+ *     GET   /:businessId/customers            people you know (business_statement); /:userId/history their dealings
+ *
+ *   The counter (a signed-in customer paying the business in person)
+ *     POST /:businessId/counter-pay/quote     { amount_cents, tip_cents }: the server's lines; nothing saved
+ *     POST /:businessId/counter-pay           a fresh invoice of their own and its payment sheet
  *
  * Literal /invoices/* routes come before /:businessId/* so "invoices" is never read as a business id.
  */
@@ -40,6 +48,9 @@ const shared = require('../services/businessMoney/shared');
 const invoicePayments = require('../services/businessMoney/invoicePayments');
 const businessRefunds = require('../services/businessMoney/refunds');
 const paymentViews = require('../services/businessMoney/paymentViews');
+const payLinks = require('../services/businessMoney/payLinks');
+const customers = require('../services/businessMoney/customers');
+const { financialWriteLimiter } = require('../middleware/rateLimiter');
 
 const router = express.Router();
 
@@ -79,10 +90,13 @@ function payerView(invoice) {
   return out;
 }
 
-function payLinkUrl(token) {
-  const base = String(process.env.PUBLIC_WEB_URL || process.env.APP_URL || 'https://pantopus.com').trim().replace(/\/+$/, '');
-  return `${base}/pay/${token}`;
-}
+const payLinkUrl = (token) => payLinks.payLinkUrl(token);
+
+// A counter payment is a row the customer starts for themselves when they tap Pay. One they left unpaid (they backed
+// out, or changed the amount) is nothing the business asked for and nothing they owe: it is never listed as an invoice,
+// to them or to the business, and never makes them someone the business "invoiced". Once paid it is listed like any
+// other (and stays listed if it is later refunded).
+const NOT_AN_UNPAID_COUNTER_ROW = 'way_in.is.null,way_in.neq.counter_qr,paid_at.not.is.null';
 
 // ============ THE PAYER'S SIDE ============
 
@@ -98,6 +112,7 @@ router.get('/invoices/received', verifyToken, async (req, res) => {
       .in('status', ['sent', 'viewed', 'overdue', 'paid'])
       // A check at a plan (Plans for the holidays B5) is paid on the plan, never listed as an invoice.
       .is('plan_post_id', null)
+      .or(NOT_AN_UNPAID_COUNTER_ROW)
       .order('created_at', { ascending: false })
       .range((page - 1) * pageSize, page * pageSize - 1);
     if (error) {
@@ -227,7 +242,9 @@ router.post('/invoices/:invoiceId/confirm', verifyToken, async (req, res) => {
     }
     if (result.outcome === 'void') return res.status(400).json({ error: 'This invoice has been voided', code: 'INVOICE_VOID' });
     if (result.outcome !== 'paid') return res.status(409).json({ error: "This payment hasn't gone through yet.", code: 'PAYMENT_NOT_COMPLETE' });
-    res.json({ invoice: payerView(result.invoice) });
+    // A counter payment answers its green paid screen too (C2), to show the staff.
+    const paidScreen = invoicePayments.wayOf(result.invoice) === 'invoice' ? null : await payLinks.paidScreen(result.invoice);
+    res.json({ invoice: payerView(result.invoice), ...(paidScreen ? { paid_screen: paidScreen } : {}) });
   } catch (err) {
     sendError(res, err, 'Failed to confirm payment', 'Confirm invoice payment error');
   }
@@ -252,7 +269,7 @@ async function knownInvoiceRecipients(businessId, senderId, onlyUserId = null) {
   const connected = supabaseAdmin.from('Relationship').select('requester_id, addressee_id').eq('status', 'accepted');
   const sources = await Promise.all([
     recent(supabaseAdmin.from('BusinessInvoice').select('recipient_user_id')
-      .eq('business_user_id', businessId).not('recipient_user_id', 'is', null), 'recipient_user_id', 'created_at'),
+      .eq('business_user_id', businessId).not('recipient_user_id', 'is', null).or(NOT_AN_UNPAID_COUNTER_ROW), 'recipient_user_id', 'created_at'),
     recent(supabaseAdmin.from('Booking').select('invitee_user_id').eq('owner_type', 'business')
       .eq('owner_id', businessId).not('invitee_user_id', 'is', null), 'invitee_user_id', 'created_at'),
     recent(supabaseAdmin.from('Gig').select('user_id').eq('accepted_by', businessId), 'user_id', 'accepted_at'),
@@ -275,8 +292,10 @@ async function knownInvoiceRecipients(businessId, senderId, onlyUserId = null) {
     onlyUserId
       ? supabaseAdmin.from('BusinessCustomer').select('user_id').eq('business_user_id', businessId).eq('user_id', onlyUserId)
         .not('hidden_at', 'is', null).limit(1)
-      : supabaseAdmin.from('BusinessCustomer').select('user_id').eq('business_user_id', businessId).not('hidden_at', 'is', null)
-        .limit(10000),
+      // Every one of them, however many (read in ranges: the database's API answers at most 1,000 rows at a time).
+      : shared.readAllRows((from, to) => supabaseAdmin.from('BusinessCustomer').select('user_id', { count: 'exact' })
+        .eq('business_user_id', businessId).not('hidden_at', 'is', null).order('user_id').range(from, to))
+        .then((data) => ({ data, error: null }), (error) => ({ data: null, error })),
   ]);
   const failed = sources.find((r) => r.error);
   if (failed) throw failed.error;
@@ -591,6 +610,7 @@ router.get('/:businessId/invoices', verifyToken, async (req, res) => {
       .eq('business_user_id', businessId)
       // Checks at a plan (B5) are on the plan's guest list, not here.
       .is('plan_post_id', null)
+      .or(NOT_AN_UNPAID_COUNTER_ROW)
       .order('created_at', { ascending: false })
       .range((page - 1) * pageSize, page * pageSize - 1);
     if (req.query.status) query = query.eq('status', String(req.query.status));
@@ -669,6 +689,170 @@ router.patch('/:businessId/invoices/:invoiceId', verifyToken, async (req, res) =
     res.json({ invoice: row });
   } catch (err) {
     sendError(res, err, 'Failed to void invoice', 'Void invoice error');
+  }
+});
+
+// ============ THE MONEY HUB'S SWITCHES ============
+
+/**
+ * GET /:businessId/money — what the signed-in team member's Money screens may show: their money permissions, the
+ * business's switches (read for the business, so the apps can't read them through the user's own flag route), and
+ * whether the business can take payments now. Any active team member; the screens themselves check again.
+ */
+router.get('/:businessId/money', verifyToken, async (req, res) => {
+  try {
+    const { businessId } = req.params;
+    const acting = await actingFor(req, res, null);
+    if (!acting) return;
+    const { getUserAccess } = require('../utils/businessPermissions');
+    const access = await getUserAccess(businessId, req.user.id);
+    const can = (perm) => access.permissions.includes(perm);
+    const [payLinksOn, tipsOn, refundsOn, statementOn, ready, business] = await Promise.all([
+      isFeatureEnabled('business_pay_links', String(businessId)),
+      isFeatureEnabled('business_invoice_tips', String(businessId)),
+      isFeatureEnabled('business_invoice_refunds', String(businessId)),
+      isFeatureEnabled('business_statement', String(businessId)),
+      shared.payoutAccountReady(businessId).then(Boolean),
+      payLinks.publicBusiness(businessId),
+    ]);
+    res.json({
+      can_view: can('finance.view'),
+      can_manage: can('finance.manage'),
+      can_see_customers: can('insights.view'),
+      switches: { pay_links: payLinksOn, invoice_tips: tipsOn, invoice_refunds: refundsOn, statement: statementOn },
+      payouts_ready: ready,
+      verified_published: Boolean(business?.verified && business?.published),
+      counter_qr_url: payLinksOn && business?.username ? payLinks.counterUrl(business.username) : null,
+    });
+  } catch (err) {
+    sendError(res, err, 'Failed to load money settings', 'Money hub error');
+  }
+});
+
+// ============ PAY-LINKS AND THE COUNTER QR (business_pay_links) ============
+
+const createPayLinkSchema = Joi.object({
+  line_items: lineItemsSchema.required(),
+  tax_cents: Joi.number().integer().min(0).optional(),
+  tips_on: Joi.boolean().optional(),
+  memo: Joi.string().max(1000).allow('', null).optional(),
+  due_date: Joi.date().iso().allow(null).optional(),
+  // The staff's own note of who it is for; never shown publicly.
+  customer_label: Joi.string().max(120).allow('', null).optional(),
+  recipient_email: Joi.string().email().max(320).allow('', null).optional(),
+  client_request_id: Joi.string().uuid().optional(),
+});
+
+/**
+ * POST /:businessId/pay-links — a single-use pay-link (https://pantopus.com/pay/<token>), optionally emailed once. A
+ * verified business with a published page and payouts set up; finance.manage. Answers { invoice, email }.
+ */
+router.post('/:businessId/pay-links', verifyToken, validate(createPayLinkSchema), async (req, res) => {
+  try {
+    const { businessId } = req.params;
+    if (!(await isFeatureEnabled('business_pay_links', String(businessId)))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    const acting = await actingFor(req, res, 'finance.manage', { needsVerified: true });
+    if (!acting) return;
+    const subtotal = subtotalOf(req.body.line_items);
+    const options = await tipsAndTax(req, res, subtotal);
+    if (!options) return;
+    const made = await payLinks.createPayLink({
+      businessId, actorId: req.user.id, lineItems: req.body.line_items, taxCents: options.taxCents, tipsOn: options.tipsOn,
+      memo: req.body.memo || null, dueDate: req.body.due_date || null, customerLabel: req.body.customer_label || null,
+      recipientEmail: req.body.recipient_email || null, clientRequestId: req.body.client_request_id || null,
+    });
+    void audit({ businessUserId: businessId, actorUserId: req.user.id, action: 'finance.pay_link_create', targetType: 'BusinessInvoice',
+      targetId: made.invoice.id, metadata: { total_cents: made.invoice.total_cents, emailed: Boolean(made.email?.sent) } });
+    const [row] = await businessRows([made.invoice]);
+    res.status(201).json({ invoice: row, email: made.email });
+  } catch (err) {
+    sendError(res, err, 'Failed to make the payment link', 'Create pay-link error');
+  }
+});
+
+/** The counter QR as the business sees it, or null when the business has no username yet. */
+async function counterQrView(businessId) {
+  const business = await payLinks.publicBusiness(businessId);
+  if (!business?.username) return null;
+  const ready = Boolean(await shared.payoutAccountReady(businessId));
+  return {
+    url: payLinks.counterUrl(business.username),
+    tips_on: business.counter_qr_tips_on,
+    tips_available: await isFeatureEnabled('business_invoice_tips', String(businessId)),
+    ready: ready && business.verified && business.published,
+    not_ready_text: !ready ? 'Set up payouts first.' : (!business.verified || !business.published)
+      ? 'The counter QR works once Pantopus has verified your business and its page is published.' : null,
+  };
+}
+
+/** GET /:businessId/counter-qr — the counter QR's link and whether it asks for a tip (finance.view). */
+router.get('/:businessId/counter-qr', verifyToken, async (req, res) => {
+  try {
+    const { businessId } = req.params;
+    if (!(await isFeatureEnabled('business_pay_links', String(businessId)))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    const acting = await actingFor(req, res, 'finance.view');
+    if (!acting) return;
+    const view = await counterQrView(businessId);
+    if (!view) return res.status(409).json({ error: 'Choose a username for this business first.', code: 'NO_USERNAME' });
+    res.json(view);
+  } catch (err) {
+    sendError(res, err, 'Failed to load the counter QR', 'Counter QR error');
+  }
+});
+
+/** PATCH /:businessId/counter-qr { tips_on } — whether the counter asks for a tip (finance.manage). */
+router.patch('/:businessId/counter-qr', verifyToken, validate(Joi.object({ tips_on: Joi.boolean().required() })), async (req, res) => {
+  try {
+    const { businessId } = req.params;
+    if (!(await isFeatureEnabled('business_pay_links', String(businessId)))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    if (!(await actingFor(req, res, 'finance.manage'))) return;
+    if (req.body.tips_on && !(await isFeatureEnabled('business_invoice_tips', String(businessId)))) {
+      return res.status(422).json({ error: "Tips aren't available for this business yet.", code: 'TIPS_UNAVAILABLE' });
+    }
+    const { error } = await supabaseAdmin.from('BusinessProfile').update({ counter_qr_tips_on: req.body.tips_on }).eq('business_user_id', businessId);
+    if (error) throw error;
+    void audit({ businessUserId: businessId, actorUserId: req.user.id, action: 'finance.counter_qr_tips', metadata: { tips_on: req.body.tips_on } });
+    // The same shape as GET, so the apps don't read it again.
+    res.json((await counterQrView(businessId)) || { tips_on: req.body.tips_on });
+  } catch (err) {
+    sendError(res, err, 'Failed to change the counter QR', 'Counter QR change error');
+  }
+});
+
+const counterSchema = Joi.object({
+  amount_cents: Joi.number().integer().required(),
+  tip_cents: Joi.number().integer().min(0).allow(null).default(0),
+  memo: Joi.string().max(60).allow('', null),
+  expected_total_cents: Joi.number().integer().min(0).allow(null),
+  client_request_id: Joi.string().uuid(),
+});
+
+/** POST /:businessId/counter-pay/quote { amount_cents, tip_cents } — the counter's lines and tip choices; nothing saved. */
+router.post('/:businessId/counter-pay/quote', verifyToken, validate(counterSchema), async (req, res) => {
+  try {
+    if (!UUID.test(String(req.params.businessId))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    res.json({ pay: await payLinks.counterQuote(req.params.businessId, { amountCents: req.body.amount_cents, tipCents: req.body.tip_cents || 0 }) });
+  } catch (err) {
+    sendError(res, err, 'Failed to price this payment', 'Counter quote error');
+  }
+});
+
+/**
+ * POST /:businessId/counter-pay — a signed-in customer pays the business at its counter: a fresh invoice of their own
+ * for the amount they typed, and its payment sheet. Confirm through POST /invoices/:invoice_id/confirm.
+ */
+router.post('/:businessId/counter-pay', verifyToken, financialWriteLimiter, validate(counterSchema.keys({
+  client_request_id: Joi.string().uuid().required(),
+})), async (req, res) => {
+  try {
+    if (!UUID.test(String(req.params.businessId))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    const sheet = await payLinks.startCounter({
+      businessId: req.params.businessId, viewer: { id: req.user.id }, amountCents: req.body.amount_cents, memo: req.body.memo || null,
+      tipCents: req.body.tip_cents || 0, expectedTotalCents: req.body.expected_total_cents ?? null, clientRequestId: req.body.client_request_id,
+    });
+    res.json(sheet);
+  } catch (err) {
+    sendError(res, err, 'Failed to start this payment', 'Counter pay error');
   }
 });
 
@@ -758,6 +942,59 @@ router.get('/:businessId/statement', verifyToken, async (req, res) => {
   } catch (err) {
     logger.error('Statement failed', { businessId: req.params.businessId, error: err.message });
     return res.status(500).json({ error: 'Failed to load the statement' });
+  }
+});
+
+/**
+ * GET /:businessId/statement.csv?month=YYYY-MM — the month as a spreadsheet (same switch and permission). Cells a
+ * spreadsheet would run as a formula are neutralized.
+ */
+router.get('/:businessId/statement.csv', verifyToken, async (req, res) => {
+  try {
+    const { businessId } = req.params;
+    if (!(await isFeatureEnabled('business_statement', String(businessId)))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    if (!(await actingFor(req, res, 'finance.view'))) return;
+    const statementService = require('../services/businessStatement');
+    const statement = await statementService.statementFor(businessId, req.query.month);
+    if (!statement) return res.status(422).json({ error: 'Choose a month as YYYY-MM.', code: 'VALIDATION', field: 'month' });
+    res.set('Content-Type', 'text/csv; charset=utf-8');
+    res.set('Content-Disposition', `attachment; filename="pantopus-statement-${statement.month}.csv"`);
+    res.set('Cache-Control', 'no-store');
+    return res.send(statementService.statementCsv(statement));
+  } catch (err) {
+    logger.error('Statement CSV failed', { businessId: req.params.businessId, error: err.message });
+    return res.status(500).json({ error: 'Failed to load the statement' });
+  }
+});
+
+// ============ PEOPLE YOU KNOW (business_statement) ============
+
+/** GET /:businessId/customers?q=&filter=all|pantopus|own|repeat|new&cursor=&limit= — first names only (insights.view). */
+router.get('/:businessId/customers', verifyToken, async (req, res) => {
+  try {
+    const { businessId } = req.params;
+    if (!(await isFeatureEnabled('business_statement', String(businessId)))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    if (!(await actingFor(req, res, 'insights.view'))) return;
+    const filter = ['all', 'pantopus', 'own', 'repeat', 'new'].includes(req.query.filter) ? req.query.filter : 'all';
+    res.json(await customers.listCustomers(businessId, { q: req.query.q, filter, cursor: req.query.cursor, limit: req.query.limit }));
+  } catch (err) {
+    if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: "Couldn't load people right now. Please try again.", code: err.code });
+    sendError(res, err, 'Failed to load customers', 'Customer list error');
+  }
+});
+
+/** GET /:businessId/customers/:userId/history — this customer's dealings with the business (finance.view). */
+router.get('/:businessId/customers/:userId/history', verifyToken, async (req, res) => {
+  try {
+    const { businessId, userId } = req.params;
+    if (!(await isFeatureEnabled('business_statement', String(businessId)))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    if (!(await actingFor(req, res, 'finance.view'))) return;
+    const found = await customers.history(businessId, userId);
+    if (!found) return res.status(404).json({ error: 'Customer not found', code: 'NOT_FOUND' });
+    res.json(found);
+  } catch (err) {
+    if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: "Couldn't load this right now. Please try again.", code: err.code });
+    sendError(res, err, 'Failed to load the customer', 'Customer history error');
   }
 });
 

@@ -468,6 +468,7 @@ app.use('/api/public', previewLimiter, require('./routes/public'));
 // Calendarly host APIs — personal/business via owner_type (home alias under /api/homes/:id/scheduling).
 app.use('/api/scheduling', require('./routes/scheduling'));
 
+app.use('/api/users/me/businesses', require('./routes/myBusinesses')); // Businesses that know me (Wave A, U1)
 app.use('/api/users', blockRoutes);    // Block routes (must be before userRoutes for /blocked static path)
 app.use('/api/users', userRoutes);
 app.use('/api/auth', require('./routes/authDevices')); // Persistent login: trusted devices, sessions, resume, step-up
@@ -540,6 +541,7 @@ app.use('/api/businesses', businessSeatRoutes); // Business Seats — MUST be be
 app.use('/api/businesses', businessVerificationRoutes); // Business verification (param: /:businessId/verify/*)
 app.use('/api/businesses', require('./routes/businessClaim')); // Find your business, proofs, business file (switches business_claim, business_file)
 app.use('/api/businesses', require('./routes/businessMoney')); // Invoices, pay-links, refunds, statement, customers (Wave A)
+app.use('/api/pay-links', require('./routes/payLinks')); // Public pay-link and counter QR pages (Wave A; noindex)
 app.use('/api/businesses', businessRoutes);   // Business profile + CRUD (has /:businessId catch-all)
 app.use('/api/businesses', businessIamRoutes); // Business IAM (team, roles)
 app.use('/api/b', businessPublicPageRoutes);  // Public business page (SEO-friendly)

@@ -1,19 +1,38 @@
 /**
- * A business's monthly statement (the business graph's shared contract 5.4; Plans for the holidays 11.3 and 11.5).
- * GET /api/businesses/:businessId/statement?month=YYYY-MM, behind `business_statement` (off), for staff with
- * finance.view. No screen reads it yet: the statement's screens are the business graph's phase D.
+ * A business's monthly statement (the business graph's shared contract 5.4; Plans for the holidays 11.3 and 11.5;
+ * Wave A, spec section 6A). GET /api/businesses/:businessId/statement?month=YYYY-MM and its CSV, behind
+ * `business_statement`, for staff with finance.view.
  *
  * Sales are Payment rows paid to the business (or, for an invoice, to its owner's wallet for it) and captured in the
- * month (UTC). Per payment: paid − refunded − Pantopus's fee − the business's card fee = its share, which is paid out
- * or still waiting, so the totals add up. A payment refunded in full counts nothing to anyone. Tips are on their own
- * line with their share of the card fee: round(card fee × tip ÷ total) inside a bill (11.3), the whole fee for a tip
- * after a plan. `deal_cents` is what the plans' deals took off.
+ * month (UTC), a task the business was hired for included. Per payment:
+ *
+ *   paid − refunded − Pantopus's fee − the business's card fee = its share
+ *
+ * and each share is exactly one of: paid out (transferred), held while a dispute is open (`disputed_held_cents`, never
+ * "on its way"), or on its way (`waiting_cents`). So, for the month,
+ *
+ *   paid − refunded − Pantopus's fee − card fees = paid out + on its way + held in disputes
+ *
+ * which the server checks before answering (a CRITICAL alert if it is ever off by a cent). A payment refunded in full
+ * counts nothing to anyone. Tips are on their own line with their share of the card fee: round(card fee × tip ÷ total)
+ * inside a bill or invoice (WA L&I), the whole fee for a tip on its own. Pass-through sales tax (`tax_cents`) is the
+ * business's as seller; Pantopus takes nothing on it. `deal_cents` is what the plans' deals took off.
  */
 const supabaseAdmin = require('../config/supabaseAdmin');
+const logger = require('../utils/logger');
+const { readAllRows, readByIds } = require('./businessMoney/shared');
 
-const CAPTURED = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full'];
-const PAYMENT_COLUMNS = 'id, payer_id, payee_id, amount_total, refunded_amount, amount_platform_fee, amount_to_payee, amount_processing_fee, '
-  + 'tip_cents, payment_status, payment_type, sold_type, sold_id, fee_basis, fee_pct, captured_at, transfer_completed_at, metadata';
+const CAPTURED = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full',
+  'refund_pending', 'disputed'];
+const PAYMENT_COLUMNS = 'id, payer_id, payee_id, gig_id, amount_total, refunded_amount, amount_platform_fee, amount_to_payee, amount_processing_fee, '
+  + 'tip_cents, payment_status, payment_type, sold_type, sold_id, fee_basis, fee_pct, captured_at, transfer_completed_at, '
+  + 'dispute_id, dispute_status, booking_id, metadata';
+
+// What each sale is called on the statement (M1's "What you sold").
+const FEATURE_LABELS = {
+  invoice: 'Invoices', pay_link: 'Pay-links & QR', plan_spot: 'Plans · Spots', plan_bill: 'Plans · Bills', booking: 'Bookings',
+  package: 'Packages', tip: 'Tips', task: 'Tasks', sale: 'Other sales',
+};
 
 function monthRange(month) {
   const now = new Date();
@@ -40,63 +59,200 @@ function businessCardFee(p) {
   return 0;
 }
 
+/** The card fee a payment's tip bears (its whole fee for a tip on its own). */
+function tipCardFee(p, card) {
+  if (p.payment_status === 'refunded_full') return 0;
+  if (['plan_tip', 'invoice_tip', 'booking_tip'].includes(p.sold_type)) return card;
+  const tip = p.tip_cents || 0;
+  if (tip <= 0 || !p.amount_total) return 0;
+  if (p.metadata?.tip_card_fee_cents != null) return Number(p.metadata.tip_card_fee_cents);
+  const whole = Number(p.metadata?.card_fee_cents ?? p.amount_processing_fee ?? 0);
+  return Math.round((whole * tip) / p.amount_total);
+}
+
+/** The statement's feature for a payment. */
+function featureOf(p) {
+  if (['plan_tip', 'invoice_tip', 'booking_tip', 'tip'].includes(p.sold_type)) return 'tip';
+  if (p.sold_type && FEATURE_LABELS[p.sold_type]) return p.sold_type;
+  if (p.metadata?.type === 'invoice_payment') return 'invoice';
+  if (p.payment_type === 'booking_payment') return 'booking';
+  if (p.payment_type === 'package_payment') return 'package';
+  return 'sale';
+}
+
+/** paid_out | disputed_held | waiting for a payment's share (see the file's notes). */
+function bucketOf(p) {
+  if (p.payment_status === 'transferred' || p.transfer_completed_at) return 'paid_out';
+  if (p.payment_status === 'disputed' || (p.dispute_id && p.dispute_status !== 'won')) return 'disputed_held';
+  return 'waiting';
+}
+
+/** One payment's figures for the statement. Pure. */
+function lineOf(p) {
+  const full = p.payment_status === 'refunded_full';
+  const refunded = p.refunded_amount || 0;
+  const fee = full ? 0 : (p.amount_platform_fee || 0);
+  const card = businessCardFee(p);
+  const share = full ? 0 : (p.amount_total - refunded - fee - card);
+  const tip = full ? 0 : (['plan_tip', 'invoice_tip', 'booking_tip'].includes(p.sold_type) ? p.amount_total : (p.tip_cents || 0));
+  const tax = full ? 0 : Number(p.metadata?.tax_cents || 0);
+  return { full, refunded, fee, card, share, tip, tax, tipCard: tipCardFee(p, card), bucket: bucketOf(p) };
+}
+
+/** The month's payments to and for the business (deduplicated), never a task's payment. */
+async function monthPayments(businessId, range) {
+  // Every payment of the month, however many: read in ranges (the database's API answers at most 1,000 rows at a
+  // time), so a busy month is never cut short and still said to add up.
+  const read = (whose) => readAllRows((from, to) => whose(supabaseAdmin.from('Payment').select(PAYMENT_COLUMNS, { count: 'exact' }))
+    .in('payment_status', CAPTURED).gte('captured_at', range.from).lt('captured_at', range.to)
+    .order('captured_at').order('id').range(from, to));
+  let toBusiness;
+  let forBusiness;
+  try {
+    [toBusiness, forBusiness] = await Promise.all([
+      read((q) => q.eq('payee_id', businessId)),
+      read((q) => q.eq('metadata->>business_user_id', businessId)),
+    ]);
+  } catch (err) {
+    throw new Error(`Failed to read the month's sales: ${err.message}`);
+  }
+  const byId = new Map([...toBusiness, ...forBusiness].map((p) => [p.id, p]));
+  return [...byId.values()].sort((a, b) => String(a.captured_at).localeCompare(String(b.captured_at)));
+}
+
+/**
+ * The month's payouts: what the business's wallet sent to its own payout account (withdrawals), and, flagged, what went
+ * to its owner's own wallet for it before it had a payout account (legacy owner-wallet invoice payments).
+ */
+async function monthPayouts(businessId, range) {
+  let sent;
+  let legacy;
+  try {
+    [sent, legacy] = await Promise.all([
+      readAllRows((from, to) => supabaseAdmin.from('WalletTransaction').select('amount, created_at, type', { count: 'exact' })
+        .eq('user_id', businessId).eq('direction', 'debit').eq('type', 'withdrawal').gte('created_at', range.from).lt('created_at', range.to)
+        .order('created_at').order('id').range(from, to)),
+      readAllRows((from, to) => supabaseAdmin.from('Payment').select('id, payee_id, transfer_completed_at', { count: 'exact' })
+        .eq('metadata->>business_user_id', businessId).neq('payee_id', businessId).not('transfer_completed_at', 'is', null)
+        .gte('transfer_completed_at', range.from).lt('transfer_completed_at', range.to)
+        .order('transfer_completed_at').order('id').range(from, to)),
+    ]);
+  } catch (err) {
+    throw new Error(`Failed to read the month's payouts: ${err.message}`);
+  }
+  const out = sent.map((t) => ({ sent_on: String(t.created_at).slice(0, 10), cents: Number(t.amount), to: 'payout_account' }));
+  const legacyIds = legacy.map((p) => p.id);
+  if (legacyIds.length) {
+    let credits;
+    try {
+      credits = await readByIds(legacyIds, (ids) => supabaseAdmin.from('WalletTransaction').select('amount, created_at, payment_id')
+        .in('payment_id', ids).eq('type', 'gig_income').eq('direction', 'credit'));
+    } catch (err) {
+      throw new Error(`Failed to read the owner-wallet payouts: ${err.message}`);
+    }
+    for (const t of credits) out.push({ sent_on: String(t.created_at).slice(0, 10), cents: Number(t.amount), to: 'owner_wallet', legacy: true });
+  }
+  return out.sort((a, b) => a.sent_on.localeCompare(b.sent_on));
+}
+
+/**
+ * A payment whose share on this statement differs from what Pantopus pays out for it (Payment.amount_to_payee), once
+ * that share is settled: priced by the Wave A engine (metadata.card_fee_by), its card fee reported where the business
+ * bears one, any partial refund re-priced, nothing disputed or still being refunded. The statement's own identity
+ * holds by construction; this is what catches the statement and the payout disagreeing.
+ */
+function shareDrift(p, line) {
+  if (!p.metadata?.card_fee_by || line.full) return null;
+  if (!['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial'].includes(p.payment_status)) return null;
+  if (p.dispute_id) return null;
+  const owesCard = p.metadata.card_fee_by === 'business' || (p.metadata.tip_card_fee_by === 'business' && (p.tip_cents || 0) > 0);
+  if (owesCard && !p.metadata.card_fee_reported_at) return null;
+  if (line.refunded > 0 && String(p.metadata.repriced_refunded_amount ?? '') !== String(line.refunded)) return null;
+  if (!Number.isInteger(p.amount_to_payee) || p.amount_to_payee === line.share) return null;
+  return { payment_id: p.id, statement_cents: line.share, payout_cents: p.amount_to_payee };
+}
+
+async function alertOff(businessId, month, totals, gap, drift = []) {
+  logger.error('businessStatement.identity_off', { businessId, month, gap });
+  try {
+    const { sendAlert, SEVERITY } = require('./alertingService');
+    await sendAlert({
+      severity: SEVERITY.CRITICAL, title: 'Business statement does not add up',
+      message: drift.length
+        ? `Statement ${month} for ${businessId}: ${drift.length} payment(s) differ from their payout (first ${drift[0].payment_id}).`
+        : `Statement ${month} for ${businessId} is off by ${gap} cents.`,
+      metadata: { businessId, month, gap, totals, drift: drift.slice(0, 20) }, dedup_key: `statement-off:${businessId}:${month}`,
+    });
+  } catch (_) { /* logged above */ }
+}
+
 async function statementFor(businessId, monthParam) {
   const range = monthRange(monthParam);
   if (!range) return null;
-  const [{ data: toBusiness, error: e1 }, { data: forBusiness, error: e2 }] = await Promise.all([
-    supabaseAdmin.from('Payment').select(PAYMENT_COLUMNS).eq('payee_id', businessId).in('payment_status', CAPTURED)
-      .gte('captured_at', range.from).lt('captured_at', range.to).limit(5000),
-    supabaseAdmin.from('Payment').select(PAYMENT_COLUMNS).eq('metadata->>business_user_id', businessId).in('payment_status', CAPTURED)
-      .gte('captured_at', range.from).lt('captured_at', range.to).limit(5000),
-  ]);
-  if (e1 || e2) throw new Error(`Failed to read the month's sales: ${(e1 || e2).message}`);
-  const byId = new Map([...(toBusiness || []), ...(forBusiness || [])].map((p) => [p.id, p]));
-  const payments = [...byId.values()];
+  const payments = await monthPayments(businessId, range);
 
   // What deals took off: a check's discount, a spot's saving or money back.
   const billIds = payments.filter((p) => p.sold_type === 'plan_bill' && p.sold_id).map((p) => p.sold_id);
   const spotIds = payments.filter((p) => p.sold_type === 'plan_spot' && p.sold_id).map((p) => p.sold_id);
-  const [{ data: checks }, { data: spots }] = await Promise.all([
-    billIds.length ? supabaseAdmin.from('BusinessInvoice').select('id, discount_cents').in('id', billIds) : { data: [] },
-    spotIds.length ? supabaseAdmin.from('PlanRequest').select('id, deal_cents').in('id', spotIds) : { data: [] },
+  const [checks, spots] = await Promise.all([
+    readByIds(billIds, (ids) => supabaseAdmin.from('BusinessInvoice').select('id, discount_cents').in('id', ids)),
+    readByIds(spotIds, (ids) => supabaseAdmin.from('PlanRequest').select('id, deal_cents').in('id', ids)),
   ]);
-  const discountOf = new Map([...(checks || []).map((c) => [c.id, c.discount_cents || 0]), ...(spots || []).map((r) => [r.id, r.deal_cents || 0])]);
+  const discountOf = new Map([...checks.map((c) => [c.id, c.discount_cents || 0]), ...spots.map((r) => [r.id, r.deal_cents || 0])]);
 
   const totals = { sales: 0, customers: 0, paid_cents: 0, refunded_cents: 0, pantopus_fee_cents: 0, card_fee_cents: 0, paid_out_cents: 0,
-    waiting_cents: 0, tips_cents: 0, tip_card_fee_cents: 0, deal_cents: 0 };
+    waiting_cents: 0, disputed_held_cents: 0, tax_cents: 0, tips_cents: 0, tip_card_fee_cents: 0, deal_cents: 0, yours_cents: 0 };
   const features = new Map();
+  const channels = new Map();
   const payers = new Set();
+  const lines = new Map();
   for (const p of payments) {
-    const full = p.payment_status === 'refunded_full';
-    const fee = full ? 0 : (p.amount_platform_fee || 0);
-    const card = businessCardFee(p);
-    const share = full ? 0 : (p.amount_total - (p.refunded_amount || 0) - fee - card);
+    const l = lineOf(p);
+    lines.set(p.id, l);
     totals.sales += 1;
     payers.add(p.payer_id);
     totals.paid_cents += p.amount_total;
-    totals.refunded_cents += p.refunded_amount || 0;
-    totals.pantopus_fee_cents += fee;
-    totals.card_fee_cents += card;
-    if (p.payment_status === 'transferred') totals.paid_out_cents += share; else totals.waiting_cents += share;
-    if (!full) {
-      const tip = p.sold_type === 'plan_tip' ? p.amount_total : (p.tip_cents || 0);
-      totals.tips_cents += tip;
-      const wholeFee = Number(p.metadata?.card_fee_cents ?? p.amount_processing_fee ?? 0);
-      totals.tip_card_fee_cents += p.sold_type === 'plan_tip' ? card : (tip > 0 ? Math.round((wholeFee * tip) / p.amount_total) : 0);
-      totals.deal_cents += discountOf.get(p.sold_id) || 0;
-    }
+    totals.refunded_cents += l.refunded;
+    totals.pantopus_fee_cents += l.fee;
+    totals.card_fee_cents += l.card;
+    totals.yours_cents += l.share;
+    totals[`${l.bucket}_cents`] += l.share;
+    totals.tips_cents += l.tip;
+    totals.tip_card_fee_cents += l.tipCard;
+    totals.tax_cents += l.tax;
+    if (!l.full) totals.deal_cents += discountOf.get(p.sold_id) || 0;
+
+    const feature = featureOf(p);
     const key = p.sold_type || (p.metadata?.type === 'invoice_payment' ? 'invoice' : p.payment_type);
     const row = features.get(key) || { sold_type: key, sales: 0, paid_cents: 0, pantopus_fee_cents: 0 };
-    row.sales += 1; row.paid_cents += p.amount_total; row.pantopus_fee_cents += fee;
+    row.sales += 1; row.paid_cents += p.amount_total; row.pantopus_fee_cents += l.fee;
     features.set(key, row);
+
+    // The (what was sold × who brought the customer × rate) table, M1 and M2. Paid and kept are after refunds.
+    const basis = p.fee_basis === 'own' ? 'own' : 'pantopus';
+    const rate = p.fee_pct !== null && p.fee_pct !== undefined ? Number(p.fee_pct) : null;
+    const channelKey = `${feature}:${basis}:${rate}`;
+    const channel = channels.get(channelKey) || { feature, label: FEATURE_LABELS[feature] || 'Other sales', brought_by: basis,
+      rate_pct: rate, sales: 0, net_paid_cents: 0, pantopus_fee_cents: 0, card_fee_cents: 0, card_fee_included: true };
+    channel.sales += 1;
+    channel.net_paid_cents += p.amount_total - l.refunded;
+    channel.pantopus_fee_cents += l.fee;
+    channel.card_fee_cents += l.card;
+    if (p.metadata?.card_fee_by === 'business') channel.card_fee_included = false;
+    channels.set(channelKey, channel);
   }
   totals.customers = payers.size;
 
+  // The accounting identity, checked before answering, and each settled share against what is paid out for it.
+  const left = totals.paid_cents - totals.refunded_cents - totals.pantopus_fee_cents - totals.card_fee_cents;
+  const right = totals.paid_out_cents + totals.waiting_cents + totals.disputed_held_cents;
+  const drift = payments.map((p) => shareDrift(p, lines.get(p.id))).filter(Boolean);
+  if (left !== right || drift.length) await alertOff(businessId, range.month, totals, left - right, drift);
+
   // Who brought each customer, from the customer record.
-  const { data: customers } = payers.size
-    ? await supabaseAdmin.from('BusinessCustomer').select('user_id, first_met_at, first_way_in, first_basis, first_feature')
-      .eq('business_user_id', businessId).in('user_id', [...payers]) : { data: [] };
-  const customerOf = new Map((customers || []).map((c) => [c.user_id, c]));
+  const customers = await readByIds([...payers], (ids) => supabaseAdmin.from('BusinessCustomer')
+    .select('user_id, first_met_at, first_way_in, first_basis, first_feature').eq('business_user_id', businessId).in('user_id', ids));
+  const customerOf = new Map(customers.map((c) => [c.user_id, c]));
   const isNew = (c) => c && c.first_met_at >= range.from && c.first_met_at < range.to;
   const wayRows = new Map();
   for (const p of payments) {
@@ -107,44 +263,94 @@ async function statementFor(businessId, monthParam) {
     const row = wayRows.get(key) || { way_in: wayIn, basis, rate_pct: Number(p.fee_pct || 0), customers: new Set(), new: new Set(), fee_cents: 0 };
     row.customers.add(p.payer_id);
     if (isNew(c)) row.new.add(p.payer_id);
-    row.fee_cents += p.payment_status === 'refunded_full' ? 0 : (p.amount_platform_fee || 0);
+    row.fee_cents += lines.get(p.id).fee;
     wayRows.set(key, row);
   }
   const pantopusPayers = new Set(payments.filter((p) => (p.fee_basis || customerOf.get(p.payer_id)?.first_basis) === 'pantopus').map((p) => p.payer_id));
   const newIds = [...pantopusPayers].filter((id) => isNew(customerOf.get(id)));
-  const { data: users } = newIds.length ? await supabaseAdmin.from('User').select('id, first_name, name').in('id', newIds) : { data: [] };
-  const firstName = new Map((users || []).map((u) => [u.id, (u.first_name || u.name || '').trim().split(/\s+/)[0] || 'Guest']));
+  const names = await require('./businessMoney/shared').personNames([...payers]);
   const planIds = [...new Set(payments.map((p) => p.metadata?.plan_id).filter(Boolean))];
-  const { data: posts } = planIds.length ? await supabaseAdmin.from('Post').select('id, title').in('id', planIds) : { data: [] };
-  const titleOf = new Map((posts || []).map((x) => [x.id, x.title]));
+  const posts = await readByIds(planIds, (ids) => supabaseAdmin.from('Post').select('id, title').in('id', ids));
+  const titleOf = new Map(posts.map((x) => [x.id, x.title]));
+  const whatOf = (p) => titleOf.get(p?.metadata?.plan_id)
+    || ({ invoice: 'An invoice', pay_link: p?.metadata?.way_in === 'counter_qr' ? 'At the counter' : 'A payment link', booking: 'A booking',
+      package: 'A package', tip: 'A tip', task: 'A task' }[featureOf(p || {})] || 'A sale');
   const newFromPantopus = newIds.map((id) => {
-    const first = payments.filter((p) => p.payer_id === id).sort((a, b) => String(a.captured_at).localeCompare(String(b.captured_at)))[0];
+    const first = payments.filter((p) => p.payer_id === id)[0];
     const c = customerOf.get(id);
     return {
-      first_name: firstName.get(id) || 'Guest',
-      what: titleOf.get(first?.metadata?.plan_id) || (first?.metadata?.type === 'invoice_payment' ? 'An invoice' : 'A sale'),
+      first_name: names.get(String(id))?.first || 'Customer',
+      what: whatOf(first),
       on: String(c.first_met_at).slice(0, 10), way_in: c.first_way_in || 'map_list',
-      paid_cents: first?.amount_total || 0, fee_cents: first?.payment_status === 'refunded_full' ? 0 : (first?.amount_platform_fee || 0),
+      paid_cents: first?.amount_total || 0, fee_cents: first ? lines.get(first.id).fee : 0,
     };
   });
 
-  const { data: sent } = await supabaseAdmin.from('WalletTransaction').select('amount, created_at, type')
-    .eq('user_id', businessId).eq('direction', 'debit').eq('type', 'withdrawal').gte('created_at', range.from).lt('created_at', range.to);
+  const payouts = await monthPayouts(businessId, range);
+  const pantopusFeeOnPantopus = payments.filter((p) => pantopusPayers.has(p.payer_id)).reduce((sum, p) => sum + lines.get(p.id).fee, 0);
 
   return {
     month: range.month,
     headline: {
       pantopus_customers: pantopusPayers.size,
       pantopus_new: newIds.length,
-      pantopus_fee_cents: payments.filter((p) => pantopusPayers.has(p.payer_id) && p.payment_status !== 'refunded_full')
-        .reduce((sum, p) => sum + (p.amount_platform_fee || 0), 0),
+      pantopus_fee_cents: pantopusFeeOnPantopus,
+      pantopus_fee_per_customer_cents: pantopusPayers.size ? Math.round(pantopusFeeOnPantopus / pantopusPayers.size) : 0,
+      own_fee_cents: totals.pantopus_fee_cents - pantopusFeeOnPantopus,
     },
     totals,
+    adds_up: left === right && drift.length === 0,
     by_feature: [...features.values()].sort((a, b) => b.paid_cents - a.paid_cents),
+    by_channel: [...channels.values()].sort((a, b) => b.net_paid_cents - a.net_paid_cents),
     by_way_in: [...wayRows.values()].map((r) => ({ way_in: r.way_in, basis: r.basis, rate_pct: r.rate_pct, customers: r.customers.size, new: r.new.size, fee_cents: r.fee_cents })),
     new_from_pantopus: newFromPantopus,
-    payouts: (sent || []).map((t) => ({ sent_on: String(t.created_at).slice(0, 10), cents: Number(t.amount) })),
+    payouts,
+    sales: payments.map((p) => {
+      const l = lines.get(p.id);
+      return {
+        payment_id: p.id, on: String(p.captured_at).slice(0, 10), feature: featureOf(p), what: whatOf(p),
+        customer: names.get(String(p.payer_id))?.first || 'Customer', brought_by: p.fee_basis === 'own' ? 'own' : 'pantopus',
+        rate_pct: p.fee_pct !== null && p.fee_pct !== undefined ? Number(p.fee_pct) : null,
+        paid_cents: p.amount_total, refunded_cents: l.refunded, tip_cents: l.tip, tax_cents: l.tax, pantopus_fee_cents: l.fee,
+        card_fee_cents: l.card, yours_cents: l.share, payout: l.bucket,
+      };
+    }),
   };
 }
 
-module.exports = { statementFor, monthRange, businessCardFee };
+// ── The CSV ──────────────────────────────────────────────────
+
+/** A cell a spreadsheet won't run as a formula (=, +, -, @, tab, carriage return get a leading '), quoted. */
+function csvCell(value) {
+  let text = value === null || value === undefined ? '' : String(value);
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return /[",\n\r]/.test(text) || text.startsWith("'") ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function dollars(cents) {
+  return (Number(cents || 0) / 100).toFixed(2);
+}
+
+/** The month's statement as CSV: one row a sale, then the totals and payouts. */
+function statementCsv(statement) {
+  const rows = [['Date', 'What', 'Feature', 'Customer', 'Brought by', 'Rate %', 'Paid', 'Refunded', 'Tip', 'Sales tax', 'Pantopus fee', 'Card fee', 'Yours', 'Payout']];
+  for (const s of statement.sales) {
+    rows.push([s.on, s.what, FEATURE_LABELS[s.feature] || s.feature, s.customer, s.brought_by === 'own' ? 'You' : 'Pantopus',
+      s.rate_pct ?? '', dollars(s.paid_cents), dollars(s.refunded_cents), dollars(s.tip_cents), dollars(s.tax_cents),
+      dollars(s.pantopus_fee_cents), dollars(s.card_fee_cents), dollars(s.yours_cents),
+      { paid_out: 'Paid out', waiting: 'On its way', disputed_held: 'Held (dispute)' }[s.payout]]);
+  }
+  const t = statement.totals;
+  rows.push([]);
+  rows.push(['Totals', statement.month]);
+  for (const [label, cents] of [['Paid by customers', t.paid_cents], ['Refunded', t.refunded_cents], ['Pantopus fee', t.pantopus_fee_cents],
+    ['Card fees', t.card_fee_cents], ['Yours', t.yours_cents], ['Paid out', t.paid_out_cents], ['On its way', t.waiting_cents],
+    ['Held in disputes', t.disputed_held_cents], ['Tips', t.tips_cents], ['Card fee on tips', t.tip_card_fee_cents],
+    ['Sales tax collected', t.tax_cents], ['Deals', t.deal_cents]]) rows.push([label, dollars(cents)]);
+  rows.push([]);
+  rows.push(['Payouts', 'Sent on', 'To']);
+  for (const p of statement.payouts) rows.push(['', p.sent_on, p.to === 'owner_wallet' ? "Owner's wallet (before payouts were set up)" : 'Payout account', dollars(p.cents)]);
+  return `${rows.map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
+}
+
+module.exports = { statementFor, statementCsv, monthRange, businessCardFee, lineOf, shareDrift, featureOf, bucketOf, csvCell, FEATURE_LABELS };
